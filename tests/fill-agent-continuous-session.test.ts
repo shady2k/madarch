@@ -35,7 +35,11 @@ function makeOps(schemas: Record<string, { keyEdge?: { target: string; relationT
     invoke: (name, input) => {
       if (name.endsWith(".schema")) {
         const k = name.slice(0, -7);
-        return Promise.resolve({ kind: k, prefix: k, ...(schemas[k] ?? {}) });
+        const sc = schemas[k] ?? {};
+        const dag = sc.keyEdge
+          ? { root: false, dependencies: [{ targets: [sc.keyEdge.target], requiredForFillOnly: false }] }
+          : undefined;
+        return Promise.resolve({ kind: k, prefix: k, ...sc, ...(dag ? { dag } : {}) });
       }
       if (name.endsWith(".upsert")) {
         const k = name.slice(0, -7);
