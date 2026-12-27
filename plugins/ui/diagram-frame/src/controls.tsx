@@ -161,7 +161,7 @@ interface DiagramExportButtonProps {
 
 function renderExportMenuTrigger(context: Ui.UiComponentContext, title: string, label: string): ReactElement {
   const Button = context.component<Ui.UiButtonProps>("ui.button");
-  const Icon = context.hasReactComponent("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
+  const Icon = context.hasReactComponent?.("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
   return (
     <Button
       variant="ghost"
@@ -270,10 +270,10 @@ export function DiagramCodePane({
 interface ErrorPaneProps {
   readonly context: Ui.UiComponentContext;
   readonly message: string;
-  readonly fallbackEngine?: DiagramEngineOption;
+  readonly fallbackEngine?: DiagramEngineOption | undefined;
   readonly onRetry: () => void;
   readonly onOpenCode: () => void;
-  readonly onSwitchEngine?: (engineId: string) => void;
+  readonly onSwitchEngine?: ((engineId: string) => void) | undefined;
 }
 
 function RecoveryActions({

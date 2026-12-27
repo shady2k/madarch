@@ -4810,7 +4810,8 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .ui-toast-viewport {
   position: fixed;
   z-index: var(--layer-toast);
-  inset-block-start: 24px;
+  inset-block-start: auto;
+  inset-block-end: 24px;
   inset-inline-end: 24px;
   max-inline-size: min(32rem, calc(100% - 48px));
 }
@@ -4829,11 +4830,11 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 
 @media (max-width: 639px) {
   .ui-toast-viewport {
-    inset-block-start: 16px;
-    inset-block-end: auto;
-    inset-inline-start: auto;
-    inset-inline-end: 16px;
-    max-inline-size: calc(100% - 32px);
+    inset-block-start: auto;
+    inset-block-end: max(1rem, env(safe-area-inset-bottom));
+    inset-inline-start: 1rem;
+    inset-inline-end: 1rem;
+    max-inline-size: calc(100% - 2rem);
   }
 }
 
