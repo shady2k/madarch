@@ -218,6 +218,20 @@ const batchProgress = (c: Chunk, sc: G.Scope, id: string) => ({
   occurredAt: new Date().toISOString(),
   payload: c.progress,
 });
+function batchCommitted(c: Chunk, sc: G.Scope, id: string, changes: ReturnType<typeof events>) {
+  const counts: Record<string, number> = {};
+  const types = new Set<string>();
+  for (const change of changes) {
+    counts[change.topic] = (counts[change.topic] ?? 0) + 1;
+    if ("entityType" in change && text(change.entityType)) types.add(change.entityType);
+  }
+  return {
+    ...batchProgress(c, sc, id),
+    id: `${id}:committed`,
+    topic: "graph.batch.committed",
+    payload: { runId: c.progress.runId, requestId: id, affectedTypes: [...types].sort(), counts },
+  };
+}
 function translationTarget(value: unknown): G.BatchTranslationTarget | undefined {
   const { id, entityType, version } = obj(value);
   if (!text(id) || !text(entityType) || typeof version !== "number" || !Number.isSafeInteger(version)) return;
@@ -297,7 +311,8 @@ async function applyChunk(
     if (rs.length) await tx.upsert(rs);
     const value = { entity: prepared.items };
     const receipt = canonical({ intent: key, value, translation: { schema: 1, targets: batchTargets(rs, prior) } });
-    await tx.record(id, receipt, [...events(sc, id, prior, rs), batchProgress(c, sc, id)]);
+    const changes = events(sc, id, prior, rs);
+    await tx.record(id, receipt, [...changes, batchProgress(c, sc, id), batchCommitted(c, sc, id, changes)]);
     decision = { outcome: "committed", value };
   });
   return out.outcome === "committed" ? decision : out;

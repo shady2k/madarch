@@ -30,6 +30,7 @@ const EXPECTED_GRAPH_TOPICS = [
   "relation.deleted",
   "graph.supported",
   "graph.revoked",
+  "graph.batch.committed",
   "fill.chunk.completed",
 ];
 
