@@ -37,6 +37,7 @@ export function RecordOpenButton(p: {
     <Button
       type="button"
       variant="link"
+      underline="hover"
       size="content"
       className={p.className}
       onClick={() => {

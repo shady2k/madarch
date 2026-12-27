@@ -303,6 +303,15 @@ function BodyMain(p: {
   );
 }
 
+const bodyRowClass = (showBoard: boolean, dimmed: boolean) =>
+  [
+    "flex min-w-0 flex-1 flex-col",
+    showBoard && "gap-3 lg:flex-row lg:items-start",
+    dimmed && "transition-opacity md:opacity-45",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
 function CollectionBodyRow(p: {
   readonly context: UiComponentContext;
   readonly raw: UiCollectionViewProps;
@@ -312,11 +321,10 @@ function CollectionBodyRow(p: {
   readonly pageProps: Parameters<typeof PaginationBar>[0];
   readonly boardSummaryOpen: boolean;
   readonly onCloseBoardSummary: () => void;
+  readonly dimmed: boolean;
 }): ReactElement {
   const showBoard = p.settings.display === "board" && p.raw.data.rows.length > 0 && p.boardSummaryOpen;
-  const rowCls = showBoard
-    ? "flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-start"
-    : "flex min-w-0 flex-1 flex-col";
+  const rowCls = bodyRowClass(showBoard, p.dimmed);
   return (
     <div className={rowCls}>
       <BodyMain
@@ -369,6 +377,7 @@ function CollectionBody(p: BodyProps): ReactElement {
         pageProps={pageProps}
         boardSummaryOpen={p.boardSummaryOpen}
         onCloseBoardSummary={p.onCloseBoardSummary}
+        dimmed={Boolean(p.inspector)}
       />
       {p.inspector ? (
         <InspectorOverlay anchor={anchor}>
@@ -507,7 +516,7 @@ export default function CollectionViewComponent({
   const s = useCollectionUiState(raw);
   const inspector = s.panel === "columns" || s.panel === "view" ? s.panel : null;
   return (
-    <div className="ui-collection-view flex min-w-0 flex-col gap-3 pb-4" data-testid="collection-view">
+    <div className="ui-collection-view flex min-w-0 flex-col gap-2 pb-4" data-testid="collection-view">
       {raw.hideChrome ? <LiveStreamToggle context={context} raw={raw} /> : null}
       {raw.columnsOnly ? <ColumnsButton context={context} state={s} /> : null}
       <ChromeHeader context={context} raw={raw} state={s} />
