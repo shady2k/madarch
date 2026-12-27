@@ -16,7 +16,7 @@ import {
   type UiRecordSummaryProps,
 } from "@madarch/contract-ui";
 import { AroundRelations } from "./around.tsx";
-import { EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
+import { BackToListAction, EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
 import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { extractLabelMap, FormatValue, safeText } from "./format-value.tsx";
@@ -123,7 +123,7 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         <RecordHeader
           variant="entity"
           title={model.title}
-          trail={crumbs}
+          breadcrumbs={<BackToListAction context={context} />}
           {...(metadata ? { metadata } : {})}
           {...(titleControl ? { titleControl } : {})}
           actions={headerActions}
@@ -139,7 +139,12 @@ export function TitleRegion({ context, model, binding, actions }: RegionBaseProp
         breadcrumbs={<Breadcrumb items={crumbs} />}
         {...(metadata ? { metadata } : {})}
         {...(titleControl ? { titleControl } : {})}
-        actions={headerActions}
+        actions={
+          <>
+            {headerActions}
+            <BackToListAction context={context} />
+          </>
+        }
       />
     </div>
   );

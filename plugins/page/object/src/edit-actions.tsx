@@ -117,7 +117,7 @@ function AboutTypeAction({
   );
 }
 
-function BackToListAction({ context }: { readonly context: UiComponentContext }): ReactElement {
+export function BackToListAction({ context }: { readonly context: UiComponentContext }): ReactElement {
   const href = returnHref(context);
   if (context.hasReactComponent?.("ui.action-binding") === true) {
     const ActionBinding = context.component<UiActionBindingProps>("ui.action-binding");
@@ -138,7 +138,6 @@ export function TitleActions({
     <div className="flex flex-wrap items-center gap-2">
       {actions?.canEdit ? <EditDialog context={context} actions={actions} /> : null}
       {actions && catalog ? <AboutTypeAction context={context} href={catalog.typeHref} /> : null}
-      <BackToListAction context={context} />
     </div>
   );
 }

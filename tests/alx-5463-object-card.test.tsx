@@ -241,7 +241,7 @@ function emptyRepository(): UiObjectModel {
   };
 }
 
-test("AroundRelations groups relations with counts, paginates, renders diagram, and hides empty", () => {
+test("AroundRelations groups relations with counts, paginates, offers a collapsed diagram, and hides empty", () => {
   const ctx = makeContext();
   const emptyModel = emptyRepository();
   assert.equal(renderToStaticMarkup(createElement(RelationsRegion, { context: ctx, model: emptyModel })), "");
@@ -257,8 +257,7 @@ test("AroundRelations groups relations with counts, paginates, renders diagram, 
   assert.match(html, /data-around="1"/);
   assert.match(html, /data-around-count="45"/);
   assert.match(html, /Files · 45/);
-  assert.match(html, /data-diagram-frame="mermaid"/);
-  assert.match(html, /center --&gt; g0/);
+  assert.match(html, /data-disclosure="Relation graph"/);
   assert.match(html, /file-0\.ts/);
   assert.match(html, /file-19\.ts/);
   assert.doesNotMatch(html, /file-20\.ts/);

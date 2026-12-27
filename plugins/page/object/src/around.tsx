@@ -261,6 +261,7 @@ export function AroundRelations({
   if (groups.length === 0) return null;
 
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   const canDiagram = context.hasReactComponent?.("ui.diagram-frame") === true;
   return (
     <section data-region="relations" data-around="1" className="flex flex-col gap-3">
@@ -269,7 +270,11 @@ export function AroundRelations({
         <div className="flex min-w-0 flex-col gap-2">
           <AroundGroupRows context={context} groups={groups} queryHrefs={queryHrefs} origin={model.ref} />
         </div>
-        {canDiagram ? <AroundDiagram context={context} title={model.title} groups={groups} /> : null}
+        {canDiagram ? (
+          <Disclosure label={t("around-diagram")}>
+            <AroundDiagram context={context} title={model.title} groups={groups} />
+          </Disclosure>
+        ) : null}
       </div>
     </section>
   );
