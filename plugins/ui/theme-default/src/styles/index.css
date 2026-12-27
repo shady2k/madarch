@@ -1724,16 +1724,25 @@ likec4-view,
   stroke: var(--border-strong) !important;
 }
 
+.diagram-mermaid-browser > svg .node[data-look][data-color-id] .outer-path path,
+.diagram-mermaid-browser > svg .node .outer-path path {
+  fill: var(--surface-card) !important;
+  stroke: var(--border-strong) !important;
+}
+
+.diagram-mermaid-browser > svg .node[data-look][data-color-id] .row-rect-odd path,
 .diagram-mermaid-browser > svg .row-rect-odd path {
   fill: var(--surface-card) !important;
   stroke: var(--border-strong) !important;
 }
 
+.diagram-mermaid-browser > svg .node[data-look][data-color-id] .row-rect-even path,
 .diagram-mermaid-browser > svg .row-rect-even path {
   fill: var(--surface-zebra) !important;
   stroke: var(--border-strong) !important;
 }
 
+.diagram-mermaid-browser > svg .node[data-look][data-color-id] .divider path,
 .diagram-mermaid-browser > svg .divider path {
   stroke: var(--border-strong) !important;
   fill: none !important;
