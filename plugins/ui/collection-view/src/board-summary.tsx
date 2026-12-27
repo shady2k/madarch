@@ -45,7 +45,7 @@ export function BoardSummaryPanel(p: BoardSummaryProps): ReactElement {
   return (
     <aside
       aria-label={t("board-summary-title")}
-      className="flex w-full shrink-0 flex-col self-start rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4 lg:w-[290px]"
+      className="flex w-full shrink-0 flex-col self-start rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4 lg:sticky lg:top-4 lg:w-[290px]"
       data-testid="board-summary-panel"
     >
       <div className="flex items-center justify-between gap-2 pb-3">
