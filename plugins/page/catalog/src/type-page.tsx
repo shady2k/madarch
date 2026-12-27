@@ -55,7 +55,7 @@ function TypeMetadataRow({
         {items.map((item) => (
           <div key={item.id} className="flex min-w-0 items-baseline gap-1">
             <dt className="shrink-0 text-muted">{String(item.label)}:</dt>
-            <dd className={item.mono ? "m-0 break-all font-mono text-ink" : "m-0 break-words text-ink"}>
+            <dd className={item.mono ? "m-0 break-words font-mono text-ink" : "m-0 break-words text-ink"}>
               {String(item.value)}
             </dd>
           </div>
@@ -139,7 +139,7 @@ function RelationBadgesList({
 }
 
 const RELATION_COL_CLASS =
-  "flex min-w-0 flex-col gap-0.5 px-2.5 py-1 min-[741px]:gap-1 min-[741px]:px-2.5 min-[741px]:py-1.5";
+  "flex min-w-0 flex-col gap-0.5 px-2 py-1 min-[741px]:gap-1 min-[741px]:px-2.5 min-[741px]:py-1.5";
 const TYPE_PAGE_CLASS = "cat-preview flex min-w-0 flex-col gap-1.5 text-body text-ink min-[741px]:gap-2";
 const TYPE_SECTION_CLASS = "flex min-w-0 flex-col gap-0.5 min-[741px]:gap-1";
 
@@ -194,9 +194,9 @@ function RelationGroupColumn({
   ) : null;
   return (
     <div data-testid={`type-relations-${id}`} className={RELATION_COL_CLASS}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-meta font-semibold text-ink">{relationGroupTitle(id)}</span>
-        <div className="flex shrink-0 items-center gap-2">
+      <div className="flex items-center justify-between gap-1.5">
+        <span className="min-w-0 whitespace-nowrap text-meta font-semibold text-ink">{relationGroupTitle(id)}</span>
+        <div className="flex shrink-0 items-center gap-1.5">
           {toggle ? <span className="inline-flex min-[741px]:hidden">{toggle}</span> : null}
           <Badge variant="neutral">{displayItems.length}</Badge>
         </div>
