@@ -92,13 +92,13 @@ async function execBatch(
     return finT(t, p, batch.commitSha, msg);
   }
 }
-async function resolveRequiredOwners(
+async function resolveRequiredParentGroups(
   s: RunState,
   producers: readonly FP.AnyProducer[],
   requestedKinds?: readonly string[],
-): Promise<Record<string, readonly string[]>> {
+): Promise<Record<string, readonly (readonly string[])[]>> {
   const kindByPrefix = new Map([...s.catalog.writable.entries()].map(([k, pf]) => [pf, k]));
-  const owners: Record<string, readonly string[]> = {};
+  const groups: Record<string, readonly (readonly string[])[]> = {};
   const hasWildcard = !requestedKinds && producers.some((p) => p.produces === "*");
   const producedKinds = new Set(
     producers.flatMap((p) => (p.produces === "*" ? [...s.catalog.writable.keys()] : [...p.produces])),
@@ -114,21 +114,19 @@ async function resolveRequiredOwners(
     const prefix = s.catalog.writable.get(kind);
     if (!prefix) continue;
     const sc = await loadSchema(s, prefix);
-    const parents = new Set<string>();
+    const parents: string[][] = [];
     for (const dependency of sc?.dag?.dependencies ?? []) {
-      for (const target of dependency.targets) {
-        const parent = kindByPrefix.get(target);
-        if (!parent || (dependency.requiredForFillOnly && !producedKinds.has(parent))) continue;
-        if (dependency.targets.length > 1 && !producedKinds.has(parent)) continue;
-        parents.add(parent);
-      }
+      const targets = dependency.targets.map((target) => kindByPrefix.get(target) ?? target);
+      const produced = targets.filter((parent) => producedKinds.has(parent));
+      if (dependency.requiredForFillOnly && !produced.length) continue;
+      // Prefer selected producers to gap-fill nodes for alternatives.
+      const candidates = produced.length ? produced : targets;
+      parents.push(candidates);
+      queue.push(...candidates);
     }
-    if (parents.size) {
-      owners[kind] = [...parents];
-      queue.push(...parents);
-    }
+    if (parents.length) groups[kind] = parents;
   }
-  return owners;
+  return groups;
 }
 const withKinds = (input: F.FillRunInput, kinds: readonly string[] | undefined, requestId: string) =>
   kinds ? { ...input, kinds, requestId } : { ...input, requestId };
@@ -138,6 +136,7 @@ const mkState = (rt: FillRt, signal: AbortSignal, rp?: RunPrincipal, inv?: Opera
     ops,
     catalog: discoverKinds(rt.ops),
     refToId: new Map(),
+    committedByKind: new Map(),
     schemas: new Map(),
     signal,
     runPrincipal: rp,
@@ -180,18 +179,18 @@ async function preparePlan(
   const active = new Set(s.catalog.writable.keys());
   const planIds = deterministic ? undefined : producerIds;
   const selectedForPlan = FP.selectProducers(producers, planIds).selected;
-  const requiredOwners = await resolveRequiredOwners(s, selectedForPlan, kinds);
+  const requiredParentGroups = await resolveRequiredParentGroups(s, selectedForPlan, kinds);
   const aiAvailable = await checkAiAvailable(rt, workspaceId, s.signal);
   const unit = sourceUnit(source);
   const plan = FP.buildDagPlan(producers, active, {
     ...(planIds ? { producerIds: planIds } : {}),
     ...(kinds ? { kinds } : {}),
     ...(assignments ? { assignments } : {}),
-    requiredOwners,
+    requiredParentGroups,
     unit,
     aiAvailable,
   });
-  return { producers, active, requiredOwners, aiAvailable, unit, plan };
+  return { producers, active, requiredParentGroups, aiAvailable, unit, plan };
 }
 async function runProducer(
   s: RunState,
@@ -309,6 +308,28 @@ function createWriteLock() {
     return next;
   };
 }
+const done = (st: F.FillPlanNodeStatus) => st === "done" || st === "failed" || st === "skipped";
+function exhaustedRelationError(
+  groups: readonly (readonly (F.FillPlanNode | undefined)[])[],
+  error: string | undefined,
+): string | undefined {
+  return groups.every((group) => group.every((candidate) => !candidate || done(candidate.status))) ? error : undefined;
+}
+function* alternativeKindSets(
+  groups: readonly (readonly (F.FillPlanNode | undefined)[])[],
+  kinds: ReadonlySet<string>,
+): Generator<ReadonlySet<string>> {
+  const [group, ...rest] = groups;
+  if (!group) {
+    yield kinds;
+    return;
+  }
+  for (const kind of new Set(
+    group.filter((candidate) => candidate?.status === "done").map((candidate) => candidate?.kind),
+  )) {
+    if (kind) yield* alternativeKindSets(rest, new Set([...kinds, kind]));
+  }
+}
 async function executeRun(
   rt: FillRt,
   input: F.FillRunInput,
@@ -321,7 +342,7 @@ async function executeRun(
   const runAc = new AbortController();
   const effSignal = AbortSignal.any([signal, runAc.signal]);
   const s = mkState(rt, effSignal, rp, inv);
-  const { producers, requiredOwners, plan } = await preparePlan(
+  const { producers, requiredParentGroups, plan } = await preparePlan(
     rt,
     s,
     input.scope.graphId,
@@ -447,7 +468,7 @@ async function executeRun(
         const queue = [...set];
         while (queue.length > 0) {
           const k = queue.shift()!;
-          for (const owner of requiredOwners[k] ?? []) {
+          for (const owner of (requiredParentGroups[k] ?? []).flat()) {
             if (set.has(owner)) continue;
             set.add(owner);
             queue.push(owner);
@@ -623,7 +644,6 @@ async function executeRun(
   };
 
   // Bounded-concurrency DAG scheduler
-  const done = (st: F.FillPlanNodeStatus) => st === "done" || st === "failed" || st === "skipped";
   const runNode = async (id: string) => {
     const n = nodeMap.get(id)!;
     setNode(id, { status: "running" });
@@ -647,6 +667,28 @@ async function executeRun(
     emitter.log(status === "failed" ? "error" : "info", n.pluginId, `Finished ${n.title}: ${status}`, id);
   };
 
+  const checkAlternativeRelations = (
+    alternatives: readonly (readonly (F.FillPlanNode | undefined)[])[],
+    depKinds: ReadonlySet<string>,
+  ) => {
+    if (!alternatives.length) return { ready: true };
+    let viable = false;
+    let flush = false;
+    let error: string | undefined;
+    let notDoneKinds: Set<string> | undefined;
+    for (const kinds of alternativeKindSets(alternatives, depKinds)) {
+      const failed = findFailedCrossRelation(kinds);
+      if (failed) {
+        error ??= failed.message;
+        continue;
+      }
+      viable = true;
+      if (!hasPendingCrossRelation(kinds)) return { ready: true };
+      notDoneKinds ??= getNotDoneKinds();
+      flush ||= hasReadyCrossRelation(kinds, notDoneKinds);
+    }
+    return { ready: false, flush, error: viable ? undefined : exhaustedRelationError(alternatives, error) };
+  };
   while (true) {
     if (emitter.failed()) {
       runAc.abort(new Error("Progress log write failed"));
@@ -664,7 +706,13 @@ async function executeRun(
       }
       const depNodes = n.dependsOn.map((d) => nodeMap.get(d));
       const depStates = depNodes.map((dn) => dn?.status ?? "skipped");
-      if (depStates.some((st) => st === "failed" || st === "skipped")) {
+      const alternatives = (n.dependsOnAny ?? []).map((group) => group.map((id) => nodeMap.get(id)));
+      if (
+        depStates.some((st) => st === "failed" || st === "skipped") ||
+        alternatives.some((group) =>
+          group.every((candidate) => !candidate || candidate.status === "failed" || candidate.status === "skipped"),
+        )
+      ) {
         setNode(n.id, { status: "skipped", skipReason: "dependency_unavailable" });
         progressed = true;
         continue;
@@ -697,6 +745,13 @@ async function executeRun(
         }
         continue;
       }
+      const parentRelations = checkAlternativeRelations(alternatives, depKinds);
+      if (parentRelations.flush) blockedByReadyRelation = true;
+      if (parentRelations.error) {
+        setNode(n.id, { status: "skipped", skipReason: "dependency_unavailable", error: parentRelations.error });
+        progressed = true;
+      }
+      if (!parentRelations.ready) continue;
       if (n.status === "waiting") {
         setNode(n.id, { status: "pending" });
         progressed = true;
