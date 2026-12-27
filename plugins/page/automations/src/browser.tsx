@@ -3,14 +3,13 @@ import {
   hashHref,
   type JsonValue,
   type UiAlertProps,
+  type UiAutomationWorkspaceProps,
   type UiSkeletonProps,
   type UiButtonProps,
   type UiCollectionRowControls,
   type UiCollectionViewProps,
   type UiComponentContext,
-  type UiPageHeaderProps,
   type UiReactComponentProps,
-  type UiTabsProps,
 } from "@madarch/contract-ui";
 import { RuleEditor } from "./editor.tsx";
 import { usePage, type Page } from "./model.ts";
@@ -257,9 +256,8 @@ function ErrorToast({ ctx, page }: { readonly ctx: UiComponentContext; readonly 
   );
 }
 function AutomationList({ ctx, b, page }: { ctx: UiComponentContext; b: Bindings | undefined; page: Page }) {
-  const [Header, Tabs, Alert] = [
-    ctx.component<UiPageHeaderProps>("ui.page-header"),
-    ctx.component<UiTabsProps>("ui.tabs"),
+  const [Workspace, Alert] = [
+    ctx.component<UiAutomationWorkspaceProps>("ui.automation-workspace"),
     ctx.component<UiAlertProps>("ui.alert"),
   ];
   const items = [
@@ -271,11 +269,14 @@ function AutomationList({ ctx, b, page }: { ctx: UiComponentContext; b: Bindings
     page.refresh();
   };
   return (
-    <section className="mx-auto w-full min-w-0">
-      <Header title={t("title")} actions={createBtn(ctx, b, page)}>
-        <Tabs activeId={page.tab} label={t("title")} onSelect={page.select} items={items} />
-      </Header>
-      <ErrorToast ctx={ctx} page={page} />
+    <Workspace
+      title={t("title")}
+      tabs={items}
+      activeTab={page.tab}
+      onSelectTab={page.select}
+      actions={createBtn(ctx, b, page)}
+      notice={<ErrorToast ctx={ctx} page={page} />}
+    >
       {b ? <Rows ctx={ctx} b={b} page={page} /> : <Alert variant="problem">{t("load-error")}</Alert>}
       {b && page.editor && (
         <RuleEditor
@@ -288,7 +289,7 @@ function AutomationList({ ctx, b, page }: { ctx: UiComponentContext; b: Bindings
           saved={saved}
         />
       )}
-    </section>
+    </Workspace>
   );
 }
 

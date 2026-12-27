@@ -16,7 +16,7 @@ export function record(value: unknown): Record<string, unknown> | undefined {
 
 export function text(value: unknown): string {
   if (typeof value === "string") return value;
-  if (value === undefined) return "—";
+  if (value === undefined || value === null) return "—";
   return JSON.stringify(value, undefined, 2);
 }
 

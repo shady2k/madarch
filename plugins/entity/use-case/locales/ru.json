@@ -1,14 +1,14 @@
 {
   "description": "Участники и последовательность шагов",
   "field-goal": "Цель",
-  "field-identifier": "Идентификатор",
-  "field-name": "Имя",
+  "field-identifier": "Код",
+  "field-name": "Название",
   "field-participants": "Участники",
   "field-postconditions": "Постусловия",
   "field-preconditions": "Предусловия",
-  "field-steps": "Шаги",
+  "field-steps": "Основной сценарий",
   "menu": "Сценарии использования",
-  "participants": "Участники (JSON)",
+  "participants": "Участники",
   "rel-doc.use-case-system:forward": "Принадлежит программной системе",
   "rel-doc.use-case-system:inverse": "Содержит сценарий использования",
   "rel-documents:forward": "Документирует",
@@ -22,6 +22,8 @@
   "rel-refines:forward": "Уточняет",
   "rel-refines:inverse": "Входящая: Уточняет",
   "space": "Сущности",
-  "steps": "Шаги (JSON)",
-  "title": "Сценарии использования"
+  "steps": "Основной сценарий",
+  "title": "Сценарии использования",
+  "field-alternativeFlows": "Альтернативные потоки",
+  "alternativeFlows": "Альтернативные потоки"
 }

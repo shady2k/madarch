@@ -1,12 +1,12 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "dependencies",
   prefix: "file",
   catalogId: "spdx.file",
   kind: "code.file",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "file-",
   titleField: "path",
   fields: {
     path: {
@@ -15,10 +15,12 @@ export const schema = {
     mode: {
       type: "text",
       nullable: true,
+      technical: true,
     },
     blob: {
       type: "text",
       nullable: true,
+      technical: true,
     },
     bytes: {
       type: "bigint",
@@ -59,6 +61,7 @@ export const schema = {
     removed_at: {
       type: "timestamp",
       nullable: true,
+      technical: true,
     },
   },
   key: ["path"],

@@ -1,13 +1,13 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "crosscutting-concept",
   catalogId: "arc42.crosscutting-concept",
   kind: "arc42.crosscutting-concept",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "xcc-",
   titleField: "name",
   summaryField: "description",
   fields: {
