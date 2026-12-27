@@ -4,7 +4,6 @@ import type {
   UiButtonProps,
   UiComponentContext,
   UiInlineContentProps,
-  UiReactComponentProps,
   UiStackProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -179,24 +178,13 @@ function renderRecordList(
     ...new Set(rows.flatMap((row) => (row && typeof row === "object" && !Array.isArray(row) ? Object.keys(row) : []))),
   ];
   const columnLabels = Object.fromEntries(columns.map((key) => [key, columnLabel?.(key) ?? key]));
-  const Table = context.component<UiReactComponentProps>("ui.table");
+  const Table = context.component("ui.table");
   const Header = context.component("ui.page-header");
   const Stack = context.component<UiStackProps>("ui.stack");
   return (
     <Stack gap={1.5}>
       {title ? <Header variant="section" title={title} /> : null}
-      <Table
-        context={{
-          ...context,
-          props: {
-            rows,
-            columns,
-            columnLabels,
-            hideRecordCount: true,
-            ...(columns[0] ? { titleField: columns[0] } : {}),
-          },
-        }}
-      />
+      <Table rows={rows} columns={columns} columnLabels={columnLabels} hideRecordCount titleField={columns[0]} />
     </Stack>
   );
 }
