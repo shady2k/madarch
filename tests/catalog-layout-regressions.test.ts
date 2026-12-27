@@ -24,7 +24,7 @@ import { createThemeDefault } from "../plugins/ui/theme-default/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import PluginSwitch from "../plugins/ui/plugin-switch/src/browser.tsx";
-import SegmentedChoice from "../plugins/ui/segmented-choice/src/browser.tsx";
+import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import Tooltip from "../plugins/ui/tooltip/src/browser.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
 import CatalogView from "../plugins/page/catalog/src/browser.tsx";
@@ -78,7 +78,7 @@ const WIDGETS = Object.entries({
   "ui.skeleton": SkeletonPlugin,
   "ui.plugin-directory": PluginDirectory,
   "ui.plugin-switch": PluginSwitch,
-  "ui.segmented-choice": SegmentedChoice,
+  "ui.tabs": TabsPlugin,
   "ui.tooltip": Tooltip,
   "ui.alert": Alert,
   "page.catalog": CatalogView,

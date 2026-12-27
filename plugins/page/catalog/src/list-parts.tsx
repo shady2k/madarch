@@ -7,7 +7,7 @@ import {
   type UiInputProps,
   type UiPluginDirectoryItem,
   type UiPluginDirectoryProps,
-  type UiSegmentedChoiceProps,
+  type UiTabsProps,
   type UiTextProps,
   type UiTooltipProps,
 } from "@madarch/contract-ui";
@@ -115,7 +115,13 @@ export function CatalogDirectory(p: DirectoryProps): ReactElement {
   );
 }
 
-function ServiceFilter({ context, state }: { readonly context: UiComponentContext; readonly state: CatalogState }) {
+export function CatalogServiceFilter({
+  context,
+  state,
+}: {
+  readonly context: UiComponentContext;
+  readonly state: CatalogState;
+}): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Button
@@ -123,7 +129,7 @@ function ServiceFilter({ context, state }: { readonly context: UiComponentContex
       size="sm"
       aria-pressed={state.showingService}
       data-testid="catalog-service"
-      className="h-[var(--control-page)]"
+      className="h-[var(--control-page)] shrink-0 whitespace-nowrap min-[1180px]:w-full min-[1180px]:justify-start"
       onClick={state.toggleService}
     >
       {t("service-types")}
@@ -134,7 +140,7 @@ function ServiceFilter({ context, state }: { readonly context: UiComponentContex
 const statusLabel = (value: string) =>
   t(value === "active" ? "status-active" : value === "available" ? "status-available" : "status-all");
 
-function CatalogSummary({
+export function CatalogSummary({
   context,
   summary,
 }: {
@@ -144,12 +150,12 @@ function CatalogSummary({
   const Text = context.hasReactComponent?.("ui.text") ? context.component<UiTextProps>("ui.text") : undefined;
   if (Text)
     return (
-      <Text size="small" tone="secondary" tabular pushed className="whitespace-nowrap" data-testid="catalog-summary">
+      <Text size="small" tone="secondary" tabular className="shrink-0 whitespace-nowrap" data-testid="catalog-summary">
         {summary}
       </Text>
     );
   return (
-    <span className="ml-auto whitespace-nowrap tabular-nums text-small text-secondary" data-testid="catalog-summary">
+    <span className="shrink-0 whitespace-nowrap tabular-nums text-small text-secondary" data-testid="catalog-summary">
       {summary}
     </span>
   );
@@ -169,7 +175,7 @@ export function CatalogSearch({
       aria-label={t("search-placeholder")}
       placeholder={t("search-placeholder")}
       value={state.query}
-      className="w-full min-w-0 min-[741px]:max-w-[460px] min-[741px]:flex-1"
+      className="min-w-0 flex-1 min-[1180px]:max-w-[460px]"
       onChange={(event) => {
         state.setQuery(event.target.value);
       }}
@@ -177,47 +183,41 @@ export function CatalogSearch({
   );
 }
 
-export function CatalogFilters({
+export function CatalogStatusTabs({
   context,
   state,
-  showServiceFilter,
 }: {
   readonly context: UiComponentContext;
   readonly state: CatalogState;
-  readonly showServiceFilter: boolean;
 }): ReactElement {
-  const SegmentedChoice = context.component<UiSegmentedChoiceProps>("ui.segmented-choice");
+  const Tabs = context.component<UiTabsProps>("ui.tabs");
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-      <SegmentedChoice
-        label={t("status-label")}
-        testId="catalog-status"
-        size="compact"
-        fit
-        className="max-w-full"
-        value={state.selected}
-        options={state.statuses.map((value) => ({ value, label: statusLabel(value) }))}
-        onChange={state.pickStatus}
-      />
-      {showServiceFilter ? <ServiceFilter context={context} state={state} /> : null}
-      <CatalogSummary context={context} summary={formatAreaCounts(state.visible)} />
-    </div>
+    <Tabs
+      label={t("status-label")}
+      testId="catalog-status"
+      activeId={state.selected}
+      fullWidth
+      className="w-full shrink-0 min-[1180px]:w-auto"
+      items={state.statuses.map((value) => ({ id: value, label: statusLabel(value) }))}
+      onSelect={state.pickStatus}
+    />
   );
 }
 
 export function CatalogToolbar({
   context,
   state,
-  showServiceFilter,
 }: {
   readonly context: UiComponentContext;
   readonly state: CatalogState;
-  readonly showServiceFilter: boolean;
 }): ReactElement {
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-      <CatalogSearch context={context} state={state} />
-      <CatalogFilters context={context} state={state} showServiceFilter={showServiceFilter} />
+    <div className="flex min-w-0 flex-col gap-3 min-[1180px]:flex-row min-[1180px]:items-center min-[1180px]:justify-between min-[1180px]:gap-4">
+      <div className="flex min-w-0 items-center gap-2.5 min-[1180px]:flex-1">
+        <CatalogSearch context={context} state={state} />
+        <CatalogSummary context={context} summary={formatAreaCounts(state.visible)} />
+      </div>
+      <CatalogStatusTabs context={context} state={state} />
     </div>
   );
 }

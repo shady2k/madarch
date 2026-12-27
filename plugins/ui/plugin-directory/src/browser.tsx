@@ -182,14 +182,22 @@ function RowSwitch({
 }: RowProps & { readonly detailsOnRequest: boolean | undefined }): ReactElement | null {
   if (!item.state) return null;
   const Switch = context.component<UiPluginSwitchProps>("ui.plugin-switch");
+  const inline = detailsOnRequest === true;
   return (
-    <div className="col-start-2 row-start-1 justify-self-end md:col-start-5 md:row-start-1">
+    <div className={inline ? "contents" : "col-start-2 row-start-1 justify-self-end md:col-start-5 md:row-start-1"}>
       <Switch
         state={item.state}
         {...(item.dependenciesToEnable ? { dependenciesToEnable: item.dependenciesToEnable } : {})}
         {...(item.dependents ? { dependents: item.dependents } : {})}
         {...(item.retainsRecords ? { retainsRecords: item.retainsRecords } : {})}
         {...(detailsOnRequest !== undefined ? { detailsOnRequest } : {})}
+        {...(inline
+          ? {
+              detailsInline: true,
+              toggleClassName: "col-start-2 row-start-1 justify-self-end md:col-start-5 md:row-start-1",
+              detailsClassName: "col-span-full mt-1.5 w-full",
+            }
+          : {})}
         label={item.label}
         onChange={(enabled) => {
           onChange(item.id, enabled);

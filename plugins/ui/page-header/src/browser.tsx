@@ -2,7 +2,7 @@ import { createElement, type HTMLAttributes, type ReactElement, type ReactNode }
 import { cn, type UiPageHeaderProps, type UiReactComponentProps } from "@madarch/contract-ui";
 
 const HEADING_SIZE = "!text-[21px] min-[741px]:!text-[26px]";
-const SANS_HEADING = "![font-family:var(--font-sans)] !text-[24px] !leading-[1.25]";
+const SANS_HEADING = "![font-family:var(--font-sans)] !text-[20px] min-[741px]:!text-[24px] !leading-[1.25]";
 const SERIF_HEADING = `leading-[var(--fs-h1-line)] [font-family:var(--font-serif)] ${HEADING_SIZE}`;
 const SECTION_HEADING =
   "m-0 break-words [overflow-wrap:anywhere] text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-serif)]";

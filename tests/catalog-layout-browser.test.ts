@@ -366,7 +366,7 @@ async function verifyPluginSwitch(page: CdpPage, server: Awaited<ReturnType<type
   })()`);
   await page.waitFor(`${control}?.getAttribute("aria-checked") === "false"`);
   await clickCenter(page, select('[data-testid="catalog-status-available"]'));
-  await page.waitFor(`${select('[data-testid="catalog-status-available"]')}?.getAttribute("data-state") === "on"`);
+  await page.waitFor(`${select('[data-testid="catalog-status-available"]')}?.getAttribute("data-state") === "active"`);
   await clickCenter(page, control);
   await page.waitFor(`${control}?.getAttribute("aria-checked") === "true"`);
   const records = JSON.stringify(await server.invoke("requirement.list", {}));
