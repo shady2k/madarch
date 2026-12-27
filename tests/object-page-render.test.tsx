@@ -27,6 +27,11 @@ function copyKeyStub(p: Record<string, unknown>): ReactElement {
   return p.iconOnly ? button : createElement("span", null, value, button);
 }
 
+function entityPageStub(props: Record<string, unknown>): ReactElement {
+  const context = { props, component: () => () => createElement("button") };
+  return createElement(EntityPagePlugin as never, { context, props } as never);
+}
+
 function makeStubComponents(missing = new Set<string>()) {
   const map: Record<string, UiComponentType> = {
     "ui.page-header": (p: Record<string, unknown>) =>
@@ -57,11 +62,7 @@ function makeStubComponents(missing = new Set<string>()) {
     "ui.copy-key": copyKeyStub,
     "ui.badge": (p: Record<string, unknown>) => createElement("span", null, p.children as ReactElement),
     "ui.alert": (p: Record<string, unknown>) => createElement("div", { role: "alert" }, str(p.children)),
-    "ui.entity-page": (p: Record<string, unknown>) =>
-      createElement(
-        EntityPagePlugin as never,
-        { context: { props: p, component: () => () => createElement("button") } as never, props: p } as never,
-      ),
+    "ui.entity-page": entityPageStub,
   };
   return {
     hasReactComponent: (id: string) => !missing.has(id) && Object.hasOwn(map, id),
