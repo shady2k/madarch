@@ -1,11 +1,13 @@
-import { localization } from "@madarch/contract-i18n";
-import { useState, type ReactElement, type ReactNode } from "react";
+import { localization, lookupLabel } from "@madarch/contract-i18n";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import {
+  schemaPresentation,
   type QuerySort,
   type UiButtonProps,
   type UiCollectionMessageProps,
   type UiCollectionViewProps,
   type UiComponentContext,
+  type UiIconProps,
   type UiReactComponentProps,
   type ViewSpec,
 } from "@madarch/contract-ui";
@@ -110,6 +112,26 @@ interface BodyProps {
   readonly onClose: () => void;
 }
 
+function emptyActionNode(context: UiComponentContext, empty: NonNullable<UiCollectionViewProps["empty"]>): ReactNode {
+  if (empty.action) return empty.action as ReactNode;
+  if (!empty.reset) return undefined;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button type="button" variant="outline" size="sm" onClick={empty.reset}>
+      {t("reset-filters")}
+    </Button>
+  );
+}
+
+const EMPTY_STATE_CLASS =
+  "min-h-[clamp(18rem,55dvh,32rem)] w-full flex-1 items-center justify-center gap-2 px-4 py-12 text-center";
+
+function EmptyIcon({ context }: { readonly context: UiComponentContext }): ReactElement | null {
+  if (!context.hasReactComponent?.("ui.icon")) return null;
+  const Icon = context.component<UiIconProps>("ui.icon");
+  return <Icon name="file-text" size={32} className="mb-1 text-muted" />;
+}
+
 function MessageEmpty({
   context,
   empty,
@@ -118,20 +140,20 @@ function MessageEmpty({
   readonly empty: NonNullable<UiCollectionViewProps["empty"]>;
 }): ReactElement {
   const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
-  const Button = context.component<UiButtonProps>("ui.button");
-  const action = empty.reset ? (
-    <Button type="button" variant="outline" size="sm" onClick={empty.reset}>
-      {t("reset-filters")}
-    </Button>
-  ) : undefined;
+  const action = emptyActionNode(context, empty);
+  const testId = empty.testId ?? "collection-empty";
   return (
-    <Message
-      kind="empty"
-      title={empty.title}
-      {...(empty.description ? { description: empty.description } : {})}
-      testId={empty.testId ?? "collection-empty"}
-      {...(action ? { action } : {})}
-    />
+    <div className={`flex flex-col ${EMPTY_STATE_CLASS}`} data-testid={testId}>
+      <EmptyIcon context={context} />
+      <Message
+        kind="empty"
+        title={empty.title}
+        className="items-center gap-2 text-center"
+        {...(empty.description ? { description: empty.description } : {})}
+        testId={`${testId}-message`}
+        {...(action ? { action } : {})}
+      />
+    </div>
   );
 }
 
@@ -142,23 +164,20 @@ function CollectionEmpty({
   context: UiComponentContext;
   empty: NonNullable<UiCollectionViewProps["empty"]>;
 }) {
-  const Button = context.component<UiButtonProps>("ui.button");
   if (context.hasReactComponent?.("ui.collection-message")) {
     return <MessageEmpty context={context} empty={empty} />;
   }
+  const action = emptyActionNode(context, empty);
   return (
     <div
       role="status"
-      className="flex flex-col items-start gap-1.5 py-8"
+      className={`flex flex-col ${EMPTY_STATE_CLASS}`}
       {...(empty.testId ? { "data-testid": empty.testId } : {})}
     >
+      <EmptyIcon context={context} />
       <p className="m-0 text-body font-medium text-ink">{empty.title}</p>
       {empty.description ? <p className="m-0 text-small text-secondary">{empty.description}</p> : null}
-      {empty.reset ? (
-        <Button type="button" variant="outline" size="sm" onClick={empty.reset}>
-          {t("reset-filters")}
-        </Button>
-      ) : null}
+      {action ? <div className="mt-1">{action}</div> : null}
     </div>
   );
 }
@@ -182,8 +201,68 @@ function CursorMore({ context, raw }: Pick<BodyProps, "context" | "raw">) {
   );
 }
 
+function measureInspectorAnchor(body: HTMLDivElement | null, inspector: "columns" | "view") {
+  if (!body) return { top: undefined, right: undefined };
+  const bodyRect = body.getBoundingClientRect();
+  const top = Math.max(0, Math.round(bodyRect.top));
+  const trigger = body
+    .closest("[data-testid='collection-view']")
+    ?.querySelector<HTMLElement>(`[data-testid="view-tool-${inspector}"]`);
+  const triggerRect = trigger?.getBoundingClientRect();
+  const right =
+    bodyRect.width && triggerRect?.width ? Math.max(0, Math.round(bodyRect.right - triggerRect.right)) : undefined;
+  return { top, right };
+}
+
+function useInspectorAnchor(inspector: "columns" | "view" | null) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [rightOffset, setRightOffset] = useState<number | undefined>(undefined);
+  const [topOffset, setTopOffset] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (!inspector) {
+      setRightOffset(undefined);
+      setTopOffset(undefined);
+      return;
+    }
+    const update = () => {
+      const next = measureInspectorAnchor(bodyRef.current, inspector);
+      setTopOffset(next.top);
+      setRightOffset(next.right);
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [inspector]);
+  return { bodyRef, rightOffset, topOffset };
+}
+
+function InspectorOverlay(p: {
+  readonly rightOffset: number | undefined;
+  readonly topOffset: number | undefined;
+  readonly children: ReactNode;
+}): ReactElement {
+  const style = {
+    ...(p.rightOffset !== undefined ? { "--inspector-right": `${String(p.rightOffset)}px` } : {}),
+    ...(p.topOffset !== undefined ? { "--inspector-top": `${String(p.topOffset)}px` } : {}),
+  } as CSSProperties;
+  return (
+    <div
+      style={style}
+      className="fixed inset-x-3 top-[var(--inspector-top,18rem)] z-40 max-h-[calc(100dvh-var(--inspector-top,18rem)-1rem)] overflow-y-auto md:absolute md:inset-x-auto md:right-[var(--inspector-right,0px)] md:top-0 md:z-30 md:max-h-none md:w-[322px] md:overflow-visible"
+      data-testid="view-inspector-overlay"
+    >
+      {p.children}
+    </div>
+  );
+}
+
 function CollectionBody(p: BodyProps): ReactElement {
   const { raw, settings } = p;
+  const { bodyRef, rightOffset, topOffset } = useInspectorAnchor(p.inspector);
   const onSort = (f: string) => {
     p.emit({ sort: toggleSort(settings.sort, f) });
   };
@@ -200,8 +279,8 @@ function CollectionBody(p: BodyProps): ReactElement {
   };
   const inspProps = { context: p.context, raw, settings, columns: p.columns, onPreview: p.emit, onClose: p.onClose };
   return (
-    <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start">
-      <div className="min-w-0 flex-1">
+    <div ref={bodyRef} className="relative flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         {raw.empty && !raw.data.rows.length ? (
           <CollectionEmpty context={p.context} empty={raw.empty} />
         ) : (
@@ -210,9 +289,9 @@ function CollectionBody(p: BodyProps): ReactElement {
         {raw.pagination ? <CursorMore context={p.context} raw={raw} /> : <PaginationBar {...pageProps} />}
       </div>
       {p.inspector ? (
-        <div className="order-first md:order-none">
+        <InspectorOverlay rightOffset={rightOffset} topOffset={topOffset}>
           <InspectorSlot {...inspProps} section={p.inspector} />
-        </div>
+        </InspectorOverlay>
       ) : null}
     </div>
   );
@@ -264,11 +343,36 @@ function ColumnsButton({
     </Button>
   );
 }
-function localizeFields(input: UiCollectionViewProps): UiCollectionViewProps {
+function lookupFieldLabel(
+  fieldKey: string,
+  descriptor: UiComponentContext["operations"][number] | undefined,
+): string | undefined {
+  const key = `field-${encodeURIComponent(fieldKey)}`;
+  const plugin = descriptor ? `entity.${descriptor.owner}` : "ui.collection-view";
+  return (
+    lookupLabel(plugin, descriptor?.collection?.locales, key) ??
+    lookupLabel(schemaPresentation.namespace, schemaPresentation.locales, key)
+  );
+}
+
+function resolveFieldLabel(
+  field: UiCollectionViewProps["fields"][number],
+  language: string,
+  descriptor: UiComponentContext["operations"][number] | undefined,
+): string {
+  const explicit = field.labels?.[language];
+  if (explicit) return explicit;
+  if (field.label && field.label !== field.key) return field.label;
+  return lookupFieldLabel(field.key, descriptor) ?? field.label;
+}
+
+function localizeFields(input: UiCollectionViewProps, context: UiComponentContext): UiCollectionViewProps {
   const language = localization()?.language().split("-")[0] ?? "en";
+  const opName = input.data.operation;
+  const descriptor = opName ? context.operations.find(({ name }) => name === opName) : undefined;
   return {
     ...input,
-    fields: input.fields.map((field) => ({ ...field, label: field.labels?.[language] ?? field.label })),
+    fields: input.fields.map((field) => ({ ...field, label: resolveFieldLabel(field, language, descriptor) })),
   };
 }
 
@@ -276,7 +380,7 @@ export default function CollectionViewComponent({
   context,
   props,
 }: UiReactComponentProps<UiCollectionViewProps>): ReactElement {
-  const raw = localizeFields((props ?? context.props) as UiCollectionViewProps);
+  const raw = localizeFields((props ?? context.props) as UiCollectionViewProps, context);
   const s = useCollectionUiState(raw);
   const inspector = s.panel === "columns" || s.panel === "view" ? s.panel : null;
   return (
