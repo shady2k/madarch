@@ -63,6 +63,8 @@ const A = Object.fromEntries(
 );
 const opActs = (op: string) => A[op]?.split(",");
 const okOp = (acts: readonly string[] | undefined, t: string, descriptor: O.OperationDescriptor, r: CR): boolean => {
+  // The batch operation delegates every write to this same scoped operation facade.
+  if (descriptor.name === "graph.apply-evidence") return r.actions.some((action) => action !== "read");
   const kind = descriptor.registeredEntityKind;
   return (
     acts !== undefined &&
