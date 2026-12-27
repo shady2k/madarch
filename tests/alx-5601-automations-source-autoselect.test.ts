@@ -148,3 +148,37 @@ void test("multiple connected sources default to all sources and submit one run 
     host.remove();
   }
 });
+
+void test("partial failure on all sources shows queued vs pending and retry does not re-queue confirmed source", async () => {
+  const startedIds: string[] = [];
+  let failB = true;
+  const baseInvoke = sourceInvoke([
+    { id: "source-a", displayName: "Source A" },
+    { id: "source-b", displayName: "Source B" },
+  ]);
+  const invoke = async (op: string, input: unknown, signal: AbortSignal) => {
+    if (op === "automation.run.start") {
+      const sourceId = (input as { input?: { source?: { id?: string } } } | undefined)?.input?.source?.id ?? "";
+      startedIds.push(sourceId);
+      if (sourceId === "source-b" && failB) throw new Error("source B unavailable");
+      return { outcome: "committed", value: { runId: `run-${String(startedIds.length)}` } };
+    }
+    return baseInvoke(op, input, signal);
+  };
+  const host = await mountAutomations(makeContext(["automations", "fill-from-sources", "run"], invoke));
+  try {
+    await flushAsync();
+    await clickButton(host, /^Start$|^Run$/);
+    await flushAsync();
+    assert.deepEqual(startedIds, ["source-a", "source-b"]);
+    const alertText = host.textContent;
+    assert.match(alertText, /Queued: Source A|Поставлены в очередь: Source A/);
+    assert.match(alertText, /Not queued: Source B|Не поставлены: Source B/);
+    failB = false;
+    await clickButton(host, /^Start$|^Run$/);
+    await flushAsync();
+    assert.deepEqual(startedIds, ["source-a", "source-b", "source-b"]);
+  } finally {
+    host.remove();
+  }
+});

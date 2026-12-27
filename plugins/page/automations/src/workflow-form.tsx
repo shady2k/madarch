@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   record,
   type OperationDispatch,
+  type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiFormActionsProps,
@@ -40,6 +41,44 @@ const hasText = (value: unknown) => typeof value === "string" && value.trim() !=
 const validTrigger = (mode: string, fields: ReturnType<typeof triggerFields>) =>
   mode === "manual" || (mode === "event" ? hasText(fields.topic) : hasText(fields.cron));
 
+type BatchState = {
+  readonly queued: readonly string[];
+  readonly pending: readonly string[];
+};
+type StartResult = { readonly ok: boolean; readonly run?: Row; readonly batch?: BatchState };
+
+async function runStartBatch(
+  page: Page,
+  op: string | undefined,
+  id: string,
+  revision: string,
+  normalized: Row,
+  selection: NonNullable<OperationDispatch["sourceSelection"]>,
+  sourceIds: readonly string[],
+  alreadyQueued: readonly string[],
+): Promise<StartResult> {
+  const queuedSet = new Set(alreadyQueued);
+  const remaining = sourceIds.filter((sourceId) => !queuedSet.has(sourceId));
+  for (const sourceId of remaining) {
+    const result = await page.invokeResult(op, {
+      id,
+      revision,
+      input: setField(normalized, selection.path, sourceId),
+    });
+    if (!result.ok) {
+      return {
+        ok: false,
+        batch: {
+          queued: sourceIds.filter((item) => queuedSet.has(item)),
+          pending: sourceIds.filter((item) => !queuedSet.has(item)),
+        },
+      };
+    }
+    queuedSet.add(sourceId);
+  }
+  return { ok: true };
+}
+
 async function runStart(
   page: Page,
   op: string | undefined,
@@ -48,21 +87,47 @@ async function runStart(
   normalized: Row,
   selection: OperationDispatch["sourceSelection"],
   sourceIds?: readonly string[],
-): Promise<{ readonly ok: boolean; readonly run?: Row }> {
+  alreadyQueued: readonly string[] = [],
+): Promise<StartResult> {
   if (selection && sourceIds && sourceIds.length > 0) {
-    for (const sourceId of sourceIds) {
-      const result = await page.invokeResult(op, {
-        id,
-        revision,
-        input: setField(normalized, selection.path, sourceId),
-      });
-      if (!result.ok) return { ok: false };
-    }
-    return { ok: true };
+    return runStartBatch(page, op, id, revision, normalized, selection, sourceIds, alreadyQueued);
   }
   const result = await page.invokeResult(op, { id, revision, input: normalized });
   const run = record(record(result.response)?.value);
   return { ok: result.ok, ...(run ? { run } : {}) };
+}
+
+function recordBatch(
+  result: StartResult,
+  sourceIds: readonly string[] | undefined,
+  queuedRef: { current: readonly string[] },
+  setBatch: (value: BatchState | undefined) => void,
+) {
+  if (result.batch) {
+    queuedRef.current = result.batch.queued;
+    setBatch(result.batch);
+    return;
+  }
+  if (result.ok && sourceIds && sourceIds.length > 0) {
+    queuedRef.current = [];
+    setBatch(undefined);
+  }
+}
+
+async function startRuleRun(
+  page: Page,
+  op: string | undefined,
+  id: string,
+  revision: string,
+  normalized: Row,
+  selection: OperationDispatch["sourceSelection"],
+  sourceIds: readonly string[] | undefined,
+  queuedRef: { current: readonly string[] },
+  setBatch: (value: BatchState | undefined) => void,
+): Promise<StartResult> {
+  const result = await runStart(page, op, id, revision, normalized, selection, sourceIds, queuedRef.current);
+  recordBatch(result, sourceIds, queuedRef, setBatch);
+  return result;
 }
 
 function useWorkflowForm({
@@ -80,12 +145,15 @@ function useWorkflowForm({
   const trigger = ruleTrigger(b, rule);
   const [mode, setMode] = useState(() => defaultTrigger(trigger));
   const [fields, setFields] = useState(() => triggerFields(trigger));
+  const [batch, setBatch] = useState<BatchState>();
+  const queuedRef = useRef<readonly string[]>([]);
   const op = settings ? b.operations?.rule?.update : b.operations?.run?.start;
   const valid = !settings || validTrigger(mode, fields);
   async function submit(sourceIds?: readonly string[]): Promise<{ readonly ok: boolean; readonly run?: Row }> {
     const revision = fText(rule, b.ruleFields?.revision);
     const normalized = normalizeDispatchInput(ctx.operations, schema, input);
-    if (!settings) return runStart(page, op, id, revision, normalized, schema.sourceSelection, sourceIds);
+    if (!settings)
+      return startRuleRun(page, op, id, revision, normalized, schema.sourceSelection, sourceIds, queuedRef, setBatch);
     const { topic, cron } = fields;
     const ok = await page.invoke(op, {
       id,
@@ -98,7 +166,7 @@ function useWorkflowForm({
     });
     return { ok };
   }
-  return { input, change, mode, setMode, fields, setFields, op, valid, submit };
+  return { input, change, mode, setMode, fields, setFields, batch, op, valid, submit };
 }
 
 type TriggerProps = {
@@ -210,6 +278,34 @@ function submitForm(
     if (result.ok && !settings) onDone?.(result.run);
   });
 }
+function sourceLabel(rows: readonly Row[] | null | undefined, id: string): string {
+  const row = rows?.find((item) => fText(item, "id") === id);
+  return fText(row, "displayName") || id;
+}
+
+function PartialRunAlert({
+  ctx,
+  batch,
+  rows,
+  visible,
+}: {
+  ctx: UiComponentContext;
+  batch: BatchState | undefined;
+  rows: readonly Row[] | null | undefined;
+  visible: boolean;
+}) {
+  if (!visible || !batch || batch.pending.length === 0) return null;
+  const Alert = ctx.component<UiAlertProps>("ui.alert");
+  const format = (ids: readonly string[]) => ids.map((item) => sourceLabel(rows, item)).join(", ");
+  return (
+    <Alert variant="warning">
+      {batch.queued.length > 0
+        ? t("batch-partial", { queued: format(batch.queued), pending: format(batch.pending) })
+        : t("batch-failed", { pending: format(batch.pending) })}
+    </Alert>
+  );
+}
+
 function WorkflowActions({ ctx, label, ready }: { ctx: UiComponentContext; label: string; ready: boolean }) {
   const Actions = ctx.component<UiFormActionsProps>("ui.form-actions");
   const Button = ctx.component<UiButtonProps>("ui.button");
@@ -254,19 +350,22 @@ function useWorkflowView(props: FormProps) {
 
 type WorkflowView = ReturnType<typeof useWorkflowView>;
 
+function makeTriggerProps(view: WorkflowView): TriggerSectionProps {
+  return {
+    settings: view.settings,
+    ctx: view.ctx,
+    state: view.state,
+    timeZone: view.timeZone,
+    eventOptions: view.eventOptions,
+    preview: view.b.operations?.schedule?.preview,
+    disabled: view.disabled,
+  };
+}
+
 function WorkflowFormBody(view: WorkflowView & { onDone?: (() => void) | undefined }) {
-  const { ctx, settings, b, timeZone, eventOptions, state, source, disabled, invalid, ready, label, formLabel } = view;
+  const { ctx, settings, state, source, disabled, invalid, ready, label, formLabel } = view;
   const Form = ctx.component<UiFormProps>("ui.form");
   const Layout = ctx.component<UiFormLayoutProps>("ui.form-layout");
-  const triggerProps = {
-    settings,
-    ctx,
-    state,
-    timeZone,
-    eventOptions,
-    preview: b.operations?.schedule?.preview,
-    disabled,
-  };
   return (
     <Form
       aria-label={formLabel}
@@ -276,7 +375,7 @@ function WorkflowFormBody(view: WorkflowView & { onDone?: (() => void) | undefin
       }}
     >
       <Layout>
-        <TriggerSection {...triggerProps} />
+        <TriggerSection {...makeTriggerProps(view)} />
         <WorkflowSource ctx={ctx} control={source.control} disabled={disabled} />
         <DispatchFields
           ctx={ctx}
@@ -284,6 +383,12 @@ function WorkflowFormBody(view: WorkflowView & { onDone?: (() => void) | undefin
           input={state.input}
           change={state.change}
           disabled={disabled}
+        />
+        <PartialRunAlert
+          ctx={ctx}
+          batch={state.batch}
+          rows={source.control?.rows}
+          visible={source.sourceIds !== undefined}
         />
         <WorkflowActions ctx={ctx} label={label} ready={ready} />
       </Layout>

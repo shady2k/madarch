@@ -56,6 +56,8 @@
   "connect-source": "Connect source",
   "choose-source": "Choose a source",
   "all-sources": "All sources",
+  "batch-partial": "Queued: {{queued}}. Not queued: {{pending}}. Running again will retry only the remaining sources.",
+  "batch-failed": "Failed to queue: {{pending}}.",
   "source-hint": "Pick a connected source to use its fields.",
   "back-workflow": "Back to workflow",
   "schedule-presets": "Schedule presets",
