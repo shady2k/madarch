@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import {
   record,
   targetHref,
@@ -42,11 +42,21 @@ function sourceLabel(ground: unknown): string | undefined {
 interface FragmentSource {
   readonly label: string;
   readonly targetId?: string;
+  readonly excerpt?: { path: string; commitSha: string; sourceId: string; statementId: string };
 }
 
-function describeSource(ground: unknown, label: string): FragmentSource {
-  const targetId = record(ground)?.toId;
-  return typeof targetId === "string" ? { label, targetId } : { label };
+const citationStatementId = (row: unknown) => record(record(row)?.statement)?.id;
+
+function describeSource(raw: unknown, row: unknown, label: string): FragmentSource {
+  const ground = record(raw);
+  const evidence = record(ground?.evidence);
+  const targetId = ground?.toId;
+  const statementId = citationStatementId(row);
+  if (typeof targetId !== "string") return { label };
+  const { path, commitSha } = evidence ?? {};
+  if (typeof path !== "string" || typeof commitSha !== "string" || typeof statementId !== "string")
+    return { label, targetId };
+  return { label, targetId, excerpt: { path, commitSha, sourceId: targetId, statementId } };
 }
 
 export function fragmentSources(rows: readonly unknown[], address?: FragmentAddress): FragmentSource[] {
@@ -58,14 +68,50 @@ export function fragmentSources(rows: readonly unknown[], address?: FragmentAddr
     for (const ground of grounds as readonly unknown[]) {
       const label = sourceLabel(ground);
       if (!label) continue;
-      const source = describeSource(ground, label);
+      const source = describeSource(ground, row, label);
       sources.set(JSON.stringify(source), source);
     }
   }
   return [...sources.values()];
 }
 
+function CitationExcerpt({
+  context,
+  source,
+}: {
+  readonly context: UiComponentContext;
+  readonly source: FragmentSource;
+}) {
+  const [content, setContent] = useState<string>();
+  const Button = context.component<UiButtonProps>("ui.button");
+  const File = context.component("ui.file-card");
+  const open = async () => {
+    const result = record(await context.invoke("source.excerpt", source.excerpt, context.signal).catch(() => null));
+    setContent(typeof result?.content === "string" ? result.content : "");
+  };
+  return (
+    <>
+      <Button
+        variant="link"
+        onClick={() => {
+          void open();
+        }}
+      >
+        {source.label}
+      </Button>
+      {content ? <File path={source.label} content={content} /> : content === "" ? t("no-fragment-evidence") : null}
+    </>
+  );
+}
+
 function SourceLink({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
+  if (
+    source.excerpt &&
+    context.hasReactComponent?.("ui.file-card") &&
+    context.operations.some(({ name }) => name === "source.excerpt")
+  ) {
+    return <CitationExcerpt context={context} source={source} />;
+  }
   const ref = source.targetId ? readableRelationTarget(context.operations, source.targetId) : undefined;
   if (!ref) return <>{source.label}</>;
   const Button = context.component<UiButtonProps>("ui.button");
