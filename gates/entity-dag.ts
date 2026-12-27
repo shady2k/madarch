@@ -3,12 +3,91 @@ import path from "node:path";
 import ts from "typescript";
 import { loadTsOptions, type Violation } from "./scan.ts";
 
+interface EndpointPair {
+  readonly from: readonly string[];
+  readonly to: readonly string[];
+}
+
+interface KeyEdgeDecl {
+  readonly relationType?: string | undefined;
+  readonly side?: string | undefined;
+  readonly target?: string | undefined;
+}
+
 interface Declaration {
   readonly kind: string;
   readonly file: string;
   readonly mode?: string | undefined;
   readonly relations: readonly string[];
+  readonly out?: readonly string[];
+  readonly in?: readonly string[];
+  readonly endpoints?: Readonly<Record<string, EndpointPair>>;
+  readonly keyEdge?: KeyEdgeDecl | undefined;
   readonly parents: readonly { relation?: string | undefined; targets: readonly string[] }[];
+}
+
+// Pre-existing endpoint mismatch outside ALX-5582 scope: acceptance-criterion lists verifies in `in`
+// while its own verifiableTargets excludes acceptance-criterion.
+const LEGACY_DIRECTION_OMISSIONS = new Set(["acceptance-criterion.in:verifies"]);
+
+function checkDuplicateRelations(item: Declaration, report: (item: Declaration, message: string) => void): void {
+  for (const side of ["out", "in"] as const) {
+    const list = item[side];
+    if (!list) continue;
+    const seen = new Set<string>();
+    for (const rel of list) {
+      if (seen.has(rel)) report(item, `Duplicate ${side} relation: ${rel}`);
+      seen.add(rel);
+    }
+  }
+}
+
+function checkEndpointDirection(
+  item: Declaration,
+  rel: string,
+  pair: EndpointPair,
+  report: (item: Declaration, message: string) => void,
+): void {
+  const out = item.out ?? [];
+  const inn = item.in ?? [];
+  if (out.includes(rel) && !pair.from.includes(item.kind) && !LEGACY_DIRECTION_OMISSIONS.has(`${item.kind}.out:${rel}`))
+    report(item, `Broken out direction for ${rel}: ${item.kind} not in [${pair.from.join(", ")}]`);
+  if (inn.includes(rel) && !pair.to.includes(item.kind) && !LEGACY_DIRECTION_OMISSIONS.has(`${item.kind}.in:${rel}`))
+    report(item, `Broken in direction for ${rel}: ${item.kind} not in [${pair.to.join(", ")}]`);
+}
+
+function checkKeyEdgeInverse(
+  item: Declaration,
+  edge: KeyEdgeDecl,
+  target: Declaration,
+  report: (item: Declaration, message: string) => void,
+): void {
+  if (!edge.relationType || !edge.target || (edge.side !== "from" && edge.side !== "to")) return;
+  const expectedSide = edge.side === "from" ? "in" : "out";
+  const targetList = target[expectedSide];
+  if (targetList && !targetList.includes(edge.relationType)) {
+    report(item, `Broken keyEdge inverse: ${edge.target}.relations.${expectedSide} missing ${edge.relationType}`);
+  }
+  const targetEp = target.endpoints?.[edge.relationType];
+  if (!targetEp) return;
+  const [fromKind, toKind] = edge.side === "from" ? [item.kind, edge.target] : [edge.target, item.kind];
+  if (!targetEp.from.includes(fromKind) || !targetEp.to.includes(toKind)) {
+    report(
+      item,
+      `Incompatible keyEdge endpoints on ${edge.target} for ${edge.relationType}: expected ${fromKind} -> ${toKind}`,
+    );
+  }
+}
+
+function checkDirectionsAndKeyEdges(
+  item: Declaration,
+  indexed: ReadonlyMap<string, Declaration>,
+  report: (item: Declaration, message: string) => void,
+): void {
+  for (const [rel, pair] of Object.entries(item.endpoints ?? {})) checkEndpointDirection(item, rel, pair, report);
+  const edge = item.keyEdge;
+  const target = edge?.target ? indexed.get(edge.target) : undefined;
+  if (edge && target) checkKeyEdgeInverse(item, edge, target, report);
 }
 
 export function validateEntityDag(declarations: readonly Declaration[]): Violation[] {
@@ -27,6 +106,8 @@ export function validateEntityDag(declarations: readonly Declaration[]): Violati
     visiting.add(item.kind);
     if (item.mode !== (item.parents.length ? "dependencies" : "root"))
       report(item, "Declare root or dependencies explicitly");
+    checkDuplicateRelations(item, report);
+    checkDirectionsAndKeyEdges(item, indexed, report);
     for (const parent of item.parents) {
       if (!parent.relation || !item.relations.includes(parent.relation))
         report(item, `Undeclared relation: ${parent.relation}`);
@@ -94,11 +175,32 @@ export function checkEntityDag(root: string): Violation[] {
       const required = field(rules, "required");
       for (const { name } of required?.getProperties() ?? [])
         parents.push({ relation: name, targets: strings(field(field(required, name), "target")) });
+      const out = strings(field(rules, "out"));
+      const inn = strings(field(rules, "in"));
+      const endpointsType = field(rules, "endpoints");
+      const endpoints: Record<string, EndpointPair> = {};
+      for (const { name } of endpointsType?.getProperties() ?? []) {
+        const pair = field(endpointsType, name);
+        const from = strings(field(pair, "0"));
+        const to = strings(field(pair, "1"));
+        if (from.length || to.length) endpoints[name] = { from, to };
+      }
+      const keyEdge: KeyEdgeDecl | undefined = edge
+        ? {
+            relationType: text(field(edge, "relationType")),
+            side: text(field(edge, "side")),
+            target: text(field(edge, "target")),
+          }
+        : undefined;
       return {
         kind,
         file,
         mode: text(dag) ?? textMode(field(dag, "root"), checker),
-        relations: [...strings(field(rules, "out")), ...strings(field(rules, "in"))],
+        relations: [...out, ...inn],
+        out,
+        in: inn,
+        endpoints,
+        keyEdge,
         parents,
       };
     }),

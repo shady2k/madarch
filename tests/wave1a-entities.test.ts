@@ -102,8 +102,13 @@ type EntityRec = Record<string, unknown>;
 type CreateRes = { outcome: string; value: { entity: EntityRec } };
 type GetRes = { entity?: EntityRec; id?: unknown; entityType?: unknown };
 
+const WAVE_1A_DAG: Readonly<Record<string, "root" | "dependencies">> = {
+  goal: "dependencies",
+  feature: "dependencies",
+};
+
 function assertLocalesAndDag(entry: WaveEntry): void {
-  assert.equal(entry.schema.dag, "root");
+  assert.equal(entry.schema.dag, WAVE_1A_DAG[entry.prefix] ?? "root");
   for (const [lang, dict] of Object.entries(entry.schema.locales)) {
     const table = dict as Readonly<Record<string, string>>;
     for (const field of Object.keys(entry.schema.fields)) {
@@ -168,8 +173,6 @@ const REL_PREFIXES = new Set(["product", "goal", "feature", "persona", "note"]);
 
 const VALID_ENDPOINT_CASES = [
   { op: "product.relation.link", relationType: "hasGoal", from: "product", to: "goal" },
-  { op: "goal.relation.link", relationType: "hasGoal", from: "product", to: "goal" },
-  { op: "feature.relation.link", relationType: "delivers", from: "feature", to: "goal" },
   { op: "goal.relation.link", relationType: "delivers", from: "feature", to: "goal" },
   { op: "feature.relation.link", relationType: "forPersona", from: "feature", to: "persona" },
   { op: "persona.relation.link", relationType: "forPersona", from: "feature", to: "persona" },
@@ -178,7 +181,9 @@ const VALID_ENDPOINT_CASES = [
 const INVALID_ENDPOINT_CASES = [
   { op: "product.relation.link", relationType: "hasGoal", from: "product", to: "note" },
   { op: "goal.relation.link", relationType: "hasGoal", from: "note", to: "goal" },
+  { op: "goal.relation.link", relationType: "hasGoal", from: "product", to: "goal" },
   { op: "feature.relation.link", relationType: "delivers", from: "feature", to: "note" },
+  { op: "feature.relation.link", relationType: "delivers", from: "feature", to: "goal" },
   { op: "goal.relation.link", relationType: "delivers", from: "note", to: "goal" },
   { op: "feature.relation.link", relationType: "forPersona", from: "feature", to: "note" },
   { op: "persona.relation.link", relationType: "forPersona", from: "note", to: "persona" },

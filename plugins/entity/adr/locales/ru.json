@@ -22,6 +22,8 @@
   "rel-depends_on:inverse": "Требуется для",
   "rel-describes:forward": "Описывает",
   "rel-describes:inverse": "Описывается в",
+  "rel-doc.adr-system:forward": "Принадлежит программной системе",
+  "rel-doc.adr-system:inverse": "Содержит ADR",
   "rel-implements:forward": "Реализует",
   "rel-implements:inverse": "Реализуется",
   "rel-partOf:forward": "Является частью",

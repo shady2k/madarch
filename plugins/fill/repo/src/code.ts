@@ -185,6 +185,7 @@ export function addAuthors(ctx: BuildCtx): void {
           author_date: commit.authorDate || null,
         },
         repoEv,
+        { ref: ctx.repoRef, kind: ctx.kinds.repository },
       );
     }
     addRelation(ctx, ctx.relations.authoredBy, commitRef, ctx.kinds.commit, accountRef, ctx.kinds.account, repoEv);
