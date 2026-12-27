@@ -1,13 +1,13 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "state-event",
   catalogId: "uml.event",
   kind: "uml.event",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "sev-",
   titleField: "name",
   summaryField: "description",
   fields: {
@@ -26,5 +26,10 @@ export const schema = {
     endpoints: {
       "transition-event": [["transition"], ["state-event"]],
     },
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
   },
 } as const;

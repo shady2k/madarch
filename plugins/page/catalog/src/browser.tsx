@@ -6,13 +6,16 @@ import {
   resolveRole,
   type UiAlertProps,
   type UiButtonProps,
+  type UiCollectionPageProps,
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiReactComponentProps,
   type UiReaderRoleState,
   type UiRoleDefinition,
+  type UiTypeCatalogProps,
 } from "@madarch/contract-ui";
-import { CatalogDirectory, CatalogToolbar } from "./list-parts.tsx";
+import { CatalogDirectory, CatalogServiceFilter, CatalogToolbar } from "./list-parts.tsx";
+import { CatalogDependencySection } from "./dependency-section.tsx";
 import { t } from "./messages.ts";
 import type { CatalogBindings } from "./bindings.ts";
 import type { CatalogArea, CatalogEntry } from "./model.ts";
@@ -24,17 +27,28 @@ import { canManagePlugins, type loadPlugins } from "./plugins.ts";
 
 const defaultRoleState = (): UiReaderRoleState => ({ role: null, chosen: true });
 
-function CatalogHeader({ context }: { readonly context: UiComponentContext }): ReactElement {
+function CatalogSettingsAction({ context }: { readonly context: UiComponentContext }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const actions = (
+  return (
     <Button href={hashHref("settings")} variant="outline" size="sm" className="shrink-0 px-2.5 font-medium">
       {t("settings")}
     </Button>
   );
+}
+
+function CatalogHeader({ context }: { readonly context: UiComponentContext }): ReactElement {
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const actions = <CatalogSettingsAction context={context} />;
   return (
     <div className="mb-4 border-b border-line pb-3">
-      <PageHeader title={t("title")} titleStyle="sans" actions={actions} className="!mb-0" />
+      <PageHeader
+        title={t("title")}
+        description={t("description")}
+        titleStyle="sans"
+        inlineActions
+        actions={actions}
+        className="!mb-0"
+      />
     </div>
   );
 }
@@ -70,47 +84,57 @@ type CatalogBodyProps = {
   readonly plugins: Awaited<ReturnType<typeof loadPlugins>>;
   readonly role?: UiRoleDefinition | undefined;
 };
-type CatalogGridProps = {
+type CatalogWorkspaceProps = {
   readonly context: UiComponentContext;
   readonly state: ReturnType<typeof useCatalogState>;
   readonly areas: readonly CatalogArea[];
   readonly entries: readonly CatalogEntry[];
+  readonly allEntries: readonly CatalogEntry[];
   readonly plugins: Awaited<ReturnType<typeof loadPlugins>>;
   readonly admin: boolean;
   readonly onInspect: (entry: CatalogEntry) => void;
   readonly update: ReturnType<typeof usePluginUpdate>;
 };
 
-function CatalogGrid({
-  context,
-  state,
-  areas,
-  entries,
-  plugins,
-  admin,
-  onInspect,
-  update,
-}: CatalogGridProps): ReactElement {
-  const showServiceFilter = admin && [...plugins.values()].some((plugin) => plugin.catalogService);
+function CatalogToolbarSlot(props: CatalogWorkspaceProps): ReactElement {
+  return <CatalogToolbar context={props.context} state={props.state} />;
+}
+
+function CatalogNavigationSlot(props: CatalogWorkspaceProps): ReactElement {
+  const showServiceFilter = props.admin && [...props.plugins.values()].some((plugin) => plugin.catalogService);
   return (
-    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-3 min-[1180px]:grid-cols-[168px_minmax(0,1fr)] min-[1180px]:gap-x-5">
-      <div className="col-start-1 row-start-1 min-w-0 min-[1180px]:col-span-2">
-        <CatalogToolbar context={context} state={state} showServiceFilter={showServiceFilter} />
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 min-[1180px]:grid-cols-1 min-[1180px]:items-stretch min-[1180px]:gap-2.5">
+      <div className="contents min-[1180px]:order-2 min-[1180px]:block">
+        <CatalogAreas context={props.context} state={props.state} areas={props.areas} />
       </div>
-      <div className="col-start-2 row-start-1 min-w-0 min-[1180px]:col-start-1 min-[1180px]:row-start-2">
-        <CatalogAreas context={context} state={state} areas={areas} />
-      </div>
-      <div className="col-span-2 col-start-1 row-start-2 min-w-0 min-[1180px]:col-span-1 min-[1180px]:col-start-2">
-        <CatalogDirectory
-          context={context}
-          entries={entries}
-          plugins={plugins}
-          admin={admin}
-          onInspect={onInspect}
-          update={update}
-        />
-      </div>
+      {showServiceFilter ? (
+        <div className="col-start-2 row-start-1 shrink-0 min-[1180px]:order-1 min-[1180px]:col-start-1 min-[1180px]:row-start-1">
+          <CatalogServiceFilter context={props.context} state={props.state} />
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+function CatalogDirectorySlot(props: CatalogWorkspaceProps): ReactElement {
+  return (
+    <>
+      <CatalogDirectory
+        context={props.context}
+        entries={props.entries}
+        plugins={props.plugins}
+        admin={props.admin}
+        onInspect={props.onInspect}
+        update={props.update}
+      />
+      <CatalogDependencySection
+        context={props.context}
+        entries={props.entries}
+        allEntries={props.allEntries}
+        scopeLabel={props.state.areaTitle}
+        scopeKey={`${props.state.areaId}|${props.state.selected}|${props.state.query}`}
+      />
+    </>
   );
 }
 
@@ -123,6 +147,24 @@ function useOrderedCatalog(state: ReturnType<typeof useCatalogState>, role: UiRo
 function useRole(context: UiComponentContext): UiRoleDefinition | undefined {
   const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
   return context.roles ? resolveRole(context.roles, roleState.role) : undefined;
+}
+
+function CatalogWorkspace(props: CatalogWorkspaceProps): ReactElement {
+  const { context } = props;
+  const CollectionPage = context.component<UiCollectionPageProps>("ui.collection-page");
+  const TypeCatalog = context.component<UiTypeCatalogProps>("ui.type-catalog");
+  return (
+    <CollectionPage
+      title={t("title")}
+      description={t("description")}
+      titleStyle="sans"
+      inlineActions
+      actions={<CatalogSettingsAction context={context} />}
+      tools={<CatalogToolbarSlot {...props} />}
+      navigation={<CatalogNavigationSlot {...props} />}
+      records={<TypeCatalog records={<CatalogDirectorySlot {...props} />} />}
+    />
+  );
 }
 
 function CatalogBody({ context, entries, plugins, role }: CatalogBodyProps): ReactElement {
@@ -147,19 +189,17 @@ function CatalogBody({ context, entries, plugins, role }: CatalogBodyProps): Rea
       {state.detailEntry ? (
         <CatalogTypePage context={context} entry={state.detailEntry} />
       ) : (
-        <>
-          <CatalogHeader context={context} />
-          <CatalogGrid
-            context={context}
-            state={state}
-            areas={areas}
-            entries={visible}
-            plugins={plugins}
-            admin={admin}
-            onInspect={onInspect}
-            update={update}
-          />
-        </>
+        <CatalogWorkspace
+          context={context}
+          state={state}
+          areas={areas}
+          entries={visible}
+          allEntries={entries}
+          plugins={plugins}
+          admin={admin}
+          onInspect={onInspect}
+          update={update}
+        />
       )}
     </div>
   );

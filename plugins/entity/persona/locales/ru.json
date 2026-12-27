@@ -1,0 +1,18 @@
+{
+  "description": "Роль или тип пользователя, используемый в сценариях и фичах",
+  "field-goals": "Цели",
+  "field-name": "Название",
+  "field-pains": "Боли",
+  "field-summary": "Краткое описание",
+  "menu": "Персоны",
+  "rel-documents:forward": "Документирует",
+  "rel-documents:inverse": "Документируется",
+  "rel-forPersona:forward": "Для персоны",
+  "rel-forPersona:inverse": "Используется в",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-relatesTo:forward": "Связано с",
+  "rel-relatesTo:inverse": "Связано из",
+  "space": "Сущности",
+  "title": "Персона"
+}

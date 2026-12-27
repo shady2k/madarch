@@ -1,6 +1,6 @@
 import { presentation, t } from "./messages.ts";
 import type { Graph, Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
+import { operationActor, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
 import { PRODUCT_MANAGEMENT_PRESET } from "./preset.ts";
 import { STATE_ID, isObj, mergeSettings, type TemplateStateNode, schemas } from "./schema.ts";
 import { applySchema, configureSchema, emptySchema } from "./template.operation-schemas.ts";
@@ -113,9 +113,9 @@ export function applyOp(rt: TemplateRuntime): OperationSpec {
         description: settings.description,
         settings,
         appliedAt: now,
-        appliedBy: ctx.principal.id,
+        appliedBy: operationActor(ctx),
         updatedAt: now,
-        updatedBy: ctx.principal.id,
+        updatedBy: operationActor(ctx),
         version: 1,
       });
       const outcome = await safeApply(rt, scope, requestId, node, signal);
@@ -144,7 +144,7 @@ export function configureOp(rt: TemplateRuntime): OperationSpec {
         description: settings.description,
         settings,
         updatedAt: rt.now(),
-        updatedBy: ctx.principal.id,
+        updatedBy: operationActor(ctx),
         version: existing.version + 1,
       });
       const outcome = await safeApply(rt, scope, requestId, node, signal);

@@ -4,6 +4,7 @@ import {
   type UiActionBindingProps,
   type UiButtonProps,
   type UiComponentContext,
+  type UiDetailInspectorProps,
   type UiDialogProps,
   type UiIconProps,
   type UiPageHeaderProps,
@@ -33,6 +34,7 @@ function EditDialogBody({
   readonly context: UiComponentContext;
   readonly actions: ObjectEditActions;
 }): ReactElement {
+  const Inspector = context.component<UiDetailInspectorProps>("ui.detail-inspector");
   const Section = context.component<UiPageHeaderProps>("ui.page-header");
   const { loaded, onCloseEdit, onChanged } = actions;
   const finish = () => {
@@ -40,7 +42,7 @@ function EditDialogBody({
     onChanged();
   };
   const lang = loaded.translation.targetLang ?? "";
-  return (
+  const form = (
     <div className="flex flex-col gap-4">
       {actions.canEditObject ? (
         <ObjectEditForm context={context} loaded={loaded} onCancel={onCloseEdit} onSaved={finish} plain />
@@ -53,6 +55,7 @@ function EditDialogBody({
       ) : null}
     </div>
   );
+  return <Inspector items={[]} form={form} />;
 }
 
 function EditDialog({
@@ -114,13 +117,14 @@ function AboutTypeAction({
   );
 }
 
-function BackToListAction({ context }: { readonly context: UiComponentContext }): ReactElement {
+export function BackToListAction({ context }: { readonly context: UiComponentContext }): ReactElement {
   const href = returnHref(context);
-  if (context.hasReactComponent?.("ui.action-binding") === true) {
-    const ActionBinding = context.component<UiActionBindingProps>("ui.action-binding");
-    return <ActionBinding href={href} variant="link" size="sm" label={t("back-to-list")} />;
-  }
-  return <a href={href}>{t("back-to-list")}</a>;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button href={href} variant="link" size="content" fit>
+      {t("back-to-list")}
+    </Button>
+  );
 }
 
 export function TitleActions({
@@ -135,7 +139,6 @@ export function TitleActions({
     <div className="flex flex-wrap items-center gap-2">
       {actions?.canEdit ? <EditDialog context={context} actions={actions} /> : null}
       {actions && catalog ? <AboutTypeAction context={context} href={catalog.typeHref} /> : null}
-      <BackToListAction context={context} />
     </div>
   );
 }

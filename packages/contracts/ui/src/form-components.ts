@@ -38,6 +38,7 @@ export interface UiFormProps extends UiHtmlProps {
   readonly focusInvalid?: boolean;
   readonly dialog?: boolean;
   readonly stacked?: boolean;
+  readonly embedded?: boolean;
   readonly onSubmit?: (event: { preventDefault: () => void }) => void;
   readonly children?: unknown;
 }
@@ -47,6 +48,7 @@ export interface UiFormActionsProps extends UiHtmlProps {
 }
 
 export interface UiFormLayoutProps extends UiHtmlProps {
+  readonly variant?: "default" | "field-action";
   readonly children?: unknown;
 }
 
@@ -95,6 +97,8 @@ export interface UiTabsProps extends UiHtmlProps {
   readonly activeId?: string;
   readonly label?: string;
   readonly variant?: "default" | "chrome";
+  readonly fullWidth?: boolean;
+  readonly testId?: string;
   readonly closeLabel?: string | ((label: string) => string);
   readonly onSelect?: (id: string) => void;
   readonly onClose?: (id: string) => void;
