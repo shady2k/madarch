@@ -1,4 +1,6 @@
 {
+  "outgoing-relations": "Outgoing links",
+  "incoming-relations": "Backlinks",
   "records": "Records",
   "default-view": "List",
   "about-type": "About type",

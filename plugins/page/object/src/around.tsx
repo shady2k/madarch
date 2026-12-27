@@ -234,9 +234,26 @@ function AroundGroupRows({
   readonly queryHrefs: ReadonlyMap<string, string>;
   readonly origin: ObjectRef;
 }) {
+  return (["out", "in"] as const).map((direction) => (
+    <AroundDirectionRows
+      key={direction}
+      context={context}
+      groups={groups.filter((group) => group.direction === direction)}
+      queryHrefs={queryHrefs}
+      origin={origin}
+    />
+  ));
+}
+
+function AroundDirectionRows({ context, groups, queryHrefs, origin }: Parameters<typeof AroundGroupRows>[0]) {
+  if (!groups.length) return null;
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <>
-      {" "}
+      <Header
+        variant="section"
+        title={t(groups[0]?.direction === "in" ? "incoming-relations" : "outgoing-relations")}
+      />
       {groups.map((group) => {
         const listHref = groupListHref(context, queryHrefs, origin, group);
         return <AroundGroupRow key={group.id} context={context} group={group} {...(listHref ? { listHref } : {})} />;

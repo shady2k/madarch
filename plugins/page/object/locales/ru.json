@@ -1,4 +1,6 @@
 {
+  "outgoing-relations": "Исходящие связи",
+  "incoming-relations": "Обратные ссылки",
   "records": "Записи",
   "default-view": "Список",
   "about-type": "О типе",
