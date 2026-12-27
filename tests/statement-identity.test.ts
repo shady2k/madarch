@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, scopedOperations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
-import { entityId } from "../packages/entity-runtime/src/index.ts";
+import { entityExtensions, entityId } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
@@ -52,7 +52,11 @@ async function withStatements(run: (invoke: Invoke, seed: Seed, scoped: Invoke, 
   const grants = Object.fromEntries(
     plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
   );
-  const kernel = createKernel({ plugins, grants });
+  const kernel = createKernel({
+    plugins,
+    grants,
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+  });
   await kernel.start();
   try {
     const invoke: Invoke = (name, input) => kernel.use(operations, (o) => o.invoke(`statement.${name}`, input));
@@ -89,6 +93,25 @@ function scopedWriter(kernel: ReturnType<typeof createKernel>, workspaceId: stri
       ),
     );
 }
+
+void test("statement fragment addresses are optional and round-trip independently of display metadata", () =>
+  withStatements(async (invoke) => {
+    const legacy = (await invoke("upsert", { ...draft, requestId: "legacy" })) as { value: Value };
+    const fields = { fragmentField: "steps", fragmentStepId: "stable-step" };
+    const addressed = (await invoke("upsert", {
+      ...draft,
+      ...fields,
+      name: "addressed",
+      requestId: "addressed",
+    })) as { value: Value };
+    const read = async (id: string) => (await invoke("get", { id })) as { entity: Record<string, unknown> };
+    assert.equal((await read(legacy.value.entity.id)).entity["fragmentField"] ?? null, null);
+    const id = addressed.value.entity.id;
+    await invoke("update", { id, requestId: "rename", patch: { section: "Renamed", order: 2 } });
+    const { entity } = await read(id);
+    assert.equal(entity["fragmentField"], fields.fragmentField);
+    assert.equal(entity["fragmentStepId"], fields.fragmentStepId);
+  }));
 
 void test("statement identity is independent of the legacy page", () =>
   withStatements(async (invoke) => {
