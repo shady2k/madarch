@@ -52,6 +52,7 @@ function ToolsRow(p: {
   readonly raw: UiCollectionViewProps;
   readonly settings: ViewSpec;
   readonly panel: ToolPanel;
+  readonly inlineActions?: ReactNode;
   readonly onTogglePanel: (next: Exclude<ToolPanel, null>) => void;
 }): ReactElement {
   const ViewTools = p.context.component<UiViewToolsProps>("ui.view-tools");
@@ -68,6 +69,11 @@ function ToolsRow(p: {
       hasFilters={p.settings.filter !== undefined}
       hasSort={p.settings.sort !== undefined}
       hasGroup={p.settings.groupBy !== undefined}
+      display={p.settings.display ?? "table"}
+      onDisplayChange={(display) => {
+        p.raw.onIntent({ kind: "preview", settings: { ...p.settings, display } });
+      }}
+      {...(p.inlineActions ? { actions: p.inlineActions } : {})}
       onSearch={onSearch}
       onTogglePanel={p.onTogglePanel}
     />
@@ -120,40 +126,54 @@ function selectorDescription(p: CollectionHeaderProps): Pick<UiViewSelectorProps
   return description ? { description } : {};
 }
 
-export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
+function HeaderSelector(p: CollectionHeaderProps & { readonly hideViewActions?: boolean }): ReactElement {
   const ViewSelector = p.context.component<UiViewSelectorProps>("ui.view-selector");
+  return (
+    <ViewSelector
+      views={p.raw.views}
+      {...selectorDescription(p)}
+      {...(p.raw.active ? { active: p.raw.active } : {})}
+      actions={
+        <>
+          {p.stream}
+          {p.hideViewActions ? null : p.raw.viewActions}
+        </>
+      }
+      {...(p.raw.showSingleView ? { showSingleView: true } : {})}
+      canSave={p.raw.allowed.some((k) => k === "save-as")}
+      canAbout={p.raw.allowed.some((k) => k === "about")}
+      busy={p.raw.state.busy}
+      onSelect={(ref) => {
+        p.raw.onIntent({ kind: "select-view", ref });
+      }}
+      onSaveAs={p.onToggleSave}
+      onAbout={() => {
+        p.raw.onIntent({ kind: "about" });
+      }}
+    />
+  );
+}
+
+export function CollectionHeader(p: CollectionHeaderProps): ReactElement {
   const onSave = (title: string) => {
     p.onToggleSave();
     p.raw.onIntent({ kind: "save-as", title, settings: { ...p.settings, columns: p.columns } });
   };
-  const onSelect = (ref: UiCollectionViewProps["views"][number]["ref"]) => {
-    p.raw.onIntent({ kind: "select-view", ref });
-  };
-  const onAbout = () => {
-    p.raw.onIntent({ kind: "about" });
-  };
+  const hideViewActions = Boolean(p.raw.empty?.action && p.raw.data.rows.length === 0);
+  const inlineCreate = Boolean(p.raw.hideViewDescription && p.raw.viewActions);
+  const showInlineActions = inlineCreate && !hideViewActions;
   return (
     <>
-      <ViewSelector
-        views={p.raw.views}
-        {...selectorDescription(p)}
-        {...(p.raw.active ? { active: p.raw.active } : {})}
-        actions={
-          <>
-            {p.stream}
-            {p.raw.viewActions}
-          </>
-        }
-        {...(p.raw.showSingleView ? { showSingleView: true } : {})}
-        canSave={p.raw.allowed.some((k) => k === "save-as")}
-        canAbout={p.raw.allowed.some((k) => k === "about")}
-        busy={p.raw.state.busy}
-        onSelect={onSelect}
-        onSaveAs={p.onToggleSave}
-        onAbout={onAbout}
-      />
+      {inlineCreate ? null : <HeaderSelector {...p} hideViewActions={hideViewActions} />}
       {p.saving ? <SaveAsBar context={p.context} onSave={onSave} onCancel={p.onToggleSave} /> : null}
-      <ToolsRow context={p.context} raw={p.raw} settings={p.settings} panel={p.panel} onTogglePanel={p.onTogglePanel} />
+      <ToolsRow
+        context={p.context}
+        raw={p.raw}
+        settings={p.settings}
+        panel={p.panel}
+        {...(showInlineActions ? { inlineActions: p.raw.viewActions as ReactNode } : {})}
+        onTogglePanel={p.onTogglePanel}
+      />
     </>
   );
 }

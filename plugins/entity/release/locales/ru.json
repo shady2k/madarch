@@ -9,6 +9,8 @@
   "rel-contains:inverse": "Входит в",
   "rel-hasDistributionArtifact:forward": "Содержит артефакт поставки",
   "rel-hasDistributionArtifact:inverse": "Поставляется в",
+  "rel-ops.release-repository:forward": "Выпуск в репозитории",
+  "rel-ops.release-repository:inverse": "Содержит выпуск",
   "space": "Сущности",
   "title": "Выпуск"
 }

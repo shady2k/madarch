@@ -3,7 +3,13 @@ import { graph, GRAPH_EVENTS, graphStorage } from "@madarch/contract-graph";
 import { platformEvents, queue, type ManifestEvent } from "@madarch/contract-queue";
 import { eventLog } from "@madarch/contract-event-log";
 import type { ServiceToken } from "@madarch/plugin-api";
-import { type RuleAuthority, operationRegistry, operations, scopedOperations } from "@madarch/contract-operations";
+import {
+  operationWriteTransaction,
+  type RuleAuthority,
+  operationRegistry,
+  operations,
+  scopedOperations,
+} from "@madarch/contract-operations";
 import { translation } from "@madarch/plugin-translation";
 import { operationReceipts } from "@madarch/contract-operation-receipt";
 import { createPostgresOperationReceipts } from "@madarch/plugin-operation-receipts";
@@ -62,7 +68,7 @@ function buildGraphOps(
 ) {
   const baseOps = { resolveScope, onAccessChange: (listener: () => void) => host.subscribe(listener) };
   return [
-    createGraphOperations(baseOps),
+    createGraphOperations({ ...baseOps, atomicWrites: true, ownerPrefixes: owners }),
     createGraphOperations({
       ...baseOps,
       mode: "events",
@@ -120,7 +126,7 @@ function buildGraphWiring(
     grants: {
       ...sw.grants,
       "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-      "graph-operations": { read: [graph], provide: [graphOperations] },
+      "graph-operations": { read: [graph], provide: [graphOperations, operationWriteTransaction] },
       "events-operations": { read: [graph, operationRegistry, translation], provide: [], observeLogs: true },
       ...entities.grants,
       ...fill.grants,

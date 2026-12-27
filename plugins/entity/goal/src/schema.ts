@@ -1,7 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "goal",
   catalogId: "local.goal",
   kind: "goal",
@@ -37,6 +37,16 @@ export const schema = {
     },
   },
   key: ["identifier"],
+  unscopedKey: true,
+  keyEdge: {
+    role: "product",
+    relationType: "hasGoal",
+    side: "to",
+    target: "product",
+    optional: true,
+    requiredForFill: true,
+    linkable: true,
+  },
   relations: {
     out: ["partOf", "hasPart", "ownedBy", "relatesTo"],
     in: ["hasGoal", "delivers", "owns", "documents", "relatesTo"],

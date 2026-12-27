@@ -37,7 +37,6 @@ const MockDialog: UiReactComponent<{ readonly trigger?: unknown; readonly childr
     "div",
     { className: "mock-dialog" },
     props?.trigger as ReturnType<typeof SharedReact.createElement>,
-    SharedReact.createElement("div", null, props?.children as ReturnType<typeof SharedReact.createElement>),
   );
 
 function makeContext(): UiComponentContext {

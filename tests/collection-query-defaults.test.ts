@@ -99,7 +99,7 @@ test("existing system queries use current entity columns with saved view overrid
     const readColumns = async (queryId: string, settings?: ViewSpec) =>
       (await env.call<RowsResult>("data-query.rows", settings ? { id: queryId, settings } : { id: queryId })).view
         ?.columns;
-    assert.deepEqual(await readColumns(id), ["title", "summary", "default_branch", "tree_snapshot"]);
+    assert.deepEqual(await readColumns(id), ["title", "summary", "default_branch", "tree_snapshot", "updatedAt"]);
     assert.deepEqual(await readColumns(customId), ["url"]);
 
     const source = { entityKind: "view.query", id };
@@ -117,10 +117,12 @@ test("existing system queries use current entity columns with saved view overrid
       "shortId",
       "title",
       "summary",
+      "updatedAt",
     ]);
     assert.deepEqual(descriptors.find((op) => op.name === "data-query.list")?.collection?.columns, [
       "title",
       "summary",
+      "updatedAt",
     ]);
   } finally {
     await env.stop();

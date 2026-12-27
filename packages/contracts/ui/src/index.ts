@@ -25,7 +25,7 @@ export type {
 import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 import type { UiModule, UiToken } from "./contribution.ts";
 export { searchCommands } from "./search-commands.ts";
-export { showToast, subscribeToToasts, type UiToast } from "./toast.ts";
+export { dismissToast, showToast, subscribeToToastDismiss, subscribeToToasts, type UiToast } from "./toast.ts";
 export type { UiModule, UiToken, UiContribution } from "./contribution.ts";
 import type { ExtensionDeclaration, Plugin } from "@madarch/plugin-api";
 

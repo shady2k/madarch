@@ -18,6 +18,7 @@ export type EventItem = {
   topic: string;
   occurredAt: string;
   payload?: unknown;
+  labels?: unknown;
   progress?: unknown;
   audit?: Audit;
   workspaceId?: string;

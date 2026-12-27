@@ -1,4 +1,4 @@
-import { declaredValueLabel, lookupLabel, missingLabel } from "@madarch/contract-i18n";
+import { declaredValueLabel, localization, lookupLabel, missingLabel } from "@madarch/contract-i18n";
 import {
   record,
   schemaPresentation,
@@ -97,9 +97,22 @@ function parseLabelList(raw: string): string | undefined {
   }
 }
 
+const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+function formatIsoDate(raw: string): string | undefined {
+  if (!ISO_DATETIME.test(raw)) return undefined;
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) return undefined;
+  return new Intl.DateTimeFormat(localization()?.language() || undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(ms);
+}
+
 export function formatCellValue(value: unknown, formatLabels = false): string {
   const raw = text(value);
-  return formatLabels ? (parseLabelList(raw) ?? raw) : raw;
+  if (formatLabels) return parseLabelList(raw) ?? raw;
+  return formatIsoDate(raw) ?? raw;
 }
 
 export function recordId(row: Record<string, unknown>, idField?: string): string | undefined {

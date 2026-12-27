@@ -47,10 +47,20 @@ function isStructured(raw: UiCollectionMessageProps): boolean {
   return Boolean(raw.title || raw.description || raw.action);
 }
 
-function StructuredText({ raw }: { readonly raw: UiCollectionMessageProps }): ReactElement {
+function StructuredText({
+  raw,
+  kind,
+}: {
+  readonly raw: UiCollectionMessageProps;
+  readonly kind: UiCollectionMessageKind;
+}): ReactElement {
+  const titleClass =
+    kind === "empty"
+      ? "block text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-serif)]"
+      : "block text-body font-medium text-ink";
   return (
     <>
-      {raw.title ? <span className="block text-body font-medium text-ink">{raw.title}</span> : null}
+      {raw.title ? <span className={titleClass}>{raw.title}</span> : null}
       {raw.description ? <span className="block text-small text-secondary">{raw.description}</span> : null}
       {raw.text ? <span className="block text-small text-muted">{raw.text}</span> : null}
     </>
@@ -59,8 +69,12 @@ function StructuredText({ raw }: { readonly raw: UiCollectionMessageProps }): Re
 
 function messageContent(raw: UiCollectionMessageProps, kind: UiCollectionMessageKind): ReactNode {
   if (raw.children !== undefined && raw.children !== null) return raw.children as ReactNode;
-  if (hasStructuredText(raw)) return <StructuredText raw={raw} />;
+  if (hasStructuredText(raw)) return <StructuredText raw={raw} kind={kind} />;
   return messageText(raw, kind) || null;
+}
+
+function structuredClassName(className: string | undefined): string {
+  return cn("flex flex-col gap-1.5", className?.includes("items-") ? undefined : "items-start", className);
 }
 
 export default function CollectionMessage({
@@ -74,7 +88,7 @@ export default function CollectionMessage({
   const content = messageContent(raw, kind);
   if (isStructured(raw)) {
     return (
-      <div role={role} className={cn("flex flex-col items-start gap-1.5", raw.className)} data-testid={testId}>
+      <div role={role} className={structuredClassName(raw.className)} data-testid={testId}>
         {content}
         {raw.action as ReactNode}
       </div>

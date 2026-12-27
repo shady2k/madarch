@@ -19,8 +19,11 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
+  CircleCheck,
   Columns3,
   Compass,
+  createLucideIcon,
+  Download,
   FileText,
   Filter,
   Folder,
@@ -32,6 +35,7 @@ import {
   Layers,
   LayoutGrid,
   Lock,
+  Maximize2,
   Menu,
   Minus,
   MoreHorizontal,
@@ -54,6 +58,13 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+const DocumentLines = createLucideIcon("document-lines", [
+  ["rect", { width: "18", height: "20", x: "3", y: "2", rx: "3", key: "frame" }],
+  ["path", { d: "M8 8h8", key: "line-1" }],
+  ["path", { d: "M8 12h5", key: "line-2" }],
+  ["path", { d: "M8 16h3", key: "line-3" }],
+]);
+
 const ICONS: Readonly<Record<string, LucideIcon>> = {
   activity: Activity,
   "alert-triangle": AlertTriangle,
@@ -72,8 +83,12 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   pin: Pin,
   "chevron-down": ChevronDown,
   "chevron-right": ChevronRight,
+  circle: Circle,
+  "circle-check": CircleCheck,
   "columns-3": Columns3,
   compass: Compass,
+  "document-lines": DocumentLines,
+  download: Download,
   "file-text": FileText,
   filter: Filter,
   folder: Folder,
@@ -85,6 +100,7 @@ const ICONS: Readonly<Record<string, LucideIcon>> = {
   layers: Layers,
   "layout-grid": LayoutGrid,
   lock: Lock,
+  "maximize-2": Maximize2,
   menu: Menu,
   minus: Minus,
   "more-horizontal": MoreHorizontal,
