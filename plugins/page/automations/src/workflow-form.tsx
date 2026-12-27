@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import {
   record,
+  showToast,
   type OperationDispatch,
-  type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiFormActionsProps,
@@ -102,16 +102,13 @@ function recordBatch(
   result: StartResult,
   sourceIds: readonly string[] | undefined,
   queuedRef: { current: readonly string[] },
-  setBatch: (value: BatchState | undefined) => void,
 ) {
   if (result.batch) {
     queuedRef.current = result.batch.queued;
-    setBatch(result.batch);
     return;
   }
   if (result.ok && sourceIds && sourceIds.length > 0) {
     queuedRef.current = [];
-    setBatch(undefined);
   }
 }
 
@@ -124,10 +121,9 @@ async function startRuleRun(
   selection: OperationDispatch["sourceSelection"],
   sourceIds: readonly string[] | undefined,
   queuedRef: { current: readonly string[] },
-  setBatch: (value: BatchState | undefined) => void,
 ): Promise<StartResult> {
   const result = await runStart(page, op, id, revision, normalized, selection, sourceIds, queuedRef.current);
-  recordBatch(result, sourceIds, queuedRef, setBatch);
+  recordBatch(result, sourceIds, queuedRef);
   return result;
 }
 
@@ -146,15 +142,29 @@ function useWorkflowForm({
   const trigger = ruleTrigger(b, rule);
   const [mode, setMode] = useState(() => defaultTrigger(trigger));
   const [fields, setFields] = useState(() => triggerFields(trigger));
-  const [batch, setBatch] = useState<BatchState>();
   const queuedRef = useRef<readonly string[]>([]);
   const op = settings ? b.operations?.rule?.update : b.operations?.run?.start;
   const valid = !settings || validTrigger(mode, fields);
-  async function submit(sourceIds?: readonly string[]): Promise<{ readonly ok: boolean; readonly run?: Row }> {
+  async function submit(
+    sourceIds?: readonly string[],
+    rows?: readonly Row[] | null,
+  ): Promise<{ readonly ok: boolean; readonly run?: Row }> {
     const revision = fText(rule, b.ruleFields?.revision);
     const normalized = normalizeDispatchInput(ctx.operations, schema, input);
-    if (!settings)
-      return startRuleRun(page, op, id, revision, normalized, schema.sourceSelection, sourceIds, queuedRef, setBatch);
+    if (!settings) {
+      const result = await startRuleRun(
+        page,
+        op,
+        id,
+        revision,
+        normalized,
+        schema.sourceSelection,
+        sourceIds,
+        queuedRef,
+      );
+      if (result.batch) notifyBatchFailure(result.batch, rows);
+      return result;
+    }
     const { topic, cron } = fields;
     const ok = await page.invoke(op, {
       id,
@@ -167,7 +177,7 @@ function useWorkflowForm({
     });
     return { ok };
   }
-  return { input, change, mode, setMode, fields, setFields, batch, op, valid, submit };
+  return { input, change, mode, setMode, fields, setFields, op, valid, submit };
 }
 
 type TriggerProps = {
@@ -272,10 +282,11 @@ function submitForm(
   settings: boolean,
   onDone?: (run?: Row) => void,
   sourceIds?: readonly string[],
+  rows?: readonly Row[] | null,
 ) {
   event.preventDefault();
   if (!ready) return;
-  void state.submit(sourceIds).then((result) => {
+  void state.submit(sourceIds, rows).then((result) => {
     if (result.ok && !settings) onDone?.(result.run);
   });
 }
@@ -284,35 +295,37 @@ function sourceLabel(rows: readonly Row[] | null | undefined, id: string): strin
   return fText(row, "displayName") || id;
 }
 
-function PartialRunAlert({
-  ctx,
-  batch,
-  rows,
-  visible,
-}: {
-  ctx: UiComponentContext;
-  batch: BatchState | undefined;
-  rows: readonly Row[] | null | undefined;
-  visible: boolean;
-}) {
-  if (!visible || !batch || batch.pending.length === 0) return null;
-  const Alert = ctx.component<UiAlertProps>("ui.alert");
+function formatBatchMessage(batch: BatchState, rows: readonly Row[] | null | undefined): string {
   const format = (ids: readonly string[]) => ids.map((item) => sourceLabel(rows, item)).join(", ");
   if (batch.queued.length > 0) {
-    return (
-      <Alert variant="warning">
-        {t("batch-partial", { queued: format(batch.queued), pending: format(batch.pending) })}
-      </Alert>
-    );
+    return t("batch-partial", { queued: format(batch.queued), pending: format(batch.pending) });
   }
-  return <Alert variant="problem">{t("batch-failed", { pending: format(batch.pending) })}</Alert>;
+  return t("batch-failed", { pending: format(batch.pending) });
 }
 
-function WorkflowActions({ ctx, label, ready }: { ctx: UiComponentContext; label: string; ready: boolean }) {
+function notifyBatchFailure(batch: BatchState, rows: readonly Row[] | null | undefined): void {
+  if (batch.pending.length === 0) return;
+  showToast({ variant: "alert", message: formatBatchMessage(batch, rows) });
+}
+
+const STICKY_RUN_ACTIONS_CLASS =
+  "fixed inset-x-0 bottom-0 z-20 border-t border-line bg-page px-4 py-3 sm:static sm:inset-auto sm:z-auto sm:border-t-0 sm:bg-transparent sm:p-0";
+
+function WorkflowActions({
+  ctx,
+  label,
+  ready,
+  stickyMobile,
+}: {
+  ctx: UiComponentContext;
+  label: string;
+  ready: boolean;
+  stickyMobile?: boolean;
+}) {
   const Actions = ctx.component<UiFormActionsProps>("ui.form-actions");
   const Button = ctx.component<UiButtonProps>("ui.button");
   return (
-    <Actions>
+    <Actions {...(stickyMobile ? { className: STICKY_RUN_ACTIONS_CLASS } : {})}>
       <Button type="submit" disabled={!ready}>
         {label}
       </Button>
@@ -373,10 +386,10 @@ function WorkflowFormBody(view: WorkflowView & { onDone?: (() => void) | undefin
       aria-label={formLabel}
       focusInvalid={!disabled && invalid}
       onSubmit={(event) => {
-        submitForm(event, ready, state, settings, view.onDone, source.sourceIds);
+        submitForm(event, ready, state, settings, view.onDone, source.sourceIds, source.control?.rows);
       }}
     >
-      <Layout>
+      <Layout {...(settings ? {} : { className: "pb-20 sm:pb-0" })}>
         <TriggerSection {...makeTriggerProps(view)} />
         <WorkflowSource ctx={ctx} control={source.control} disabled={disabled} />
         <DispatchFields
@@ -386,13 +399,7 @@ function WorkflowFormBody(view: WorkflowView & { onDone?: (() => void) | undefin
           change={state.change}
           disabled={disabled}
         />
-        <PartialRunAlert
-          ctx={ctx}
-          batch={state.batch}
-          rows={source.control?.rows}
-          visible={source.sourceIds !== undefined}
-        />
-        <WorkflowActions ctx={ctx} label={label} ready={ready} />
+        <WorkflowActions ctx={ctx} label={label} ready={ready} stickyMobile={!settings} />
       </Layout>
     </Form>
   );

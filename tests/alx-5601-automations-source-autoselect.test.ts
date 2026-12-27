@@ -10,6 +10,7 @@ import {
   setInputValue,
   setSelectValue,
 } from "./automations-workflow-harness.ts";
+import { subscribeToToasts, type UiToast } from "../packages/contracts/ui/src/index.ts";
 
 const flushAsync = async (attempts = 6) => {
   for (let index = 0; index < attempts; index += 1) await flush();
@@ -34,6 +35,7 @@ function assertActionsAtBottom(host: HTMLElement) {
   assert.ok(layout);
   const last = [...layout.children].at(-1);
   assert.ok(last?.classList.contains("ui-form-actions"), "form actions must be the last element in ui-form-layout");
+  assert.ok(last?.classList.contains("fixed") && last.classList.contains("bottom-0"), "run actions must pin to bottom");
 }
 
 async function assertManualClearAndSubmit(
@@ -157,8 +159,12 @@ void test("multiple connected sources default to all sources and submit one run 
   }
 });
 
-void test("partial failure on all sources shows queued vs pending and retry does not re-queue confirmed source", async () => {
+void test("partial failure on all sources shows queued vs pending toast and retry does not re-queue confirmed source", async () => {
   const startedIds: string[] = [];
+  const toasts: UiToast[] = [];
+  const unsubscribe = subscribeToToasts((toast) => {
+    toasts.push(toast);
+  });
   let failB = true;
   const baseInvoke = sourceInvoke([
     { id: "source-a", displayName: "Source A" },
@@ -179,9 +185,10 @@ void test("partial failure on all sources shows queued vs pending and retry does
     await clickButton(host, /^Start$|^Run$/);
     await flushAsync();
     assert.deepEqual(startedIds, ["source-a", "source-b"]);
-    const alerts = [...host.querySelectorAll('[role="alert"]')];
-    assert.equal(alerts.length, 1, "partial failure must show a single alert without top raw error");
-    const alertText = alerts[0]?.textContent ?? "";
+    assert.equal(host.querySelectorAll('[role="alert"]').length, 0, "partial failure must not render inline alert");
+    assert.equal(toasts.length, 1, "partial failure must emit a single toast notification");
+    assert.equal(toasts[0]?.variant, "alert");
+    const alertText = toasts[0]?.message ?? "";
     assert.doesNotMatch(alertText, /source B unavailable|Request failed/);
     assert.match(alertText, /Queued: Source A|Поставлены в очередь: Source A/);
     assert.match(alertText, /Not sent: Source B|Не отправлены: Source B/);
@@ -191,11 +198,16 @@ void test("partial failure on all sources shows queued vs pending and retry does
     await flushAsync();
     assert.deepEqual(startedIds, ["source-a", "source-b", "source-b"]);
   } finally {
+    unsubscribe();
     host.remove();
   }
 });
 
-void test("full failure on all sources shows one localized alert without raw error", async () => {
+void test("full failure on all sources shows one localized toast without raw error", async () => {
+  const toasts: UiToast[] = [];
+  const unsubscribe = subscribeToToasts((toast) => {
+    toasts.push(toast);
+  });
   const baseInvoke = sourceInvoke([
     { id: "source-a", displayName: "Source A" },
     { id: "source-b", displayName: "Source B" },
@@ -209,12 +221,14 @@ void test("full failure on all sources shows one localized alert without raw err
     await flushAsync();
     await clickButton(host, /^Start$|^Run$/);
     await flushAsync();
-    const alerts = [...host.querySelectorAll('[role="alert"]')];
-    assert.equal(alerts.length, 1, "full batch failure must show a single localized alert");
-    const alertText = alerts[0]?.textContent ?? "";
+    assert.equal(host.querySelectorAll('[role="alert"]').length, 0, "full batch failure must not render inline alert");
+    assert.equal(toasts.length, 1, "full batch failure must emit a single localized toast");
+    assert.equal(toasts[0]?.variant, "alert");
+    const alertText = toasts[0]?.message ?? "";
     assert.doesNotMatch(alertText, /Request failed \(500\)/);
     assert.match(alertText, /Could not queue: Source A, Source B|Не удалось отправить в очередь: Source A, Source B/);
   } finally {
+    unsubscribe();
     host.remove();
   }
 });

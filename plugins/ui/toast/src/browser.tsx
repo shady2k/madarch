@@ -21,6 +21,7 @@ export default function ToastPlugin({ context }: UiReactComponentProps): ReactEl
           <Button
             type="button"
             variant="outline"
+            className="shrink-0 whitespace-nowrap"
             onClick={() => {
               setToast(undefined);
             }}
