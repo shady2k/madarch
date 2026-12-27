@@ -206,41 +206,52 @@ function CursorMore({ context, raw }: Pick<BodyProps, "context" | "raw">) {
   );
 }
 
-function measureInspectorAnchor(body: HTMLDivElement | null, inspector: "columns" | "view") {
-  if (!body) return { top: undefined, right: undefined, left: undefined, mobileRight: undefined };
-  const bodyRect = body.getBoundingClientRect();
-  const top = Math.max(0, Math.round(bodyRect.top));
-  const left = bodyRect.width ? Math.max(0, Math.round(bodyRect.left)) : undefined;
-  const mobileRight = bodyRect.width ? Math.max(0, Math.round(window.innerWidth - bodyRect.right)) : undefined;
+interface InspectorAnchor {
+  readonly top: number | undefined;
+  readonly right: number | undefined;
+  readonly left: number | undefined;
+  readonly mobileRight: number | undefined;
+}
+
+const EMPTY_ANCHOR: InspectorAnchor = {
+  top: undefined,
+  right: undefined,
+  left: undefined,
+  mobileRight: undefined,
+};
+
+function measureHorizontalOffsets(bodyRect: DOMRect, body: HTMLDivElement, inspector: "columns" | "view") {
+  if (!bodyRect.width) return { right: undefined, left: undefined, mobileRight: undefined };
   const trigger = body
     .closest("[data-testid='collection-view']")
     ?.querySelector<HTMLElement>(`[data-testid="view-tool-${inspector}"]`);
   const triggerRect = trigger?.getBoundingClientRect();
-  const right =
-    bodyRect.width && triggerRect?.width ? Math.max(0, Math.round(bodyRect.right - triggerRect.right)) : undefined;
-  return { top, right, left, mobileRight };
+  return {
+    left: Math.max(0, Math.round(bodyRect.left)),
+    mobileRight: Math.max(0, Math.round(window.innerWidth - bodyRect.right)),
+    right: triggerRect?.width ? Math.max(0, Math.round(bodyRect.right - triggerRect.right)) : undefined,
+  };
+}
+
+function measureInspectorAnchor(body: HTMLDivElement | null, inspector: "columns" | "view"): InspectorAnchor {
+  if (!body) return EMPTY_ANCHOR;
+  const bodyRect = body.getBoundingClientRect();
+  return {
+    top: Math.max(0, Math.round(bodyRect.top)),
+    ...measureHorizontalOffsets(bodyRect, body, inspector),
+  };
 }
 
 function useInspectorAnchor(inspector: "columns" | "view" | null) {
   const bodyRef = useRef<HTMLDivElement>(null);
-  const [rightOffset, setRightOffset] = useState<number | undefined>(undefined);
-  const [topOffset, setTopOffset] = useState<number | undefined>(undefined);
-  const [leftOffset, setLeftOffset] = useState<number | undefined>(undefined);
-  const [mobileRightOffset, setMobileRightOffset] = useState<number | undefined>(undefined);
+  const [anchor, setAnchor] = useState<InspectorAnchor>(EMPTY_ANCHOR);
   useLayoutEffect(() => {
     if (!inspector) {
-      setRightOffset(undefined);
-      setTopOffset(undefined);
-      setLeftOffset(undefined);
-      setMobileRightOffset(undefined);
+      setAnchor(EMPTY_ANCHOR);
       return;
     }
     const update = () => {
-      const next = measureInspectorAnchor(bodyRef.current, inspector);
-      setTopOffset(next.top);
-      setRightOffset(next.right);
-      setLeftOffset(next.left);
-      setMobileRightOffset(next.mobileRight);
+      setAnchor(measureInspectorAnchor(bodyRef.current, inspector));
     };
     update();
     window.addEventListener("resize", update);
@@ -250,21 +261,16 @@ function useInspectorAnchor(inspector: "columns" | "view" | null) {
       window.removeEventListener("scroll", update, true);
     };
   }, [inspector]);
-  return { bodyRef, rightOffset, topOffset, leftOffset, mobileRightOffset };
+  return { bodyRef, anchor };
 }
 
-function InspectorOverlay(p: {
-  readonly rightOffset: number | undefined;
-  readonly topOffset: number | undefined;
-  readonly leftOffset: number | undefined;
-  readonly mobileRightOffset: number | undefined;
-  readonly children: ReactNode;
-}): ReactElement {
+function InspectorOverlay(p: { readonly anchor: InspectorAnchor; readonly children: ReactNode }): ReactElement {
+  const { right, top, left, mobileRight } = p.anchor;
   const style = {
-    ...(p.rightOffset !== undefined ? { "--inspector-right": `${String(p.rightOffset)}px` } : {}),
-    ...(p.topOffset !== undefined ? { "--inspector-top": `${String(p.topOffset)}px` } : {}),
-    ...(p.leftOffset !== undefined ? { "--inspector-left": `${String(p.leftOffset)}px` } : {}),
-    ...(p.mobileRightOffset !== undefined ? { "--inspector-mobile-right": `${String(p.mobileRightOffset)}px` } : {}),
+    ...(right !== undefined ? { "--inspector-right": `${String(right)}px` } : {}),
+    ...(top !== undefined ? { "--inspector-top": `${String(top)}px` } : {}),
+    ...(left !== undefined ? { "--inspector-left": `${String(left)}px` } : {}),
+    ...(mobileRight !== undefined ? { "--inspector-mobile-right": `${String(mobileRight)}px` } : {}),
   } as CSSProperties;
   return (
     <div
@@ -336,7 +342,7 @@ function CollectionBodyRow(p: {
 
 function CollectionBody(p: BodyProps): ReactElement {
   const { raw, settings } = p;
-  const { bodyRef, rightOffset, topOffset, leftOffset, mobileRightOffset } = useInspectorAnchor(p.inspector);
+  const { bodyRef, anchor } = useInspectorAnchor(p.inspector);
   const onSort = (f: string) => {
     p.emit({ sort: toggleSort(settings.sort, f) });
   };
@@ -365,12 +371,7 @@ function CollectionBody(p: BodyProps): ReactElement {
         onCloseBoardSummary={p.onCloseBoardSummary}
       />
       {p.inspector ? (
-        <InspectorOverlay
-          rightOffset={rightOffset}
-          topOffset={topOffset}
-          leftOffset={leftOffset}
-          mobileRightOffset={mobileRightOffset}
-        >
+        <InspectorOverlay anchor={anchor}>
           <InspectorSlot {...inspProps} section={p.inspector} />
         </InspectorOverlay>
       ) : null}
