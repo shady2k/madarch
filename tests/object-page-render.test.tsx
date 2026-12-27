@@ -58,7 +58,10 @@ function makeStubComponents(missing = new Set<string>()) {
     "ui.badge": (p: Record<string, unknown>) => createElement("span", null, p.children as ReactElement),
     "ui.alert": (p: Record<string, unknown>) => createElement("div", { role: "alert" }, str(p.children)),
     "ui.entity-page": (p: Record<string, unknown>) =>
-      createElement(EntityPagePlugin as never, { context: { props: p } as never, props: p } as never),
+      createElement(
+        EntityPagePlugin as never,
+        { context: { props: p, component: () => () => createElement("button") } as never, props: p } as never,
+      ),
   };
   return {
     hasReactComponent: (id: string) => !missing.has(id) && Object.hasOwn(map, id),
@@ -252,8 +255,8 @@ test("plugins/page/object falls back once to base layout on React error and reco
   expect(host.querySelector("[data-testid='ext-ok']")?.textContent).toBe("Extension OK");
 });
 
-test("plugins/page/object clears stale title on read denial", async () => {
-  const cleared: string[] = [];
+test("plugins/page/object replaces a stale title on read denial", async () => {
+  const titles: [string, string][] = [];
   const ctx = baseCtx({
     activeTarget: { kind: "object", ref: { entityKind: "milestone", id: "ms-secret" } },
     activeTab: {
@@ -262,11 +265,11 @@ test("plugins/page/object clears stale title on read denial", async () => {
       href: "#object/milestone/ms-secret",
       title: "Old Secret Title",
     },
-    clearPageTitle: (k) => cleared.push(k),
+    setPageTitle: (key, title) => titles.push([key, title]),
     invoke: () => Promise.reject(new Error("forbidden")),
   });
   const { host } = mountPage(ctx);
   await flush();
   expect(host.querySelector("[role='alert']")).not.toBeNull();
-  expect(cleared).toContain("|object:milestone:ms-secret");
+  expect(titles).toContainEqual(["|object:milestone:ms-secret", "Unavailable"]);
 });
