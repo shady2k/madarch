@@ -35,12 +35,14 @@ function menu(
   onChange: (value: string) => void,
   disabled: boolean,
   labelled = true,
+  className?: string,
 ) {
   const Choice = ctx.component<UiChoiceMenuProps>("ui.choice-menu");
   return (
     <Choice
       label={label}
       {...(labelled ? { labelled: true } : {})}
+      {...(className ? { className } : {})}
       value={value}
       options={options}
       onChange={onChange}
@@ -68,7 +70,7 @@ export function fieldMenu(
   const Field = ctx.component<UiFormFieldProps>("ui.form-field");
   return (
     <Field label={label} {...optionalFieldProps(meta)}>
-      {menu(ctx, label, value, options, onChange, disabled, false)}
+      {menu(ctx, label, value, options, onChange, disabled, false, "w-full")}
     </Field>
   );
 }

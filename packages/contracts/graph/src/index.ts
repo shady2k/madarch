@@ -1,5 +1,6 @@
 import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
+export { eventRelation, isRelation } from "./event-relation.ts";
 export { GRAPH_EVENTS } from "./events.ts";
 
 /** graphId is the isolation boundary. */
@@ -49,7 +50,7 @@ interface GraphEventQuery {
   readonly entityType?: string | undefined;
   readonly entityId?: string | undefined;
   readonly search?: string | undefined;
-  readonly category?: "changes" | "errors" | "technical" | "all" | undefined;
+  readonly category?: "changes" | "runs" | "errors" | "technical" | "all" | undefined;
   readonly outcome?: "success" | "error" | "in-progress" | undefined;
   readonly runId?: string | undefined;
   readonly actor?: string | undefined;
@@ -57,6 +58,7 @@ interface GraphEventQuery {
   readonly until?: string | undefined;
   readonly since?: string | undefined;
   readonly cursor?: string | undefined;
+  readonly afterSnapshot?: string | undefined;
   readonly limit?: number | undefined;
 }
 interface GraphEventEntry {
@@ -77,11 +79,14 @@ interface GraphEventRecord extends GraphEventEntry {
 interface GraphEventPage {
   readonly items: readonly GraphEventRecord[];
   readonly cursor?: string;
+  readonly snapshot?: string;
+  readonly total?: number;
 }
 /** Machine-readable result of Graph.apply: rolled_back before COMMIT, committed after confirmation,
  * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */
 export interface ApplyOutcome {
   readonly outcome: "rolled_back" | "committed" | "unknown";
+  readonly reason?: "unconfirmed_statement";
   readonly conflict?: "version" | "relations" | "placement" | "source" | "overlay";
   readonly value?: { readonly entity: unknown; readonly unchanged?: true };
 }
@@ -107,6 +112,9 @@ export interface GraphTransaction {
   /** Compatibility check for stores that cannot enumerate edges; insufficient for revoking a key edge. */
   hasLiveEdges?(id: string, at: string): Promise<boolean>;
   orderedEdges?(id: string, relationType: string, incoming: boolean): Promise<readonly Justification[]>;
+  read?(): Promise<readonly Justification[]>;
+  readNodes?(nodeType: string, fields?: Query["nodeFields"]): Promise<readonly Justification[]>;
+  readEdges?(endpointId: string): Promise<readonly Justification[]>;
   getByIds(ids: readonly string[]): Promise<readonly Justification[]>;
   upsert(items: readonly Justification[]): Promise<void>;
   receipt(requestId: string): Promise<string | undefined>;
@@ -159,6 +167,8 @@ interface OverlayCondition {
   readonly overlay: { readonly l: string; readonly s: number; readonly r: number; readonly f: Record<string, unknown> };
 }
 export interface Graph {
+  /** Execute graph operations as one unit. A rejected callback rolls back all enclosed writes. */
+  atomic?(scope: Scope, signal: AbortSignal, work: () => Promise<void>): Promise<ApplyOutcome>;
   /** Before COMMIT is passed to the driver, cancellation rolls back and returns { outcome: "rolled_back" }.
    * Confirmed commit returns { outcome: "committed" }. If confirmation is lost after COMMIT is sent,
    * return { outcome: "unknown" } (not cancelled). */
@@ -218,6 +228,7 @@ export const graph: ServiceToken<Graph> = {
   contract: {
     requiredMethods: ["apply", "read"],
     controls: {
+      atomic: { 1: "signal", 2: "callback" },
       apply: { 3: "signal", 5: ["prepare"] },
       read: { 2: "signal" },
       countNodes: { 3: "signal" },

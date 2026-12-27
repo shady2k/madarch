@@ -249,6 +249,17 @@ void test("audit projects declared nested fields and drops secrets and unknown k
   assert.match(built.resultDigest, /^[a-f0-9]{64}$/);
 });
 
+function assertReceiptSpans(seen: OperationReceipt[]) {
+  for (const receipt of seen) {
+    assert.ok(receipt.traceId);
+    assert.ok(receipt.requestId);
+    assert.ok(receipt.spanId);
+    assert.ok(receipt.parentSpanId);
+    assert.ok(typeof receipt.durationMs === "number" && receipt.durationMs >= 0);
+  }
+  assert.equal(new Set(seen.map((receipt) => receipt.spanId)).size, seen.length);
+}
+
 void test("receipts retain only safe response summaries and distinguish client cancellation", async () => {
   const seen: OperationReceipt[] = [];
   const host = makeHost();
@@ -278,6 +289,7 @@ void test("receipts retain only safe response summaries and distinguish client c
         ["committed", { kind: "object" }],
       ],
     );
+    assertReceiptSpans(seen);
     assert.doesNotMatch(JSON.stringify(seen), /private_data|private-response-token/);
     assert.notEqual(seen[1]?.resultDigest, "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b");
   } finally {

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from "react";
 import {
+  hashHref,
   type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiReactComponentProps,
+  type UiWorkspaceSettingsProps,
 } from "@madarch/contract-ui";
 import { WorkspaceNavigationSection } from "./admin-navigation.tsx";
 import { PluginsSection } from "./admin-plugins.tsx";
@@ -20,13 +22,7 @@ import {
 import { PairingForm } from "./pairing.tsx";
 import { PersonalSettings } from "./personal.tsx";
 import { readWorkspacePlugins, type PluginEntry } from "./plugin-model.ts";
-import {
-  sectionHref,
-  SETTINGS_SECTIONS,
-  useSettingsSection,
-  type SettingsSectionId,
-  type SettingsSectionMeta,
-} from "./sections.ts";
+import { sectionHref, SETTINGS_SECTIONS, useSettingsSection, type SettingsSectionId } from "./sections.ts";
 
 interface InFlightEntry<T> {
   readonly signal: AbortSignal;
@@ -274,54 +270,6 @@ function useSettingsSlices(context: UiComponentContext, section: SettingsSection
   return { space, counts, catalogs, plugins, setPlugins, retryCatalogs, invalidateCaches };
 }
 
-function MobileSectionGroup({
-  context,
-  title,
-  items,
-  groupId,
-}: {
-  readonly context: UiComponentContext;
-  readonly title: string;
-  readonly items: readonly SettingsSectionMeta[];
-  readonly groupId: string;
-}): ReactElement {
-  const Card = context.component("ui.card");
-  return (
-    <section className="flex flex-col gap-2" data-settings-mobile-group={groupId}>
-      <h2 className="m-0 px-0.5 text-micro font-semibold uppercase tracking-[0.04em] text-muted">{title}</h2>
-      <Card
-        variant="map"
-        items={items.map((item) => ({
-          id: item.id,
-          icon: item.icon,
-          label: item.label(),
-          description: item.description(),
-          href: sectionHref(item.id),
-        }))}
-      />
-    </section>
-  );
-}
-
-function MobileSectionsIndex({
-  context,
-  adminAllowed,
-}: {
-  readonly context: UiComponentContext;
-  readonly adminAllowed: boolean;
-}): ReactElement {
-  const personal = SETTINGS_SECTIONS.filter((s) => s.group === "personal");
-  const admin = SETTINGS_SECTIONS.filter((s) => s.group === "admin");
-  return (
-    <div className="flex flex-col gap-5" data-testid="settings-mobile-index">
-      <MobileSectionGroup context={context} groupId="personal" title={t("tab-personal")} items={personal} />
-      {adminAllowed ? (
-        <MobileSectionGroup context={context} groupId="admin" title={t("tab-admin")} items={admin} />
-      ) : null}
-    </div>
-  );
-}
-
 function MobileBackLink({ context }: { readonly context: UiComponentContext }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
@@ -341,37 +289,94 @@ function MobileBackLink({ context }: { readonly context: UiComponentContext }): 
   );
 }
 
+function SectionLoading({
+  context,
+  headingId,
+  title,
+  description,
+  className,
+}: {
+  readonly context: UiComponentContext;
+  readonly headingId: string;
+  readonly title: string;
+  readonly description?: string;
+  readonly className?: string;
+}): ReactElement {
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const Skeleton = context.component("ui.skeleton");
+  return (
+    <>
+      <PageHeader
+        id={headingId}
+        title={title}
+        {...(description !== undefined ? { description } : {})}
+        {...(className !== undefined ? { className } : {})}
+      />
+      <Skeleton label={t("loading")} />
+    </>
+  );
+}
+
 function SpaceSectionView({
   context,
   space,
   onSaved,
+  headingId,
 }: {
   readonly context: UiComponentContext;
   readonly space: SpaceData | undefined;
   readonly onSaved: () => void;
+  readonly headingId: string;
 }): ReactElement {
-  const Skeleton = context.component("ui.skeleton");
-  if (!space) return <Skeleton label={t("loading")} />;
-  return <WorkspaceSection context={context} workspace={space.workspace} template={space.template} onSaved={onSaved} />;
+  if (!space)
+    return (
+      <SectionLoading
+        context={context}
+        headingId={headingId}
+        title={t("space")}
+        description={t("admin-scope")}
+        className="mb-2.5"
+      />
+    );
+  return (
+    <WorkspaceSection
+      context={context}
+      workspace={space.workspace}
+      template={space.template}
+      onSaved={onSaved}
+      headingId={headingId}
+    />
+  );
 }
 
 function NavigationSectionView({
   context,
   slices,
   onSaved,
+  headingId,
 }: {
   readonly context: UiComponentContext;
   readonly slices: SettingsSlices;
   readonly onSaved: () => void;
+  readonly headingId: string;
 }): ReactElement {
-  const Skeleton = context.component("ui.skeleton");
-  if (!slices.space || !slices.counts) return <Skeleton label={t("loading")} />;
+  if (!slices.space || !slices.counts)
+    return (
+      <SectionLoading
+        context={context}
+        headingId={headingId}
+        title={t("navigation")}
+        description={t("navigation-desc")}
+        className="mb-2.5"
+      />
+    );
   return (
     <WorkspaceNavigationSection
       context={context}
       workspaceId={slices.space.workspace?.id ?? ""}
       counts={slices.counts}
       onSaved={onSaved}
+      headingId={headingId}
     />
   );
 }
@@ -381,24 +386,35 @@ function PluginsOrCatalogsView({
   section,
   slices,
   onPluginsSaved,
+  headingId,
 }: {
   readonly context: UiComponentContext;
   readonly section: "plugins" | "catalogs";
   readonly slices: SettingsSlices;
   readonly onPluginsSaved: (nextPlugins: readonly PluginEntry[] | null) => void;
+  readonly headingId: string;
 }): ReactElement {
-  const Skeleton = context.component("ui.skeleton");
   if (section === "plugins") {
-    if (slices.plugins === undefined) return <Skeleton label={t("loading")} />;
-    return <PluginsSection context={context} plugins={slices.plugins} onSaved={onPluginsSaved} />;
+    if (slices.plugins === undefined)
+      return (
+        <SectionLoading
+          context={context}
+          headingId={headingId}
+          title={t("plugins")}
+          description={t("plugins-desc")}
+          className="mb-3"
+        />
+      );
+    return <PluginsSection context={context} plugins={slices.plugins} onSaved={onPluginsSaved} headingId={headingId} />;
   }
-  if (!slices.catalogs) return <Skeleton label={t("loading")} />;
+  if (!slices.catalogs) return <SectionLoading context={context} headingId={headingId} title={t("catalogs")} />;
   return (
     <CatalogsAside
       context={context}
       sources={slices.catalogs.sources}
       failed={!slices.catalogs.ok}
       onRetry={slices.retryCatalogs}
+      headingId={headingId}
     />
   );
 }
@@ -409,60 +425,98 @@ function SectionContent({
   slices,
   onSaved,
   onPluginsSaved,
+  headingId,
 }: {
   readonly context: UiComponentContext;
   readonly section: SettingsSectionId;
   readonly slices: SettingsSlices;
   readonly onSaved: () => void;
   readonly onPluginsSaved: (nextPlugins: readonly PluginEntry[] | null) => void;
+  readonly headingId: string;
 }): ReactElement {
   if (section === "interface")
-    return <PersonalSettings context={context} {...(context.roles ? { roles: context.roles } : {})} />;
-  if (section === "pairing") return <PairingForm context={context} />;
-  if (section === "space") return <SpaceSectionView context={context} space={slices.space} onSaved={onSaved} />;
-  if (section === "navigation") return <NavigationSectionView context={context} slices={slices} onSaved={onSaved} />;
-  return <PluginsOrCatalogsView context={context} section={section} slices={slices} onPluginsSaved={onPluginsSaved} />;
+    return (
+      <PersonalSettings context={context} headingId={headingId} {...(context.roles ? { roles: context.roles } : {})} />
+    );
+  if (section === "pairing") return <PairingForm context={context} headingId={headingId} />;
+  if (section === "space")
+    return <SpaceSectionView context={context} space={slices.space} onSaved={onSaved} headingId={headingId} />;
+  if (section === "navigation")
+    return <NavigationSectionView context={context} slices={slices} onSaved={onSaved} headingId={headingId} />;
+  return (
+    <PluginsOrCatalogsView
+      context={context}
+      section={section}
+      slices={slices}
+      onPluginsSaved={onPluginsSaved}
+      headingId={headingId}
+    />
+  );
+}
+
+function settingsSections() {
+  return SETTINGS_SECTIONS.map((item) => ({
+    id: item.id,
+    label: item.label(),
+    description: item.description(),
+    group: item.group,
+    href: sectionHref(item.id),
+    ...(item.icon ? { icon: item.icon } : {}),
+  }));
 }
 
 function SettingsLayout({
   context,
-  headingId,
   explicit,
   adminAllowed,
+  headingId,
   sectionBody,
 }: {
   readonly context: UiComponentContext;
-  readonly headingId: string;
   readonly explicit: string | undefined;
   readonly adminAllowed: boolean;
+  readonly headingId: string;
   readonly sectionBody: ReactElement;
 }): ReactElement {
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const WorkspaceSettings = context.component<UiWorkspaceSettingsProps>("ui.workspace-settings");
+  const sections = settingsSections();
   return (
-    <article className="pref-page min-w-0">
-      <div className="mb-3" id={headingId}>
-        <PageHeader title={t("title")} />
-      </div>
+    <WorkspaceSettings
+      title={t("title")}
+      access={adminAllowed ? "admin" : "user"}
+      sections={sections}
+      showingSection={explicit !== undefined}
+      headingId={headingId}
+    >
       {explicit ? (
         <>
           <MobileBackLink context={context} />
           {sectionBody}
         </>
       ) : (
-        <>
-          <div className="md:hidden">
-            <MobileSectionsIndex context={context} adminAllowed={adminAllowed} />
-          </div>
-          <div className="hidden md:block">{sectionBody}</div>
-        </>
+        sectionBody
       )}
-    </article>
+    </WorkspaceSettings>
   );
+}
+
+function useSettingsPageTitle(
+  context: UiComponentContext,
+  explicit: string | undefined,
+  active: SettingsSectionId,
+): void {
+  const activeMeta = SETTINGS_SECTIONS.find((section) => section.id === active);
+  const tabKey = context.activeTab?.key ?? hashHref(...(context.route ?? []));
+  const tabTitle = explicit && activeMeta ? `${t("title")} · ${activeMeta.label()}` : t("title");
+  useEffect(() => {
+    context.setPageTitle?.(tabKey, tabTitle);
+  }, [context.setPageTitle, tabKey, tabTitle]);
 }
 
 export default function SettingsView({ context }: UiReactComponentProps): ReactElement {
   const headingId = useId();
   const { explicit, active, adminAllowed } = useSettingsSection(context.operations);
+  useSettingsPageTitle(context, explicit, active);
   const [revision, setRevision] = useState(0);
   const slices = useSettingsSlices(context, active, revision);
   const onSaved = useCallback(() => {
@@ -485,15 +539,16 @@ export default function SettingsView({ context }: UiReactComponentProps): ReactE
         slices={slices}
         onSaved={onSaved}
         onPluginsSaved={onPluginsSaved}
+        headingId={headingId}
       />
     </section>
   );
   return (
     <SettingsLayout
       context={context}
-      headingId={headingId}
       explicit={explicit}
       adminAllowed={adminAllowed}
+      headingId={headingId}
       sectionBody={sectionBody}
     />
   );

@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-ui-component",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "ui-component",
+    "title": "UI component",
+    "description": "UI Kit component linked to code files or modules and to screens or design frames",
+    "locales": {
+      "en": {
+        "title": "UI component",
+        "description": "UI Kit component linked to code files or modules and to screens or design frames"
+      },
+      "ru": {
+        "title": "UI-компонент",
+        "description": "Компонент UI Kit, связанный с файлами или модулями кода и экранами или макетами"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

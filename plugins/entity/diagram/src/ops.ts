@@ -1,7 +1,12 @@
 import { unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
-import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import {
+  operationActor,
+  type OperationContext,
+  type OperationProvider,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import {
   createSchema,
   emptySchema,
@@ -16,6 +21,7 @@ import {
   createDiagram,
   filterDiagrams,
   patchDiagram,
+  projectDiagram,
   searchDiagrams,
   type DiagramEntity,
   type DiagramListInput,
@@ -46,7 +52,7 @@ function getOp(rt: EntityRuntime): OperationSpec {
       if (!entity) return null;
       const { snapshot } = await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", { edgeEndpointId: id });
       return {
-        entity,
+        entity: projectDiagram(entity),
         outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
         incoming: filterRelations(snapshot, { entityId: id, direction: "in", includeInactive: false }),
       };
@@ -65,7 +71,6 @@ function listOp(rt: EntityRuntime): OperationSpec {
       enumFields: ["format"],
       schemaOperation: "diagram.schema",
       titleField: "title",
-      idPrefix: DIAGRAM_TYPE_RULE.createIdPrefix,
       summaryField: "summary",
       locales,
       space: t("space"),
@@ -125,7 +130,7 @@ function createOp(rt: EntityRuntime): OperationSpec {
     handler: async (raw, ctx) => {
       const input = unpackCreate(raw);
       checkedScope(rt, ctx);
-      const entity = createDiagram(input.data, input.id, ctx.principal.id, rt.now());
+      const entity = createDiagram(input.data, input.id, operationActor(ctx), rt.now());
       const { scope, signal, snapshot } = await loadByIds<DiagramEntity>(rt, ctx, "diagram", [`node:${entity.id}`]);
       if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
       const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
@@ -156,7 +161,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
       if (condition?.observedVersion !== expectedVersion)
         return safeApply(rt.backend, scope, requestId, [], signal, condition);
       if (!existing) throw new Error(`Diagram not found: ${id}`);
-      const entity = patchDiagram(existing, patch, ctx.principal.id, rt.now());
+      const entity = patchDiagram(existing, patch, operationActor(ctx), rt.now());
       const res = await safeApply(rt.backend, scope, requestId, [{ kind: "node", value: entity }], signal, condition);
       return condition ? res : settle(res.outcome, { entity });
     },

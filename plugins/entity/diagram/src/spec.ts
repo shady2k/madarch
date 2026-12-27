@@ -1,5 +1,5 @@
 import { t } from "./messages.ts";
-import { countActiveRelations } from "@madarch/entity-runtime";
+import { countActiveRelations, readView } from "@madarch/entity-runtime";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
 import { RELATION_RULES, RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
 import {
@@ -27,6 +27,7 @@ export interface DiagramListInput {
 }
 const FIELDS = ["title", "summary", "body", "tags", "format", "content", "description"] as const;
 export const DIAGRAM_TYPE_RULE = Object.freeze({
+  dag: { root: true, dependencies: [] } as const,
   pluginId: "system.entity.diagram",
   entityType: "diagram",
   kind: "doc.diagram",
@@ -79,11 +80,15 @@ function matchesDiagram(diagram: DiagramEntity, input: DiagramListInput): boolea
   if (input.format !== undefined && diagram.format !== input.format) return false;
   return input.tag === undefined || diagram.tags.includes(input.tag);
 }
+const DIAGRAM_VIEW = { summaryField: "summary" } as const;
+export function projectDiagram(d: DiagramEntity) {
+  return readView(DIAGRAM_VIEW, d);
+}
 export function filterDiagrams(snapshot: EntitySnapshot<DiagramEntity>, input: DiagramListInput) {
   const matched = [...snapshot.entities.values()]
     .filter((d) => matchesDiagram(d, input))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: matched.slice(input.offset, input.offset + input.limit), total: matched.length };
+  return { items: matched.slice(input.offset, input.offset + input.limit).map(projectDiagram), total: matched.length };
 }
 function diagramSearchText(d: DiagramEntity): string {
   return [d.id, d.title, d.summary ?? "", d.body ?? "", ...d.tags, d.format, d.description, d.content].join("\n");
@@ -93,7 +98,7 @@ export function searchDiagrams(snapshot: EntitySnapshot<DiagramEntity>, query: s
   const matched = [...snapshot.entities.values()]
     .filter((d) => diagramSearchText(d).toLowerCase().includes(needle))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: matched.slice(0, limit), total: matched.length };
+  return { items: matched.slice(0, limit).map(projectDiagram), total: matched.length };
 }
 export function buildDiagramSummary(snapshot: EntitySnapshot<DiagramEntity>) {
   const byFormat = initCounts(DIAGRAM_FORMATS);

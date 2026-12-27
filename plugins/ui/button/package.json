@@ -11,6 +11,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-button"
+    "id": "ui-button",
+    "provides": [
+      {
+        "name": "ui.button",
+        "version": "1.0.0"
+      }
+    ]
   }
 }
