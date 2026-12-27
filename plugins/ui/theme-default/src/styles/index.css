@@ -3325,16 +3325,16 @@ a.graph-diagram-element-label:hover {
 .page-header-entity .page-heading {
   margin-block-end: 0;
 }
-.ui-record-header.border-b > .page-header-entity,
+.ui-record-header.border-b .page-header-entity,
 .page-header-entity.border-b {
   margin-block-end: 0;
 }
-.ui-record-header.border-b > .page-header-entity .ui-tabs-trigger {
-  min-height: 28px;
-  padding-block: 4px;
+.ui-record-header.border-b .page-header-entity .ui-tabs-trigger {
+  min-height: 30px;
+  padding-block: 5px;
 }
 @media (min-width: 640px) {
-  .ui-record-header.border-b > .page-header-entity .page-headline,
+  .ui-record-header.border-b .page-header-entity .page-headline,
   .page-header-entity.border-b .page-headline {
     align-items: flex-end;
   }
