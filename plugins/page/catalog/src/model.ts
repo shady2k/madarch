@@ -1,7 +1,12 @@
 import { loadQueryHrefs, schemaPresentation, hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
-import { catalogFieldLabel } from "./field-labels.ts";
+import { catalogFieldLabel, catalogFieldPurpose } from "./field-labels.ts";
 import { parseEndpoints, type CatalogDependencyEndpoint } from "./dependency-diagram.ts";
-import { buildSchemaDiagram, type FieldEntry } from "./schema-diagram.ts";
+import {
+  buildSchemaDiagram,
+  buildSchemaDiagramEngines,
+  type DiagramEngineSource,
+  type FieldEntry,
+} from "./schema-diagram.ts";
 import { t } from "./messages.ts";
 import { navigation, placement, type CatalogBindings } from "./bindings.ts";
 
@@ -14,6 +19,7 @@ import {
   type OpDesc,
   type Presentation,
   type CatalogRelation,
+  type RelationTypeIndex,
 } from "./presentation.ts";
 
 export type { FieldEntry };
@@ -37,6 +43,10 @@ export interface CatalogEntry {
   readonly relations: readonly CatalogRelation[];
   readonly endpoints?: readonly CatalogDependencyEndpoint[];
   readonly schemaDiagram: string;
+  readonly schemaDiagrams?: readonly DiagramEngineSource[];
+  readonly keyFields?: readonly string[];
+  readonly idPrefix?: string;
+  readonly ownerRelation?: string;
 }
 
 export interface CatalogArea {
@@ -51,15 +61,65 @@ function kindLabel(rule: unknown): string {
   return translate(schemaPresentation, `type-${kind}`, kind);
 }
 
+function enumValuesRule(values: unknown): string | undefined {
+  if (!Array.isArray(values)) return undefined;
+  const vals = values.filter((item): item is string => typeof item === "string");
+  if (!vals.length) return undefined;
+  const summary = vals.length > 4 ? `${vals.slice(0, 4).join(", ")}…` : vals.join(", ");
+  return t("rule-values", { values: summary });
+}
+
+function keyRule(name: string, keys: ReadonlySet<string>, legacyKeys: ReadonlySet<string>): string | undefined {
+  if (keys.has(name)) return t("rule-key");
+  return legacyKeys.has(name) ? t("rule-legacy-key") : undefined;
+}
+
+function nullabilityRule(nullable: unknown): string | undefined {
+  if (nullable === false) return t("rule-required");
+  return nullable === true ? t("rule-optional") : undefined;
+}
+
+function fieldRulesList(
+  name: string,
+  rule: unknown,
+  keys: ReadonlySet<string>,
+  legacyKeys: ReadonlySet<string>,
+): readonly string[] {
+  const row = record(rule);
+  const candidates = [
+    keyRule(name, keys, legacyKeys),
+    nullabilityRule(row?.nullable),
+    row?.technical === true ? t("rule-technical") : undefined,
+    row?.translatable === true ? t("rule-translatable") : undefined,
+    enumValuesRule(row?.values),
+  ];
+  return candidates.filter((item): item is string => item !== undefined);
+}
+
+function fieldPurpose(rule: unknown, op: OpDesc, name: string): string | undefined {
+  const row = record(rule);
+  if (typeof row?.description === "string" && row.description.trim()) return row.description.trim();
+  if (typeof row?.purpose === "string" && row.purpose.trim()) return row.purpose.trim();
+  return catalogFieldPurpose(op.owner, op.collection?.locales, name);
+}
+
 function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEntry[] {
   const rules = record(raw.fieldRules) ?? {};
+  const keys = new Set(stringItems(raw.key));
+  const legacyKeys = new Set(stringItems(raw.legacyKey));
   const list = stringItems(raw.fields);
   const names = list.length ? list : Object.keys(rules);
-  return names.map((name) => ({
-    name,
-    label: catalogFieldLabel(op.owner, op.collection?.locales, name),
-    kind: kindLabel(rules[name]),
-  }));
+  return names.map((name) => {
+    const fieldRules = fieldRulesList(name, rules[name], keys, legacyKeys);
+    const purpose = fieldPurpose(rules[name], op, name);
+    return {
+      name,
+      label: catalogFieldLabel(op.owner, op.collection?.locales, name),
+      kind: kindLabel(rules[name]),
+      ...(fieldRules.length > 0 ? { rules: fieldRules } : {}),
+      ...(purpose ? { purpose } : {}),
+    };
+  });
 }
 
 async function fetchCounts(
@@ -82,21 +142,60 @@ async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<Rec
   return record(await context.invoke(opName, {}, context.signal).catch(() => null));
 }
 
-function schemaDetails(
-  schema: Record<string, unknown> | undefined,
-  op: OpDesc,
-  prefix: string,
-  sources: ReadonlyMap<string, Presentation | undefined>,
-  config: CatalogBindings,
-) {
-  if (!schema) return { fields: [], relations: [], endpoints: [], schemaDiagram: "" };
-  const fields = parseFields(schema, op);
-  const relations = parseRelations(schema, sources, config.presentation, op.owner);
+function passportMeta(schema: Record<string, unknown> | undefined) {
+  if (!schema) return {};
+  const keyFields = stringItems(schema.key);
+  const idPrefix = typeof schema.idPrefix === "string" ? schema.idPrefix : undefined;
+  const keyEdge = record(schema.keyEdge);
+  const ownerRelation = keyEdge && typeof keyEdge.relationType === "string" ? keyEdge.relationType : undefined;
   return {
-    fields,
-    relations,
-    endpoints: parseEndpoints(schema, relations),
+    ...(keyFields.length > 0 ? { keyFields } : {}),
+    ...(idPrefix ? { idPrefix } : {}),
+    ...(ownerRelation ? { ownerRelation } : {}),
+  };
+}
+
+function schemaDiagramMeta(
+  prefix: string,
+  schema: Record<string, unknown> | undefined,
+  fields: readonly FieldEntry[],
+  relations: readonly CatalogRelation[],
+) {
+  if (!schema) return { schemaDiagram: "" };
+  return {
     schemaDiagram: buildSchemaDiagram({ prefix, schema, fields, relations }),
+    schemaDiagrams: buildSchemaDiagramEngines({ prefix, schema, fields, relations }),
+  };
+}
+
+function buildRelationTypeIndex(
+  ops: readonly OpDesc[],
+  schemas: readonly (Record<string, unknown> | undefined)[],
+): RelationTypeIndex {
+  const labels = new Map<string, string>();
+  const outByRel = new Map<string, Set<string>>();
+  const inByRel = new Map<string, Set<string>>();
+  const add = (map: Map<string, Set<string>>, relId: string, prefix: string) => {
+    const existing = map.get(relId) ?? new Set<string>();
+    existing.add(prefix);
+    map.set(relId, existing);
+  };
+  for (let i = 0; i < ops.length; i += 1) {
+    const op = ops[i];
+    if (!op) continue;
+    const prefix = op.name.slice(0, -5);
+    const presentation = ownerPresentation(op);
+    const label = translate(presentation, "menu", translate(presentation, "label", op.collection?.label ?? prefix));
+    labels.set(prefix, label);
+    const schema = schemas[i];
+    const rel = record(schema?.relations) ?? record(schema?.relationRules) ?? {};
+    for (const relId of stringItems(rel.out)) add(outByRel, relId, prefix);
+    for (const relId of stringItems(rel.in)) add(inByRel, relId, prefix);
+  }
+  return {
+    labels,
+    outByRel: new Map([...outByRel.entries()].map(([k, v]) => [k, [...v]])),
+    inByRel: new Map([...inByRel.entries()].map(([k, v]) => [k, [...v]])),
   };
 }
 
@@ -107,10 +206,14 @@ function toEntry(
   config: CatalogBindings,
   sources: ReadonlyMap<string, Presentation | undefined>,
   queryHref: string | undefined,
+  typeIndex: RelationTypeIndex,
 ): CatalogEntry {
   const prefix = op.name.slice(0, -5);
   const presentation = ownerPresentation(op);
   const label = translate(presentation, "menu", translate(presentation, "label", op.collection?.label ?? prefix));
+  const fields = schema ? parseFields(schema, op) : [];
+  const relations = schema ? parseRelations(schema, sources, config.presentation, op.owner, prefix, typeIndex) : [];
+  const endpoints = schema ? parseEndpoints(schema, relations) : [];
   return {
     pluginId: op.owner,
     enabled: true,
@@ -120,9 +223,13 @@ function toEntry(
     about: translate(presentation, "description", op.description),
     ...placement(op, config),
     ...navigation(op, config),
+    ...passportMeta(schema),
     ...(queryHref ? { queryHref } : {}),
     ...(count !== undefined ? { count } : {}),
-    ...schemaDetails(schema, op, prefix, sources, config),
+    fields,
+    relations,
+    endpoints,
+    ...schemaDiagramMeta(prefix, schema, fields, relations),
   };
 }
 
@@ -132,17 +239,17 @@ export async function loadCatalogEntries(
 ): Promise<readonly CatalogEntry[]> {
   const ops = context.operations.filter((op) => op.collection && op.name.endsWith(".list"));
   const sources = relationSources(ops);
-  const [counts, queryHrefs] = await Promise.all([
+  const [counts, queryHrefs, schemas] = await Promise.all([
     fetchCounts(
       context,
       ops.map((op) => op.name),
     ),
     loadQueryHrefs(context.operations, context.invoke, context.signal),
+    Promise.all(ops.map((op) => fetchSchema(context, op))),
   ]);
-  const items = await Promise.all(
-    ops.map(async (op) =>
-      toEntry(op, counts.get(op.name), await fetchSchema(context, op), config, sources, queryHrefs.get(op.name)),
-    ),
+  const typeIndex = buildRelationTypeIndex(ops, schemas);
+  const items = ops.map((op, index) =>
+    toEntry(op, counts.get(op.name), schemas[index], config, sources, queryHrefs.get(op.name), typeIndex),
   );
   return items.sort((a, b) => a.areaOrder - b.areaOrder || a.label.localeCompare(b.label));
 }

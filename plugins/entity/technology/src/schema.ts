@@ -28,4 +28,9 @@ export const schema = {
     out: ["dependsOn", "partOf"],
     in: ["dependsOn"],
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "purpose", format: "markdown" }],
+  },
 } as const;

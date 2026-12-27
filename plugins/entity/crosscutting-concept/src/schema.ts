@@ -20,4 +20,9 @@ export const schema = {
     out: ["appliesTo", "partOf"],
     in: ["appliesTo", "hasPart", "documents"],
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
+  },
 } as const;

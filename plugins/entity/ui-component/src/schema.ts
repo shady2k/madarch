@@ -35,4 +35,9 @@ export const schema = {
       realises: [["ui-component"], ["file", "module"]],
     },
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
+  },
 } as const;

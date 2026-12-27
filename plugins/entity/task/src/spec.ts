@@ -73,7 +73,14 @@ export const TASK_TYPE_RULE = Object.freeze({
   relationTypes: RELATION_TYPES,
   listRelationFilter: { target: "relatedTo", alias: "partOf", defaultRelationType: "partOf", direction: "out" },
   relations: RELATION_RULES,
-  presentation: Object.freeze({ version: "1.0.0" as const, bodyFields: Object.freeze([]), acceptsBlocks: true }),
+  presentation: Object.freeze({
+    version: "1.0.0" as const,
+    bodyFields: Object.freeze([
+      Object.freeze({ field: "summary", format: "markdown" }),
+      Object.freeze({ field: "body", format: "markdown" }),
+    ]),
+    acceptsBlocks: true,
+  }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 function pickPartOf(obj: JsonRecord): string | undefined {

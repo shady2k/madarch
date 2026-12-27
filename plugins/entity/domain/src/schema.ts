@@ -24,4 +24,9 @@ export const schema = {
       "architecture.serves-domain": [["software-system", "component"], ["domain"]],
     },
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
+  },
 } as const;

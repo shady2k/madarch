@@ -1,5 +1,5 @@
 import type { OperationContext } from "@madarch/contract-operations";
-import { countActiveRelations } from "@madarch/entity-runtime";
+import { countActiveRelations, readView } from "@madarch/entity-runtime";
 import {
   RELATION_TYPES,
   initCounts,
@@ -22,11 +22,15 @@ const matchesMeta = (t: TaskEntity, i: TaskListInput): boolean =>
 const matchesTask = (t: TaskEntity, i: TaskListInput): boolean =>
   matchesMeta(t, i) && matchesRef(t, i) && (i.tag === undefined || t.tags.includes(i.tag));
 
+const TASK_VIEW = { idPrefix: "TASK", summaryField: "summary" } as const;
+export function projectTask(t: TaskEntity) {
+  return readView(TASK_VIEW, t);
+}
 function filterTasks(snapshot: EntitySnapshot<TaskEntity>, input: TaskListInput) {
   const matched = [...snapshot.entities.values()]
     .filter((t) => matchesTask(t, input))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: matched.slice(input.offset, input.offset + input.limit), total: matched.length };
+  return { items: matched.slice(input.offset, input.offset + input.limit).map(projectTask), total: matched.length };
 }
 const taskText = (t: TaskEntity) =>
   [
@@ -48,7 +52,7 @@ export function searchTasks(snapshot: EntitySnapshot<TaskEntity>, query: string,
   const matched = [...snapshot.entities.values()]
     .filter((t) => taskText(t).toLowerCase().includes(needle))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: matched.slice(0, limit), total: matched.length };
+  return { items: matched.slice(0, limit).map(projectTask), total: matched.length };
 }
 export function buildTaskSummary(
   snapshot: EntitySnapshot<TaskEntity>,

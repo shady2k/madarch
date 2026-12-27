@@ -47,4 +47,9 @@ export const schema = {
       hasSystem: [["product"], ["software-system"]],
     },
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
+  },
 } as const;

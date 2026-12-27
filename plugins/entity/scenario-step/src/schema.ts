@@ -40,4 +40,9 @@ export const schema = {
       "scenario-step-scenario": [["scenario-step"], ["runtime-scenario"]],
     },
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "stepMessage", format: "plain" }],
+  },
 } as const;

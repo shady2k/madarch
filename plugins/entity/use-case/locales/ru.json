@@ -1,12 +1,19 @@
 {
   "description": "Участники и последовательность шагов",
   "field-goal": "Цель",
+  "field-goal-purpose": "Какой результат должен получить участник.",
   "field-identifier": "Код",
+  "field-identifier-purpose": "Уникальный код сценария в системе.",
   "field-name": "Название",
+  "field-name-purpose": "Короткое название сценария.",
   "field-participants": "Участники",
+  "field-participants-purpose": "Люди, роли или системы, участвующие в сценарии.",
   "field-postconditions": "Постусловия",
+  "field-postconditions-purpose": "Состояние системы после завершения сценария.",
   "field-preconditions": "Предусловия",
+  "field-preconditions-purpose": "Что должно выполняться до начала сценария.",
   "field-steps": "Основной сценарий",
+  "field-steps-purpose": "Последовательность шагов основного потока.",
   "menu": "Сценарии использования",
   "participants": "Участники",
   "rel-doc.use-case-system:forward": "Принадлежит программной системе",
@@ -30,5 +37,6 @@
   "steps": "Основной сценарий",
   "title": "Сценарии использования",
   "field-alternativeFlows": "Альтернативные потоки",
+  "field-alternativeFlows-purpose": "Ветвления, исключения и обработка ошибок.",
   "alternativeFlows": "Альтернативные потоки"
 }

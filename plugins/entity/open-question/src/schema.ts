@@ -48,5 +48,13 @@ export const schema = {
       partOf: [["open-question"], ["milestone"]],
     },
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "context", format: "markdown" },
+      { field: "options", format: "markdown" },
+      { field: "recommendation", format: "markdown" },
+    ],
+  },
 } as const;

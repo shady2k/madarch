@@ -21,6 +21,7 @@ export interface ListTitleProps {
   readonly binding: UiObjectBinding;
   readonly actions?: ObjectEditActions | undefined;
   readonly sourceOperation?: string | undefined;
+  readonly lead?: ReactNode | undefined;
 }
 
 type CatalogLocation = ReturnType<typeof catalogTypeLocation>;
@@ -160,12 +161,14 @@ function WorkspaceView({
   model,
   total,
   catalog,
+  lead,
   body,
 }: {
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
   readonly total: number | undefined;
   readonly catalog: CatalogLocation;
+  readonly lead?: ReactNode | undefined;
   readonly body: ReactNode;
 }): ReactElement {
   const EntityWorkspace = context.component<UiEntityWorkspaceProps>("ui.entity-workspace");
@@ -176,6 +179,7 @@ function WorkspaceView({
       tabs={listTabItems(catalog)}
       activeTab="records"
       tabsLabel={model.title}
+      {...(lead !== undefined ? { lead } : {})}
       records={body}
     />
   );
@@ -199,7 +203,7 @@ export function ListTitleRegion(p: ListWorkspaceProps): ReactElement {
   const body = p.renderBody?.(createAction, about.open, emptyCreateAction);
   return (
     <>
-      <WorkspaceView context={context} model={model} total={p.total} catalog={catalog} body={body} />
+      <WorkspaceView context={context} model={model} total={p.total} catalog={catalog} lead={p.lead} body={body} />
       {about.showAbout ? (
         <ListSettingsDialog
           context={context}

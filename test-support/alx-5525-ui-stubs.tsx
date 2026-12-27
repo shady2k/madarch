@@ -91,13 +91,15 @@ export const STUBS: Record<string, Stub> = {
         "data-tabs": JSON.stringify(p.tabs ?? []),
       },
       p.badge as ReactNode,
+      p.lead as ReactNode,
       p.records as ReactNode,
     ),
-  "ui.record-summary": () => createElement("div", { "data-record-summary": "1" }),
+  "ui.record-summary": (p) => createElement("div", { "data-record-summary": "1" }, p.children as ReactNode),
   "ui.action-binding": (p) => createElement("a", { "data-action-binding": str(p.href) }, p.label as ReactNode),
   "ui.collection-view": (p) => createElement("div", { "data-collection-view": str(p.presentation) }),
   "ui.field-heading": (p) => createElement("span", { "data-field-heading": str(p.label) }),
   "ui.collection-message": (p) => createElement("p", { "data-collection-message": str(p.kind) }, p.text as ReactNode),
+  "ui.alert": (p) => createElement("div", { "data-alert": str(p.variant) }, p.children as ReactNode),
 };
 
 export function makeContext(omit: readonly string[] = []): UiComponentContext {

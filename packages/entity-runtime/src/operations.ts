@@ -68,14 +68,28 @@ const full = (
   op(rt, s, n, "read", inputSchema, async (i, _a, c) =>
     fn(i, (await G.load(rt, c, n === "list" || n === "search" ? s.prefix : undefined)).snapshot),
   );
-export function readView(s: Pick<S.EntitySchema, "idPrefix" | "summaryField">, node: G.Node) {
-  const { confirmation, ...fields } = node;
+export interface ReadViewSpec {
+  readonly idPrefix?: string;
+  readonly summaryField?: string;
+}
+
+function readSummary(s: ReadViewSpec, rec: Readonly<Record<string, unknown>>): unknown {
+  return s.summaryField ? (rec[s.summaryField] ?? null) : (rec["summary"] ?? null);
+}
+
+function readConfirmation(confirmation: unknown, version: unknown): Record<string, unknown> {
+  return G.isRecord(confirmation) && confirmation["version"] === version ? { confirmation } : {};
+}
+
+export function readView(s: ReadViewSpec, node: object) {
+  const rec = node as Readonly<Record<string, unknown>>;
+  const { confirmation, ...fields } = rec;
   return {
     ...fields,
-    ...(G.isRecord(confirmation) && confirmation["version"] === node["version"] ? { confirmation } : {}),
-    shortId: s.idPrefix ? (node["identifier"] ?? null) : null,
-    summary: s.summaryField ? (node[s.summaryField] ?? null) : null,
-    createdBy: node["createdBy"] ?? null,
+    ...readConfirmation(confirmation, rec["version"]),
+    shortId: s.idPrefix ? (rec["identifier"] ?? null) : null,
+    summary: readSummary(s, rec),
+    createdBy: rec["createdBy"] ?? null,
   };
 }
 function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
