@@ -9,9 +9,13 @@ export default ((format, source) => {
   host.className = "diagram diagram-archify-browser";
   if (format !== "archify") return host;
   try {
-    const document = JSON.parse(source) as Record<string, unknown>;
-    const title = label((document.meta as Record<string, unknown> | undefined)?.title, "Archify");
-    const components = Array.isArray(document.components) ? document.components : Array.isArray(document.entities) ? document.entities : [];
+    const model = JSON.parse(source) as Record<string, unknown>;
+    const title = label((model.meta as Record<string, unknown> | undefined)?.title, "Archify");
+    const components = Array.isArray(model.components)
+      ? model.components
+      : Array.isArray(model.entities)
+        ? model.entities
+        : [];
     const heading = document.createElement("p");
     heading.className = "m-0 mb-3 font-semibold text-ink";
     heading.textContent = title;
