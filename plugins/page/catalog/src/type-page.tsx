@@ -125,11 +125,11 @@ function RelationGroupCard({
     </>
   );
   if (context.hasReactComponent?.("ui.card") === true) {
-    const Card = context.component("ui.card");
+    const Card = context.component<{ readonly className?: string; readonly content?: unknown }>("ui.card");
     return (
-      <Card data-testid={`type-relations-${id}`} className="flex min-w-0 flex-col gap-2 p-3">
-        {inner}
-      </Card>
+      <div data-testid={`type-relations-${id}`} className="min-w-0">
+        <Card className="h-full" content={inner} />
+      </div>
     );
   }
   return (

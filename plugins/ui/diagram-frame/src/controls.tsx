@@ -74,7 +74,7 @@ export function ToolbarDivider(): ReactElement {
     <span
       aria-hidden="true"
       data-testid="diagram-frame-divider"
-      className="h-4 w-px shrink-0 bg-[var(--border-strong)]"
+      className="hidden h-4 w-px shrink-0 bg-[var(--border-strong)] sm:block"
     />
   );
 }

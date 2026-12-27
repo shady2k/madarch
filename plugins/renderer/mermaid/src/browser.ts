@@ -5,6 +5,7 @@ import DOMPurify from "dompurify";
 import mermaid from "mermaid";
 import type { UiRenderOptions, UiSlots } from "@madarch/contract-ui";
 let diagramId = 0;
+let initializedTheme: string | undefined;
 const VIEWBOX =
   /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\s*,\s*|\s+)[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\s*,\s*|\s+)([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*,\s*|\s+)([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*$/;
 const INIT = { startOnLoad: false, securityLevel: "strict", htmlLabels: false, suppressErrorRendering: true } as const;
@@ -48,7 +49,12 @@ async function drawDiagram(
   options?: UiRenderOptions,
 ): Promise<void> {
   try {
-    if (diagramId === 0) mermaid.initialize({ ...INIT, maxTextSize: 30000 });
+    const theme =
+      typeof document !== "undefined" && document.documentElement.dataset.theme === "dark" ? "dark" : "default";
+    if (initializedTheme !== theme) {
+      mermaid.initialize({ ...INIT, theme, maxTextSize: 30000 });
+      initializedTheme = theme;
+    }
     const { svg } = await mermaid.render(`madarch-diagram-${String(++diagramId)}`, source);
     const safe = sanitizeDiagram(bindDiagram(svg, input), options);
     const panel = document.createElement("details");
