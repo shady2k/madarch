@@ -23,7 +23,9 @@ function CollectionHeader({
   return (
     <Header
       title={raw.title}
+      {...(raw.description ? { description: raw.description } : {})}
       {...(raw.titleStyle ? { titleStyle: raw.titleStyle } : {})}
+      {...(raw.inlineActions ? { inlineActions: raw.inlineActions } : {})}
       {...(raw.badge !== undefined ? { badge: raw.badge } : {})}
       {...(raw.actions !== undefined ? { actions: raw.actions } : {})}
       className="!mb-0"

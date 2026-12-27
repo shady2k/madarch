@@ -172,7 +172,7 @@ export function CatalogSearch({
       aria-label={t("search-placeholder")}
       placeholder={t("search-placeholder")}
       value={state.query}
-      className="min-w-0 flex-1 min-[1180px]:max-w-[460px]"
+      className="min-w-0 w-full min-[640px]:flex-1 min-[1180px]:max-w-[460px]"
       onChange={(event) => {
         state.setQuery(event.target.value);
       }}
@@ -210,7 +210,7 @@ export function CatalogToolbar({
 }): ReactElement {
   return (
     <div className="flex min-w-0 flex-col gap-3 min-[1180px]:flex-row min-[1180px]:items-center min-[1180px]:justify-between min-[1180px]:gap-4">
-      <div className="flex min-w-0 items-center gap-2.5 min-[1180px]:flex-1">
+      <div className="flex min-w-0 flex-col gap-1.5 min-[640px]:flex-row min-[640px]:items-center min-[640px]:gap-2.5 min-[1180px]:flex-1">
         <CatalogSearch context={context} state={state} />
         <CatalogSummary context={context} summary={formatAreaCounts(state.visible)} />
       </div>

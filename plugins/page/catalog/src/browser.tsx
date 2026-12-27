@@ -40,7 +40,14 @@ function CatalogHeader({ context }: { readonly context: UiComponentContext }): R
   const actions = <CatalogSettingsAction context={context} />;
   return (
     <div className="mb-4 border-b border-line pb-3">
-      <PageHeader title={t("title")} titleStyle="sans" actions={actions} className="!mb-0" />
+      <PageHeader
+        title={t("title")}
+        description={t("description")}
+        titleStyle="sans"
+        inlineActions
+        actions={actions}
+        className="!mb-0"
+      />
     </div>
   );
 }
@@ -138,7 +145,9 @@ function CatalogWorkspace(props: CatalogWorkspaceProps): ReactElement {
   return (
     <CollectionPage
       title={t("title")}
+      description={t("description")}
       titleStyle="sans"
+      inlineActions
       actions={<CatalogSettingsAction context={context} />}
       tools={<CatalogToolbarSlot {...props} />}
       navigation={<CatalogNavigationSlot {...props} />}
