@@ -380,7 +380,10 @@ test("renders distinct empty and load-failure states", async () => {
   });
   const failContainer = renderForm(failCtx);
   await flush();
-  expect(failContainer.querySelector('[data-testid="field-error"]')?.textContent).toBeTruthy();
+  const failError = failContainer.querySelector('[data-testid="field-error"]')?.textContent;
+  const failEmpty = failContainer.querySelector('[data-testid="picker-empty"]')?.textContent;
+  expect(failError).toBeTruthy();
+  expect(failEmpty).not.toBe(failError);
 });
 
 async function clickAndWait(container: HTMLDivElement, testId: string, ms = 10): Promise<void> {

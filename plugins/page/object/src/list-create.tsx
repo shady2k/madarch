@@ -131,7 +131,7 @@ function ownerFieldError(owner: OwnerState, ownerLabel: string, message: string 
 }
 
 function ownerEmptyText(owner: OwnerState, ownerLabel: string): string {
-  if (owner.loadFailed) return t("owner-load-failed", { owner: ownerLabel });
+  if (owner.loadFailed) return t("unavailable");
   if (!owner.query.trim()) return t("owner-empty", { owner: ownerLabel });
   return t("owner-select", { owner: ownerLabel });
 }
