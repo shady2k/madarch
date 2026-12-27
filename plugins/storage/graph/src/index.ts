@@ -178,8 +178,8 @@ function readUntypedNodes(
   fields: Parameters<NonNullable<GraphStorage["readNodes"]>>[3],
 ) {
   const key = fields?.[0];
-  return fields?.length === 1 && key?.field === "key" && !key.ignoreCase
-    ? read(signal, SQL.SELECT_NODES_BY_KEY, [scope.graphId, key.value.trim()])
+  return fields?.length === 1 && key && ["key", "identifier"].includes(key.field) && !key.ignoreCase
+    ? read(signal, SQL.SELECT_NODES_BY_KEY, [scope.graphId, key.value.trim(), key.field])
     : createSnapshotReader(svc)(scope, signal);
 }
 function createPgGraphStorage(

@@ -269,6 +269,13 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
   };
   return { runtime, stop };
 }
+async function readAliases(target: string, read: (query: Query) => Promise<ReturnType<typeof snapshotOf>>) {
+  const [keys, identifiers] = await Promise.all(
+    ["key", "identifier"].map((field) => read({ nodeFields: [{ field, value: target }] })),
+  );
+  if (!keys || !identifiers) throw new Error("Incomplete alias lookup");
+  return { nodes: new Map([...identifiers.nodes, ...keys.nodes]), edges: keys.edges };
+}
 function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
   return async (context: OperationContext, target?: string) => {
     const { scope, signal } = readAccess(rt, context);
@@ -280,10 +287,7 @@ function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
     };
     const snapshot = await read(target === undefined ? {} : { ids: [`node:${target}`] });
     return {
-      snapshot:
-        target !== undefined && !snapshot.nodes.has(target)
-          ? await read({ nodeFields: [{ field: "key", value: target }] })
-          : snapshot,
+      snapshot: target !== undefined && !snapshot.nodes.has(target) ? await readAliases(target, read) : snapshot,
       scope,
       signal,
     };
