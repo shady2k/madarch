@@ -149,7 +149,7 @@ function createPgGraphStorage(
     },
     read: createSnapshotReader(svc),
     ...countMethods(svc),
-    readNodes({ graphId }, nodeType, signal, nodeFields) {
+    readNodes({ graphId }, nodeType, signal, nodeFields, page) {
       const nf = nodeFields?.map((p) => ({
         f: p.field,
         v: p.ignoreCase ? p.value.trim().toLowerCase() : p.value.trim(),
@@ -158,8 +158,8 @@ function createPgGraphStorage(
       const indexed = Boolean(nf?.length && nf.every((p) => p.v.length <= 256));
       const params =
         indexed && nf
-          ? [graphId, nodeType, nf.map((p) => p.f), nf.map((p) => p.v), nf.map((p) => p.ic)]
-          : [graphId, nodeType];
+          ? [graphId, nodeType, nf.map((p) => p.f), nf.map((p) => p.v), nf.map((p) => p.ic), page?.limit ?? 101, page?.offset ?? 0]
+          : [graphId, nodeType, page?.limit ?? 101, page?.offset ?? 0];
       return readTx(signal, indexed ? SQL.SELECT_NODES_BY_FIELDS : SQL.SELECT_NODES, params);
     },
     readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),

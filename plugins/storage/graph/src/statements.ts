@@ -48,7 +48,7 @@ export const SELECT_NODES = `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE graph_id = $1 AND (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'
   AND fact #>> '{value,entityType}' = $2
-ORDER BY id`;
+ORDER BY id LIMIT $3 OFFSET $4`;
 export const LOOKUP_INDEX_MIGRATION_ID = "graph.v1.schema.3";
 export const LOOKUP_INDEX_MIGRATION_CHECKSUM = "sha256:graph-v1-edge-and-field-indexes-3";
 export const LOOKUP_DDL = [
@@ -90,7 +90,7 @@ WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'
     FROM unnest($3::text[], $4::text[], $5::boolean[]) AS q(f, v, ic)
   )
   AND graph_id || '' = $1 AND (fact #>> '{value,entityType}') || '' = $2
-ORDER BY id`;
+ORDER BY id LIMIT $6 OFFSET $7`;
 // Nonstandard timestamps stay on the portable Date.parse path rather than changing read semantics.
 export const COUNT_NODES = `
 WITH current_revision AS (
