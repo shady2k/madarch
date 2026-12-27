@@ -414,7 +414,9 @@ function mobileSecondaryColumns(p: MobileRowProps, primary: string): string[] {
     ? remaining.filter((column) => p.presentation.mobileColumns.has(column.toLowerCase()))
     : remaining.filter(
         (column, index) =>
-          index < 3 || isLabelListColumn(p.context, p.operation, column, p.presentation.labelListFields),
+          index < 3 ||
+          isLabelListColumn(p.context, p.operation, column, p.presentation.labelListFields) ||
+          isDateTimeColumnValue(p.row[column]),
       );
 }
 
@@ -428,6 +430,10 @@ function MobileBodyKeyFooter(p: MobileRowProps & { readonly keyCol: string; read
       ))}
     </div>
   );
+}
+
+function isDateTimeColumnValue(value: unknown): boolean {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value);
 }
 
 function isDateColumnValue(value: unknown): boolean {
@@ -449,7 +455,8 @@ function splitDefaultRows(p: MobileContentProps) {
   const keyCol = p.keyColumn && withoutStatus.includes(p.keyColumn) ? p.keyColumn : undefined;
   if (!keyCol) return { statusColumn, keyCol, middleCols: withoutStatus, footerCols: [] as string[] };
   const others = withoutStatus.filter((col) => col !== keyCol);
-  const footerCols = others.filter((col) => isDateColumnValue(p.row[col]));
+  const datetimeCols = others.filter((col) => isDateTimeColumnValue(p.row[col]));
+  const footerCols = datetimeCols.length ? datetimeCols : others.filter((col) => isDateColumnValue(p.row[col]));
   return { statusColumn, keyCol, middleCols: others.filter((col) => !footerCols.includes(col)), footerCols };
 }
 
