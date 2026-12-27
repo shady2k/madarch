@@ -1,7 +1,28 @@
 import type { Delivery } from "@madarch/contract-queue";
 
-export const deliveryKey = ({ event, channel, subscriptionId }: Delivery): string =>
-  JSON.stringify([event.workspaceId, event.id, subscriptionId, channel]);
+const EPHEMERAL_PREFIX = "ephemeral:";
+const EPHEMERAL_BUCKET_MS = 1000;
+
+export const isEphemeralDelivery = ({ channel, subscriptionId }: Delivery): boolean =>
+  channel === "events" && subscriptionId.startsWith(EPHEMERAL_PREFIX);
+
+export const ephemeralCoalesceKey = ({ event, channel, subscriptionId }: Delivery): string =>
+  JSON.stringify([event.workspaceId, subscriptionId, event.topic, channel]);
+
+export const deliveryKey = (delivery: Delivery): string => {
+  const { event, channel, subscriptionId } = delivery;
+  if (isEphemeralDelivery(delivery)) {
+    const bucket = Math.floor(Date.now() / EPHEMERAL_BUCKET_MS);
+    return JSON.stringify([
+      event.workspaceId,
+      `${EPHEMERAL_PREFIX}${String(bucket)}`,
+      subscriptionId,
+      event.topic,
+      channel,
+    ]);
+  }
+  return JSON.stringify([event.workspaceId, event.id, subscriptionId, channel]);
+};
 
 const isChannel = (value: unknown): boolean => value === "events" || value === "automation";
 

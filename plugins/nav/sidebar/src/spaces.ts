@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import {
+  graphCountTopic,
+  graphCountVersion,
   loadQueryHrefs,
   orderByRole,
   record,
@@ -150,13 +152,26 @@ export function useSectionCounts(
     const collections = collectCountTargets(groups, operations, config);
     if (!collections.length || !operations.some(({ name }) => name === "graph.counts")) return;
     let active = true;
+    let receivedLive = false;
+    const off = subscribeEvent?.(graphCountTopic, graphCountVersion, (payload) => {
+      const live = record(record(payload)?.counts);
+      if (!active || signal.aborted || !live) return;
+      receivedLive = true;
+      const counts = new Map<string, number>();
+      for (const name of collections) {
+        const count = live[name];
+        if (typeof count === "number") counts.set(name, count);
+      }
+      setResult({ operations, counts });
+    });
     void getSharedCounts(operations, invoke, collections, signal).then((next) => {
-      if (active) setResult({ operations, counts: next });
+      if (active && !signal.aborted && !receivedLive) setResult({ operations, counts: next });
     });
     return () => {
       active = false;
+      off?.();
     };
-  }, [operations, invoke, groups, config, signal, context.route, liveTick]);
+  }, [operations, invoke, groups, config, signal, subscribeEvent, context.route, liveTick]);
 
   return result?.operations === operations ? result.counts : new Map();
 }

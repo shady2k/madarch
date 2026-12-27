@@ -235,3 +235,167 @@ async function seedOutboxRows(store: Storage, staleKey: string, recentKey: strin
     await store.outbox.stage(handle, [{ key: recentKey, payload: JSON.stringify(delivery) }]);
   });
 }
+
+void test(
+  "outbox idle relay prunes stale rows even when no pending deliveries exist",
+  { timeout: 15000 },
+  async () => {
+    const staleKey = `idle-stale:${crypto.randomUUID()}`;
+    const kernel = kernelFor(false);
+    await kernel.start();
+    try {
+      await kernel.use(storage, async (store) => {
+        await store.outbox.initialize();
+        await store.transaction(NO_ABORT(), (tx) =>
+          tx.query(
+            "INSERT INTO madarch_outbox (key, payload, delivered_at) VALUES ($1, NULL, now() - interval '2 days')",
+            [staleKey],
+          ),
+        );
+        const idle = await store.transaction(NO_ABORT(), (_tx, handle) =>
+          store.outbox.relay(handle, () => {
+            throw new Error("should not deliver when idle");
+          }),
+        );
+        assert.equal(idle.outcome, "committed");
+        assert.equal(idle.value, 0);
+        const check = await store.transaction(
+          NO_ABORT(),
+          async (tx) => (await tx.query("SELECT 1 FROM madarch_outbox WHERE key = $1", [staleKey])).rows.length,
+        );
+        assert.equal(check.outcome, "committed");
+        assert.equal(check.value, 0);
+      });
+    } finally {
+      await kernel.stop();
+    }
+  },
+);
+
+void test(
+  "outbox migration backfills delivered_at for legacy rows with payload IS NULL",
+  { timeout: 15000 },
+  async () => {
+    const legacyKey = `legacy-null:${crypto.randomUUID()}`;
+    const kernel = kernelFor(false);
+    await kernel.start();
+    try {
+      await kernel.use(storage, async (store) => {
+        await store.outbox.initialize();
+        await store.transaction(NO_ABORT(), (tx) =>
+          tx.query("INSERT INTO madarch_outbox (key, payload, delivered_at) VALUES ($1, NULL, NULL)", [legacyKey]),
+        );
+        const { outboxDeliveredMigration } = await import("../../plugins/storage/postgres/src/outbox.ts");
+        await store.transaction(NO_ABORT(), (tx) => tx.query(outboxDeliveredMigration));
+        const check = await store.transaction(
+          NO_ABORT(),
+          async (tx) =>
+            (await tx.query("SELECT delivered_at FROM madarch_outbox WHERE key = $1", [legacyKey])).rows[0],
+        );
+        assert.equal(check.outcome, "committed");
+        assert.ok(check.value?.delivered_at, "expected delivered_at to be backfilled");
+      });
+    } finally {
+      await kernel.stop();
+    }
+  },
+);
+
+async function queryBurstCounts(store: Storage, ws: string) {
+  const res = await store.transaction(NO_ABORT(), async (tx) => {
+    const outboxRows = (
+      await tx.query("SELECT count(*)::int AS cnt FROM madarch_outbox WHERE key LIKE $1", [`["${ws}",%`])
+    ).rows[0];
+    const jobRows = (
+      await tx.query(
+        "SELECT count(*)::int AS cnt, count(*) FILTER (WHERE state = 'failed')::int AS failed FROM madarch_pgboss.job WHERE name = 'madarch-events' AND data->'event'->>'workspaceId' = $1",
+        [ws],
+      )
+    ).rows[0];
+    return {
+      outbox: Number(outboxRows?.cnt ?? 0),
+      jobs: Number(jobRows?.cnt ?? 0),
+      failed: Number(jobRows?.failed ?? 0),
+    };
+  });
+  assert.equal(res.outcome, "committed");
+  return res.value;
+}
+
+void test(
+  "ephemeral deliveries coalesce in madarch_outbox and madarch_pgboss.job under burst",
+  { timeout: 20000 },
+  async () => {
+    const ws = `burst-${crypto.randomUUID()}`;
+    const kernel = kernelFor(true, (events) => {
+      events.subscribe({ id: "sse:change", workspaceId: ws, topic: "change", ephemeral: true }, () =>
+        Promise.resolve(),
+      );
+    });
+    await kernel.start();
+    try {
+      const deliveries: Delivery[] = Array.from({ length: 50 }, (_, i) => ({
+        channel: "events",
+        subscriptionId: "ephemeral:sse:change",
+        event: { id: `burst-${String(i)}`, topic: "change", workspaceId: ws, payload: null },
+      }));
+      await kernel.use(queue, (broker) => broker.enqueue(deliveries, NO_ABORT()));
+      await Bun.sleep(1500);
+      const counts = await kernel.use(storage, (store) => queryBurstCounts(store, ws));
+      assert.ok(counts.outbox <= 2, `expected <= 2 outbox rows, got ${String(counts.outbox)}`);
+      assert.ok(counts.jobs <= 2, `expected <= 2 pg-boss jobs, got ${String(counts.jobs)}`);
+      assert.equal(counts.failed, 0, "expected 0 failed pg-boss jobs");
+    } finally {
+      await kernel.stop();
+    }
+  },
+);
+
+async function queryJobState(store: Storage, subscriptionId: string) {
+  const res = await store.transaction(
+    NO_ABORT(),
+    async (tx) =>
+      (
+        await tx.query(
+          "SELECT state, output::text AS output FROM madarch_pgboss.job WHERE name = 'madarch-events' AND data->>'subscriptionId' = $1",
+          [subscriptionId],
+        )
+      ).rows[0],
+  );
+  assert.equal(res.outcome, "committed");
+  return res.value;
+}
+
+void test(
+  "legacy UUID SSE job on event.log.appended completes without Event subscription not available",
+  { timeout: 15000 },
+  async () => {
+    const ws = `legacy-${crypto.randomUUID()}`;
+    const legacySubId = crypto.randomUUID();
+    const kernel = kernelFor(true, () => {});
+    await kernel.start();
+    try {
+      const delivery: Delivery = {
+        channel: "events",
+        subscriptionId: legacySubId,
+        event: {
+          id: `event.log.appended:${ws}:${crypto.randomUUID()}`,
+          topic: "event.log.appended",
+          workspaceId: ws,
+          version: "1.0.0",
+          payload: {},
+        },
+      };
+      await kernel.use(queue, (broker) => broker.enqueue([delivery], NO_ABORT()));
+      await Bun.sleep(1500);
+      const row = await kernel.use(storage, (store) => queryJobState(store, legacySubId));
+      assert.equal(
+        row?.state,
+        "completed",
+        `expected completed, got ${String(row?.state)} (${String(row?.output)})`,
+      );
+    } finally {
+      await kernel.stop();
+    }
+  },
+);

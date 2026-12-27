@@ -1,5 +1,6 @@
 import { storageGrant } from "@madarch/plugin-postgres";
 import { platformEvents, queue } from "@madarch/contract-queue";
+import { eventLog, eventLogAppended } from "@madarch/contract-event-log";
 import { createEvents } from "@madarch/plugin-events";
 import type { ServiceToken } from "@madarch/plugin-api";
 import {
@@ -172,18 +173,23 @@ function automationGrants(
   live: boolean,
 ) {
   return {
-    ...(live ? { events: { read: [queue], provide: [platformEvents] } } : {}),
-    "automation-storage-postgres": {
-      read: [storageGrant, ...(live ? [platformEvents] : [])],
-      provide: pgStorage.manifest.provides,
+    grants: {
+      events: {
+        read: [queue, ...(live ? [eventLog] : [])],
+        provide: [{ ...platformEvents, extensions: [eventLogAppended] }],
+      },
+      "automation-storage-postgres": {
+        read: [storageGrant, ...(live ? [platformEvents] : [])],
+        provide: pgStorage.manifest.provides,
+      },
+      "automation-operations": { read: [automationStore], provide: [automationOperations] },
+      "pg-boss": { read: [storageGrant], provide: [queue] },
+      "automation-runtime": {
+        read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
+        provide: [automationRuntime],
+      },
+      "automation-run-operations": { read: [operationRegistry, automationStore, automationRuntime], provide: [] },
     },
-    "automation-operations": { read: [automationStore], provide: [automationOperations] },
-    "pg-boss": { read: [storageGrant], provide: [queue] },
-    "automation-runtime": {
-      read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
-      provide: [automationRuntime],
-    },
-    "automation-run-operations": { read: [operationRegistry, automationStore, automationRuntime], provide: [] },
   };
 }
 export function automationWiring(
@@ -219,7 +225,7 @@ export function automationWiring(
       createAutomationRunOperations(),
     ],
     providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],
-    grants: automationGrants(pgStorage, worker, Boolean(live)),
+    grants: automationGrants(pgStorage, worker, Boolean(live)).grants,
     opReads: [automationOperations],
   };
 }

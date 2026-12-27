@@ -1,4 +1,4 @@
-import { uiPlugin, type UiToken } from "@madarch/contract-ui";
+import { graphCountUpdates, uiPlugin, type UiToken } from "@madarch/contract-ui";
 import { pageLocales, t } from "./messages.ts";
 
 export const pageObjectUi: UiToken = { name: "page.object", version: "1.0.0" };
@@ -24,18 +24,18 @@ export function createPageObject() {
       },
     },
   ]);
+  return {
+    ...withCountUpdates(view),
+    withNodeProps: (...args: Parameters<typeof view.withNodeProps>) => withCountUpdates(view.withNodeProps(...args)),
+  };
+}
+
+function withCountUpdates(view: ReturnType<ReturnType<typeof uiPlugin>["withNodeProps"]>) {
   const events = {
-    name: "events",
-    version: "1.0.0",
+    ...graphCountUpdates,
     extensions: [
       { slot: "event.subscription", id: "fill.changed", eventVersion: "1.0.0", accessOperation: "fill.status" },
-      {
-        slot: "event.subscription",
-        id: "graph.committed",
-        eventVersion: "1.0.0",
-        accessOperation: "graph.counts",
-        countProjection: "graph.counts.live",
-      },
+      ...graphCountUpdates.extensions,
     ],
   };
   return { ...view, manifest: { ...view.manifest, optional: [events] } };

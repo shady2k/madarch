@@ -1,4 +1,4 @@
-import { uiPlugin, type UiToken } from "@madarch/contract-ui";
+import { graphCountUpdates, uiPlugin, type UiToken } from "@madarch/contract-ui";
 
 export const sidebarUi: UiToken = { name: "ui.sidebar", version: "1.0.0" };
 
@@ -20,17 +20,10 @@ export function createSidebar() {
     },
   ]);
   const events = {
-    name: "events",
-    version: "1.0.0",
+    ...graphCountUpdates,
     extensions: [
       { slot: "event.subscription", id: "fill.changed", eventVersion: "1.0.0", accessOperation: "fill.status" },
-      {
-        slot: "event.subscription",
-        id: "graph.committed",
-        eventVersion: "1.0.0",
-        accessOperation: "graph.counts",
-        countProjection: "graph.counts.live",
-      },
+      ...graphCountUpdates.extensions,
     ],
   };
   return { ...view, manifest: { ...view.manifest, optional: [events] } };

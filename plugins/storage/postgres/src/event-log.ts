@@ -3,11 +3,11 @@ import type { Storage, StorageTransaction } from "@madarch/contract-storage";
 type EventLog = NonNullable<Storage["eventLog"]>;
 const INS =
   "INSERT INTO madarch_events (id,workspace_id,topic,entity_type,entity_id,actor,summary,payload,occurred_at,audit) SELECT t.id,t.ws,t.topic,t.et,t.eid,t.actor,t.summary,t.payload::jsonb,t.at::timestamptz,t.audit::jsonb FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::text[],$10::text[]) AS t(id,ws,topic,et,eid,actor,summary,payload,at,audit) ON CONFLICT (workspace_id,id) DO NOTHING";
-const SEL = `
+const SEL_HEAD = `
   SELECT e.seq::text AS seq, e.id, e.workspace_id AS "workspaceId", e.topic,
          e.entity_type AS "entityType", e.entity_id AS "entityId", e.actor, e.summary,
-         e.payload, e.audit, progress.value AS progress, e.occurred_at AS "occurredAt"
-  FROM madarch_events e
+         e.payload, e.audit, progress.value AS progress, e.occurred_at AS "occurredAt"`;
+const STATE_STATUS_LATERAL = `
   CROSS JOIN LATERAL (
     SELECT COALESCE(NULLIF(e.payload->>'outcome', ''),
       CASE WHEN e.topic = 'operation.receipt' THEN substring(lower(e.summary) FROM '[(]([a-z_]+)[)]$') END,
@@ -21,7 +21,8 @@ const SEL = `
       WHEN state.outcome IN ('committed', 'success', 'succeeded', 'completed') THEN 'success'
       ELSE 'in-progress'
     END AS result
-  ) status
+  ) status`;
+const PROGRESS_LATERAL = `
   LEFT JOIN LATERAL (
     SELECT jsonb_build_object(
       'runId', max(latest.entity_id),
@@ -30,21 +31,28 @@ const SEL = `
     ) AS value
     FROM (
       SELECT DISTINCT ON (NULLIF(chunk.payload->>'producerId', ''), chunk.entity_id) chunk.entity_id, chunk.payload
-      FROM madarch_events chunk
-      WHERE chunk.workspace_id = e.workspace_id AND chunk.topic = 'fill.chunk.completed'
-        AND jsonb_typeof(chunk.payload->'processed') = 'number'
+      FROM (
+        SELECT chunk.entity_id, chunk.payload, chunk.seq
+        FROM madarch_events chunk
+        WHERE e.topic = 'operation.receipt' AND e.payload->>'operation' = 'fill.run'
+          AND chunk.workspace_id = e.workspace_id AND chunk.topic = 'fill.chunk.completed'
+          AND chunk.audit#>>'{causedBy,eventId}' = e.id
+          AND ($10::timestamptz IS NULL OR chunk.occurred_at <= $10)
+        UNION ALL
+        SELECT chunk.entity_id, chunk.payload, chunk.seq
+        FROM madarch_events chunk
+        WHERE $14 = 'changes' AND e.topic = 'fill.chunk.completed'
+          AND chunk.workspace_id = e.workspace_id AND chunk.topic = 'fill.chunk.completed'
+          AND chunk.entity_id = e.entity_id AND chunk.seq <= e.seq
+          AND ($10::timestamptz IS NULL OR chunk.occurred_at <= $10)
+      ) chunk
+      WHERE jsonb_typeof(chunk.payload->'processed') = 'number'
         AND jsonb_typeof(chunk.payload->'total') = 'number'
-        AND ($10::timestamptz IS NULL OR chunk.occurred_at <= $10)
-        AND (
-          (e.topic = 'operation.receipt' AND e.payload->>'operation' = 'fill.run'
-            AND chunk.audit#>>'{causedBy,eventId}' = e.id)
-          OR ($14 = 'changes' AND e.topic = 'fill.chunk.completed'
-            AND chunk.entity_id = e.entity_id AND chunk.seq <= e.seq)
-        )
       ORDER BY NULLIF(chunk.payload->>'producerId', ''), chunk.entity_id, chunk.seq DESC
     ) latest
     HAVING count(*) > 0
-  ) progress ON TRUE
+  ) progress ON TRUE`;
+const selWhere = (withProgress: boolean) => `
   WHERE e.workspace_id = $1
     AND ($2::text IS NULL OR e.topic = $2)
     AND ($3::text IS NULL OR e.entity_type = $3)
@@ -58,12 +66,18 @@ const SEL = `
     AND ($11::text IS NULL OR $11 IN (e.actor, e.audit#>>'{actor,id}', e.audit#>>'{actor,name}'))
     AND ($12::text IS NULL OR e.audit->>'via' = $12)
     AND ($13::text IS NULL OR status.result = $13)
-    AND ($15::text IS NULL OR $15 IN (e.entity_id, e.audit->>'runId', e.payload->>'runId', progress.value->>'runId'))
+    AND ($15::text IS NULL OR $15 IN (e.entity_id, e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}))
+    AND ($16::text IS NULL OR (e.created_xid IS NOT NULL
+      AND e.created_xid >= pg_snapshot_xmin($16::text::pg_snapshot)
+      AND NOT pg_visible_in_snapshot(e.created_xid, $16::text::pg_snapshot)))
     AND CASE $14::text
+      WHEN 'runs' THEN COALESCE(e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}) IS NOT NULL
       WHEN 'errors' THEN status.result = 'error'
       WHEN 'technical' THEN state.reading OR e.topic = 'fill.chunk.completed'
+        OR (e.topic = 'operation.receipt' AND e.audit->>'via' = 'system')
       WHEN 'changes' THEN
-        (NOT state.reading OR status.result = 'error')
+        NOT state.reading
+        AND (e.topic <> 'operation.receipt' OR e.audit->>'via' IS DISTINCT FROM 'system' OR status.result = 'error')
         AND (e.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
           SELECT 1 FROM madarch_events receipt
           WHERE receipt.workspace_id = e.workspace_id AND receipt.id = e.audit#>>'{causedBy,eventId}'
@@ -76,16 +90,33 @@ const SEL = `
             AND ($10::timestamptz IS NULL OR newer.occurred_at <= $10)
         )))
       ELSE TRUE
-    END
+    END`;
+const SEL = `${SEL_HEAD}
+  FROM madarch_events e${STATE_STATUS_LATERAL}${PROGRESS_LATERAL}${selWhere(true)}
   ORDER BY e.seq DESC LIMIT $9`;
+const SEL_COUNT = `SELECT count(*)::int AS "totalCount"
+  FROM madarch_events e${STATE_STATUS_LATERAL}${selWhere(false)}
+    AND $9::int >= 0`;
+const SEL_COUNT_PROGRESS = `SELECT count(*)::int AS "totalCount"
+  FROM madarch_events e${STATE_STATUS_LATERAL}${PROGRESS_LATERAL}${selWhere(true)}
+    AND $9::int >= 0`;
 export const eventLogSchema =
-  "CREATE TABLE IF NOT EXISTS madarch_events (seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id text NOT NULL, workspace_id text NOT NULL, topic text NOT NULL, entity_type text, entity_id text, actor text, summary text, payload jsonb NOT NULL DEFAULT '{}'::jsonb, occurred_at timestamptz NOT NULL DEFAULT now(), UNIQUE (workspace_id, id)); CREATE INDEX IF NOT EXISTS madarch_events_ws_seq ON madarch_events (workspace_id, seq DESC); CREATE INDEX IF NOT EXISTS madarch_events_ws_topic ON madarch_events (workspace_id, topic, seq DESC); CREATE INDEX IF NOT EXISTS madarch_events_ws_entity ON madarch_events (workspace_id, entity_type, entity_id, seq DESC)";
+  "CREATE TABLE IF NOT EXISTS madarch_events (seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, created_xid xid8 DEFAULT pg_current_xact_id(), id text NOT NULL, workspace_id text NOT NULL, topic text NOT NULL, entity_type text, entity_id text, actor text, summary text, payload jsonb NOT NULL DEFAULT '{}'::jsonb, occurred_at timestamptz NOT NULL DEFAULT now(), UNIQUE (workspace_id, id)); CREATE INDEX IF NOT EXISTS madarch_events_ws_seq ON madarch_events (workspace_id, seq DESC); CREATE INDEX IF NOT EXISTS madarch_events_ws_topic ON madarch_events (workspace_id, topic, seq DESC); CREATE INDEX IF NOT EXISTS madarch_events_ws_entity ON madarch_events (workspace_id, entity_type, entity_id, seq DESC)";
 export const eventAuditMigration = "ALTER TABLE madarch_events ADD COLUMN audit jsonb";
+// Metadata-only upgrade: historical rows stay NULL (visible in every issued snapshot) and are not rewritten.
+export const eventSnapshotMigration = `
+  ALTER TABLE madarch_events ADD COLUMN IF NOT EXISTS created_xid xid8;
+  ALTER TABLE madarch_events ALTER COLUMN created_xid SET DEFAULT pg_current_xact_id()
+`;
 export const fillProgressIndexes = `
   CREATE INDEX IF NOT EXISTS madarch_events_fill_run
     ON madarch_events (workspace_id, entity_id, seq DESC) WHERE topic = 'fill.chunk.completed';
   CREATE INDEX IF NOT EXISTS madarch_events_fill_cause
     ON madarch_events (workspace_id, (audit#>>'{causedBy,eventId}')) WHERE topic = 'fill.chunk.completed'
+`;
+export const fillReceiptIndex = `
+  CREATE INDEX IF NOT EXISTS madarch_events_fill_receipt
+    ON madarch_events (workspace_id, id) WHERE topic = 'operation.receipt' AND payload->>'operation' = 'fill.run'
 `;
 type EvIn = Parameters<EventLog["append"]>[1][number];
 type EvOut = Awaited<ReturnType<EventLog["list"]>>["items"][number];
@@ -132,6 +163,8 @@ function params(q: Parameters<EventLog["list"]>[0], lim: number) {
   if (q.cursor !== undefined && (!/^\d{1,19}$/.test(q.cursor) || BigInt(q.cursor) > 9223372036854775807n))
     throw new Error("Invalid cursor");
   if (q.since !== undefined && !Number.isFinite(Date.parse(q.since))) throw new Error("Invalid since");
+  if (q.afterSnapshot !== undefined && !/^\d+:\d+:(?:\d+(?:,\d+)*)?$/.test(q.afterSnapshot))
+    throw new Error("Invalid snapshot");
   return [
     q.workspaceId,
     s(q.topic),
@@ -148,28 +181,82 @@ function params(q: Parameters<EventLog["list"]>[0], lim: number) {
     s(q.outcome),
     s(q.category),
     s(q.runId),
+    s(q.afterSnapshot),
   ];
 }
+function pageTotal(
+  q: Parameters<EventLog["list"]>[0],
+  rows: readonly Record<string, unknown>[],
+  totalCount?: number,
+): number | undefined {
+  if (q.cursor !== undefined || q.afterSnapshot !== undefined) return undefined;
+  return totalCount ?? (rows.length > 0 ? Number(rows[0]?.totalCount ?? rows.length) : 0);
+}
+function formatListPage(
+  q: Parameters<EventLog["list"]>[0],
+  rows: readonly Record<string, unknown>[],
+  lim: number,
+  snapshot?: string,
+  totalCount?: number,
+) {
+  const items = rows.slice(0, lim).map(toRow);
+  const last = rows[lim - 1];
+  const total = pageTotal(q, rows, totalCount);
+  return {
+    items,
+    ...(rows.length > lim && last ? { cursor: String(last.seq) } : {}),
+    ...(total === undefined ? {} : { total }),
+    ...(snapshot === undefined ? {} : { snapshot }),
+  };
+}
+async function queryTotal(
+  t: StorageTransaction,
+  q: Parameters<EventLog["list"]>[0],
+  rowCount: number,
+  lim: number,
+  p: ReturnType<typeof params>,
+): Promise<number | undefined> {
+  if (q.cursor !== undefined || q.afterSnapshot !== undefined) return undefined;
+  if (rowCount <= lim) return rowCount;
+  await t.query("SET LOCAL jit = off", []);
+  const needProgress = Boolean(q.runId) || q.category === "runs";
+  const cnt = await t.query(needProgress ? SEL_COUNT_PROGRESS : SEL_COUNT, p);
+  return Number(cnt.rows[0]?.totalCount ?? rowCount);
+}
 type TxSvc = Pick<Storage, "transaction">;
+type AppendNotify = (handle: symbol, entries: readonly EvIn[]) => Promise<void>;
 export const createEventLog = (
   svc: TxSvc,
   resolve: (handle: symbol) => StorageTransaction,
   initialize: () => Promise<void>,
+  notify?: AppendNotify,
 ): EventLog => ({
   initialize,
   async append(handle, es, sig) {
-    const tx = handle === undefined ? undefined : resolve(handle);
     if (!es.length) return;
-    if (tx) return void (await tx.query(INS, batch(es)));
-    const r = await svc.transaction(sig ?? new AbortController().signal, (t) => t.query(INS, batch(es)));
+    if (handle !== undefined) {
+      await resolve(handle).query(INS, batch(es));
+      if (notify) await notify(handle, es);
+      return;
+    }
+    const r = await svc.transaction(sig ?? new AbortController().signal, async (t, h) => {
+      await t.query(INS, batch(es));
+      if (notify) await notify(h, es);
+    });
     if (r.outcome !== "committed") throw r.cause instanceof Error ? r.cause : new Error("Event append failed");
   },
   async list(q, sig) {
     const lim = Math.min(Math.max(Math.trunc(q.limit ?? 50), 1), 200);
-    const r = await svc.transaction(sig ?? new AbortController().signal, (t) => t.query(SEL, params(q, lim)));
+    const p = params(q, lim);
+    const r = await svc.transaction(sig ?? new AbortController().signal, async (t) => {
+      await t.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY", []);
+      const snap = await t.query("SELECT pg_current_snapshot()::text AS snapshot", []);
+      const rows = await t.query(SEL, p);
+      const totalCount = await queryTotal(t, q, rows.rows.length, lim, p);
+      const snapshot = snap.rows[0]?.snapshot;
+      return { rows: rows.rows, totalCount, snapshot: typeof snapshot === "string" ? snapshot : undefined };
+    });
     if (r.outcome !== "committed") throw r.cause instanceof Error ? r.cause : new Error("Event list failed");
-    const items = r.value.rows.slice(0, lim).map(toRow);
-    const last = r.value.rows[lim - 1];
-    return r.value.rows.length > lim && last ? { items, cursor: String(last.seq) } : { items };
+    return formatListPage(q, r.value.rows, lim, r.value.snapshot, r.value.totalCount);
   },
 });

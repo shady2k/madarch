@@ -9,6 +9,10 @@ import { useSectionCounts, type SpaceGroup } from "../plugins/nav/sidebar/src/sp
 import { readSidebarConfig } from "../plugins/nav/sidebar/src/areas.ts";
 import { createCatalog } from "../plugins/page/catalog/src/index.ts";
 import { createPageObject } from "../plugins/page/object/src/index.ts";
+import { useEmbedData } from "../plugins/page/object/src/embed-view-data.ts";
+import { subscribeDomain } from "../plugins/interface/web/src/domain-events.ts";
+import type { Operations } from "../packages/contracts/operations/src/index.ts";
+import type { PlatformEvents, Subscription } from "../packages/contracts/queue/src/index.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -54,8 +58,8 @@ function createSidebarTestFixture() {
     route: [],
     signal: ac.signal,
     component: () => () => null,
-    renderComponent: () => null,
-    renderBlock: () => null,
+    renderComponent: () => Promise.resolve(document.createElement("div")),
+    renderBlock: () => document.createElement("div"),
     invoke: (name) => (assert.equal(name, "graph.counts"), invokeCount++, Promise.resolve({ "item.list": currentCount })),
     subscribeEvent,
   };
@@ -111,5 +115,199 @@ void test("sidebar section counts refresh with debounce on fill.changed and grap
     });
     container.remove();
     fx.ac.abort();
+  }
+});
+
+function createE2eBus() {
+  const busListeners = new Map<string, Set<Parameters<PlatformEvents["subscribe"]>[1]>>();
+  const bus: PlatformEvents = {
+    listEvents: () => [
+      {
+        topic: "fill.changed",
+        eventVersion: "1.0.0",
+        owner: "fill",
+        triggerable: false,
+        locales: { en: { title: "Fill changed" }, ru: { title: "Заполнение обновлено" } },
+      },
+      {
+        topic: "graph.committed",
+        eventVersion: "1.0.0",
+        owner: "graph",
+        triggerable: false,
+        locales: { en: { title: "Graph committed" }, ru: { title: "Граф сохранён" } },
+      },
+    ],
+    emit: async (event) => {
+      for (const fn of busListeners.get(event.topic) ?? []) await fn(event, new AbortController().signal);
+    },
+    stage: () => Promise.resolve(),
+    subscribe: (sub: Subscription, handler) => {
+      assert.equal(sub.ephemeral, true);
+      const group = busListeners.get(sub.topic) ?? new Set();
+      group.add(handler);
+      busListeners.set(sub.topic, group);
+      return () => group.delete(handler);
+    },
+  };
+  return bus;
+}
+
+const E2E_SUBSCRIPTIONS = [
+  {
+    owner: "ui.sidebar",
+    extension: { slot: "event.subscription", id: "fill.changed", eventVersion: "1.0.0", accessOperation: "fill.status" },
+  },
+  {
+    owner: "ui.sidebar",
+    extension: {
+      slot: "event.subscription",
+      id: "graph.committed",
+      eventVersion: "1.0.0",
+      accessOperation: "graph.counts",
+      countProjection: "graph.counts.live",
+    },
+  },
+] as const;
+
+function createE2eDomainHandle(bus: PlatformEvents, getState: () => { rev: string; count: number }) {
+  const ops: Operations = {
+    list: () => ["fill.status", "graph.counts"],
+    describe: (name) =>
+      name === "fill.status" || name === "graph.counts" ? { name, owner: "test", description: name } : undefined,
+    describeAll: () => [
+      {
+        name: "item.list",
+        owner: "items",
+        description: "Items",
+        collection: { label: "Items", space: "main", columns: [] },
+      },
+    ],
+    invoke: (name) => {
+      const { rev, count } = getState();
+      return name === "graph.counts"
+        ? Promise.resolve({ revision: rev, counts: { "item.list": count } })
+        : Promise.resolve({});
+    },
+  };
+  const domain = subscribeDomain(
+    {
+      eventWorkspace: () => "ws-1",
+      eventSource: () => bus,
+      eventSubscriptions: E2E_SUBSCRIPTIONS,
+      compileEventPayload: () => () => {},
+    },
+    ops,
+  );
+  assert.ok(domain);
+  return domain;
+}
+
+function createE2eUiContext(
+  sseListeners: Map<string, Set<(payload: unknown) => void>>,
+  signal: AbortSignal,
+  getCount: () => number,
+  onRows: () => void,
+): UiComponentContext {
+  return {
+    instanceId: "e2e-sse",
+    componentId: "nav.sidebar",
+    operations: [
+      { name: "graph.counts", owner: "graph", description: "Counts" },
+      { name: "item.list", owner: "items", description: "Items" },
+    ],
+    pages: [],
+    route: [],
+    signal,
+    component: () => () => null,
+    renderComponent: () => Promise.resolve(document.createElement("div")),
+    renderBlock: () => document.createElement("div"),
+    invoke: (name) => {
+      const count = getCount();
+      if (name === "graph.counts") return Promise.resolve({ "item.list": count });
+      onRows();
+      return Promise.resolve({ format: "row-set", version: "1.0.0", columns: [], rows: [{ id: `row-${String(count)}` }], total: count });
+    },
+    subscribeEvent: (topic, _version, cb) => {
+      const set = sseListeners.get(topic) ?? new Set();
+      set.add(cb);
+      sseListeners.set(topic, set);
+      return () => set.delete(cb);
+    },
+  };
+}
+
+function createE2eDomainFixture() {
+  const bus = createE2eBus();
+  const state = { rev: "1", count: 2, rowsCalls: 0 };
+  const domain = createE2eDomainHandle(bus, () => state);
+  const sseListeners = new Map<string, Set<(payload: unknown) => void>>();
+  const stopDomain = domain(
+    (frame) => {
+      for (const fn of sseListeners.get(frame.topic) ?? []) fn(frame.payload);
+    },
+    () => {},
+  );
+  const ac = new AbortController();
+  const context = createE2eUiContext(
+    sseListeners,
+    ac.signal,
+    () => state.count,
+    () => {
+      state.rowsCalls++;
+    },
+  );
+  return {
+    bus,
+    context,
+    rowsCalls: () => state.rowsCalls,
+    bump: (nextRev: string, nextCount: number) => {
+      state.rev = nextRev;
+      state.count = nextCount;
+    },
+    stop: () => {
+      stopDomain();
+      ac.abort();
+    },
+  };
+}
+
+void test("sidebar counts and object list refresh end-to-end through subscribeDomain fanout", async () => {
+  const fx = createE2eDomainFixture();
+  const config = readSidebarConfig([]);
+  const observed: { count: number | undefined; total: number | undefined } = {
+    count: undefined,
+    total: undefined,
+  };
+  function Probe() {
+    observed.count = useSectionCounts(fx.context, SAMPLE_GROUPS, config).get("item.list");
+    observed.total = useEmbedData({
+      context: fx.context,
+      list: true,
+      source: { entityKind: "type", id: "t1" },
+      rowsOpName: "item.rows",
+    }).data?.total;
+    return null;
+  }
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(<Probe />);
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    assert.deepEqual([observed.count, observed.total, fx.rowsCalls()], [2, 2, 1]);
+    fx.bump("2", 9);
+    await act(async () => {
+      await fx.bus.emit({ id: "gc-2", topic: "graph.committed", version: "1.0.0", workspaceId: "ws-1", payload: {} });
+      await new Promise((r) => setTimeout(r, 300));
+    });
+    assert.deepEqual([observed.count, observed.total, fx.rowsCalls()], [9, 9, 2]);
+  } finally {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    fx.stop();
   }
 });

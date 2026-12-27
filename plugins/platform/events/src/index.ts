@@ -7,9 +7,16 @@ import {
   type Subscription,
 } from "@madarch/contract-queue";
 import type { Plugin, ServiceConsumer } from "@madarch/plugin-api";
+import { eventLog, eventLogAppended } from "@madarch/contract-event-log";
+import { bridgeEventLog, eventPublisher } from "./appended.ts";
 
 const channel = "events" as const;
 const EPHEMERAL_PREFIX = "ephemeral:";
+const LEGACY_EPHEMERAL_TOPICS = new Set<string>([eventLogAppended.id, "graph.committed", "fill.changed"]);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isEphemeralDelivery = (topic: string, subscriptionId: string): boolean =>
+  subscriptionId.startsWith(EPHEMERAL_PREFIX) ||
+  (LEGACY_EPHEMERAL_TOPICS.has(topic) && UUID_PATTERN.test(subscriptionId));
 const key = ({ workspaceId, id }: Pick<Subscription, "workspaceId" | "id">): string =>
   JSON.stringify([workspaceId, id]);
 const deliverySubscriptionId = ({ id, ephemeral }: Subscription): string =>
@@ -127,7 +134,7 @@ function deliveryHandler(
       eventRegistry().find((item) => item.topic === event.topic),
     );
     validate(contract, event);
-    const isEphemeral = subscriptionId.startsWith(EPHEMERAL_PREFIX);
+    const isEphemeral = isEphemeralDelivery(event.topic, subscriptionId);
     const id = listenerId(subscriptionId);
     const group = listeners.get(key({ workspaceId: event.workspaceId, id }));
     const entry = group && [...group].find(active);
@@ -157,11 +164,18 @@ export function createEvents({
 }): Plugin {
   const validate = validator(compile);
   return {
-    manifest: { version: "0.1.0", id: "events", requires: [queue], provides: [platformEvents] },
+    manifest: {
+      version: "0.1.0",
+      id: "events",
+      requires: [queue],
+      optional: [eventLog],
+      provides: [{ ...platformEvents, extensions: [eventLogAppended] }],
+    },
     setup(ctx) {
       const broker = ctx.get(queue);
       if (!broker) throw new Error("Missing queue service");
       const listeners: Listeners = new Map();
+      const publisher = eventPublisher(ctx);
       ctx.effect(() => broker.consume(channel, deliveryHandler(listeners, eventRegistry, validate)));
       ctx.provide(
         platformEvents,
@@ -173,6 +187,10 @@ export function createEvents({
         },
         (binding) => forPlugin(broker, listeners, eventRegistry, binding, validate),
       );
+      bridgeEventLog(ctx, async (event, transaction) => {
+        const deliveries = ownedDeliveries(listeners, publisher, event, validate);
+        if (deliveries.length) await broker.stage(transaction, deliveries);
+      });
     },
   };
 }

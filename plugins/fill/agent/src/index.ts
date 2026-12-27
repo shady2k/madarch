@@ -63,7 +63,11 @@ async function handleText(
 
 async function createSession(s: SessionIn) {
   const observed = await s.readTool("graph.schema", {}, s.signal);
-  const task = buildAgentTask(buildInventory(observed, s.schemas), s.contentLanguage);
+  const inventory = buildInventory(observed, s.schemas);
+  const task = buildAgentTask(
+    { ...inventory, ...(s.committedParents ? { committedParents: s.committedParents } : {}) },
+    s.contentLanguage,
+  );
   const [intents, problems] = [[] as FillIntent[], [] as FillProblem[]];
   return {
     task,
