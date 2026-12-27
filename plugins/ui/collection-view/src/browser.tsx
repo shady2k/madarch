@@ -1,13 +1,16 @@
+import { localization } from "@madarch/contract-i18n";
 import { useState, type ReactElement, type ReactNode } from "react";
 import {
   type QuerySort,
   type UiButtonProps,
+  type UiCollectionMessageProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiReactComponentProps,
   type ViewSpec,
 } from "@madarch/contract-ui";
 import { CollectionHeader, InspectorSlot, type ToolPanel } from "./header.tsx";
+import { LiveBufferBar, LiveStreamToggle } from "./live-controls.tsx";
 import { FilterPanel, GroupPanel, SortPanel } from "./panels.tsx";
 import { PaginationBar } from "./save-bar.tsx";
 import { ContentView } from "./views.tsx";
@@ -62,6 +65,16 @@ function GroupSettings(p: SubPanelProps): ReactElement {
 
 function ActiveSubPanel(p: SubPanelProps): ReactElement | null {
   if (p.panel === "filters") {
+    if (p.raw.filterPanel) {
+      return (
+        <div
+          className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-soft)] p-3"
+          data-testid="collection-filter-panel"
+        >
+          {p.raw.filterPanel as ReactNode}
+        </div>
+      );
+    }
     return (
       <FilterPanel
         context={p.context}
@@ -97,6 +110,31 @@ interface BodyProps {
   readonly onClose: () => void;
 }
 
+function MessageEmpty({
+  context,
+  empty,
+}: {
+  readonly context: UiComponentContext;
+  readonly empty: NonNullable<UiCollectionViewProps["empty"]>;
+}): ReactElement {
+  const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const action = empty.reset ? (
+    <Button type="button" variant="outline" size="sm" onClick={empty.reset}>
+      {t("reset-filters")}
+    </Button>
+  ) : undefined;
+  return (
+    <Message
+      kind="empty"
+      title={empty.title}
+      {...(empty.description ? { description: empty.description } : {})}
+      testId={empty.testId ?? "collection-empty"}
+      {...(action ? { action } : {})}
+    />
+  );
+}
+
 function CollectionEmpty({
   context,
   empty,
@@ -105,6 +143,9 @@ function CollectionEmpty({
   empty: NonNullable<UiCollectionViewProps["empty"]>;
 }) {
   const Button = context.component<UiButtonProps>("ui.button");
+  if (context.hasReactComponent?.("ui.collection-message")) {
+    return <MessageEmpty context={context} empty={empty} />;
+  }
   return (
     <div
       role="status"
@@ -223,21 +264,31 @@ function ColumnsButton({
     </Button>
   );
 }
+function localizeFields(input: UiCollectionViewProps): UiCollectionViewProps {
+  const language = localization()?.language().split("-")[0] ?? "en";
+  return {
+    ...input,
+    fields: input.fields.map((field) => ({ ...field, label: field.labels?.[language] ?? field.label })),
+  };
+}
+
 export default function CollectionViewComponent({
   context,
   props,
 }: UiReactComponentProps<UiCollectionViewProps>): ReactElement {
-  const raw = (props ?? context.props) as UiCollectionViewProps;
+  const raw = localizeFields((props ?? context.props) as UiCollectionViewProps);
   const s = useCollectionUiState(raw);
   const inspector = s.panel === "columns" || s.panel === "view" ? s.panel : null;
   return (
     <div className="ui-collection-view flex min-w-0 flex-col gap-3 pb-4" data-testid="collection-view">
+      {raw.hideChrome ? <LiveStreamToggle context={context} raw={raw} /> : null}
       {raw.columnsOnly ? <ColumnsButton context={context} state={s} /> : null}
       {!raw.hideChrome ? (
         <>
           <CollectionHeader
             context={context}
             raw={raw}
+            stream={<LiveStreamToggle context={context} raw={raw} />}
             settings={s.settings}
             columns={s.columns}
             panel={s.panel}
@@ -248,7 +299,7 @@ export default function CollectionViewComponent({
           <ActiveSubPanel context={context} raw={raw} settings={s.settings} panel={s.panel} onReplace={s.replace} />
         </>
       ) : null}
-      {raw.filterPanel as ReactNode}
+      <LiveBufferBar context={context} raw={raw} />
       <CollectionBody
         context={context}
         raw={raw}

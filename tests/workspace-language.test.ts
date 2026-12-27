@@ -199,6 +199,46 @@ void test("translation languages are canonical, distinct, persisted, and exclude
   }
 });
 
+void test("workspace idPrefixes validates, persists, and can be cleared", async () => {
+  const dir = makeTempDir("madarch-id-prefixes-"),
+    env = await bootWorkspace(dir, ["workspace.read", "workspace.write"]);
+  try {
+    await env.call("workspace.create", { name: "Example" });
+    await env.call("workspace.update-settings", { idPrefixes: { requirement: "NEED", adr: "DEC" } });
+    const read = async () =>
+      (await env.call<{ workspace: { idPrefixes?: Record<string, string> } }>("workspace.current", {})).workspace
+        .idPrefixes;
+    assert.deepEqual(await read(), { requirement: "NEED", adr: "DEC" });
+    for (const idPrefixes of [
+      { Requirement: "NEED" },
+      { requirement: "need" },
+      { requirement: "NEED-" },
+      { requirement: 1 },
+    ]) {
+      await assert.rejects(() => env.call("workspace.update-settings", { idPrefixes }));
+    }
+    await assert.rejects(() => env.call("workspace.create", { name: "Bad", idPrefixes: { adr: "bad" } }));
+    await env.call("workspace.update-settings", { idPrefixes: {} });
+    assert.deepEqual(await read(), {});
+  } finally {
+    await env.kernel.stop();
+  }
+  const state = JSON.parse(fs.readFileSync(path.join(dir, "workspaces.json"), "utf8")) as {
+    lastWorkspaceId: string;
+  };
+  const reopened = await bootWorkspace(dir, ["workspace.read", "workspace.write"], state.lastWorkspaceId);
+  try {
+    const current = await reopened.call<{ workspace: { idPrefixes?: Record<string, string> } }>(
+      "workspace.current",
+      {},
+    );
+    assert.deepEqual(current.workspace.idPrefixes, {});
+  } finally {
+    await reopened.kernel.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 void test("workspace creation validates and stores translation languages with the content language", async () => {
   const dir = makeTempDir("madarch-create-languages-");
   const env = await bootWorkspace(dir, ["workspace.read", "workspace.write"]);

@@ -20,7 +20,7 @@ const fields = {
   decision: nonBlank,
   consequences: text,
   date: nonBlank,
-  identifier: nonBlank,
+  identifier: text,
   outcome: text,
   decision_reason: text,
   decided_at: nonBlank,

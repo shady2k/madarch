@@ -1,0 +1,25 @@
+{
+  "name": "@madarch/plugin-design-frame",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "design-frame",
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      },
+      {
+        "name": "entity.screen",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

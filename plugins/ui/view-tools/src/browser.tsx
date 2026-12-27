@@ -62,6 +62,7 @@ function ToolButtons({
 export default function ViewToolsComponent({ context, props }: UiReactComponentProps<UiViewToolsProps>): ReactElement {
   const raw = (props ?? context.props) as UiViewToolsProps;
   const Input = context.component<UiInputProps>("ui.input");
+  const searchPlaceholder = raw.searchPlaceholder ?? t("search-placeholder");
   return createElement(
     "div",
     {
@@ -71,8 +72,8 @@ export default function ViewToolsComponent({ context, props }: UiReactComponentP
     <div className="flex min-w-0 basis-full items-center sm:flex-1 sm:basis-[240px] gap-2">
       <Input
         type="search"
-        aria-label={t("search-placeholder")}
-        placeholder={t("search-placeholder")}
+        aria-label={searchPlaceholder}
+        placeholder={searchPlaceholder}
         value={raw.search}
         className="w-full min-w-0 max-w-[320px]"
         data-testid="view-search-input"

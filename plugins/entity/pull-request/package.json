@@ -1,0 +1,25 @@
+{
+  "name": "@madarch/plugin-pull-request",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "pull-request",
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      },
+      {
+        "name": "entity.repository",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

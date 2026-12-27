@@ -1,0 +1,20 @@
+{
+  "description": "Recorded context handoff between sessions or agents",
+  "field-fromSession": "From session",
+  "field-nextAction": "Next action",
+  "field-status": "Status",
+  "field-summary": "Summary",
+  "field-title": "Title",
+  "field-toSession": "To session",
+  "menu": "Handoffs",
+  "rel-dependsOn:forward": "Depends on",
+  "rel-dependsOn:inverse": "Depended on by",
+  "rel-documents:forward": "Documents",
+  "rel-documents:inverse": "Documented by",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "rel-references:forward": "References",
+  "rel-references:inverse": "Referenced by",
+  "space": "Entities",
+  "title": "Handoff"
+}
