@@ -63,7 +63,16 @@ const error = (message: string, status: number) => json({ error: message }, stat
 function isJson(request: Request): boolean {
   return request.headers.get("content-type")?.split(";")[0]?.trim() === "application/json";
 }
-const jsonValue = (value: unknown) => json({ value: value ?? null });
+function jsonValue(value: unknown): Response {
+  const conflict =
+    value !== null &&
+    typeof value === "object" &&
+    "outcome" in value &&
+    value.outcome === "rolled_back" &&
+    "conflict" in value &&
+    value.conflict === "version";
+  return json({ value: value ?? null }, conflict ? 409 : 200);
+}
 function operationFailure(failure: unknown): Response {
   const message = "Operation failed. Check the input and current access.";
   if (failure instanceof PublicOperationError && isOperationErrorCode(failure.code)) {

@@ -58,7 +58,7 @@
   "translation-source-hint": "Original: {{text}}",
   "translation-stale": "Outdated translation — original ({{lang}})",
   "unavailable": "Unavailable",
-  "update-conflict": "Object was modified by another request. Reload and try again.",
+  "update-conflict": "Another tab or user changed this record. Your draft is still in the form. Copy it before reloading to see the latest version.",
   "update-failed": "Failed to save changes.",
   "create": "Create",
   "create-record": "Create record",

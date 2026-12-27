@@ -29,7 +29,10 @@ function useEditState(
   schema: ParsedEditSchema,
   onSaved: () => void,
 ) {
-  const original = useRef(loaded.rawEntity).current;
+  const { rawEntity: original, revision } = useRef({
+    rawEntity: loaded.rawEntity,
+    revision: loaded.model.revision,
+  }).current;
   const [draft, setDraft] = useState(() => buildInitialDraft(schema, original));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,14 +46,14 @@ function useEditState(
     setError(null);
     const input = {
       id: loaded.model.ref.id,
-      expectedVersion: loaded.model.revision,
+      expectedVersion: revision,
       patch,
       requestId: createRequestId(),
     };
     const outcome = await invokeFormWrite(() => ctx.invoke(`${loaded.prefix}.update`, input, ctx.signal));
     setBusy(false);
     if (outcome === "committed") onSaved();
-    else setError(outcome === "rejected" ? t("update-conflict") : t("update-failed"));
+    else setError(outcome === "conflict" ? t("update-conflict") : t("update-failed"));
   };
   return { draft, setDraft, busy, error, submit };
 }

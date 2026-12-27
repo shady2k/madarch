@@ -49,8 +49,7 @@ async function assertModalLayout(page: CdpPage): Promise<void> {
   assert.ok(opened.buttonTexts.includes("Save changes"), opened.buttonTexts.join(","));
 }
 
-async function editStatement(page: CdpPage): Promise<void> {
-  await clickCenter(page, buttonByText("Edit"));
+async function fillStatement(page: CdpPage, statement: string): Promise<void> {
   await page.waitFor(`Boolean(document.querySelector("[role='dialog'] input"))`);
   const changed = await page.evalJs<boolean>(`(() => {
     const dialog = document.querySelector("[role='dialog']");
@@ -58,14 +57,19 @@ async function editStatement(page: CdpPage): Promise<void> {
     const label = labels.find((l) => (l.textContent || "").includes("Statement"));
     const input = label?.querySelector("input");
     if (!input) return false;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Updated in modal");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(statement)});
     input.dispatchEvent(new Event("input", { bubbles: true }));
     return true;
   })()`);
   assert.equal(changed, true, "statement input found in modal");
+}
+
+async function editStatement(page: CdpPage): Promise<void> {
+  await openEditor(page);
+  await fillStatement(page, "Updated in modal");
   await clickCenter(page, buttonByText("Save changes"));
   await page.waitFor(`!document.querySelector("[role='dialog']")`);
-  await page.waitFor(`document.body.textContent.includes("Updated in modal")`);
+  await page.waitFor(`document.body?.textContent.includes("Updated in modal")`);
   assert.equal(await page.evalJs(`Boolean(document.querySelector("[data-region='title']"))`), true);
 }
 
@@ -85,7 +89,7 @@ async function login(page: CdpPage): Promise<void> {
     ),
     204,
   );
-  await page.evalJs(`location.reload()`);
+  await page.evalJs(`setTimeout(() => location.reload(), 0); true`);
 }
 
 void test("ALX-5467 object card edit opens a modal and ⓘ opens the full type page", { timeout: 45_000 }, async () => {
@@ -112,7 +116,7 @@ void test("ALX-5467 object card edit opens a modal and ⓘ opens the full type p
     );
     await login(page);
     await page.waitFor(`Boolean(document.querySelector("[data-region='title']"))`);
-    await page.waitFor(`document.body.textContent.includes("Original statement")`);
+    await page.waitFor(`document.body?.textContent.includes("Original statement")`, 20000);
     await openEditor(page);
     await assertModalLayout(page);
     await clickCenter(page, `document.querySelector("[role='dialog'] button[aria-label='Close']")`);
@@ -122,6 +126,78 @@ void test("ALX-5467 object card edit opens a modal and ⓘ opens the full type p
     await assertAboutTypePage(page);
   } finally {
     await page.close();
+    await server.stop();
+  }
+});
+
+async function seedConcurrentEditor(server: Awaited<ReturnType<typeof startBrowserServer>>) {
+  await server.invoke("workspace.create", {
+    name: "Concurrent editors",
+    template: "product-management",
+    contentLanguage: "en",
+  });
+  const created = await server.invoke("requirement.create", {
+    requestId: "concurrent-create",
+    identifier: "REQ-CONCURRENT",
+    statement: "Original statement",
+    type: "functional",
+    priority: "must",
+    status: "draft",
+  });
+  const { id } = (created.value as { entity: { id: string } }).entity;
+  const url = `${server.url}/?testLanguage=en#object/${encodeURIComponent("doc.requirement")}/${encodeURIComponent(id)}`;
+  return { url, id };
+}
+
+async function assertVersionConflict(second: CdpPage, writeStatus: number | undefined) {
+  assert.equal(writeStatus, 409);
+  assert.equal(
+    await second.evalJs(`document.querySelector("[role=dialog] [role=alert]").textContent`),
+    "Another tab or user changed this record. Your draft is still in the form. Copy it before reloading to see the latest version.",
+  );
+  assert.equal(
+    await second.evalJs(
+      `[...document.querySelectorAll("[role=dialog] input")].some((input) => input.value === "Second edit stays in the form")`,
+    ),
+    true,
+  );
+}
+
+void test("ALX-5532 second editor receives HTTP 409 and keeps its draft", { timeout: 90_000 }, async () => {
+  const server = await startBrowserServer(PG_URL);
+  const pages: CdpPage[] = [];
+  try {
+    const { url, id } = await seedConcurrentEditor(server);
+    let writeStatus: number | undefined;
+    const first = await launchCdpPage();
+    pages.push(first);
+    const second = await launchCdpPage((method, params) => {
+      const response = params.response as { url?: string; status?: number } | undefined;
+      if (method === "Network.responseReceived" && response?.url?.endsWith("name=requirement.update")) {
+        writeStatus = response.status;
+      }
+    });
+    pages.push(second);
+    for (const page of pages) {
+      await page.navigate(url);
+      await page.waitFor(`location.origin === ${JSON.stringify(server.url)} && document.body`);
+      await login(page);
+      await page.waitFor(`document.body?.textContent.includes("Original statement")`, 20000);
+      await openEditor(page);
+    }
+    await fillStatement(first, "First edit wins");
+    await fillStatement(second, "Second edit stays in the form");
+    await clickCenter(first, buttonByText("Save changes"));
+    await first.waitFor(
+      `!document.querySelector("[role=dialog]") && document.body?.textContent.includes("First edit wins")`,
+    );
+    await clickCenter(second, buttonByText("Save changes"));
+    await second.waitFor(`document.querySelector("[role=dialog] [role=alert]")`);
+    await assertVersionConflict(second, writeStatus);
+    const persisted = await server.invoke("requirement.get", { id });
+    assert.equal((persisted.entity as { statement: string }).statement, "First edit wins");
+  } finally {
+    await Promise.all(pages.map((page) => page.close()));
     await server.stop();
   }
 });
