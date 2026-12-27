@@ -1,5 +1,11 @@
 import type { ReactElement } from "react";
-import type { JsonValue, UiComponentContext, UiInlineContentProps, UiStackProps } from "@madarch/contract-ui";
+import type {
+  JsonValue,
+  UiButtonProps,
+  UiComponentContext,
+  UiInlineContentProps,
+  UiStackProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 export function safeText(value: JsonValue): string {
@@ -115,7 +121,12 @@ function renderListValue(
   format: string,
   source: string,
   title: string | undefined,
+  onStep?: (id: string) => void,
 ): ReactElement {
+  if (format === "step-list" && onStep) {
+    const rows = parseJsonArray(source);
+    if (rows?.length) return <SelectableSteps context={context} rows={rows} onStep={onStep} />;
+  }
   const md = format === "label-list" ? formatLabelListMarkdown(source) : formatStepListMarkdown(source);
   return renderMarkdown(context, "markdown", md ?? source, title);
 }
@@ -147,12 +158,14 @@ export function FormatValue({
   title,
   strict,
   onMissingComponent,
+  onStep,
 }: {
   readonly context: UiComponentContext;
   readonly format: string;
   readonly value: JsonValue;
   readonly title?: string;
   readonly strict?: boolean;
+  readonly onStep?: ((id: string) => void) | undefined;
   readonly onMissingComponent?: (reason: string) => void;
 }): ReactElement {
   const source = typeof value === "string" ? value : safeText(value);
@@ -160,8 +173,48 @@ export function FormatValue({
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent);
   }
   if (format === "label-list" || format === "step-list") {
-    return renderListValue(context, format, source, title);
+    return renderListValue(context, format, source, title, onStep);
   }
   if (format === "markdown") return renderMarkdown(context, format, source, title);
   return renderReading(context, format, source);
+}
+
+function SelectableSteps({
+  context,
+  rows,
+  onStep,
+}: {
+  readonly context: UiComponentContext;
+  readonly rows: readonly Record<string, unknown>[];
+  readonly onStep: (id: string) => void;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <ol>
+      {[...rows]
+        .sort((a, b) => stepOrder(a) - stepOrder(b))
+        .map((row, index) => {
+          const id = stringField(row, "id");
+          const label = stringField(row, "label");
+          const note = stringField(row, "note");
+          const text = note ? `${label} — ${note}` : label;
+          return (
+            <li key={id || index}>
+              {id ? (
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    onStep(id);
+                  }}
+                >
+                  {text}
+                </Button>
+              ) : (
+                text
+              )}
+            </li>
+          );
+        })}
+    </ol>
+  );
 }

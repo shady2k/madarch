@@ -141,7 +141,7 @@ test("block.list-by-owner distinguishes missing owner from empty owner", async (
       identifier: "M-EMPTY",
       name: "Empty Milestone",
     });
-    const res = await call<{ items: unknown[]; blocks: unknown[] }>("block.list-by-owner", {
+    const res = await call<{ items: unknown[]; blocks: unknown[]; statements: unknown[] }>("block.list-by-owner", {
       owner: { entityKind: "milestone", id: emptyMs.value.entity.id },
     });
     expect(res).toEqual({ items: [], blocks: [], statements: [] });

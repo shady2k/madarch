@@ -62,5 +62,9 @@
   "owner-load-failed": "Не удалось загрузить список: {{owner}}.",
   "owner-select": "Выберите «{{owner}}»",
   "about-view": "О виде",
-  "close": "Закрыть"
+  "close": "Закрыть",
+  "inspect-fragment": "Разобрать фрагмент",
+  "all-card-relations": "Все связи карточки",
+  "fragment-evidence": "На чём основано",
+  "no-fragment-evidence": "Нет связанных источников"
 }

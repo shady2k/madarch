@@ -76,10 +76,11 @@ async function loadBlocks(
   context: UiComponentContext,
   ref: ObjectRef,
   signal: AbortSignal,
-): Promise<readonly UiBodyItem[]> {
+): Promise<{ items: readonly UiBodyItem[]; statements: readonly unknown[] }> {
   const blockOps = context.operations.filter((op) => op.objectRole === "blocks");
-  if (blockOps.length !== 1 || !blockOps[0]) return [];
-  return parseRawBodyItems(await context.invoke(blockOps[0].name, { owner: ref }, signal));
+  if (blockOps.length !== 1 || !blockOps[0]) return { items: [], statements: [] };
+  const result = record(await context.invoke(blockOps[0].name, { owner: ref }, signal));
+  return { items: parseRawBodyItems(result), statements: Array.isArray(result?.statements) ? result.statements : [] };
 }
 
 function fieldBodyItems(entity: Readonly<Record<string, unknown>>, schema: UiObjectSchema): UiBodyItem[] {
@@ -153,7 +154,7 @@ function assembleModel(
     rawSchema: Readonly<Record<string, unknown>>;
     dObj: Readonly<Record<string, unknown>>;
   },
-  blockItems: readonly UiBodyItem[],
+  blocks: Awaited<ReturnType<typeof loadBlocks>>,
   tr: { displayEntity: Readonly<Record<string, unknown>>; translation: ObjectTranslationState },
 ): LoadedObjectModel {
   const { schema, entity, rawSchema, dObj } = parsed;
@@ -177,7 +178,8 @@ function assembleModel(
       schema,
       title: resolveDisplayTitle(context, dObj["titleSourceOperation"], tr.displayEntity, schema.titleField, ref.id),
       properties: extractProperties(tr.displayEntity, schema),
-      body: [...fieldBodyItems(tr.displayEntity, schema), ...blockItems, ...selfEmbed(context, ref, schema, entity)],
+      body: [...fieldBodyItems(tr.displayEntity, schema), ...blocks.items, ...selfEmbed(context, ref, schema, entity)],
+      fragmentStatements: blocks.statements,
       relations: parseRelations(dObj, binding.detail, context.operations),
     },
   };
@@ -207,9 +209,9 @@ export async function loadObjectModel(
   const parsed = unwrapLoaded(schemaRaw, detailRaw, binding, ref);
   if (!parsed) throw new Error("unavailable");
   const prefix = binding.detail.operation.replace(/\.get$/, "");
-  const [blockItems, tr] = await Promise.all([
-    parsed.schema.acceptsBlocks ? loadBlocks(context, ref, signal) : Promise.resolve([]),
+  const [blocks, tr] = await Promise.all([
+    parsed.schema.acceptsBlocks ? loadBlocks(context, ref, signal) : Promise.resolve({ items: [], statements: [] }),
     loadObjectTranslation(context, prefix, ref.id, parsed.entity, parsed.rawSchema, readingLang, signal),
   ]);
-  return assembleModel(context, binding, ref, parsed, blockItems, tr);
+  return assembleModel(context, binding, ref, parsed, blocks, tr);
 }

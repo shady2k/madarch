@@ -21,6 +21,7 @@ import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
 import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
+import { FragmentEvidence, fragmentSources, type FragmentAddress } from "./fragment-inspector.tsx";
 import { fieldLabel, t } from "./messages.ts";
 
 export { FormatValue };
@@ -253,12 +254,51 @@ export function PropertiesRegion(p: PropertiesProps): ReactElement {
   );
 }
 
-export function BodyRegion({
+interface BodyRegionProps extends Omit<RegionBaseProps, "actions"> {
+  readonly listTitle?: ListTitleProps | undefined;
+  readonly onFragment?: (address: FragmentAddress) => void;
+}
+
+function BodyValue({
   context,
-  model,
   binding,
-  listTitle,
-}: Omit<RegionBaseProps, "actions"> & { readonly listTitle?: ListTitleProps | undefined }): ReactElement {
+  item,
+  onFragment,
+}: Pick<BodyRegionProps, "context" | "binding" | "onFragment"> & {
+  readonly item: Extract<UiObjectModel["body"][number], { kind: "value" }>;
+}): ReactElement {
+  const Button = onFragment ? context.component<UiButtonProps>("ui.button") : undefined;
+  return (
+    <div data-body-item={item.id}>
+      {Button && onFragment && item.format !== "step-list" ? (
+        <Button
+          variant="ghost"
+          onClick={() => {
+            onFragment({ field: item.id });
+          }}
+        >
+          {t("inspect-fragment")}
+        </Button>
+      ) : null}
+      <FormatValue
+        context={context}
+        format={item.format}
+        value={item.value}
+        onStep={
+          onFragment
+            ? (step) => {
+                onFragment({ field: item.id, step });
+              }
+            : undefined
+        }
+        title={fieldLabel(item.id, binding.owner, binding.collection.locales)}
+      />
+    </div>
+  );
+}
+
+export function BodyRegion(props: BodyRegionProps): ReactElement {
+  const { context, model, listTitle } = props;
   const section = (
     <section data-region="body" className="flex flex-col gap-3">
       {model.body.map((item) =>
@@ -271,14 +311,7 @@ export function BodyRegion({
             listTitle={item.id === "self-embed" ? listTitle : undefined}
           />
         ) : (
-          <div key={item.id} data-body-item={item.id}>
-            <FormatValue
-              context={context}
-              format={item.format}
-              value={item.value}
-              title={fieldLabel(item.id, binding.owner, binding.collection.locales)}
-            />
-          </div>
+          <BodyValue key={item.id} {...props} item={item} />
         ),
       )}
     </section>
@@ -324,6 +357,10 @@ function canManageRelations(context: UiComponentContext, prefix: string): boolea
   );
 }
 
+const cardSources = (model: UiObjectModel) => fragmentSources(model.fragmentStatements ?? []);
+const hasRelationContent = (count: number, editor: ObjectEditActions | undefined, sources: readonly string[]) =>
+  count > 0 || editor || sources.length > 0;
+
 export function RelationsRegion({
   context,
   model,
@@ -335,9 +372,11 @@ export function RelationsRegion({
 }): ReactElement | null {
   const editor = actions && canManageRelations(context, actions.loaded.prefix) ? actions : undefined;
   const hasAround = model.relations.length > 0;
-  if (!hasAround && !editor) return null;
+  const sources = cardSources(model);
+  if (!hasRelationContent(model.relations.length, editor, sources)) return null;
   return (
     <section data-region="relations" className="flex flex-col gap-3">
+      {sources.length ? <FragmentEvidence context={context} sources={sources} /> : null}
       {hasAround ? <AroundRelations context={context} model={model} /> : null}
       {editor ? <RelationsEditorToggle context={context} actions={editor} /> : null}
     </section>

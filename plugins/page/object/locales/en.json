@@ -62,5 +62,9 @@
   "owner-load-failed": "Could not load {{owner}} records.",
   "owner-select": "Select {{owner}}",
   "about-view": "About view",
-  "close": "Close"
+  "close": "Close",
+  "inspect-fragment": "Inspect fragment",
+  "all-card-relations": "All card relations",
+  "fragment-evidence": "Evidence",
+  "no-fragment-evidence": "No linked evidence"
 }
