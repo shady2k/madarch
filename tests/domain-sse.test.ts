@@ -220,3 +220,68 @@ void test("concurrent SSE clients share one ephemeral subscription and detach wh
   stopB();
   assert.equal(fx.unsubscribeCalls(), 1);
 });
+
+const FILL_EVENT = {
+  topic: "fill.changed",
+  eventVersion: "1.0.0",
+  owner: "fill",
+  locales: { en: { title: "Fill" } },
+  triggerable: false,
+} as const;
+const FILL_SUB = {
+  owner: "page.catalog",
+  extension: { slot: "event.subscription", id: "fill.changed", eventVersion: "1.0.0", accessOperation: "op" },
+} as const;
+
+function wrappedBusHost() {
+  let subscribeCalls = 0;
+  let emit: Parameters<PlatformEvents["subscribe"]>[1] | undefined;
+  const host: Parameters<typeof subscribeDomain>[0] = {
+    eventWorkspace: () => "workspace",
+    eventSource: () => ({
+      listEvents: () => [FILL_EVENT],
+      emit: () => Promise.resolve(),
+      stage: () => Promise.resolve(),
+      subscribe: (_sub, fn) => {
+        if (++subscribeCalls > 1) throw new Error("Duplicate event subscription");
+        emit = fn;
+        return () => {};
+      },
+    }),
+    eventSubscriptions: [FILL_SUB],
+  };
+  const ops = { describe: () => ({ name: "op" }) } as unknown as Operations;
+  return {
+    host,
+    ops,
+    subscribeCalls: () => subscribeCalls,
+    emit: () =>
+      emit?.(
+        { id: "e1", workspaceId: "workspace", topic: "fill.changed", version: "1.0.0", payload: {} },
+        new AbortController().signal,
+      ),
+  };
+}
+
+void test("concurrent SSE clients share one subscription even when eventSource returns a new wrapper per call", async () => {
+  const fx = wrappedBusHost();
+  const domainA = subscribeDomain(fx.host, fx.ops);
+  const domainB = subscribeDomain(fx.host, fx.ops);
+  assert.ok(domainA && domainB);
+  const seenA: unknown[] = [];
+  const seenB: unknown[] = [];
+  const stopA = domainA(
+    (frame) => seenA.push(frame.payload),
+    () => assert.fail("A closed"),
+  );
+  const stopB = domainB(
+    (frame) => seenB.push(frame.payload),
+    () => assert.fail("B closed"),
+  );
+  assert.equal(fx.subscribeCalls(), 1);
+  await fx.emit();
+  assert.equal(seenA.length, 1);
+  assert.equal(seenB.length, 1);
+  stopA();
+  stopB();
+});

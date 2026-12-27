@@ -54,17 +54,27 @@ function fixture(workspaceId: string, seen: PlatformEvent[]) {
   return kernel;
 }
 
+const fieldKey = (value: unknown): string => (typeof value === "string" ? value : JSON.stringify(value ?? ""));
+
+const transitionKey = (topic: string, payload: unknown): string => {
+  const record = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+  return JSON.stringify([topic, fieldKey(record.runId), fieldKey(record.status)]);
+};
+
 async function expectTransitions(seen: PlatformEvent[]) {
   const until = Date.now() + 6000;
   while (seen.length < 4 && Date.now() < until) await Bun.sleep(25);
+  const sortEntries = (entries: readonly (readonly [string, unknown])[]) =>
+    [...entries].sort(([ta, pa], [tb, pb]) => transitionKey(ta, pa).localeCompare(transitionKey(tb, pb)));
+  assert.equal(seen.length, 4);
   assert.deepEqual(
-    seen.map(({ topic, payload }) => [topic, payload]).sort(),
-    [
-      [topics[0], { runId: "first", status: "running" }],
-      [topics[2], { runId: "first", status: "cancelled" }],
-      [topics[0], { runId: "second", status: "running" }],
-      [topics[1], { runId: "second", status: "completed" }],
-    ].sort(),
+    sortEntries(seen.map(({ topic, payload }) => [topic, payload] as const)),
+    sortEntries([
+      ["automation.run.started", { runId: "first", status: "running" }],
+      ["automation.run.cancelled", { runId: "first", status: "cancelled" }],
+      ["automation.run.started", { runId: "second", status: "running" }],
+      ["automation.run.finished", { runId: "second", status: "completed" }],
+    ]),
   );
 }
 

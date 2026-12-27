@@ -95,10 +95,16 @@ function ifNoneMatchMatches(header: string | null, etag: string): boolean {
   });
 }
 
+function isEventStream(headers: Headers): boolean {
+  return (headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "") === "text/event-stream";
+}
+
 function revalidates(headers: Headers): boolean {
+  if (isEventStream(headers)) return false;
   const cacheControl = headers.get("cache-control");
   if (!cacheControl) return false;
-  return cacheControl.split(",").some((directive) => directive.trim().toLowerCase() === "no-cache");
+  const directives = cacheControl.split(",").map((directive) => directive.trim().toLowerCase());
+  return directives.includes("no-cache") && !directives.includes("no-store");
 }
 
 function notModifiedResponse(request: Request, headers: Headers, data: Uint8Array): Response | undefined {

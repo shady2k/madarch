@@ -149,21 +149,15 @@ export function subscribeDomain(
     try {
       const authorize = monitorAccess(verify, close, cleanups, host);
       for (const [topic, { version, declaration }] of subscriptions(bus, host.eventSubscriptions ?? [], allowed)) {
-        cleanups.push(
-          subscribeTopic(
-            bus,
-            ops,
-            workspace,
-            topic,
-            version,
-            declaration,
-            () => allowed(declaration),
-            send,
-            close,
-            host.compileEventPayload,
-            authorize,
-          ),
+        const sub = subscribeTopic(
+          { host, bus, ops, workspaceId: workspace, topic, version, declaration },
+          () => allowed(declaration),
+          send,
+          close,
+          host.compileEventPayload,
+          authorize,
         );
+        cleanups.push(sub);
       }
     } catch (error) {
       stop();
@@ -175,18 +169,19 @@ export function subscribeDomain(
 
 type FanoutListener = (event: Parameters<Parameters<PlatformEvents["subscribe"]>[1]>[0]) => Promise<void>;
 type FanoutChannel = { readonly listeners: Set<FanoutListener>; readonly off: () => void };
-const sharedChannels = new WeakMap<PlatformEvents, Map<string, FanoutChannel>>();
+const sharedChannels = new WeakMap<DomainHost, Map<string, FanoutChannel>>();
 
 function subscribeShared(
+  host: DomainHost,
   bus: PlatformEvents,
   workspaceId: string,
   topic: string,
   listener: FanoutListener,
 ): () => void {
-  let byKey = sharedChannels.get(bus);
+  let byKey = sharedChannels.get(host);
   if (!byKey) {
     byKey = new Map();
-    sharedChannels.set(bus, byKey);
+    sharedChannels.set(host, byKey);
   }
   const channelKey = JSON.stringify([workspaceId, topic]);
   let channel = byKey.get(channelKey);
@@ -209,13 +204,18 @@ function subscribeShared(
   };
 }
 
+type TopicTarget = {
+  readonly host: DomainHost;
+  readonly bus: PlatformEvents;
+  readonly ops: Operations;
+  readonly workspaceId: string;
+  readonly topic: string;
+  readonly version: string;
+  readonly declaration: Declaration;
+};
+
 function subscribeTopic(
-  bus: PlatformEvents,
-  ops: Operations,
-  workspaceId: string,
-  topic: string,
-  version: string,
-  { extension }: Declaration,
+  { host, bus, ops, workspaceId, topic, version, declaration: { extension } }: TopicTarget,
   allowed: () => boolean,
   send: Parameters<DomainSubscribe>[0],
   close: () => void,
@@ -237,7 +237,7 @@ function subscribeTopic(
           authorize,
         )
       : undefined;
-  const off = subscribeShared(bus, workspaceId, topic, async (event) => {
+  const off = subscribeShared(host, bus, workspaceId, topic, async (event) => {
     if (event.version !== version || !allowed()) return;
     checkEvent(event.payload);
     if (counts) return counts.refresh();
