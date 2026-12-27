@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   hashHref,
   staticCollection,
@@ -20,7 +20,7 @@ import type { EventFilters } from "./feed-types.ts";
 import { t } from "./messages.ts";
 import { useEventFeed, type Names } from "./feed-data.ts";
 import { liveCollectionProps } from "./live-feed.ts";
-import { useEntityNames } from "./names.ts";
+import { entityNames } from "./names.ts";
 
 const eventOperation = (raw?: string) => (typeof raw === "string" ? raw.trim() || "events.list" : "events.list");
 
@@ -38,14 +38,18 @@ function useEventCatalog(ctx: UiComponentContext): EventCatalog | undefined {
     if (!ctx.operations.some(({ name }) => name === "events.catalog")) return;
     const ctrl = new AbortController();
     const signal = AbortSignal.any([ctx.signal, ctrl.signal]);
-    void ctx.invoke("events.catalog", {}, signal).then(
-      (raw) => {
-        if (!signal.aborted) setCatalog({ context: ctx, catalog: parseEventCatalog(raw) });
-      },
-      () => {
-        if (!signal.aborted) setCatalog({ context: ctx, catalog: {} });
-      },
-    );
+    void Promise.resolve()
+      .then(() => {
+        return signal.aborted ? undefined : ctx.invoke("events.catalog", {}, signal);
+      })
+      .then(
+        (raw) => {
+          if (!signal.aborted) setCatalog({ context: ctx, catalog: parseEventCatalog(raw) });
+        },
+        () => {
+          if (!signal.aborted) setCatalog({ context: ctx, catalog: {} });
+        },
+      );
     return () => {
       ctrl.abort();
     };
@@ -291,7 +295,7 @@ function EventFeed({
   const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === op)];
   const namesRef = useRef<Names>(new Map());
   const feed = useEventFeed(context, { enabled, op, limit: opts.limit ?? (embedded ? 20 : 50) }, namesRef, runId);
-  const names = useEntityNames(context, feed.state.items, 0);
+  const names = useMemo(() => entityNames(feed.state.items), [feed.state.items]);
   useEffect(() => {
     namesRef.current = names;
   }, [names]);

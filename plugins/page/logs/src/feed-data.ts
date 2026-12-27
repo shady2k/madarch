@@ -275,7 +275,9 @@ function useInitialFeed(load: (cursor?: string) => Promise<void>, refs: { curren
     const current = refs.current;
     current.active = true;
     const generation = ++current.generation;
-    void load();
+    void Promise.resolve().then(() => {
+      return current.active && current.generation === generation ? load() : undefined;
+    });
     return () => {
       if (current.generation !== generation) return;
       current.active = false;
