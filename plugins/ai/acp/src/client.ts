@@ -8,7 +8,7 @@ import * as P from "./process.ts";
 const safePrompt = (goal: string, ctx: Readonly<Record<string, unknown>>) =>
   JSON.stringify(redactValue({ goal, context: ctx }));
 const deny = () => Promise.reject(ACP.RequestError.methodNotFound("denied"));
-const raceAbort = <T>(work: Promise<T>, sig: AbortSignal): Promise<T> => {
+export const raceAbort = <T>(work: Promise<T>, sig: AbortSignal): Promise<T> => {
   if (sig.aborted) return Promise.reject(new AiError("cancelled", "ACP session cancelled"));
   const ab = Promise.withResolvers<T>();
   const on = () => {
@@ -90,15 +90,22 @@ async function applyConfig(
   ] as const;
   for (const [key, value] of config) {
     if (!value) continue;
-    try {
+    const option = created.configOptions?.find(
+      (candidate) => candidate.type === "select" && candidate.category === key,
+    );
+    if (option) {
       await raceAbort(
-        conn.agent.request("session/set_config_option", { sessionId: created.sessionId, configId: key, value }),
+        conn.agent.request(ACP.methods.agent.session.setConfigOption, {
+          sessionId: created.sessionId,
+          configId: option.id,
+          value,
+        }),
         sig,
       );
-    } catch (error) {
-      if (!(error instanceof ACP.RequestError) || error.code !== -32601) throw error;
-      if (key === "model")
-        await raceAbort(conn.agent.request("session/set_model", { sessionId: created.sessionId, model: value }), sig);
+    } else if (key === "model") {
+      await raceAbort(conn.agent.request("session/set_model", { sessionId: created.sessionId, modelId: value }), sig);
+    } else {
+      throw new AiError("provider_error", "ACP reasoning option unavailable");
     }
   }
 }

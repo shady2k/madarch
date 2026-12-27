@@ -122,6 +122,7 @@ export type AiProviderOpenInput = RunBase & { readonly profileId: string; readon
   }>;
 export interface AiProvider {
   readonly driverId: string;
+  getConfigOptions?(profileId: string, signal: AbortSignal): Promise<AiConfigOptions>;
   open(input: AiProviderOpenInput, signal: AbortSignal): Promise<AiProviderSession>;
 }
 export type AiPolicy = { readonly workspaceId: string; readonly enabled: boolean } & Opt<{

@@ -50,26 +50,29 @@ function policyOperations(store: AiStore, profiles: readonly Profile[]): Operati
           maxTurns: 100,
         },
     },
-    policyUpdate(store),
+    policyUpdate(store, profiles),
   ];
 }
 
-function policyUpdate(store: AiStore): OperationSpec {
+function policyUpdate(store: AiStore, profiles: readonly Profile[]): OperationSpec {
   return {
     name: "ai.settings.policy.update",
     description: "Update AI policy",
-    permission: "workspace.update-settings",
+    permission: "workspace.write",
     scope: "workspace",
     mode: "write",
     inputSchema: policyInput,
     handler: async (raw, c) => {
       const v = raw as Record<string, unknown>;
+      const profile = profiles.find(({ id }) => id === v.profileId);
+      if (!profile) throw new Error("ACP profile unavailable");
       const current = await store.loadPolicy(workspace(c), c.signal);
       if (!store.savePolicy) throw new Error("AI storage is read-only");
       await store.savePolicy(
         {
-          ...(current ?? { workspaceId: workspace(c), enabled: true, timeoutMs: 900000 }),
-          profileId: text(v.profileId),
+          ...(current ?? { workspaceId: workspace(c), enabled: true, timeoutMs: 900000, maxTurns: 100 }),
+          profileId: profile.id,
+          driverId: profile.driverId,
           model: text(v.model),
           thoughtLevel: text(v.thoughtLevel),
         },
@@ -84,6 +87,12 @@ function profileOperations(
   providers: ReadonlyMap<string, AiProvider>,
   find: (id: string) => Profile | undefined,
 ): OperationSpec[] {
+  const discover: OperationSpec["handler"] = async (raw, ctx) => {
+    const profile = find(text((raw as Record<string, unknown>).profileId));
+    const provider = profile && providers.get(profile.driverId);
+    if (!profile || !provider?.getConfigOptions) throw new Error("ACP profile unavailable");
+    return await provider.getConfigOptions(profile.id, ctx.signal);
+  };
   return [
     {
       name: "ai.settings.config-options",
@@ -92,11 +101,7 @@ function profileOperations(
       scope: "workspace",
       mode: "read",
       inputSchema: profileInput,
-      handler: (raw) => {
-        const p = find(text((raw as Record<string, unknown>).profileId));
-        if (!p || !providers.has(p.driverId)) throw new Error("ACP profile unavailable");
-        return Promise.resolve({ model: [], thoughtLevel: [] });
-      },
+      handler: discover,
     },
     {
       name: "ai.settings.check-connection",
@@ -105,7 +110,10 @@ function profileOperations(
       scope: "workspace",
       mode: "read",
       inputSchema: profileInput,
-      handler: (raw) => Promise.resolve(Boolean(find(text((raw as Record<string, unknown>).profileId)))),
+      handler: async (raw, ctx) => {
+        await discover(raw, ctx);
+        return true;
+      },
     },
   ];
 }
