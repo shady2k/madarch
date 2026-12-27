@@ -1,7 +1,7 @@
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import type { Page, Query, Scope } from "@madarch/contract-graph";
 import { emptySchema, searchSchema, showSchema, textSchema } from "./graph-query.operation-schemas.ts";
-import { readText, schemaFor, showNode } from "./inspect.ts";
+import { DEFAULT_SHOW_LIMIT, MAX_SHOW_LIMIT, readText, schemaFor, showNode } from "./inspect.ts";
 import { record, snapshotOf, summary, type Snapshot } from "./snapshot.ts";
 interface CursorStore {
   resolve(query: Query, scope: Scope): Query;
@@ -24,6 +24,7 @@ type ShowInput = {
   id: string;
   include: ("fields" | "edges" | "backlinks" | "evidence")[];
   depth?: number;
+  limit?: number;
   direction: "in" | "out" | "both";
 };
 type TextInput = { id: string; field?: string; lineStart: number; lineEnd?: number };
@@ -52,7 +53,7 @@ const READS = Object.freeze({
   ),
   show: define(
     "graph.show",
-    "Read id or key. Optional include (fields, edges, backlinks, evidence), depth (1–3), direction.",
+    `Read id or key. Optional include (fields, edges, backlinks, evidence), depth (1–3), direction and limit (1–${String(MAX_SHOW_LIMIT)}, default ${String(DEFAULT_SHOW_LIMIT)} per edge section). Fields are previews. Use graph.text for full text.`,
     { en: { title: "Show record" }, ru: { title: "Просмотр записи" } },
     showSchema,
   ),
@@ -147,6 +148,7 @@ function normalizeShow(raw: unknown): ShowInput {
     include: value.include ?? ["fields", "edges", "backlinks", "evidence"],
     ...(value.depth === undefined ? {} : { depth: value.depth }),
     direction: value.direction ?? "both",
+    ...(value.limit === undefined ? {} : { limit: value.limit }),
   };
 }
 function normalizeText(raw: unknown): TextInput {
