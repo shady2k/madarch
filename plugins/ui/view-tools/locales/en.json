@@ -1,6 +1,11 @@
 {
+  "card-fields": "Card fields",
   "columns": "Columns",
+  "configure": "Configure",
   "count": "{{shown}} of {{total}}",
+  "display": "Display mode",
+  "display-board": "Board",
+  "display-list": "List",
   "filters": "Filters",
   "group": "Groups",
   "search-placeholder": "Search records…",

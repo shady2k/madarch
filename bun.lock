@@ -1198,6 +1198,7 @@
       "dependencies": {
         "@madarch/contract-audit": "workspace:*",
         "@madarch/contract-event-log": "workspace:*",
+        "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",

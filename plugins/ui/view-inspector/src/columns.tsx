@@ -87,7 +87,7 @@ export function ColumnRow(p: {
         data-testid={`inspector-toggle-${p.field.key}`}
         onClick={p.onToggle}
       >
-        <Icon name={p.checked ? "check-square" : "square"} size={14} className="shrink-0" />
+        <Icon name={p.checked ? "circle-check" : "circle"} size={14} className="shrink-0" />
         <span className="truncate">{p.field.label}</span>
       </Button>
       {p.checked ? (

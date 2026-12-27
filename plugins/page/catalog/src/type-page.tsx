@@ -93,9 +93,9 @@ function relationDisplayItems(items: readonly CatalogRelation[]): readonly Relat
   const seen = new Set<string>();
   const out: RelationDisplayItem[] = [];
   for (const rel of items) {
+    if (!rel.targetTypes || rel.targetTypes.length === 0) continue;
     const roleLabel = relationRoleLabel(rel.role);
-    const labels = rel.targetTypes && rel.targetTypes.length > 0 ? rel.targetTypes : [rel.label];
-    for (const label of labels) {
+    for (const label of rel.targetTypes) {
       const dedupeKey = `${label}:${roleLabel ?? ""}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);

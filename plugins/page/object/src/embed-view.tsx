@@ -151,22 +151,53 @@ function embedViewProps(p: LoadedRowsProps): UiCollectionViewProps {
   };
 }
 
+function listEmptyState(
+  p: LoadedRowsProps,
+  props: UiCollectionViewProps,
+  emptyCreateAction?: ReactNode,
+): UiCollectionViewProps["empty"] | undefined {
+  if (!p.listTitle) return undefined;
+  const hasSearch = props.state.search.trim().length > 0;
+  const hasFilter = props.data.view?.filter !== undefined;
+  if (hasSearch || hasFilter) {
+    return {
+      title: t("list-empty-filtered"),
+      testId: "list-empty",
+      reset: () => {
+        const { filter, ...rest } = p.state.query.settings ?? {};
+        void filter;
+        p.state.patch({ search: "", offset: 0, settings: rest });
+      },
+    };
+  }
+  return {
+    title: t("list-empty-title"),
+    description: t("list-empty-description"),
+    testId: "list-empty",
+    ...(emptyCreateAction ? { action: emptyCreateAction } : {}),
+  };
+}
+
 function LoadedRowsBody(p: LoadedRowsProps): ReactElement {
   const View = resolveRowSetView(p.context);
   const props = embedViewProps(p);
-  const renderView = (createAction?: ReactNode, onAbout?: () => void) => (
-    <div data-embed-id={p.item.id} className="flex min-w-0 flex-col gap-2">
-      <View
-        {...props}
-        viewActions={createAction}
-        allowed={onAbout ? [...props.allowed, "about"] : props.allowed}
-        onIntent={(event) => {
-          if (event.kind === "about" && onAbout) onAbout();
-          else props.onIntent(event);
-        }}
-      />
-    </div>
-  );
+  const renderView = (createAction?: ReactNode, onAbout?: () => void, emptyCreateAction?: ReactNode) => {
+    const empty = listEmptyState(p, props, emptyCreateAction);
+    return (
+      <div data-embed-id={p.item.id} className="flex min-w-0 flex-col gap-2">
+        <View
+          {...props}
+          {...(empty ? { empty } : {})}
+          viewActions={createAction}
+          allowed={onAbout ? [...props.allowed, "about"] : props.allowed}
+          onIntent={(event) => {
+            if (event.kind === "about" && onAbout) onAbout();
+            else props.onIntent(event);
+          }}
+        />
+      </div>
+    );
+  };
   return p.listTitle ? (
     <ListTitleRegion
       {...p.listTitle}

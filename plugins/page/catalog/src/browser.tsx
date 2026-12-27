@@ -14,7 +14,7 @@ import {
   type UiRoleDefinition,
   type UiTypeCatalogProps,
 } from "@madarch/contract-ui";
-import { CatalogDirectory, CatalogToolbar } from "./list-parts.tsx";
+import { CatalogDirectory, CatalogServiceFilter, CatalogToolbar } from "./list-parts.tsx";
 import { t } from "./messages.ts";
 import type { CatalogBindings } from "./bindings.ts";
 import type { CatalogArea, CatalogEntry } from "./model.ts";
@@ -40,7 +40,14 @@ function CatalogHeader({ context }: { readonly context: UiComponentContext }): R
   const actions = <CatalogSettingsAction context={context} />;
   return (
     <div className="mb-4 border-b border-line pb-3">
-      <PageHeader title={t("title")} titleStyle="sans" actions={actions} className="!mb-0" />
+      <PageHeader
+        title={t("title")}
+        description={t("description")}
+        titleStyle="sans"
+        inlineActions
+        actions={actions}
+        className="!mb-0"
+      />
     </div>
   );
 }
@@ -88,8 +95,23 @@ type CatalogWorkspaceProps = {
 };
 
 function CatalogToolbarSlot(props: CatalogWorkspaceProps): ReactElement {
+  return <CatalogToolbar context={props.context} state={props.state} />;
+}
+
+function CatalogNavigationSlot(props: CatalogWorkspaceProps): ReactElement {
   const showServiceFilter = props.admin && [...props.plugins.values()].some((plugin) => plugin.catalogService);
-  return <CatalogToolbar context={props.context} state={props.state} showServiceFilter={showServiceFilter} />;
+  return (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 min-[1180px]:grid-cols-1 min-[1180px]:items-stretch min-[1180px]:gap-2.5">
+      <div className="contents min-[1180px]:order-2 min-[1180px]:block">
+        <CatalogAreas context={props.context} state={props.state} areas={props.areas} />
+      </div>
+      {showServiceFilter ? (
+        <div className="col-start-2 row-start-1 shrink-0 min-[1180px]:order-1 min-[1180px]:col-start-1 min-[1180px]:row-start-1">
+          <CatalogServiceFilter context={props.context} state={props.state} />
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 function CatalogDirectorySlot(props: CatalogWorkspaceProps): ReactElement {
@@ -123,10 +145,12 @@ function CatalogWorkspace(props: CatalogWorkspaceProps): ReactElement {
   return (
     <CollectionPage
       title={t("title")}
+      description={t("description")}
       titleStyle="sans"
+      inlineActions
       actions={<CatalogSettingsAction context={context} />}
       tools={<CatalogToolbarSlot {...props} />}
-      navigation={<CatalogAreas context={context} state={props.state} areas={props.areas} />}
+      navigation={<CatalogNavigationSlot {...props} />}
       records={<TypeCatalog records={<CatalogDirectorySlot {...props} />} />}
     />
   );

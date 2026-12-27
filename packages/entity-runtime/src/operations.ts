@@ -194,7 +194,7 @@ function individualColumns(s: S.EntitySchema) {
 function defaultListColumns(s: S.EntitySchema): readonly string[] {
   const individual = new Set(individualColumns(s));
   const extra = (s.listColumns ?? []).filter((name) => individual.has(name) && !s.fields[name]?.technical);
-  return [...(s.idPrefix ? ["shortId"] : []), "title", "summary", ...extra.slice(0, 2)];
+  return [...(s.idPrefix ? ["shortId"] : []), "title", "summary", ...extra.slice(0, 2), "updatedAt"];
 }
 function collectionLocales(s: S.EntitySchema) {
   return Object.fromEntries(

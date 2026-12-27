@@ -109,6 +109,7 @@ export interface UiCollectionViewProps {
   readonly empty?: {
     readonly title: string;
     readonly description?: string;
+    readonly action?: unknown;
     readonly reset?: () => void;
     readonly testId?: string;
   };
@@ -176,6 +177,9 @@ export interface UiViewToolsProps {
   readonly hasFilters?: boolean;
   readonly hasSort?: boolean;
   readonly hasGroup?: boolean;
+  readonly display?: ViewDisplayMode;
+  readonly onDisplayChange?: (mode: ViewDisplayMode) => void;
+  readonly actions?: unknown;
   readonly onSearch: (text: string) => void;
   readonly onTogglePanel: (panel: UiViewToolPanel) => void;
 }

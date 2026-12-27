@@ -284,9 +284,13 @@ function setupGraphOperations(
   }
   const { runtime: rt, stop } = wireRuntime(backend, options, maxCursors);
   ctx.effect(() => stop);
-  const reads = progressiveReads(async (context) => {
+  const reads = progressiveReads(async (context, nodeId) => {
     const { scope, signal } = readAccess(rt, context);
-    const page = await backend.read(scope, { includeJustifications: true }, signal);
+    const page = await backend.read(
+      scope,
+      { includeJustifications: true, ...(nodeId === undefined ? {} : { ids: [`node:${nodeId}`] }) },
+      signal,
+    );
     signal.throwIfAborted();
     if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
     return { snapshot: snapshotOf(page.items, context.principal.types), scope, signal };

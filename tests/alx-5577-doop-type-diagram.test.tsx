@@ -64,9 +64,15 @@ const sampleEntry: CatalogEntry = {
     { name: "note", label: "Note", kind: "Text", rules: ["Optional"] },
   ],
   relations: [
-    { id: "constrains", label: "Constrains", direction: "forward" },
-    { id: "hasPart", label: "Part of", direction: "inverse" },
-    { id: "transition-from", label: "Transition source", direction: "inverse", role: "managed" },
+    { id: "constrains", label: "Constrains", direction: "forward", targetTypes: ["Rule"] },
+    { id: "hasPart", label: "Part of", direction: "inverse", targetTypes: ["Feature"] },
+    {
+      id: "transition-from",
+      label: "Transition source",
+      direction: "inverse",
+      role: "managed",
+      targetTypes: ["Transition"],
+    },
   ],
   schemaDiagram: "erDiagram\n  state { text name }",
 };
@@ -142,7 +148,8 @@ test("CatalogTypePage renders type passport, 3 relation groups, and rules column
   expect(html).toContain('data-testid="type-relations-required"');
   expect(html).toContain('data-testid="type-relations-outgoing"');
   expect(html).toContain('data-testid="type-relations-incoming"');
-  expect(html).toContain("Transition source");
+  expect(html).toContain("Transition");
+  expect(html).not.toContain("Transition source");
   expect(html).toContain('data-cols="label,kind,rules,purpose"');
 });
 
@@ -280,6 +287,22 @@ test("CatalogTypePage shows connected type labels in relation groups when target
   expect(html).toContain("Спецификация");
   expect(html).not.toContain("Has part");
   expect(html).not.toContain("Refines");
+});
+
+test("CatalogTypePage omits relations without resolved targetTypes instead of falling back to relation labels", () => {
+  const context = makeContext(catalogRegistry());
+  const entryWithFallback: CatalogEntry = {
+    ...sampleEntry,
+    relations: [
+      { id: "parent", label: "Родитель", direction: "forward" },
+      { id: "parent", label: "Входящая: Родитель", direction: "inverse" },
+      { id: "blocks", label: "Блокирует", direction: "forward", targetTypes: ["Задача"] },
+    ],
+  };
+  const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry: entryWithFallback }));
+  expect(html).toContain("Задача");
+  expect(html).not.toContain("Родитель");
+  expect(html).not.toContain("Входящая: Родитель");
 });
 
 test("DiagramFrame omits inline error notice when ui.toast is available and keeps raw details collapsible", () => {
