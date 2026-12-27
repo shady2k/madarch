@@ -98,7 +98,7 @@
   "pairing-channel": "Connection channel",
   "pairing-channel-cli": "CLI",
   "pairing-channel-mcp": "MCP",
-  "pairing-workspace-address": "Workspace address",
+  "pairing-workspace-address": "Server address",
   "pairing-copy": "Copy",
   "pairing-code-required": "Enter the pairing code.",
   "pairing-continue": "Verify code",
@@ -135,5 +135,12 @@
   "pairing-summary-all-types": "All available",
   "pairing-summary-types": "Record types",
   "pairing-summary-expires": "Validity",
-  "pairing-validity": "30 days"
+  "pairing-validity": "30 days",
+  "pairing-steps-label": "Connection steps",
+  "pairing-step-1-title": "Run the command",
+  "pairing-step-1-desc": "Run the command below in a terminal on the client device.",
+  "pairing-step-2-title": "Enter the short code",
+  "pairing-step-2-desc": "Paste the ABCD-1234 code shown in the terminal.",
+  "pairing-step-3-title": "Check the client name",
+  "pairing-step-3-desc": "Approve the access request and set a clear name for the log."
 }

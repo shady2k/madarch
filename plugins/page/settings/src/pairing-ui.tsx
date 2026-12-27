@@ -16,6 +16,7 @@ import {
   type UiIconProps,
   type UiInputProps,
   type UiPageHeaderProps,
+  type UiStackProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { PairingFlow } from "./pairing-flow.ts";
@@ -30,6 +31,37 @@ import {
   type PairingState,
 } from "./pairing-model.ts";
 import { hasOperation } from "./pairing-ops.ts";
+
+export function PairingStepCards({ context }: { readonly context: UiComponentContext }): ReactElement {
+  const Stack = context.component<UiStackProps>("ui.stack");
+  const Card = context.component("ui.card");
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const steps = [
+    { number: "01", title: t("pairing-step-1-title"), desc: t("pairing-step-1-desc") },
+    { number: "02", title: t("pairing-step-2-title"), desc: t("pairing-step-2-desc") },
+    { number: "03", title: t("pairing-step-3-title"), desc: t("pairing-step-3-desc") },
+  ] as const;
+  return (
+    <Stack layout="stepCards" aria-label={t("pairing-steps-label")} data-testid="pairing-step-cards">
+      {steps.map((step) => (
+        <Card
+          key={step.number}
+          variant="tile"
+          className="h-full"
+          content={
+            <div className="flex min-w-0 flex-col gap-1.5 px-2.5 py-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <Badge variant="neutral">{step.number}</Badge>
+                <span className="min-w-0 text-small font-medium text-ink">{step.title}</span>
+              </div>
+              <p className="m-0 text-small text-secondary">{step.desc}</p>
+            </div>
+          }
+        />
+      ))}
+    </Stack>
+  );
+}
 
 function CopyCommand({
   context,
@@ -57,6 +89,41 @@ function CopyCommand({
   );
 }
 
+function OriginRow({
+  context,
+  origin,
+}: {
+  readonly context: UiComponentContext;
+  readonly origin: string;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Card = context.component("ui.card");
+  return (
+    <Card
+      variant="tile"
+      content={
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-2 py-1">
+          <code className="min-w-0 break-all font-mono text-small text-ink" data-testid="pairing-origin">
+            {origin || "—"}
+          </code>
+          {origin ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              copyValue={origin}
+              className="shrink-0"
+              data-testid="pairing-origin-copy"
+            >
+              {t("pairing-copy")}
+            </Button>
+          ) : null}
+        </div>
+      }
+    />
+  );
+}
+
 export function PairingCommands({
   context,
   channel,
@@ -71,9 +138,7 @@ export function PairingCommands({
     channel === "cli" ? [`madarch connect${suffix}`] : [`madarch connect-mcp${suffix}`, `madarch mcp${suffix}`];
   return (
     <div className="flex min-w-0 flex-col gap-2" data-testid="pairing-command-row" data-channel={channel}>
-      <code className="min-w-0 break-all font-mono text-small text-ink" data-testid="pairing-origin">
-        {origin || "—"}
-      </code>
+      <OriginRow context={context} origin={origin} />
       {commands.map((command, index) => (
         <CopyCommand
           key={command}
@@ -131,7 +196,13 @@ function PairingCodeField({
   const Field = context.component<UiFormFieldProps>("ui.form-field");
   const Input = context.component<UiInputProps>("ui.input");
   return (
-    <Field label={t("pairing-code")} hint={t("pairing-code-hint")} {...(error ? { error } : {})} required>
+    <Field
+      label={t("pairing-code")}
+      hint={t("pairing-code-hint")}
+      {...(error ? { error } : {})}
+      required
+      className="min-w-0 max-w-[16rem] flex-1"
+    >
       <Input
         value={code}
         placeholder={t("pairing-code-placeholder")}
@@ -155,7 +226,7 @@ function PairingSubmit({
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Actions>
-      <Button type="submit" size="field">
+      <Button type="submit" size="field" className="whitespace-nowrap">
         {label}
       </Button>
     </Actions>
@@ -185,7 +256,7 @@ export function PairingCodeForm({
         onSubmit();
       }}
     >
-      <Layout variant="field-action">
+      <Layout variant="inline">
         <PairingCodeField context={context} code={code} error={error} onCode={onCode} />
         <PairingSubmit context={context} label={t("pairing-continue")} />
       </Layout>
@@ -506,7 +577,7 @@ function ConsentDialog({
       closeLabel={t("pairing-close")}
       hideHeader
       overlayClassName="!bg-black/60 backdrop-blur-md"
-      className="max-[560px]:w-[calc(100vw-1rem)] max-[560px]:max-h-[calc(100dvh-1rem)]"
+      className="max-h-[calc(100dvh-2rem)] max-[560px]:w-[calc(100vw-1rem)] max-[560px]:max-h-[calc(100dvh-1rem)]"
     >
       {children}
     </Dialog>

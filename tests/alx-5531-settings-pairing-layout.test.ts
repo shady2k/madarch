@@ -169,24 +169,26 @@ function assertPairingHeader(host: HTMLElement): HTMLElement {
 }
 
 function assertPairingSteps(host: HTMLElement): HTMLElement {
-  const steps = host.querySelector<HTMLElement>('[data-testid="pairing-steps"]');
-  assert.ok(steps);
-  assert.equal(steps.tagName, "OL");
-  assert.ok(steps.classList.contains("ui-stack-steps"));
-  const items = [...steps.querySelectorAll<HTMLElement>(":scope > li.ui-stack-step")];
+  const container = host.querySelector<HTMLElement>('[data-testid="pairing-steps"]');
+  assert.ok(container);
+  assert.equal(container.classList.contains("ui-stack-steps"), false);
+  const cards = host.querySelector<HTMLElement>('[data-testid="pairing-step-cards"]');
+  assert.ok(cards);
+  assert.equal(cards.tagName, "OL");
+  const items = [...cards.querySelectorAll<HTMLElement>(":scope > li")];
   assert.equal(items.length, 3);
   assert.deepEqual(
-    items.map((step) => step.querySelector(".ui-stack-step-number")?.textContent.trim()),
+    items.map((step) => step.querySelector(".ui-badge")?.textContent.trim()),
     ["01", "02", "03"],
   );
-  for (const step of items) assert.ok(step.querySelector(".ui-stack-step-content"));
-  const first = items[0];
-  assert.ok(first);
-  return first;
+  assert.ok(items[0]?.textContent.includes("Запустите команду"));
+  assert.ok(items[1]?.textContent.includes("Введите короткий код"));
+  assert.ok(items[2]?.textContent.includes("Проверьте имя клиента"));
+  return container;
 }
 
-function assertPairingRows(first: HTMLElement): void {
-  const list = first.querySelector<HTMLElement>('dl.ui-definition-list-ruled[data-variant="ruled"]');
+function assertPairingRows(container: HTMLElement): void {
+  const list = container.querySelector<HTMLElement>('dl.ui-definition-list-ruled[data-variant="ruled"]');
   assert.ok(list);
   const rows = [...list.querySelectorAll<HTMLElement>(":scope > .ui-definition-row")];
   assert.equal(rows.length, 2);
@@ -197,15 +199,16 @@ function assertPairingRows(first: HTMLElement): void {
   assert.equal(channelRow.querySelector("dt")?.textContent.trim(), "Способ подключения");
   assert.ok(channelRow.querySelector("dd")?.textContent.includes("CLI"));
   assert.equal(addressRow.getAttribute("data-align"), "start");
-  assert.equal(addressRow.querySelector("dt")?.textContent.trim(), "Адрес пространства");
+  assert.equal(addressRow.querySelector("dt")?.textContent.trim(), "Адрес сервера");
   assert.ok(addressRow.querySelector('[data-testid="pairing-origin"]'));
+  assert.ok(addressRow.querySelector('[data-testid="pairing-origin-copy"]'));
   assert.ok(addressRow.querySelector('[data-testid^="pairing-command-"]'));
 }
 
 function assertPairingForm(section: HTMLElement): void {
   const layout = section.querySelector<HTMLElement>(".ui-form-layout");
   assert.ok(layout);
-  assert.equal(layout.getAttribute("data-variant"), "field-action");
+  assert.equal(layout.getAttribute("data-variant"), "inline");
   assert.equal(layout.className.includes("min-[561px]"), false);
   const form = section.querySelector<HTMLFormElement>("form.ui-form");
   assert.ok(form?.classList.contains("ui-form-embedded"));

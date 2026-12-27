@@ -17,6 +17,7 @@ import {
   PairingCommands,
   PairingConsentModal,
   PairingSectionHeader,
+  PairingStepCards,
 } from "./pairing-ui.tsx";
 
 interface PairingView {
@@ -46,7 +47,8 @@ function PairingBody({ context, channel, flow, clients, onChannel, onRevoke }: P
     },
   ];
   return (
-    <Stack layout="steps" className="mt-4" data-testid="pairing-steps">
+    <Stack gap={5} className="mt-4" data-testid="pairing-steps">
+      <PairingStepCards context={context} />
       <List variant="ruled" items={rows} />
       <div className="flex min-w-0 flex-col gap-3">
         {flow.phase === "approved" ? <PairingApproved context={context} /> : null}

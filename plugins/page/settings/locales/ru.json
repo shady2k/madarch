@@ -98,7 +98,7 @@
   "pairing-channel": "Способ подключения",
   "pairing-channel-cli": "CLI",
   "pairing-channel-mcp": "MCP",
-  "pairing-workspace-address": "Адрес пространства",
+  "pairing-workspace-address": "Адрес сервера",
   "pairing-copy": "Копировать",
   "pairing-code-required": "Введите код подключения.",
   "pairing-continue": "Проверить код",
@@ -135,5 +135,12 @@
   "pairing-summary-all-types": "Все доступные",
   "pairing-summary-types": "Типы записей",
   "pairing-summary-expires": "Срок действия",
-  "pairing-validity": "30 дней"
+  "pairing-validity": "30 дней",
+  "pairing-steps-label": "Шаги подключения",
+  "pairing-step-1-title": "Запустите команду",
+  "pairing-step-1-desc": "Выполните команду ниже в терминале на нужном устройстве.",
+  "pairing-step-2-title": "Введите короткий код",
+  "pairing-step-2-desc": "Вставьте код вида ABCD-1234 из вывода терминала.",
+  "pairing-step-3-title": "Проверьте имя клиента",
+  "pairing-step-3-desc": "Подтвердите запрос доступа и задайте понятное имя для журнала."
 }
