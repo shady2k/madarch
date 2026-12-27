@@ -110,6 +110,17 @@ interface BodyProps {
   readonly onClose: () => void;
 }
 
+function emptyActionNode(context: UiComponentContext, empty: NonNullable<UiCollectionViewProps["empty"]>): ReactNode {
+  if (empty.action) return empty.action as ReactNode;
+  if (!empty.reset) return undefined;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button type="button" variant="outline" size="sm" onClick={empty.reset}>
+      {t("reset-filters")}
+    </Button>
+  );
+}
+
 function MessageEmpty({
   context,
   empty,
@@ -118,16 +129,12 @@ function MessageEmpty({
   readonly empty: NonNullable<UiCollectionViewProps["empty"]>;
 }): ReactElement {
   const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
-  const Button = context.component<UiButtonProps>("ui.button");
-  const action = empty.reset ? (
-    <Button type="button" variant="outline" size="sm" onClick={empty.reset}>
-      {t("reset-filters")}
-    </Button>
-  ) : undefined;
+  const action = emptyActionNode(context, empty);
   return (
     <Message
       kind="empty"
       title={empty.title}
+      className="items-center justify-center rounded-[var(--radius-card)] border border-line px-4 py-12 text-center"
       {...(empty.description ? { description: empty.description } : {})}
       testId={empty.testId ?? "collection-empty"}
       {...(action ? { action } : {})}
@@ -142,23 +149,19 @@ function CollectionEmpty({
   context: UiComponentContext;
   empty: NonNullable<UiCollectionViewProps["empty"]>;
 }) {
-  const Button = context.component<UiButtonProps>("ui.button");
   if (context.hasReactComponent?.("ui.collection-message")) {
     return <MessageEmpty context={context} empty={empty} />;
   }
+  const action = emptyActionNode(context, empty);
   return (
     <div
       role="status"
-      className="flex flex-col items-start gap-1.5 py-8"
+      className="flex flex-col items-center justify-center gap-2 rounded-[var(--radius-card)] border border-line px-4 py-12 text-center"
       {...(empty.testId ? { "data-testid": empty.testId } : {})}
     >
       <p className="m-0 text-body font-medium text-ink">{empty.title}</p>
       {empty.description ? <p className="m-0 text-small text-secondary">{empty.description}</p> : null}
-      {empty.reset ? (
-        <Button type="button" variant="outline" size="sm" onClick={empty.reset}>
-          {t("reset-filters")}
-        </Button>
-      ) : null}
+      {action ? <div className="mt-1">{action}</div> : null}
     </div>
   );
 }
@@ -200,8 +203,8 @@ function CollectionBody(p: BodyProps): ReactElement {
   };
   const inspProps = { context: p.context, raw, settings, columns: p.columns, onPreview: p.emit, onClose: p.onClose };
   return (
-    <div className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start">
-      <div className="min-w-0 flex-1">
+    <div className="relative min-w-0">
+      <div className="min-w-0">
         {raw.empty && !raw.data.rows.length ? (
           <CollectionEmpty context={p.context} empty={raw.empty} />
         ) : (
@@ -210,7 +213,10 @@ function CollectionBody(p: BodyProps): ReactElement {
         {raw.pagination ? <CursorMore context={p.context} raw={raw} /> : <PaginationBar {...pageProps} />}
       </div>
       {p.inspector ? (
-        <div className="order-first md:order-none">
+        <div
+          className="absolute inset-x-0 top-0 z-30 md:inset-x-auto md:right-0 md:w-[322px]"
+          data-testid="view-inspector-overlay"
+        >
           <InspectorSlot {...inspProps} section={p.inspector} />
         </div>
       ) : null}

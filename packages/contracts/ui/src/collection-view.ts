@@ -107,6 +107,7 @@ export interface UiCollectionViewProps {
   readonly empty?: {
     readonly title: string;
     readonly description?: string;
+    readonly action?: unknown;
     readonly reset?: () => void;
     readonly testId?: string;
   };

@@ -532,3 +532,60 @@ test("table formats label-list JSON only for declared labelListFields", () => {
   assert.equal(isLabelListColumn(ctx, undefined, "teamMembers", new Set(["teammembers"])), true);
   assert.equal(formatCellValue([], true), "");
 });
+
+test("columns inspector opens as an overlay without shifting the table and closes on Escape", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const ctx = makeContext();
+  const props: UiCollectionViewProps = { ...BASE_PROPS, allowed: ALL_ALLOWED, onIntent: () => {} };
+  act(() => {
+    root.render(<CollectionViewComponent context={ctx} props={props} />);
+  });
+  const btn = host.querySelector<HTMLButtonElement>('[data-testid="view-tool-columns"]');
+  assert.ok(btn);
+  act(() => {
+    btn.click();
+  });
+  const overlay = host.querySelector('[data-testid="view-inspector-overlay"]');
+  assert.ok(overlay);
+  assert.ok(overlay.className.includes("absolute"));
+  assert.ok(overlay.querySelector('[data-testid="view-inspector"]'));
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  });
+  assert.equal(host.querySelector('[data-testid="view-inspector-overlay"]'), null);
+});
+
+test("collection-view renders centered empty state with custom action", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const ctx = makeContext();
+  const emptyProps: UiCollectionViewProps = {
+    ...BASE_PROPS,
+    allowed: ALL_ALLOWED,
+    onIntent: () => {},
+    data: { ...BASE_PROPS.data, rows: [], total: 0 },
+    empty: {
+      title: "Записей пока нет",
+      description: "Создайте первую запись.",
+      testId: "list-empty",
+      action: (
+        <button type="button" data-testid="empty-create">
+          + Создать запись
+        </button>
+      ),
+    },
+  };
+  act(() => {
+    root.render(<CollectionViewComponent context={ctx} props={emptyProps} />);
+  });
+  const emptyEl = host.querySelector('[data-testid="list-empty"]');
+  assert.ok(emptyEl);
+  assert.ok(emptyEl.className.includes("items-center"));
+  assert.ok(emptyEl.className.includes("text-center"));
+  assert.equal(emptyEl.querySelector('[data-testid="empty-create"]')?.textContent, "+ Создать запись");
+});
