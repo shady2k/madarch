@@ -192,9 +192,12 @@ function checkRelations(r: RelationRules): void {
   }
   checkEndpointValues(r.endpointValues);
 }
-function checkKeyFields({ legacyKey: lk, keyEdge, unscopedKey, pathProjection, fields }: EntitySchema): void {
+function checkLegacyKey(lk: EntitySchema["legacyKey"], keyEdge: KeyEdge | undefined): void {
   if (lk !== undefined && (!lk.length || new Set(lk).size !== lk.length || keyEdge))
     throw new Error("Invalid legacyKey");
+}
+function checkKeyFields({ legacyKey: lk, keyEdge, unscopedKey, pathProjection, fields }: EntitySchema): void {
+  checkLegacyKey(lk, keyEdge);
   if (keyEdge?.linkable && (!keyEdge.optional || !unscopedKey))
     throw new Error("Only optional unscoped keyEdge can be linkable");
   if (pathProjection && fields[string(pathProjection.path)]?.type !== "path") throw new Error("Invalid path field");

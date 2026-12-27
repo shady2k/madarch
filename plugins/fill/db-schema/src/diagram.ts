@@ -6,35 +6,45 @@ const token = (value: string) => `_${value.replaceAll(/[^a-zA-Z0-9_]/g, "_")}`;
 
 export function erDiagram(tables: readonly ParsedTable[], focus?: ParsedTable): string {
   const byName = new Map(tables.map((t) => [key(t.schema, t.name), t]));
-  const related = (t: ParsedTable) =>
-    t.columns.flatMap((col) => {
-      const r = col.references;
-      if (!r) return [];
-      const to = byName.get(key(r.schema ?? t.schema, r.table)) ?? byName.get(key(r.schema, r.table));
-      return to ? [{ to, col }] : [];
-    });
+  const related = (t: ParsedTable) => relatedTables(t, byName);
   const visible = focus ? new Set([focus, ...related(focus).map(({ to }) => to)]) : new Set(byName.values());
   const ordered = [...visible].sort((a, b) => key(a.schema, a.name).localeCompare(key(b.schema, b.name), "en"));
-  const ids = new Map(ordered.map((t, i) => [t, `T${i + 1}`]));
+  const ids = new Map(ordered.map((t, i) => [t, `T${String(i + 1)}`]));
   const lines = ["erDiagram"];
   for (const t of ordered) {
     const id = ids.get(t);
-    const name = label(t.schema ? `${t.schema}.${t.name}` : t.name);
-    const header = `  ${id}["${name}"]`;
-    if (!focus || !t.columns.length) lines.push(header);
-    else {
-      lines.push(`${header} {`);
-      for (const c of t.columns) {
-        const flags = [c.primaryKey ? "PK" : "", c.references ? "FK" : ""].filter(Boolean).join(",");
-        lines.push(`    ${token(c.type)} ${token(c.name)}${flags ? ` ${flags}` : ""}`);
-      }
-      lines.push("  }");
-    }
-    for (const { to, col } of related(t)) {
-      const target = ids.get(to);
-      if (target && (!focus || t === focus))
-        lines.push(`  ${id} }o..${col.nullable ? "o|" : "||"} ${target} : "${label(col.name)}"`);
-    }
+    if (!id) continue;
+    lines.push(...entityLines(t, id, focus !== undefined));
+    if (!focus || t === focus) lines.push(...edges(id, related(t), ids));
   }
   return lines.join("\n");
+}
+
+const relatedTables = (t: ParsedTable, byName: ReadonlyMap<string, ParsedTable>) =>
+  t.columns.flatMap((col) => {
+    const r = col.references;
+    if (!r) return [];
+    const to = byName.get(key(r.schema ?? t.schema, r.table)) ?? byName.get(key(r.schema, r.table));
+    return to ? [{ to, col }] : [];
+  });
+function entityLines(t: ParsedTable, id: string, detailed: boolean): string[] {
+  const name = label(t.schema ? `${t.schema}.${t.name}` : t.name);
+  const header = `  ${id}["${name}"]`;
+  if (!detailed || !t.columns.length) return [header];
+  const attributes = t.columns.map((c) => {
+    const flags = [c.primaryKey ? "PK" : "", c.references ? "FK" : ""].filter(Boolean).join(",");
+    return `    ${token(c.type)} ${token(c.name)}${flags ? ` ${flags}` : ""}`;
+  });
+  return [`${header} {`, ...attributes, "  }"];
+}
+
+function edges(
+  id: string,
+  relations: ReturnType<typeof relatedTables>,
+  ids: ReadonlyMap<ParsedTable, string>,
+): string[] {
+  return relations.flatMap(({ to, col }) => {
+    const target = ids.get(to);
+    return target ? [`  ${id} }o..${col.nullable ? "o|" : "||"} ${target} : "${label(col.name)}"`] : [];
+  });
 }

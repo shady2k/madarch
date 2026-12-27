@@ -55,8 +55,7 @@ const pgKinds: Readonly<Record<string, string>> = {
 };
 function pgConstraint(table: ParsedTable, n: Ast, column?: Column, defaultSql?: string): void {
   const tag = text(n.contype) ?? "";
-  if (column && tag === "CONSTR_NOTNULL") column.nullable = false;
-  if (column && tag === "CONSTR_DEFAULT" && defaultSql) column.default = defaultSql;
+  if (column) pgColumnModifier(column, tag, defaultSql);
   const kind = pgKinds[tag];
   if (kind)
     constrain(
@@ -67,37 +66,39 @@ function pgConstraint(table: ParsedTable, n: Ast, column?: Column, defaultSql?: 
       pgNames(n.pk_attrs),
     );
 }
+function pgColumnModifier(column: Column, tag: string, defaultSql: string | undefined): void {
+  if (tag === "CONSTR_NOTNULL") column.nullable = false;
+  if (tag === "CONSTR_DEFAULT" && defaultSql) column.default = defaultSql;
+}
+const decode = (bytes: Uint8Array, start: number, end: number) => new TextDecoder().decode(bytes.subarray(start, end));
+function boundedSql(bytes: Uint8Array, start: number | undefined, end: number | undefined) {
+  return start === undefined || end === undefined ? undefined : decode(bytes, start, end).trim();
+}
+function cleanEnd(bytes: Uint8Array, end: number | undefined) {
+  if (end === undefined) return;
+  const value = decode(bytes, 0, end).trimEnd();
+  return value.endsWith(",") || value.endsWith(")")
+    ? new TextEncoder().encode(value.slice(0, -1).trimEnd()).length
+    : end;
+}
+function pgType(type: Ast, bytes: Uint8Array, end: number | undefined): string {
+  const names = pgNames(type.names);
+  const canonical =
+    (names[0] === "pg_catalog" ? names.slice(1) : names).join(".") + "[]".repeat(list(type.arrayBounds).length);
+  return boundedSql(bytes, number(type.location), end) || canonical;
+}
 function pgColumn(table: ParsedTable, col: Ast, bytes: Uint8Array, boundaryAfterColumn?: number): void {
   const name = text(col.colname);
   if (!name) return;
   const type = obj(col.typeName);
   const constraints = list(col.constraints).map((n) => obj(n.Constraint));
-  const start = number(type.location);
-  const boundary = number(constraints[0]?.location);
-  const names = pgNames(type.names);
-  const canonical =
-    (names[0] === "pg_catalog" ? names.slice(1) : names).join(".") + "[]".repeat(list(type.arrayBounds).length);
-  const clean = (end: number) => {
-    const value = new TextDecoder().decode(bytes.subarray(0, end)).trimEnd();
-    return value.endsWith(",") || value.endsWith(")")
-      ? new TextEncoder().encode(value.slice(0, -1).trimEnd()).length
-      : end;
-  };
-  const afterColumn = boundaryAfterColumn === undefined ? undefined : clean(boundaryAfterColumn);
-  const typeEnd = boundary ?? afterColumn;
-  const fromSource =
-    start !== undefined && typeEnd !== undefined
-      ? new TextDecoder().decode(bytes.subarray(start, typeEnd)).trim()
-      : undefined;
-  const column = makeColumn(name, fromSource || canonical);
+  const afterColumn = cleanEnd(bytes, boundaryAfterColumn);
+  const column = makeColumn(name, pgType(type, bytes, number(constraints[0]?.location) ?? afterColumn));
   table.columns.push(column);
   for (const [i, constraint] of constraints.entries()) {
     const begin = number(constraint.location);
     const end = number(constraints[i + 1]?.location) ?? afterColumn;
-    const value =
-      begin !== undefined && end !== undefined
-        ? new TextDecoder().decode(bytes.subarray(begin + "DEFAULT".length, end)).trim()
-        : undefined;
+    const value = boundedSql(bytes, begin === undefined ? undefined : begin + "DEFAULT".length, end);
     pgConstraint(table, constraint, column, value);
   }
 }
@@ -108,63 +109,76 @@ function pgChanges(raw: unknown, sql: string, location: Location): SchemaChange[
     location.lineStart + decoder.decode(bytes.subarray(0, offset)).split("\n").length - 1;
   return list(obj(obj(raw).parse_tree).stmts).flatMap((entry): SchemaChange[] => {
     const stmt = obj(entry.stmt);
-    const create = obj(stmt.CreateStmt);
-    const relation = obj(create.relation);
-    const key = tableKey(relation, true);
-    if (key && relation.relpersistence !== "t") {
-      const start = number(entry.stmt_location) ?? 0;
-      const end = number(entry.stmt_len);
-      const table = emptyTable(key, "postgresql", {
-        ...location,
-        lineStart: line(start),
-        lineEnd: end === undefined ? location.lineEnd : line(start + end),
-      });
-      const elements = list(create.tableElts);
-      for (const [i, el] of elements.entries()) {
-        if (!el.ColumnDef) continue;
-        const next = elements[i + 1];
-        const after =
-          number(obj(next?.ColumnDef ?? next?.Constraint).location) ?? (end === undefined ? bytes.length : start + end);
-        pgColumn(table, obj(el.ColumnDef), bytes, after);
-      }
-      for (const el of elements) if (el.Constraint) pgConstraint(table, obj(el.Constraint));
-      return [{ table }];
-    }
-    const index = obj(stmt.IndexStmt);
-    const target = tableKey(index.relation, true);
-    const indexName = text(index.idxname);
-    if (target && indexName)
-      return [
-        {
-          ...target,
-          apply: (t) =>
-            t.indexes.push({
-              name: indexName,
-              unique: index.unique === true,
-              columns: list(index.indexParams).flatMap((n) => text(obj(n.IndexElem).name) ?? []),
-            }),
-        },
-      ];
-    const alter = obj(stmt.AlterTableStmt);
-    const owner = tableKey(alter.relation, true);
-    return owner
-      ? [
-          {
-            ...owner,
-            apply(t) {
-              for (const { AlterTableCmd } of list(alter.cmds)) {
-                const cmd = obj(AlterTableCmd);
-                if (cmd.subtype === "AT_AddConstraint") pgConstraint(t, obj(obj(cmd.def).Constraint));
-                if (cmd.subtype === "AT_AddColumn") pgColumn(t, obj(obj(cmd.def).ColumnDef), bytes);
-                const column = t.columns.find((c) => c.name === cmd.name);
-                if (column && cmd.subtype === "AT_SetNotNull") column.nullable = false;
-                if (column && cmd.subtype === "AT_DropNotNull") column.nullable = true;
-              }
-            },
-          },
-        ]
-      : [];
+    const change = pgCreate(entry, stmt, bytes, location, line) ?? pgIndex(stmt) ?? pgAlter(stmt, bytes);
+    return change ? [change] : [];
   });
+}
+function pgCreate(
+  entry: Ast,
+  stmt: Ast,
+  bytes: Uint8Array,
+  location: Location,
+  line: (offset: number) => number,
+): SchemaChange | undefined {
+  const create = obj(stmt.CreateStmt);
+  const relation = obj(create.relation);
+  const key = tableKey(relation, true);
+  if (key && relation.relpersistence !== "t") {
+    const start = number(entry.stmt_location) ?? 0;
+    const end = number(entry.stmt_len);
+    const table = emptyTable(key, "postgresql", {
+      ...location,
+      lineStart: line(start),
+      lineEnd: end === undefined ? location.lineEnd : line(start + end),
+    });
+    pgElements(table, list(create.tableElts), bytes, end === undefined ? bytes.length : start + end);
+    return { table };
+  }
+  return undefined;
+}
+function pgElements(table: ParsedTable, elements: Ast[], bytes: Uint8Array, end: number): void {
+  for (const [i, el] of elements.entries()) {
+    if (!el.ColumnDef) continue;
+    const next = elements[i + 1];
+    const after = elementLocation(next) ?? end;
+    pgColumn(table, obj(el.ColumnDef), bytes, after);
+  }
+  for (const el of elements) if (el.Constraint) pgConstraint(table, obj(el.Constraint));
+}
+const elementLocation = (node: Ast | undefined) => number(obj(node?.ColumnDef ?? node?.Constraint).location);
+function pgIndex(stmt: Ast): SchemaChange | undefined {
+  const index = obj(stmt.IndexStmt);
+  const target = tableKey(index.relation, true);
+  const indexName = text(index.idxname);
+  if (target && indexName)
+    return {
+      ...target,
+      apply: (t) =>
+        t.indexes.push({
+          name: indexName,
+          unique: index.unique === true,
+          columns: list(index.indexParams).flatMap((n) => text(obj(n.IndexElem).name) ?? []),
+        }),
+    };
+  return undefined;
+}
+function pgAlter(stmt: Ast, bytes: Uint8Array): SchemaChange | undefined {
+  const alter = obj(stmt.AlterTableStmt);
+  const owner = tableKey(alter.relation, true);
+  if (!owner) return;
+  return {
+    ...owner,
+    apply(t) {
+      for (const { AlterTableCmd } of list(alter.cmds)) applyPgAlter(t, obj(AlterTableCmd), bytes);
+    },
+  };
+}
+function applyPgAlter(t: ParsedTable, cmd: Ast, bytes: Uint8Array): void {
+  if (cmd.subtype === "AT_AddConstraint") pgConstraint(t, obj(obj(cmd.def).Constraint));
+  if (cmd.subtype === "AT_AddColumn") pgColumn(t, obj(obj(cmd.def).ColumnDef), bytes);
+  const column = t.columns.find((c) => c.name === cmd.name);
+  if (column && cmd.subtype === "AT_SetNotNull") column.nullable = false;
+  if (column && cmd.subtype === "AT_DropNotNull") column.nullable = true;
 }
 function sqlDefinition(t: ParsedTable, n: Ast, database: "sqlite" | "mysql"): void {
   const col = sqlName(obj(n.column));
@@ -172,26 +186,7 @@ function sqlDefinition(t: ParsedTable, n: Ast, database: "sqlite" | "mysql"): vo
   const ref = obj(n.reference_definition);
   const target = tableKey(ref.table, false);
   if (col && dataType) {
-    const type = obj(n.definition);
-    const size = number(type.length);
-    const scale = number(type.scale);
-    const c = makeColumn(
-      col,
-      size === undefined ? dataType : `${dataType}(${size}${scale === undefined ? "" : `,${scale}`})`,
-    );
-    t.columns.push(c);
-    c.nullable = obj(n.nullable).type !== "not null";
-    if (n.primary_key) constrain(t, "PRIMARY KEY", [col]);
-    if (n.unique) constrain(t, "UNIQUE", [col]);
-    if (n.check) constrain(t, "CHECK", [col]);
-    if (target) constrain(t, "FOREIGN KEY", [col], target, sqlNames(ref.definition));
-    if (n.default_val) {
-      try {
-        c.default = other.exprToSQL(obj(n.default_val).value as Parameters<Parser["exprToSQL"]>[0], { database });
-      } catch {
-        /* Unsupported default expression. */
-      }
-    }
+    addSqlColumn(t, n, database, col, dataType);
   }
   const constraint = text(n.constraint_type);
   if (constraint) constrain(t, constraint.toUpperCase(), sqlNames(n.definition), target, sqlNames(ref.definition));
@@ -199,47 +194,73 @@ function sqlDefinition(t: ParsedTable, n: Ast, database: "sqlite" | "mysql"): vo
   if (index)
     t.indexes.push({ name: index, columns: sqlNames(n.definition), unique: constraint?.toUpperCase() === "UNIQUE" });
 }
+function sqlType(type: Ast, dataType: string): string {
+  const size = number(type.length);
+  const scale = number(type.scale);
+  return size === undefined
+    ? dataType
+    : `${dataType}(${String(size)}${scale === undefined ? "" : `,${String(scale)}`})`;
+}
+function addSqlColumn(t: ParsedTable, n: Ast, database: "sqlite" | "mysql", col: string, dataType: string): void {
+  const ref = obj(n.reference_definition);
+  const target = tableKey(ref.table, false);
+  const c = makeColumn(col, sqlType(obj(n.definition), dataType));
+  t.columns.push(c);
+  c.nullable = obj(n.nullable).type !== "not null";
+  if (n.primary_key) constrain(t, "PRIMARY KEY", [col]);
+  if (n.unique) constrain(t, "UNIQUE", [col]);
+  if (n.check) constrain(t, "CHECK", [col]);
+  if (target) constrain(t, "FOREIGN KEY", [col], target, sqlNames(ref.definition));
+  if (n.default_val) {
+    try {
+      c.default = other.exprToSQL(obj(n.default_val).value as Parameters<Parser["exprToSQL"]>[0], { database });
+    } catch {
+      /* Unsupported default expression. */
+    }
+  }
+}
 function otherChanges(raw: unknown, database: "sqlite" | "mysql", location: Location): SchemaChange[] {
   return list(Array.isArray(raw) ? raw : [raw]).flatMap((n): SchemaChange[] => {
     const key = tableKey(n.table, false);
     if (!key) return [];
-    if (n.type === "create" && n.keyword === "table" && !n.temporary) {
-      const table = emptyTable(key, database, location);
-      const definitions = list(n.create_definitions);
-      for (const d of definitions.filter((d) => d.resource === "column")) sqlDefinition(table, d, database);
-      for (const d of definitions.filter((d) => d.resource !== "column")) sqlDefinition(table, d, database);
-      return [{ table }];
-    }
-    const name = text(n.index);
-    if (n.type === "create" && n.keyword === "index" && name)
-      return [
-        {
-          ...key,
-          apply: (t) => t.indexes.push({ name, columns: sqlNames(n.index_columns), unique: n.index_type === "unique" }),
-        },
-      ];
-    if (n.type === "alter" && n.keyword === "table")
-      return [
-        {
-          ...key,
-          apply(t) {
-            for (const e of list(n.expr)) if (e.action === "add") sqlDefinition(t, obj(e.create_definitions), database);
-          },
-        },
-      ];
-    return [];
+    if (n.type === "create" && n.keyword === "table")
+      return n.temporary ? [] : [otherCreate(n, key, database, location)];
+    return otherModification(n, key, database);
   });
 }
-export function parseSql(sql: string, location: Location, embedded: boolean): SchemaChange[] {
+function otherCreate(n: Ast, key: TableKey, database: "sqlite" | "mysql", location: Location): SchemaChange {
+  const table = emptyTable(key, database, location);
+  const definitions = list(n.create_definitions);
+  for (const d of definitions.filter((d) => d.resource === "column")) sqlDefinition(table, d, database);
+  for (const d of definitions.filter((d) => d.resource !== "column")) sqlDefinition(table, d, database);
+  return { table };
+}
+function otherModification(n: Ast, key: TableKey, database: "sqlite" | "mysql"): SchemaChange[] {
+  const name = text(n.index);
+  if (n.type === "create" && n.keyword === "index" && name)
+    return [
+      {
+        ...key,
+        apply: (t) => t.indexes.push({ name, columns: sqlNames(n.index_columns), unique: n.index_type === "unique" }),
+      },
+    ];
+  if (n.type === "alter" && n.keyword === "table")
+    return [
+      {
+        ...key,
+        apply(t) {
+          for (const e of list(n.expr)) if (e.action === "add") sqlDefinition(t, obj(e.create_definitions), database);
+        },
+      },
+    ];
+  return [];
+}
+function possibleDdl(sql: string): boolean {
   const initial = sql.trimStart().slice(0, 6).toUpperCase();
-  if (
-    embedded &&
-    initial !== "CREATE" &&
-    initial !== "ALTER " &&
-    !initial.startsWith("--") &&
-    !initial.startsWith("/*")
-  )
-    return [];
+  return initial === "CREATE" || initial === "ALTER " || initial.startsWith("--") || initial.startsWith("/*");
+}
+export function parseSql(sql: string, location: Location, embedded: boolean): SchemaChange[] {
+  if (embedded && !possibleDdl(sql)) return [];
   const result = obj(pg.parse(sql));
   if (!result.error) return pgChanges(result, sql, location);
   for (const database of ["sqlite", "mysql"] as const) {

@@ -174,7 +174,7 @@ function renderRecordList(
   title?: string,
   columnLabel?: (key: string) => string,
 ): ReactElement {
-  const rows = Array.isArray(value) ? value : [];
+  const rows: readonly unknown[] = Array.isArray(value) ? value : [];
   const columns = [
     ...new Set(rows.flatMap((row) => (row && typeof row === "object" && !Array.isArray(row) ? Object.keys(row) : []))),
   ];
@@ -201,6 +201,9 @@ function renderRecordList(
   );
 }
 
+const isRecordList = (format: string, context: UiComponentContext) =>
+  format === "record-list" && context.hasReactComponent?.("ui.table");
+
 export function FormatValue({
   context,
   format,
@@ -224,8 +227,7 @@ export function FormatValue({
   readonly sequenceParticipants?: JsonValue | undefined;
   readonly onMissingComponent?: (reason: string) => void;
 }): ReactElement {
-  if (format === "record-list" && context.hasReactComponent?.("ui.table"))
-    return renderRecordList(context, value, title, columnLabel);
+  if (isRecordList(format, context)) return renderRecordList(context, value, title, columnLabel);
   const source = typeof value === "string" ? value : safeText(value);
   if (format === "mermaid" || format === "sequence") {
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent);
@@ -234,8 +236,13 @@ export function FormatValue({
     const list = renderListValue(context, format, source, title, onStep, activeStep);
     return sequenceList(context, list, sequenceParticipants, source);
   }
-  if (format === "markdown") return renderMarkdown(context, format, source, title);
-  return renderReading(context, format, source);
+  return renderProse(context, format, source, title);
+}
+
+function renderProse(context: UiComponentContext, format: string, source: string, title?: string) {
+  return format === "markdown"
+    ? renderMarkdown(context, format, source, title)
+    : renderReading(context, format, source);
 }
 
 function stepText(row: Record<string, unknown>): string {
