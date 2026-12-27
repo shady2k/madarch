@@ -38,7 +38,8 @@ function SequenceTabs(p: SequenceProps & { readonly stepsContent?: ReactNode }):
   const Tabs = p.context.component<UiTabsProps>("ui.tabs");
   const [tab, setTab] = useState("steps");
   const steps = p.stepsContent ?? <InteractiveSequence {...p} />;
-  if (!p.sequence.diagramSteps.length) return <>{steps}</>;
+  if (!p.sequence.diagramSteps.length || p.context.rendererFormats?.has("mermaid-sequence") === false)
+    return <>{steps}</>;
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-label={t("sequence")}>
       <Tabs
