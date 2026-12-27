@@ -577,7 +577,7 @@ function ConsentDialog({
       closeLabel={t("pairing-close")}
       hideHeader
       overlayClassName="!bg-black/60 backdrop-blur-md"
-      className="max-h-[calc(100dvh-2rem)] max-[560px]:w-[calc(100vw-1rem)] max-[560px]:max-h-[calc(100dvh-1rem)]"
+      className="!max-h-[calc(100dvh-2rem)] max-[560px]:w-[calc(100vw-1rem)] max-[560px]:!max-h-[calc(100dvh-1rem)]"
     >
       {children}
     </Dialog>
