@@ -249,6 +249,7 @@ export const createEventLog = (
     const lim = Math.min(Math.max(Math.trunc(q.limit ?? 50), 1), 200);
     const p = params(q, lim);
     const r = await svc.transaction(sig ?? new AbortController().signal, async (t) => {
+      await t.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY", []);
       const snap = await t.query("SELECT pg_current_snapshot()::text AS snapshot", []);
       const rows = await t.query(SEL, p);
       const totalCount = await queryTotal(t, q, rows.rows.length, lim, p);

@@ -6,6 +6,7 @@ import { graph, graphStorage, GRAPH_EVENTS } from "../../packages/contracts/grap
 import { operations, operationRegistry } from "../../packages/contracts/operations/src/index.ts";
 import { storage, type Storage } from "../../packages/contracts/storage/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
+import { createEventLog } from "../../plugins/storage/postgres/src/event-log.ts";
 import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../../plugins/data/graph-operations/src/index.ts";
@@ -636,4 +637,79 @@ void test("events.list responds under 150ms on 12k events with exact total and c
   } finally {
     await kernel.stop();
   }
+});
+
+function createConcurrentListWrapper(svc: Storage, log: NonNullable<Storage["eventLog"]>, workspaceId: string) {
+  let injected = false;
+  const wrapped = createEventLog(
+    {
+      transaction: (sig, work) =>
+        svc.transaction(sig, (t, handle) => {
+          const proxy = {
+            ...t,
+            async query(sql: string, values?: readonly unknown[]) {
+              const res = await t.query(sql, values);
+              if (!injected && sql.includes("ORDER BY e.seq DESC LIMIT")) {
+                injected = true;
+                await log.append(undefined, [
+                  {
+                    id: "concurrent-after-sel",
+                    workspaceId,
+                    topic: "entity.updated",
+                    payload: {},
+                    occurredAt: "2026-01-01T00:00:00Z",
+                  },
+                ]);
+              }
+              return res;
+            },
+          };
+          return work(proxy, handle);
+        }),
+    },
+    () => {
+      throw new Error("unexpected handle resolve");
+    },
+    () => Promise.resolve(),
+  );
+  return { wrapped, wasInjected: () => injected };
+}
+
+void test("eventLog.list keeps page, total, and snapshot consistent across concurrent inserts", async () => {
+  await withStorage("pg-event-concurrent-total", 2, async (svc) => {
+    const log = svc.eventLog;
+    assert.ok(log);
+    await log.initialize();
+    const workspaceId = `concurrent-${crypto.randomUUID()}`;
+    const entry = (id: string) => ({
+      id,
+      workspaceId,
+      topic: "entity.updated",
+      payload: {},
+      occurredAt: "2026-01-01T00:00:00Z",
+    });
+    for (const id of ["e1", "e2", "e3", "e4", "e5"]) await log.append(undefined, [entry(id)]);
+    const { wrapped, wasInjected } = createConcurrentListWrapper(svc, log, workspaceId);
+    const page1 = await wrapped.list({ workspaceId, limit: 2 });
+    assert.equal(wasInjected(), true);
+    assert.equal(page1.items.length, 2);
+    assert.ok(!page1.items.some((item) => item.id === "concurrent-after-sel"));
+    assert.equal(page1.total, 5);
+    assert.ok(page1.cursor);
+    assert.ok(page1.snapshot);
+    const page2 = await log.list({ workspaceId, limit: 2, cursor: page1.cursor });
+    assert.equal(page2.total, undefined);
+    assert.deepEqual(
+      page2.items.map((item) => item.id),
+      ["e3", "e2"],
+    );
+    const delta = await log.list({ workspaceId, limit: 5, afterSnapshot: page1.snapshot });
+    assert.deepEqual(
+      delta.items.map((item) => item.id),
+      ["concurrent-after-sel"],
+    );
+    const fresh = await log.list({ workspaceId, limit: 2 });
+    assert.equal(fresh.total, 6);
+    assert.equal(fresh.items[0]?.id, "concurrent-after-sel");
+  });
 });
