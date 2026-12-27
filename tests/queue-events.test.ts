@@ -6,6 +6,7 @@ import {
   type DeliveryHandler,
   type PlatformEvents,
 } from "../packages/contracts/queue/src/index.ts";
+import { eventLog, eventLogAppended } from "../packages/contracts/event-log/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createMemoryQueue } from "../plugins/queue/pg-boss/src/index.ts";
@@ -94,7 +95,10 @@ function fixture(subscriber: Plugin) {
     ],
     grants: {
       "memory-broker": { provide: [queue] },
-      events: { read: [queue], provide: [platformEvents] },
+      events: {
+        read: [queue, eventLog],
+        provide: [{ ...platformEvents, extensions: [eventLogAppended] }],
+      },
       owner: { read: [platformEvents], provide: [eventGrant] },
       subscriber: { read: [platformEvents] },
     },
@@ -194,7 +198,10 @@ void test("successful replacement takes the stable subscription; failed replacem
     await fx.drain();
     assert.deepEqual(seen, ["old", "new"]);
     await fx.kernel.replace(owner(() => undefined, false));
-    assert.deepEqual(fx.kernel.events(), []);
+    assert.deepEqual(
+      fx.kernel.events().map(({ topic }) => topic),
+      ["event.log.appended"],
+    );
     await assert.rejects(old.emit(notification), /publisher is not active/);
     await assert.rejects(fx.deliver(), /Unregistered event topic: updated/);
   } finally {

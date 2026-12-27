@@ -21,6 +21,10 @@ export interface UiPluginSwitchProps {
   };
   /** Ask before disabling a type and explain that its records and relations are retained. */
   readonly retainsRecords?: boolean;
+  /** Retention explanation for the disable confirmation; overrides the built-in type wording. */
+  readonly retainedMessage?: string;
+  /** Show blocking dependency details only after attempting to toggle the switch. */
+  readonly detailsOnRequest?: boolean;
 }
 
 export interface UiPluginDirectoryItem extends Omit<UiPluginSwitchProps, "label" | "onChange" | "state"> {
@@ -54,5 +58,18 @@ export interface UiPluginDirectoryProps {
   readonly controls?: unknown;
   /** Column heading for item.meta on wide rows. */
   readonly metaLabel?: string;
+  /** Optional column headings for wide table rows. */
+  readonly columns?: {
+    readonly type?: string;
+    readonly description?: string;
+    readonly meta?: string;
+    readonly enabled?: string;
+  };
+  /** Hide inline info (i) buttons on directory rows. */
+  readonly hideAbout?: boolean;
+  /** Suppress permanent underlines on row title links (underline on hover). */
+  readonly plainLinks?: boolean;
+  /** Forward detailsOnRequest to each row's ui.plugin-switch. */
+  readonly detailsOnRequest?: boolean;
   readonly emptyMessage?: string;
 }

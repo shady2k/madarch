@@ -1,7 +1,12 @@
 import { platformEvents } from "@madarch/contract-queue";
 import { aiFor, type AiTool } from "@madarch/contract-ai";
 import { fill, type FillProducer, type FillSource } from "@madarch/contract-fill";
-import { operationRegistry, operations, type OperationRegistry } from "@madarch/contract-operations";
+import {
+  operationRegistry,
+  operationWriteTransaction,
+  operations,
+  type OperationRegistry,
+} from "@madarch/contract-operations";
 import { gitSource, worktreeSource, type SourceSnapshot } from "@madarch/contract-source";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { buildFillProvider } from "./operations.ts";
@@ -26,6 +31,7 @@ const fillChanged = {
 type Opts = {
   live?: boolean;
   onProgress?: (runId: string, event: import("@madarch/contract-fill").FillPlanEvent) => Promise<void>;
+  ground?: NonNullable<Parameters<typeof createFillService>[0]["ground"]>;
   sourceRoot?: string;
   connections?: ConnectionOptions;
   readTools?: readonly AiTool[];
@@ -92,10 +98,12 @@ function register(
 export function createFill(o: Opts = {}): Plugin {
   const [toks, req, ag] = [o.producerTokens ?? [], o.requiredProducerTokens ?? [], o.agentToken];
   const requires: ServiceToken<unknown>[] = [operations, operationRegistry, ...req];
+
   if (o.sourceRoot || o.connections) requires.push(gitSource);
   if (o.connections) requires.push(worktreeSource);
   const optional: ServiceToken<unknown>[] = [...toks];
   if (ag) optional.push(ag, AGENT_AI);
+  optional.push(...writeRequirements(o.ground));
   optional.push(...liveRequirements(o.live));
   return {
     manifest: { version: "0.1.0", id: "platform.fill", requires, optional, provides: [fillToken(o.live)] },
@@ -105,6 +113,13 @@ export function createFill(o: Opts = {}): Plugin {
   };
 }
 
+const writeRequirements = (ground: Opts["ground"]) => (ground ? [operationWriteTransaction] : []);
+function writer(o: Opts, ctx: PluginContext) {
+  if (!o.ground) return {};
+  const transaction = ctx.get(operationWriteTransaction);
+  if (!transaction) throw new Error("Missing operation write transaction");
+  return { atomic: transaction.run.bind(transaction), ground: o.ground };
+}
 const liveRequirements = (live?: boolean) => (live ? [platformEvents] : []);
 const fillToken = (live?: boolean) => (live ? { ...fill, extensions: [fillChanged] } : fill);
 function setupFill(o: Opts, ctx: PluginContext) {
@@ -133,6 +148,7 @@ function setupFill(o: Opts, ctx: PluginContext) {
           )
       : undefined,
     ops,
+    ...writer(o, ctx),
     producers,
     lifecycle: ac.signal,
     now,
