@@ -18,8 +18,15 @@ export type RunState = {
   schemas: Map<string, Meta>;
   signal: AbortSignal;
   runPrincipal?: RunPrincipal | undefined;
-  usage?: (usage: NonNullable<F.FillRunReport["usage"]>) => void;
+  usage?: ((usage: NonNullable<F.FillRunReport["usage"]>) => void) | undefined;
   scopedInvoke?: Operations["invoke"] | undefined;
+  ground?: (input: {
+    requestId: string;
+    text: string;
+    sourceId: string;
+    evidence: Readonly<Record<string, unknown>>;
+    validFrom: string;
+  }) => Promise<string>;
 };
 const canBatch = (s: RunState, op: string) => {
   const name = `${op}-batch`;
@@ -35,14 +42,29 @@ const needsOwner = (sc: Meta, oid?: string) =>
   Boolean(sc.keyEdge && (!sc.keyEdge.optional || sc.keyEdge.requiredForFill) && !oid);
 const okRel = (sc: Meta | undefined, rel: string, side: "out" | "in") =>
   Boolean(sc && sc.keyEdge?.relationType !== rel && sc.relations?.[side]?.includes(rel));
-const metaOf = (t: WriteTracker, { evidence, validFrom }: F.FillEntityIntent | F.FillRelationIntent) => ({
-  evidence,
+const metaOf = (
+  t: WriteTracker,
+  { evidence, validFrom }: F.FillEntityIntent | F.FillRelationIntent,
+  statementId?: string,
+) => ({
+  evidence: statementId ?? evidence,
   validFrom,
   verifiedAt: evidence.verifiedAt,
   commitSha: evidence.commitSha,
   producerId: t.producer.id,
   fillMode: requiresAiProducer(t.producer) ? "agent" : "deterministic",
 });
+async function groundIntent(s: RunState, t: WriteTracker, item: F.FillEntityIntent | F.FillRelationIntent) {
+  if (!s.ground) return undefined;
+  const {
+    evidence: { sourceId, ...evidence },
+    validFrom,
+    ...fact
+  } = item;
+  if (!sourceId) throw new Error("Missing source locator");
+  const requestId = `${t.reqPrefix}:statement:${String(t.seq++)}`;
+  return s.ground({ requestId, text: JSON.stringify(fact), sourceId, evidence, validFrom });
+}
 const invOpt = (s: RunState, op: string, i: Row) =>
   s.ops.invoke(op, i, s.signal).catch((e: unknown) => {
     if (e instanceof Error && e.message === "Operation not found") return;
@@ -118,12 +140,13 @@ async function prepareEntity(s: RunState, t: WriteTracker, item: F.FillEntityInt
     return;
   }
   const relations = Object.keys(required).length ? { requiredRelations: required } : {};
-  const own = oid ? { ownerId: oid, ownerEvidence: item.evidence } : {};
+  const statementId = await groundIntent(s, t, item);
+  const own = oid ? { ownerId: oid, ownerEvidence: statementId ?? item.evidence } : {};
   return {
     op: `${tgt.pfx}.upsert`,
     ref: item.ref,
     kind: item.entityKind,
-    body: { ...item.fields, ...own, ...relations, ...metaOf(t, item) },
+    body: { ...item.fields, ...own, ...relations, ...metaOf(t, item, statementId) },
   };
 }
 
@@ -156,8 +179,9 @@ async function prepareRelation(s: RunState, t: WriteTracker, item: F.FillRelatio
     note(t, `No plugin accepts relation ${item.relationType}`, `rel:${item.relationType}`, locOf(item.evidence));
     return;
   }
+  const statementId = await groundIntent(s, t, item);
   const noteObj = item.note === undefined ? {} : { note: item.note };
-  const body = { relationType: item.relationType, fromId, toId, ...noteObj, ...metaOf(t, item) };
+  const body = { relationType: item.relationType, fromId, toId, ...noteObj, ...metaOf(t, item, statementId) };
   return { op: `${pfx}.relation.link`, body };
 }
 

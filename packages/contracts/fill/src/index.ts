@@ -22,6 +22,7 @@ export interface FillSource {
   readonly exclude?: Ss;
 }
 export type FillEvidence = {
+  readonly sourceId?: string;
   readonly source: string;
   readonly path: string;
   readonly lineStart: number;
