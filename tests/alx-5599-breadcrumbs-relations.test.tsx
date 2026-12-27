@@ -1,5 +1,7 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { expect, test } from "bun:test";
-import { createElement, type ReactElement, type ReactNode } from "react";
+import { act, createElement, type ReactElement, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type {
   UiBreadcrumbItem,
@@ -119,43 +121,103 @@ const tableBinding = {
   collection: { label: "Таблицы", locales: { en: {}, ru: {} } },
 } as unknown as UiObjectBinding;
 
-test("TitleRegion renders ui.breadcrumb trail linking to collection type in catalog via ui.record-header", () => {
+test("TitleRegion renders ui.breadcrumb trail linking to collection records list via ui.record-header", () => {
   const ctx = makeContext(headerComponents());
+  const queryHrefs = new Map([["table.list", "#object/query/tables"]]);
   const html = renderToStaticMarkup(
-    createElement(TitleRegion, { context: ctx, model: tableModel, binding: tableBinding }),
+    createElement(TitleRegion, { context: ctx, model: tableModel, binding: tableBinding, queryHrefs }),
   );
   expect(html).toContain('data-testid="trail"');
-  expect(html).toContain('href="#catalog?area=data&amp;type=table.list"');
+  expect(html).toContain('href="#object/query/tables"');
+  expect(html).not.toContain("type=table.list");
   expect(html).toContain(">Таблицы</a>");
   expect(html).toContain('aria-current="page"');
   expect(html).toContain("auth_oauth_codes");
   expect(html).not.toContain("К списку");
 });
 
-test("TitleRegion links breadcrumb to dedicated collection pageId when declared in catalog", () => {
-  const ctx = makeContext(headerComponents(), [], [
-    { pageId: "tables", href: "#page/tables", page: { id: "tables", route: { prefix: "page" }, nodes: [] } },
+function queryListContext(): UiComponentContext {
+  const base = makeContext(headerComponents(), [
     {
-      pageId: "catalog",
-      href: "#catalog",
-      page: {
-        id: "catalog",
-        route: { prefix: "catalog" },
-        nodes: [
-          {
-            instanceId: "catalog-node",
-            componentId: "page.catalog",
-            props: {
-              catalog: {
-                collections: { "table.list": { navigation: { pageId: "tables" } } },
-                areas: [{ id: "data", sections: { storage: ["table.list"] } }],
-              },
-            },
-          },
-        ],
+      name: "query.list",
+      owner: "query",
+      description: "List queries",
+      entityKind: "query",
+      objectRole: "rows",
+      collection: {
+        space: "System",
+        label: "Запросы",
+        columns: ["title"],
+        idPrefix: "q-",
+        locales: { en: {}, ru: {} },
+        detail: { operation: "query.get", inputField: "id", idField: "id" },
       },
     },
+    { name: "query.get", owner: "query", description: "Get query", entityKind: "query" },
+    { name: "query.schema", owner: "query", description: "Query schema", entityKind: "query" },
   ]);
+  return {
+    ...base,
+    objectRouteAvailable: true,
+    invoke: (op: string) =>
+      op === "query.list"
+        ? Promise.resolve({ items: [{ id: "tables", sourceOperation: "table.list" }] })
+        : Promise.resolve({}),
+  } as unknown as UiComponentContext;
+}
+
+test("TitleRegion loads collection list href via loadQueryHrefs when no dedicated pageId is declared", async () => {
+  if (typeof document === "undefined") GlobalRegistrator.register();
+  const ctx = queryListContext();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => {
+      root.render(createElement(TitleRegion, { context: ctx, model: tableModel, binding: tableBinding }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    const link = host.querySelector("nav a");
+    expect(link?.textContent).toBe("Таблицы");
+    expect(link?.getAttribute("href")).toBe("#object/query/tables");
+    expect(host.innerHTML).not.toContain("type=table.list");
+    expect(host.innerHTML).not.toContain("К списку");
+  } finally {
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  }
+});
+
+test("TitleRegion links breadcrumb to dedicated collection pageId when declared in catalog", () => {
+  const ctx = makeContext(
+    headerComponents(),
+    [],
+    [
+      { pageId: "tables", href: "#page/tables", page: { id: "tables", route: { prefix: "page" }, nodes: [] } },
+      {
+        pageId: "catalog",
+        href: "#catalog",
+        page: {
+          id: "catalog",
+          route: { prefix: "catalog" },
+          nodes: [
+            {
+              instanceId: "catalog-node",
+              componentId: "page.catalog",
+              props: {
+                catalog: {
+                  collections: { "table.list": { navigation: { pageId: "tables" } } },
+                  areas: [{ id: "data", sections: { storage: ["table.list"] } }],
+                },
+              },
+            },
+          ],
+        },
+      },
+    ],
+  );
   const html = renderToStaticMarkup(
     createElement(TitleRegion, { context: ctx, model: tableModel, binding: tableBinding }),
   );
@@ -173,10 +235,11 @@ test("TitleRegion fallback renders ui.breadcrumb trail without duplicate BackToL
     return createElement(Breadcrumb, { context: baseHeaderCtx, props: p as unknown as UiBreadcrumbProps });
   };
   const ctx = makeContext(stubs);
+  const queryHrefs = new Map([["table.list", "#object/query/tables"]]);
   const html = renderToStaticMarkup(
-    createElement(TitleRegion, { context: ctx, model: tableModel, binding: tableBinding }),
+    createElement(TitleRegion, { context: ctx, model: tableModel, binding: tableBinding, queryHrefs }),
   );
-  expect(captured).toEqual([{ label: "Таблицы", href: "#catalog?area=data&type=table.list" }, { label: "auth_oauth_codes" }]);
+  expect(captured).toEqual([{ label: "Таблицы", href: "#object/query/tables" }, { label: "auth_oauth_codes" }]);
   expect(html).toContain('data-testid="trail"');
   expect(html).not.toContain("К списку");
 });
