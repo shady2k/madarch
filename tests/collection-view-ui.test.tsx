@@ -666,8 +666,8 @@ test("collection-view renders inline display switcher, mobile configure button, 
   assert.notEqual(labelOf(host, "createdAt"), "createdAt");
   const overlay = host.querySelector('[data-testid="view-inspector-overlay"]');
   assert.ok(overlay);
-  assert.ok(overlay.className.includes("absolute inset-x-0 top-0"));
-  assert.ok(!overlay.className.includes("fixed"));
+  assert.ok(overlay.className.includes("top-[var(--inspector-top,18rem)]"));
+  assert.ok(overlay.className.includes("md:absolute"));
   assert.ok(!overlay.className.includes("top-24"));
 });
 

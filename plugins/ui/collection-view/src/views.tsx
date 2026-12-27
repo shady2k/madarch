@@ -401,6 +401,14 @@ function TableSlot(p: ContentProps): ReactElement {
   );
 }
 
+function defaultGroupField(p: ContentProps): string {
+  if (p.settings.groupBy) return p.settings.groupBy;
+  const op = p.raw.data.operation;
+  const desc = op ? p.context.operations.find(({ name }) => name === op) : undefined;
+  const enumCol = p.columns.find((col) => desc?.collection?.enumFields?.includes(col));
+  return enumCol ?? p.columns[1] ?? p.columns[0] ?? "id";
+}
+
 function RowsView(p: ContentProps): ReactElement {
   const display = p.settings.display;
   if (display !== "board" && display !== "tree") return <TableSlot {...p} />;
@@ -408,7 +416,7 @@ function RowsView(p: ContentProps): ReactElement {
     context: p.context,
     data: p.raw.data,
     columns: p.columns,
-    groupField: p.settings.groupBy ?? p.columns[1] ?? p.columns[0] ?? "id",
+    groupField: defaultGroupField(p),
     density: p.settings.density ?? "normal",
     canOpen: p.raw.allowed.includes("open"),
     onOpen: (ref: ObjectRef) => {

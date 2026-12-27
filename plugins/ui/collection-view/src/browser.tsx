@@ -201,47 +201,58 @@ function CursorMore({ context, raw }: Pick<BodyProps, "context" | "raw">) {
   );
 }
 
-function useInspectorAnchorRight(inspector: "columns" | "view" | null) {
+function measureInspectorAnchor(body: HTMLDivElement | null, inspector: "columns" | "view") {
+  if (!body) return { top: undefined, right: undefined };
+  const bodyRect = body.getBoundingClientRect();
+  const top = Math.max(0, Math.round(bodyRect.top));
+  const trigger = body
+    .closest("[data-testid='collection-view']")
+    ?.querySelector<HTMLElement>(`[data-testid="view-tool-${inspector}"]`);
+  const triggerRect = trigger?.getBoundingClientRect();
+  const right =
+    bodyRect.width && triggerRect?.width ? Math.max(0, Math.round(bodyRect.right - triggerRect.right)) : undefined;
+  return { top, right };
+}
+
+function useInspectorAnchor(inspector: "columns" | "view" | null) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const [rightOffset, setRightOffset] = useState<number | undefined>(undefined);
+  const [topOffset, setTopOffset] = useState<number | undefined>(undefined);
   useLayoutEffect(() => {
     if (!inspector) {
       setRightOffset(undefined);
+      setTopOffset(undefined);
       return;
     }
     const update = () => {
-      const body = bodyRef.current;
-      const root = body?.closest("[data-testid='collection-view']");
-      const trigger = root?.querySelector<HTMLElement>(`[data-testid="view-tool-${inspector}"]`);
-      if (!body || !trigger) {
-        setRightOffset(undefined);
-        return;
-      }
-      const bodyRect = body.getBoundingClientRect();
-      const triggerRect = trigger.getBoundingClientRect();
-      if (!bodyRect.width || !triggerRect.width) {
-        setRightOffset(undefined);
-        return;
-      }
-      const next = Math.max(0, Math.round(bodyRect.right - triggerRect.right));
-      setRightOffset(next);
+      const next = measureInspectorAnchor(bodyRef.current, inspector);
+      setTopOffset(next.top);
+      setRightOffset(next.right);
     };
     update();
     window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
     return () => {
       window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
     };
   }, [inspector]);
-  return { bodyRef, rightOffset };
+  return { bodyRef, rightOffset, topOffset };
 }
 
-function InspectorOverlay(p: { readonly rightOffset: number | undefined; readonly children: ReactNode }): ReactElement {
-  const style =
-    p.rightOffset !== undefined ? ({ "--inspector-right": `${String(p.rightOffset)}px` } as CSSProperties) : undefined;
+function InspectorOverlay(p: {
+  readonly rightOffset: number | undefined;
+  readonly topOffset: number | undefined;
+  readonly children: ReactNode;
+}): ReactElement {
+  const style = {
+    ...(p.rightOffset !== undefined ? { "--inspector-right": `${String(p.rightOffset)}px` } : {}),
+    ...(p.topOffset !== undefined ? { "--inspector-top": `${String(p.topOffset)}px` } : {}),
+  } as CSSProperties;
   return (
     <div
       style={style}
-      className="absolute inset-x-0 top-0 z-30 md:inset-x-auto md:right-[var(--inspector-right,0px)] md:top-0 md:w-[322px]"
+      className="fixed inset-x-3 top-[var(--inspector-top,18rem)] z-40 max-h-[calc(100dvh-var(--inspector-top,18rem)-1rem)] overflow-y-auto md:absolute md:inset-x-auto md:right-[var(--inspector-right,0px)] md:top-0 md:z-30 md:max-h-none md:w-[322px] md:overflow-visible"
       data-testid="view-inspector-overlay"
     >
       {p.children}
@@ -251,7 +262,7 @@ function InspectorOverlay(p: { readonly rightOffset: number | undefined; readonl
 
 function CollectionBody(p: BodyProps): ReactElement {
   const { raw, settings } = p;
-  const { bodyRef, rightOffset } = useInspectorAnchorRight(p.inspector);
+  const { bodyRef, rightOffset, topOffset } = useInspectorAnchor(p.inspector);
   const onSort = (f: string) => {
     p.emit({ sort: toggleSort(settings.sort, f) });
   };
@@ -278,7 +289,7 @@ function CollectionBody(p: BodyProps): ReactElement {
         {raw.pagination ? <CursorMore context={p.context} raw={raw} /> : <PaginationBar {...pageProps} />}
       </div>
       {p.inspector ? (
-        <InspectorOverlay rightOffset={rightOffset}>
+        <InspectorOverlay rightOffset={rightOffset} topOffset={topOffset}>
           <InspectorSlot {...inspProps} section={p.inspector} />
         </InspectorOverlay>
       ) : null}
