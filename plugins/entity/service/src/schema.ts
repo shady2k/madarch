@@ -1,12 +1,12 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
   prefix: "service",
   catalogId: "c4.container",
   kind: "code.service",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "service-",
   summaryField: "purpose",
   titleField: "name",
   fields: {
@@ -53,5 +53,9 @@ export const schema = {
       "container.contains-component": [["service"], ["component"]],
     },
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [{ field: "purpose", format: "markdown" }],
+  },
 } as const;

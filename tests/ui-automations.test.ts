@@ -12,6 +12,7 @@ import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { WorkspaceApp } from "../plugins/interface/web/src/workspace-app.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
+import AutomationWorkspace from "../plugins/ui/automation-workspace/src/browser.tsx";
 import ConfirmationPanel from "../plugins/ui/confirmation-panel/src/browser.tsx";
 import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
@@ -33,6 +34,7 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 const COMPONENTS = {
   "ui.alert": Alert,
+  "ui.automation-workspace": AutomationWorkspace,
   "ui.confirmation-panel": ConfirmationPanel,
   "ui.skeleton": Skeleton,
   "ui.badge": Badge,

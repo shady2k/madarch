@@ -75,7 +75,8 @@ function NodeSummary({
 }
 
 function NodeDetails({ node }: { readonly node: UiDependencyNode }): ReactElement {
-  const details = [node.pluginName, node.kind, node.unit, node.summary, node.error, node.skipReason].filter(Boolean);
+  const rawDetails = [node.pluginName, node.kind, node.unit, node.summary, node.error, node.skipReason];
+  const details = [...new Set(rawDetails.filter(Boolean))];
   return (
     <div className="flex min-w-0 flex-col gap-0.5 text-small text-secondary">
       <span className="[overflow-wrap:anywhere]">{details.join(" · ")}</span>

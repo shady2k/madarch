@@ -12,7 +12,7 @@ interface Access {
   readonly scope: Scope;
   readonly signal: AbortSignal;
 }
-type Load = (context: OperationContext) => Promise<Access>;
+type Load = (context: OperationContext, nodeId?: string) => Promise<Access>;
 type SearchInput = {
   query?: string;
   type?: string;
@@ -164,11 +164,30 @@ function validTextLines(raw: unknown): boolean {
   const value = raw as { lineStart?: number; lineEnd?: number };
   return value.lineEnd === undefined || value.lineEnd >= (value.lineStart ?? 1);
 }
+function showOperation(load: Load): OperationSpec {
+  const operation = readOp(load, READS.show, showSchema, ({ snapshot }, input) => showNode(snapshot, input), {
+    parse: normalizeShow,
+  });
+  return Object.freeze({
+    ...operation,
+    async handler(raw: unknown, context: OperationContext) {
+      const input = normalizeShow(raw);
+      if (
+        input.depth === undefined &&
+        !input.include.some((section) => section === "edges" || section === "backlinks")
+      ) {
+        const { snapshot } = await load(context, input.id);
+        if (snapshot.nodes.has(input.id)) return showNode(snapshot, input);
+      }
+      return showNode((await load(context)).snapshot, input);
+    },
+  });
+}
 export function progressiveReads(load: Load, cursors: CursorStore): OperationSpec[] {
   return [
     readOp(load, READS.schema, emptySchema, ({ snapshot }) => schemaFor(snapshot)),
     readOp<SearchInput>(load, READS.search, searchSchema, (access, input) => search(access, input, cursors)),
-    readOp(load, READS.show, showSchema, ({ snapshot }, input) => showNode(snapshot, input), { parse: normalizeShow }),
+    showOperation(load),
     readOp(load, READS.text, textSchema, ({ snapshot }, input) => readText(snapshot, input), {
       parse: normalizeText,
       validate: validTextLines,
