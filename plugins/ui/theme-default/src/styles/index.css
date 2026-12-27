@@ -4834,14 +4834,11 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 
 @media (max-width: 639px) {
   .ui-toast-viewport {
-    inset-block-start: var(--toast-offset-top, 16px);
-    inset-block-end: auto;
+    inset-block-start: auto;
+    inset-block-end: max(1rem, env(safe-area-inset-bottom));
     inset-inline-start: 1rem;
     inset-inline-end: 1rem;
     max-inline-size: calc(100% - 2rem);
-  }
-  .shell > .ui-toast-viewport {
-    --toast-offset-top: calc(var(--shell-header-height, 56px) + var(--shell-tabs-height, 40px) + 8px);
   }
   .ui-toast {
     gap: 0.5rem;
