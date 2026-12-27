@@ -46,7 +46,7 @@ export function AiAgentSection({ context }: { readonly context: UiComponentConte
   const opts = (values: readonly { value: string; label?: string }[] = []) => values.map((v) => ({ value: v.value, label: v.label ?? v.value }));
   return <section className={SECTION_CLS} data-testid="ai-agent-settings"><Header variant="section" title={t("ai-agent")} description={t("ai-agent-desc")} />
     <div className="flex flex-col gap-3"><Field label={t("ai-profile")}><Choice label={t("ai-profile")} value={profileId} options={profiles.map((p) => ({ value: p.id, label: p.label }))} onChange={setProfileId} /></Field>
-    <Field label={t("ai-model")}><Choice label={t("ai-model")} value={model} options={opts(config?.model)} onChange={setModel} disabledReason={loading ? t("ai-loading-models") : undefined} /></Field>
-    <Field label={t("ai-thought-level")}><Choice label={t("ai-thought-level")} value={thought} options={opts(config?.thoughtLevel)} onChange={setThought} disabledReason={loading ? t("ai-loading-levels") : undefined} /></Field>
-    <Button type="button" variant="primary" size="md" disabled={loading || saving} onClick={() => void save()}>{t("save")}</Button></div></section>;
+    <Field label={t("ai-model")}><Choice label={t("ai-model")} value={model} options={opts(config?.model)} onChange={setModel} disabledReason={loading ? t("ai-loading-models") : null} /></Field>
+    <Field label={t("ai-thought-level")}><Choice label={t("ai-thought-level")} value={thought} options={opts(config?.thoughtLevel)} onChange={setThought} disabledReason={loading ? t("ai-loading-levels") : null} /></Field>
+    <Button type="button" variant="default" size="default" disabled={loading || saving} onClick={() => void save()}>{t("save")}</Button></div></section>;
 }
