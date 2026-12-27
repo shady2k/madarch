@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import type { Storage, StorageTransaction } from "@madarch/contract-storage";
+import type { OutboxEntry, Storage, StorageTransaction } from "@madarch/contract-storage";
 
 export const outboxSchema = `CREATE TABLE IF NOT EXISTS madarch_outbox (
   key text PRIMARY KEY,
@@ -22,9 +22,30 @@ export function createOutbox(
     async stage(transaction, entries) {
       const tx = resolve(transaction);
       if (!entries.length) return;
+      const batches: OutboxEntry[] = [];
+      for (let offset = 0; offset < entries.length; ) {
+        const chunk: OutboxEntry[] = [];
+        let bytes = 2;
+        while (offset < entries.length && chunk.length < 64) {
+          const candidate = entries[offset];
+          const nextBytes = bytes + Buffer.byteLength(candidate.payload) + 1;
+          if (chunk.length > 0 && nextBytes > 256 * 1024) break;
+          chunk.push(candidate);
+          bytes = nextBytes;
+          offset += 1;
+        }
+        // A deterministic key for the whole chunk keeps repeated deliveries
+        // idempotent while allowing the relay to expand the batch. Relay also
+        // accepts legacy scalar rows written by older producers.
+        batches.push({
+          key: chunk.length === 1 ? chunk[0].key : `batch:${chunk.map(({ key }) => key).join("\\u0000")}`,
+          payload:
+            chunk.length === 1 ? chunk[0].payload : JSON.stringify(chunk.map(({ payload }) => JSON.parse(payload))),
+        });
+      }
       await tx.query(
         "INSERT INTO madarch_outbox (key, payload) SELECT * FROM unnest($1::text[], $2::text[]) ON CONFLICT (key) DO NOTHING",
-        [entries.map((entry) => entry.key), entries.map((entry) => entry.payload)],
+        [batches.map((entry) => entry.key), batches.map((entry) => entry.payload)],
       );
     },
     async relay(transaction, deliver) {
@@ -33,12 +54,12 @@ export function createOutbox(
         "SELECT key, payload FROM madarch_outbox WHERE payload IS NOT NULL ORDER BY pending_id LIMIT 100 FOR UPDATE SKIP LOCKED",
       );
       if (!rows.length) return 0;
-      await deliver(
-        rows.map(({ payload }) => {
-          if (typeof payload !== "string") throw new Error("Invalid outbox payload");
-          return payload;
-        }),
-      );
+      const payloads = rows.flatMap(({ payload }) => {
+        if (typeof payload !== "string") throw new Error("Invalid outbox payload");
+        const parsed: unknown = JSON.parse(payload);
+        return Array.isArray(parsed) ? parsed.map((entry) => JSON.stringify(entry)) : [payload];
+      });
+      await deliver(payloads);
       await tx.query("UPDATE madarch_outbox SET payload = NULL WHERE key = ANY($1::text[])", [
         rows.map(({ key }) => key),
       ]);
