@@ -48,7 +48,7 @@ export default function EntityPagePlugin({ context, props }: UiReactComponentPro
           {main}
         </div>
         {hasAside ? (
-          <div data-slot="aside" className="flex min-w-0 flex-col gap-4">
+          <div data-slot="aside" className="flex min-w-0 flex-col gap-4 min-[741px]:sticky min-[741px]:top-4">
             {aside}
           </div>
         ) : null}

@@ -106,7 +106,7 @@ function ZoomToolbar({
   const readout = state.mode === "fit" ? t("fit") : `${String(percent)}%`;
   return (
     <div className="dg-zoom-bar flex items-center gap-1">
-      <output className="tabular-nums">{readout}</output>
+      <output className={cn("tabular-nums", state.mode === "fit" && "sr-only")}>{readout}</output>
       {stepButtons(state, boxRef).map(({ label, text, resolve, disabled, pressed }) => (
         <Button
           key={label}

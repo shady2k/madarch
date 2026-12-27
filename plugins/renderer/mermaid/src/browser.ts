@@ -4,6 +4,7 @@ import { sequenceMermaid } from "./sequence.ts";
 import DOMPurify from "dompurify";
 import mermaid from "mermaid";
 import type { UiRenderOptions, UiSlots } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
 let diagramId = 0;
 const VIEWBOX =
   /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\s*,\s*|\s+)[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\s*,\s*|\s+)([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*,\s*|\s+)([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*$/;
@@ -52,10 +53,10 @@ async function drawDiagram(
     const { svg } = await mermaid.render(`madarch-diagram-${String(++diagramId)}`, source);
     const safe = sanitizeDiagram(bindDiagram(svg, input), options);
     const panel = document.createElement("details");
-    panel.append(el("summary", "Diagram source"), el("pre", source));
+    panel.append(el("summary", t("diagram-source")), el("pre", source));
     node.replaceChildren(safe, panel);
   } catch {
-    node.prepend(el("p", "Diagram could not be rendered."));
+    node.prepend(el("p", t("render-error")));
   }
 }
 export default ((format, source, _dispatch, options) => {
