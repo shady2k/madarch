@@ -22,6 +22,7 @@ import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
 import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
 import { FragmentEvidence, fragmentSources, type FragmentAddress } from "./fragment-inspector.tsx";
+import { StatusControl } from "./status-control.tsx";
 import { fieldLabel, t } from "./messages.ts";
 
 export { FormatValue };
@@ -78,7 +79,11 @@ function metadataContent(
 ): ReactNode {
   const prov = actions ? provenanceProps(actions.loaded.rawEntity) : undefined;
   const trBadge = renderTranslationBadge(context, actions);
-  const statusBadge = renderStatusBadge(context, model, binding);
+  const statusBadge = actions?.canEditObject ? (
+    <StatusControl context={context} actions={actions} fallback={renderStatusBadge(context, model, binding)} />
+  ) : (
+    renderStatusBadge(context, model, binding)
+  );
   if (!prov)
     return statusBadge && trBadge ? (
       <>
