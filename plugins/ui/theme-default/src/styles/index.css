@@ -3296,6 +3296,13 @@ a.graph-diagram-element-label:hover {
   text-transform: none;
 }
 
+.ui-badge[data-wrap="true"] {
+  height: auto;
+  min-height: 20px;
+  line-height: 1.35;
+  padding: 2px 6px;
+}
+
 /* The page's trail and its metadata line: the smallest readable step, 12px, on the body's own rhythm. */
 .text-meta {
   font-size: var(--fs-meta);
