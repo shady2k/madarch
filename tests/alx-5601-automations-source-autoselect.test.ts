@@ -111,6 +111,19 @@ void test("settings mode does not auto-select the single source when saving sche
   }
 });
 
+function assertAllSourcesSelected(host: HTMLElement) {
+  const select = host.querySelector<HTMLSelectElement>('select[aria-label="Choose a source"]');
+  assert.ok(select);
+  assert.equal(select.value, "");
+  const selectedOption = select.selectedOptions.item(0);
+  assert.ok(selectedOption);
+  assert.match(selectedOption.textContent, /^(All sources|Все источники)$/);
+  assert.match(
+    host.textContent,
+    /Runs for every connected source\.|Запуск выполнится для всех подключённых источников\./,
+  );
+}
+
 void test("multiple connected sources default to all sources and submit one run per source", async () => {
   const calls: { op: string; input: unknown }[] = [];
   const host = await mountAutomations(
@@ -127,12 +140,7 @@ void test("multiple connected sources default to all sources and submit one run 
   );
   try {
     await flushAsync();
-    const select = host.querySelector<HTMLSelectElement>('select[aria-label="Choose a source"]');
-    assert.ok(select);
-    assert.equal(select.value, "");
-    const selectedOption = select.selectedOptions.item(0);
-    assert.ok(selectedOption);
-    assert.match(selectedOption.textContent, /^(All sources|Все источники)$/);
+    assertAllSourcesSelected(host);
     assertActionsAtBottom(host);
     const submit = host.querySelector<HTMLButtonElement>('form button[type="submit"]');
     assert.ok(submit);
@@ -171,13 +179,62 @@ void test("partial failure on all sources shows queued vs pending and retry does
     await clickButton(host, /^Start$|^Run$/);
     await flushAsync();
     assert.deepEqual(startedIds, ["source-a", "source-b"]);
-    const alertText = host.textContent;
+    const alerts = [...host.querySelectorAll('[role="alert"]')];
+    assert.equal(alerts.length, 1, "partial failure must show a single alert without top raw error");
+    const alertText = alerts[0]?.textContent ?? "";
+    assert.doesNotMatch(alertText, /source B unavailable|Request failed/);
     assert.match(alertText, /Queued: Source A|Поставлены в очередь: Source A/);
-    assert.match(alertText, /Not queued: Source B|Не поставлены: Source B/);
+    assert.match(alertText, /Not sent: Source B|Не отправлены: Source B/);
+    assert.match(alertText, /retry only the remaining sources|отправит только оставшиеся источники/);
     failB = false;
     await clickButton(host, /^Start$|^Run$/);
     await flushAsync();
     assert.deepEqual(startedIds, ["source-a", "source-b", "source-b"]);
+  } finally {
+    host.remove();
+  }
+});
+
+void test("full failure on all sources shows one localized alert without raw error", async () => {
+  const baseInvoke = sourceInvoke([
+    { id: "source-a", displayName: "Source A" },
+    { id: "source-b", displayName: "Source B" },
+  ]);
+  const invoke = async (op: string, input: unknown, signal: AbortSignal) => {
+    if (op === "automation.run.start") throw new Error("Request failed (500).");
+    return baseInvoke(op, input, signal);
+  };
+  const host = await mountAutomations(makeContext(["automations", "fill-from-sources", "run"], invoke));
+  try {
+    await flushAsync();
+    await clickButton(host, /^Start$|^Run$/);
+    await flushAsync();
+    const alerts = [...host.querySelectorAll('[role="alert"]')];
+    assert.equal(alerts.length, 1, "full batch failure must show a single localized alert");
+    const alertText = alerts[0]?.textContent ?? "";
+    assert.doesNotMatch(alertText, /Request failed \(500\)/);
+    assert.match(alertText, /Could not queue: Source A, Source B|Не удалось отправить в очередь: Source A, Source B/);
+  } finally {
+    host.remove();
+  }
+});
+
+void test("full failure on single source shows localized error instead of raw request message", async () => {
+  const baseInvoke = sourceInvoke([{ id: "madarch", displayName: "madarch", connectorId: "source.worktree" }]);
+  const invoke = async (op: string, input: unknown, signal: AbortSignal) => {
+    if (op === "automation.run.start") throw new Error("Request failed (500).");
+    return baseInvoke(op, input, signal);
+  };
+  const host = await mountAutomations(makeContext(["automations", "fill-from-sources", "run"], invoke));
+  try {
+    await flushAsync();
+    await clickButton(host, /^Start$|^Run$/);
+    await flushAsync();
+    const alerts = [...host.querySelectorAll('[role="alert"]')];
+    assert.equal(alerts.length, 1);
+    const alertText = alerts[0]?.textContent ?? "";
+    assert.doesNotMatch(alertText, /Request failed \(500\)/);
+    assert.match(alertText, /Could not start the workflow\.|Не удалось запустить процесс\./);
   } finally {
     host.remove();
   }

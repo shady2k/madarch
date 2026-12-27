@@ -66,6 +66,7 @@ async function runStartBatch(
       input: setField(normalized, selection.path, sourceId),
     });
     if (!result.ok) {
+      page.dismissError();
       return {
         ok: false,
         batch: {
@@ -92,7 +93,7 @@ async function runStart(
   if (selection && sourceIds && sourceIds.length > 0) {
     return runStartBatch(page, op, id, revision, normalized, selection, sourceIds, alreadyQueued);
   }
-  const result = await page.invokeResult(op, { id, revision, input: normalized });
+  const result = await page.invokeResult(op, { id, revision, input: normalized }, false, () => t("start-error"));
   const run = record(record(result.response)?.value);
   return { ok: result.ok, ...(run ? { run } : {}) };
 }
@@ -297,13 +298,14 @@ function PartialRunAlert({
   if (!visible || !batch || batch.pending.length === 0) return null;
   const Alert = ctx.component<UiAlertProps>("ui.alert");
   const format = (ids: readonly string[]) => ids.map((item) => sourceLabel(rows, item)).join(", ");
-  return (
-    <Alert variant="warning">
-      {batch.queued.length > 0
-        ? t("batch-partial", { queued: format(batch.queued), pending: format(batch.pending) })
-        : t("batch-failed", { pending: format(batch.pending) })}
-    </Alert>
-  );
+  if (batch.queued.length > 0) {
+    return (
+      <Alert variant="warning">
+        {t("batch-partial", { queued: format(batch.queued), pending: format(batch.pending) })}
+      </Alert>
+    );
+  }
+  return <Alert variant="problem">{t("batch-failed", { pending: format(batch.pending) })}</Alert>;
 }
 
 function WorkflowActions({ ctx, label, ready }: { ctx: UiComponentContext; label: string; ready: boolean }) {

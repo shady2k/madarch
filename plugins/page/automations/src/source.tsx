@@ -18,6 +18,7 @@ type ControlProps = {
   rows: Row[] | null | undefined;
   selection: NonNullable<OperationDispatch["sourceSelection"]>;
   selected: Row | undefined;
+  allSources?: boolean;
   change: (id: string) => void;
   disabled: boolean;
 };
@@ -48,7 +49,7 @@ function useSourceOptions(ctx: UiComponentContext, operation?: string) {
   }, [scope]);
   return result?.scope === scope ? result.rows : undefined;
 }
-export function SourceControl({ ctx, rows, selection, selected, change, disabled }: ControlProps) {
+export function SourceControl({ ctx, rows, selection, selected, allSources, change, disabled }: ControlProps) {
   const Button = ctx.component<UiButtonProps>("ui.button");
   const Actions = ctx.component<UiFormActionsProps>("ui.form-actions");
   const Alert = ctx.component<UiAlertProps>("ui.alert");
@@ -78,7 +79,7 @@ export function SourceControl({ ctx, rows, selection, selected, change, disabled
     ],
     change,
     disabled,
-    { hint: t("source-hint") },
+    { hint: allSources ? t("all-sources-hint") : t("source-hint") },
   );
 }
 const hasRevision = (row: Row | undefined) => row?.supportsRevision === true;
@@ -139,6 +140,12 @@ export function useSourceField(
     schema: sourceSchema(schema, selection, selected),
     ready: !required || Boolean(selected) || sourceIds !== undefined,
     ...(sourceIds ? { sourceIds } : {}),
-    control: { rows: sources, selection, selected, change: sourceChange(state, selection) },
+    control: {
+      rows: sources,
+      selection,
+      selected,
+      allSources: sourceIds !== undefined,
+      change: sourceChange(state, selection),
+    },
   };
 }
