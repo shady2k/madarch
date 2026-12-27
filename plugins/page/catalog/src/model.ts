@@ -93,6 +93,13 @@ function fieldRulesList(
   return candidates.filter((item): item is string => item !== undefined);
 }
 
+function fieldPurpose(rule: unknown): string | undefined {
+  const row = record(rule);
+  if (typeof row?.description === "string" && row.description.trim()) return row.description.trim();
+  if (typeof row?.purpose === "string" && row.purpose.trim()) return row.purpose.trim();
+  return undefined;
+}
+
 function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEntry[] {
   const rules = record(raw.fieldRules) ?? {};
   const keys = new Set(stringItems(raw.key));
@@ -101,11 +108,13 @@ function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEn
   const names = list.length ? list : Object.keys(rules);
   return names.map((name) => {
     const fieldRules = fieldRulesList(name, rules[name], keys, legacyKeys);
+    const purpose = fieldPurpose(rules[name]);
     return {
       name,
       label: catalogFieldLabel(op.owner, op.collection?.locales, name),
       kind: kindLabel(rules[name]),
       ...(fieldRules.length > 0 ? { rules: fieldRules } : {}),
+      ...(purpose ? { purpose } : {}),
     };
   });
 }

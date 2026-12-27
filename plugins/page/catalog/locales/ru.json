@@ -2,6 +2,7 @@
   "schema-column-field": "Поле",
   "schema-column-format": "Тип поля",
   "schema-column-rules": "Правила",
+  "schema-column-purpose": "Назначение",
   "all-areas": "Все области",
   "area-other": "Прочее",
   "area-summary": "{{types}} · {{records}}",

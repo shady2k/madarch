@@ -16,6 +16,8 @@ import { t } from "./messages.ts";
 import {
   badgeVariant,
   displayValue,
+  formatCellValue,
+  isLabelListColumn,
   recordId,
   type TableInspectEvent,
   type TablePresentation,
@@ -200,7 +202,7 @@ const rowKey = (row: Record<string, unknown>, idField: string | undefined, idx: 
 const rowLabel = (row: Record<string, unknown>, primary: string, id: unknown) =>
   recordTitle("ui.table", text(row[primary]), id);
 const mobileTitleCls =
-  "min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-body font-medium leading-[1.3] text-ink";
+  "min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-body !font-semibold leading-[1.3] !text-ink";
 
 function mobileTitleHref(
   p: MobileRowProps,
@@ -263,7 +265,10 @@ function MobileTitle(
   return <MobileTitleLink context={p.context} href={mobileTitleHref(p, id, p.controls)} title={title} />;
 }
 function MobileMetaCell(p: MobileRowProps & { readonly column: string }): ReactElement | null {
-  const raw = text(p.row[p.column]);
+  const raw = formatCellValue(
+    p.row[p.column],
+    isLabelListColumn(p.context, p.operation, p.column, p.presentation.labelListFields),
+  );
   if (!raw || raw === "—") return null;
   const badgeOrText = renderBadgeOrText(p.context, p.operation, p.column, raw, p.presentation);
   const content =
@@ -316,15 +321,21 @@ function MobileRowTop(
   p: MobileRowProps & {
     readonly primary: string;
     readonly showInspect: boolean;
+    readonly statusColumn?: string | undefined;
     readonly controls?: UiCollectionRowControls | undefined;
   },
 ): ReactElement {
   return (
-    <div className="flex min-w-0 items-center justify-between gap-3">
+    <div className={cn("flex min-w-0 justify-between gap-3", p.statusColumn ? "items-start" : "items-center")}>
       <div className="flex min-w-0 flex-1 items-center gap-3">
         {p.controls?.toggle ? <RowSwitch context={p.context} toggle={p.controls.toggle} /> : null}
         <MobileTitle {...p} primary={p.primary} controls={p.controls} />
       </div>
+      {p.statusColumn ? (
+        <div className="shrink-0">
+          <MobileMetaCell {...p} column={p.statusColumn} />
+        </div>
+      ) : null}
       {p.showInspect ? <MobileInspectBtn {...p} column={p.primary} /> : null}
     </div>
   );
@@ -347,19 +358,112 @@ function MobileSubtitle({ text }: { readonly text?: string }): ReactElement | nu
 
 const mobilePrimary = (p: MobileRowProps): string => p.presentation.titleField ?? p.columns[0] ?? p.idField ?? "id";
 
-function MobileRowBody(p: MobileRowProps & { readonly controls?: UiCollectionRowControls | undefined }): ReactElement {
-  const primary = mobilePrimary(p);
+function MobileRowHeader(p: MobileRowProps & { readonly header: readonly string[] }): ReactElement | null {
+  if (!p.header.length) return null;
+  return (
+    <div className="flex min-w-0 items-center justify-between gap-2">
+      {p.header.map((col) => (
+        <MobileMetaCell key={col} {...p} column={col} />
+      ))}
+    </div>
+  );
+}
+
+function MobileRowJoinedMeta(p: MobileRowProps & { readonly cols: readonly string[] }): ReactElement | null {
+  const parts = p.cols
+    .map((col) =>
+      formatCellValue(
+        p.row[col],
+        isLabelListColumn(p.context, p.operation, col, p.presentation.labelListFields),
+      ).trim(),
+    )
+    .filter((value) => value.length > 0 && value !== "—");
+  if (!parts.length) return null;
+  return <p className="m-0 break-words text-meta text-secondary">{parts.join(" · ")}</p>;
+}
+
+function MobileRowFooter(p: MobileRowProps & { readonly footer: readonly string[] }): ReactElement | null {
+  if (!p.footer.length) return null;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-meta text-muted">
+      {p.footer.map((col) => (
+        <MobileMetaCell key={col} {...p} column={col} />
+      ))}
+    </div>
+  );
+}
+
+function splitMobileColumns(p: MobileRowProps, secondary: readonly string[]) {
+  const headerSet = p.presentation.mobileHeaderColumns;
+  const footerSet = p.presentation.mobileFooterColumns;
+  if (!headerSet?.size && !footerSet?.size) return undefined;
+  const inHeader = (col: string) => Boolean(headerSet?.has(col.toLowerCase()));
+  const inFooter = (col: string) => Boolean(footerSet?.has(col.toLowerCase()));
+  return {
+    header: secondary.filter(inHeader),
+    footer: secondary.filter(inFooter),
+    middle: secondary.filter((col) => !inHeader(col) && !inFooter(col)),
+  };
+}
+
+function mobileSecondaryColumns(p: MobileRowProps, primary: string): string[] {
   const remaining = p.columns.filter((column) => column !== primary);
-  const secondary = p.presentation.mobileColumns.size
+  return p.presentation.mobileColumns.size
     ? remaining.filter((column) => p.presentation.mobileColumns.has(column.toLowerCase()))
-    : remaining.slice(0, 3);
-  const actions = p.controls?.actions ?? [];
+    : remaining.filter(
+        (column, index) =>
+          index < 3 || isLabelListColumn(p.context, p.operation, column, p.presentation.labelListFields),
+      );
+}
+
+function MobileBodyContent(
+  p: MobileRowProps & {
+    readonly primary: string;
+    readonly secondary: readonly string[];
+    readonly showInspect: boolean;
+    readonly controls?: UiCollectionRowControls | undefined;
+  },
+): ReactElement {
+  const split = splitMobileColumns(p, p.secondary);
   const subtitle = p.controls?.subtitle;
+  if (!split) {
+    const statusColumn = p.secondary.find((col) => {
+      if (!p.presentation.badgeColumns.has(col.toLowerCase())) return false;
+      const value = text(p.row[col]);
+      return value.length > 0 && value !== "—";
+    });
+    const metaColumns = statusColumn ? p.secondary.filter((col) => col !== statusColumn) : p.secondary;
+    return (
+      <>
+        <MobileRowTop {...p} statusColumn={statusColumn} />
+        <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
+        <MobileRowMeta {...p} secondary={metaColumns} />
+      </>
+    );
+  }
   return (
     <>
-      <MobileRowTop {...p} primary={primary} showInspect={!secondary.length && !actions.length} controls={p.controls} />
+      <MobileRowHeader {...p} header={split.header} />
+      <MobileRowTop {...p} />
       <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
-      <MobileRowMeta {...p} secondary={secondary} />
+      <MobileRowJoinedMeta {...p} cols={split.middle} />
+      <MobileRowFooter {...p} footer={split.footer} />
+    </>
+  );
+}
+
+function MobileRowBody(p: MobileRowProps & { readonly controls?: UiCollectionRowControls | undefined }): ReactElement {
+  const primary = mobilePrimary(p);
+  const secondary = mobileSecondaryColumns(p, primary);
+  const actions = p.controls?.actions ?? [];
+  return (
+    <>
+      <MobileBodyContent
+        {...p}
+        primary={primary}
+        secondary={secondary}
+        showInspect={!secondary.length && !actions.length}
+      />
       <RowActions context={p.context} actions={actions} />
     </>
   );

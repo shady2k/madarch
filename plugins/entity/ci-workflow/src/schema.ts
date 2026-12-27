@@ -1,13 +1,13 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "ci-workflow",
   catalogId: "otel.cicd-pipeline",
   kind: "code.ci-workflow",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "ciwf-",
   titleField: "path",
   summaryField: "name",
   fields: {

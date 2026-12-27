@@ -3,6 +3,7 @@ import {
   catalogTypeLocation,
   hashHref,
   type UiBadgeProps,
+  type UiCollectionMessageProps,
   type UiComponentContext,
   type UiDefinitionListItem,
   type UiDefinitionListProps,
@@ -150,7 +151,13 @@ function RelationGroups({
   readonly context: UiComponentContext;
   readonly relations: CatalogEntry["relations"];
 }): ReactElement {
-  if (!relations.length) return <p className="m-0 text-small text-muted">{t("no-relations")}</p>;
+  if (!relations.length) {
+    if (context.hasReactComponent?.("ui.collection-message") === true) {
+      const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
+      return <Message kind="empty" text={t("no-relations")} />;
+    }
+    return <p className="m-0 text-small text-muted">{t("no-relations")}</p>;
+  }
   return (
     <div className="grid min-w-0 grid-cols-1 gap-3 min-[741px]:grid-cols-3" data-testid="type-relation-groups">
       {groupRelations(relations).map((group) => (

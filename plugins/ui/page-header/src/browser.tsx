@@ -16,6 +16,37 @@ const headingClass = (raw: UiPageHeaderProps): string =>
     Boolean(raw.hideTitle && raw.titleControl) && "sr-only",
   );
 
+function HeadlineTitle({
+  raw,
+  inlineBadge,
+}: {
+  readonly raw: UiPageHeaderProps;
+  readonly inlineBadge: boolean;
+}): ReactElement {
+  const badge = inlineBadge ? (raw.badge as ReactNode) : null;
+  const control = raw.titleControl as ReactNode;
+  return (
+    <div
+      className={cn(
+        "page-heading flex w-full min-w-0 flex-wrap items-center min-[640px]:w-auto min-[640px]:flex-1",
+        raw.compact ? "!gap-1" : "gap-2",
+      )}
+    >
+      <h1 id={raw.id} className={headingClass(raw)}>
+        {raw.title}
+        {!control && badge ? (
+          <>
+            {"\u00a0"}
+            <span className="inline-flex shrink-0 align-middle">{badge}</span>
+          </>
+        ) : null}
+      </h1>
+      {control}
+      {control && badge ? <div className="flex shrink-0 items-center">{badge}</div> : null}
+    </div>
+  );
+}
+
 function PageHeadline({
   raw,
   inlineBadge,
@@ -24,17 +55,16 @@ function PageHeadline({
   readonly inlineBadge: boolean;
 }): ReactElement {
   return (
-    <div className={cn("page-headline flex flex-wrap items-center justify-between", raw.compact ? "!gap-1" : "gap-3")}>
-      <div className={cn("page-heading flex min-w-0 flex-wrap items-center", raw.compact ? "!gap-1" : "gap-2")}>
-        <h1 className={headingClass(raw)}>{raw.title}</h1>
-        {raw.titleControl ? (raw.titleControl as ReactNode) : null}
-        {inlineBadge && raw.badge ? (
-          <div className="flex min-w-0 items-center max-[699px]:order-first max-[699px]:basis-full">
-            {raw.badge as ReactNode}
-          </div>
-        ) : null}
-      </div>
-      {raw.actions ? <div className="flex flex-wrap items-center gap-2">{raw.actions as ReactNode}</div> : null}
+    <div
+      className={cn(
+        "page-headline flex flex-col items-start min-[640px]:flex-row min-[640px]:flex-wrap min-[640px]:items-center min-[640px]:justify-between",
+        raw.compact ? "!gap-1" : "gap-x-3 gap-y-2",
+      )}
+    >
+      <HeadlineTitle raw={raw} inlineBadge={inlineBadge} />
+      {raw.actions ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2">{raw.actions as ReactNode}</div>
+      ) : null}
     </div>
   );
 }
@@ -68,7 +98,9 @@ function SectionHeader(raw: UiPageHeaderProps): ReactElement {
     <header className={cn("page-header-section flex flex-col gap-1", raw.className)}>
       <div className="page-headline flex flex-wrap items-center justify-between gap-2">
         <div className="page-heading flex min-w-0 flex-wrap items-center gap-2">
-          <h2 className={sectionTitleClass(raw)}>{raw.title}</h2>
+          <h2 id={raw.id} className={sectionTitleClass(raw)}>
+            {raw.title}
+          </h2>
           {raw.titleControl ? (raw.titleControl as ReactNode) : null}
           {raw.badge ? (
             <div className="flex min-w-0 items-center max-[699px]:order-first max-[699px]:basis-full">

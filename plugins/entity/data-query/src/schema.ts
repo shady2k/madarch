@@ -2,13 +2,13 @@ import { OBJECT_LIST_LAYOUT } from "@madarch/contract-object";
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "data-query",
   catalogId: "local.query",
   kind: "view.query",
   title: t("title"),
   menu: t("menu"),
   locales,
-  idPrefix: "qry-",
   titleField: "title",
   fields: {
     slug: { type: "text", technical: true },

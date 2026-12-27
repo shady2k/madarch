@@ -115,12 +115,9 @@ function ZoomToolbar({
 }): ReactElement {
   const Button = context.component<Ui.UiButtonProps>("ui.button");
   const [percent] = ZOOM[state.step] ?? ZOOM[NORMAL];
-  const readout = state.mode === "fit" ? "" : `${String(percent)}%`;
   return (
-    <div className="dg-zoom-bar flex flex-wrap items-center gap-1">
-      <output className={state.mode === "fit" ? "hidden" : "min-w-10 text-right text-meta tabular-nums text-secondary"}>
-        {readout}
-      </output>
+    <div className="dg-zoom-bar flex items-center gap-1">
+      {state.mode === "actual" ? <output className="tabular-nums">{`${String(percent)}%`}</output> : null}
       {stepButtons(state, boxRef).map(({ label, text, resolve, disabled, pressed }) => (
         <Button
           key={label}
@@ -265,12 +262,12 @@ interface FrameHeaderProps {
 function FrameHeader({ context, props, state, showZoom, allowFullscreen }: FrameHeaderProps): ReactElement {
   return (
     <div
-      className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-[var(--surface-subtle)] px-3 py-2"
+      className="flex min-w-0 flex-nowrap items-center justify-between gap-1.5 border-b border-line bg-[var(--surface-subtle)] px-2 py-1.5 sm:flex-wrap sm:gap-2 sm:px-3 sm:py-2"
       data-testid="diagram-frame-header"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="truncate text-small font-medium text-ink">{props.title}</span>
-        <div className="inline-flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 items-center gap-1.5 sm:flex-wrap sm:gap-2">
+        <span className="hidden truncate text-small font-medium text-ink sm:inline">{props.title}</span>
+        <div className="inline-flex min-w-0 items-center gap-1.5 sm:gap-2">
           <EngineAndModeSwitches
             context={context}
             engines={state.engines}
@@ -281,9 +278,11 @@ function FrameHeader({ context, props, state, showZoom, allowFullscreen }: Frame
           />
         </div>
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1 sm:min-w-0 sm:flex-wrap sm:gap-1.5">
         {showZoom ? (
-          <ZoomToolbar context={context} state={state.zoomState} setState={state.setZoomState} boxRef={state.boxRef} />
+          <div className="hidden sm:flex">
+            <ZoomToolbar context={context} state={state.zoomState} setState={state.setZoomState} boxRef={state.boxRef} />
+          </div>
         ) : null}
         <DiagramExportButton
           context={context}
@@ -300,10 +299,11 @@ function FrameHeader({ context, props, state, showZoom, allowFullscreen }: Frame
   );
 }
 
-function zoomContentClass(mode: ZoomState["mode"], step: number): string {
+function zoomContentClass(mode: ZoomState["mode"], step: number, fullscreen = false): string {
   const [, zoomClass] = ZOOM[step] ?? ZOOM[NORMAL];
+  const maxH = fullscreen ? "calc(100dvh_-_11rem)" : "calc(72vh_-_2.5rem)";
   return mode === "fit"
-    ? "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(calc(72vh_-_2.5rem),var(--diagram-nat-h,72vh))]"
+    ? `w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(${maxH},var(--diagram-nat-h,${maxH}))]`
     : cn(zoomClass, "w-max! min-w-full [--diagram-svg-max-width:none] [--diagram-svg-max-height:none]");
 }
 
@@ -317,6 +317,7 @@ interface ViewportProps {
   readonly renderKey: string;
   readonly zoomState: ZoomState;
   readonly boxRef: RefObject<HTMLDivElement | null>;
+  readonly fullscreen?: boolean;
   readonly onActivate?: Ui.UiRenderOptions["onActivate"];
   readonly onRetry: () => void;
   readonly onOpenCode: () => void;
@@ -350,10 +351,13 @@ function FrameViewport(p: ViewportProps): ReactElement {
     <div
       key={p.renderKey}
       ref={p.boxRef}
-      className="dg-zoom-box max-h-[72vh] overflow-auto p-3 [&_.diagram-mermaid-browser>details]:hidden"
+      className={cn(
+        "dg-zoom-box overflow-auto p-3 [&_.diagram-mermaid-browser>details]:hidden",
+        p.fullscreen ? "max-h-[calc(100dvh-10rem)]" : "max-h-[72vh]",
+      )}
       data-diagram-mode={p.zoomState.mode}
     >
-      <div className={zoomContentClass(p.zoomState.mode, p.zoomState.step)}>
+      <div className={zoomContentClass(p.zoomState.mode, p.zoomState.step, p.fullscreen)}>
         <ReadingContent format={p.activeEngine.format} source={p.activeEngine.source} onActivate={p.onActivate} />
       </div>
     </div>
@@ -388,17 +392,26 @@ function FullscreenTrigger({
     onModeChange: state.onModeSelect,
     onRetry: state.onRetry,
   };
+  const Icon = context.hasReactComponent?.("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
   return (
     <Dialog
       title={props.title}
       closeLabel={t("close")}
+      size="full"
       trigger={
-        <Button variant="outline" size="sm" aria-label={t("fullscreen")} data-testid="diagram-fullscreen-trigger">
-          {t("fullscreen-short")}
+        <Button
+          variant="outline"
+          size="sm"
+          aria-label={t("fullscreen")}
+          data-testid="diagram-fullscreen-trigger"
+          className="px-2 sm:px-2.5"
+        >
+          {Icon ? <Icon name="maximize-2" size={14} className="sm:hidden" /> : null}
+          <span className={Icon ? "hidden sm:inline" : undefined}>{t("fullscreen-short")}</span>
         </Button>
       }
     >
-      <FrameBody context={context} props={fullscreenProps} allowFullscreen={false} />
+      <FrameBody context={context} props={fullscreenProps} allowFullscreen={false} fullscreen />
     </Dialog>
   );
 }
@@ -479,17 +492,19 @@ function FrameBody({
   context,
   props,
   allowFullscreen,
+  fullscreen = false,
 }: {
   readonly context: Ui.UiComponentContext;
   readonly props: Ui.UiDiagramFrameProps;
   readonly allowFullscreen: boolean;
+  readonly fullscreen?: boolean;
 }): ReactElement {
   const s = useFrameState(props);
   const showZoom = s.mode !== "code" && s.activeError === undefined;
   return (
     <div className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">
       <FrameHeader context={context} props={props} state={s} showZoom={showZoom} allowFullscreen={allowFullscreen} />
-      <FrameViewport {...buildViewportProps(context, props, s)} />
+      <FrameViewport {...buildViewportProps(context, props, s)} fullscreen={fullscreen} />
     </div>
   );
 }

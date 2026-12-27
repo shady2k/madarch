@@ -175,6 +175,8 @@ export function DiagramExportButton(p: DiagramExportButtonProps): ReactElement {
     ...(p.canExportSvg ? [{ id: "svg", label: t("export-svg"), icon: "file-text" }] : []),
     { id: "copy", label: copied ? t("copied") : t("copy-source"), icon: "copy" },
   ];
+  const Icon =
+    p.context.hasReactComponent?.("ui.icon") === true ? p.context.component<Ui.UiIconProps>("ui.icon") : undefined;
   return (
     <DropdownMenu
       label={t("export")}
@@ -187,8 +189,15 @@ export function DiagramExportButton(p: DiagramExportButtonProps): ReactElement {
         else copy();
       }}
       trigger={
-        <Button variant="ghost" size="sm" aria-label={`${t("export")} ${p.title}`} data-testid="diagram-export-trigger">
-          {label}
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`${t("export")} ${p.title}`}
+          data-testid="diagram-export-trigger"
+          className="px-2 sm:px-2.5"
+        >
+          {Icon ? <Icon name="download" size={14} className="sm:hidden" /> : null}
+          <span className={Icon ? "hidden sm:inline" : undefined}>{label}</span>
         </Button>
       }
     />
@@ -262,22 +271,24 @@ interface ErrorPaneProps {
   readonly onSwitchEngine?: (engineId: string) => void;
 }
 
-function ErrorAlertBody({
+function RecoveryCard({
   context,
-  message,
   fallbackEngine,
   onRetry,
   onOpenCode,
   onSwitchEngine,
-}: ErrorPaneProps): ReactElement {
+}: Omit<ErrorPaneProps, "message">): ReactElement {
   const Button = context.component<Ui.UiButtonProps>("ui.button");
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div
+      data-testid="diagram-recovery-card"
+      className="mx-auto flex w-full max-w-[30rem] flex-col items-center gap-3 rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] px-5 py-6 text-center"
+    >
       <div className="flex min-w-0 flex-col gap-1">
-        <p className="m-0 font-semibold text-ink">{t("error-title")}</p>
-        <p className="m-0 break-words text-small text-secondary">{message || t("error-fallback")}</p>
+        <p className="m-0 text-body font-semibold text-ink">{t("error-title")}</p>
+        <p className="m-0 break-words text-small text-secondary">{t("error-fallback")}</p>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-center gap-2">
         <Button variant="outline" size="sm" data-testid="diagram-retry" onClick={onRetry}>
           {t("retry")}
         </Button>
@@ -301,14 +312,20 @@ function ErrorAlertBody({
   );
 }
 
-export function DiagramErrorPane(props: ErrorPaneProps): ReactElement {
-  const body = <ErrorAlertBody {...props} />;
-  if (props.context.hasReactComponent?.("ui.alert") === true) {
-    const Alert = props.context.component<Ui.UiAlertProps>("ui.alert");
+function ErrorNotice({
+  context,
+  message,
+}: {
+  readonly context: Ui.UiComponentContext;
+  readonly message: string;
+}): ReactElement {
+  const text = message || t("error-fallback");
+  if (context.hasReactComponent?.("ui.alert") === true) {
+    const Alert = context.component<Ui.UiAlertProps>("ui.alert");
     return (
-      <div className="min-w-0 p-3" data-testid="diagram-error-pane">
+      <div data-testid="diagram-error-notice" className="min-w-0">
         <Alert variant="problem" role="alert">
-          {body}
+          {text}
         </Alert>
       </div>
     );
@@ -316,10 +333,25 @@ export function DiagramErrorPane(props: ErrorPaneProps): ReactElement {
   return (
     <div
       role="alert"
-      data-testid="diagram-error-pane"
-      className={cn("m-3 rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] p-3")}
+      data-testid="diagram-error-notice"
+      className={cn("rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] px-3 py-2 text-small")}
     >
-      {body}
+      {text}
+    </div>
+  );
+}
+
+export function DiagramErrorPane(props: ErrorPaneProps): ReactElement {
+  return (
+    <div className="flex min-w-0 flex-col gap-4 p-3 sm:p-5" data-testid="diagram-error-pane">
+      <ErrorNotice context={props.context} message={props.message} />
+      <RecoveryCard
+        context={props.context}
+        {...(props.fallbackEngine ? { fallbackEngine: props.fallbackEngine } : {})}
+        onRetry={props.onRetry}
+        onOpenCode={props.onOpenCode}
+        {...(props.onSwitchEngine ? { onSwitchEngine: props.onSwitchEngine } : {})}
+      />
     </div>
   );
 }

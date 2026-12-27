@@ -21,6 +21,8 @@ export interface UiPluginSwitchProps {
   };
   /** Ask before disabling a type and explain that its records and relations are retained. */
   readonly retainsRecords?: boolean;
+  /** Retention explanation for the disable confirmation; overrides the built-in type wording. */
+  readonly retainedMessage?: string;
 }
 
 export interface UiPluginDirectoryItem extends Omit<UiPluginSwitchProps, "label" | "onChange" | "state"> {

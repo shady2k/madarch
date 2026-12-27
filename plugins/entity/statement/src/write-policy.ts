@@ -1,6 +1,16 @@
 import type { OperationSpec } from "@madarch/contract-operations";
 import { entityId } from "@madarch/entity-runtime";
-import { object, record, snapshot, sourceNodes, string, type Access, type Data } from "./sources.ts";
+import {
+  canRead,
+  visibleTypes,
+  object,
+  record,
+  snapshot,
+  sourceNodes,
+  string,
+  type Access,
+  type Data,
+} from "./sources.ts";
 async function rejectLegacyName(a: Access, name: string) {
   const id = await entityId("statement", [name, null]);
   const { nodes } = await snapshot(a, { nodeType: "statement", nodeFields: [{ field: "name", value: name }] });
@@ -8,7 +18,12 @@ async function rejectLegacyName(a: Access, name: string) {
     throw new Error("Statement name requires legacy reconciliation before writing");
 }
 const isAgent = (a: Access, f: Data) =>
-  Boolean(a.context.runPrincipal || f["authorKind"] === "agent" || f["fillMode"] === "agent");
+  Boolean(
+    a.context.runPrincipal ||
+    a.context.audit?.actor.kind === "agent" ||
+    f["authorKind"] === "agent" ||
+    f["fillMode"] === "agent",
+  );
 const isVer = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
 function validateFields(a: Access, f: Data, v: unknown) {
   if (Object.hasOwn(f, "language")) Intl.getCanonicalLocales(string(f["language"]));
@@ -28,10 +43,18 @@ function prepLink(i: Data, now: () => string) {
   if (i["relationType"] === "grounded-in" && i["evidence"] === undefined) throw new Error("Evidence required");
   return object(i["evidence"]) ? { ...i, evidence: { verifiedAt: now(), ...i["evidence"] } } : i;
 }
+async function checkGrounding(a: Access, i: Data, name: string) {
+  if (i["relationType"] !== "grounded-in" || !isAgent(a, i)) return;
+  if (name !== "statement.relation.link") throw new Error("Agent cannot retract a source link");
+  const sourceId = string(i["toId"]);
+  const source = (await sourceNodes(a, [sourceId])).get(sourceId);
+  if (!source || !canRead(visibleTypes(a, [source]), source)) throw new Error("Evidence source unavailable");
+}
 export const guardStatementRelation = (op: OperationSpec) => async (a: Access, i: Data) => {
   const id = i["relationType"] === "has-statement" && typeof i["fromId"] === "string" ? i["fromId"].trim() : "";
   if (id && (await sourceNodes(a, [id])).get(id)?.entityType === "block")
     throw new Error("Block-owned has-statement relations must be written via block provider");
+  await checkGrounding(a, i, op.name);
   a.signal.throwIfAborted();
   return op.handler(op.name === "statement.relation.link" ? prepLink(i, a.now) : i, { ...a.context, signal: a.signal });
 };

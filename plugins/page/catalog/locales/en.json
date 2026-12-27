@@ -2,6 +2,7 @@
   "schema-column-field": "Field",
   "schema-column-format": "Field type",
   "schema-column-rules": "Rules",
+  "schema-column-purpose": "Purpose",
   "all-areas": "All areas",
   "area-other": "Other",
   "area-summary": "{{types}} · {{records}}",

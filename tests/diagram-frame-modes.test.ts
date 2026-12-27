@@ -75,21 +75,25 @@ async function mountFrame(): Promise<HTMLDivElement> {
   return host;
 }
 
-function assertMode(host: Element, mode: "actual" | "fit", readout: string, pressedLabel: string | null): void {
-  const box = host.querySelector(".dg-zoom-box");
-  const output = host.querySelector(".dg-zoom-bar output");
-  const fitBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Fit"]');
-  const actualBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Actual size"]');
-  assert.ok(box && output && fitBtn && actualBtn);
-  assert.equal(box.getAttribute("data-diagram-mode"), mode);
-  assert.equal(output.textContent, readout);
-  assert.equal(actualBtn.getAttribute("aria-pressed"), String(pressedLabel === "Actual size"));
-  assert.equal(fitBtn.getAttribute("aria-pressed"), String(pressedLabel === "Fit"));
+function assertModeClasses(box: Element, mode: "actual" | "fit"): void {
   const expectedWidth =
     mode === "fit" ? "[--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))]" : "[--diagram-svg-max-width:none]";
   const expectedHeight = mode === "fit" ? "[--diagram-svg-max-height:min(" : "[--diagram-svg-max-height:none]";
   assert.ok(box.firstElementChild?.className.includes(expectedWidth));
   assert.ok(box.firstElementChild?.className.includes(expectedHeight));
+}
+
+function assertMode(host: Element, mode: "actual" | "fit", readout: string | null, pressedLabel: string | null): void {
+  const box = host.querySelector(".dg-zoom-box");
+  const output = host.querySelector(".dg-zoom-bar output");
+  const fitBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Fit"]');
+  const actualBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Actual size"]');
+  assert.ok(box && fitBtn && actualBtn);
+  assert.equal(box.getAttribute("data-diagram-mode"), mode);
+  assert.equal(output?.textContent ?? null, readout);
+  assert.equal(actualBtn.getAttribute("aria-pressed"), String(pressedLabel === "Actual size"));
+  assert.equal(fitBtn.getAttribute("aria-pressed"), String(pressedLabel === "Fit"));
+  assertModeClasses(box, mode);
 }
 
 async function clickLabel(host: Element, label: string): Promise<void> {
@@ -147,11 +151,11 @@ void describe("diagram-frame fit vs actual size modes", () => {
   void it("defaults to fit mode, switches to 100% actual size, and steps zoom from the actual fit ratio", async () => {
     const host = await mountFrame();
     try {
-      assertMode(host, "fit", "", "Fit");
+      assertMode(host, "fit", null, "Fit");
       await clickLabel(host, "Actual size");
       assertMode(host, "actual", "100%", "Actual size");
       await clickLabel(host, "Fit");
-      assertMode(host, "fit", "", "Fit");
+      assertMode(host, "fit", null, "Fit");
       await clickLabel(host, "Zoom in");
       assertMode(host, "actual", "125%", null);
       await clickLabel(host, "Actual size");

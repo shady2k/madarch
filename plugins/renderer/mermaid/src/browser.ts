@@ -4,6 +4,7 @@ import { sequenceMermaid } from "./sequence.ts";
 import DOMPurify from "dompurify";
 import mermaid from "mermaid";
 import type { UiRenderOptions, UiSlots } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
 let diagramId = 0;
 let initializedTheme: string | undefined;
 const VIEWBOX =
@@ -58,10 +59,10 @@ async function drawDiagram(
     const { svg } = await mermaid.render(`madarch-diagram-${String(++diagramId)}`, source);
     const safe = sanitizeDiagram(bindDiagram(svg, input), options);
     const panel = document.createElement("details");
-    panel.append(el("summary", "Diagram source"), el("pre", source));
+    panel.append(el("summary", t("diagram-source")), el("pre", source));
     node.replaceChildren(safe, panel);
   } catch (error) {
-    const notice = el("p", "Diagram could not be rendered.");
+    const notice = el("p", t("render-error"));
     notice.setAttribute("data-diagram-error", "1");
     const detail = error instanceof Error ? error.message.trim() : "";
     if (detail) notice.setAttribute("data-diagram-error-detail", detail.slice(0, 240));
