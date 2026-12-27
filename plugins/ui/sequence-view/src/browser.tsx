@@ -37,6 +37,7 @@ function Details({
 function SequenceTabs(p: SequenceProps): ReactElement {
   const Tabs = p.context.component<UiTabsProps>("ui.tabs");
   const [tab, setTab] = useState("steps");
+  if (!p.sequence.diagramSteps.length) return <InteractiveSequence {...p} />;
   return (
     <section className="flex min-w-0 flex-col gap-2" aria-label={t("sequence")}>
       <Tabs

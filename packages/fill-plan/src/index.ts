@@ -5,7 +5,7 @@ export type AnyProducer = F.FillProducer;
 export type DagPlanOptions = {
   readonly producerIds?: readonly string[];
   readonly kinds?: readonly string[];
-  readonly requiredOwners?: Readonly<Record<string, string>>;
+  readonly requiredOwners?: Readonly<Record<string, string | readonly string[]>>;
   readonly assignments?: Readonly<Record<string, string>>;
   readonly unit?: string;
   readonly aiAvailable?: boolean;
@@ -43,17 +43,19 @@ export function selectProducers(ps: readonly AnyProducer[], req?: readonly strin
   const [w, a] = [new Set(req), new Set(byId.map((p) => p.id))];
   return { selected: byId.filter((p) => w.has(p.id)), skipped: [...w].filter((id) => !a.has(id)).sort() };
 }
+const parentKinds = (value: string | readonly string[] | undefined): readonly string[] =>
+  typeof value === "string" ? [value] : (value ?? []);
 function expandKinds(
   base: readonly string[],
-  owners: Readonly<Record<string, string>>,
+  owners: Readonly<Record<string, string | readonly string[]>>,
 ): { readonly requested: Set<string>; readonly added: Set<string> } {
   const requested = new Set(base);
   const added = new Set<string>();
   const queue = [...requested];
   while (queue.length) {
     const kind = queue.shift()!;
-    const owner = owners[kind];
-    if (owner && !requested.has(owner) && !added.has(owner)) {
+    for (const owner of parentKinds(owners[kind])) {
+      if (requested.has(owner) || added.has(owner)) continue;
       added.add(owner);
       queue.push(owner);
     }
@@ -315,8 +317,8 @@ export function buildDagPlan(
   const nodes = rawNodes.map((n) => {
     if (n.status === "skipped") return Object.freeze(n);
     const deps = new Set<string>();
-    const owner = owners[n.kind];
-    if (owner && owner !== n.kind) {
+    for (const owner of parentKinds(owners[n.kind])) {
+      if (owner === n.kind) continue;
       const activeOwners = byKind.get(owner) ?? [];
       const ownerTargets = activeOwners.length > 0 ? activeOwners : (byKindAll.get(owner) ?? []);
       for (const id of ownerTargets) if (id !== n.id) deps.add(id);
@@ -373,7 +375,7 @@ export const buildPlan = (
   active: ReadonlySet<string>,
   ids?: readonly string[],
   kinds?: readonly string[],
-  requiredOwners?: Readonly<Record<string, string>>,
+  requiredOwners?: Readonly<Record<string, string | readonly string[]>>,
   aiAvailable?: boolean,
   assignments?: Readonly<Record<string, string>>,
 ) =>

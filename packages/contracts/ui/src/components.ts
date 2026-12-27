@@ -30,7 +30,7 @@ export interface UiHtmlProps {
 }
 
 export type UiButtonVariant = "default" | "outline" | "ghost" | "link" | "nav";
-export type UiButtonSize = "default" | "sm" | "lg" | "content" | "icon" | "icon-sm";
+export type UiButtonSize = "default" | "sm" | "lg" | "field" | "content" | "icon" | "icon-sm";
 
 interface UiButtonCommonProps extends UiHtmlProps {
   readonly variant?: UiButtonVariant;
@@ -65,11 +65,12 @@ export interface UiDefinitionListItem {
   readonly label: unknown;
   readonly value: unknown;
   readonly mono?: boolean;
+  readonly align?: "start" | "center";
 }
 
 export interface UiDefinitionListProps extends UiHtmlProps {
   readonly items: readonly UiDefinitionListItem[];
-  readonly variant?: "default" | "compact" | "rows";
+  readonly variant?: "default" | "compact" | "rows" | "ruled";
 }
 
 export interface UiCopyKeyProps extends UiHtmlProps {
@@ -212,6 +213,7 @@ export interface UiReadingContentProps {
   readonly compact?: boolean;
   readonly toc?: readonly { readonly id: string; readonly label: string }[];
   readonly onActivate?: UiRenderOptions["onActivate"];
+  readonly children?: unknown;
 }
 export interface UiDiagramFrameProps {
   readonly title: string;
@@ -314,6 +316,8 @@ export interface UiDialogProps {
   readonly className?: string;
   readonly showCloseLabel?: boolean;
   readonly size?: "default" | "wide" | "picker";
+  readonly hideHeader?: boolean;
+  readonly overlayClassName?: string;
 }
 
 export interface UiPageHeaderProps extends UiHtmlProps {

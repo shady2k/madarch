@@ -224,19 +224,46 @@ function AroundDiagram({
 }
 
 function AroundGroupRows({
+  sections,
   context,
   groups,
   queryHrefs,
   origin,
 }: {
   readonly context: UiComponentContext;
+  readonly sections?: UiObjectModel["schema"]["relationSections"];
   readonly groups: readonly RelationGroup[];
   readonly queryHrefs: ReadonlyMap<string, string>;
   readonly origin: ObjectRef;
 }) {
+  return (["context", "implementation", "backlinks", "mentions"] as const).map((section) => (
+    <AroundDirectionRows
+      key={section}
+      context={context}
+      section={section}
+      groups={groups.filter(
+        (group) =>
+          (sections?.[`${group.direction}:${group.relationKey}`] ??
+            (group.direction === "in" ? "backlinks" : "context")) === section,
+      )}
+      queryHrefs={queryHrefs}
+      origin={origin}
+    />
+  ));
+}
+
+function AroundDirectionRows({
+  context,
+  groups,
+  queryHrefs,
+  origin,
+  section,
+}: Parameters<typeof AroundGroupRows>[0] & { section: "context" | "implementation" | "backlinks" | "mentions" }) {
+  if (!groups.length) return null;
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <>
-      {" "}
+      <Header variant="section" title={t(`relation-section-${section}`)} />
       {groups.map((group) => {
         const listHref = groupListHref(context, queryHrefs, origin, group);
         return <AroundGroupRow key={group.id} context={context} group={group} {...(listHref ? { listHref } : {})} />;
@@ -261,15 +288,26 @@ export function AroundRelations({
   if (groups.length === 0) return null;
 
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   const canDiagram = context.hasReactComponent?.("ui.diagram-frame") === true;
   return (
     <section data-region="relations" data-around="1" className="flex flex-col gap-3">
       <PageHeader variant="section" title={t("around")} />
-      <div className={canDiagram ? "grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2" : "flex flex-col gap-2"}>
+      <div className="flex min-w-0 flex-col gap-3">
         <div className="flex min-w-0 flex-col gap-2">
-          <AroundGroupRows context={context} groups={groups} queryHrefs={queryHrefs} origin={model.ref} />
+          <AroundGroupRows
+            sections={model.schema.relationSections}
+            context={context}
+            groups={groups}
+            queryHrefs={queryHrefs}
+            origin={model.ref}
+          />
         </div>
-        {canDiagram ? <AroundDiagram context={context} title={model.title} groups={groups} /> : null}
+        {canDiagram ? (
+          <Disclosure label={t("around-diagram")}>
+            <AroundDiagram context={context} title={model.title} groups={groups} />
+          </Disclosure>
+        ) : null}
       </div>
     </section>
   );

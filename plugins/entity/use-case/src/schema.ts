@@ -1,12 +1,13 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "dependencies",
   prefix: "use-case",
   catalogId: "local.use-case",
   kind: "doc.use-case",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "uc-",
+  idPrefix: "UC",
   summaryField: "goal",
   titleField: "name",
   fields: {
@@ -25,6 +26,7 @@ export const schema = {
     },
     participants: { type: "text" },
     steps: { type: "text", nullable: true },
+    alternativeFlows: { type: "text", nullable: true },
     postconditions: {
       type: "text",
       nullable: true,
@@ -41,8 +43,20 @@ export const schema = {
   },
   relations: {
     endpoints: { "doc.use-case-system": [["use-case"], ["software-system"]] },
-    out: ["hasPart", "realises", "refines", "partOf", "doc.use-case-system"],
-    in: ["documents", "refines"],
+    out: ["hasPart", "refines", "partOf", "doc.use-case-system"],
+    in: ["realises", "documents", "refines"],
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    relationSections: { "in:realises": "implementation", "in:documents": "mentions" },
+    bodyFields: [
+      { field: "goal", format: "markdown" },
+      { field: "preconditions", format: "markdown" },
+      { field: "participants", format: "label-list" },
+      { field: "steps", format: "step-list" },
+      { field: "alternativeFlows", format: "markdown" },
+      { field: "postconditions", format: "markdown" },
+    ],
+  },
 } as const;

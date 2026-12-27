@@ -1,5 +1,11 @@
 import type { ReactElement } from "react";
-import type { JsonValue, UiComponentContext, UiInlineContentProps, UiStackProps } from "@madarch/contract-ui";
+import type {
+  JsonValue,
+  UiButtonProps,
+  UiComponentContext,
+  UiInlineContentProps,
+  UiStackProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 export function safeText(value: JsonValue): string {
@@ -58,6 +64,93 @@ function checkComponent(
   return false;
 }
 
+function parseJsonArray(source: string): readonly Record<string, unknown>[] | undefined {
+  try {
+    const parsed: unknown = JSON.parse(source);
+    if (!Array.isArray(parsed)) return undefined;
+    return parsed.filter(
+      (item): item is Record<string, unknown> => item !== null && typeof item === "object" && !Array.isArray(item),
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+function stringField(row: Record<string, unknown>, key: string): string {
+  const val = row[key];
+  return typeof val === "string" ? val : "";
+}
+
+function escapeMdText(value: string): string {
+  return value.replaceAll("\n", " ").trim();
+}
+
+function formatLabelListMarkdown(source: string): string | undefined {
+  const rows = parseJsonArray(source);
+  if (!rows?.length) return undefined;
+  const lines = rows.flatMap((row) => {
+    const label = escapeMdText(stringField(row, "label"));
+    if (!label) return [];
+    const note = escapeMdText(stringField(row, "note"));
+    return [note ? `- **${label}** — ${note}` : `- ${label}`];
+  });
+  return lines.length ? lines.join("\n") : undefined;
+}
+
+function stepOrder(row: Record<string, unknown>): number {
+  return typeof row["order"] === "number" ? row["order"] : 0;
+}
+
+function formatStepLine(row: Record<string, unknown>, index: number): string[] {
+  const label = escapeMdText(stringField(row, "label"));
+  if (!label) return [];
+  const note = escapeMdText(stringField(row, "note"));
+  return [`${String(index + 1)}. ${label}${note ? ` — ${note}` : ""}`];
+}
+
+function formatStepListMarkdown(source: string): string | undefined {
+  const rows = parseJsonArray(source);
+  if (!rows?.length) return undefined;
+  const sorted = [...rows].sort((a, b) => stepOrder(a) - stepOrder(b));
+  const lines = sorted.flatMap((row, idx) => formatStepLine(row, idx));
+  return lines.length ? lines.join("\n") : undefined;
+}
+
+function renderListValue(
+  context: UiComponentContext,
+  format: string,
+  source: string,
+  title: string | undefined,
+  onStep?: (id: string) => void,
+): ReactElement {
+  if (format === "step-list" && onStep) {
+    const rows = parseJsonArray(source);
+    if (rows?.length) return <SelectableSteps context={context} rows={rows} onStep={onStep} />;
+  }
+  const md = format === "label-list" ? formatLabelListMarkdown(source) : formatStepListMarkdown(source);
+  return renderMarkdown(context, "markdown", md ?? source, title);
+}
+
+function renderEmbeddedValue(
+  context: UiComponentContext,
+  format: "mermaid" | "sequence",
+  source: string,
+  title: string | undefined,
+  strict: boolean | undefined,
+  onMissingComponent?: (reason: string) => void,
+): ReactElement {
+  const componentId = format === "mermaid" ? "ui.diagram-frame" : "ui.sequence-view";
+  if (!checkComponent(context, componentId, strict, onMissingComponent)) {
+    return <p className="m-0 text-small text-muted">{source}</p>;
+  }
+  const Comp = context.component(componentId);
+  return format === "mermaid" ? (
+    <Comp title={title ?? t("body")} format={format} source={source} />
+  ) : (
+    <Comp source={source} />
+  );
+}
+
 export function FormatValue({
   context,
   format,
@@ -65,29 +158,63 @@ export function FormatValue({
   title,
   strict,
   onMissingComponent,
+  onStep,
 }: {
   readonly context: UiComponentContext;
   readonly format: string;
   readonly value: JsonValue;
   readonly title?: string;
   readonly strict?: boolean;
+  readonly onStep?: ((id: string) => void) | undefined;
   readonly onMissingComponent?: (reason: string) => void;
 }): ReactElement {
   const source = typeof value === "string" ? value : safeText(value);
-  if (format === "mermaid") {
-    if (!checkComponent(context, "ui.diagram-frame", strict, onMissingComponent)) {
-      return <p className="m-0 text-small text-muted">{source}</p>;
-    }
-    const DiagramFrame = context.component("ui.diagram-frame");
-    return <DiagramFrame title={title ?? t("body")} format={format} source={source} />;
+  if (format === "mermaid" || format === "sequence") {
+    return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent);
   }
-  if (format === "sequence") {
-    if (!checkComponent(context, "ui.sequence-view", strict, onMissingComponent)) {
-      return <p className="m-0 text-small text-muted">{source}</p>;
-    }
-    const SequenceView = context.component("ui.sequence-view");
-    return <SequenceView source={source} />;
+  if (format === "label-list" || format === "step-list") {
+    return renderListValue(context, format, source, title, onStep);
   }
   if (format === "markdown") return renderMarkdown(context, format, source, title);
   return renderReading(context, format, source);
+}
+
+function SelectableSteps({
+  context,
+  rows,
+  onStep,
+}: {
+  readonly context: UiComponentContext;
+  readonly rows: readonly Record<string, unknown>[];
+  readonly onStep: (id: string) => void;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <ol>
+      {[...rows]
+        .sort((a, b) => stepOrder(a) - stepOrder(b))
+        .map((row, index) => {
+          const id = stringField(row, "id");
+          const label = stringField(row, "label");
+          const note = stringField(row, "note");
+          const text = note ? `${label} — ${note}` : label;
+          return (
+            <li key={id || index}>
+              {id ? (
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    onStep(id);
+                  }}
+                >
+                  {text}
+                </Button>
+              ) : (
+                text
+              )}
+            </li>
+          );
+        })}
+    </ol>
+  );
 }

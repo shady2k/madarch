@@ -1,0 +1,170 @@
+import { useState, type ReactElement } from "react";
+import {
+  record,
+  targetHref,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiDisclosureProps,
+  type UiObjectModel,
+} from "@madarch/contract-ui";
+import { readableRelationTarget } from "./relations.ts";
+import { t } from "./messages.ts";
+
+export interface FragmentAddress {
+  readonly field: string;
+  readonly step?: string;
+}
+
+const isAbsent = (value: unknown) => value === undefined || value === null;
+
+function matches(raw: unknown, address?: FragmentAddress): boolean {
+  const row = record(raw);
+  if (!row) return false;
+  const statement = record(row.statement);
+  if (!statement) return false;
+  const field = statement.fragmentField;
+  const step = statement.fragmentStepId ?? undefined;
+  return address
+    ? (field ?? row.blockId) === address.field && step === address.step
+    : isAbsent(field) && step === undefined;
+}
+
+function sourceLabel(ground: unknown): string | undefined {
+  const evidence = record(record(ground)?.evidence);
+  if (typeof evidence?.path !== "string") return undefined;
+  if (typeof evidence.lineStart !== "number") return evidence.path;
+  const start = `${evidence.path}:${String(evidence.lineStart)}`;
+  return typeof evidence.lineEnd === "number" && evidence.lineEnd !== evidence.lineStart
+    ? `${start}–${String(evidence.lineEnd)}`
+    : start;
+}
+
+interface FragmentSource {
+  readonly label: string;
+  readonly targetId?: string;
+  readonly excerpt?: { path: string; commitSha: string; sourceId: string; statementId: string };
+}
+
+const citationStatementId = (row: unknown) => record(record(row)?.statement)?.id;
+
+function describeSource(raw: unknown, row: unknown, label: string): FragmentSource {
+  const ground = record(raw);
+  const evidence = record(ground?.evidence);
+  const targetId = ground?.toId;
+  const statementId = citationStatementId(row);
+  if (typeof targetId !== "string") return { label };
+  const { path, commitSha } = evidence ?? {};
+  if (typeof path !== "string" || typeof commitSha !== "string" || typeof statementId !== "string")
+    return { label, targetId };
+  return { label, targetId, excerpt: { path, commitSha, sourceId: targetId, statementId } };
+}
+
+export function fragmentSources(rows: readonly unknown[], address?: FragmentAddress): FragmentSource[] {
+  const sources = new Map<string, FragmentSource>();
+  for (const row of rows) {
+    if (!matches(row, address)) continue;
+    const grounds = record(row)?.grounds;
+    if (!Array.isArray(grounds)) continue;
+    for (const ground of grounds as readonly unknown[]) {
+      const label = sourceLabel(ground);
+      if (!label) continue;
+      const source = describeSource(ground, row, label);
+      sources.set(JSON.stringify(source), source);
+    }
+  }
+  return [...sources.values()];
+}
+
+function CitationExcerpt({
+  context,
+  source,
+}: {
+  readonly context: UiComponentContext;
+  readonly source: FragmentSource;
+}) {
+  const [content, setContent] = useState<string>();
+  const Button = context.component<UiButtonProps>("ui.button");
+  const File = context.component("ui.file-card");
+  const open = async () => {
+    const result = record(await context.invoke("source.excerpt", source.excerpt, context.signal).catch(() => null));
+    setContent(typeof result?.content === "string" ? result.content : "");
+  };
+  return (
+    <>
+      <Button
+        variant="link"
+        onClick={() => {
+          void open();
+        }}
+      >
+        {source.label}
+      </Button>
+      {content ? <File path={source.label} content={content} /> : content === "" ? t("no-fragment-evidence") : null}
+    </>
+  );
+}
+
+function SourceLink({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
+  if (
+    source.excerpt &&
+    context.hasReactComponent?.("ui.file-card") &&
+    context.operations.some(({ name }) => name === "source.excerpt")
+  ) {
+    return <CitationExcerpt context={context} source={source} />;
+  }
+  const ref = source.targetId ? readableRelationTarget(context.operations, source.targetId) : undefined;
+  if (!ref) return <>{source.label}</>;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button variant="link" href={targetHref({ kind: "object", ref })}>
+      {source.label}
+    </Button>
+  );
+}
+
+export function FragmentEvidence({
+  context,
+  sources,
+}: {
+  readonly context: UiComponentContext;
+  readonly sources: readonly FragmentSource[];
+}): ReactElement {
+  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
+  return (
+    <Disclosure label={t("fragment-evidence")} defaultOpen>
+      {sources.length ? (
+        <ul>
+          {sources.map((source) => (
+            <li key={JSON.stringify(source)}>
+              <SourceLink context={context} source={source} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        t("no-fragment-evidence")
+      )}
+    </Disclosure>
+  );
+}
+
+export function FragmentInspector({
+  context,
+  model,
+  address,
+  onBack,
+}: {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+  readonly address: FragmentAddress;
+  readonly onBack: () => void;
+}): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <section data-region="fragment-inspector">
+      <Button variant="ghost" onClick={onBack}>
+        ← {t("all-card-relations")}
+      </Button>
+      <FragmentEvidence context={context} sources={fragmentSources(model.fragmentStatements ?? [], address)} />
+    </section>
+  );
+}

@@ -1,5 +1,5 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { expect, test } from "bun:test";
-import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -40,21 +40,16 @@ async function startFixture(perms: readonly string[] = ALL_PERMS) {
       host.current().permissions.filter((p) => p !== perm),
     );
   };
+  const plugins = [
+    createMemoryGraphStorage(),
+    createGraph(),
+    ...defs.map(([, , create]) => create({ resolveScope })),
+    createOperations({ host, providers, validator: createContractValidator() }),
+  ];
   const kernel = createKernel({
-    plugins: [
-      createMemoryGraphStorage(),
-      createGraph(),
-      ...defs.map(([, , create]) => create({ resolveScope })),
-      createOperations({ host, providers, validator: createContractValidator() }),
-    ],
-    grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage] },
-      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-      operations: { read: providers.map(({ token }) => token), provide: [operations] },
-      "system.entity.milestone": { read: [graph], provide: [entityMilestone] },
-      "system.entity.block": { read: [graph], provide: [entityBlock] },
-      "system.entity.statement": { read: [graph], provide: [entityStatement] },
-    },
+    plugins,
+    grants: Object.fromEntries(plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }])),
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
   await kernel.start();
   const call = <T>(name: string, input: unknown) =>
@@ -146,10 +141,10 @@ test("block.list-by-owner distinguishes missing owner from empty owner", async (
       identifier: "M-EMPTY",
       name: "Empty Milestone",
     });
-    const res = await call<{ items: unknown[]; blocks: unknown[] }>("block.list-by-owner", {
+    const res = await call<{ items: unknown[]; blocks: unknown[]; statements: unknown[] }>("block.list-by-owner", {
       owner: { entityKind: "milestone", id: emptyMs.value.entity.id },
     });
-    expect(res).toEqual({ items: [], blocks: [] });
+    expect(res).toEqual({ items: [], blocks: [], statements: [] });
     await expectRejects(
       call("block.list-by-owner", {
         owner: { entityKind: "milestone", id: emptyMs.value.entity.id, unexpected: true },
@@ -168,6 +163,8 @@ const stmtPayload = (requestId: string, name: string, text: string) => ({
   section: null,
   order: 1,
   text,
+  fragmentField: "steps",
+  fragmentStepId: "step-1",
   language: "en",
   author: "owner",
   authorKind: "person",
@@ -210,10 +207,13 @@ test("block.list-by-owner reads target statements amid unrelated noise", async (
     const msId = await linkFirstBlockStatement(call, "noise", "Secret statement text");
     await call("statement.create", stmtPayload("req-st-noise", "noise-stmt", "Unrelated statement"));
     await call("block.create", { requestId: "req-b-noise", name: "noise", title: "Unrelated block" });
-    const full = await call<{ items: { value: string }[] }>("block.list-by-owner", {
+    const full = await call<{ items: { value: string }[]; statements: unknown[] }>("block.list-by-owner", {
       owner: { entityKind: "milestone", id: msId },
     });
     expect(full.items.map((i) => i.value)).toEqual(["Secret statement text", "Alpha"]);
+    expect(full.statements).toMatchObject([
+      { statement: { text: "Secret statement text", fragmentField: "steps", fragmentStepId: "step-1" }, grounds: [] },
+    ]);
   } finally {
     await kernel.stop();
   }

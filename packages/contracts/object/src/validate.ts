@@ -1,4 +1,12 @@
-import type { BlockRef, JsonValue, ObjectBodyField, ObjectLayout, ObjectPresentation, ObjectRef } from "./types.ts";
+import type {
+  BlockRef,
+  JsonValue,
+  ObjectBodyField,
+  ObjectLayout,
+  ObjectPresentation,
+  ObjectRef,
+  RelationSection,
+} from "./types.ts";
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const OBJECT_REF_KEYS = new Set(["entityKind", "id"]);
@@ -11,6 +19,7 @@ const PRESENTATION_KEYS = new Set([
   "selfEmbed",
   "navigationSourceField",
   "layout",
+  "relationSections",
 ]);
 
 export function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -91,6 +100,17 @@ function embedPresentation(raw: Readonly<Record<string, unknown>>) {
   return { selfEmbed: true as const, ...(field ? { navigationSourceField: field } : {}) };
 }
 
+function parseRelationSections(raw: unknown): Readonly<Record<string, RelationSection>> {
+  if (!isPlainRecord(raw)) return {};
+  return Object.fromEntries(
+    Object.entries(raw).filter(
+      ([key, value]): boolean =>
+        (key.startsWith("in:") || key.startsWith("out:")) &&
+        (value === "context" || value === "implementation" || value === "backlinks" || value === "mentions"),
+    ),
+  ) as Readonly<Record<string, RelationSection>>;
+}
+
 export function parseObjectPresentation(raw: unknown): ObjectPresentation | undefined {
   if (!isPlainRecord(raw) || !hasOnlyKeys(raw, PRESENTATION_KEYS) || !validPresentationHeader(raw)) return undefined;
   const bodyFields = raw.bodyFields === undefined ? Object.freeze([]) : parseBodyFields(raw.bodyFields);
@@ -100,6 +120,7 @@ export function parseObjectPresentation(raw: unknown): ObjectPresentation | unde
     bodyFields,
     acceptsBlocks: raw.acceptsBlocks as boolean,
     ...embedPresentation(raw),
+    ...(raw.relationSections === undefined ? {} : { relationSections: parseRelationSections(raw.relationSections) }),
     ...(raw.layout !== undefined ? { layout: raw.layout as ObjectLayout } : {}),
   });
 }

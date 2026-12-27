@@ -1,4 +1,4 @@
-import { eventLog } from "@madarch/contract-event-log";
+import { eventLog, type EventLogEntry, type EventLogListener } from "@madarch/contract-event-log";
 import { Pool } from "pg";
 import { storage } from "@madarch/contract-storage";
 import { contractReference, type Plugin, type PluginContext } from "@madarch/plugin-api";
@@ -30,14 +30,30 @@ function createPool(config: PostgresConfig): Pool {
   return pool;
 }
 
+function eventLogHub() {
+  const listeners = new Set<EventLogListener>();
+  const hooks = {
+    onEventAppend: async (handle: symbol, entries: readonly EventLogEntry[]): Promise<void> => {
+      for (const listener of [...listeners]) await listener(entries, handle);
+    },
+  };
+  const subscribe = (listener: EventLogListener): (() => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+  return { hooks, subscribe };
+}
+
+function postgresManifest(eventLogEnabled: boolean): Plugin["manifest"] {
+  return eventLogEnabled
+    ? { version: "0.1.0", id: "postgres", requires: [], provides: [storage, eventLog] }
+    : { version: "0.1.0", id: "postgres", requires: [], provides: [storage] };
+}
 export function createPostgres(config: PostgresConfig): Plugin {
   return {
-    manifest: {
-      version: "0.1.0",
-      id: "postgres",
-      requires: [],
-      provides: [storage, ...(config.eventLog ? [eventLog] : [])],
-    },
+    manifest: postgresManifest(Boolean(config.eventLog)),
     async setup(ctx: PluginContext): Promise<void> {
       const pool = createPool(config);
       let closed = false;
@@ -47,14 +63,18 @@ export function createPostgres(config: PostgresConfig): Plugin {
         await pool.end();
       };
       ctx.effect(() => closePool);
-      const svc = createStorage(pool, config.connectionString);
+      const hub = eventLogHub();
+      const svc = createStorage(pool, config.connectionString, config.eventLog ? hub.hooks : undefined);
       try {
         await pool.query("SELECT 1");
         const log = svc.eventLog;
         await log?.initialize();
         if (config.eventLog) {
           if (!log) throw new Error("Storage event log unavailable");
-          ctx.provide(eventLog, { append: (entries, signal) => log.append(undefined, entries, signal) });
+          ctx.provide(eventLog, {
+            append: (entries, signal) => log.append(undefined, entries, signal),
+            subscribe: hub.subscribe,
+          });
         }
       } catch (error) {
         await closePool();
