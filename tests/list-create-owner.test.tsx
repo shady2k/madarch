@@ -99,23 +99,60 @@ function pickerNextButton(page: UiRecordPickerPage | undefined, nextLabel: strin
   );
 }
 
+function pickerBody(
+  items: readonly UiRecordPickerItem[],
+  selectedId: string,
+  onSelect: ((id: string) => void) | undefined,
+  loading: boolean,
+  loadingText: string,
+  emptyText: string,
+): ReactElement | readonly ReactElement[] {
+  if (items.length > 0) return items.map((item) => pickerItemButton(item, selectedId, onSelect));
+  return createElement(
+    "span",
+    { "data-testid": loading ? "picker-loading" : "picker-empty" },
+    loading ? loadingText || "Loading" : emptyText,
+  );
+}
+
+function pickerSearchTrigger(onQueryChange: ((q: string) => void) | undefined): ReactElement | null {
+  if (!onQueryChange) return null;
+  return createElement(
+    "button",
+    {
+      type: "button",
+      "data-testid": "picker-trigger-search",
+      onClick: () => {
+        onQueryChange("System 2");
+      },
+    },
+    "Search",
+  );
+}
+
 function recordPickerStub(p: Record<string, unknown>): ReactElement {
   const items = (Array.isArray(p.items) ? p.items : []) as readonly UiRecordPickerItem[];
   const page = p.page as UiRecordPickerPage | undefined;
   const selectedId = str(p.selectedId);
-  const onSelect = p.onSelect as ((id: string) => void) | undefined;
-  const body =
-    items.length === 0
-      ? createElement("span", { "data-testid": "picker-empty" }, str(p.emptyText))
-      : items.map((item) => pickerItemButton(item, selectedId, onSelect));
+  const loading = Boolean(p.loading);
+  const body = pickerBody(
+    items,
+    selectedId,
+    p.onSelect as ((id: string) => void) | undefined,
+    loading,
+    str(p.loadingText),
+    str(p.emptyText),
+  );
   return createElement(
     "div",
     {
       "data-testid": str(p.testId) || "record-picker",
       "data-selected-id": selectedId,
+      "data-loading": String(loading),
       "data-total": String(page?.total ?? items.length),
       "data-offset": String(page?.offset ?? 0),
     },
+    pickerSearchTrigger(p.onQueryChange as ((q: string) => void) | undefined),
     body,
     pickerNextButton(page, str(p.nextLabel)),
   );
@@ -144,8 +181,7 @@ function buttonStub(p: Record<string, unknown>): ReactElement {
   );
 }
 
-const wrapChildren = (p: Record<string, unknown>): ReactElement =>
-  createElement("div", null, p.children as ReactNode);
+const wrapChildren = (p: Record<string, unknown>): ReactElement => createElement("div", null, p.children as ReactNode);
 
 const STUB_MAP: Record<string, UiComponentType> = {
   "ui.form": (p: Record<string, unknown>) =>
@@ -345,4 +381,116 @@ test("renders distinct empty and load-failure states", async () => {
   const failContainer = renderForm(failCtx);
   await flush();
   expect(failContainer.querySelector('[data-testid="field-error"]')?.textContent).toBeTruthy();
+});
+
+async function clickAndWait(container: HTMLDivElement, testId: string, ms = 10): Promise<void> {
+  const el = container.querySelector(`[data-testid="${testId}"]`) as HTMLButtonElement;
+  expect(el).toBeTruthy();
+  await act(async () => {
+    el.click();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+}
+
+function expectLoadingWithoutItem(container: HTMLDivElement, itemId: string): void {
+  const picker = container.querySelector('[data-testid="create-owner-select"]');
+  expect(picker?.getAttribute("data-loading")).toBe("true");
+  expect(picker?.getAttribute("data-selected-id")).toBe("");
+  expect(container.querySelector(`[data-testid="picker-item-${itemId}"]`)).toBeNull();
+}
+
+function deferPayload(payload: unknown, onDefer: (resolve: () => void) => void): Promise<unknown> {
+  return new Promise((resolve) => {
+    onDefer(() => {
+      resolve(payload);
+    });
+  });
+}
+
+function deferredListResponse(
+  input: Record<string, unknown>,
+  systems: ReturnType<typeof makeSystems>,
+  opToDefer: "page2" | "search",
+  onDefer: (resolve: () => void) => void,
+): Promise<unknown> {
+  const offset = Number(input.offset ?? 0);
+  const payload = { items: systems.slice(offset, offset + Number(input.limit ?? 50)), total: systems.length };
+  return opToDefer === "page2" && offset > 0 ? deferPayload(payload, onDefer) : Promise.resolve(payload);
+}
+
+function deferredInvoke(
+  calls: { op: string; input: Record<string, unknown> }[],
+  systems: ReturnType<typeof makeSystems>,
+  opToDefer: "page2" | "search",
+  onDefer: (resolve: () => void) => void,
+) {
+  return (op: string, input: Record<string, unknown>): Promise<unknown> => {
+    calls.push({ op, input });
+    if (op === "use-case.schema") return Promise.resolve({ keyEdge: { target: "software-system" }, fields: [] });
+    if (op === "use-case.create") return Promise.resolve({ ok: true });
+    if (op === "software-system.search" && opToDefer === "search") {
+      return deferPayload({ items: [systems[1]], total: 1 }, onDefer);
+    }
+    if (op === "software-system.list") return deferredListResponse(input, systems, opToDefer, onDefer);
+    return Promise.resolve({});
+  };
+}
+
+function deferredOwnerContext(
+  calls: { op: string; input: Record<string, unknown> }[],
+  systems: ReturnType<typeof makeSystems>,
+  opToDefer: "page2" | "search",
+) {
+  let resolveDeferred: (() => void) | undefined;
+  const ctx = makeContext({
+    withPicker: true,
+    invoke: deferredInvoke(calls, systems, opToDefer, (fn) => {
+      resolveDeferred = fn;
+    }),
+  });
+  return {
+    ctx,
+    resolve: async () => {
+      await act(async () => {
+        resolveDeferred?.();
+        await new Promise((r) => setTimeout(r, 25));
+      });
+    },
+  };
+}
+
+test("clears stale rows while next page request is deferred and prevents selecting them", async () => {
+  const calls: { op: string; input: Record<string, unknown> }[] = [];
+  const { ctx, resolve } = deferredOwnerContext(calls, makeSystems(60), "page2");
+  const container = renderForm(ctx);
+  await flush();
+
+  expect(container.querySelector('[data-testid="picker-item-sys-1"]')).toBeTruthy();
+  await clickAndWait(container, "picker-next");
+  expectLoadingWithoutItem(container, "sys-1");
+  expect(container.querySelector('[data-testid="picker-loading"]')).toBeTruthy();
+
+  await submitForm(container);
+  expect(calls.some((c) => c.op === "use-case.create")).toBe(false);
+
+  await resolve();
+  await clickAndWait(container, "picker-item-sys-51");
+  await submitForm(container);
+  expect(calls.find((c) => c.op === "use-case.create")?.input.ownerId).toBe("sys-51");
+});
+
+test("clears stale rows while deferred search request is in flight", async () => {
+  const calls: { op: string; input: Record<string, unknown> }[] = [];
+  const { ctx, resolve } = deferredOwnerContext(calls, makeSystems(2), "search");
+  const container = renderForm(ctx);
+  await flush();
+
+  await clickAndWait(container, "picker-item-sys-1");
+  await clickAndWait(container, "picker-trigger-search");
+  expectLoadingWithoutItem(container, "sys-1");
+
+  await resolve();
+  await clickAndWait(container, "picker-item-sys-2");
+  await submitForm(container);
+  expect(calls.find((c) => c.op === "use-case.create")?.input.ownerId).toBe("sys-2");
 });

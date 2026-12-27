@@ -127,7 +127,7 @@ function useTargetEffect(
       ctrl.abort();
     };
     context.signal.addEventListener("abort", abort, { once: true });
-    setState((prev) => ({ ...prev, loading: true, loadFailed: false }));
+    setState((prev) => ({ ...prev, loading: true, options: [], loadFailed: false }));
     fetchTargetGroups(context, key, { query, excludeId, offset }, ctrl.signal).then(
       (groups) => {
         if (!ctrl.signal.aborted) {
