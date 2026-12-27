@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { checkEntityDag, validateEntityDag } from "../gates/entity-dag.ts";
+import { checkEntityDag, loadEntityDagDeclarations, validateEntityDag } from "../gates/entity-dag.ts";
 
 const root = { kind: "a", file: "a.ts", mode: "root", relations: [], parents: [] };
 const child = {
@@ -44,4 +44,51 @@ void test("entity dependency gate rejects incompatible keyEdge inverses", () => 
 
   const validOwner = { ...root, in: ["parent"], endpoints: { parent: { from: ["b"], to: ["a"] } } };
   assert.deepEqual(validateEntityDag([validOwner, edgeChild]), []);
+});
+
+void test("entity dependency gate rejects breaking feature -> requirement / use-case bridge declarations", () => {
+  const real = loadEntityDagDeclarations(process.cwd());
+  assert.deepEqual(validateEntityDag(real), []);
+
+  const withoutFeatureOut = real.map((d) =>
+    d.kind === "feature" ? { ...d, out: (d.out ?? []).filter((r) => r !== "implements") } : d,
+  );
+  assert.match(
+    validateEntityDag(withoutFeatureOut)
+      .map((v) => v.message)
+      .join("\n"),
+    /Broken bridge: feature\.relations\.out missing implements for feature -> requirement/,
+  );
+
+  const withoutUseCaseIn = real.map((d) =>
+    d.kind === "use-case" ? { ...d, in: (d.in ?? []).filter((r) => r !== "implements") } : d,
+  );
+  assert.match(
+    validateEntityDag(withoutUseCaseIn)
+      .map((v) => v.message)
+      .join("\n"),
+    /Broken bridge: use-case\.relations\.in missing implements for feature -> use-case/,
+  );
+
+  const withoutRequirementIn = real.map((d) =>
+    d.kind === "requirement" ? { ...d, in: (d.in ?? []).filter((r) => r !== "implements") } : d,
+  );
+  assert.match(
+    validateEntityDag(withoutRequirementIn)
+      .map((v) => v.message)
+      .join("\n"),
+    /Broken bridge: requirement\.relations\.in missing implements for feature -> requirement/,
+  );
+
+  const withoutFeatureEndpoint = real.map((d) =>
+    d.kind === "requirement"
+      ? { ...d, endpoints: { ...d.endpoints, implements: { from: ["task"], to: ["requirement"] } } }
+      : d,
+  );
+  assert.match(
+    validateEntityDag(withoutFeatureEndpoint)
+      .map((v) => v.message)
+      .join("\n"),
+    /Incompatible bridge endpoints on requirement for implements: expected feature -> requirement/,
+  );
 });

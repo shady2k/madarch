@@ -6,7 +6,8 @@ import { sameProps, splitProvenance, string, type EntitySchema, type RelationRul
 export interface RelationRule {
   readonly prefix: string;
   readonly kind?: string;
-  readonly keyEdge?: { readonly relationType: string };
+  readonly unscopedKey?: true;
+  readonly keyEdge?: { readonly relationType: string; readonly optional?: boolean; readonly linkable?: true };
   readonly relations: RelationRules;
 }
 export type EdgeIdFn = (rel: string, fromId: string, toId: string) => string | undefined | Promise<string | undefined>;
@@ -63,8 +64,10 @@ const idFor = async (r: RelationRules, rel: string, f: string, t: string, makeId
   r.legacyIds?.includes(rel) ? `${rel}:${f}:${t}` : ((await makeId?.(rel, f, t)) ?? hashId(rel, f, t));
 const managedRelation = (rules: RelationRules, type: string) =>
   Object.hasOwn(rules.required ?? {}, type) || rules.managed?.includes(type);
+const isImmutableKeyEdge = (r: RelationRule, relationType: string) =>
+  r.keyEdge?.relationType === relationType && !(r.unscopedKey && r.keyEdge.optional && r.keyEdge.linkable);
 function checkMutable(r: RelationRule, relationType: string) {
-  if (r.keyEdge?.relationType === relationType || r.relations.keyOnly?.includes(relationType))
+  if (isImmutableKeyEdge(r, relationType) || r.relations.keyOnly?.includes(relationType))
     throw new Error("Key relations are set at creation");
   if (managedRelation(r.relations, relationType))
     throw new PublicOperationError("validation", `Required relation ${relationType} must be set through create/upsert`);

@@ -45,6 +45,7 @@ export const schema = {
     endpoints: { "doc.use-case-system": [["use-case"], ["software-system"]] },
     out: ["hasPart", "refines", "partOf", "doc.use-case-system"],
     in: ["realises", "documents", "refines", "implements"],
+    legacyIds: ["implements"],
   },
   presentation: {
     version: "1.0.0",

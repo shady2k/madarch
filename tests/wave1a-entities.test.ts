@@ -173,7 +173,9 @@ const REL_PREFIXES = new Set(["product", "goal", "feature", "persona", "note"]);
 
 const VALID_ENDPOINT_CASES = [
   { op: "product.relation.link", relationType: "hasGoal", from: "product", to: "goal" },
+  { op: "goal.relation.link", relationType: "hasGoal", from: "product", to: "goal" },
   { op: "goal.relation.link", relationType: "delivers", from: "feature", to: "goal" },
+  { op: "feature.relation.link", relationType: "delivers", from: "feature", to: "goal" },
   { op: "feature.relation.link", relationType: "forPersona", from: "feature", to: "persona" },
   { op: "persona.relation.link", relationType: "forPersona", from: "feature", to: "persona" },
 ] as const;
@@ -181,9 +183,7 @@ const VALID_ENDPOINT_CASES = [
 const INVALID_ENDPOINT_CASES = [
   { op: "product.relation.link", relationType: "hasGoal", from: "product", to: "note" },
   { op: "goal.relation.link", relationType: "hasGoal", from: "note", to: "goal" },
-  { op: "goal.relation.link", relationType: "hasGoal", from: "product", to: "goal" },
   { op: "feature.relation.link", relationType: "delivers", from: "feature", to: "note" },
-  { op: "feature.relation.link", relationType: "delivers", from: "feature", to: "goal" },
   { op: "goal.relation.link", relationType: "delivers", from: "note", to: "goal" },
   { op: "feature.relation.link", relationType: "forPersona", from: "feature", to: "note" },
   { op: "persona.relation.link", relationType: "forPersona", from: "note", to: "persona" },

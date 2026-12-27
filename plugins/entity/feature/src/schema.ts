@@ -34,6 +34,7 @@ export const schema = {
     },
   },
   key: ["identifier"],
+  unscopedKey: true,
   keyEdge: {
     role: "goal",
     relationType: "delivers",
@@ -41,10 +42,12 @@ export const schema = {
     target: "goal",
     optional: true,
     requiredForFill: true,
+    linkable: true,
   },
   relations: {
     out: ["delivers", "inMilestone", "partOf", "hasPart", "forPersona", "ownedBy", "blocks", "implements", "relatesTo"],
     in: ["partOf", "hasPart", "blocks", "implements", "owns", "documents", "relatesTo"],
+    legacyIds: ["implements"],
     endpoints: {
       delivers: [["feature"], ["goal"]],
       inMilestone: [["feature"], ["milestone"]],

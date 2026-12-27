@@ -40,6 +40,7 @@ export const schema = {
     },
   },
   key: ["hash"],
+  unscopedKey: true,
   keyEdge: {
     role: "repository",
     relationType: "code.commit-repository",

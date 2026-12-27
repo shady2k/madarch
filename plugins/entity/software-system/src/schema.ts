@@ -15,6 +15,7 @@ export const schema = {
     description: { type: "text", nullable: true },
   },
   key: ["name"],
+  unscopedKey: true,
   keyEdge: {
     role: "product",
     relationType: "hasSystem",
@@ -22,6 +23,7 @@ export const schema = {
     target: "product",
     optional: true,
     requiredForFill: true,
+    linkable: true,
   },
   relations: {
     out: ["hasPart", "partOf", "software-system.contains", "architecture.serves-domain"],

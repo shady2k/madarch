@@ -37,6 +37,7 @@ export const schema = {
     },
   },
   key: ["identifier"],
+  unscopedKey: true,
   keyEdge: {
     role: "product",
     relationType: "hasGoal",
@@ -44,6 +45,7 @@ export const schema = {
     target: "product",
     optional: true,
     requiredForFill: true,
+    linkable: true,
   },
   relations: {
     out: ["partOf", "hasPart", "ownedBy", "relatesTo"],
