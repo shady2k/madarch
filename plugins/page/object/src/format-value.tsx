@@ -17,7 +17,7 @@ export function safeText(value: JsonValue): string {
 }
 
 function renderReading(context: UiComponentContext, format: string, source: string): ReactElement {
-  if (context.hasReactComponent?.("ui.reading-content")) {
+  if (context.rendererFormats?.has(format) !== false && context.hasReactComponent?.("ui.reading-content")) {
     const ReadingContent = context.component("ui.reading-content");
     return <ReadingContent source={source} format={format} />;
   }
