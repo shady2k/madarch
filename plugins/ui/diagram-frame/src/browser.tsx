@@ -261,47 +261,48 @@ interface FrameHeaderProps {
   readonly allowFullscreen: boolean;
 }
 
-function FrameHeader({ context, props, state, showZoom, allowFullscreen }: FrameHeaderProps): ReactElement {
+function FrameActions({ context, props, state, showZoom, allowFullscreen }: FrameHeaderProps): ReactElement {
+  return (
+    <div className="flex shrink-0 items-center gap-1 sm:min-w-0 sm:flex-wrap sm:gap-1.5">
+      {showZoom ? (
+        <div className="hidden sm:flex">
+          <ZoomToolbar context={context} state={state.zoomState} setState={state.setZoomState} boxRef={state.boxRef} />
+        </div>
+      ) : null}
+      <DiagramExportButton
+        context={context}
+        title={props.title}
+        source={state.activeEngine.source}
+        canExportSvg={state.mode !== "code" && state.activeError === undefined}
+        onExportSvg={() => {
+          downloadDiagramSvg(state.boxRef.current, props.title);
+        }}
+      />
+      {allowFullscreen ? <FullscreenTrigger context={context} props={props} state={state} /> : null}
+    </div>
+  );
+}
+
+function FrameHeader(p: FrameHeaderProps): ReactElement {
   return (
     <div
       className="flex min-w-0 flex-nowrap items-center justify-between gap-1.5 border-b border-line bg-[var(--surface-subtle)] px-2 py-1.5 sm:flex-wrap sm:gap-2 sm:px-3 sm:py-2"
       data-testid="diagram-frame-header"
     >
       <div className="flex min-w-0 items-center gap-1.5 sm:flex-wrap sm:gap-2">
-        <span className="hidden truncate text-small font-medium text-ink sm:inline">{props.title}</span>
+        <span className="hidden truncate text-small font-medium text-ink sm:inline">{p.props.title}</span>
         <div className="inline-flex min-w-0 items-center gap-1.5 sm:gap-2">
           <EngineAndModeSwitches
-            context={context}
-            engines={state.engines}
-            activeEngine={state.activeEngine}
-            mode={state.mode}
-            onEngineSelect={state.onEngineSelect}
-            onModeSelect={state.onModeSelect}
+            context={p.context}
+            engines={p.state.engines}
+            activeEngine={p.state.activeEngine}
+            mode={p.state.mode}
+            onEngineSelect={p.state.onEngineSelect}
+            onModeSelect={p.state.onModeSelect}
           />
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1 sm:min-w-0 sm:flex-wrap sm:gap-1.5">
-        {showZoom ? (
-          <div className="hidden sm:flex">
-            <ZoomToolbar
-              context={context}
-              state={state.zoomState}
-              setState={state.setZoomState}
-              boxRef={state.boxRef}
-            />
-          </div>
-        ) : null}
-        <DiagramExportButton
-          context={context}
-          title={props.title}
-          source={state.activeEngine.source}
-          canExportSvg={state.mode !== "code" && state.activeError === undefined}
-          onExportSvg={() => {
-            downloadDiagramSvg(state.boxRef.current, props.title);
-          }}
-        />
-        {allowFullscreen ? <FullscreenTrigger context={context} props={props} state={state} /> : null}
-      </div>
+      <FrameActions {...p} />
     </div>
   );
 }
@@ -380,6 +381,23 @@ function sourceFingerprint(source: string): string {
   return `${String(source.length)}:${(hash >>> 0).toString(36)}`;
 }
 
+function FullscreenButton({ context }: { readonly context: Ui.UiComponentContext }): ReactElement {
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
+  const Icon = context.hasReactComponent?.("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={t("fullscreen")}
+      data-testid="diagram-fullscreen-trigger"
+      className="px-2 sm:px-2.5"
+    >
+      {Icon ? <Icon name="maximize-2" size={14} className="sm:hidden" /> : null}
+      <span className={Icon ? "hidden sm:inline" : undefined}>{t("fullscreen-short")}</span>
+    </Button>
+  );
+}
+
 function FullscreenTrigger({
   context,
   props,
@@ -390,7 +408,6 @@ function FullscreenTrigger({
   readonly state: FrameState;
 }): ReactElement {
   const Dialog = context.component("ui.dialog");
-  const Button = context.component<Ui.UiButtonProps>("ui.button");
   const fullscreenProps: Ui.UiDiagramFrameProps = {
     ...props,
     activeEngine: state.activeEngine.id,
@@ -399,25 +416,8 @@ function FullscreenTrigger({
     onModeChange: state.onModeSelect,
     onRetry: state.onRetry,
   };
-  const Icon = context.hasReactComponent?.("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
   return (
-    <Dialog
-      title={props.title}
-      closeLabel={t("close")}
-      size="full"
-      trigger={
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label={t("fullscreen")}
-          data-testid="diagram-fullscreen-trigger"
-          className="px-2 sm:px-2.5"
-        >
-          {Icon ? <Icon name="maximize-2" size={14} className="sm:hidden" /> : null}
-          <span className={Icon ? "hidden sm:inline" : undefined}>{t("fullscreen-short")}</span>
-        </Button>
-      }
-    >
+    <Dialog title={props.title} closeLabel={t("close")} size="full" trigger={<FullscreenButton context={context} />}>
       <FrameBody context={context} props={fullscreenProps} allowFullscreen={false} fullscreen />
     </Dialog>
   );
