@@ -55,10 +55,10 @@ test("use-case declares bodyFields for two-column entity page layout", () => {
   assert.deepEqual(fields, [
     ["goal", "markdown"],
     ["preconditions", "markdown"],
-    ["participants", "label-list"],
     ["steps", "step-list"],
     ["alternativeFlows", "markdown"],
     ["postconditions", "markdown"],
+    ["participants", "label-list"],
   ]);
 });
 

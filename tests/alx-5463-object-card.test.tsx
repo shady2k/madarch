@@ -63,6 +63,7 @@ const components = new Map<string, (props: Record<string, unknown>) => ReactNode
           onClick: p.onClick,
           disabled: p.disabled,
           "data-testid": p["data-testid"],
+          title: p.title,
           ...(p["aria-expanded"] !== undefined
             ? { "aria-expanded": p["aria-expanded"] === true ? "true" : "false" }
             : {}),

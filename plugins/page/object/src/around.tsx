@@ -117,31 +117,32 @@ function AroundGroupRow({
   readonly listHref?: string;
 }): ReactElement {
   const heading = `${group.label} · ${new Intl.NumberFormat().format(group.items.length)}`;
-  const Button = context.component<UiButtonProps>("ui.button");
   const collection = context.operations.find((op) => op.entityKind === group.entityKind && op.collection)?.collection;
+  const list = listHref ? { href: listHref, label: heading } : undefined;
   return (
-    <div className="flex flex-col gap-2" data-around-group={group.id} data-around-count={String(group.items.length)}>
-      {listHref ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 text-meta text-muted">
-          <span>{heading}</span>
-          <Button href={listHref} variant="link" size="sm" data-testid="around-list-link">
-            {t("open-list")}
-          </Button>
-        </div>
-      ) : null}
-      <AroundGroupItems context={context} items={group.items} badge={collection?.idPrefix ?? collection?.label} />
+    <div data-around-group={group.id} data-around-count={String(group.items.length)}>
+      <AroundGroupItems
+        context={context}
+        items={group.items}
+        badge={collection?.idPrefix ?? collection?.label}
+        list={list}
+      />
     </div>
   );
 }
+
+type GroupListLink = { readonly href: string; readonly label: string };
 
 function AroundGroupItems({
   context,
   items,
   badge,
+  list,
 }: {
   readonly context: UiComponentContext;
   readonly items: readonly UiObjectRelation[];
   readonly badge: string | undefined;
+  readonly list?: GroupListLink | undefined;
 }) {
   const [visibleCount, setVisibleCount] = useState(GROUP_PAGE_SIZE);
   const visible = items.slice(0, visibleCount);
@@ -149,7 +150,7 @@ function AroundGroupItems({
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <>
-      <RelationRows context={context} items={visible} badge={badge} />
+      <RelationRows context={context} items={visible} badge={badge} list={list} />
       {remaining > 0 ? (
         <div>
           <Button
@@ -172,17 +173,33 @@ function RelationRows({
   context,
   items,
   badge,
+  list,
 }: {
   readonly context: UiComponentContext;
   readonly items: readonly UiObjectRelation[];
   readonly badge: string | undefined;
+  readonly list?: GroupListLink | undefined;
 }) {
   const Badge = context.component<UiBadgeProps>("ui.badge");
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
     <ul className="m-0 list-none space-y-1 p-0">
       {items.map((rel, idx) => (
         <li key={`${rel.target.id}:${String(idx)}`} className="flex min-w-0 flex-wrap items-baseline gap-2 text-small">
-          {badge ? <Badge variant="outline">{badge}</Badge> : null}
+          {idx === 0 && list ? (
+            <Button
+              variant="outline"
+              size="content"
+              href={list.href}
+              aria-label={`${t("open-list")}: ${list.label}`}
+              title={list.label}
+              data-testid="around-list-link"
+            >
+              {badge ?? t("open-list")}
+            </Button>
+          ) : badge ? (
+            <Badge variant="outline">{badge}</Badge>
+          ) : null}
           <a href={targetHref({ kind: "object", ref: rel.target })} className="text-ink underline underline-offset-2">
             {rel.label}
           </a>

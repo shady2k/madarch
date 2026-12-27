@@ -54,10 +54,10 @@ export const schema = {
     bodyFields: [
       { field: "goal", format: "markdown" },
       { field: "preconditions", format: "markdown" },
-      { field: "participants", format: "label-list" },
       { field: "steps", format: "step-list", participantsField: "participants" },
       { field: "alternativeFlows", format: "markdown" },
       { field: "postconditions", format: "markdown" },
+      { field: "participants", format: "label-list" },
     ],
   },
 } as const;

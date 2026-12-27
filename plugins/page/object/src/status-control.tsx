@@ -77,6 +77,7 @@ export function StatusControl({
   return (
     <>
       <Menu
+        compact
         label={fieldLabel(field.name, owner, collection.locales)}
         items={items}
         {...(typeof value === "string" ? { value } : { triggerLabel: t("no-status") })}
