@@ -99,8 +99,8 @@ test("BodyRegion renders label-list and step-list as readable markdown instead o
   assert.doesNotMatch(html, /\[\{&quot;id&quot;/);
   assert.match(html, /- Пользователь/);
   assert.match(html, /- madarch/);
-  assert.match(html, /1\. Открывает сценарий \*\(Пользователь → madarch\)\* — По прямой ссылке/);
-  assert.match(html, /2\. Показывает карточку \*\(madarch → Пользователь\)\*/);
+  assert.match(html, /1\. Открывает сценарий — По прямой ссылке/);
+  assert.match(html, /2\. Показывает карточку(?![^<]*→)/);
 });
 
 test("RecordSummary omits technical field type badge on view", () => {

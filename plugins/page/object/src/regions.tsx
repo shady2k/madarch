@@ -19,7 +19,7 @@ import { AroundRelations } from "./around.tsx";
 import { BackToListAction, EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
 import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
-import { extractLabelMap, FormatValue, safeText } from "./format-value.tsx";
+import { FormatValue, safeText } from "./format-value.tsx";
 import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
 import { fieldLabel, t } from "./messages.ts";
 
@@ -259,7 +259,6 @@ export function BodyRegion({
   binding,
   listTitle,
 }: Omit<RegionBaseProps, "actions"> & { readonly listTitle?: ListTitleProps | undefined }): ReactElement {
-  const labelMap = extractLabelMap(model.body.filter((item) => item.kind === "value"));
   const section = (
     <section data-region="body" className="flex flex-col gap-3">
       {model.body.map((item) =>
@@ -278,7 +277,6 @@ export function BodyRegion({
               format={item.format}
               value={item.value}
               title={fieldLabel(item.id, binding.owner, binding.collection.locales)}
-              {...(labelMap.size ? { labelMap } : {})}
             />
           </div>
         ),

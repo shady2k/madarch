@@ -79,26 +79,6 @@ function escapeMdText(value: string): string {
   return value.replaceAll("\n", " ").trim();
 }
 
-function addLabelsFromItem(
-  map: Map<string, string>,
-  item: { readonly format: string; readonly value: JsonValue },
-): void {
-  if (item.format !== "label-list" || typeof item.value !== "string") return;
-  for (const row of parseJsonArray(item.value) ?? []) {
-    const id = stringField(row, "id");
-    const label = stringField(row, "label").trim();
-    if (id && label) map.set(id, label);
-  }
-}
-
-export function extractLabelMap(
-  items: readonly { readonly format: string; readonly value: JsonValue }[],
-): ReadonlyMap<string, string> {
-  const map = new Map<string, string>();
-  for (const item of items) addLabelsFromItem(map, item);
-  return map;
-}
-
 function formatLabelListMarkdown(source: string): string | undefined {
   const rows = parseJsonArray(source);
   if (!rows?.length) return undefined;
@@ -115,27 +95,18 @@ function stepOrder(row: Record<string, unknown>): number {
   return typeof row["order"] === "number" ? row["order"] : 0;
 }
 
-function stepRoute(row: Record<string, unknown>, labelMap?: ReadonlyMap<string, string>): string {
-  const fromRaw = stringField(row, "from");
-  const toRaw = stringField(row, "to");
-  if (!fromRaw || !toRaw) return "";
-  const from = labelMap?.get(fromRaw) ?? fromRaw;
-  const to = labelMap?.get(toRaw) ?? toRaw;
-  return ` *(${escapeMdText(from)} → ${escapeMdText(to)})*`;
-}
-
-function formatStepLine(row: Record<string, unknown>, index: number, labelMap?: ReadonlyMap<string, string>): string[] {
+function formatStepLine(row: Record<string, unknown>, index: number): string[] {
   const label = escapeMdText(stringField(row, "label"));
   if (!label) return [];
   const note = escapeMdText(stringField(row, "note"));
-  return [`${String(index + 1)}. ${label}${stepRoute(row, labelMap)}${note ? ` — ${note}` : ""}`];
+  return [`${String(index + 1)}. ${label}${note ? ` — ${note}` : ""}`];
 }
 
-function formatStepListMarkdown(source: string, labelMap?: ReadonlyMap<string, string>): string | undefined {
+function formatStepListMarkdown(source: string): string | undefined {
   const rows = parseJsonArray(source);
   if (!rows?.length) return undefined;
   const sorted = [...rows].sort((a, b) => stepOrder(a) - stepOrder(b));
-  const lines = sorted.flatMap((row, idx) => formatStepLine(row, idx, labelMap));
+  const lines = sorted.flatMap((row, idx) => formatStepLine(row, idx));
   return lines.length ? lines.join("\n") : undefined;
 }
 
@@ -144,9 +115,8 @@ function renderListValue(
   format: string,
   source: string,
   title: string | undefined,
-  labelMap?: ReadonlyMap<string, string>,
 ): ReactElement {
-  const md = format === "label-list" ? formatLabelListMarkdown(source) : formatStepListMarkdown(source, labelMap);
+  const md = format === "label-list" ? formatLabelListMarkdown(source) : formatStepListMarkdown(source);
   return renderMarkdown(context, "markdown", md ?? source, title);
 }
 
@@ -176,7 +146,6 @@ export function FormatValue({
   value,
   title,
   strict,
-  labelMap,
   onMissingComponent,
 }: {
   readonly context: UiComponentContext;
@@ -184,7 +153,6 @@ export function FormatValue({
   readonly value: JsonValue;
   readonly title?: string;
   readonly strict?: boolean;
-  readonly labelMap?: ReadonlyMap<string, string>;
   readonly onMissingComponent?: (reason: string) => void;
 }): ReactElement {
   const source = typeof value === "string" ? value : safeText(value);
@@ -192,7 +160,7 @@ export function FormatValue({
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent);
   }
   if (format === "label-list" || format === "step-list") {
-    return renderListValue(context, format, source, title, labelMap);
+    return renderListValue(context, format, source, title);
   }
   if (format === "markdown") return renderMarkdown(context, format, source, title);
   return renderReading(context, format, source);
