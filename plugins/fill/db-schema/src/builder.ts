@@ -79,8 +79,10 @@ function collectFindings(repo: SchemaRepo): {
   return { tables: resolveSchemaChanges(changes), digests, migrationPaths: [...migrationSet].sort() };
 }
 
+const tableIdentity = (table: ParsedTable): string => (table.schema ? `${table.schema}.${table.name}` : table.name);
+
 function addTable(ctx: BuildCtx, table: ParsedTable, digest: string, tables: readonly ParsedTable[]): void {
-  const tableRef = refFor(ctx.kinds.table, ctx.repo.sourceName, table.name);
+  const tableRef = refFor(ctx.kinds.table, ctx.repo.sourceName, tableIdentity(table));
   const fileRef = refFor(ctx.kinds.file, ctx.repo.sourceName, table.path);
   const ev: FillEvidence = makeEvidence(
     ctx.repo.sourceName,
@@ -96,7 +98,7 @@ function addTable(ctx: BuildCtx, table: ParsedTable, digest: string, tables: rea
     ref: tableRef,
     entityKind: ctx.kinds.table,
     fields: {
-      [ctx.tableFields.name]: table.name,
+      [ctx.tableFields.name]: tableIdentity(table),
       [ctx.tableFields.schema]: table.schema,
       [ctx.tableFields.constraint]: table.constraints,
       [ctx.tableFields.columns]: table.columns.map(({ references, ...column }) => ({
@@ -154,8 +156,9 @@ function addTables(
 ): void {
   const seen = new Set<string>();
   for (const table of tables) {
-    if (seen.has(table.name)) continue;
-    seen.add(table.name);
+    const identity = tableIdentity(table);
+    if (seen.has(identity)) continue;
+    seen.add(identity);
     addTable(ctx, table, digests.get(table.path) ?? fallbackDigest, tables);
   }
 }
@@ -166,7 +169,7 @@ function addDatabase(
   migrationPaths: readonly string[],
   firstPath: string,
 ): string {
-  const dbDigest = sha256Hex(`${ctx.repo.sourceName}:${ctx.repo.commitSha}:${tables.map((t) => t.name).join(",")}`);
+  const dbDigest = sha256Hex(`${ctx.repo.sourceName}:${ctx.repo.commitSha}:${tables.map(tableIdentity).join(",")}`);
   const dbEv = makeEvidence(ctx.repo.sourceName, firstPath, 1, 1, ctx.repo.commitSha, dbDigest, ctx.verifiedAt);
   addEntity(ctx, {
     intent: "entity",

@@ -4,6 +4,7 @@ import type {
   UiButtonProps,
   UiComponentContext,
   UiInlineContentProps,
+  UiDefinitionListProps,
   UiStackProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -188,29 +189,27 @@ function renderRecordList(
   columnLabel?: (key: string) => string,
 ): ReactElement {
   const rows = recordRows(value);
-  const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-  const columnLabels = Object.fromEntries(columns.map((key) => [key, columnLabel?.(key) ?? key]));
-  const Table = context.component("ui.table");
+  const DefinitionList = context.component<UiDefinitionListProps>("ui.definition-list");
   const Header = context.component("ui.page-header");
   const Stack = context.component<UiStackProps>("ui.stack");
   return (
     <Stack gap={1.5}>
       {title ? <Header variant="section" title={title} /> : null}
-      <Table
-        rows={rows}
-        columns={columns}
-        columnLabels={columnLabels}
-        mobileColumns={columns}
-        scrollOnMobile
-        hideRecordCount
-        titleField={columns[0]}
-      />
+      {rows.map((row, index) => (
+        <DefinitionList
+          key={index}
+          variant="compact"
+          items={Object.entries(row)
+            .filter(([, val]) => val !== "")
+            .map(([key, val]) => ({ id: key, label: columnLabel?.(key) ?? key, value: val }))}
+        />
+      ))}
     </Stack>
   );
 }
 
 const isRecordList = (format: string, context: UiComponentContext) =>
-  format === "record-list" && context.hasReactComponent?.("ui.table");
+  format === "record-list" && context.hasReactComponent?.("ui.definition-list");
 
 export function FormatValue({
   context,
