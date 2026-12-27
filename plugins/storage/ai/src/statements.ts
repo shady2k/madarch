@@ -30,7 +30,7 @@ WHERE workspace_id = $1`;
 
 export const UPSERT_POLICY = `
 INSERT INTO ai_workspace_policies (workspace_id, enabled, profile_id, driver_id, model, thought_level, max_turns, max_tokens, timeout_ms, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 100), $8, COALESCE($9, 900000), NOW())
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, 900000), NOW())
 ON CONFLICT (workspace_id) DO UPDATE SET
   enabled = EXCLUDED.enabled,
   profile_id = EXCLUDED.profile_id,

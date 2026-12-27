@@ -21,7 +21,6 @@ export function AiAgentSection({ context }: { readonly context: UiComponentConte
   const [model, setModel] = useState("");
   const [thought, setThought] = useState("");
   const [loading, setLoading] = useState(true);
-  const [connected, setConnected] = useState<boolean>();
   const [saving, setSaving] = useState(false);
   const canRead = context.operations.some((o) => o.name === list) && context.operations.some((o) => o.name === read);
   useEffect(() => {
@@ -37,8 +36,10 @@ export function AiAgentSection({ context }: { readonly context: UiComponentConte
   }, [canRead, context]);
   useEffect(() => {
     if (!profileId) return;
+    let alive = true;
     setConfig(undefined); setLoading(true);
-    void context.invoke(options, { profileId }, context.signal).then((value) => setConfig(value as Options), () => setConfig({ model: [], thoughtLevel: [] })).finally(() => setLoading(false));
+    void context.invoke(options, { profileId }, context.signal).then((value) => { if (alive) setConfig(value as Options); }, () => { if (alive) setConfig({ model: [], thoughtLevel: [] }); }).finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
   }, [context, profileId]);
   const save = async () => { setSaving(true); await context.invoke(write, { workspaceId: context.navigation?.workspaceId, profileId, model, thoughtLevel: thought }, context.signal).catch(() => undefined); setSaving(false); };
   if (!canRead || profiles.length === 0) return <section className={SECTION_CLS}><Header variant="section" title={t("ai-agent")} /><p className="text-small text-muted">{t("ai-agent-unconfigured")}</p><Button type="button" variant="outline" size="sm" onClick={() => void context.invoke(check, { profileId }, context.signal)}>{t("ai-agent-retry")}</Button></section>;
