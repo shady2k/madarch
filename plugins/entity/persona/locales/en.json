@@ -1,4 +1,6 @@
 {
+  "rel-primaryActor:forward": "Has primary actor",
+  "rel-primaryActor:inverse": "Primary actor for",
   "description": "User role or audience archetype referenced by use cases and features",
   "field-goals": "Goals",
   "field-name": "Name",

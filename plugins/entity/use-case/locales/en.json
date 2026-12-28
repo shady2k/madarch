@@ -1,4 +1,8 @@
 {
+  "rel-supports:forward": "Supports",
+  "rel-supports:inverse": "Supported by",
+  "rel-primaryActor:forward": "Has primary actor",
+  "rel-primaryActor:inverse": "Primary actor for",
   "description": "Actors and sequences of steps",
   "field-goal": "Goal",
   "field-goal-purpose": "Outcome the participant achieves.",

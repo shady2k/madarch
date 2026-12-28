@@ -30,8 +30,9 @@ export const schema = {
   key: ["name"],
   relations: {
     out: ["partOf", "relatesTo"],
-    in: ["forPersona", "documents", "relatesTo"],
+    in: ["primaryActor", "forPersona", "documents", "relatesTo"],
     endpoints: {
+      primaryActor: [["use-case"], ["role", "persona"]],
       forPersona: [["use-case", "feature", "user-story"], ["persona"]],
     },
   },

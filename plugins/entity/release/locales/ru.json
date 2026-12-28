@@ -1,4 +1,6 @@
 {
+  "rel-deploysRelease:forward": "Развёртывает выпуск",
+  "rel-deploysRelease:inverse": "Развёртывание выпуска",
   "description": "Версия продукта, переданная пользователям, с набором изменений",
   "field-name": "Название",
   "field-notes": "Заметки о выпуске",
