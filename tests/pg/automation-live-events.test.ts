@@ -20,6 +20,7 @@ import { createSseResponse } from "../../plugins/interface/web/src/ui-sse.ts";
 import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import { createEvents } from "../../plugins/platform/events/src/index.ts";
 import { createPgBossQueue } from "../../plugins/queue/pg-boss/src/index.ts";
+import { connectBroker } from "../../plugins/queue/pg-boss/src/postgres.ts";
 import { createPostgresAutomationStorage } from "../../plugins/storage/automation/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { NO_ABORT, PG_GRANTS, PG_URL } from "./pg-helpers.ts";
@@ -149,7 +150,7 @@ function parseSseFrames(raw: string): { event: string; data: Record<string, unkn
   });
 }
 
-function createSseProbe(workspaceId: string) {
+function createSseProbe(workspaceId: string, relayEnabled = true) {
   const store = createPostgresAutomationStorage(true);
   const compile = createContractValidator().compile;
   const extensions = topics.map((id) => ({
@@ -160,17 +161,20 @@ function createSseProbe(workspaceId: string) {
   }));
   const subscription = { ...platformEvents, extensions };
   let bus: PlatformEvents | undefined;
+  let relayOnce: ((signal: AbortSignal) => Promise<unknown>) | undefined;
   const kernel = createKernel({
     plugins: [
       createPostgres({ connectionString: PG_URL }),
-      createPgBossQueue(),
+      createPgBossQueue(relayEnabled),
       createEvents({ eventRegistry: () => kernel.events(), compile }),
       store,
       {
-        manifest: { id: "web-sse-probe", version, requires: [subscription], provides: [] },
+        manifest: { id: "web-sse-probe", version, requires: [subscription, storage], provides: [] },
         setup(ctx) {
           bus = ctx.get(platformEvents);
           assert.ok(bus);
+          const broker = connectBroker(ctx);
+          relayOnce = (signal) => broker.relay(signal);
         },
       },
     ],
@@ -179,10 +183,10 @@ function createSseProbe(workspaceId: string) {
       "pg-boss": { read: [storage], provide: [queue] },
       events: { read: [queue, eventLog], provide: [{ ...platformEvents, extensions: [eventLogAppended] }] },
       "automation-storage-postgres": { read: [storage, platformEvents], provide: store.manifest.provides },
-      "web-sse-probe": { read: [subscription] },
+      "web-sse-probe": { read: [subscription, storage] },
     },
   });
-  return { kernel, compile, extensions, workspaceId, getBus: () => bus };
+  return { kernel, compile, extensions, workspaceId, getBus: () => bus, relayOnce: () => relayOnce };
 }
 
 function startSseReader(probe: ReturnType<typeof createSseProbe>, signal: AbortSignal) {
@@ -295,3 +299,58 @@ void test("automation.run.* transitions and progress stream to web SSE subscribe
     await probe.kernel.stop();
   }
 });
+
+async function emitBatchRuns(api: AutomationStore, workspaceId: string, startedAt: string, signal: AbortSignal) {
+  for (const runId of ["batch-run-a", "batch-run-b"]) {
+    const run = {
+      workspaceId,
+      runId,
+      ruleId: "rule",
+      ruleRevision: "1",
+      name: `Batch ${runId}`,
+      status: "running",
+      startedAt,
+    } as const satisfies AutomationRun;
+    await api.createRun(run, signal);
+    await api.appendProgress(
+      workspaceId,
+      runId,
+      { sequence: 1, at: startedAt, kind: "progress", value: { phase: "executing" } },
+      signal,
+    );
+    assert.equal(await api.finishRun({ ...run, status: "completed", finishedAt: startedAt }, signal), true);
+  }
+}
+
+void test(
+  "two runs finishing in the same relay batch both deliver started, progress, and finished over SSE",
+  { timeout: 15000 },
+  async () => {
+    const workspaceId = crypto.randomUUID();
+    const probe = createSseProbe(workspaceId, false);
+    const ac = new AbortController();
+    const signal = NO_ABORT();
+    try {
+      await probe.kernel.start();
+      const frames = startSseReader(probe, ac.signal);
+      await probe.kernel.use(automationStore, (api) =>
+        emitBatchRuns(api, workspaceId, new Date().toISOString(), signal),
+      );
+      const relay = probe.relayOnce();
+      assert.ok(relay);
+      await relay(signal);
+      const until = Date.now() + 6000;
+      while (frames.length < 6 && Date.now() < until) await Bun.sleep(25);
+      for (const topic of ["automation.run.started", "automation.run.progress", "automation.run.finished"]) {
+        const ids = new Set(
+          frames.filter((f) => f.topic === topic).map((f) => (f.payload as { runId?: unknown }).runId),
+        );
+        assert.ok(ids.has("batch-run-a"), `Missing ${topic} for batch-run-a: ${JSON.stringify([...ids])}`);
+        assert.ok(ids.has("batch-run-b"), `Missing ${topic} for batch-run-b: ${JSON.stringify([...ids])}`);
+      }
+    } finally {
+      ac.abort();
+      await probe.kernel.stop();
+    }
+  },
+);
