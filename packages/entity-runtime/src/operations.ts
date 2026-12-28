@@ -102,11 +102,22 @@ function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
     .sort((a, b) => a.id.localeCompare(b.id));
   return { items: items.slice(off, off + lim).map((item) => readView(s, item)), total: items.length };
 }
+// List clients sort by read-view columns, while the graph reads raw facts.
+function sortStoredFields(s: ReadViewSpec, query: ReturnType<typeof buildNodeListQuery>) {
+  const { sort } = query;
+  if (!sort) return query;
+  const aliases = new Map([
+    ["shortId", s.idPrefix ? "identifier" : undefined],
+    ["summary", s.summaryField],
+  ]);
+  const field = aliases.get(sort.field);
+  return field ? { ...query, sort: { ...sort, field } } : query;
+}
 async function listPaged(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access, c: OperationContext) {
   if (!permitsEntityType(c.principal.types, s.prefix)) return { items: [], total: 0 };
   if (rt.graph.queryNodes) {
     const query = buildNodeListQuery(s.prefix, i);
-    const { items, total } = await G.readNodePage(rt.graph, a, query, (node) => readView(s, node));
+    const { items, total } = await G.readNodePage(rt.graph, a, sortStoredFields(s, query), (node) => readView(s, node));
     return { items, total };
   }
   const { snapshot } = await G.load(rt, c, s.prefix);
