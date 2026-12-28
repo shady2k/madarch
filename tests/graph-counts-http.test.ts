@@ -32,9 +32,9 @@ async function createTaskWithCause(server: Awaited<ReturnType<typeof startMemory
   );
   await server.invoke("task.create", { causeId, requestId: "counts-task-1", title: "Count this task once" });
   const list = await server.invoke("task.list", {});
-  const taskId = (list.value as { items: { id: string }[] }).items[0]?.id;
+  const taskId = (list as { items: { id: string }[] }).items[0]?.id;
   const task = await server.invoke("task.get", { id: taskId });
-  const { outgoing } = task.value as { outgoing: { relationType: string; toId: string }[] };
+  const { outgoing } = task as { outgoing: { relationType: string; toId: string }[] };
   assert.ok(outgoing.some((edge) => edge.relationType === "implements" && edge.toId === causeId));
 }
 
