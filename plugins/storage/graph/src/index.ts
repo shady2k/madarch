@@ -190,6 +190,16 @@ function readUntypedNodes(
     ? read(signal, SQL.SELECT_NODES_BY_KEY, [scope.graphId, key.value.trim(), key.field])
     : createSnapshotReader(svc)(scope, signal);
 }
+function prefixUpperBound(prefix: string): string | null {
+  const chars = Array.from(prefix);
+  for (let i = chars.length - 1; i >= 0; i--) {
+    const cp = chars[i]?.codePointAt(0);
+    if (cp === undefined || cp >= 0x10ffff) continue;
+    const next = cp === 0xd7ff ? 0xe000 : cp + 1;
+    return chars.slice(0, i).join("") + String.fromCodePoint(next);
+  }
+  return null;
+}
 function createPgGraphStorage(
   svc: Storage,
   broker?: Queue,
@@ -213,6 +223,19 @@ function createPgGraphStorage(
     readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
     getByIds: (scope, ids, signal) =>
       ids.length ? readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]) : Promise.resolve([]),
+    getByIdPrefix: (scope, prefix, signal, page) => {
+      if (!prefix.length) return Promise.resolve([]);
+      const upper = prefixUpperBound(prefix);
+      const limit = page?.limit ?? null;
+      const afterId = page?.afterId;
+      const at = page?.at;
+      const params: unknown[] = [scope.graphId, prefix];
+      if (afterId !== undefined) params.push(afterId);
+      if (upper !== null) params.push(upper);
+      params.push(limit);
+      if (at !== undefined) params.push(new Date(at).toISOString(), SQL_DATE);
+      return readTx(signal, SQL.selectByIdPrefix(upper === null, afterId !== undefined, at !== undefined), params);
+    },
     listEvents: (sc, q, sig) =>
       svc.eventLog ? svc.eventLog.list({ workspaceId: sc.graphId, ...q }, sig) : Promise.resolve({ items: [] }),
   };
@@ -240,6 +263,7 @@ export function createPostgresGraphStorage(
         await run(SQL.MIGRATION_ID, SQL.MIGRATION_CHECKSUM, [SQL.CREATE_JUSTIFICATIONS_DDL, SQL.CREATE_RECEIPTS_DDL]);
         await run(SQL.REVISION_MIGRATION_ID, SQL.REVISION_MIGRATION_CHECKSUM, SQL.REVISION_DDL);
         await run(SQL.LOOKUP_INDEX_MIGRATION_ID, SQL.LOOKUP_INDEX_MIGRATION_CHECKSUM, SQL.LOOKUP_DDL);
+        await run(SQL.ID_PREFIX_INDEX_MIGRATION_ID, SQL.ID_PREFIX_INDEX_MIGRATION_CHECKSUM, SQL.ID_PREFIX_INDEX_DDL);
       } catch (error) {
         if (error instanceof MigrationChecksumMismatchError) throw error;
         throw new Error("Graph storage migration failed", { cause: error });

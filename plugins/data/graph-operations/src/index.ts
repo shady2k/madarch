@@ -19,7 +19,7 @@ import {
 } from "./graph-operations.operation-schemas.ts";
 import { createEventsOperationsPlugin, type EventCatalogItem, type TranslationHost } from "./events.ts";
 const isoOffset = z.iso.datetime({ offset: true });
-type ReadInput = { cursor?: string; limit?: number; asOf?: string };
+type ReadInput = { ids?: readonly string[]; idPrefix?: string; cursor?: string; limit?: number; asOf?: string };
 const validateRead = (raw: unknown): boolean => {
   const { asOf } = raw as ReadInput;
   return asOf === undefined || isoOffset.safeParse(asOf).success;
@@ -164,8 +164,14 @@ const buildReadOp = (rt: OpRuntime): OperationSpec =>
     mode: "read" as const,
     handler: async (raw: unknown, context: OperationContext) => {
       const { scope, signal } = readAccess(rt, context);
-      const { cursor, limit, asOf } = raw as ReadInput;
-      const rawQ = { ...(cursor && { cursor }), ...(limit && { limit }), ...(asOf && { asOf }) };
+      const { ids, idPrefix, cursor, limit, asOf } = raw as ReadInput;
+      const rawQ = {
+        ...(ids && { ids }),
+        ...(idPrefix && { idPrefix }),
+        ...(cursor && { cursor }),
+        ...(limit && { limit }),
+        ...(asOf && { asOf }),
+      };
       const q = rt.cursors.resolve(rawQ, scope);
       signal.throwIfAborted();
       const page = await rt.backend.read(scope, q, signal);

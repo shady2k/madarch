@@ -24,6 +24,7 @@ export type RunCtx = {
   profile: P.AcpProfile;
   input: A.AiProviderOpenInput;
   samples: A.AiUsageSample[];
+  contextWindow?: A.AiContextWindow;
   obs: A.AiRunObserver;
   seq: () => number;
   chain: Promise<void>;
@@ -32,6 +33,10 @@ export type RunCtx = {
   child?: P.AcpChildProcess;
   mcpClose?: () => Promise<void>;
   sendCancel?: () => Promise<void>;
+  sendNotify?: (message: string) => Promise<void>;
+  promptActive?: boolean;
+  inNotifyPrompt?: boolean;
+  pendingNotify?: string | undefined;
   connClose?: () => void;
   cancelled: boolean;
   cancelReason?: string;
@@ -43,11 +48,14 @@ const emit = (s: RunCtx, d: EventDraft) =>
     ),
   );
 const push = (s: RunCtx, ac: AbortController, params: unknown) => {
+  const fromNotify = Boolean(s.inNotifyPrompt);
   s.chain = s.chain.then(async () => {
     try {
-      const { draft, sample } = adaptSessionUpdate(params);
+      const { draft, sample, contextWindow } = adaptSessionUpdate(params);
       if (sample) s.samples.push(sample);
-      if (draft) await emit(s, draft);
+      if (contextWindow) s.contextWindow = contextWindow;
+      // Do not merge message chunks from a turn-boundary warning prompt into the main turn JSON stream.
+      if (draft && !(fromNotify && draft.kind === "message")) await emit(s, draft);
     } catch (e) {
       s.fatalErr ??= e;
       ac.abort(e);
@@ -132,16 +140,64 @@ export async function executeAcpPrompt(
   s.sessionId = created.sessionId;
   await applyConfig(conn, s.input, created, sig);
   s.sendCancel = () => conn.agent.notify(ACP.methods.agent.session.cancel, { sessionId: created.sessionId });
+  const sendBoundaryNotify = async (message: string) => {
+    if (s.cancelled || sig.aborted) return;
+    s.promptActive = true;
+    s.inNotifyPrompt = true;
+    try {
+      const notifyResp = await raceAbort(
+        conn.agent.request<ACP.PromptResponse>(ACP.methods.agent.session.prompt, {
+          sessionId: created.sessionId,
+          prompt: [{ type: "text" as const, text: safePrompt(message, {}) }],
+        }),
+        sig,
+      );
+      const notifySample = extractUsageSample(notifyResp?._meta);
+      if (notifySample) {
+        s.samples.push(notifySample);
+        await emit(s, { kind: "usage", usage: notifySample });
+      }
+    } finally {
+      await raceAbort(s.chain, sig).catch(() => undefined);
+      s.inNotifyPrompt = false;
+      s.promptActive = false;
+    }
+  };
+  s.sendNotify = async (message: string) => {
+    if (s.cancelled || sig.aborted) return;
+    // ACP allows one active session/prompt at a time; queue warnings for the next turn boundary.
+    if (s.promptActive) {
+      s.pendingNotify = message;
+      return;
+    }
+    await sendBoundaryNotify(message);
+  };
   await emit(s, { kind: "started" });
   const prompt = [{ type: "text" as const, text: safePrompt(s.input.goal, s.input.context) }];
-  const resp = await raceAbort(
-    conn.agent.request<ACP.PromptResponse>(ACP.methods.agent.session.prompt, { sessionId: created.sessionId, prompt }),
-    sig,
-  );
+  s.promptActive = true;
+  let resp: ACP.PromptResponse;
+  try {
+    resp = await raceAbort(
+      conn.agent.request<ACP.PromptResponse>(ACP.methods.agent.session.prompt, {
+        sessionId: created.sessionId,
+        prompt,
+      }),
+      sig,
+    );
+  } finally {
+    s.promptActive = false;
+  }
   const sample = extractUsageSample(resp._meta);
   if (sample) {
     s.samples.push(sample);
     await emit(s, { kind: "usage", usage: sample });
+  }
+  await s.chain;
+  if (s.pendingNotify && !s.cancelled && !sig.aborted && resp.stopReason !== "cancelled") {
+    const queued = s.pendingNotify;
+    s.pendingNotify = undefined;
+    // Best-effort turn-boundary delivery; rejection must not fail an already completed main turn.
+    await sendBoundaryNotify(queued).catch(() => undefined);
   }
   return resp.stopReason;
 }

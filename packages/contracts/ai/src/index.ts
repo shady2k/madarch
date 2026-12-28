@@ -27,12 +27,17 @@ export interface AiUsageSample extends Tokens {
   readonly mode: AiUsageMode;
   readonly totalTokens: number;
 }
+export interface AiContextWindow {
+  readonly used: number;
+  readonly size: number;
+}
 export interface AiUsage extends Tokens {
   readonly status: AiUsageStatus;
   readonly totalTokens: number | null;
   readonly samples?: readonly AiUsageSample[];
   readonly invalidUpdates?: number;
   readonly overshoot?: number;
+  readonly contextWindow?: AiContextWindow;
 }
 export type AiRunOutcome = "completed" | "failed" | "cancelled";
 type ProgKind = "started" | "message" | "thought" | "tool-call" | "tool-update" | "usage";
@@ -43,7 +48,13 @@ export type AiAuditReceipt = { readonly runId: string; readonly actorId: string;
   readonly timestamp: string;
 };
 type EvBody = Opt<{ text: string; callId: string; tool: string; status: string; input: unknown; output: unknown }>;
-type EvMeta = Opt<{ usage: AiUsageSample; outcome: AiRunOutcome; reason: string; receipt: AiAuditReceipt }>;
+type EvMeta = Opt<{
+  usage: AiUsageSample;
+  contextWindow: AiContextWindow;
+  outcome: AiRunOutcome;
+  reason: string;
+  receipt: AiAuditReceipt;
+}>;
 export type AiRunEvent = {
   readonly runId: string;
   readonly sequence: number;
@@ -103,6 +114,7 @@ export type AiOpenInput = RunBase &
   }>;
 export interface AiProviderSession {
   run(observer: AiRunObserver, signal: AbortSignal): Promise<AiRunResult>;
+  notify?(message: string): Promise<void>;
   cancel(reason?: string): Promise<void>;
   close(): Promise<void>;
 }

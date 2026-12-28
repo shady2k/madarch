@@ -40,10 +40,22 @@ export function parseResponse(text: string): FillAgentParseResult {
   if (typeof raw.status !== "string" || !STATUS_SET.has(raw.status)) {
     return { ok: false, error: "status must be continue, complete, or partial" };
   }
+  if (raw.handoff !== undefined && typeof raw.handoff !== "string") {
+    return { ok: false, error: "handoff must be a string" };
+  }
+  if (raw.completedKinds !== undefined && (!Array.isArray(raw.completedKinds) || !raw.completedKinds.every(nonempty))) {
+    return { ok: false, error: "completedKinds must be an array of non-empty strings" };
+  }
+  const handoff = typeof raw.handoff === "string" && raw.handoff.trim() ? raw.handoff.trim() : undefined;
+  const completedKinds = Array.isArray(raw.completedKinds)
+    ? (raw.completedKinds as string[]).map((k) => k.trim())
+    : undefined;
   return {
     ok: true,
     status: raw.status as "continue" | "complete" | "partial",
     proposals: raw.proposals as readonly unknown[],
+    ...(handoff ? { handoff } : {}),
+    ...(completedKinds !== undefined ? { completedKinds } : {}),
   };
 }
 

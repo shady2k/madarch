@@ -33,6 +33,8 @@ export interface Query {
   readonly includeJustifications?: boolean;
   /** Return only items matching these justification IDs when provided. */
   readonly ids?: readonly string[];
+  /** Return only items whose justification ID starts with this prefix when provided. */
+  readonly idPrefix?: string;
   /** Restrict results to node facts with an exact entity type. */
   readonly nodeType?: string;
   /** Restrict results to edge facts whose fromId or toId equals this node ID. */
@@ -153,6 +155,12 @@ export interface GraphStorage {
   ): Promise<readonly Justification[]>;
   readEdges?(scope: Scope, endpointId: string, signal: AbortSignal): Promise<readonly Justification[]>;
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;
+  getByIdPrefix?(
+    scope: Scope,
+    prefix: string,
+    signal: AbortSignal,
+    page?: { readonly limit: number; readonly afterId?: string; readonly at?: number },
+  ): Promise<readonly Justification[]>;
   listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
 }
 /** Owner prepares a batch from current facts under the graph's write lock. */
@@ -224,6 +232,7 @@ export const graphStorage: ServiceToken<GraphStorage> = {
       readNodes: { 2: "signal" },
       readEdges: { 2: "signal" },
       getByIds: { 2: "signal" },
+      getByIdPrefix: { 2: "signal" },
       listEvents: { 2: "signal" },
     },
   },

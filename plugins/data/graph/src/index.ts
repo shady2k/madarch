@@ -28,6 +28,7 @@ const badFields = (fs: unknown) => fs !== undefined && (!Array.isArray(fs) || fs
 const unwrap = (i: J): unknown => (/^(node|edge|overlay):/.test(i.id) ? i.fact : i);
 function checkQuery(q: Query) {
   if (q.asOf !== undefined && !Number.isFinite(Date.parse(q.asOf))) throw new Error("Invalid asOf");
+  if (q.idPrefix !== undefined && !nonempty(q.idPrefix)) throw new Error("Invalid idPrefix");
   if (q.edgeEndpointId !== undefined && !nonempty(q.edgeEndpointId)) throw new Error("Invalid edgeEndpointId");
   if (badFields(q.nodeFields)) throw new Error("Invalid nodeFields");
 }
@@ -42,8 +43,15 @@ function readByIds(st: GraphStorage, sc: Scope, ids: readonly string[], sig: Abo
   if (!u.size) return Promise.resolve([]);
   return st.getByIds?.(sc, [...u], sig) ?? st.read(sc, sig).then((rs) => rs.filter((i) => u.has(i.id)));
 }
+function readByIdPrefix(st: GraphStorage, sc: Scope, prefix: string, sig: AbortSignal) {
+  if (!nonempty(prefix)) throw new Error("Invalid idPrefix");
+  return (
+    st.getByIdPrefix?.(sc, prefix, sig) ?? st.read(sc, sig).then((rs) => rs.filter((i) => i.id.startsWith(prefix)))
+  );
+}
 function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   if (q.ids !== undefined) return readByIds(st, sc, q.ids, sig);
+  if (q.idPrefix !== undefined) return readByIdPrefix(st, sc, q.idPrefix, sig);
   if (q.edgeEndpointId !== undefined && st.readEdges) return st.readEdges(sc, q.edgeEndpointId, sig);
   if ((q.nodeType !== undefined || q.nodeFields !== undefined) && st.readNodes)
     return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
@@ -51,8 +59,69 @@ function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
 }
 const continuation = (afterId?: string) => (afterId === undefined ? {} : { afterId });
 const pageReader = (st: GraphStorage, q: Query) =>
-  q.ids || q.edgeEndpointId || q.nodeType === undefined ? undefined : st.readNodes?.bind(st);
+  q.ids || q.idPrefix !== undefined || q.edgeEndpointId || q.nodeType === undefined
+    ? undefined
+    : st.readNodes?.bind(st);
 
+const MAX_PREFIX_BATCH = 1024;
+async function readPrefixPage(
+  st: GraphStorage,
+  sc: Scope,
+  q: Query,
+  sig: AbortSignal,
+  limit: number,
+  at: number,
+  afterId?: string,
+) {
+  if (
+    q.ids !== undefined ||
+    q.idPrefix === undefined ||
+    q.nodeType !== undefined ||
+    q.edgeEndpointId !== undefined ||
+    q.nodeFields !== undefined ||
+    !st.getByIdPrefix
+  )
+    return undefined;
+  const rows: J[] = [];
+  let fetchLimit = limit + 1;
+  while (rows.length <= limit) {
+    const batch = await st.getByIdPrefix(sc, q.idPrefix, sig, {
+      limit: fetchLimit,
+      at,
+      ...continuation(afterId),
+    });
+    if (batch.length > fetchLimit || batch.some((item) => item.id === afterId)) return undefined;
+    let filtered = false;
+    for (const item of batch) {
+      if (matchesRead(item, q, at)) {
+        if (rows.length <= limit) rows.push(item);
+      } else {
+        filtered = true;
+      }
+    }
+    if (batch.length < fetchLimit) break;
+    const next = batch.at(-1)?.id;
+    if (next === undefined) return undefined;
+    afterId = next;
+    const needed = limit + 1 - rows.length;
+    fetchLimit = filtered ? Math.min(Math.max(needed, fetchLimit * 2), MAX_PREFIX_BATCH) : needed;
+  }
+  return rows;
+}
+async function readKeysetPage(
+  st: GraphStorage,
+  sc: Scope,
+  q: Query,
+  sig: AbortSignal,
+  limit: number,
+  at: number,
+  afterId?: string,
+) {
+  if (q.ids === undefined && q.idPrefix !== undefined && st.getByIdPrefix) {
+    return readPrefixPage(st, sc, q, sig, limit, at, afterId);
+  }
+  return readNodePage(st, sc, q, sig, limit, at, afterId);
+}
 async function readNodePage(
   st: GraphStorage,
   sc: Scope,
@@ -81,7 +150,8 @@ async function readNodePage(
 }
 const matchAll = (f: Fact, q: Query) =>
   f?.kind !== "overlay" && mNode(f, q.nodeType) && mEdge(f, q.edgeEndpointId) && mFields(f, q.nodeFields);
-const bare = (q: Query) => q.nodeType === undefined && q.edgeEndpointId === undefined && q.nodeFields === undefined;
+const bare = (q: Query) =>
+  q.idPrefix === undefined && q.nodeType === undefined && q.edgeEndpointId === undefined && q.nodeFields === undefined;
 const matchOverlay = (i: J, q: Query) => (i.fact as Fact)?.kind === "overlay" && q.ids?.includes(i.id) && bare(q);
 function runScoped<T>(sc: Scope, sig: AbortSignal, fn: () => Promise<T>): Promise<T> {
   checkScope(sc);
@@ -89,7 +159,10 @@ function runScoped<T>(sc: Scope, sig: AbortSignal, fn: () => Promise<T>): Promis
   return fn().then((out) => (sig.throwIfAborted(), out));
 }
 const matchesRead = (item: J, q: Query, at: number) =>
-  isVisible(item, at) && (matchOverlay(item, q) || matchAll(unwrap(item) as Fact, q));
+  isVisible(item, at) &&
+  (q.idPrefix === undefined || item.id.startsWith(q.idPrefix)) &&
+  (q.ids === undefined || q.ids.includes(item.id)) &&
+  (matchOverlay(item, q) || matchAll(unwrap(item) as Fact, q));
 
 type Cursors = Map<string, CursorEntry>;
 const cursorKey = (sc: Scope, q: Query) =>
@@ -98,6 +171,7 @@ const cursorKey = (sc: Scope, q: Query) =>
     sc.subject,
     sc.revision,
     q.ids,
+    q.idPrefix,
     q.nodeType,
     q.edgeEndpointId,
     q.nodeFields,
@@ -138,13 +212,13 @@ function finishPage(cs: Cursors, q: Query, rows: J[], position: CursorEntry, lim
 async function readPage(st: GraphStorage, cs: Cursors, sc: Scope, q: Query, sig: AbortSignal) {
   checkQuery(q);
   const { limit, key, at, start, afterId } = pagePosition(cs, sc, q);
-  const nodes = await runScoped(sc, sig, () => readNodePage(st, sc, q, sig, limit, at, afterId));
+  const keyset = await runScoped(sc, sig, () => readKeysetPage(st, sc, q, sig, limit, at, afterId));
   const rows =
-    nodes ??
+    keyset ??
     (await runScoped(sc, sig, () => readRows(st, sc, q, sig)))
       .filter((item) => matchesRead(item, q, at))
       .slice(start, start + limit + 1);
-  return finishPage(cs, q, rows, { scopeKey: key, at, offset: start + limit }, limit, nodes !== undefined);
+  return finishPage(cs, q, rows, { scopeKey: key, at, offset: start + limit }, limit, keyset !== undefined);
 }
 
 function createBackend(storage: GraphStorage, allows: Parameters<typeof write>[1]): Graph {

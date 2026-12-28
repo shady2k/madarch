@@ -42,7 +42,7 @@ export function resolveAutomationHost(host: Host, authority: RuleAuthority): Hos
   return undefined;
 }
 
-const FILL_READS = ["graph.schema", "graph.search", "graph.show", "graph.text"];
+const FILL_READS = ["graph.schema", "graph.search", "graph.show", "graph.text", "graph.read"];
 function buildRunAuthority(
   rule: AutomationRule,
   run: Parameters<NonNullable<Parameters<typeof createQueuedAutomation>[0]>>[1],
@@ -52,12 +52,15 @@ function buildRunAuthority(
   const { runId } = run;
   const isFill = rule.operation === "fill.run";
   const fillReads = [...FILL_READS, ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.resolve`])];
-  const fillWrites = entityPrefixes.flatMap((prefix) => [
-    `${prefix}.upsert`,
-    `${prefix}.upsert-batch`,
-    `${prefix}.relation.link`,
-    `${prefix}.relation.link-batch`,
-  ]);
+  const fillWrites = [
+    "graph.apply",
+    ...entityPrefixes.flatMap((prefix) => [
+      `${prefix}.upsert`,
+      `${prefix}.upsert-batch`,
+      `${prefix}.relation.link`,
+      `${prefix}.relation.link-batch`,
+    ]),
+  ];
   const writeOperations = [rule.operation, ...(isFill ? fillWrites : [])];
   const runPrincipal = {
     runId,
