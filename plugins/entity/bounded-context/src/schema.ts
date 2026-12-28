@@ -15,6 +15,35 @@ export const schema = {
     name: { type: "text" },
     description: { type: "text", nullable: true },
   },
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          name: "Name the boundary in business terms.",
+          description: "Explain where the model and vocabulary apply, and how meanings differ across the boundary.",
+        },
+        avoid: [
+          "A code module is not evidence of a distinct model.",
+          "Do not assume the same term means the same thing in two contexts.",
+        ],
+        example:
+          "My Meetings: Meetings models attendees and hosts; Administration deals with group proposals; Payments models payers and fees.",
+      },
+      ru: {
+        hints: {
+          name: "Назовите границу в терминах предметной области.",
+          description: "Объясните, где применимы модель и термины и как меняется смысл за границей.",
+        },
+        avoid: [
+          "Само наличие модуля не доказывает, что у него своя модель.",
+          "Не считайте, что одинаковое слово означает одно и то же в разных контекстах.",
+        ],
+        example:
+          "My Meetings: в Meetings важны участники и ведущие встреч, в Administration — заявки на создание групп, а в Payments — плательщики и взносы.",
+      },
+    },
+  },
   key: ["name"],
   relations: {
     out: ["hasPart", "partOf"],

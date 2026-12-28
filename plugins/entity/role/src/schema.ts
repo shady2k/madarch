@@ -29,6 +29,29 @@ export const schema = {
       nullable: true,
     },
   },
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          name: "Name a role, not its current holder.",
+          scope: "Say where the role has authority.",
+          responsibilities: "Say what the role owns and what it may change.",
+        },
+        avoid: ["Do not name an individual.", "Do not define a role by a single permission."],
+        example: "My Meetings: a Host manages a meeting and may edit its details or attendee list.",
+      },
+      ru: {
+        hints: {
+          name: "Назовите роль, а не того, кто сейчас её выполняет.",
+          scope: "Укажите, где действуют полномочия роли.",
+          responsibilities: "Укажите, за что роль отвечает и что вправе менять.",
+        },
+        avoid: ["Не указывайте конкретного человека.", "Не сводите роль к одному разрешению."],
+        example: "My Meetings: ведущий (Host) отвечает за встречу и может менять её сведения и список участников.",
+      },
+    },
+  },
   key: ["name"],
   relations: {
     required: { partOf: { target: ["product", "software-system", "organization"], count: 1 } },
