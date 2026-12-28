@@ -2,16 +2,20 @@ import { AiError, type AiOpenInput, type AiTool, type AiToolGateway, type RunPri
 import { isAccessValid, type AccessSnapshot, type AiHost } from "./access.ts";
 type Rec = Readonly<Record<string, unknown>>;
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
+function principalMismatch(p: RunPrincipal, i: AiOpenInput, snap: AccessSnapshot): string[] {
+  const checks: readonly [string, boolean][] = [
+    ["automationId", !nonEmpty(p.automationId)],
+    ["workspaceId", p.workspaceId !== snap.workspaceId],
+    ["principalId", p.principalId !== snap.principalId],
+    ["runId", p.runId !== i.runId],
+  ];
+  return checks.filter(([, failed]) => failed).map(([field]) => field);
+}
 export function validatePrincipal(i: AiOpenInput, snap: AccessSnapshot): RunPrincipal {
   const p = i.principal;
   if (!p) throw new AiError("forbidden", "RunPrincipal required");
-  if (
-    !nonEmpty(p.automationId) ||
-    p.workspaceId !== snap.workspaceId ||
-    p.principalId !== snap.principalId ||
-    p.runId !== i.runId
-  )
-    throw new AiError("forbidden", "RunPrincipal mismatch");
+  const mismatch = principalMismatch(p, i, snap);
+  if (mismatch.length) throw new AiError("forbidden", `RunPrincipal mismatch (${mismatch.join(", ")})`);
   const expMs = Date.parse(p.expiresAt);
   if (!Number.isFinite(expMs) || expMs <= Date.now()) throw new AiError("access_revoked", "RunPrincipal expired");
   return Object.freeze({
@@ -35,10 +39,11 @@ export function createToolGateway(
     !revoked && !sig.aborted && Number.isFinite(expMs) && Date.now() < expMs && isAccessValid(host, snap);
   const checkTool = (name: string) => {
     const tool = byName.get(name);
-    if (!tool || !allowed.has(name)) throw new AiError("forbidden", "Tool not permitted");
+    if (!tool) throw new AiError("forbidden", "Tool not registered in grant (unknown)");
+    if (!allowed.has(name)) throw new AiError("forbidden", `Tool not permitted (${name})`);
     if ((tool.mode === "write" || writes.has(name)) && !writes.has(name))
-      throw new AiError("forbidden", "Operation mode denied");
-    if (!exec) throw new AiError("forbidden", "Tool executor unavailable");
+      throw new AiError("forbidden", `Operation mode denied (${name}: mode=${tool.mode ?? "unknown"})`);
+    if (!exec) throw new AiError("forbidden", `Tool executor unavailable (${name})`);
     return exec;
   };
   const call: AiToolGateway["call"] = async (name, args, sig) => {

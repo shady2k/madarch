@@ -58,7 +58,9 @@ const FORB = "AI or required graph read permission unavailable (ai.use / graph.r
 const errMsg = (e: unknown) =>
   e instanceof AiError
     ? e.code === "forbidden"
-      ? FORB
+      ? e.message.trim()
+        ? `AI forbidden: ${e.message}`
+        : FORB
       : `AI request failed (${e.code})`
     : e instanceof Error && e.message
       ? e.message

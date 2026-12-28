@@ -9,7 +9,7 @@ import {
 import type * as F from "@madarch/contract-fill";
 import type { Operations, RunPrincipal } from "@madarch/contract-operations";
 import type { RunState } from "./executor.ts";
-const READ = new Set(["graph.schema", "graph.search", "graph.show", "graph.text"]);
+const INTERNAL_READ = "graph.read";
 type Sess = F.FillAgentSession;
 export type AgentRt = {
   ai?: Ai | undefined;
@@ -39,7 +39,7 @@ function checkDone(r: AiRunResult, onStop: (m: string) => void): void {
 const readToolsFor = (rt: AgentRt, ops: RunState["ops"], allowedOps: ReadonlySet<string>) => {
   const names = new Set(ops.list());
   return rt.readTools
-    .filter((t) => READ.has(t.name) && names.has(t.name) && allowedOps.has(t.name) && ops.describe(t.name))
+    .filter((t) => t.name !== INTERNAL_READ && names.has(t.name) && allowedOps.has(t.name) && ops.describe(t.name))
     .map((t) => ({ ...t, mode: "read" as const }));
 };
 const requireScoped = (s: RunState): { rp: RunPrincipal; inv: Operations["invoke"] } => {
@@ -86,10 +86,13 @@ export async function runAgentSession(
     typeof sessionOrOpts === "string" ? { sessionId: sessionOrOpts } : (sessionOrOpts ?? {});
   const { rp, inv } = requireScoped(s);
   if (!rt.ai) throw new AiError("provider_unavailable", "AI runtime unavailable");
+  const registered = new Set(s.ops.list());
   const tools = readToolsFor(rt, s.ops, new Set(rp.allowedOperations));
   const allow = new Set(tools.map((t) => t.name));
   const readTool = (n: string, a: unknown, sg: AbortSignal) =>
-    allow.has(n) ? inv(n, a, sg) : Promise.reject(new AiError("forbidden", "Graph read unavailable"));
+    allow.has(n)
+      ? inv(n, a, sg)
+      : Promise.reject(new AiError("forbidden", `Graph read unavailable: ${registered.has(n) ? n : "unknown"}`));
   const kinds = new Set(i.kinds ?? s.catalog.writable.keys());
   const schemas = await schemasFor(s, kinds, inv);
   const committedParents = committedParentsFor(s, schemas);
