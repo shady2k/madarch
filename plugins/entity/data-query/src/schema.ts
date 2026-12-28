@@ -1,14 +1,16 @@
+import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { OBJECT_LIST_LAYOUT } from "@madarch/contract-object";
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "data-query",
+  sources: [internalEntityCatalogSource],
   catalogId: "local.query",
   kind: "view.query",
   title: t("title"),
   menu: t("menu"),
   locales,
-  idPrefix: "qry-",
   titleField: "title",
   fields: {
     slug: { type: "text", technical: true },
@@ -26,7 +28,7 @@ export const schema = {
   relations: { out: [], in: [] },
   presentation: {
     version: "1.0.0",
-    bodyFields: [],
+    bodyFields: [{ field: "description", format: "markdown" }],
     acceptsBlocks: false,
     selfEmbed: true,
     layout: OBJECT_LIST_LAYOUT,

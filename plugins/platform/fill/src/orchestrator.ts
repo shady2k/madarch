@@ -6,7 +6,20 @@ import type { SourceSnapshot } from "@madarch/contract-source";
 import * as FP from "@madarch/fill-plan";
 import { runAgentSession, type AgentRt } from "./agent.ts";
 import { executeIntents, loadSchema, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
+import {
+  buildHandoffNotes,
+  collectAiWave,
+  CONTEXT_STOP_RATIO,
+  CONTEXT_WARN_RATIO,
+  DEFAULT_CONTINUOUS_MAX_TURNS,
+  DEFAULT_CONTINUOUS_TIMEOUT_MS,
+  evaluateSessionRotation,
+  loadFrontierHandoff,
+  saveFrontierHandoff,
+  type HandoffCtx,
+} from "./handoff.ts";
 import { discoverKinds } from "./plan.ts";
+import { validateSourceLocators } from "./source-locator.ts";
 type ResolveSrc = (
   source: F.FillSource,
   signal: AbortSignal,
@@ -19,10 +32,21 @@ type FillRt = AgentRt & {
   onProgress?: ProgressSink | undefined;
   maxConcurrency?: number | undefined;
   ops: Operations;
+  ground?:
+    | ((
+        invoke: Operations["invoke"],
+        input: Parameters<NonNullable<RunState["ground"]>>[0] & { language: string; author: string },
+        signal: AbortSignal,
+      ) => Promise<string>)
+    | undefined;
+  atomic?:
+    | ((scope: F.FillScope, signal: AbortSignal, work: () => Promise<void>) => Promise<{ outcome: F.FillOutcome }>)
+    | undefined;
   producers: readonly FP.AnyProducer[];
   lifecycle: AbortSignal;
   producerEnabled?: ((workspaceId: string, producerId: string) => boolean) | undefined;
   resolveSource?: ResolveSrc | undefined;
+  handoffStore?: F.FillHandoffStore | undefined;
 };
 // Default bounded parallelism when runtime does not specify maxConcurrency.
 const DEFAULT_MAX_CONCURRENCY = 4;
@@ -30,11 +54,26 @@ const resolveMaxConcurrency = (value: number | undefined): number =>
   value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : DEFAULT_MAX_CONCURRENCY;
 const pSig = (b: AbortSignal, ms?: number) =>
   ms !== undefined && Number.isSafeInteger(ms) && ms > 0 ? AbortSignal.any([b, AbortSignal.timeout(ms)]) : b;
+const appendDeniedProblem = (res: FP.ExecResult, producerId: string, lastDenied?: string): FP.ExecResult =>
+  !lastDenied
+    ? res
+    : {
+        ...res,
+        report: Object.freeze({
+          ...res.report,
+          problems: Object.freeze([
+            ...res.report.problems,
+            Object.freeze({ producerId, message: `Last denied tool: ${lastDenied}` }),
+          ]),
+        }),
+      };
 const FORB = "AI or required graph read permission unavailable (ai.use / graph.read)";
 const errMsg = (e: unknown) =>
   e instanceof AiError
     ? e.code === "forbidden"
-      ? FORB
+      ? e.message.trim()
+        ? `AI forbidden: ${e.message}`
+        : FORB
       : `AI request failed (${e.code})`
     : e instanceof Error && e.message
       ? e.message
@@ -56,6 +95,7 @@ function splitBatchForKinds(
   batch: F.FillBatch,
   kinds: readonly string[] | undefined,
   plannedKinds: ReadonlySet<string> | undefined,
+  stripSessionGapWarnings = false,
 ): { readonly batch: F.FillBatch; readonly crossRelations: readonly F.FillRelationIntent[] } {
   if (!kinds) return { batch, crossRelations: [] };
   const selected = new Set(kinds);
@@ -72,7 +112,14 @@ function splitBatchForKinds(
       }
     }
   }
-  return { batch: { ...batch, intents }, crossRelations };
+  const problems =
+    stripSessionGapWarnings && batch.problems
+      ? batch.problems.filter((pr) => !/unresolved gaps/i.test(pr.message))
+      : batch.problems;
+  return {
+    batch: { ...batch, intents, ...(problems !== undefined ? { problems } : {}) },
+    crossRelations,
+  };
 }
 async function execBatch(
   s: RunState,
@@ -92,13 +139,13 @@ async function execBatch(
     return finT(t, p, batch.commitSha, msg);
   }
 }
-async function resolveRequiredOwners(
+async function resolveRequiredParentGroups(
   s: RunState,
   producers: readonly FP.AnyProducer[],
   requestedKinds?: readonly string[],
-): Promise<Record<string, string>> {
+): Promise<Record<string, readonly (readonly string[])[]>> {
   const kindByPrefix = new Map([...s.catalog.writable.entries()].map(([k, pf]) => [pf, k]));
-  const owners: Record<string, string> = {};
+  const groups: Record<string, readonly (readonly string[])[]> = {};
   const hasWildcard = !requestedKinds && producers.some((p) => p.produces === "*");
   const producedKinds = new Set(
     producers.flatMap((p) => (p.produces === "*" ? [...s.catalog.writable.keys()] : [...p.produces])),
@@ -114,20 +161,19 @@ async function resolveRequiredOwners(
     const prefix = s.catalog.writable.get(kind);
     if (!prefix) continue;
     const sc = await loadSchema(s, prefix);
-    const target = sc?.keyEdge && (!sc.keyEdge.optional || sc.keyEdge.requiredForFill) ? sc.keyEdge.target : undefined;
-    const ownerKind = target ? kindByPrefix.get(target) : undefined;
-    // A requiredForFill owner is a plan step only when a selected producer can create it;
-    // otherwise the executor resolves an existing owner or reports a missing one without a write.
-    const requiredOwner =
-      sc?.keyEdge &&
-      ownerKind &&
-      (!sc.keyEdge.optional || (sc.keyEdge.requiredForFill && producedKinds.has(ownerKind)));
-    if (requiredOwner && ownerKind) {
-      owners[kind] = ownerKind;
-      if (!visited.has(ownerKind)) queue.push(ownerKind);
+    const parents: string[][] = [];
+    for (const dependency of sc?.dag?.dependencies ?? []) {
+      const targets = dependency.targets.map((target) => kindByPrefix.get(target) ?? target);
+      const produced = targets.filter((parent) => producedKinds.has(parent));
+      if (dependency.requiredForFillOnly && !produced.length) continue;
+      // Prefer selected producers to gap-fill nodes for alternatives.
+      const candidates = produced.length ? produced : targets;
+      parents.push(candidates);
+      queue.push(...candidates);
     }
+    if (parents.length) groups[kind] = parents;
   }
-  return owners;
+  return groups;
 }
 const withKinds = (input: F.FillRunInput, kinds: readonly string[] | undefined, requestId: string) =>
   kinds ? { ...input, kinds, requestId } : { ...input, requestId };
@@ -137,6 +183,7 @@ const mkState = (rt: FillRt, signal: AbortSignal, rp?: RunPrincipal, inv?: Opera
     ops,
     catalog: discoverKinds(rt.ops),
     refToId: new Map(),
+    committedByKind: new Map(),
     schemas: new Map(),
     signal,
     runPrincipal: rp,
@@ -179,18 +226,114 @@ async function preparePlan(
   const active = new Set(s.catalog.writable.keys());
   const planIds = deterministic ? undefined : producerIds;
   const selectedForPlan = FP.selectProducers(producers, planIds).selected;
-  const requiredOwners = await resolveRequiredOwners(s, selectedForPlan, kinds);
+  const requiredParentGroups = await resolveRequiredParentGroups(s, selectedForPlan, kinds);
   const aiAvailable = await checkAiAvailable(rt, workspaceId, s.signal);
   const unit = sourceUnit(source);
   const plan = FP.buildDagPlan(producers, active, {
     ...(planIds ? { producerIds: planIds } : {}),
     ...(kinds ? { kinds } : {}),
     ...(assignments ? { assignments } : {}),
-    requiredOwners,
+    requiredParentGroups,
     unit,
     aiAvailable,
   });
-  return { producers, active, requiredOwners, aiAvailable, unit, plan };
+  return { producers, active, requiredParentGroups, aiAvailable, unit, plan: Object.freeze({ ...plan, aiAvailable }) };
+}
+async function executeAgentBatch(
+  atomic: NonNullable<FillRt["atomic"]>,
+  scope: F.FillScope,
+  s: RunState,
+  runId: string,
+  req: string,
+  producer: FP.AnyProducer,
+  batch: F.FillBatch,
+): Promise<FP.ExecResult> {
+  const isolated = {
+    ...s,
+    refToId: new Map(s.refToId),
+    committedByKind: new Map([...s.committedByKind].map(([kind, refs]) => [kind, new Map(refs)])),
+  };
+  let result: FP.ExecResult | undefined;
+  const { outcome } = await atomic(scope, s.signal, async () => {
+    result = await execBatch(isolated, runId, req, producer, batch);
+    if (s.signal.aborted || result.outcome !== "committed" || result.report.error || result.report.problems.length) {
+      throw new Error("Agent proposal batch rejected");
+    }
+  });
+  if (outcome === "committed" && result) {
+    for (const [ref, id] of isolated.refToId) s.refToId.set(ref, id);
+    for (const [kind, refs] of isolated.committedByKind) s.committedByKind.set(kind, refs);
+    return result;
+  }
+  return {
+    ...FP.failProducerResult(producer, req, result?.report.error ?? "Agent proposal batch rejected", s.signal.aborted),
+    outcome,
+  };
+}
+
+function collectAgentBatch(
+  s: RunState,
+  rt: FillRt,
+  input: F.FillRunInput,
+  p: FP.AnyProducer,
+  snapshot: SourceSnapshot | undefined,
+  req: string,
+  onToolDenied?: (reason: string) => void,
+) {
+  const agent = { ...s, refToId: new Map<string, string>() };
+  return p.run(input, {
+    signal: s.signal,
+    now: rt.now,
+    availableKinds: new Set(input.kinds ?? s.catalog.writable.keys()),
+    ...(snapshot ? { snapshot } : {}),
+    runAgentSession: (create) => runAgentSession(rt, agent, input, create, { sessionId: req, onToolDenied }),
+  });
+}
+function collectSourceBatch(
+  s: RunState,
+  rt: FillRt,
+  input: F.FillRunInput,
+  p: FP.AnyProducer,
+  snapshot: SourceSnapshot | undefined,
+  runId: string,
+  cache: Map<string, Promise<F.FillBatch>>,
+) {
+  const cached = cache.get(p.id);
+  if (cached) return cached;
+  const { scope, producers, kinds, ...deterministic } = input;
+  void [scope, producers, kinds];
+  const availableKinds = new Set(
+    p.produces === "*"
+      ? s.catalog.writable.keys()
+      : [...p.produces, ...(p.reads ?? [])].filter((kind) => s.catalog.writable.has(kind)),
+  );
+  const pending = p
+    .run(
+      { ...deterministic, requestId: `${runId}:${p.id}` },
+      {
+        signal: s.signal,
+        now: rt.now,
+        availableKinds,
+        ...(snapshot ? { snapshot } : {}),
+      },
+    )
+    .then((batch) => {
+      if (p.capabilities?.includes("snapshot")) validateSourceLocators(batch, snapshot);
+      return batch;
+    });
+  cache.set(p.id, pending);
+  return pending;
+}
+function groundWriter(rt: FillRt, s: RunState, scope: F.FillScope): NonNullable<RunState["ground"]> {
+  const ground = rt.ground;
+  if (!ground) throw new Error("Missing statement writer");
+  const language = rt.lang?.(scope.graphId) ?? "en";
+  return (fact) =>
+    ground(
+      (name, payload, signal) => s.ops.invoke(name, payload, signal),
+      { ...fact, language, author: scope.subject },
+      s.signal,
+    );
 }
 async function runProducer(
   s: RunState,
@@ -209,46 +352,26 @@ async function runProducer(
 ): Promise<FP.ExecResult> {
   const sig = pSig(s.signal, input.budget?.timeoutMs);
   if (sig.aborted) return FP.failProducerResult(p, req, "Cancelled", true);
+  let lastDenied: string | undefined;
   try {
-    const st = onUsage ? { ...s, signal: sig, usage: onUsage } : { ...s, signal: sig };
+    const st = { ...s, signal: sig, usage: onUsage };
     const isAi = requiresAiProducer(p);
-    let pending: Promise<F.FillBatch>;
-    if (isAi) {
-      const agentInput = withKinds(input, effectiveKinds, req);
-      const agentSt = { ...st, refToId: new Map<string, string>() };
-      const availableKinds = new Set(agentInput.kinds ?? st.catalog.writable.keys());
-      pending = p.run(agentInput, {
-        signal: sig,
-        now: rt.now,
-        availableKinds,
-        ...(snap ? { snapshot: snap } : {}),
-        runAgentSession: (create) => runAgentSession(rt, agentSt, agentInput, create, req),
-      });
-    } else {
-      const { scope, producers, kinds, ...detIn } = input;
-      void [scope, producers, kinds];
-      const cached = batchCache.get(p.id);
-      if (cached) {
-        pending = cached;
-      } else {
-        const allKinds =
-          p.produces === "*"
-            ? new Set(st.catalog.writable.keys())
-            : new Set([...p.produces, ...(p.reads ?? [])].filter((k) => st.catalog.writable.has(k)));
-        pending = p.run(
-          { ...detIn, requestId: `${runId}:${p.id}` },
-          { signal: sig, now: rt.now, availableKinds: allKinds, ...(snap ? { snapshot: snap } : {}) },
-        );
-        batchCache.set(p.id, pending);
-      }
+    const batch = await (isAi
+      ? collectAgentBatch(st, rt, withKinds(input, effectiveKinds, req), p, snap, req, (reason) => {
+          lastDenied = reason;
+        })
+      : collectSourceBatch(st, rt, input, p, snap, runId, batchCache));
+    st.signal.throwIfAborted();
+    const atomic = isAi ? rt.atomic : undefined;
+    if (atomic) {
+      st.ground = groundWriter(rt, st, input.scope);
+      return await serializeWrite(() => executeAgentBatch(atomic, input.scope, st, runId, req, p, batch));
     }
-    const batch = await pending;
-    if (sig.aborted) return FP.failProducerResult(p, req, "Cancelled", true);
     const split = splitBatchForKinds(batch, effectiveKinds, plannedKinds);
     if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
     return await serializeWrite(() => execBatch(st, runId, req, p, split.batch));
   } catch (err) {
-    return FP.failProducerResult(p, req, errMsg(err), isAbortedErr(err, sig));
+    return appendDeniedProblem(FP.failProducerResult(p, req, errMsg(err), isAbortedErr(err, sig)), p.id, lastDenied);
   }
 }
 function createEmitter(onProgress: ProgressSink | undefined, runId: string, now: () => string) {
@@ -308,6 +431,31 @@ function createWriteLock() {
     return next;
   };
 }
+const done = (st: F.FillPlanNodeStatus) => st === "done" || st === "failed" || st === "skipped";
+function exhaustedRelationError(
+  groups: readonly (readonly (F.FillPlanNode | undefined)[])[],
+  error: string | undefined,
+): string | undefined {
+  return groups.every((group) => group.every((candidate) => !candidate || done(candidate.status))) ? error : undefined;
+}
+function* alternativeKindSets(
+  groups: readonly (readonly (F.FillPlanNode | undefined)[])[],
+  kinds: ReadonlySet<string>,
+  treatAsDone?: ReadonlySet<string>,
+): Generator<ReadonlySet<string>> {
+  const [group, ...rest] = groups;
+  if (!group) {
+    yield kinds;
+    return;
+  }
+  for (const kind of new Set(
+    group
+      .filter((candidate) => candidate && (candidate.status === "done" || treatAsDone?.has(candidate.id)))
+      .map((candidate) => candidate?.kind),
+  )) {
+    if (kind) yield* alternativeKindSets(rest, new Set([...kinds, kind]), treatAsDone);
+  }
+}
 async function executeRun(
   rt: FillRt,
   input: F.FillRunInput,
@@ -320,7 +468,7 @@ async function executeRun(
   const runAc = new AbortController();
   const effSignal = AbortSignal.any([signal, runAc.signal]);
   const s = mkState(rt, effSignal, rp, inv);
-  const { producers, requiredOwners, plan } = await preparePlan(
+  const { producers, requiredParentGroups, plan } = await preparePlan(
     rt,
     s,
     input.scope.graphId,
@@ -446,8 +594,8 @@ async function executeRun(
         const queue = [...set];
         while (queue.length > 0) {
           const k = queue.shift()!;
-          const owner = requiredOwners[k];
-          if (owner && !set.has(owner)) {
+          for (const owner of (requiredParentGroups[k] ?? []).flat()) {
+            if (set.has(owner)) continue;
             set.add(owner);
             queue.push(owner);
           }
@@ -623,11 +771,11 @@ async function executeRun(
 
   // Bounded-concurrency DAG scheduler
   const done = (st: F.FillPlanNodeStatus) => st === "done" || st === "failed" || st === "skipped";
-  const runNode = async (id: string) => {
+  const handoffCtx: HandoffCtx = { store: rt.handoffStore, cache: new Map() };
+  const producerSessionSeq = new Map<string, number>();
+  const pendingReservationProducers = new Set<string>();
+  const finishNodeState = (id: string, p: FP.AnyProducer, res: FP.ExecResult) => {
     const n = nodeMap.get(id)!;
-    setNode(id, { status: "running" });
-    emitter.log("info", n.pluginId, `Started ${n.title}`, id);
-    const res = await launchNode(n);
     const ok = isNodeOk(res, n.kind);
     const status: F.FillPlanNodeStatus = res.outcome === "rolled_back" ? "skipped" : ok ? "done" : "failed";
     const counters = Object.freeze({
@@ -643,9 +791,522 @@ async function executeRun(
       ...(res.outcome === "rolled_back" ? { skipReason: "cancelled" } : {}),
       summary: res.report.error ?? `${res.report.nodes} nodes, ${res.report.edges} edges`,
     });
-    emitter.log(status === "failed" ? "error" : "info", n.pluginId, `Finished ${n.title}: ${status}`, id);
+    emitter.log(status === "failed" ? "error" : "info", p.id, `Finished ${n.title}: ${status}`, id);
+    return status;
+  };
+  const runAiWave = async (producerId: string, initialWave: F.FillPlanNode[]) => {
+    const p = producerById.get(producerId)!;
+    const timeoutMs = input.budget?.timeoutMs ?? DEFAULT_CONTINUOUS_TIMEOUT_MS;
+    const sessionMaxTurns = input.budget?.maxTurns ?? DEFAULT_CONTINUOUS_MAX_TURNS;
+    const waveStartedAt = Date.now();
+    let remaining = [...initialWave];
+    const completedKinds: string[] = [];
+    let sessionNumber = producerSessionSeq.get(producerId) ?? 0;
+    let totalTurns = 0;
+    let consecutiveBoundaryAborts = 0;
+    const MAX_BOUNDARY_RETRIES = 2;
+    const sharedRefToId = new Map<string, string>();
+
+    const commitAiBatch = (st: RunState, reqId: string, batch: F.FillBatch): Promise<FP.ExecResult> => {
+      if (rt.atomic) {
+        st.ground = groundWriter(rt, st, input.scope);
+        return writeLock(() => executeAgentBatch(rt.atomic!, input.scope, st, runId, reqId, p, batch));
+      }
+      return writeLock(() => execBatch(st, runId, reqId, p, batch));
+    };
+
+    const persistHandoff = (
+      reason: F.FillHandoffReason,
+      remainingKinds: readonly string[],
+      details: {
+        modelNote?: string | undefined;
+        contextRatio?: number | undefined;
+        commitSha?: string | undefined;
+        sessionTokens: number | null;
+      },
+    ) =>
+      saveFrontierHandoff(
+        handoffCtx,
+        s,
+        input.scope,
+        Object.freeze({
+          runId,
+          producerId,
+          sessionNumber,
+          completedKinds: Object.freeze([...completedKinds]),
+          remainingKinds: Object.freeze([...remainingKinds]),
+          frontierKinds: Object.freeze([...remainingKinds]),
+          reason,
+          notes: buildHandoffNotes({
+            reason,
+            completedKinds,
+            remainingKinds,
+            modelNote: details.modelNote,
+            contextRatio: details.contextRatio,
+          }),
+          commitSha: details.commitSha || acc.sha,
+          updatedAt: rt.now(),
+          ...(details.contextRatio !== undefined ? { contextRatio: details.contextRatio } : {}),
+          totalTokens: details.sessionTokens,
+          turnsUsed: totalTurns,
+        }),
+      );
+
+    try {
+      while (remaining.length > 0 && !s.signal.aborted && !emitter.failed()) {
+        const priorHandoff = await loadFrontierHandoff(handoffCtx, s, input.scope, runId, producerId);
+        // Keep session numbering monotonically increasing across all waves for (runId, producerId).
+        sessionNumber = Math.max(producerSessionSeq.get(producerId) ?? 0, priorHandoff?.sessionNumber ?? 0) + 1;
+        producerSessionSeq.set(producerId, sessionNumber);
+        pendingReservationProducers.delete(producerId);
+        const frontierKinds = remaining.map((n) => n.kind);
+        const hasWildcard = frontierKinds.includes("*");
+        const effKinds = hasWildcard ? expandedKinds : frontierKinds;
+        const sessionId = `${runId}:${producerId}:s${String(sessionNumber)}`;
+        const availableSlots = Math.max(1, maxConcurrency - inFlight.size);
+        const otherReadyProducers = new Set<string>(pendingReservationProducers);
+        for (const node of nodeMap.values()) {
+          const isReady =
+            node.status === "pending" ||
+            (node.status === "waiting" && node.dependsOn.every((d) => nodeMap.get(d)?.status === "done"));
+          if (node.requiresAi && node.pluginId !== producerId && isReady) {
+            otherReadyProducers.add(node.pluginId);
+          }
+        }
+        const shareDiv = Math.max(1, Math.min(availableSlots, 1 + otherReadyProducers.size));
+        const rawAvailTokens =
+          maxTokens !== undefined ? maxTokens - budgetPool.spentTokens - budgetPool.reservedTokens : undefined;
+        if (rawAvailTokens !== undefined && rawAvailTokens <= 0) {
+          const msg = "AI token budget exhausted";
+          for (const n of remaining) {
+            const res = FP.failProducerResult(p, `${runId}:${n.id}`, msg, false);
+            FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+            finishNodeState(n.id, p, res);
+          }
+          break;
+        }
+        const availTokens =
+          rawAvailTokens !== undefined ? Math.max(1, Math.floor(rawAvailTokens / shareDiv)) : undefined;
+        const rawAvailTurns =
+          maxTurns !== undefined ? maxTurns - budgetPool.spentTurns - budgetPool.reservedTurns : undefined;
+        if (rawAvailTurns !== undefined && rawAvailTurns <= 0) {
+          const msg = "AI turn budget exhausted";
+          for (const n of remaining) {
+            const res = FP.failProducerResult(p, `${runId}:${n.id}`, msg, false);
+            FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+            finishNodeState(n.id, p, res);
+          }
+          break;
+        }
+        const availTurns = rawAvailTurns !== undefined ? Math.max(1, Math.floor(rawAvailTurns / shareDiv)) : undefined;
+        const effectiveSessionMaxTurns =
+          availTurns !== undefined ? Math.min(availTurns, sessionMaxTurns) : sessionMaxTurns;
+        const sessionBudget: F.FillBudget = {
+          ...(resolvedInput.budget ?? {}),
+          ...(availTokens !== undefined ? { maxTokens: availTokens } : {}),
+          maxTurns: effectiveSessionMaxTurns,
+          timeoutMs,
+        };
+        if (availTokens !== undefined) budgetPool.reservedTokens += availTokens;
+        if (availTurns !== undefined) budgetPool.reservedTurns += availTurns;
+
+        const baseInput = { ...resolvedInput, budget: sessionBudget };
+        const stepInput = acc.sha ? { ...baseInput, source: { ...baseInput.source, commitSha: acc.sha } } : baseInput;
+        const agentInput = withKinds(stepInput, effKinds, sessionId);
+        for (const n of remaining) {
+          if (n.status !== "running") setNode(n.id, { status: "running" });
+          emitter.log("info", p.id, `Started ${n.title} (session ${String(sessionNumber)})`, n.id);
+        }
+
+        // Per-session AbortController and timeout window separate from run signal s.signal.
+        const sessionAc = new AbortController();
+        const sessionTimeoutSig = AbortSignal.timeout(timeoutMs);
+        const sessionSig = AbortSignal.any([s.signal, sessionTimeoutSig, sessionAc.signal]);
+        let sessionTokens: number | null = null;
+        let sessionUsagePartial = false;
+        let sessionTurns = 0;
+        let sessionContextWindow: { readonly used: number; readonly size: number } | undefined;
+        let warned70Live = false;
+        let sessionBoundaryReason: F.FillHandoffReason | undefined;
+        let sessionNotify: ((message: string) => Promise<void>) | undefined;
+        let sessionLastDenied: string | undefined;
+
+        const captureSessionUsage = (snapshot: NonNullable<F.FillRunReport["usage"]>) => {
+          usage = FP.addUsage(usage, snapshot);
+          if (snapshot.status !== "complete") sessionUsagePartial = true;
+          if (snapshot.totalTokens != null) sessionTokens = (sessionTokens ?? 0) + snapshot.totalTokens;
+        };
+        const captureContextWindow = (cw: { readonly used: number; readonly size: number }) => {
+          sessionContextWindow = cw;
+          if (cw.size <= 0) return;
+          const ratio = cw.used / cw.size;
+          if (ratio >= CONTEXT_WARN_RATIO && !warned70Live) {
+            warned70Live = true;
+            const warnMsg = `Context window reached ${String(Math.round(ratio * 100))}% (context_warn_70); flush/submit current results before 80% stop`;
+            if (sessionNotify) {
+              emitter.log("warn", p.id, `${warnMsg} (queued for turn boundary)`);
+              void sessionNotify(warnMsg).catch(() => undefined);
+            } else {
+              emitter.log("warn", p.id, `${warnMsg} (provider does not support live notify)`);
+            }
+          }
+          if (ratio >= CONTEXT_STOP_RATIO && !sessionAc.signal.aborted) {
+            sessionBoundaryReason = "context_limit_80";
+            sessionAc.abort(new AiError("cancelled", "context_limit_80"));
+          }
+        };
+        const captureTurn = () => {
+          sessionTurns += 1;
+          if (sessionTurns > effectiveSessionMaxTurns && !sessionAc.signal.aborted) {
+            sessionBoundaryReason = "max_turns";
+            sessionAc.abort(new AiError("cancelled", "max_turns"));
+          }
+        };
+
+        const st: RunState = { ...s, signal: sessionSig, refToId: sharedRefToId, usage: captureSessionUsage };
+        const availableKinds = new Set(agentInput.kinds ?? st.catalog.writable.keys());
+
+        let batch: F.FillBatch | undefined;
+        let runErr: unknown;
+        try {
+          batch = await p.run(agentInput, {
+            signal: sessionSig,
+            now: rt.now,
+            availableKinds,
+            ...(snap ? { snapshot: snap } : {}),
+            runAgentSession: (create) =>
+              runAgentSession(rt, st, agentInput, create, {
+                sessionId,
+                frontier: effKinds ?? frontierKinds,
+                ...(priorHandoff ? { handoff: priorHandoff } : {}),
+                commitSignal: s.signal,
+                onUsage: captureSessionUsage,
+                onContextWindow: captureContextWindow,
+                onTurn: captureTurn,
+                onToolDenied: (reason) => {
+                  sessionLastDenied = reason;
+                },
+                onNotifyReady: (fn) => {
+                  sessionNotify = fn;
+                },
+              }),
+          });
+        } catch (err) {
+          runErr = err;
+        } finally {
+          const turnsThisSession = Math.max(1, sessionTurns);
+          totalTurns += turnsThisSession;
+          if (availTokens !== undefined) budgetPool.reservedTokens -= availTokens;
+          if (availTurns !== undefined) budgetPool.reservedTurns -= availTurns;
+          if (maxTokens !== undefined && availTokens !== undefined) {
+            // Only a complete usage report can release unused reservation; partial or missing usage stays conservatively charged.
+            const chargedTokens =
+              sessionTokens !== null && !sessionUsagePartial
+                ? sessionTokens
+                : Math.max(availTokens, sessionTokens ?? 0);
+            budgetPool.spentTokens += Math.max(0, chargedTokens);
+          }
+          if (maxTurns !== undefined) budgetPool.spentTurns += turnsThisSession;
+        }
+
+        const timedOut = sessionTimeoutSig.aborted && !s.signal.aborted;
+        const boundaryReason = sessionBoundaryReason ?? (timedOut ? "timeout" : undefined);
+
+        if (runErr !== undefined || !batch) {
+          if (boundaryReason && !s.signal.aborted) {
+            const contextRatio =
+              sessionContextWindow && sessionContextWindow.size > 0
+                ? sessionContextWindow.used / sessionContextWindow.size
+                : undefined;
+            const saved = await persistHandoff(boundaryReason, frontierKinds, { contextRatio, sessionTokens });
+            const where = saved ? "saved handoff to graph" : "handoff kept in run memory (graph write unavailable)";
+            const canContinueBudget =
+              (maxTokens === undefined || maxTokens - budgetPool.spentTokens - budgetPool.reservedTokens > 0) &&
+              (maxTurns === undefined || maxTurns - budgetPool.spentTurns - budgetPool.reservedTurns > 0);
+            const retryableBoundary =
+              boundaryReason === "context_limit_80" || boundaryReason === "timeout" || boundaryReason === "max_turns";
+            if (retryableBoundary && canContinueBudget && consecutiveBoundaryAborts < MAX_BOUNDARY_RETRIES) {
+              consecutiveBoundaryAborts += 1;
+              emitter.log(
+                "warn",
+                p.id,
+                `Session ${String(sessionNumber)} stopped at boundary (${boundaryReason}); ${where} and opening next session for ${String(frontierKinds.length)} remaining kinds`,
+              );
+              continue;
+            }
+            emitter.log(
+              "warn",
+              p.id,
+              `Session ${String(sessionNumber)} stopped at boundary (${boundaryReason}); ${where} for ${String(frontierKinds.length)} remaining kinds`,
+            );
+            const msg = `Session stopped at boundary (${boundaryReason}) before completing kind`;
+            for (const n of remaining) {
+              const res = FP.failProducerResult(p, `${runId}:${n.id}`, msg, false);
+              FP.recordExecResult(acc, res, reports, problems, false);
+              finishNodeState(n.id, p, res);
+            }
+            break;
+          }
+          const msg = errMsg(runErr);
+          const aborted = isAbortedErr(runErr, s.signal);
+          for (const n of remaining) {
+            const res = appendDeniedProblem(
+              FP.failProducerResult(p, `${runId}:${n.id}`, msg, aborted),
+              p.id,
+              sessionLastDenied,
+            );
+            FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+            finishNodeState(n.id, p, res);
+          }
+          break;
+        }
+
+        const tokenBudgetExceeded = Boolean(batch.problems?.some((pr) => /token budget/i.test(pr.message)));
+        const isPartial = Boolean(batch.problems?.some((pr) => /unresolved gaps|partial/i.test(pr.message)));
+        const hasExplicitCompletedKinds = Array.isArray(batch.completedKinds);
+        const completedKindSet = new Set<string>(
+          hasExplicitCompletedKinds
+            ? batch.completedKinds
+            : batch.intents
+                .filter((intent): intent is F.FillEntityIntent => intent.intent === "entity")
+                .map((intent) => intent.entityKind),
+        );
+        const entityIntentKinds = new Set<string>(
+          batch.intents
+            .filter((intent): intent is F.FillEntityIntent => intent.intent === "entity")
+            .map((intent) => intent.entityKind),
+        );
+
+        const contextLimit80 =
+          sessionContextWindow !== undefined &&
+          sessionContextWindow.size > 0 &&
+          sessionContextWindow.used / sessionContextWindow.size >= CONTEXT_STOP_RATIO;
+        const splitMode = Boolean(batch.handoff) || isPartial || contextLimit80 || Boolean(boundaryReason);
+        const nextRemaining: F.FillPlanNode[] = [];
+        const deferredIds = new Set<string>();
+        let anyClosedInSession = false;
+        let anyCommittedInSession = false;
+        const writeState: RunState = { ...s, signal: s.signal, refToId: sharedRefToId, usage: captureSessionUsage };
+
+        for (const n of remaining) {
+          // Re-check parent readiness in case an earlier node in this wave failed/skipped or was deferred.
+          const parentFailed = n.dependsOn.some((depId) => {
+            const st = nodeMap.get(depId)?.status;
+            return st === "failed" || st === "skipped";
+          });
+          const anyGroupFailed = (n.dependsOnAny ?? []).some((group) =>
+            group.every((depId) => {
+              const st = nodeMap.get(depId)?.status;
+              return st === "failed" || st === "skipped";
+            }),
+          );
+          if (parentFailed || anyGroupFailed) {
+            setNode(n.id, { status: "skipped", skipReason: "dependency_unavailable" });
+            emitter.log("warn", p.id, `Skipped ${n.title}: dependency unavailable`, n.id);
+            continue;
+          }
+          const parentDeferred = n.dependsOn.some((depId) => deferredIds.has(depId));
+          const anyGroupDeferred =
+            (n.dependsOnAny ?? []).length > 0 &&
+            (n.dependsOnAny ?? []).some((group) =>
+              group.every((depId) => {
+                const st = nodeMap.get(depId)?.status;
+                return deferredIds.has(depId) || st === "failed" || st === "skipped";
+              }),
+            );
+          if (parentDeferred || anyGroupDeferred) {
+            deferredIds.add(n.id);
+            nextRemaining.push(n);
+            continue;
+          }
+          // Preserve the cross-relation evidence barrier inside the wave before committing dependent nodes.
+          const depKinds = new Set<string>();
+          for (const depId of n.dependsOn) {
+            const dep = nodeMap.get(depId);
+            if (dep) depKinds.add(dep.kind);
+          }
+          if (hasReadyCrossRelation(depKinds)) await flushReadyCrossRelations();
+          const failedRel = findFailedCrossRelation(depKinds);
+          if (failedRel) {
+            setNode(n.id, {
+              status: "skipped",
+              skipReason: "dependency_unavailable",
+              error: failedRel.message,
+            });
+            emitter.log(
+              "warn",
+              p.id,
+              `Skipped ${n.title}: required relation ${failedRel.relationType} (${failedRel.fromKind} -> ${failedRel.toKind}) failed: ${failedRel.message}`,
+              n.id,
+            );
+            continue;
+          }
+          const alts = (n.dependsOnAny ?? []).map((group) => group.map((id) => nodeMap.get(id)));
+          const altCheck = checkAlternativeRelations(alts, depKinds);
+          if (altCheck.flush) {
+            await flushReadyCrossRelations();
+          }
+          const altCheckAfterFlush = altCheck.flush ? checkAlternativeRelations(alts, depKinds) : altCheck;
+          if (altCheckAfterFlush.error) {
+            setNode(n.id, { status: "skipped", skipReason: "dependency_unavailable", error: altCheckAfterFlush.error });
+            continue;
+          }
+          if (hasPendingCrossRelation(depKinds) || !altCheckAfterFlush.ready) {
+            deferredIds.add(n.id);
+            nextRemaining.push(n);
+            continue;
+          }
+          const kindList = n.kind !== "*" ? [n.kind] : expandedKinds;
+          const isExplicitlyCompleted =
+            n.kind === "*"
+              ? hasExplicitCompletedKinds && completedKindSet.has("*")
+              : completedKindSet.has(n.kind) && (!isPartial || hasExplicitCompletedKinds);
+          if (splitMode && !isExplicitlyCompleted) {
+            // Defer incomplete kind to the next session, while committing any valid entity intents already emitted.
+            const hasPartialEntityData = n.kind === "*" ? batch.intents.length > 0 : entityIntentKinds.has(n.kind);
+            if (hasPartialEntityData) {
+              const split = splitBatchForKinds(batch, kindList, plannedKinds, Boolean(rt.atomic));
+              if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
+              const res = await commitAiBatch(writeState, `${runId}:${n.id}`, split.batch);
+              FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+              if (res.outcome === "committed" && !res.report.error && (res.report.nodes > 0 || res.report.edges > 0)) {
+                anyCommittedInSession = true;
+              }
+            }
+            deferredIds.add(n.id);
+            nextRemaining.push(n);
+            continue;
+          }
+          const split = splitBatchForKinds(batch, kindList, plannedKinds, splitMode);
+          if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
+          const res = await commitAiBatch(writeState, `${runId}:${n.id}`, split.batch);
+          FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+          const status = finishNodeState(n.id, p, res);
+          if (status === "done") {
+            completedKinds.push(n.kind);
+            anyClosedInSession = true;
+          }
+          if (res.outcome === "committed" && !res.report.error && (res.report.nodes > 0 || res.report.edges > 0)) {
+            anyCommittedInSession = true;
+          }
+        }
+
+        if (anyClosedInSession) consecutiveBoundaryAborts = 0;
+
+        const elapsedMs = Date.now() - waveStartedAt;
+        const decision = evaluateSessionRotation({
+          contextWindow: sessionContextWindow,
+          elapsedMs,
+          timeoutMs,
+          turnsUsed: sessionTurns,
+          maxTurns: effectiveSessionMaxTurns,
+          tokenBudgetExceeded,
+          hasHandoffNote: Boolean(batch.handoff),
+          isPartial,
+          hasRemaining: nextRemaining.length > 0,
+        });
+        const effectiveStopReason = boundaryReason ?? decision.stopReason;
+        const shouldRotate = Boolean(effectiveStopReason && nextRemaining.length > 0);
+
+        if (decision.warn70 && !shouldRotate && !warned70Live) {
+          const pct =
+            decision.contextRatio !== undefined ? `${String(Math.round(decision.contextRatio * 100))}%` : "70%+";
+          emitter.log(
+            "warn",
+            p.id,
+            `Context window reached ${pct} (context_warn_70); flush/submit current results before 80% stop`,
+          );
+        }
+
+        const canContinueBudget =
+          (maxTokens === undefined || maxTokens - budgetPool.spentTokens - budgetPool.reservedTokens > 0) &&
+          (maxTurns === undefined || maxTurns - budgetPool.spentTurns - budgetPool.reservedTurns > 0);
+
+        const madeProgress = anyClosedInSession || anyCommittedInSession;
+        if (shouldRotate && effectiveStopReason && madeProgress && canContinueBudget && !s.signal.aborted) {
+          const remainingKinds = nextRemaining.map((n) => n.kind);
+          const saved = await persistHandoff(effectiveStopReason, remainingKinds, {
+            modelNote: batch.handoff,
+            contextRatio: decision.contextRatio,
+            commitSha: batch.commitSha,
+            sessionTokens,
+          });
+          const where = saved ? "saved handoff to graph" : "handoff kept in run memory (graph write unavailable)";
+          emitter.log(
+            "info",
+            p.id,
+            `Session ${String(sessionNumber)} rotated (${effectiveStopReason}); ${where} for ${String(remainingKinds.length)} remaining kinds`,
+          );
+          remaining = nextRemaining;
+          continue;
+        }
+
+        // If nodes remain without rotation (no progress, budget exhausted, or run aborted), never close them as done with empty batches.
+        if (nextRemaining.length > 0) {
+          const remainingKinds = nextRemaining.map((n) => n.kind);
+          const reason: F.FillHandoffReason =
+            effectiveStopReason ?? (tokenBudgetExceeded ? "token_budget_exceeded" : "partial");
+          const saved = await persistHandoff(reason, remainingKinds, {
+            modelNote: batch.handoff,
+            contextRatio: decision.contextRatio,
+            commitSha: batch.commitSha,
+            sessionTokens,
+          });
+          const where = saved ? "saved handoff to graph" : "handoff kept in run memory (graph write unavailable)";
+          const stopMsg = !madeProgress
+            ? `Session made no progress before handoff (${reason}); cannot continue without looping`
+            : `Session stopped with unfinished kinds (${reason})`;
+          emitter.log("warn", p.id, `${stopMsg}; ${where}`, nextRemaining[0]?.id);
+          for (const n of nextRemaining) {
+            const res = FP.failProducerResult(p, `${runId}:${n.id}`, stopMsg, s.signal.aborted);
+            FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+            finishNodeState(n.id, p, res);
+          }
+        } else if ((contextLimit80 || boundaryReason === "context_limit_80") && !s.signal.aborted) {
+          await persistHandoff("context_limit_80", [], {
+            modelNote: batch.handoff,
+            contextRatio: decision.contextRatio,
+            commitSha: batch.commitSha,
+            sessionTokens,
+          });
+        }
+        break;
+      }
+    } finally {
+      pendingReservationProducers.delete(producerId);
+    }
+  };
+  const runNode = async (id: string) => {
+    const n = nodeMap.get(id)!;
+    setNode(id, { status: "running" });
+    emitter.log("info", n.pluginId, `Started ${n.title}`, id);
+    const res = await launchNode(n);
+    finishNodeState(id, producerById.get(n.pluginId)!, res);
   };
 
+  const checkAlternativeRelations = (
+    alternatives: readonly (readonly (F.FillPlanNode | undefined)[])[],
+    depKinds: ReadonlySet<string>,
+    treatAsDone?: ReadonlySet<string>,
+  ) => {
+    if (!alternatives.length) return { ready: true };
+    let viable = false;
+    let flush = false;
+    let error: string | undefined;
+    let notDoneKinds: Set<string> | undefined;
+    for (const kinds of alternativeKindSets(alternatives, depKinds, treatAsDone)) {
+      const failed = findFailedCrossRelation(kinds);
+      if (failed) {
+        error ??= failed.message;
+        continue;
+      }
+      viable = true;
+      if (!hasPendingCrossRelation(kinds)) return { ready: true };
+      notDoneKinds ??= getNotDoneKinds();
+      flush ||= hasReadyCrossRelation(kinds, notDoneKinds);
+    }
+    return { ready: false, flush, error: viable ? undefined : exhaustedRelationError(alternatives, error) };
+  };
   while (true) {
     if (emitter.failed()) {
       runAc.abort(new Error("Progress log write failed"));
@@ -663,7 +1324,13 @@ async function executeRun(
       }
       const depNodes = n.dependsOn.map((d) => nodeMap.get(d));
       const depStates = depNodes.map((dn) => dn?.status ?? "skipped");
-      if (depStates.some((st) => st === "failed" || st === "skipped")) {
+      const alternatives = (n.dependsOnAny ?? []).map((group) => group.map((id) => nodeMap.get(id)));
+      if (
+        depStates.some((st) => st === "failed" || st === "skipped") ||
+        alternatives.some((group) =>
+          group.every((candidate) => !candidate || candidate.status === "failed" || candidate.status === "skipped"),
+        )
+      ) {
         setNode(n.id, { status: "skipped", skipReason: "dependency_unavailable" });
         progressed = true;
         continue;
@@ -696,11 +1363,41 @@ async function executeRun(
         }
         continue;
       }
+      const parentRelations = checkAlternativeRelations(alternatives, depKinds);
+      if (parentRelations.flush) blockedByReadyRelation = true;
+      if (parentRelations.error) {
+        setNode(n.id, { status: "skipped", skipReason: "dependency_unavailable", error: parentRelations.error });
+        progressed = true;
+      }
+      if (!parentRelations.ready) continue;
       if (n.status === "waiting") {
         setNode(n.id, { status: "pending" });
         progressed = true;
       }
       if (nodeMap.get(n.id)!.status === "pending" && inFlight.size < maxConcurrency) {
+        if (n.requiresAi) {
+          const isWaveNodeBlocked = (wn: F.FillPlanNode, candidates: ReadonlyMap<string, F.FillPlanNode>) => {
+            const wnDepKinds = new Set<string>();
+            for (const depId of wn.dependsOn) {
+              const dep = nodeMap.get(depId);
+              if (dep) wnDepKinds.add(dep.kind);
+            }
+            if (findFailedCrossRelation(wnDepKinds) || hasPendingCrossRelation(wnDepKinds)) return true;
+            const wnAlts = (wn.dependsOnAny ?? []).map((group) => group.map((id) => nodeMap.get(id)));
+            return !checkAlternativeRelations(wnAlts, wnDepKinds, new Set(candidates.keys())).ready;
+          };
+          const wave = collectAiWave(nodeMap, n.pluginId, done, isWaveNodeBlocked);
+          const waveNodes = wave.length > 0 ? wave : [n];
+          // Synchronously reserve every node in the wave and track pending budget share before runAiWave awaits loadFrontierHandoff.
+          pendingReservationProducers.add(n.pluginId);
+          for (const wn of waveNodes) {
+            setNode(wn.id, { status: "running" });
+          }
+          const p = runAiWave(n.pluginId, waveNodes).finally(() => inFlight.delete(p));
+          inFlight.add(p);
+          progressed = true;
+          continue;
+        }
         const p = runNode(n.id).finally(() => inFlight.delete(p));
         inFlight.add(p);
         progressed = true;
@@ -817,7 +1514,7 @@ export function createFillService(rt: FillRt) {
       ids?: readonly string[],
       workspaceId?: string,
       kinds?: readonly string[],
-      requiredOwners?: Readonly<Record<string, string>>,
+      requiredOwners?: Readonly<Record<string, string | readonly string[]>>,
       assignments?: Readonly<Record<string, string>>,
     ) => FP.buildPlan(ordered(workspaceId), active(), ids, kinds, requiredOwners, Boolean(rt.ai), assignments),
     planAsync: async (
