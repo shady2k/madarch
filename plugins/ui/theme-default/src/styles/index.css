@@ -5170,7 +5170,9 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 }
 
 .ui-dialog [data-slot="dialog-body"]:has(.ui-form[data-dialog="true"]) > div {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
   min-height: 0;
 }
 

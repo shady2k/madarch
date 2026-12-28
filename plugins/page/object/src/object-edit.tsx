@@ -116,6 +116,7 @@ function EditFormInner(p: {
   readonly loaded: LoadedObjectModel;
   readonly onCancel: () => void;
   readonly onSaved: () => void;
+  readonly dialog?: boolean;
 }): ReactElement {
   const schema = parseEditSchema(p.loaded.rawSchema, p.loaded.binding.collection.fields);
   const editable = schema.fields.filter((f) => !f.immutable);
@@ -125,9 +126,10 @@ function EditFormInner(p: {
     if (!s.busy) s.setDraft((prev) => ({ ...prev, [name]: next }));
   };
   return (
-    <div className="flex flex-col gap-3">
+    <div className={p.dialog ? "flex min-h-0 flex-1 flex-col gap-3" : "flex flex-col gap-3"}>
       {s.error ? <Alert variant="problem">{s.error}</Alert> : null}
       <Form
+        {...(p.dialog ? { dialog: true } : {})}
         onSubmit={(e) => {
           e.preventDefault();
           if (!s.busy) void s.submit();
@@ -136,6 +138,7 @@ function EditFormInner(p: {
         <EditFields
           context={p.context}
           binding={p.loaded.binding}
+          {...(p.dialog ? { dialog: true } : {})}
           fields={editable}
           draft={s.draft}
           busy={s.busy}
@@ -153,8 +156,17 @@ export function ObjectEditForm(p: {
   readonly onCancel: () => void;
   readonly onSaved: () => void;
   readonly plain?: boolean;
+  readonly dialog?: boolean;
 }): ReactElement {
-  const inner = <EditFormInner context={p.context} loaded={p.loaded} onCancel={p.onCancel} onSaved={p.onSaved} />;
+  const inner = (
+    <EditFormInner
+      context={p.context}
+      loaded={p.loaded}
+      onCancel={p.onCancel}
+      onSaved={p.onSaved}
+      {...(p.dialog ? { dialog: true } : {})}
+    />
+  );
   if (p.plain) return inner;
   const Inspector = p.context.component<UiDetailInspectorProps>("ui.detail-inspector");
   return <Inspector title={t("edit-object")} items={[]} form={inner} />;
