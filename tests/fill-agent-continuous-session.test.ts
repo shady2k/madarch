@@ -1740,8 +1740,12 @@ void test("loadFrontierHandoff passes explicit limit and follows cursor past 100
   assert.equal(loaded?.notes, "rotation-101");
 });
 
-void test("loadFrontierHandoff fallback scan finds s200 even when s199 is missing", async () => {
+void test("loadFrontierHandoff uses targeted idPrefix lookup without full-graph scan and finds s200 when s199 is missing", async () => {
   const rows = new Map<string, { id: string; fact: unknown }>();
+  for (let i = 0; i < 50; i++) {
+    rows.set(`node:unrelated:${String(i)}`, { id: `node:unrelated:${String(i)}`, fact: { kind: "node" } });
+  }
+  const unfilteredCalls: unknown[] = [];
   const makeState = () =>
     ({
       ops: {
@@ -1755,13 +1759,21 @@ void test("loadFrontierHandoff fallback scan finds s200 even when s199 is missin
             return Promise.resolve({ outcome: "committed" });
           }
           if (name === "graph.read") {
-            const { ids, limit, cursor } = input as { ids?: string[]; limit?: number; cursor?: string };
+            const { ids, idPrefix, limit, cursor } = input as {
+              ids?: string[];
+              idPrefix?: string;
+              limit?: number;
+              cursor?: string;
+            };
+            if (!ids && !idPrefix) unfilteredCalls.push(input);
             const matched = ids
               ? ids.flatMap((id) => {
                   const row = rows.get(id);
                   return row ? [row] : [];
                 })
-              : [...rows.values()];
+              : idPrefix
+                ? [...rows.values()].filter((row) => row.id.startsWith(idPrefix))
+                : [...rows.values()];
             const pageSize = Math.min(limit ?? 100, 100);
             const offset = cursor ? Number(cursor) : 0;
             const slice = matched.slice(offset, offset + pageSize);
@@ -1799,6 +1811,7 @@ void test("loadFrontierHandoff fallback scan finds s200 even when s199 is missin
   }
   const emptyReaderCtx = { cache: new Map<string, FillFrontierHandoff>() };
   const loaded = await loadFrontierHandoff(emptyReaderCtx, makeState(), scope, "run-gap", "agent");
-  assert.equal(loaded?.sessionNumber, 200, "Fallback scan must find s200 despite missing s199");
+  assert.equal(unfilteredCalls.length, 0, "loadFrontierHandoff must never issue an unfiltered graph.read");
+  assert.equal(loaded?.sessionNumber, 200, "Targeted idPrefix lookup must find s200 despite missing s199");
   assert.equal(loaded?.notes, "gap-200");
 });

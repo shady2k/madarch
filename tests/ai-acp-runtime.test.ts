@@ -244,3 +244,51 @@ void test("ACP session notify queues warning for turn boundary without concurren
     },
   );
 });
+
+void test("ACP hung boundary notify prompt aborts cleanly on deadline signal", async () => {
+  const runId = "acp-notify-abort";
+  const ac = new AbortController();
+  let promptCalls = 0;
+  let aborted = false;
+  await withAcp(
+    async ({ notify }) => {
+      promptCalls += 1;
+      if (promptCalls === 1) {
+        await notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "main-ok" } });
+        return { stopReason: "end_turn" };
+      }
+      // Simulate a provider that hangs on the warning prompt and ignores session/cancel.
+      setTimeout(() => {
+        aborted = true;
+        ac.abort(new Error("deadline"));
+      }, 40);
+      return await new Promise<never>(() => {});
+    },
+    {},
+    async (ai) => {
+      const session = await ai.open(
+        { runId, goal: "fill", tools: TOOLS, principal: mkPrincipal(runId), executeTool: () => Promise.resolve({}) },
+        sig(),
+      );
+      try {
+        let sent = false;
+        const res = await session.run(
+          {
+            onEvent: (ev) => {
+              if (ev.kind === "message" && !sent) {
+                sent = true;
+                void session.notify!("context_warn_70: flush before 80%");
+              }
+            },
+          },
+          ac.signal,
+        );
+        assert.equal(promptCalls, 2, "Mock agent must receive the boundary notify prompt");
+        assert.equal(aborted, true, "Abort signal must interrupt the hung notify prompt");
+        assert.equal(res.outcome, "cancelled");
+      } finally {
+        await session.close();
+      }
+    },
+  );
+});

@@ -254,22 +254,19 @@ export async function loadFrontierHandoff(
       if (!hitEndOfWindow) break;
       nextSession = maxChecked + 1;
     }
-    // Fallback scan when cache is empty without assuming contiguous session numbers (handles gaps like missing s199 before s200).
+    // Targeted prefix lookup avoids full-graph scans on empty caches and handles non-contiguous session numbers.
     if (!cached && !s.signal.aborted) {
       let cursor: string | undefined;
       const seenCursors = new Set<string>();
       do {
-        const query = cursor ? { limit: HANDOFF_READ_BATCH, cursor } : { limit: HANDOFF_READ_BATCH };
+        const query = cursor
+          ? { idPrefix: prefix, limit: HANDOFF_READ_BATCH, cursor }
+          : { idPrefix: prefix, limit: HANDOFF_READ_BATCH };
         const page = (await s.ops.invoke("graph.read", query, s.signal).catch(() => undefined)) as
           | { items?: readonly { id?: string; fact?: unknown }[]; cursor?: string }
           | undefined;
         for (const item of page?.items ?? []) {
-          if (
-            item.id &&
-            (item.id === baseId || item.id.startsWith(prefix)) &&
-            item.fact &&
-            typeof item.fact === "object"
-          ) {
+          if (item.id && item.id.startsWith(prefix) && item.fact && typeof item.fact === "object") {
             const { type: _, ...rest } = item.fact as Record<string, unknown>;
             void _;
             const candidate = rest as unknown as F.FillFrontierHandoff;

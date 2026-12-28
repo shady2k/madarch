@@ -51,6 +51,7 @@ export const readSchema = {
   additionalProperties: false,
   properties: {
     ids: { type: "array", items: nonEmpty, maxItems: 200 },
+    idPrefix: nonEmpty,
     cursor: nonEmpty,
     limit: { type: "integer", minimum: 1, maximum: 1000 },
     asOf: { type: "string", minLength: 1 },

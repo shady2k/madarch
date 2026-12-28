@@ -281,6 +281,8 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
     },
     read: (scope) => Promise.resolve([...(rows.get(scope.graphId)?.values() ?? [])]),
     getByIds: ({ graphId }, ids) => Promise.resolve(ids.flatMap((id) => rows.get(graphId)?.get(id) ?? [])),
+    getByIdPrefix: ({ graphId }, prefix) =>
+      Promise.resolve([...(rows.get(graphId)?.values() ?? [])].filter((r) => r.id.startsWith(prefix))),
     listEvents: (scope, q) => Promise.resolve(queryEvents(events.get(scope.graphId), q)),
   };
 }

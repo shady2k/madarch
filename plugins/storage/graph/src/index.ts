@@ -213,6 +213,8 @@ function createPgGraphStorage(
     readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
     getByIds: (scope, ids, signal) =>
       ids.length ? readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]) : Promise.resolve([]),
+    getByIdPrefix: (scope, prefix, signal) =>
+      prefix.length ? readTx(signal, SQL.SELECT_BY_ID_PREFIX, [scope.graphId, prefix]) : Promise.resolve([]),
     listEvents: (sc, q, sig) =>
       svc.eventLog ? svc.eventLog.list({ workspaceId: sc.graphId, ...q }, sig) : Promise.resolve({ items: [] }),
   };

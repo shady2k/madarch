@@ -112,17 +112,20 @@ export async function executeAcpPrompt(
     s.promptActive = true;
     s.inNotifyPrompt = true;
     try {
-      const notifyResp = await conn.agent.request<ACP.PromptResponse>(ACP.methods.agent.session.prompt, {
-        sessionId: created.sessionId,
-        prompt: [{ type: "text" as const, text: safePrompt(message, {}) }],
-      });
+      const notifyResp = await raceAbort(
+        conn.agent.request<ACP.PromptResponse>(ACP.methods.agent.session.prompt, {
+          sessionId: created.sessionId,
+          prompt: [{ type: "text" as const, text: safePrompt(message, {}) }],
+        }),
+        sig,
+      );
       const notifySample = extractUsageSample(notifyResp?._meta);
       if (notifySample) {
         s.samples.push(notifySample);
         await emit(s, { kind: "usage", usage: notifySample });
       }
     } finally {
-      await s.chain;
+      await raceAbort(s.chain, sig).catch(() => undefined);
       s.inNotifyPrompt = false;
       s.promptActive = false;
     }
