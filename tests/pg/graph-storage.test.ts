@@ -581,7 +581,7 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
       returnedRows = 0;
       const rightAfterTextRevoke = await g.read(
         sc,
-        { idPrefix: textPrefix, limit: 1, asOf: "2026-05-01T12:00:00Z", includeJustifications: true },
+        { idPrefix: textPrefix, limit: 1, asOf: "2026-05-02T01:00:00Z", includeJustifications: true },
         NO_ABORT(),
       );
       assert.deepEqual(
@@ -612,67 +612,86 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
   }
 });
 
-void test("postgres idPrefix matches read-by-ids on ambiguous local midnight under TZ=America/Havana", async () => {
-  const script = `
-    import assert from "node:assert/strict";
-    import { createKernel } from "./packages/kernel/src/bootstrap.ts";
-    import { graph, graphStorage, GRAPH_EVENTS } from "./packages/contracts/graph/src/index.ts";
-    import { storage } from "./packages/contracts/storage/src/index.ts";
-    import { createGraph } from "./plugins/data/graph/src/index.ts";
-    import { createPostgres } from "./plugins/storage/postgres/src/index.ts";
-    import { createPostgresGraphStorage } from "./plugins/storage/graph/src/index.ts";
-    const url = process.env.MADARCH_TEST_PG_URL;
-    const abort = () => new AbortController().signal;
-    const sc = { graphId: "dst_" + crypto.randomUUID(), subject: "alice", revision: "1" };
-    const prefix = "dst-fact:";
-    const validId = prefix + "valid";
-    const revokedId = prefix + "revoked";
-    const kernel = createKernel({
-      plugins: [
-        createPostgres({ connectionString: url, max: 2, applicationName: "madarch_dst_midnight" }),
-        createPostgresGraphStorage(),
-        createGraph(),
-      ],
-      grants: {
-        postgres: { read: [], provide: [storage] },
-        "graph-storage-postgres": { read: [storage], provide: [graphStorage] },
-        "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-      },
-    });
-    await kernel.start();
-    try {
-      await kernel.use(graph, async (g) => {
-        await g.apply(sc, "seed", [
-          { kind: "support", value: { id: validId, fact: { kind: "node", value: { id: "v", entityType: "t" } }, validFrom: "Nov 1, 2026" } },
-          { kind: "support", value: { id: revokedId, fact: { kind: "node", value: { id: "r", entityType: "t" } }, validFrom: "Jan 1, 2026" } },
-          { kind: "revoke", value: { id: revokedId, revokedAt: "Nov 1, 2026" } },
-        ], abort());
-        for (const asOf of ["2026-11-01T03:30:00Z", "2026-11-01T04:30:00Z", "2026-11-01T05:30:00Z"]) {
-          const byIds = await g.read(sc, { ids: [validId, revokedId], asOf, includeJustifications: true }, abort());
-          const byPrefix = await g.read(sc, { idPrefix: prefix, limit: 10, asOf, includeJustifications: true }, abort());
-          const idsOut = byIds.items.map((item) => item.id).sort();
-          const prefixOut = byPrefix.items.map((item) => item.id).sort();
-          assert.deepEqual(prefixOut, idsOut, "idPrefix and ids diverged at " + asOf);
-        }
-        const mid = await g.read(sc, { idPrefix: prefix, limit: 10, asOf: "2026-11-01T04:30:00Z", includeJustifications: true }, abort());
-        assert.deepEqual(mid.items.map((item) => item.id), [validId]);
+void test("postgres idPrefix matches read-by-ids on ambiguous local midnight under TZ=America/Havana and TZ=Antarctica/Casey", async () => {
+  const cases = [
+    {
+      tz: "America/Havana",
+      date: "Nov 1, 2026",
+      times: ["2026-11-01T03:30:00Z", "2026-11-01T04:30:00Z", "2026-11-01T05:30:00Z"],
+      mid: "2026-11-01T04:30:00Z",
+    },
+    {
+      tz: "Antarctica/Casey",
+      date: "Mar 5, 2010",
+      times: ["2010-03-04T12:30:00Z", "2010-03-04T13:30:00Z", "2010-03-04T15:30:00Z", "2010-03-04T16:30:00Z"],
+      mid: "2010-03-04T13:30:00Z",
+    },
+  ];
+  for (const tc of cases) {
+    const script = `
+      import assert from "node:assert/strict";
+      import { createKernel } from "./packages/kernel/src/bootstrap.ts";
+      import { graph, graphStorage, GRAPH_EVENTS } from "./packages/contracts/graph/src/index.ts";
+      import { storage } from "./packages/contracts/storage/src/index.ts";
+      import { createGraph } from "./plugins/data/graph/src/index.ts";
+      import { createPostgres } from "./plugins/storage/postgres/src/index.ts";
+      import { createPostgresGraphStorage } from "./plugins/storage/graph/src/index.ts";
+      const url = process.env.MADARCH_TEST_PG_URL;
+      const dateStr = ${JSON.stringify(tc.date)};
+      const times = ${JSON.stringify(tc.times)};
+      const midAt = ${JSON.stringify(tc.mid)};
+      const abort = () => new AbortController().signal;
+      const sc = { graphId: "dst_" + crypto.randomUUID(), subject: "alice", revision: "1" };
+      const prefix = "dst-fact:";
+      const validId = prefix + "valid";
+      const revokedId = prefix + "revoked";
+      const kernel = createKernel({
+        plugins: [
+          createPostgres({ connectionString: url, max: 2, applicationName: "madarch_dst_midnight" }),
+          createPostgresGraphStorage(),
+          createGraph(),
+        ],
+        grants: {
+          postgres: { read: [], provide: [storage] },
+          "graph-storage-postgres": { read: [storage], provide: [graphStorage] },
+          "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+        },
       });
-    } finally {
-      await kernel.stop();
-    }
-  `;
-  const proc = Bun.spawn([process.execPath, "-e", script], {
-    cwd: process.cwd(),
-    env: { ...process.env, TZ: "America/Havana", MADARCH_TEST_PG_URL: PG_URL },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [exitCode, stdout, stderr] = await Promise.all([
-    proc.exited,
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-  ]);
-  assert.equal(exitCode, 0, `TZ=America/Havana child failed:\nstdout: ${stdout}\nstderr: ${stderr}`);
+      await kernel.start();
+      try {
+        await kernel.use(graph, async (g) => {
+          await g.apply(sc, "seed", [
+            { kind: "support", value: { id: validId, fact: { kind: "node", value: { id: "v", entityType: "t" } }, validFrom: dateStr } },
+            { kind: "support", value: { id: revokedId, fact: { kind: "node", value: { id: "r", entityType: "t" } }, validFrom: "Jan 1, 2000" } },
+            { kind: "revoke", value: { id: revokedId, revokedAt: dateStr } },
+          ], abort());
+          for (const asOf of times) {
+            const byIds = await g.read(sc, { ids: [validId, revokedId], asOf, includeJustifications: true }, abort());
+            const byPrefix = await g.read(sc, { idPrefix: prefix, limit: 10, asOf, includeJustifications: true }, abort());
+            const idsOut = byIds.items.map((item) => item.id).sort();
+            const prefixOut = byPrefix.items.map((item) => item.id).sort();
+            assert.deepEqual(prefixOut, idsOut, "idPrefix and ids diverged at " + asOf);
+          }
+          const mid = await g.read(sc, { idPrefix: prefix, limit: 10, asOf: midAt, includeJustifications: true }, abort());
+          assert.deepEqual(mid.items.map((item) => item.id), [validId]);
+        });
+      } finally {
+        await kernel.stop();
+      }
+    `;
+    const proc = Bun.spawn([process.execPath, "-e", script], {
+      cwd: process.cwd(),
+      env: { ...process.env, TZ: tc.tz, MADARCH_TEST_PG_URL: PG_URL },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [exitCode, stdout, stderr] = await Promise.all([
+      proc.exited,
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ]);
+    assert.equal(exitCode, 0, `TZ=${tc.tz} child failed:\nstdout: ${stdout}\nstderr: ${stderr}`);
+  }
 });
 
 void test("postgres idPrefix lookup uses the C-collated B-tree range index under a generic plan", async () => {

@@ -149,7 +149,6 @@ const isRolledBackError = (cause: unknown): cause is Error =>
   cause instanceof Error && (cause as { outcome?: unknown }).outcome === "rolled_back";
 const SQL_DATE =
   "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?(Z|[+-](0[0-9]|1[0-5]):[0-5][0-9])$";
-const JS_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 async function query(svc: Storage, sig: AbortSignal, sql: string, params: readonly unknown[]) {
   const res = await svc.transaction(sig, async (tx) => (await tx.query(sql, params)).rows);
   if (res.outcome !== "committed") throw new Error("Graph read failed");
@@ -234,7 +233,7 @@ function createPgGraphStorage(
       if (afterId !== undefined) params.push(afterId);
       if (upper !== null) params.push(upper);
       params.push(limit);
-      if (at !== undefined) params.push(new Date(at).toISOString(), SQL_DATE, JS_TIME_ZONE);
+      if (at !== undefined) params.push(new Date(at).toISOString(), SQL_DATE);
       return readTx(signal, SQL.selectByIdPrefix(upper === null, afterId !== undefined, at !== undefined), params);
     },
     listEvents: (sc, q, sig) =>
