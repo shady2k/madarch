@@ -43,6 +43,7 @@ interface UiButtonCommonProps extends UiHtmlProps {
   readonly disabledReason?: string;
   readonly fit?: boolean;
   readonly fullWidth?: boolean;
+  readonly selectable?: boolean;
   readonly icon?: string;
   readonly iconTone?: "default" | "muted";
   readonly trailing?: unknown;
@@ -199,6 +200,7 @@ export interface UiDisclosureProps {
   readonly appearance?: "card" | "plain";
   readonly label: string;
   readonly defaultOpen?: boolean;
+  readonly collapsible?: boolean;
   readonly children?: unknown;
 }
 

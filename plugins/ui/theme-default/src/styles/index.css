@@ -5872,23 +5872,6 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   font-size: var(--fs-small);
   text-align: start;
   white-space: normal;
-  user-select: text;
-  transition:
-    background-color 150ms,
-    color 150ms;
-}
-
-.ui-entity-page [data-slot="record-steps"] .record-step-row[role="button"] {
-  cursor: pointer;
-}
-
-.ui-entity-page [data-slot="record-steps"] .record-step-row[role="button"]:hover {
-  background: var(--surface-hover);
-}
-
-.ui-entity-page [data-slot="record-steps"] .record-step-row:focus-visible {
-  outline: 2px solid var(--color-ink);
-  outline-offset: 2px;
 }
 
 .ui-entity-page [data-slot="record-steps"] .record-step-row[aria-current="step"] {
