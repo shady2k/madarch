@@ -18,7 +18,7 @@ const unwrapDetail = (res: unknown, entityField?: string) => {
   return isRecord(inner) ? inner : undefined;
 };
 
-async function verifyParentAccess(
+export async function verifyParentAccess(
   ref: { readonly entityKind: string; readonly id: string },
   reads: readonly OperationDescriptor[],
   invoke: NonNullable<OperationContext["invoke"]>,

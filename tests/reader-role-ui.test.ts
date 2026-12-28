@@ -9,6 +9,7 @@ import { PRODUCT_MANAGEMENT_PRESET as PM } from "../plugins/preset/product-manag
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import ReaderRoleSwitcher from "../plugins/ui/reader-role-switcher/src/browser.tsx";
+import WorkspaceSettingsPlugin from "../plugins/ui/workspace-settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -21,6 +22,18 @@ const resetRole = () => {
   readerRole.sync();
 };
 afterEach(resetRole);
+
+const expectedRoles = [
+  ["all", "All"],
+  ["analyst", "Analyst"],
+  ["architect", "Architect"],
+  ["developer", "Developer"],
+  ["product", "Product"],
+  ["tester", "Tester"],
+  ["designer", "Designer"],
+  ["operations", "Operations"],
+  ["security", "Security"],
+] as const;
 
 function ChoiceMenu({ props }: UiReactComponentProps<UiChoiceMenuProps>) {
   if (!props) return null;
@@ -82,24 +95,21 @@ void test("header role switcher reads the page role set, persists changes and hi
   assert.equal(select.getAttribute("aria-label"), "Reading role");
   assert.deepEqual(
     [...select.options].map((opt) => [opt.value, opt.textContent]),
-    [
-      ["all", "All"],
-      ["analyst", "Analyst"],
-      ["architect", "Architect"],
-      ["developer", "Developer"],
-    ],
+    expectedRoles,
   );
   assert.equal(select.value, "all");
 
-  await changeSelect(select, "architect");
-  assert.deepEqual(stored(), { readerRole: "architect", chosen: true });
-  assert.deepEqual(readerRole.read(), { role: "architect", chosen: true });
-  assert.equal(select.value, "architect");
+  for (const [role] of expectedRoles) {
+    await changeSelect(select, role);
+    assert.deepEqual(stored(), { readerRole: role, chosen: true });
+    assert.deepEqual(readerRole.read(), { role, chosen: true });
+    assert.equal(select.value, role);
+  }
 
   const reloaded = await renderRoleNode();
   const restored = reloaded.querySelector<HTMLSelectElement>('select[data-testid="role-switcher"]');
   assert.ok(restored);
-  assert.equal(restored.value, "architect");
+  assert.equal(restored.value, "security");
 });
 
 function StubHeader({ props }: { readonly props?: Record<string, unknown> }) {
@@ -130,6 +140,12 @@ async function mountSettings(withRoles: boolean): Promise<HTMLElement> {
     { ...react, url: "/ui/header.js", componentId: "ui.page-header", render: StubHeader },
     { ...react, url: "/ui/button.js", componentId: "ui.button", render: StubButton },
     { ...react, url: "/ui/tabs.js", componentId: "ui.tabs", render: StubTabs },
+    {
+      ...react,
+      url: "/ui/workspace-settings.js",
+      componentId: "ui.workspace-settings",
+      render: WorkspaceSettingsPlugin,
+    },
   ]);
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
@@ -160,11 +176,13 @@ void test("personal settings reads roles from the workspace context, not templat
 
   const host = await mountSettings(true);
   assert.ok(host.textContent.includes("Reading role"));
-  const analyst = [...host.querySelectorAll("button")].find((button) => button.textContent.trim() === "Analyst");
-  assert.ok(analyst);
-  await SharedReact.act(() => {
-    analyst.click();
-  });
-  assert.deepEqual(stored(), { readerRole: "analyst", chosen: true });
-  assert.deepEqual(readerRole.read(), { role: "analyst", chosen: true });
+  for (const [role, label] of expectedRoles) {
+    const button = [...host.querySelectorAll("button")].find((entry) => entry.textContent.trim() === label);
+    assert.ok(button, label);
+    await SharedReact.act(() => {
+      button.click();
+    });
+    assert.deepEqual(stored(), { readerRole: role, chosen: true });
+    assert.deepEqual(readerRole.read(), { role, chosen: true });
+  }
 });

@@ -1,10 +1,10 @@
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
-import { workspaceState, type WorkspaceStateStore } from "@madarch/contract-workspace-state";
+import { workspaceState, type RawWorkspaceRecord, type WorkspaceStateStore } from "@madarch/contract-workspace-state";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationProvider } from "@madarch/contract-operations";
-import { catalogLookup, enabledPlugins } from "./composition.ts";
+import { catalogLookup, enabledPlugins, recordPlugins } from "./composition.ts";
 import { readOps, writeOps, type WorkspaceOptions, type CatalogLookup } from "./operations.ts";
-import { createWorkspaceStore } from "./store.ts";
+import { createWorkspaceStore, freezeRecord } from "./store.ts";
 
 export const workspaceOperations: ServiceToken<OperationProvider> = {
   name: "operations.provider.workspace",
@@ -34,6 +34,20 @@ function workspacePlugin(
       ctx.provide(workspaceOperations, Object.freeze({ owner: "workspace", prefix: "workspace", operations }));
     },
   };
+}
+
+function resolveRecordPlugins(
+  raw: RawWorkspaceRecord,
+  catalog: CatalogLookup | undefined,
+  policy: WorkspaceOptions["policy"],
+) {
+  const record = freezeRecord(raw, false);
+  try {
+    if (!catalog) throw new Error("Marketplace catalog unavailable");
+    return recordPlugins(record, catalog().builtin(), policy ?? {});
+  } catch {
+    return new Set(policy?.required?.keys());
+  }
 }
 
 export function createWorkspace(options: Omit<WorkspaceOptions, "store"> & { readonly stateFile: string }) {
@@ -67,7 +81,10 @@ export function createWorkspace(options: Omit<WorkspaceOptions, "store"> & { rea
     template: (id: string) => (id ? store.get(id)?.template : undefined),
     lastWorkspaceId: () => store.lastWorkspaceId(),
     contentLanguage: (workspaceId: string) => (workspaceId ? store.get(workspaceId)?.contentLanguage : undefined),
+    translationLanguages: (id: string) => store.get(id)?.translationLanguages ?? [],
+    idPrefixes: (workspaceId: string) => (workspaceId ? store.get(workspaceId)?.idPrefixes : undefined),
     enabledPlugins: (id: string) => enabledPlugins(store, id, catalog, options.policy ?? {}),
+    enabledPluginsForRecord: (raw: RawWorkspaceRecord) => resolveRecordPlugins(raw, catalog, options.policy),
   };
 }
 
@@ -84,10 +101,14 @@ function workspaceSources(storage: () => WorkspaceStateStore, stateFile: string)
   return {
     list: (id: string) => items(storage().read(stateFile).sources, id),
     update(id: string, change: (sources: readonly unknown[]) => readonly unknown[]) {
-      storage().transact(stateFile, (state) => {
+      const current = storage();
+      const apply = (state: ReturnType<WorkspaceStateStore["read"]>) => {
         if (!state.workspaces.some((item) => item.id === id)) throw new Error("Workspace not found");
         state.sources = { ...state.sources, [id]: change(items(state.sources, id)) };
-      });
+      };
+      if (current.transactAsync) return current.transactAsync(stateFile, apply);
+      current.transact(stateFile, apply);
+      return Promise.resolve();
     },
   };
 }

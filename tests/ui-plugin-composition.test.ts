@@ -143,7 +143,7 @@ void test("theme-default serves local woff2 fonts via existing /ui/theme/ route 
     assert.doesNotMatch(css, /url\("\/ui\/theme\/GeistVariable/);
     assert.doesNotMatch(css, /SF[\s-]?Pro/i);
     assert.match(css, /url\("\/ui\/theme\/GeistMonoVariable\.woff2"\)/);
-    assert.match(css, /url\("\/ui\/theme\/SourceSerif4Variable-Roman\.woff2"\)/);
+    assert.doesNotMatch(css, /--font-serif|Source\s*Serif/i);
     assert.doesNotMatch(css, /\bmain h2\s*\{/);
     assert.match(css, /\.shell-search \.shell-field\s*\{\s*display:\s*none;/);
     assert.doesNotMatch(css, /\.shell-search \.shell-search-input\s*\{\s*display:\s*none;/);
@@ -152,9 +152,8 @@ void test("theme-default serves local woff2 fonts via existing /ui/theme/ route 
     const monoRes = await fetch(`${base}/ui/theme/GeistMonoVariable.woff2`);
     assert.equal(monoRes.status, 200);
     assert.match(monoRes.headers.get("content-type") ?? "", /font\/woff2/);
-    const serifRes = await fetch(`${base}/ui/theme/SourceSerif4Variable-Roman.woff2`);
-    assert.equal(serifRes.status, 200);
-    assert.match(serifRes.headers.get("content-type") ?? "", /font\/woff2/);
+    assert.equal((await fetch(`${base}/ui/theme/SourceSerif4Variable-Roman.woff2`)).status, 404);
+    assert.equal((await fetch(`${base}/ui/theme/SourceSerif4Variable-Italic.woff2`)).status, 404);
     assert.equal((await fetch(`${base}/ui/theme/../index.ts`)).status, 404);
   } finally {
     await server.stop().catch(() => {});

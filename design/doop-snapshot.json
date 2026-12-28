@@ -345,10 +345,6 @@
       "light": "1920px"
     },
     {
-      "name": "--font-serif",
-      "light": "\"Source Serif 4\", Georgia, serif"
-    },
-    {
       "name": "--font-sans",
       "light": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Inter, ui-sans-serif, system-ui, sans-serif"
     },
