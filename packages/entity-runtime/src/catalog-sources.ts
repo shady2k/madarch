@@ -260,6 +260,38 @@ export const catalogSources = {
     url: "https://www.asyncapi.com/docs/reference/specification/v3.0.0",
     kind: "adapted",
   },
+  "w3c.org.units": {
+    publisher: "W3C",
+    document: "The Organization Ontology",
+    version: "2014-01-16",
+    locator: "Organizations and organizational units",
+    url: "https://www.w3.org/TR/vocab-org/",
+    kind: "adapted",
+  },
+  "backstage.catalog.membership": {
+    publisher: "Backstage",
+    document: "Software Catalog",
+    version: "v1alpha1",
+    locator: "Well-known relations: memberOf and hasMember",
+    url: "https://backstage.io/docs/features/software-catalog/well-known-relations",
+    kind: "adapted",
+  },
+  "backstage.catalog.system-model": {
+    publisher: "Backstage",
+    document: "Software Catalog",
+    version: "v1alpha1",
+    locator: "System model",
+    url: "https://backstage.io/docs/features/software-catalog/system-model",
+    kind: "adapted",
+  },
+  "ddd.reference": {
+    publisher: "Domain Language",
+    document: "Domain-Driven Design Reference",
+    version: "2015",
+    locator: "Bounded Context",
+    url: "https://www.domainlanguage.com/ddd/reference/",
+    kind: "adapted",
+  },
 } as const satisfies Readonly<Record<string, CatalogSource>>;
 
 export type CatalogSourceId = keyof typeof catalogSources;

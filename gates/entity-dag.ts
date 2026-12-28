@@ -221,6 +221,12 @@ const SOURCE_REQUIRED_TYPES = new Set([
   "table",
   "api-operation",
   "contract",
+  "organization",
+  "team",
+  "person",
+  "domain",
+  "product",
+  "bounded-context",
 ]);
 
 function checkSources(item: Declaration, report: (item: Declaration, message: string) => void): void {
