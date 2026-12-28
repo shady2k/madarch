@@ -9,7 +9,6 @@ import {
   type UiProgressBreakdownProps,
   type UiProgressMetric,
   type UiProgressSegment,
-  type UiProgressValue,
   type UiRecordInspectorProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -41,12 +40,6 @@ function runAction({ snapshot, onStart, onStop, onRestart }: RunProgressProps) {
   if (!run) return { callback: onStart, label: t("start") };
   if (run.status === "queued" || run.status === "running") return { callback: onStop, label: t("stop-run") };
   return { callback: onRestart, label: t("restart-run") };
-}
-
-function planProgress(nodes: RunProgressSnapshot["nodes"]): UiProgressValue | undefined {
-  if (!nodes?.length) return undefined;
-  const done = nodes.filter((node) => node.status === "done").length;
-  return { value: done, max: nodes.length, label: t("run-plan") };
 }
 
 function InspectorActions(props: RunProgressProps): ReactElement {
@@ -117,13 +110,11 @@ function RunInspector(props: RunProgressProps): ReactElement {
   const { context, snapshot } = props;
   const Inspector = context.component<UiRecordInspectorProps>("ui.record-inspector");
   const run = snapshot.run;
-  const progress = planProgress(snapshot.nodes);
   return (
     <Inspector
       title={snapshot.title}
       {...(run ? { badge: t(run.status) } : {})}
       facts={runFacts(context, snapshot)}
-      {...(progress ? { progress } : {})}
       actions={<InspectorActions {...props} />}
     />
   );
