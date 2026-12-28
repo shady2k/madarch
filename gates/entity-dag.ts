@@ -79,6 +79,12 @@ const REQUIRED_BRIDGES: readonly RequiredBridge[] = [
   { from: "acceptance-criterion", relation: "verifies", to: "api-operation" },
   { from: "acceptance-criterion", relation: "verifies", to: "service" },
   { from: "acceptance-criterion", relation: "verifies", to: "module" },
+  { from: "role", relation: "partOf", to: "product" },
+  { from: "role", relation: "partOf", to: "software-system" },
+  { from: "role", relation: "partOf", to: "organization" },
+  { from: "persona", relation: "partOf", to: "product" },
+  { from: "persona", relation: "partOf", to: "software-system" },
+  { from: "persona", relation: "partOf", to: "organization" },
 ];
 
 function checkDuplicateRelations(item: Declaration, report: (item: Declaration, message: string) => void): void {
