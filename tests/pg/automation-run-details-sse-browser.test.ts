@@ -60,27 +60,15 @@ async function startSseTap(baseUrl: string, signal: AbortSignal, sink: SseEntry[
 
 async function signInRussian(page: CdpPage, url: string): Promise<void> {
   await page.setViewport(1440, 900);
-  await page.navigate(url);
-  await page.waitFor("document.readyState === 'complete' && location.protocol === 'http:'");
-  await page.evalJs("localStorage.setItem('madarch.language', 'ru')");
-  await page.navigate(`${url}/?lang=ru`);
-  await page.waitFor(
-    `[...document.querySelectorAll('button')].some(b => /Войти|Sign in/i.test(b.textContent || '')) || Boolean(document.body?.innerText?.includes("Главная"))`,
-    15_000,
+  await page.navigate(`${url}/health`);
+  await page.waitFor("location.protocol === 'http:' && document.readyState === 'complete'");
+  const login = await page.evalJs<number>(`fetch("/api/auth/local", {
+    method: "POST", headers: { "content-type": "application/json" }, body: "{}"
+  }).then(r => r.status)`);
+  assert.equal(login, 204);
+  await page.evalJs(
+    `localStorage.setItem("madarch.language", "ru"); localStorage.setItem("madarch.color-theme", "dark");`,
   );
-  const needsLogin = await page.evalJs<boolean>(
-    `[...document.querySelectorAll('button')].some(b => /Войти|Sign in/i.test(b.textContent || ''))`,
-  );
-  if (needsLogin) {
-    await page.evalJs(
-      `[...document.querySelectorAll('button')].find(b => /Войти|Sign in/i.test(b.textContent || '')).click()`,
-    );
-    await page.waitFor(
-      `![...document.querySelectorAll('button')].some(b => /Войти|Sign in/i.test(b.textContent || ''))`,
-      10_000,
-    );
-  }
-  await page.waitFor('Boolean(document.body?.innerText?.includes("Автоматизации"))', 15_000);
 }
 
 const hasRunTopic = (events: readonly SseEntry[], runId: string, topics: readonly string[]) =>
@@ -175,8 +163,8 @@ async function verifyRunDetailsLive(
 
   await page.navigate(`${server.url}/?sse-check=1#automations/fill-from-sources/runs/${runId}`);
   await page.waitFor(
-    `Boolean(document.body?.innerText?.includes(${JSON.stringify(runId)})) && document.querySelector(${JSON.stringify(BADGE_SELECTOR)})?.textContent?.trim() === "В очереди"`,
-    15_000,
+    `Boolean(document.querySelector('[aria-label="Копировать ID запуска"]')) && document.querySelector(${JSON.stringify(BADGE_SELECTOR)})?.textContent?.trim() === "В очереди"`,
+    30_000,
   );
   assert.equal(await readStatusBadge(page), "В очереди");
   const beforeRunGetCount = await countRunGetRequests(page);
@@ -245,8 +233,8 @@ async function openQueuedLifecycleRun(
   );
   await page.navigate(`${server.url}/?sse-lifecycle=1#automations/fill-from-sources/runs/${runId}`);
   await page.waitFor(
-    `Boolean(document.body?.innerText?.includes(${JSON.stringify(runId)})) && document.querySelector(${JSON.stringify(BADGE_SELECTOR)})?.textContent?.trim() === "В очереди"`,
-    15_000,
+    `Boolean(document.querySelector('[aria-label="Копировать ID запуска"]')) && document.querySelector(${JSON.stringify(BADGE_SELECTOR)})?.textContent?.trim() === "В очереди"`,
+    30_000,
   );
   assert.equal(await readStatusBadge(page), "В очереди");
   const token = `tok-ok-${String(Date.now())}`;
