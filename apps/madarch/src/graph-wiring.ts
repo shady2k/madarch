@@ -40,7 +40,12 @@ const resolveScope = (
   revision: ctx.revision,
 });
 
-function storageWiring(isPg: boolean, isEventRegistered?: (topic: string) => boolean, live = false) {
+function storageWiring(
+  isPg: boolean,
+  translationEnabled: (workspaceId: string) => boolean,
+  isEventRegistered?: (topic: string) => boolean,
+  live = false,
+) {
   if (!isPg) {
     return {
       plugins: [createMemoryGraphStorage()],
@@ -52,7 +57,7 @@ function storageWiring(isPg: boolean, isEventRegistered?: (topic: string) => boo
   const graphPlugin = createPostgresGraphStorage(true, isEventRegistered, live, (tx, delivery) =>
     delivery.subscriptionId === "automation.event"
       ? hasAutomationTopicInterest(tx, delivery.event.workspaceId, delivery.event.topic)
-      : Promise.resolve(true),
+      : Promise.resolve(translationEnabled(delivery.event.workspaceId)),
   );
   return {
     plugins: [graphPlugin, receipts],
@@ -123,7 +128,8 @@ function buildGraphWiring(
     live,
     fillProgress,
   );
-  const sw = storageWiring(mode === "postgres", isEventRegistered, live);
+  const translates = (ws: string) => enabled(ws, "translation") && start.workspace.hasTranslationTargets(ws);
+  const sw = storageWiring(mode === "postgres", translates, isEventRegistered, live);
   const [gOps, evOps] = buildGraphOps(host, fillPrefixes(entities.providers), eventCatalog);
   return {
     plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ...entities.plugins, ...fill.plugins],
