@@ -1,0 +1,22 @@
+{
+  "description": "Продуктовая гипотеза и критерий проверки",
+  "field-identifier": "Код",
+  "field-result": "Результат",
+  "field-statement": "Формулировка гипотезы",
+  "field-status": "Статус",
+  "field-successCriterion": "Критерий успеха",
+  "field-title": "Название",
+  "menu": "Гипотезы",
+  "rel-appliesTo:forward": "Относится к",
+  "rel-appliesTo:inverse": "Имеет гипотезу",
+  "rel-dependsOn:forward": "Зависит от",
+  "rel-dependsOn:inverse": "Блокирует",
+  "rel-documents:forward": "Документирует",
+  "rel-documents:inverse": "Документируется",
+  "rel-refines:forward": "Уточняет",
+  "rel-refines:inverse": "Уточняется",
+  "rel-verifies:forward": "Проверяет",
+  "rel-verifies:inverse": "Проверяется",
+  "space": "Сущности",
+  "title": "Гипотеза"
+}

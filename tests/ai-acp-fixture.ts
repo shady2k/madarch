@@ -5,6 +5,7 @@ import {
   McpOverAcpCaller,
   methods,
   ndJsonStream,
+  type NewSessionResponse,
 } from "../plugins/ai/acp/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/acp.js";
 import type { AcpChildProcess, AcpProcessSpawner } from "../plugins/ai/acp/src/process.ts";
 
@@ -69,7 +70,11 @@ const toStream = (child: FakeChild) =>
       },
     }),
   );
-function wireAgent(behavior: MockAgentBehavior, seenPrompts: string[]) {
+function wireAgent(
+  behavior: MockAgentBehavior,
+  seenPrompts: string[],
+  configOptions?: NewSessionResponse["configOptions"],
+) {
   const [caller, servers, cancelAc] = [
     new McpOverAcpCaller({ clientInfo: { name: "mock-agent", version: "1.0.0" } }),
     new Map<string, string>(),
@@ -83,7 +88,7 @@ function wireAgent(behavior: MockAgentBehavior, seenPrompts: string[]) {
     .onRequest(methods.agent.session.new, (ctx) => {
       const list = ctx.params.mcpServers as { name: string; serverId?: string }[];
       servers.set("s-1", list[0]?.serverId ?? "");
-      return { sessionId: "s-1" };
+      return { sessionId: "s-1", ...(configOptions === undefined ? {} : { configOptions }) };
     })
     .onRequest(methods.agent.session.prompt, async (ctx) => {
       const text = (ctx.params.prompt as { text?: string }[])[0]?.text ?? "";
@@ -104,7 +109,12 @@ function wireAgent(behavior: MockAgentBehavior, seenPrompts: string[]) {
 }
 export function createMockAcpSpawner(
   behavior: MockAgentBehavior,
-  opts: { unreapable?: boolean; ignoreGrace?: boolean; captureEnv?: (env: NodeJS.ProcessEnv) => void } = {},
+  opts: {
+    unreapable?: boolean;
+    ignoreGrace?: boolean;
+    configOptions?: NewSessionResponse["configOptions"];
+    captureEnv?: (env: NodeJS.ProcessEnv) => void;
+  } = {},
 ): { spawn: AcpProcessSpawner; children: MockChildCtrl[]; seenPrompts: string[] } {
   const [children, seenPrompts]: [MockChildCtrl[], string[]] = [[], []];
   const spawn: AcpProcessSpawner = (_cmd, _args, spawnOpts) => {
@@ -118,7 +128,7 @@ export function createMockAcpSpawner(
         child.finish(code, null);
       },
     });
-    wireAgent(behavior, seenPrompts).connect(toStream(child));
+    wireAgent(behavior, seenPrompts, opts.configOptions).connect(toStream(child));
     return child;
   };
   return { spawn, children, seenPrompts };

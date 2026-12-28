@@ -12,6 +12,26 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
+void test("only linked steps enter the sequence diagram; all steps remain readable", () => {
+  const sequence = readSequence({
+    participants: [{ id: "actor", label: "Actor" }],
+    steps: [
+      { id: "plain", order: 2, label: "Read the result" },
+      { id: "legacy", order: 1, label: "Save", from: "actor", to: "actor", note: "Keep this note" },
+      { id: "dangling", order: 3, label: "Notify", from: "actor", to: "missing" },
+    ],
+  });
+  assert.ok(sequence);
+  assert.deepEqual(
+    sequence.steps.map(({ id }) => id),
+    ["legacy", "plain", "dangling"],
+  );
+  assert.deepEqual(
+    sequence.diagramSteps.map(({ id, note }) => ({ id, note })),
+    [{ id: "legacy", note: "Keep this note" }],
+  );
+});
+
 void test("sanitized sequence controls retain button roles and activate by type and ID", async () => {
   const sequence = readSequence({
     participants: [

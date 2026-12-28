@@ -1,12 +1,14 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
+  sources: ["diataxis.framework"],
   prefix: "document",
   catalogId: "local.document",
   kind: "doc.document",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "doc-",
+  idPrefix: "DOC",
   summaryField: "content",
   titleField: "title",
   fields: {
@@ -51,5 +53,12 @@ export const schema = {
       authoredBy: [["document"], ["person"]],
     },
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "content", format: "markdown" },
+      { field: "commands", format: "plain" },
+    ],
+  },
 } as const;
