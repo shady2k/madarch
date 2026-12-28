@@ -22,20 +22,6 @@ export function archifyVendorFolder(
   return archifyVendorCandidates(env).find((folder) => existsSync(join(folder, ...entry)));
 }
 
-function copyTree(from: string, to: string): void {
-  for (const entry of readdirSync(from, { withFileTypes: true })) {
-    const read = join(from, entry.name);
-    const write = join(to, entry.name);
-    if (entry.isDirectory()) {
-      mkdirSync(write, { recursive: true });
-      copyTree(read, write);
-    } else {
-      mkdirSync(dirname(write), { recursive: true });
-      writeFileSync(write, readFileSync(read));
-    }
-  }
-}
-
 function collectTree(base: string, current: string, out: Record<string, string>): void {
   for (const entry of readdirSync(current, { withFileTypes: true })) {
     const full = join(current, entry.name);
@@ -68,9 +54,4 @@ export function unpackArchifyVendor(encoded: string, destination: string): void 
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, Buffer.from(data, "base64"));
   }
-}
-
-export function copyArchifyVendor(source: string, destination: string): void {
-  mkdirSync(destination, { recursive: true });
-  copyTree(source, destination);
 }

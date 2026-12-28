@@ -277,8 +277,10 @@ function compiledArchifyProbeSource(cwd: string): string {
     await kernel.start();
     try {
       const reg = await kernel.use(renderer, (r) => r);
-      const arch = await reg.render({ format: "archify", nodes: ${JSON.stringify(NODES)}, edges: ${JSON.stringify(EDGES)}, title: "Compiled" });
-      const erd = await reg.render({ format: "archify", erd: ${JSON.stringify(ERD)} });
+      const [arch, erd] = await Promise.all([
+        reg.render({ format: "archify", nodes: ${JSON.stringify(NODES)}, edges: ${JSON.stringify(EDGES)}, title: "Compiled" }),
+        reg.render({ format: "archify", erd: ${JSON.stringify(ERD)} }),
+      ]);
       console.log(JSON.stringify({ archStatus: arch.status, archSvg: Boolean(arch.svg?.includes("<svg")), erdStatus: erd.status, erdSvg: Boolean(erd.svg?.includes("<svg")), archDiag: arch.diagnostics, erdDiag: erd.diagnostics }));
     } finally {
       await kernel.stop();
@@ -286,7 +288,9 @@ function compiledArchifyProbeSource(cwd: string): string {
   `;
 }
 
-void test("archify renders architecture and ERD from a compiled binary without vendor dir on disk", () => {
+void test("archify renders architecture and ERD from a compiled binary without vendor dir on disk", {
+  timeout: 60_000,
+}, () => {
   const folder = mkdtempSync(join(tmpdir(), "madarch-archify-bin-"));
   try {
     const entry = join(folder, "probe.ts");

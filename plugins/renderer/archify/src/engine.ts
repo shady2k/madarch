@@ -7,12 +7,13 @@ import {
   ARCHIFY_RENDERER,
   archifyVendorCandidates,
   archifyVendorFolder,
-  copyArchifyVendor,
   unpackArchifyVendor,
 } from "./vendor.ts";
 import { embeddedArchifyVendor } from "./vendor-macro.ts" with { type: "macro" };
 
 const EMBEDDED_VENDOR = embeddedArchifyVendor();
+let cachedEmbeddedVendor: string | undefined;
+let cleanupRegistered = false;
 
 interface ArchifyRenderResult {
   readonly html: string;
@@ -49,12 +50,33 @@ function extractSvg(html: string): string | undefined {
   return match ? match[0] : undefined;
 }
 
-function prepareVendor(entry: readonly string[], target: string): void {
-  const vendor = archifyVendorFolder(process.env, entry);
-  if (vendor) copyArchifyVendor(vendor, target);
-  else if (EMBEDDED_VENDOR) unpackArchifyVendor(EMBEDDED_VENDOR, target);
-  else throw new Error(`Vendored archify renderer not found (looked in ${archifyVendorCandidates().join(", ")})`);
-  if (!existsSync(join(target, ...entry))) throw new Error(`Archify renderer entry not found: ${entry.join("/")}`);
+function ensureEmbeddedVendor(entry: readonly string[]): string | undefined {
+  if (!EMBEDDED_VENDOR) return undefined;
+  if (cachedEmbeddedVendor && existsSync(join(cachedEmbeddedVendor, ...entry))) return cachedEmbeddedVendor;
+  const folder = mkdtempSync(join(tmpdir(), "madarch-archify-vendor-"));
+  try {
+    unpackArchifyVendor(EMBEDDED_VENDOR, folder);
+    cachedEmbeddedVendor = folder;
+    if (!cleanupRegistered) {
+      cleanupRegistered = true;
+      process.once("exit", () => {
+        if (cachedEmbeddedVendor) rmSync(cachedEmbeddedVendor, { recursive: true, force: true });
+      });
+    }
+    return folder;
+  } catch (err) {
+    rmSync(folder, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+function resolveVendor(entry: readonly string[]): string {
+  const vendor = archifyVendorFolder(process.env, entry) ?? ensureEmbeddedVendor(entry);
+  if (!vendor) {
+    throw new Error(`Vendored archify renderer not found (looked in ${archifyVendorCandidates().join(", ")})`);
+  }
+  if (!existsSync(join(vendor, ...entry))) throw new Error(`Archify renderer entry not found: ${entry.join("/")}`);
+  return vendor;
 }
 
 export async function renderArchifyDocument(
@@ -62,14 +84,13 @@ export async function renderArchifyDocument(
   options: { readonly timeoutMs?: number; readonly signal?: AbortSignal } = {},
 ): Promise<ArchifyRenderResult> {
   const entry = document["diagram_type"] === "erd" ? ARCHIFY_ERD_RENDERER : ARCHIFY_RENDERER;
+  const vendor = resolveVendor(entry);
   const folder = mkdtempSync(join(tmpdir(), "madarch-archify-"));
   try {
     const input = join(folder, "document.json");
     const output = join(folder, "diagram.html");
-    const target = join(folder, "archify");
     writeFileSync(input, JSON.stringify(document));
-    prepareVendor(entry, target);
-    const script = join(target, ...entry);
+    const script = join(vendor, ...entry);
     await runRendererProcess(
       process.execPath,
       [script, input, output],
