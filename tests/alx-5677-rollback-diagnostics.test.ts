@@ -2,13 +2,18 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { graph, type Graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
-import { entityExtensions, safeApply } from "../packages/entity-runtime/src/index.ts";
+import { entityExtensions, entityId, safeApply } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
+import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
+import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { agentGuide } from "../plugins/interface/cli/src/guide.ts";
+import { runCli } from "../plugins/interface/cli/src/index.ts";
+import { invokeTool } from "../plugins/interface/mcp/src/tools.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
@@ -30,6 +35,85 @@ const makeKernel = (plugins: readonly Plugin[]) =>
     ),
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
+
+const srcText = "The source describes a service";
+const srcEvidence = {
+  source: "repo",
+  path: "README.md",
+  commitSha: "abc123",
+  verifiedAt: "2026-01-01T00:00:00.000Z",
+  lineStart: 1,
+  lineEnd: 1,
+};
+const clientPermissions = [
+  "graph.read",
+  "graph.write",
+  "use-case.read",
+  "use-case.write",
+  "statement.read",
+  "statement.write",
+  "service.read",
+  "service.write",
+  "file.read",
+];
+
+function makeClient(ops: Operations, revision: string, via: "cli" | "mcp") {
+  const client = ops.forClient?.({
+    grantId: `grant-${via}`,
+    via,
+    principalId: "owner",
+    workspaceId: scope.graphId,
+    revision,
+    actions: ["read", "create", "update"],
+    types: ["*"],
+    live: () => true,
+  });
+  assert.ok(client);
+  return client;
+}
+
+type GapView = { code: string; entityId: string; fix: string };
+type SingleView = { outcome: string; reason?: string; gaps?: GapView[] };
+type BatchView = {
+  outcome: string;
+  failure?: { index: number; operation: string; code: string; reason?: string; gaps?: GapView[] };
+};
+type BatchPayload = { writes: { operation: string; input: Record<string, unknown> }[] };
+
+function assertEvidenceBatchShape(raw: string) {
+  const parsed = JSON.parse(raw) as BatchPayload;
+  const first = parsed.writes[0];
+  const second = parsed.writes[1];
+  assert.ok(first && second);
+  assert.equal(first.operation, "statement.upsert");
+  assert.equal("id" in first.input, false);
+  assert.equal(second.operation, "statement.relation.link");
+  assert.equal(second.input["relationType"], "grounded-in");
+  return parsed;
+}
+
+function assertValidExampleJson(fix: string) {
+  const match = /Example: (\{.*\})\.$/.exec(fix);
+  assert.ok(match?.[1], `Expected valid JSON example in fix: ${fix}`);
+  assertEvidenceBatchShape(match[1]);
+}
+
+function guidePayload(raw: Record<string, string>): string {
+  const match = /madarch invoke graph\.apply-evidence '([^']+)'/.exec(agentGuide);
+  assert.ok(match?.[1], "Expected madarch invoke graph.apply-evidence example in agentGuide");
+  let payload = match[1];
+  for (const [k, v] of Object.entries(raw)) payload = payload.replaceAll(k, v);
+  return payload;
+}
+
+async function runViaAdapter(client: Operations, via: "cli" | "mcp", name: string, input: unknown) {
+  if (via === "cli") {
+    const res = await runCli(["invoke", name, JSON.stringify(input)], { operations: client }, signal());
+    assert.equal(res.exitCode, 0, JSON.stringify(res.output));
+    return res.output;
+  }
+  return invokeTool(client, "operations.invoke", { name, input }, signal());
+}
 
 async function assertRevokedRecreate(g: Graph) {
   const created = await safeApply(
@@ -85,22 +169,8 @@ async function assertEdgeBlocked(g: Graph) {
   assert.match(gap.fix, /forbidden/);
 }
 
-type GapView = { code: string; entityId: string; fix: string };
-type SingleView = { outcome: string; gaps?: GapView[] };
-type BatchView = { outcome: string; failure?: { index: number; operation: string; code: string; gaps?: GapView[] } };
-
-async function assertClientRefusals(ops: Operations, revision: string, via: "cli" | "mcp") {
-  const client = ops.forClient?.({
-    grantId: `grant-${via}`,
-    via,
-    principalId: "owner",
-    workspaceId: scope.graphId,
-    revision,
-    actions: ["read", "create", "update"],
-    types: ["*"],
-    live: () => true,
-  });
-  assert.ok(client);
+async function assertAdapterRefusals(ops: Operations, revision: string, via: "cli" | "mcp") {
+  const client = makeClient(ops, revision, via);
   const input = {
     requestId: `single-${via}`,
     ownerId: "sys-1",
@@ -109,11 +179,14 @@ async function assertClientRefusals(ops: Operations, revision: string, via: "cli
     goal: "Check rollback diagnostics",
     participants: '[{"id":"p1","label":"User"}]',
   };
-  const single = (await client.invoke("use-case.create", input)) as SingleView;
+  const single = (await runViaAdapter(client, via, "use-case.create", input)) as SingleView;
   assert.equal(single.outcome, "rolled_back");
-  assert.equal(single.gaps?.[0]?.code, "unverified_evidence");
+  assert.ok(single.gaps?.[0]);
+  assert.equal(single.gaps[0].code, "unverified_evidence");
   assert.match(single.gaps[0].fix, /graph\.apply-evidence/);
-  const batch = (await client.invoke("graph.apply-evidence", {
+  assertValidExampleJson(single.gaps[0].fix);
+
+  const batch = (await runViaAdapter(client, via, "graph.apply-evidence", {
     writes: [
       { operation: "use-case.create", input: { ...input, requestId: `batch-${via}`, identifier: `UC-B-${via}` } },
     ],
@@ -123,42 +196,136 @@ async function assertClientRefusals(ops: Operations, revision: string, via: "cli
   assert.equal(batch.failure.index, 0);
   assert.equal(batch.failure.operation, "use-case.create");
   assert.equal(batch.failure.code, "rolled_back");
-  const bGap = batch.failure.gaps?.[0];
-  assert.ok(bGap);
-  assert.equal(bGap.code, "unverified_evidence");
-  assert.match(bGap.fix, /graph\.apply-evidence/);
+  assert.equal(batch.failure.gaps?.[0]?.code, "unverified_evidence");
+  assertValidExampleJson(batch.failure.gaps[0].fix);
 }
 
-async function runClientKernel() {
-  const host = createTestHost("owner", scope.graphId, ["graph.read", "graph.write", "use-case.read", "use-case.write"]);
-  const sysItem = {
+function assertRevokedGap(view: { reason?: string; gaps?: GapView[] }, entityId: string) {
+  assert.equal(view.reason, "revoked_node");
+  const gap = view.gaps?.[0];
+  assert.ok(gap);
+  assert.equal(gap.code, "revoked_node");
+  assert.equal(gap.entityId, entityId);
+}
+
+async function assertRevokedUseCaseVia(ops: Operations, revision: string, statementId: string, via: "cli" | "mcp") {
+  const client = makeClient(ops, revision, via);
+  const input = {
+    requestId: `create-rev-${via}`,
+    ownerId: "sys-1",
+    identifier: `UC-REV-${via.toUpperCase()}`,
+    name: "Revoked use case",
+    goal: "Verify revoked_node through adapter",
+    participants: '[{"id":"p1","label":"User"}]',
+  };
+  const created = (await ops.invoke("use-case.create", input)) as {
+    outcome: string;
+    value: { entity: { id: string; version: number } };
+  };
+  assert.equal(created.outcome, "committed");
+  const { id, version } = created.value.entity;
+  const deleted = (await ops.invoke("use-case.delete", {
+    requestId: `del-rev-${via}`,
+    id,
+    expectedVersion: version,
+  })) as { outcome: string };
+  assert.equal(deleted.outcome, "committed");
+
+  const retryInput = { ...input, requestId: `recreate-${via}`, evidence: statementId };
+  const single = (await runViaAdapter(client, via, "use-case.create", retryInput)) as SingleView;
+  assert.equal(single.outcome, "rolled_back");
+  assertRevokedGap(single, `node:${id}`);
+
+  const batch = (await runViaAdapter(client, via, "graph.apply-evidence", {
+    writes: [{ operation: "use-case.create", input: { ...retryInput, requestId: `recreate-b-${via}` } }],
+  })) as BatchView;
+  assert.equal(batch.outcome, "rolled_back");
+  assert.ok(batch.failure);
+  assert.equal(batch.failure.index, 0);
+  assert.equal(batch.failure.operation, "use-case.create");
+  assert.equal(batch.failure.code, "rolled_back");
+  assertRevokedGap(batch.failure, `node:${id}`);
+}
+
+const seedItems = [
+  {
     id: "node:sys-1",
     validFrom: "2026-01-01T00:00:00.000Z",
     fact: { kind: "node", ownerCreated: true, value: { id: "sys-1", entityType: "software-system", version: 1 } },
-  };
-  const k = makeKernel([
-    createMemoryGraphStorage({ graphId: scope.graphId, items: [sysItem] }),
+  },
+  {
+    id: "node:src-1",
+    validFrom: "2026-01-01T00:00:00.000Z",
+    fact: {
+      kind: "node",
+      value: {
+        id: "src-1",
+        entityType: "file",
+        version: 1,
+        fillMode: "deterministic",
+        content: srcText,
+        evidence: srcEvidence,
+      },
+    },
+  },
+];
+function buildClientKernel(host: ReturnType<typeof createTestHost>) {
+  return makeKernel([
+    createMemoryGraphStorage({ graphId: scope.graphId, items: seedItems }),
     createGraph(() => true),
     createGraphOperations({
       resolveScope,
       onAccessChange: host.subscribe,
       atomicWrites: true,
-      ownerPrefixes: ["use-case"],
+      ownerPrefixes: ["use-case", "statement", "service"],
     }),
     createEntityUseCase({ resolveScope }),
+    createEntityStatement({ resolveScope }),
+    createEntityService({ resolveScope }),
+    createEntityFile({ resolveScope }),
     createOperations({
       host,
       validator: createContractValidator(),
       providers: [
         { prefix: "graph", token: graphOperations, owner: "graph-operations" },
         { prefix: "use-case", token: entityUseCase, owner: "use-case" },
+        { prefix: "statement", token: entityStatement, owner: "statement" },
+        { prefix: "service", token: entityService, owner: "service" },
+        { prefix: "file", token: entityFile, owner: "file" },
       ],
     }),
   ]);
+}
+
+async function runGuideExampleViaCli(ops: Operations, revision: string): Promise<string> {
+  const statementId = await entityId("statement", ["proof-1", null]);
+  const digest = new Bun.CryptoHasher("sha256").update(srcText).digest("hex");
+  const payload = guidePayload({
+    "<statementId>": statementId,
+    "<sourceId>": "src-1",
+    "<source>": srcEvidence.source,
+    "<path>": srcEvidence.path,
+    "<sha>": srcEvidence.commitSha,
+    "<iso-timestamp>": srcEvidence.verifiedAt,
+    "<sha256>": digest,
+  });
+  const cliClient = makeClient(ops, revision, "cli");
+  const guideRes = await runCli(["invoke", "graph.apply-evidence", payload], { operations: cliClient }, signal());
+  assert.equal(guideRes.exitCode, 0, JSON.stringify(guideRes.output));
+  assert.deepEqual(guideRes.output, { outcome: "committed" });
+  return statementId;
+}
+
+async function runClientKernel() {
+  const host = createTestHost("owner", scope.graphId, clientPermissions);
+  const k = buildClientKernel(host);
   await k.start();
   try {
     await k.use(operations, async (ops) => {
-      for (const via of ["cli", "mcp"] as const) await assertClientRefusals(ops, host.current().revision, via);
+      const revision = host.current().revision;
+      for (const via of ["cli", "mcp"] as const) await assertAdapterRefusals(ops, revision, via);
+      const statementId = await runGuideExampleViaCli(ops, revision);
+      for (const via of ["cli", "mcp"] as const) await assertRevokedUseCaseVia(ops, revision, statementId, via);
     });
   } finally {
     await k.stop();
@@ -166,11 +333,12 @@ async function runClientKernel() {
 }
 
 void describe("ALX-5677 rollback diagnostics and agent-guide", () => {
-  void it("documents graph.apply-evidence, step order, statement reuse, and example in agent-guide", () => {
+  void it("documents graph.apply-evidence, step order, statement reuse, and valid example in agent-guide", () => {
     assert.match(agentGuide, /graph\.apply-evidence/);
     assert.match(agentGuide, /statement\s*->\s*grounded-in\s*->\s*entities\/relations/);
     assert.match(agentGuide, /reuse an already confirmed statement/i);
-    assert.match(agentGuide, /madarch invoke graph\.apply-evidence/);
+    const parsed = assertEvidenceBatchShape(guidePayload({}));
+    assert.equal(parsed.writes[2]?.operation, "service.upsert");
   });
 
   void it("returns typed revoked_node reason and gap when recreating a revoked node", async () => {
@@ -196,5 +364,8 @@ void describe("ALX-5677 rollback diagnostics and agent-guide", () => {
     }
   });
 
-  void it("exposes gaps for single refusal and failure.index/operation for graph.apply-evidence", runClientKernel);
+  void it(
+    "executes agent-guide example via CLI and exposes reason/gaps/failure through CLI and MCP adapters",
+    runClientKernel,
+  );
 });
