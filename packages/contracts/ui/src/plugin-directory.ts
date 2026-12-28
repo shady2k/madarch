@@ -53,7 +53,7 @@ export interface UiPluginDirectoryProps {
   readonly selected?: readonly string[];
   readonly onToggle?: (id: string) => void;
   readonly onSelectAll?: (ids: readonly string[]) => void;
-  readonly onClearSelection?: () => void;
+  readonly onClearSelection?: (ids: readonly string[]) => void;
   readonly onChange?: (id: string, enabled: boolean) => void;
   readonly controls?: unknown;
   /** Column heading for item.meta on wide rows. */

@@ -58,6 +58,15 @@ export interface OperationDispatch {
     readonly forward?: readonly (readonly [string, ...string[]])[];
     readonly problemPath: readonly [string, ...string[]];
     readonly hint: string;
+    readonly readyPath?: readonly [string, ...string[]];
+    readonly details?: {
+      readonly operation: string;
+      readonly label: string;
+      readonly fields: readonly { readonly label: string; readonly path: readonly [string, ...string[]] }[];
+    };
+    readonly readyActionLabel?: string;
+    readonly loadingHint?: string;
+    readonly errorHint?: string;
     readonly action?: { readonly label: string; readonly href: string };
   };
   readonly fields: readonly DispatchField[];
