@@ -125,6 +125,68 @@ async function verifiedFragmentSteps(state: ProofState, id: string, field: strin
   return steps;
 }
 
+const STATEMENT_ID_HINT =
+  'compute <statementId> as "statement-" + SHA-256 hex of UTF-8 JSON.stringify([name, null]) (see madarch agent-guide)';
+const EXAMPLE_GROUND_EVIDENCE = {
+  source: "<source>",
+  path: "<path>",
+  commitSha: "<sha>",
+  verifiedAt: "<iso-timestamp>",
+  lineStart: 1,
+  lineEnd: 1,
+  digest: "<sha256>",
+};
+const EXAMPLE_STATEMENT_BASE = {
+  requestId: "proof-1",
+  name: "proof-1",
+  page: "fill",
+  section: null,
+  order: 0,
+  text: "The source describes this step",
+  language: "en",
+  author: "agent",
+  authorKind: "agent",
+  availability: "available",
+  support: "supported",
+  acceptance: "proposed",
+  freshness: "fresh",
+  staleReason: null,
+};
+
+function fragmentFix(id: string, field: string, step: unknown): string {
+  const stepId = typeof step === "string" ? step : null;
+  const target = stepId ? `${field} step ${stepId}` : field;
+  const example = JSON.stringify({
+    writes: [
+      {
+        operation: "statement.upsert",
+        input: { ...EXAMPLE_STATEMENT_BASE, fragmentField: field, fragmentStepId: stepId },
+      },
+      {
+        operation: "statement.relation.link",
+        input: {
+          requestId: "proof-1-source",
+          relationType: "grounded-in",
+          fromId: "<statementId>",
+          toId: "<sourceId>",
+          evidence: EXAMPLE_GROUND_EVIDENCE,
+        },
+      },
+      {
+        operation: "statement.relation.link",
+        input: {
+          requestId: "proof-1-link",
+          relationType: "has-statement",
+          fromId: id,
+          toId: "<statementId>",
+          evidence: "<statementId>",
+        },
+      },
+    ],
+  });
+  return `Use graph.apply-evidence (the single atomic write path) to link a fresh source-grounded or owner-approved statement to ${target}: statement -> grounded-in -> entity/relations (${STATEMENT_ID_HINT}, or reuse an already confirmed statement ID). Example: ${example}.`;
+}
+
 async function fragmentGaps(state: ProofState, id: string, field: string, value: Row): Promise<WriteGap[]> {
   const verified = await verifiedFragmentSteps(state, id, field);
   const items = referenceItems(value[field]) ?? [];
@@ -135,7 +197,7 @@ async function fragmentGaps(state: ProofState, id: string, field: string, value:
       code: "unverified_evidence",
       entityId: id,
       field,
-      fix: `Use graph.apply-evidence (the single atomic write path) to link a fresh source-grounded or owner-approved statement to ${typeof step === "string" ? `${field} step ${step}` : field}: statement -> grounded-in -> entity/relations (or reuse an already confirmed statement ID). Example: {"writes":[{"operation":"statement.upsert","input":{"requestId":"proof-1","name":"proof-1","page":"fill","section":null,"order":0,"text":"The source describes a service","language":"en","author":"agent","authorKind":"agent","availability":"available","support":"supported","acceptance":"proposed","freshness":"fresh","staleReason":null}},{"operation":"statement.relation.link","input":{"requestId":"proof-1-source","relationType":"grounded-in","fromId":"<statementId>","toId":"<sourceId>","evidence":{"source":"<source>","path":"<path>","commitSha":"<sha>","verifiedAt":"<iso-timestamp>","lineStart":1,"lineEnd":1,"digest":"<sha256>"}}},{"operation":"<entity>.relation.link","input":{"requestId":"proof-1-link","relationType":"has-statement","fromId":"<entityId>","toId":"<statementId>"}}]}.`,
+      fix: fragmentFix(id, field, step),
     }));
 }
 
@@ -369,7 +431,7 @@ export async function validateEvidence(
   const gap = (entityId: string): WriteGap => ({
     code: "unverified_evidence",
     entityId,
-    fix: 'Use graph.apply-evidence (the single atomic write path): create statement -> link grounded-in to a verified source -> write entities/relations with evidence set to that statement ID (or reuse an already confirmed statement ID). Example: {"writes":[{"operation":"statement.upsert","input":{"requestId":"proof-1","name":"proof-1","page":"fill","section":null,"order":0,"text":"The source describes a service","language":"en","author":"agent","authorKind":"agent","availability":"available","support":"supported","acceptance":"proposed","freshness":"fresh","staleReason":null}},{"operation":"statement.relation.link","input":{"requestId":"proof-1-source","relationType":"grounded-in","fromId":"<statementId>","toId":"<sourceId>","evidence":{"source":"<source>","path":"<path>","commitSha":"<sha>","verifiedAt":"<iso-timestamp>","lineStart":1,"lineEnd":1,"digest":"<sha256>"}}},{"operation":"service.upsert","input":{"requestId":"proof-1-parent","name":"proof-1","evidence":"<statementId>"}}]}.',
+    fix: `Use graph.apply-evidence (the single atomic write path): create statement -> link grounded-in to a verified source -> write entities/relations with evidence set to that statement ID (${STATEMENT_ID_HINT}, or reuse an already confirmed statement ID). Example: {"writes":[{"operation":"statement.upsert","input":{"requestId":"proof-1","name":"proof-1","page":"fill","section":null,"order":0,"text":"The source describes a service","language":"en","author":"agent","authorKind":"agent","availability":"available","support":"supported","acceptance":"proposed","freshness":"fresh","staleReason":null}},{"operation":"statement.relation.link","input":{"requestId":"proof-1-source","relationType":"grounded-in","fromId":"<statementId>","toId":"<sourceId>","evidence":{"source":"<source>","path":"<path>","commitSha":"<sha>","verifiedAt":"<iso-timestamp>","lineStart":1,"lineEnd":1,"digest":"<sha256>"}}},{"operation":"service.upsert","input":{"requestId":"proof-1-parent","name":"proof-1","evidence":"<statementId>"}}]}.`,
   });
   if (!rows.some((row) => needsEvidence(scope, row))) return gaps;
   const state: ProofState = { tx, rows: new Map(), at: Date.now() };

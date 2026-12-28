@@ -24,6 +24,8 @@ Use madarch list and describe for other permitted operations.
 # Write project knowledge with madarch
 For CLI and MCP clients, graph.apply-evidence is the single atomic write path.
 Submit ordered writes in one call: statement -> grounded-in -> entities/relations.
-Compute the statement ID from its key [name, null] (statement.upsert rejects an explicit id) or reuse an already confirmed statement ID in evidence instead of creating a new statement.
+statement.upsert rejects an explicit id; compute <statementId> as "statement-" + SHA-256 hex of UTF-8 JSON.stringify([name, null]) (or reuse an already confirmed statement ID in evidence).
+Example calculation:
+node --input-type=module -e "import { createHash } from 'node:crypto'; console.log('statement-' + createHash('sha256').update(JSON.stringify(['proof-1', null])).digest('hex'))"
 Example:
 madarch invoke graph.apply-evidence '{"writes":[{"operation":"statement.upsert","input":{"requestId":"proof-1","name":"proof-1","page":"fill","section":null,"order":0,"text":"The source describes a service","language":"en","author":"cli","authorKind":"agent","availability":"available","support":"supported","acceptance":"proposed","freshness":"fresh","staleReason":null}},{"operation":"statement.relation.link","input":{"requestId":"proof-1-source","relationType":"grounded-in","fromId":"<statementId>","toId":"<sourceId>","evidence":{"source":"<source>","path":"<path>","commitSha":"<sha>","verifiedAt":"<iso-timestamp>","lineStart":1,"lineEnd":1,"digest":"<sha256>"}}},{"operation":"service.upsert","input":{"requestId":"proof-1-parent","name":"proof-1","evidence":"<statementId>"}}]}'`;

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import { graph, type Graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
-import { entityExtensions, entityId, safeApply } from "../packages/entity-runtime/src/index.ts";
+import { entityExtensions, safeApply } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
@@ -20,6 +21,14 @@ import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/in
 import { createTestHost } from "./dev-workspace-graph.ts";
 
 const scope = { graphId: "ws-alx-5677", subject: "local", revision: "1" };
+const computeStatementId = (name: string) =>
+  `statement-${createHash("sha256")
+    .update(JSON.stringify([name, null]))
+    .digest("hex")}`;
+const nodeWritePolicy = (node: Readonly<Record<string, unknown>>) =>
+  node["entityType"] === "use-case" && node["status"] === "active"
+    ? { fragmentField: "steps", referenceFields: [], registeredTarget: () => true, requiredRelations: [] }
+    : undefined;
 const signal = () => new AbortController().signal;
 const resolveScope = (context: OperationContext) => ({
   graphId: context.workspaceId,
@@ -184,6 +193,8 @@ async function assertAdapterRefusals(ops: Operations, revision: string, via: "cl
   assert.ok(single.gaps?.[0]);
   assert.equal(single.gaps[0].code, "unverified_evidence");
   assert.match(single.gaps[0].fix, /graph\.apply-evidence/);
+  assert.match(single.gaps[0].fix, /madarch agent-guide/);
+  assert.match(single.gaps[0].fix, /SHA-256 hex of UTF-8 JSON\.stringify\(\[name, null\]\)/);
   assertValidExampleJson(single.gaps[0].fix);
 
   const batch = (await runViaAdapter(client, via, "graph.apply-evidence", {
@@ -268,11 +279,29 @@ const seedItems = [
       },
     },
   },
+  ...(["cli", "mcp"] as const).map((via) => ({
+    id: `node:uc-frag-${via}`,
+    validFrom: "2026-01-01T00:00:00.000Z",
+    fact: {
+      kind: "node",
+      ownerCreated: true,
+      value: {
+        id: `uc-frag-${via}`,
+        entityType: "use-case",
+        version: 1,
+        identifier: `UC-FRAG-${via.toUpperCase()}`,
+        name: "Step activation",
+        goal: "Check fragment gap fix",
+        status: "draft",
+        participants: '[{"id":"p1","label":"User"}]',
+      },
+    },
+  })),
 ];
 function buildClientKernel(host: ReturnType<typeof createTestHost>) {
   return makeKernel([
     createMemoryGraphStorage({ graphId: scope.graphId, items: seedItems }),
-    createGraph(() => true),
+    createGraph(() => true, nodeWritePolicy),
     createGraphOperations({
       resolveScope,
       onAccessChange: host.subscribe,
@@ -298,7 +327,7 @@ function buildClientKernel(host: ReturnType<typeof createTestHost>) {
 }
 
 async function runGuideExampleViaCli(ops: Operations, revision: string): Promise<string> {
-  const statementId = await entityId("statement", ["proof-1", null]);
+  const statementId = computeStatementId("proof-1");
   const digest = new Bun.CryptoHasher("sha256").update(srcText).digest("hex");
   const payload = guidePayload({
     "<statementId>": statementId,
@@ -316,6 +345,80 @@ async function runGuideExampleViaCli(ops: Operations, revision: string): Promise
   return statementId;
 }
 
+function parseFragmentFix(fix: string, ucId: string, stepId: string): string {
+  assert.match(fix, /madarch agent-guide/);
+  assert.match(fix, /SHA-256 hex of UTF-8 JSON\.stringify\(\[name, null\]\)/);
+  assert.doesNotMatch(fix, /use-case\.relation\.link|<entity>\.relation\.link/);
+  const match = /Example: (\{.*\})\.$/.exec(fix);
+  assert.ok(match?.[1], `Expected valid JSON example in fragment fix: ${fix}`);
+  const parsed = assertEvidenceBatchShape(match[1]);
+  const [first, , third] = parsed.writes;
+  assert.ok(first && third);
+  assert.equal(first.input["fragmentField"], "steps");
+  assert.equal(first.input["fragmentStepId"], stepId);
+  assert.equal(third.operation, "statement.relation.link");
+  assert.equal(third.input["relationType"], "has-statement");
+  assert.equal(third.input["fromId"], ucId);
+  assert.equal(third.input["toId"], "<statementId>");
+  assert.equal(third.input["evidence"], "<statementId>");
+  return match[1];
+}
+
+function substituteFragmentProof(raw: string, proofName: string): unknown {
+  const fragStatementId = computeStatementId(proofName);
+  const digest = new Bun.CryptoHasher("sha256").update(srcText).digest("hex");
+  const values: Record<string, string> = {
+    '"proof-1"': JSON.stringify(proofName),
+    '"proof-1-source"': JSON.stringify(`${proofName}-source`),
+    '"proof-1-link"': JSON.stringify(`${proofName}-link`),
+    "<statementId>": fragStatementId,
+    "<sourceId>": "src-1",
+    "<source>": srcEvidence.source,
+    "<path>": srcEvidence.path,
+    "<sha>": srcEvidence.commitSha,
+    "<iso-timestamp>": srcEvidence.verifiedAt,
+    "<sha256>": digest,
+  };
+  let out = raw;
+  for (const [k, v] of Object.entries(values)) out = out.replaceAll(k, v);
+  return JSON.parse(out);
+}
+
+async function assertFragmentActivationFixVia(
+  ops: Operations,
+  revision: string,
+  statementId: string,
+  via: "cli" | "mcp",
+) {
+  const client = makeClient(ops, revision, via);
+  const ucId = `uc-frag-${via}`;
+  const stepId = "step-1";
+  const updateInput = {
+    requestId: `activate-${via}`,
+    id: ucId,
+    expectedVersion: 1,
+    patch: {
+      status: "active",
+      steps: JSON.stringify([{ id: stepId, order: 1, label: "Submit" }]),
+      evidence: statementId,
+    },
+  };
+  const refused = (await runViaAdapter(client, via, "use-case.update", updateInput)) as SingleView;
+  assert.equal(refused.outcome, "rolled_back");
+  const gap = refused.gaps?.find((g) => g.code === "unverified_evidence");
+  assert.ok(gap, JSON.stringify(refused));
+  assert.equal(gap.entityId, ucId);
+  const rawExample = parseFragmentFix(gap.fix, ucId, stepId);
+  const payload = substituteFragmentProof(rawExample, `frag-proof-${via}`);
+  const applyRes = (await runViaAdapter(client, via, "graph.apply-evidence", payload)) as SingleView;
+  assert.equal(applyRes.outcome, "committed", JSON.stringify(applyRes));
+  const activated = (await runViaAdapter(client, via, "use-case.update", {
+    ...updateInput,
+    requestId: `activate-ok-${via}`,
+  })) as SingleView;
+  assert.equal(activated.outcome, "committed", JSON.stringify(activated));
+}
+
 async function runClientKernel() {
   const host = createTestHost("owner", scope.graphId, clientPermissions);
   const k = buildClientKernel(host);
@@ -326,6 +429,7 @@ async function runClientKernel() {
       for (const via of ["cli", "mcp"] as const) await assertAdapterRefusals(ops, revision, via);
       const statementId = await runGuideExampleViaCli(ops, revision);
       for (const via of ["cli", "mcp"] as const) await assertRevokedUseCaseVia(ops, revision, statementId, via);
+      for (const via of ["cli", "mcp"] as const) await assertFragmentActivationFixVia(ops, revision, statementId, via);
     });
   } finally {
     await k.stop();
@@ -337,6 +441,8 @@ void describe("ALX-5677 rollback diagnostics and agent-guide", () => {
     assert.match(agentGuide, /graph\.apply-evidence/);
     assert.match(agentGuide, /statement\s*->\s*grounded-in\s*->\s*entities\/relations/);
     assert.match(agentGuide, /reuse an already confirmed statement/i);
+    assert.match(agentGuide, /SHA-256 hex of UTF-8 JSON\.stringify\(\[name, null\]\)/);
+    assert.match(agentGuide, /createHash\('sha256'\)/);
     const parsed = assertEvidenceBatchShape(guidePayload({}));
     assert.equal(parsed.writes[2]?.operation, "service.upsert");
   });
