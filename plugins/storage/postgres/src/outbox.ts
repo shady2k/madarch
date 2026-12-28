@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, QueryResult } from "pg";
 import type { OutboxEntry, Storage, StorageTransaction } from "@madarch/contract-storage";
 
 export const outboxSchema = `CREATE TABLE IF NOT EXISTS madarch_outbox (
@@ -79,8 +79,10 @@ export function createOutbox(
   return {
     initialize,
     async execute(statement, params) {
-      const result = await pool.query<Record<string, unknown>>(statement, params && [...params]);
-      return { rows: Array.isArray(result) ? [] : result.rows };
+      // pg returns a result per statement for batches, including the broker advisory lock.
+      type Result = QueryResult<Record<string, unknown>>;
+      const result = (await pool.query<Record<string, unknown>>(statement, params && [...params])) as Result | Result[];
+      return { rows: Array.isArray(result) ? result.flatMap(({ rows }) => rows) : result.rows };
     },
     async stage(transaction, entries) {
       const tx = resolve(transaction);

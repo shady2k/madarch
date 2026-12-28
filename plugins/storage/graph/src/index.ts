@@ -4,6 +4,7 @@ import { platformEvents, queue, type PlatformEvents, type Queue } from "@madarch
 import type { Plugin } from "@madarch/plugin-api";
 import { stageAutomationEvents } from "./automation-events.ts";
 import { graphCommitted, stageGraphCommit } from "./live-events.ts";
+import { runNodePageQuery } from "./node-page.ts";
 import * as SQL from "./statements.ts";
 type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
 type Route = (tx: StorageTx, delivery: Parameters<Queue["stage"]>[1][number]) => Promise<boolean>;
@@ -257,6 +258,16 @@ function createPgGraphStorage(
     read: createSnapshotReader(svc),
     ...countMethods(svc),
     readNodes: nodeReader(svc, readTx),
+    readNodePage: (scope, q, at, signal) =>
+      runNodePageQuery(
+        (sig, sql, params) => query(svc, sig, sql, params),
+        toJustification,
+        scope.graphId,
+        q,
+        at,
+        SQL_DATE,
+        signal,
+      ),
     readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
     getByIds: (scope, ids, signal) =>
       ids.length ? readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]) : Promise.resolve([]),
