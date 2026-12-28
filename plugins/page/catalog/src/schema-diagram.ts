@@ -185,10 +185,7 @@ function isSelfRelation(prefix: string, entity: string, target: string): boolean
   return kindName(target) === prefix || identifier(target, "related") === entity;
 }
 
-function selfRelationNotice(
-  label: string,
-  selfLinks: readonly { readonly label: string }[],
-): string | undefined {
+function selfRelationNotice(label: string, selfLinks: readonly { readonly label: string }[]): string | undefined {
   if (selfLinks.length === 0) return undefined;
   return t("archify-self-relations-notice", {
     relations: selfLinks.map((link) => `${label} → ${label}: ${link.label}`).join(", "),
