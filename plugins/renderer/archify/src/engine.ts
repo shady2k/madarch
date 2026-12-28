@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   ARCHIFY_ERD_RENDERER,
   ARCHIFY_RENDERER,
@@ -75,8 +75,9 @@ function resolveVendor(entry: readonly string[]): string {
   if (!vendor) {
     throw new Error(`Vendored archify renderer not found (looked in ${archifyVendorCandidates().join(", ")})`);
   }
-  if (!existsSync(join(vendor, ...entry))) throw new Error(`Archify renderer entry not found: ${entry.join("/")}`);
-  return vendor;
+  const absoluteVendor = resolve(vendor);
+  if (!existsSync(join(absoluteVendor, ...entry))) throw new Error(`Archify renderer entry not found: ${entry.join("/")}`);
+  return absoluteVendor;
 }
 
 export async function renderArchifyDocument(

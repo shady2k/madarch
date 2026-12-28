@@ -244,6 +244,27 @@ void test("disabling one renderer keeps remaining renderers working and preserve
   }
 });
 
+void test("archify resolves relative MADARCH_ARCHIFY_VENDOR before switching child cwd", async () => {
+  const previous = process.env["MADARCH_ARCHIFY_VENDOR"];
+  process.env["MADARCH_ARCHIFY_VENDOR"] = "vendor/archify";
+  const plugins = [createArchify(), createRendererRegistryPlugin()];
+  const kernel = createKernel({ plugins, grants: grantsOf(plugins) });
+  await kernel.start();
+  try {
+    const reg = await kernel.use(renderer, (r) => r);
+    const arch = await reg.render({ format: "archify", nodes: NODES, edges: EDGES, title: "Relative" });
+    assert.equal(arch.status, "ok", JSON.stringify(arch.diagnostics));
+    assert.ok(arch.svg?.includes("<svg"));
+  } finally {
+    await kernel.stop();
+    if (previous === undefined) {
+      delete process.env["MADARCH_ARCHIFY_VENDOR"];
+    } else {
+      process.env["MADARCH_ARCHIFY_VENDOR"] = previous;
+    }
+  }
+});
+
 void test("archify vendor pack/unpack round-trips and rejects unsafe paths", () => {
   const folder = mkdtempSync(join(tmpdir(), "madarch-archify-pack-"));
   try {
