@@ -7,8 +7,6 @@ import tokens from "./styles/tokens.css" with { type: "text" };
 
 import monoItalic from "./fonts/GeistMonoVariable-Italic.woff2" with { type: "file" };
 import mono from "./fonts/GeistMonoVariable.woff2" with { type: "file" };
-import serifItalic from "./fonts/SourceSerif4Variable-Italic.woff2" with { type: "file" };
-import serif from "./fonts/SourceSerif4Variable-Roman.woff2" with { type: "file" };
 
 export const themeDefaultUi: UiToken = { name: "ui.theme-default", version: "1.0.0" };
 
@@ -23,8 +21,6 @@ export function createThemeDefault() {
     fonts: {
       "GeistMonoVariable-Italic.woff2": Bun.file(monoItalic, { type: "font/woff2" }),
       "GeistMonoVariable.woff2": Bun.file(mono, { type: "font/woff2" }),
-      "SourceSerif4Variable-Italic.woff2": Bun.file(serifItalic, { type: "font/woff2" }),
-      "SourceSerif4Variable-Roman.woff2": Bun.file(serif, { type: "font/woff2" }),
     },
   });
 }

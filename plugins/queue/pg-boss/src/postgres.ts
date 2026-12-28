@@ -1,7 +1,7 @@
 import { PgBoss, type Db } from "pg-boss";
 import { storage, type OutboxEntry, type StorageTransaction } from "@madarch/contract-storage";
 import { queue, type Delivery, type DeliveryChannel } from "@madarch/contract-queue";
-import { validateDelivery } from "./delivery.ts";
+import { ephemeralCoalesceKey, isEphemeralDelivery, validateDelivery } from "./delivery.ts";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
 
 export const channels = ["events", "automation"] as const;
@@ -47,11 +47,26 @@ export function connectBroker(ctx: PluginContext) {
   };
 }
 
+function collapseEphemeral(deliveries: readonly Delivery[]): Delivery[] {
+  const seen = new Set<string>();
+  const collapsed: Delivery[] = [];
+  for (const delivery of deliveries) {
+    if (isEphemeralDelivery(delivery)) {
+      const key = ephemeralCoalesceKey(delivery);
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    collapsed.push(delivery);
+  }
+  return collapsed;
+}
+
 async function forwardBatch(boss: PgBoss, db: Db, payloads: readonly string[]): Promise<void> {
   const deliveries = payloads.map((payload) => JSON.parse(payload) as Delivery);
   deliveries.forEach(validateDelivery);
+  const batched = collapseEphemeral(deliveries);
   for (const channel of channels) {
-    const jobs = deliveries
+    const jobs = batched
       .filter((delivery) => delivery.channel === channel)
       .map((delivery) => ({
         data: delivery,
