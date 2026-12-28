@@ -153,7 +153,11 @@ export function createTranslationRunOp(svc: RunService, backend?: OwnerBackend):
     mode: "write",
     inputSchema: translationRunSchema,
     validate: (raw) => {
-      if (!batchReference(raw)) parseRun(raw);
+      if (batchReference(raw)) {
+        if (!isObj(raw) || Object.hasOwn(raw, "entityType")) return false;
+      } else {
+        parseRun(raw);
+      }
       return true;
     },
     inputDescription: "Event target with entityType and id (or entityId); scoped run authority required",
