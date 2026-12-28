@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { storage as storageToken, type Storage } from "../../packages/contracts/storage/src/index.ts";
 import { workspaceState } from "../../packages/contracts/workspace-state/src/index.ts";
+import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import {
   createPostgresWorkspaceStorage,
@@ -13,9 +14,9 @@ import { NO_ABORT, withStorage } from "./pg-helpers.ts";
 
 async function bootPgWorkspace(svc: Storage) {
   const ws = createPostgresWorkspaceStorage();
-  const provider = {
+  const provider: Plugin = {
     manifest: { version: "0.1.0", id: "pg-test", requires: [], provides: [storageToken] },
-    setup(ctx: { provide: (t: unknown, v: unknown) => void }) {
+    setup(ctx: PluginContext) {
       ctx.provide(storageToken, svc);
     },
   };
@@ -62,11 +63,11 @@ test("FOR SHARE read waits for FOR UPDATE settings change and sees committed val
     await migrateWorkspaceSettings(storage);
     await storage.transaction(NO_ABORT(), (tx) => createWorkspaceSettings(tx, record));
 
-    let lockedResolve = () => undefined;
+    let lockedResolve: () => void = () => undefined;
     const locked = new Promise<void>((r) => {
       lockedResolve = r;
     });
-    let releaseResolve = () => undefined;
+    let releaseResolve: () => void = () => undefined;
     const release = new Promise<void>((r) => {
       releaseResolve = r;
     });

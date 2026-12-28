@@ -29,15 +29,13 @@ const singleRunSchema = {
 } as const;
 
 export const translationRunSchema = {
-  oneOf: [
-    singleRunSchema,
-    {
-      type: "object",
-      additionalProperties: false,
-      required: ["batchRequestId"],
-      properties: { batchRequestId: nonBlank },
-    },
-  ],
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    ...singleRunSchema.properties,
+    batchRequestId: nonBlank,
+  },
+  oneOf: [{ required: ["entityType"] }, { required: ["batchRequestId"] }],
 } as const;
 
 const version = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } as const;

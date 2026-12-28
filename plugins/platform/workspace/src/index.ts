@@ -108,6 +108,7 @@ function workspaceSources(storage: () => WorkspaceStateStore, stateFile: string)
       };
       if (current.transactAsync) return current.transactAsync(stateFile, apply);
       current.transact(stateFile, apply);
+      return Promise.resolve();
     },
   };
 }

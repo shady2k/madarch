@@ -18,7 +18,7 @@ import { createOperations } from "../../plugins/platform/operations/src/index.ts
 import { createPgBossQueue } from "../../plugins/queue/pg-boss/src/index.ts";
 import { createPostgresAutomationStorage } from "../../plugins/storage/automation/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
-import { NO_ABORT, PG_GRANTS, PG_URL, queryCount } from "./pg-helpers.ts";
+import { NO_ABORT, PG_GRANTS, PG_URL } from "./pg-helpers.ts";
 
 async function verifyCancelled(store: AutomationStore, workspaceId: string, runId: string) {
   const deadline = Date.now() + 5000;
