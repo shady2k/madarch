@@ -901,6 +901,7 @@ async function executeRun(
       let sessionContextWindow: { readonly used: number; readonly size: number } | undefined;
       let warned70Live = false;
       let sessionBoundaryReason: F.FillHandoffReason | undefined;
+      let sessionNotify: ((message: string) => Promise<void>) | undefined;
 
       const captureSessionUsage = (snapshot: NonNullable<F.FillRunReport["usage"]>) => {
         usage = FP.addUsage(usage, snapshot);
@@ -912,11 +913,13 @@ async function executeRun(
         const ratio = cw.used / cw.size;
         if (ratio >= CONTEXT_WARN_RATIO && !warned70Live) {
           warned70Live = true;
-          emitter.log(
-            "warn",
-            p.id,
-            `Context window reached ${String(Math.round(ratio * 100))}% (context_warn_70); flush/submit current results before 80% stop`,
-          );
+          const warnMsg = `Context window reached ${String(Math.round(ratio * 100))}% (context_warn_70); flush/submit current results before 80% stop`;
+          if (sessionNotify) {
+            emitter.log("warn", p.id, `${warnMsg} (signal sent to active session)`);
+            void sessionNotify(warnMsg).catch(() => undefined);
+          } else {
+            emitter.log("warn", p.id, `${warnMsg} (provider does not support live notify)`);
+          }
         }
         if (ratio >= CONTEXT_STOP_RATIO && !sessionAc.signal.aborted) {
           sessionBoundaryReason = "context_limit_80";
@@ -950,6 +953,9 @@ async function executeRun(
               onUsage: captureSessionUsage,
               onContextWindow: captureContextWindow,
               onTurn: captureTurn,
+              onNotifyReady: (fn) => {
+                sessionNotify = fn;
+              },
             }),
         });
       } catch (err) {
@@ -957,11 +963,11 @@ async function executeRun(
       } finally {
         const turnsThisSession = Math.max(1, sessionTurns);
         totalTurns += turnsThisSession;
-        const boundaryTriggered = Boolean(sessionBoundaryReason || (sessionTimeoutSig.aborted && !s.signal.aborted));
         if (availTokens !== undefined) budgetPool.reservedTokens -= availTokens;
         if (availTurns !== undefined) budgetPool.reservedTurns -= availTurns;
         if (maxTokens !== undefined && availTokens !== undefined) {
-          budgetPool.spentTokens += Math.max(0, sessionTokens ?? (boundaryTriggered ? 0 : availTokens));
+          // Without reported usage, keep the unconfirmed reservation charged so retries cannot exceed maxTokens.
+          budgetPool.spentTokens += Math.max(0, sessionTokens ?? availTokens);
         }
         if (maxTurns !== undefined) budgetPool.spentTurns += turnsThisSession;
       }

@@ -149,6 +149,12 @@ export function wrapSession(a: Active): A.AiSession {
       started = true;
       return executeRun(a, obs, cSig);
     },
+    ...(a.provider.notify
+      ? {
+          notify: (message: string) =>
+            closed || a.sig.aborted ? Promise.resolve() : (a.provider.notify?.(message) ?? Promise.resolve()),
+        }
+      : {}),
     cancel: async (r) => {
       a.grant.revoke(r);
       a.ac.abort(new AiError("cancelled", r ?? "Cancelled"));

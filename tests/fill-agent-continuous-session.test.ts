@@ -784,6 +784,7 @@ void test("live usage event at >=70% warns and >=80% aborts session cleanly, sav
         }),
       })),
   };
+  const notifiedMessages: string[] = [];
   const ai: Ai = {
     open: (req) => {
       sessionIdx += 1;
@@ -795,6 +796,10 @@ void test("live usage event at >=70% warns and >=80% aborts session cleanly, sav
       return Promise.resolve({
         runId: req.runId,
         signal: new AbortController().signal,
+        notify: (msg) => {
+          notifiedMessages.push(msg);
+          return Promise.resolve();
+        },
         run: async (obs, sig) => {
           if (current === 1) {
             await obs.onEvent({
@@ -802,6 +807,7 @@ void test("live usage event at >=70% warns and >=80% aborts session cleanly, sav
               sequence: 1,
               kind: "usage",
               timestamp: NOW(),
+              usage: { scope: "run", sequence: 1, source: "acp", mode: "cumulative", totalTokens: 40 },
               contextWindow: { used: 72, size: 100 },
             });
             await obs.onEvent({
@@ -851,6 +857,10 @@ void test("live usage event at >=70% warns and >=80% aborts session cleanly, sav
     ops.invoke.bind(ops),
   );
   assert.equal(abortedDuringRun, true, "Session signal must abort live when usage event hits 80%");
+  assert.ok(
+    notifiedMessages.some((m) => m.includes("context_warn_70")),
+    "Must deliver context_warn_70 notification to active session before 80% stop",
+  );
   assert.ok(
     events.some((m) => m.includes("context_warn_70")),
     "Must emit live context_warn_70 log",
@@ -1431,5 +1441,141 @@ void test("repeated partial batch with unchanged writes stops instead of rotatin
     ops.invoke.bind(ops),
   );
   assert.equal(openedSessions, 1, "Unchanged partial batch must NOT rotate into a second session");
+  assert.equal(rep.status, "failed");
+});
+
+void test("saveFrontierHandoff writes unique support IDs and loadFrontierHandoff reads latest with empty cache", async () => {
+  const rows = new Map<string, unknown>();
+  const ops: Operations = {
+    list: () => ["graph.apply", "graph.read"],
+    describe: () => undefined,
+    invoke: (name, input) => {
+      if (name === "graph.apply") {
+        const inp = input as { changes: Array<{ kind: string; value: { id: string; fact: unknown } }> };
+        for (const ch of inp.changes) {
+          if (ch.kind === "support" && rows.has(ch.value.id)) {
+            throw new Error("Support already exists");
+          }
+          rows.set(ch.value.id, ch.value.fact);
+        }
+        return Promise.resolve({ outcome: "committed" });
+      }
+      if (name === "graph.read") {
+        const inp = input as { ids?: readonly string[] };
+        const idSet = new Set(inp.ids ?? []);
+        const items = [...rows.entries()]
+          .filter(([id]) => idSet.size === 0 || idSet.has(id))
+          .map(([id, fact]) => ({ id, fact }));
+        return Promise.resolve({ items });
+      }
+      return Promise.resolve({ items: [] });
+    },
+  };
+  const makeState = () =>
+    ({
+      ops,
+      signal: new AbortController().signal,
+      catalog: { names: new Set(["graph.apply", "graph.read"]), writable: new Map() },
+    }) as unknown as Parameters<typeof saveFrontierHandoff>[1];
+  const scope = { graphId: "ws-1", subject: "u-1", revision: "1" };
+  const h1: FillFrontierHandoff = {
+    runId: "run-2",
+    producerId: "agent",
+    sessionNumber: 1,
+    completedKinds: ["kind.a"],
+    remainingKinds: ["kind.b", "kind.c"],
+    frontierKinds: ["kind.b", "kind.c"],
+    reason: "context_limit_80",
+    notes: "first rotation",
+    commitSha: "sha-1",
+    updatedAt: NOW(),
+    totalTokens: 40,
+    turnsUsed: 5,
+  };
+  const h2: FillFrontierHandoff = {
+    ...h1,
+    sessionNumber: 2,
+    completedKinds: ["kind.a", "kind.b"],
+    remainingKinds: ["kind.c"],
+    frontierKinds: ["kind.c"],
+    notes: "second rotation",
+    totalTokens: 75,
+    turnsUsed: 9,
+  };
+  const writerCtx = { cache: new Map<string, FillFrontierHandoff>() };
+  assert.equal(await saveFrontierHandoff(writerCtx, makeState(), scope, h1), true);
+  assert.equal(await saveFrontierHandoff(writerCtx, makeState(), scope, h2), true);
+  assert.equal(rows.size, 2, "Both handoffs must be stored as distinct support facts");
+
+  const emptyReaderCtx = { cache: new Map<string, FillFrontierHandoff>() };
+  const loaded = await loadFrontierHandoff(emptyReaderCtx, makeState(), scope, "run-2", "agent");
+  assert.equal(loaded?.sessionNumber, 2, "Empty-cache reader must load the newest handoff from graph");
+  assert.deepEqual(loaded?.remainingKinds, ["kind.c"]);
+  assert.equal(loaded?.notes, "second rotation");
+});
+
+void test("boundary abort without reported usage keeps reservation charged and does not exceed token budget", async () => {
+  const { ops, opsList } = makeOps({ "kind.owner": {} });
+  let openedSessions = 0;
+  const producer: FillProducer = {
+    id: "agent",
+    name: "agent",
+    coverage: "gaps",
+    handles: ["kind.owner"],
+    run: (_input, ctx) =>
+      ctx.runAgentSession(() => ({
+        task: { instructions: "fill", initialMessage: "go" },
+        handlers: { onText: () => Promise.resolve(), onStop: () => undefined },
+        finish: () => ({ intents: [], completedKinds: [] }),
+      })),
+  };
+  const ai: Ai = {
+    open: (req) => {
+      openedSessions += 1;
+      return Promise.resolve({
+        runId: req.runId,
+        signal: new AbortController().signal,
+        run: async (obs, sig) => {
+          await obs.onEvent({
+            runId: req.runId,
+            sequence: 1,
+            kind: "usage",
+            timestamp: NOW(),
+            contextWindow: { used: 81, size: 100 },
+          });
+          if (sig.aborted) throw new Error("aborted without usage");
+          return {
+            runId: req.runId,
+            finalSequence: 1,
+            outcome: "completed",
+            usage: { status: "complete", totalTokens: 80 },
+          };
+        },
+        cancel: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      });
+    },
+  };
+  const svc = createFillService({
+    ai,
+    ops,
+    producers: [producer],
+    lifecycle: new AbortController().signal,
+    readTools: [],
+    now: NOW,
+  });
+  const rep = await svc.runWithPrincipal(
+    {
+      scope: { graphId: "ws-1", subject: "u-1", revision: "1" },
+      source: { kind: "git-repo", path: "." },
+      producers: ["agent"],
+      kinds: ["kind.owner"],
+      budget: { maxTokens: 100, maxTurns: 10 },
+    },
+    new AbortController().signal,
+    makeRunPrincipal(opsList),
+    ops.invoke.bind(ops),
+  );
+  assert.equal(openedSessions, 1, "Must NOT open a second session with a fresh budget when session 1 usage is unknown");
   assert.equal(rep.status, "failed");
 });

@@ -134,7 +134,11 @@ export function collectAiWave(
   return topoSortCandidates(candidates);
 }
 
-const handoffId = (runId: string, producerId: string) => `fill-handoff:${runId}:${producerId}`;
+const handoffBaseId = (runId: string, producerId: string) => `fill-handoff:${runId}:${producerId}`;
+const handoffFactId = (runId: string, producerId: string, sessionNumber: number) =>
+  `${handoffBaseId(runId, producerId)}:s${String(sessionNumber)}`;
+const HANDOFF_READ_BATCH = 200;
+const HANDOFF_MAX_BATCHES = 50;
 const cacheKey = (scope: F.FillScope, runId: string, producerId: string) =>
   JSON.stringify([scope.graphId, runId, producerId]);
 
@@ -162,12 +166,13 @@ export async function saveFrontierHandoff(
     return true;
   }
   if (!canOp(s, "graph.apply", true)) return false;
-  const id = handoffId(handoff.runId, handoff.producerId);
+  // Each session uses its own immutable support fact ID because graph.apply rejects re-supporting an existing ID.
+  const id = handoffFactId(handoff.runId, handoff.producerId, handoff.sessionNumber);
   const res = (await s.ops
     .invoke(
       "graph.apply",
       {
-        requestId: `${id}:s${String(handoff.sessionNumber)}`,
+        requestId: id,
         changes: [
           {
             kind: "support",
@@ -211,17 +216,34 @@ export async function loadFrontierHandoff(
     }
   }
   if (canOp(s, "graph.read")) {
-    const id = handoffId(runId, producerId);
-    const page = (await s.ops.invoke("graph.read", { ids: [id] }, s.signal).catch(() => undefined)) as
-      | { items?: readonly { id?: string; fact?: unknown }[] }
-      | undefined;
+    const baseId = handoffBaseId(runId, producerId);
+    const prefix = `${baseId}:s`;
     let bestHit: F.FillFrontierHandoff | undefined;
-    for (const item of page?.items ?? []) {
-      if (item.id === id && item.fact && typeof item.fact === "object") {
-        const { type: _, ...rest } = item.fact as Record<string, unknown>;
-        void _;
-        bestHit = pickNewerHandoff(bestHit, rest as unknown as F.FillFrontierHandoff);
+    let nextSession = 1;
+    for (let batchIdx = 0; batchIdx < HANDOFF_MAX_BATCHES; batchIdx++) {
+      const includeLegacy = batchIdx === 0;
+      const count = includeLegacy ? HANDOFF_READ_BATCH - 1 : HANDOFF_READ_BATCH;
+      const maxChecked = nextSession + count - 1;
+      const ids = includeLegacy ? [baseId] : [];
+      for (let sn = nextSession; sn <= maxChecked; sn++) ids.push(`${prefix}${String(sn)}`);
+      const idSet = new Set(ids);
+      const page = (await s.ops.invoke("graph.read", { ids }, s.signal).catch(() => undefined)) as
+        | { items?: readonly { id?: string; fact?: unknown }[] }
+        | undefined;
+      let hitEndOfWindow = false;
+      for (const item of page?.items ?? []) {
+        if (item.id && idSet.has(item.id) && item.fact && typeof item.fact === "object") {
+          const { type: _, ...rest } = item.fact as Record<string, unknown>;
+          void _;
+          const candidate = rest as unknown as F.FillFrontierHandoff;
+          if (typeof candidate.sessionNumber === "number" && candidate.sessionNumber >= maxChecked) {
+            hitEndOfWindow = true;
+          }
+          bestHit = pickNewerHandoff(bestHit, candidate);
+        }
       }
+      if (!hitEndOfWindow) break;
+      nextSession = maxChecked + 1;
     }
     if (bestHit) {
       const best = pickNewerHandoff(cached, bestHit);

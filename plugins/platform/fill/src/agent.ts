@@ -60,6 +60,7 @@ export type AgentSessionOpts = {
   readonly onUsage?: RunState["usage"] | undefined;
   readonly onContextWindow?: ((contextWindow: AiContextWindow) => void) | undefined;
   readonly onTurn?: (() => void) | undefined;
+  readonly onNotifyReady?: ((notify: (message: string) => Promise<void>) => void) | undefined;
 };
 function committedParentsFor(s: RunState, schemas: F.FillAgentSessionInput["schemas"]) {
   const prefixes = new Set<string>();
@@ -126,6 +127,7 @@ export async function runAgentSession(
     opts.onUsage ?? s.usage,
     opts.onContextWindow,
     opts.onTurn,
+    opts.onNotifyReady,
   );
 }
 async function finish(
@@ -135,10 +137,18 @@ async function finish(
   capture: RunState["usage"],
   onContextWindow?: (contextWindow: AiContextWindow) => void,
   onTurn?: () => void,
+  onNotifyReady?: (notify: (message: string) => Promise<void>) => void,
 ): Promise<F.FillBatch> {
+  if (ai.notify && onNotifyReady) {
+    const send = ai.notify.bind(ai);
+    onNotifyReady((message) => send(message));
+  }
   const [cs, parts] = [AbortSignal.any([sig, ai.signal]), [] as string[]];
   let turnStarted = false;
   let turnOpen = false;
+  let trackedTokens: number | null = null;
+  let deltaSum = 0;
+  let hasCumulative = false;
   const onEvent = (ev: AiRunEvent) => {
     if (ev.kind === "message" && ev.text) parts.push(ev.text);
     if (ev.kind === "tool-call" || ev.kind === "tool-update") {
@@ -153,13 +163,28 @@ async function finish(
       turnOpen = true;
       onTurn?.();
     }
-    if (ev.kind === "usage" && ev.contextWindow) onContextWindow?.(ev.contextWindow);
+    if (ev.kind === "usage") {
+      if (ev.usage) {
+        if (ev.usage.mode === "cumulative") {
+          hasCumulative = true;
+          trackedTokens = ev.usage.totalTokens;
+        } else {
+          deltaSum += ev.usage.totalTokens;
+          if (!hasCumulative) trackedTokens = deltaSum;
+        }
+      }
+      if (ev.contextWindow) onContextWindow?.(ev.contextWindow);
+    }
   };
   let res: AiRunResult;
   try {
     res = await ai.run({ onEvent }, cs);
     capture?.({ status: res.usage.status, totalTokens: res.usage.totalTokens });
     if (res.usage.contextWindow) onContextWindow?.(res.usage.contextWindow);
+  } catch (err) {
+    // Report partial streaming usage if the run aborted before returning a final result.
+    if (trackedTokens !== null) capture?.({ status: "partial", totalTokens: trackedTokens });
+    throw err;
   } finally {
     await ai.close().catch(() => undefined);
   }

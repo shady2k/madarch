@@ -114,6 +114,7 @@ export type AiOpenInput = RunBase &
   }>;
 export interface AiProviderSession {
   run(observer: AiRunObserver, signal: AbortSignal): Promise<AiRunResult>;
+  notify?(message: string): Promise<void>;
   cancel(reason?: string): Promise<void>;
   close(): Promise<void>;
 }
