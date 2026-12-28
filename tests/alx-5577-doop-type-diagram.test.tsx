@@ -396,6 +396,8 @@ test("DiagramFrame fullscreen dialog wires engine/mode/retry handlers from outer
 test("buildSchemaDiagramEngines generates real LikeC4, Mermaid, and Archify sources", () => {
   const result = buildSchemaDiagramEngines({
     prefix: "state",
+    label: "States",
+    typeLabels: new Map([["rule", "Rules"]]),
     schema: {
       fieldRules: { name: { type: "text" }, count: { type: "number" } },
       relations: { endpoints: { constrains: [["entity.state"], ["entity.rule"]] } },
@@ -410,7 +412,7 @@ test("buildSchemaDiagramEngines generates real LikeC4, Mermaid, and Archify sour
   expect(result[0]?.source).toContain("element entity");
   expect(result[0]?.source).toContain('state -> entity_rule "Constrains"');
   expect(result[1]?.source).toContain("erDiagram");
-  expect(result[1]?.source).toContain('text name "Name"');
+  expect(result[1]?.source).toContain("`Text` `Name`");
   const archify = JSON.parse(result[2]?.source ?? "{}") as { diagram_type?: string; entities?: unknown[] };
   expect(archify.diagram_type).toBe("erd");
   expect(archify.entities?.length).toBe(2);
@@ -419,6 +421,8 @@ test("buildSchemaDiagramEngines generates real LikeC4, Mermaid, and Archify sour
 test("buildSchemaDiagramEngines omits self-relationships from Archify ERD output and reports them via notice", () => {
   const result = buildSchemaDiagramEngines({
     prefix: "state",
+    label: "States",
+    typeLabels: new Map([["rule", "Rules"]]),
     schema: {
       fieldRules: { name: { type: "text" } },
       relations: {
@@ -436,7 +440,7 @@ test("buildSchemaDiagramEngines omits self-relationships from Archify ERD output
   });
   const archify = JSON.parse(result[2]?.source ?? "{}") as { relationships?: { from: string; to: string }[] };
   expect(archify.relationships).toEqual([expect.objectContaining({ from: "state", to: "entity_rule" })]);
-  expect(result[2]?.notice).toContain("state → state: Supersedes");
+  expect(result[2]?.notice).toContain("States → States: Supersedes");
   expect(result[0]?.notice).toBeUndefined();
   expect(result[1]?.notice).toBeUndefined();
 });
@@ -515,6 +519,8 @@ test("DiagramFrame honors defaultEngine without locking controlled selection", (
 test("CatalogTypePage passes multi-engine schemaDiagrams to DiagramFrame", () => {
   const schemaDiagrams = buildSchemaDiagramEngines({
     prefix: "state",
+    label: "States",
+    typeLabels: new Map([["rule", "Rules"]]),
     schema: {
       fieldRules: { name: { type: "text" } },
       relations: { endpoints: { constrains: [["entity.state"], ["entity.rule"]] } },
@@ -574,3 +580,25 @@ test("DiagramFrame puts export and fullscreen in header and renders mobile Choic
   expect(headerHtml).toContain('data-testid="diagram-export-trigger"');
   expect(headerHtml).toContain('data-testid="diagram-fullscreen-trigger"');
 });
+
+for (const [label, target, relation, field, kind] of [
+  ["Architecture decisions", "Milestones", "Applies to", "Decision reason", "Text"],
+  ["Архитектурные решения", "Вехи", "Относится к", "Причина решения", "Текст"],
+] as const) {
+  test(`Schema diagram localizes visible labels across engines: ${label}`, () => {
+    const diagrams = buildSchemaDiagramEngines({
+      prefix: "decision",
+      label: label,
+      typeLabels: new Map([["milestone", target]]),
+      schema: { relations: { endpoints: { applies_to: [["entity.decision"], ["entity.milestone"]] } } },
+      fields: [{ name: "decision_reason", label: field, kind: kind }],
+      relations: [{ id: "applies_to", label: relation, direction: "forward" }],
+    });
+    for (const diagram of diagrams) {
+      for (const value of [label, target, relation, field, kind]) expect(diagram.source).toContain(value);
+      expect(diagram.source).not.toMatch(/decision_reason|applies_to|\btext\b/);
+    }
+    expect(diagrams.find(({ id }) => id === "mermaid")?.source).toContain(`decision["${label}"]`);
+    expect(diagrams.find(({ id }) => id === "mermaid")?.source).toContain("decision o|..o{ entity_milestone");
+  });
+}

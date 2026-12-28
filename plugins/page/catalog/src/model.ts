@@ -157,15 +157,15 @@ function passportMeta(schema: Record<string, unknown> | undefined) {
 
 function schemaDiagramMeta(
   prefix: string,
+  label: string,
+  typeLabels: ReadonlyMap<string, string>,
   schema: Record<string, unknown> | undefined,
   fields: readonly FieldEntry[],
   relations: readonly CatalogRelation[],
 ) {
   if (!schema) return { schemaDiagram: "" };
-  return {
-    schemaDiagram: buildSchemaDiagram({ prefix, schema, fields, relations }),
-    schemaDiagrams: buildSchemaDiagramEngines({ prefix, schema, fields, relations }),
-  };
+  const input = { prefix, label, typeLabels, schema, fields, relations };
+  return { schemaDiagram: buildSchemaDiagram(input), schemaDiagrams: buildSchemaDiagramEngines(input) };
 }
 
 function addRelationPrefix(map: Map<string, Set<string>>, relId: string, prefix: string): void {
@@ -241,7 +241,7 @@ function toEntry(
     fields,
     relations,
     endpoints,
-    ...schemaDiagramMeta(prefix, schema, fields, relations),
+    ...schemaDiagramMeta(prefix, label, typeIndex.labels, schema, fields, relations),
   };
 }
 
