@@ -23,7 +23,7 @@
   "rel-ops.release-repository:forward": "Выпуск в репозитории",
   "rel-ops.release-repository:inverse": "Входящая: Выпуск в репозитории",
   "rel-pr-repository:forward": "Принадлежит репозиторию",
-  "rel-pr-repository:inverse": "Содержит Pull Request",
+  "rel-pr-repository:inverse": "Содержит запрос на слияние",
   "rel-commit:forward": "Затрагивает",
   "rel-commit:inverse": "Коммит",
   "rel-contains:forward": "Содержит",

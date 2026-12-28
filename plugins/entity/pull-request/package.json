@@ -19,8 +19,8 @@
         "description": "Pull request in a repository linking tasks, commits and review findings"
       },
       "ru": {
-        "title": "Pull Request",
-        "description": "Pull Request в репозитории, связывающий задачи, коммиты и замечания ревью"
+        "title": "Запрос на слияние",
+        "description": "Запрос на слияние в репозитории, связывающий задачи, коммиты и замечания ревью"
       }
     },
     "requires": [
