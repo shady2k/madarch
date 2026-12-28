@@ -110,6 +110,21 @@ function transactionReads(
     getByIds: async (ids) => (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification),
   };
 }
+function receiptAccess(tx: StorageTx, graphId: string): Pick<GraphTransaction, "updateReceipt" | "receipt"> {
+  return {
+    async updateReceipt(requestId, payload) {
+      await tx.query("UPDATE madarch_graph_receipts SET payload = $3 WHERE graph_id = $1 AND request_id = $2", [
+        graphId,
+        requestId,
+        payload,
+      ]);
+    },
+    async receipt(requestId) {
+      const payload = (await tx.query(SQL.SELECT_RECEIPT, [graphId, requestId])).rows[0]?.payload;
+      return typeof payload === "string" ? payload : undefined;
+    },
+  };
+}
 function makeGraphTx(
   tx: StorageTx,
   handle: symbol,
@@ -135,10 +150,7 @@ function makeGraphTx(
         items.map((i) => i.revokedAt ?? null),
       ]);
     },
-    async receipt(requestId) {
-      const payload = (await tx.query(SQL.SELECT_RECEIPT, [graphId, requestId])).rows[0]?.payload;
-      return typeof payload === "string" ? payload : undefined;
-    },
+    ...receiptAccess(tx, graphId),
     async record(requestId, payload, events, dispatch = events) {
       await tx.query(SQL.INSERT_RECEIPT, [graphId, requestId, payload]);
       if (!events?.length) return;

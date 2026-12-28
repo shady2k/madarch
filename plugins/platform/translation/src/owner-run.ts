@@ -119,12 +119,15 @@ async function translateBatch(
   context: Ctx,
   call: Call,
 ) {
-  if (!backend?.listBatchTranslationTargets) throw new Error("Batch translation targets unavailable");
+  if (!backend?.listBatchTranslationTargets || !backend.batchTranslationOffset || !backend.checkpointBatchTranslation) {
+    throw new Error("Batch translation progress unavailable");
+  }
   const scope = { graphId: context.workspaceId, subject: context.principal.id, revision: context.revision };
-  let offset: number | undefined = 0;
+  let offset: number | undefined = await backend.batchTranslationOffset(scope, requestId, context.signal);
   while (offset !== undefined) {
     context.signal.throwIfAborted();
     const page = await backend.listBatchTranslationTargets(scope, requestId, offset, 100, context.signal);
+    let next = offset;
     for (const target of page.items) {
       const input = {
         entityId: target.id,
@@ -134,6 +137,7 @@ async function translateBatch(
       };
       const result = await translateAll(svc, input, context, call);
       if (result.outcome !== "committed") throw new Error("Batch translation target did not commit");
+      await backend.checkpointBatchTranslation(scope, requestId, ++next, context.signal);
     }
     offset = page.nextOffset;
   }

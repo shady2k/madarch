@@ -117,6 +117,7 @@ export interface GraphTransaction {
   readEdges?(endpointId: string): Promise<readonly Justification[]>;
   getByIds(ids: readonly string[]): Promise<readonly Justification[]>;
   upsert(items: readonly Justification[]): Promise<void>;
+  updateReceipt?(requestId: string, payload: string): Promise<void>;
   receipt(requestId: string): Promise<string | undefined>;
   record(
     requestId: string,
@@ -201,6 +202,8 @@ export interface Graph {
     batch?: GraphBatch,
   ): Promise<ApplyOutcome>;
   /** Immutable targets of a committed batch in this graph. The offset is stable across retries. */
+  batchTranslationOffset?(scope: Scope, requestId: string, signal: AbortSignal): Promise<number>;
+  checkpointBatchTranslation?(scope: Scope, requestId: string, offset: number, signal: AbortSignal): Promise<void>;
   listBatchTranslationTargets?(
     scope: Scope,
     requestId: string,

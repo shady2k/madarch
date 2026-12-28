@@ -276,6 +276,41 @@ export const listBatchTranslationTargets =
     return targetPage(payload, offset, limit);
   };
 
+async function batchProgressReceipt(tx: Tx, requestId: string) {
+  const payload = await tx.receipt(requestId);
+  if (!payload) throw new Error("Batch receipt unavailable");
+  const receipt = obj(JSON.parse(payload));
+  const translation = obj(receipt.translation);
+  if (translation.schema !== 1 || !Array.isArray(translation.targets)) throw new Error("Invalid batch receipt");
+  const targets: readonly unknown[] = translation.targets;
+  return { receipt, translation, targetCount: targets.length };
+}
+export function batchTranslationProgress(st: G.GraphStorage) {
+  async function access(scope: G.Scope, requestId: string, signal: AbortSignal, offset?: number) {
+    checkScope(scope);
+    let current = 0;
+    const result = await st.transaction(scope, signal, async (tx) => {
+      const { receipt, translation, targetCount } = await batchProgressReceipt(tx, requestId);
+      const saved = translation.offset;
+      current = typeof saved === "number" ? saved : 0;
+      if (offset === undefined || offset <= current) return;
+      if (!tx.updateReceipt || offset !== current + 1 || offset > targetCount) {
+        throw new Error("Invalid batch translation checkpoint");
+      }
+      await tx.updateReceipt(requestId, canonical({ ...receipt, translation: { ...translation, offset } }));
+    });
+    if (result.outcome !== "committed") throw new Error("Batch translation checkpoint unavailable");
+    return current;
+  }
+  return {
+    batchTranslationOffset: (scope: G.Scope, requestId: string, signal: AbortSignal) =>
+      access(scope, requestId, signal),
+    async checkpointBatchTranslation(scope: G.Scope, requestId: string, offset: number, signal: AbortSignal) {
+      await access(scope, requestId, signal, offset);
+    },
+  };
+}
+
 function prepareChunk(c: Chunk, prior: readonly J[]) {
   const at = Date.now();
   try {

@@ -19,6 +19,8 @@ export type Ctx = {
   readonly scopedInvoke?: Invoke;
 };
 export type OwnerBackend = {
+  batchTranslationOffset?: (scope: Scope, requestId: string, signal: AbortSignal) => Promise<number>;
+  checkpointBatchTranslation?: (scope: Scope, requestId: string, offset: number, signal: AbortSignal) => Promise<void>;
   listBatchTranslationTargets?(
     scope: Scope,
     requestId: string,
