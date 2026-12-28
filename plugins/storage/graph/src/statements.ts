@@ -7,6 +7,8 @@ export const CREATE_RECEIPTS_DDL =
 export const LOCK_GRAPH = "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))";
 export const SELECT_BY_IDS =
   "SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND id = ANY($2::text[])";
+const sqlTimeCond = (col: string, dateIdx: number, op: string, atIdx: number) =>
+  `CASE WHEN ${col} ~ $${dateIdx} AND pg_input_is_valid(${col}, 'timestamptz') THEN ${col}::timestamptz ${op} $${atIdx}::timestamptz WHEN ${col} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND pg_input_is_valid(${col} || 'T00:00:00Z', 'timestamptz') THEN (${col} || 'T00:00:00Z')::timestamptz ${op} $${atIdx}::timestamptz ELSE true END`;
 export function selectByIdPrefix(open: boolean, after: boolean, withAt: boolean): string {
   const conds = ["graph_id = $1", 'id COLLATE "C" >= $2'];
   let next = 3;
@@ -17,8 +19,8 @@ export function selectByIdPrefix(open: boolean, after: boolean, withAt: boolean)
     const atIdx = next++;
     const dateIdx = next++;
     conds.push(
-      `CASE WHEN valid_from ~ $${dateIdx} AND pg_input_is_valid(valid_from, 'timestamptz') THEN valid_from::timestamptz <= $${atIdx}::timestamptz ELSE true END`,
-      `(revoked_at IS NULL OR CASE WHEN revoked_at ~ $${dateIdx} AND pg_input_is_valid(revoked_at, 'timestamptz') THEN revoked_at::timestamptz > $${atIdx}::timestamptz ELSE true END)`,
+      sqlTimeCond("valid_from", dateIdx, "<=", atIdx),
+      `(revoked_at IS NULL OR ${sqlTimeCond("revoked_at", dateIdx, ">", atIdx)})`,
     );
   }
   return `SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE ${conds.join(" AND ")} ORDER BY id COLLATE "C" LIMIT $${limitIdx}`;

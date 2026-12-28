@@ -82,8 +82,10 @@ async function readPrefixPage(
   )
     return undefined;
   const rows: J[] = [];
+  let fetchLimit = limit + 1;
+  const maxBatch = Math.max(limit + 1, GRAPH_MAX_LIMIT);
   while (rows.length <= limit) {
-    const wanted = limit + 1 - rows.length;
+    const wanted = Math.max(limit + 1 - rows.length, fetchLimit);
     const batch = await st.getByIdPrefix(sc, q.idPrefix, sig, {
       limit: wanted,
       at,
@@ -93,6 +95,7 @@ async function readPrefixPage(
     rows.push(...batch.filter((item) => matchesRead(item, q, at)));
     if (batch.length < wanted) break;
     afterId = batch.at(-1)?.id;
+    fetchLimit = Math.min(wanted * 2, maxBatch);
   }
   return rows;
 }

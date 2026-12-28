@@ -385,6 +385,8 @@ void test("an agent relationship cannot use a deterministic endpoint with a malf
 void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a long revoked range", async () => {
   const sc = scope(`prefix_revoked_${crypto.randomUUID()}`);
   const prefix = "revoked-tail:";
+  const datePrefix = "revoked-date:";
+  const textPrefix = "revoked-text:";
   await withStorage("madarch_id_prefix_revoked_seed", 1, async (store) => {
     const seeded = await store.transaction(NO_ABORT(), async (tx) => {
       await tx.query(
@@ -395,6 +397,24 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
           CASE WHEN i = 1 THEN NULL ELSE '2026-05-01T00:00:00Z' END
         FROM generate_series(1, 50000) AS i`,
         [sc.graphId, prefix],
+      );
+      await tx.query(
+        `INSERT INTO madarch_graph_justifications (graph_id, id, fact, valid_from, revoked_at)
+        SELECT $1, $2 || lpad(i::text, 6, '0'),
+          jsonb_build_object('kind', 'node', 'value', jsonb_build_object('entityType', 'noise', 'id', i)),
+          '2026-01-01',
+          CASE WHEN i = 1 THEN NULL ELSE '2026-05-01' END
+        FROM generate_series(1, 50000) AS i`,
+        [sc.graphId, datePrefix],
+      );
+      await tx.query(
+        `INSERT INTO madarch_graph_justifications (graph_id, id, fact, valid_from, revoked_at)
+        SELECT $1, $2 || lpad(i::text, 6, '0'),
+          jsonb_build_object('kind', 'node', 'value', jsonb_build_object('entityType', 'noise', 'id', i)),
+          '2026-01-01T00:00:00Z',
+          CASE WHEN i = 1 THEN NULL ELSE 'May 1, 2026' END
+        FROM generate_series(1, 2000) AS i`,
+        [sc.graphId, textPrefix],
       );
       await tx.query("ANALYZE madarch_graph_justifications");
     });
@@ -456,6 +476,45 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
       );
       assert.equal(page.cursor, undefined);
       assert.equal(queryCount, 1, `Expected 1 SQL query for filtered idPrefix page, got ${queryCount}`);
+
+      queryCount = 0;
+      const datePage = await g.read(
+        sc,
+        { idPrefix: datePrefix, limit: 1, asOf: "2026-06-01T00:00:00Z", includeJustifications: true },
+        NO_ABORT(),
+      );
+      assert.deepEqual(
+        datePage.items.map((item) => (item as { id: string }).id),
+        [`${datePrefix}000001`],
+      );
+      assert.equal(datePage.cursor, undefined);
+      assert.equal(queryCount, 1, `Expected 1 SQL query for YYYY-MM-DD revoked idPrefix page, got ${queryCount}`);
+
+      queryCount = 0;
+      const beforeDateRevoke = await g.read(
+        sc,
+        { idPrefix: datePrefix, limit: 1, asOf: "2026-04-30T23:59:59Z", includeJustifications: true },
+        NO_ABORT(),
+      );
+      assert.deepEqual(
+        beforeDateRevoke.items.map((item) => (item as { id: string }).id),
+        [`${datePrefix}000001`],
+      );
+      assert.ok(beforeDateRevoke.cursor, "Expected cursor before YYYY-MM-DD UTC midnight revocation");
+      assert.equal(queryCount, 1, `Expected 1 SQL query before YYYY-MM-DD revocation, got ${queryCount}`);
+
+      queryCount = 0;
+      const textPage = await g.read(
+        sc,
+        { idPrefix: textPrefix, limit: 1, asOf: "2026-06-01T00:00:00Z", includeJustifications: true },
+        NO_ABORT(),
+      );
+      assert.deepEqual(
+        textPage.items.map((item) => (item as { id: string }).id),
+        [`${textPrefix}000001`],
+      );
+      assert.equal(textPage.cursor, undefined);
+      assert.ok(queryCount <= 15, `Expected bounded batch-grown queries for non-ISO dates, got ${queryCount}`);
     });
   } finally {
     await kernel.stop();
