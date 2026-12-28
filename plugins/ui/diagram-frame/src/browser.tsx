@@ -685,21 +685,10 @@ function EngineNotice({
   readonly context: Ui.UiComponentContext;
   readonly notice: string;
 }): ReactElement {
-  if (context.hasReactComponent?.("ui.alert") === true) {
-    const Alert = context.component<Ui.UiAlertProps>("ui.alert");
-    return (
-      <div className="border-b border-line px-3 py-2" data-testid="diagram-engine-notice">
-        <Alert variant="warning">{notice}</Alert>
-      </div>
-    );
-  }
+  const Alert = context.component<Ui.UiAlertProps>("ui.alert");
   return (
-    <div
-      role="status"
-      data-testid="diagram-engine-notice"
-      className="border-b border-line bg-[var(--surface-subtle)] px-3 py-2 text-small text-secondary"
-    >
-      {notice}
+    <div className="border-b border-line px-3 py-2" data-testid="diagram-engine-notice">
+      <Alert variant="warning">{notice}</Alert>
     </div>
   );
 }
