@@ -1,12 +1,13 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
   prefix: "glossary-term",
   catalogId: "local.glossary-term",
   kind: "doc.term",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "gt-",
+  idPrefix: "GT",
   titleField: "name",
   summaryField: "definition",
   fields: {
@@ -41,5 +42,14 @@ export const schema = {
     out: ["defines", "partOf", "implements", "describes", "documents", "relatesTo"],
     in: ["uses", "defines", "documents", "describes", "refines", "partOf", "relatesTo"],
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "definition", format: "markdown" },
+      { field: "context", format: "markdown" },
+      { field: "ambiguous", format: "markdown" },
+      { field: "synonyms", format: "plain" },
+    ],
+  },
 } as const;

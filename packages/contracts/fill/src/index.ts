@@ -22,6 +22,7 @@ export interface FillSource {
   readonly exclude?: Ss;
 }
 export type FillEvidence = {
+  readonly sourceId?: string;
   readonly source: string;
   readonly path: string;
   readonly lineStart: number;
@@ -74,6 +75,7 @@ export type FillEntityIntent = Ev & {
   readonly ownerRef?: string;
   readonly ownerKind?: string;
   readonly ownerWhere?: Row;
+  readonly requiredRelations?: Readonly<Record<string, readonly FillOwnerRef[]>>;
 };
 export type FillRelationIntent = Ev & {
   readonly intent: "relation";
@@ -100,6 +102,8 @@ export type FillBatch = {
   readonly commitSha: string;
   readonly intents: readonly FillIntent[];
   readonly problems?: readonly FillProblem[];
+  readonly handoff?: string;
+  readonly completedKinds?: readonly string[];
 };
 export interface FillProducerInput {
   readonly source: FillSource;
@@ -113,17 +117,58 @@ export type FillAgentCitation = { readonly id: string; readonly lineStart: numbe
 export type FillAgentFact = Omit<FillEntityIntent, keyof Ev> | Omit<FillRelationIntent, keyof Ev>;
 export type FillAgentProposal = { readonly fact: FillAgentFact; readonly citation: FillAgentCitation };
 export type FillAgentTask = { readonly instructions: string; readonly initialMessage: string };
+export type FillHandoffReason =
+  | "context_warn_70"
+  | "context_limit_80"
+  | "timeout"
+  | "max_turns"
+  | "token_budget_exceeded"
+  | "partial"
+  | "continue";
+export type FillFrontierHandoff = {
+  readonly runId: string;
+  readonly producerId: string;
+  readonly sessionNumber: number;
+  readonly completedKinds: readonly string[];
+  readonly remainingKinds: readonly string[];
+  readonly frontierKinds: readonly string[];
+  readonly reason: FillHandoffReason;
+  readonly notes: string;
+  readonly commitSha: string;
+  readonly updatedAt: string;
+  readonly contextRatio?: number;
+  readonly totalTokens?: number | null;
+  readonly turnsUsed?: number;
+};
+export interface FillHandoffStore {
+  save(scope: FillScope, handoff: FillFrontierHandoff, signal: AbortSignal): Promise<void>;
+  load(
+    scope: FillScope,
+    runId: string,
+    producerId: string,
+    signal: AbortSignal,
+  ): Promise<FillFrontierHandoff | undefined>;
+}
 export type FillAgentParseResult =
-  | { readonly ok: true; readonly status: "continue" | "complete" | "partial"; readonly proposals: readonly unknown[] }
+  | {
+      readonly ok: true;
+      readonly status: "continue" | "complete" | "partial";
+      readonly proposals: readonly unknown[];
+      readonly handoff?: string;
+      readonly completedKinds?: readonly string[];
+    }
   | { readonly ok: false; readonly error: string };
 export type FillAgentSessionInput = {
   readonly schemas: readonly (readonly [string, string, unknown])[];
   readonly contentLanguage: string;
+  readonly committedParents?: readonly { readonly kind: string; readonly ref: string; readonly id: string }[];
   readonly input: FillProducerInput;
   readonly allowedKinds: ReadonlySet<string>;
   readonly now: () => string;
   readonly readTool: (name: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
   readonly signal: AbortSignal;
+  readonly frontier?: readonly string[];
+  readonly handoff?: FillFrontierHandoff;
 };
 export type FillAgentSession = {
   readonly task: FillAgentTask;
@@ -164,6 +209,8 @@ export type FillPlanNode = {
   readonly pluginId: string;
   readonly pluginName: string;
   readonly dependsOn: Ss;
+  /** Each group needs one successful producer; distinct groups are mandatory. */
+  readonly dependsOnAny?: readonly Ss[];
   readonly parentId?: string;
   readonly reason: FillPlanNodeReason;
   readonly status: FillPlanNodeStatus;
@@ -177,6 +224,7 @@ export type FillPlanDiagnostic = {
   readonly code:
     | "cycle"
     | "unknown_dependency"
+    | "missing_parent"
     | "coverage_conflict"
     | "requires_ai"
     | "unsupported_kind"
@@ -269,7 +317,7 @@ export interface FillService {
     producerIds?: Ss,
     workspaceId?: string,
     kinds?: Ss,
-    requiredOwners?: Readonly<Record<string, string>>,
+    requiredOwners?: Readonly<Record<string, string | readonly string[]>>,
     assignments?: Readonly<Record<string, string>>,
   ): FillPlan;
   run(input: FillRunInput, signal: AbortSignal): Promise<FillRunReport>;

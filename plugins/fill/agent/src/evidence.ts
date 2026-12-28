@@ -64,6 +64,7 @@ export async function verifyEvidence(
     ...proposal.fact,
     validFrom: input.validFrom ?? verifiedAt,
     evidence: {
+      sourceId: typeof excerpt.id === "string" ? excerpt.id : proposal.citation.id,
       source: ref.source,
       path: ref.path,
       commitSha: ref.commitSha,

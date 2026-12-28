@@ -1,12 +1,15 @@
-import { useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
   createRequestId,
   invokeFormWrite,
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
+  type UiDetailInspectorProps,
   type UiFieldLabelProps,
   type UiFormProps,
+  type UiFormActionsProps,
+  type UiFormLayoutProps,
   type UiObjectBinding,
 } from "@madarch/contract-ui";
 import { FieldInput } from "./edit-field.tsx";
@@ -26,7 +29,10 @@ function useEditState(
   schema: ParsedEditSchema,
   onSaved: () => void,
 ) {
-  const original = useRef(loaded.rawEntity).current;
+  const { rawEntity: original, revision } = useRef({
+    rawEntity: loaded.rawEntity,
+    revision: loaded.model.revision,
+  }).current;
   const [draft, setDraft] = useState(() => buildInitialDraft(schema, original));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,14 +46,14 @@ function useEditState(
     setError(null);
     const input = {
       id: loaded.model.ref.id,
-      expectedVersion: loaded.model.revision,
+      expectedVersion: revision,
       patch,
       requestId: createRequestId(),
     };
     const outcome = await invokeFormWrite(() => ctx.invoke(`${loaded.prefix}.update`, input, ctx.signal));
     setBusy(false);
     if (outcome === "committed") onSaved();
-    else setError(outcome === "rejected" ? t("update-conflict") : t("update-failed"));
+    else setError(outcome === "conflict" ? t("update-conflict") : t("update-failed"));
   };
   return { draft, setDraft, busy, error, submit };
 }
@@ -56,6 +62,8 @@ interface EditFieldsProps {
   readonly context: UiComponentContext;
   readonly binding: UiObjectBinding;
   readonly submitLabel?: string;
+  readonly dialog?: boolean;
+  readonly leading?: ReactNode;
   readonly fields: readonly EditableField[];
   readonly draft: Readonly<Record<string, string>>;
   readonly busy: boolean;
@@ -68,31 +76,36 @@ export function EditFields(p: EditFieldsProps): ReactElement {
     p.context.component<UiFieldLabelProps>("ui.field-label"),
     p.context.component<UiButtonProps>("ui.button"),
   ];
+  const Fields = p.context.component<UiFormLayoutProps>("ui.form-layout");
+  const Actions = p.context.component<UiFormActionsProps>("ui.form-actions");
   return (
-    <div className="flex flex-col gap-3">
-      {p.fields.map((field) => (
-        <FieldLabel key={field.name} stacked small emphasis>
-          {fieldLabel(field.name, p.binding.owner, p.binding.collection.locales)}
-          <FieldInput
-            context={p.context}
-            field={field}
-            binding={p.binding}
-            value={p.draft[field.name] ?? ""}
-            onChange={(next) => {
-              p.onField(field.name, next);
-            }}
-          />
-        </FieldLabel>
-      ))}
-      <div className="flex flex-wrap items-center gap-2">
+    <>
+      <Fields {...(p.dialog ? { className: "min-h-0 flex-1 overflow-y-auto overscroll-contain" } : {})}>
+        {p.leading}
+        {p.fields.map((field) => (
+          <FieldLabel key={field.name} stacked small emphasis>
+            {fieldLabel(field.name, p.binding.owner, p.binding.collection.locales)}
+            <FieldInput
+              context={p.context}
+              field={field}
+              binding={p.binding}
+              value={p.draft[field.name] ?? ""}
+              onChange={(next) => {
+                p.onField(field.name, next);
+              }}
+            />
+          </FieldLabel>
+        ))}
+      </Fields>
+      <Actions className="shrink-0">
         <Button type="submit" variant="default" size="default" disabled={p.busy}>
           {p.busy ? t("saving") : (p.submitLabel ?? t("save-changes"))}
         </Button>
         <Button type="button" variant="outline" size="default" onClick={p.onCancel}>
           {t("cancel")}
         </Button>
-      </div>
-    </div>
+      </Actions>
+    </>
   );
 }
 
@@ -141,6 +154,6 @@ export function ObjectEditForm(p: {
 }): ReactElement {
   const inner = <EditFormInner context={p.context} loaded={p.loaded} onCancel={p.onCancel} onSaved={p.onSaved} />;
   if (p.plain) return inner;
-  const Card = p.context.component("ui.card");
-  return <Card title={t("edit-object")} content={inner} />;
+  const Inspector = p.context.component<UiDetailInspectorProps>("ui.detail-inspector");
+  return <Inspector title={t("edit-object")} items={[]} form={inner} />;
 }

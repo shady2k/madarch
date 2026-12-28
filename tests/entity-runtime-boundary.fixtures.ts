@@ -130,6 +130,94 @@ function checkNegativeCases(root: string): void {
   }
 }
 
+const SCOPED_VALID: Readonly<Record<string, string>> = {
+  "packages/entity-runtime/src/relation-inputs.ts": `export function relationInputs(closed: (v: unknown) => unknown, text: unknown) {
+  const link = closed({ note: text });
+  return { link };
+}`,
+  "packages/entity-runtime/src/relations.ts": `function relTarget(fields: Record<string, unknown>) {
+  return fields["note"];
+}
+const mergeData = (prev?: Record<string, unknown>) => prev?.["note"];
+export { relTarget, mergeData };`,
+  "packages/entity-runtime/src/schema.ts": `export function describeDependencies(edge: { role: string }) {
+  const dependencies: Array<{ role: string }> = [];
+  dependencies.push({ role: edge.role });
+  return dependencies;
+}`,
+};
+
+const SCOPED_NEGATIVE: ReadonlyArray<readonly [name: string, file: string, code: string, expected: readonly string[]]> =
+  [
+    [
+      "schema.ts domain literal role",
+      "packages/entity-runtime/src/schema.ts",
+      `export function describeDependencies(t: string, edge: { role: string }) {
+  const dependencies: Array<{ role: string }> = [];
+  dependencies.push({ role: edge.role });
+  if (t === "role") return dependencies;
+  return dependencies;
+}`,
+      ["4:role"],
+    ],
+    [
+      "schema.ts non-dep role property",
+      "packages/entity-runtime/src/schema.ts",
+      `export const meta = { role: true };`,
+      ["1:role"],
+    ],
+    [
+      "relation-inputs.ts domain literal note",
+      "packages/entity-runtime/src/relation-inputs.ts",
+      `export function relationInputs(closed: (v: unknown) => unknown, text: unknown, t: string) {
+  const link = closed({ note: text });
+  if (t === "note") return null;
+  return { link };
+}`,
+      ["3:note"],
+    ],
+    [
+      "relations.ts domain literal note",
+      "packages/entity-runtime/src/relations.ts",
+      `function relTarget(fields: Record<string, unknown>) {
+  return fields["note"];
+}
+export const isNote = (t: string) => t === "note";
+export { relTarget };`,
+      ["4:note"],
+    ],
+    [
+      "relations.ts non-fields note access",
+      "packages/entity-runtime/src/relations.ts",
+      `function relTarget(other: Record<string, unknown>) {
+  return other["note"];
+}
+export { relTarget };`,
+      ["2:note"],
+    ],
+  ];
+
+function checkGenericRuntimeKeyScopes(root: string): void {
+  write(
+    root,
+    "plugins/entity/note/src/schema.ts",
+    `export const schema = { prefix: "note", catalogId: "doc.note", kind: "doc.note", relations: { out: [], in: [] } } as const;`,
+  );
+  write(
+    root,
+    "plugins/entity/role/src/schema.ts",
+    `export const schema = { prefix: "role", catalogId: "org.role", kind: "org.role", relations: { out: [], in: [] } } as const;`,
+  );
+  for (const [file, code] of Object.entries(SCOPED_VALID)) write(root, file, code);
+  assert.deepEqual(checkEntityRuntimeBoundary(root), [], "legitimate generic runtime keys must pass");
+  for (const [name, file, code, expected] of SCOPED_NEGATIVE) {
+    write(root, file, code);
+    const actual = checkEntityRuntimeBoundary(root).map((v) => `${String(v.line)}:${v.message.replace(PREFIX, "")}`);
+    assert.deepEqual(actual, expected, `[${name}] unexpected violations`);
+    write(root, file, SCOPED_VALID[file] ?? "");
+  }
+}
+
 export function runEntityRuntimeBoundaryFixtures(): void {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-entity-runtime-boundary-"));
   try {
@@ -138,7 +226,10 @@ export function runEntityRuntimeBoundaryFixtures(): void {
     seedAdrLayout(root);
     checkPositive(root);
     checkNegativeCases(root);
-    console.log(`Entity runtime boundary fixtures passed (${String(NEGATIVE_CASES.length)} negative cases)`);
+    checkGenericRuntimeKeyScopes(root);
+    console.log(
+      `Entity runtime boundary fixtures passed (${String(NEGATIVE_CASES.length)} negative cases + scoped key checks)`,
+    );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
