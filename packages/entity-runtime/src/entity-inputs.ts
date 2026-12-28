@@ -11,6 +11,7 @@ import {
   text,
 } from "./input-schema.ts";
 import { batchInput } from "./batch.ts";
+import { closedListSchema } from "./list-query.ts";
 import type { EntitySchema } from "./schema.ts";
 
 const int = integerInput(Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
@@ -134,7 +135,10 @@ export function entityInputs(s: EntitySchema) {
       f.type === "text-list" || f.type === "record-list" ? { type: "null" } : fieldInput(f, false),
     ]),
   );
-  const pagination = { ...pageInput, where: closed({ ...nodeMetadata, ...provenanceInput, ...filters }) };
+  const pagination = {
+    ...pageInput,
+    where: closed({ ...nodeMetadata, ...provenanceInput, ...filters }),
+  };
   const write = writeInput(s, fields);
   const patch = closed({
     ...provenanceInput,
@@ -144,7 +148,7 @@ export function entityInputs(s: EntitySchema) {
     schema: emptyInput,
     get: entityReadInput,
     resolve: resolveInput(s),
-    list: closed(pagination),
+    list: closedListSchema(pagination),
     search: closed({ ...pagination, query: nonBlank }, ["query"]),
     create: write,
     upsert: write,

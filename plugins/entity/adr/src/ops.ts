@@ -1,6 +1,8 @@
 import {
+  buildNodeListQuery,
   effectiveIdPrefix,
   nextIdentifier,
+  readNodePage,
   readOrderedList,
   unpackCreate,
   withIdentifierLock,
@@ -65,10 +67,21 @@ const getOp = (rt: EntityRuntime): OperationSpec => ({
   },
 });
 async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
-  const input = withPage(raw as Partial<AdrListInput>);
+  const input = withPage(raw as Partial<AdrListInput> & Record<string, unknown>);
   const access = checkedScope(rt, ctx);
   const types = ctx.principal.types;
   if (types && !types.includes("*") && !types.includes("adr")) return { items: [], total: 0 };
+  if (rt.backend.queryNodes && input.tag === undefined) {
+    const items = [
+      ...(input.status !== undefined ? [{ op: "eq" as const, field: "status", value: input.status }] : []),
+      ...(input.identifier !== undefined ? [{ op: "eq" as const, field: "identifier", value: input.identifier }] : []),
+    ];
+    const extraFilter = items.length ? { op: "and" as const, items } : undefined;
+    const query = buildNodeListQuery("adr", input, extraFilter);
+    const result = await readNodePage(rt.backend, access, query, (node) => node as unknown as AdrEntity);
+    rt.assertActive();
+    return result;
+  }
   const result = await readOrderedList(
     rt.backend,
     access,
