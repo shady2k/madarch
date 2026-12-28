@@ -5864,13 +5864,8 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 }
 
 .ui-entity-page [data-body-item] {
-  position: relative;
   padding-block-end: 0.65rem;
   border-block-end: 1px solid var(--color-line);
-}
-
-.ui-entity-page [data-body-item] > .ui-button[data-size="icon-sm"] {
-  float: inline-end;
 }
 
 @media (min-width: 741px) {

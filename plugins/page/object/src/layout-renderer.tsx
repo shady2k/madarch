@@ -89,18 +89,14 @@ export function BaseLayoutView({ context, model, binding, actions, role }: Layou
     t("body"),
     <BodyRegion context={context} model={model} binding={binding} {...fragment.body} />,
   );
-  const properties = wrap(
-    "properties",
-    t("properties"),
-    <CollapsedProperties context={context} model={model} binding={binding} {...extra} />,
-  );
+  const properties = <CollapsedProperties context={context} model={model} binding={binding} {...extra} />;
   const relations = fragment.address ? (
     <FragmentInspector context={context} model={model} address={fragment.address} onBack={fragment.clear} />
   ) : (
-    wrap("relations", t("relations"), <RelationsRegion context={context} model={model} {...extra} />)
+    <RelationsRegion context={context} model={model} {...extra} />
   );
   const EntityPage = context.component<UiEntityPageProps>("ui.entity-page");
-  const asideJumpLabel = model.relations.length ? t("jump-to-relations") : undefined;
+  const asideJumpLabel = t("jump-to-relations");
   return (
     <div
       className="ui-object-page flex min-w-0 flex-col gap-4"

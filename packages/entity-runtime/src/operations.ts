@@ -178,6 +178,32 @@ function enrichEdge(edge: G.Edge, nodes: ReadonlyMap<string, G.Node>, side: "toI
     ...(shortId ? { shortId } : {}),
   };
 }
+export async function describeRelationEndpoints(
+  graph: G.Runtime["graph"],
+  scope: G.Access["scope"],
+  signal: AbortSignal,
+  outgoing: readonly G.Edge[],
+  incoming: readonly G.Edge[],
+  allowedTypes?: readonly string[],
+) {
+  const endpointIds = [
+    ...outgoing.map((edge) => `node:${edge.toId}`),
+    ...incoming.map((edge) => `node:${edge.fromId}`),
+  ];
+  const { nodes } = endpointIds.length
+    ? await G.readByIds(graph, scope, endpointIds, signal)
+    : { nodes: new Map<string, G.Node>() };
+
+  const readable =
+    allowedTypes && !allowedTypes.includes("*")
+      ? new Map([...nodes].filter(([, node]) => allowedTypes.includes(node.entityType)))
+      : nodes;
+  return {
+    outgoing: outgoing.map((edge) => enrichEdge(edge, readable, "toId")),
+    incoming: incoming.map((edge) => enrichEdge(edge, readable, "fromId")),
+    nodes,
+  };
+}
 function findMissingDependencies(
   s: S.EntitySchema,
   outgoing: readonly G.Edge[],
@@ -211,15 +237,13 @@ async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationCo
   const { snapshot } = await G.load(rt, c, { edgeEndpointId: id });
   const rawOutgoing = touching(snapshot, id, "fromId");
   const rawIncoming = touching(snapshot, id, "toId");
-  const endpointIds = [
-    ...rawOutgoing.map((edge) => `node:${edge.toId}`),
-    ...rawIncoming.map((edge) => `node:${edge.fromId}`),
-  ];
-  const { nodes } = endpointIds.length
-    ? await G.readByIds(rt.graph, a.scope, endpointIds, a.signal)
-    : { nodes: new Map<string, G.Node>() };
-  const outgoing = rawOutgoing.map((edge) => enrichEdge(edge, nodes, "toId"));
-  const incoming = rawIncoming.map((edge) => enrichEdge(edge, nodes, "fromId"));
+  const { outgoing, incoming, nodes } = await describeRelationEndpoints(
+    rt.graph,
+    a.scope,
+    a.signal,
+    rawOutgoing,
+    rawIncoming,
+  );
   const missingDependencies = findMissingDependencies(s, rawOutgoing, rawIncoming, nodes);
   return {
     entity: readView(s, entity),
