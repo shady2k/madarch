@@ -1,5 +1,13 @@
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
-import { graph, type ApplyOutcome, type Change, type Graph, type Query, type Scope } from "@madarch/contract-graph";
+import {
+  GRAPH_MAX_LIMIT,
+  graph,
+  type ApplyOutcome,
+  type Change,
+  type Graph,
+  type Query,
+  type Scope,
+} from "@madarch/contract-graph";
 import {
   operationWriteTransaction,
   readOperationErrorCode,
@@ -59,10 +67,29 @@ function readAccess(rt: OpRuntime, context: OperationContext) {
   return { scope, signal };
 }
 const isNodeFact = (item: unknown) => (item as { kind?: unknown } | null)?.kind === "node";
-function countVisible(page: Awaited<ReturnType<Graph["read"]>>, types: readonly string[]) {
-  if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
+async function readAllItems(backend: Graph, scope: Scope, query: Query, signal: AbortSignal) {
+  const items: unknown[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await backend.read(
+      scope,
+      { ...query, limit: GRAPH_MAX_LIMIT, ...(cursor === undefined ? {} : { cursor }) },
+      signal,
+    );
+    signal.throwIfAborted();
+    for (const item of page.items) items.push(item);
+    if (page.cursor !== undefined) {
+      if (seen.has(page.cursor)) throw new Error("Incomplete graph snapshot");
+      seen.add(page.cursor);
+    }
+    cursor = page.cursor;
+  } while (cursor !== undefined);
+  return items;
+}
+function countVisible(items: readonly unknown[], types: readonly string[]) {
   const ids = new Map(types.map((t) => [t, new Set<string>()]));
-  for (const item of page.items.filter(isNodeFact)) {
+  for (const item of items.filter(isNodeFact)) {
     const f = item as { kind?: string; value?: { entityType?: string; id?: unknown } } | null;
     if (f?.value?.entityType && typeof f.value.id === "string") ids.get(f.value.entityType)?.add(f.value.id);
   }
@@ -83,7 +110,7 @@ async function countSnapshot(
   }
   const totals =
     (await backend.countNodes?.(scope, types, at, signal)) ??
-    countVisible(await backend.read(scope, { asOf: new Date(at).toISOString() }, signal), types);
+    countVisible(await readAllItems(backend, scope, { asOf: new Date(at).toISOString() }, signal), types);
   return { totals };
 }
 const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
@@ -288,10 +315,8 @@ function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
   return async (context: OperationContext, target?: string) => {
     const { scope, signal } = readAccess(rt, context);
     const read = async (query: Query) => {
-      const page = await rt.backend.read(scope, { ...query, includeJustifications: true }, signal);
-      signal.throwIfAborted();
-      if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
-      return snapshotOf(page.items, context.principal.types);
+      const items = await readAllItems(rt.backend, scope, { ...query, includeJustifications: true }, signal);
+      return snapshotOf(items, context.principal.types);
     };
     const snapshot = await read(target === undefined ? {} : { ids: [`node:${target}`] });
     return {

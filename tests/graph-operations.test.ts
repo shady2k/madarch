@@ -513,3 +513,37 @@ void test("graph.batch_get preserves order and bounds UTF-8 response bytes acros
     await kernel.stop();
   }
 });
+
+void test("graph.schema paginates across GRAPH_DEFAULT_LIMIT and GRAPH_MAX_LIMIT snapshots", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const total = 520;
+      const changes = Array.from({ length: total }, (_, i) => ({
+        kind: "support" as const,
+        value: {
+          id: `node:adr-${String(i)}`,
+          validFrom: T0,
+          fact: { kind: "node", value: { id: `adr-${String(i)}`, entityType: "adr", title: `ADR ${String(i)}` } },
+        },
+      }));
+      assert.deepEqual(await ops.invoke("graph.apply", { requestId: "seed-many", changes }), { outcome: "committed" });
+      const schema = (await ops.invoke("graph.schema", {})) as { types: { type: string; count: number }[] };
+      assert.deepEqual(
+        schema.types.map(({ type, count }) => ({ type, count })),
+        [{ type: "adr", count: total }],
+      );
+      const search = (await ops.invoke("graph.search", { type: "adr", query: "ADR 519" })) as {
+        items: { id: string }[];
+      };
+      assert.deepEqual(
+        search.items.map((item) => item.id),
+        ["adr-519"],
+      );
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
