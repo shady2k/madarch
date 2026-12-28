@@ -112,6 +112,7 @@
   "pairing-close": "Close",
   "pairing-busy": "Allowing…",
   "pairing-error-expired": "The code has expired or was not found. Run the connection command again to get a new code.",
+  "pairing-error-unavailable": "Could not verify the code: the verification service is temporarily unavailable. Try again.",
   "pairing-clients": "Connected clients",
   "pairing-col-client": "Client",
   "pairing-col-type": "Type",

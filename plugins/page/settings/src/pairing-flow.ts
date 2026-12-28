@@ -105,11 +105,12 @@ function checkAndOpen(
 ) {
   void lookupPairingHint(context, code).then((result) => {
     if (!isCurrent()) return;
-    if (result.status === "missing") {
-      dispatch({ type: "code-error", message: t("pairing-error-expired") });
+    if (result.status !== "found") {
+      const message = result.status === "missing" ? t("pairing-error-expired") : t("pairing-error-unavailable");
+      dispatch({ type: "code-error", message });
       return;
     }
-    const details = result.status === "found" && result.name ? { suggestedName: result.name } : undefined;
+    const details = result.name ? { suggestedName: result.name } : undefined;
     dispatch(openAction(code, details));
   });
 }

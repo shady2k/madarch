@@ -513,3 +513,43 @@ void test("missing or expired pairing code shows inline error without opening th
     await view.dispose();
   }
 });
+
+void test("unavailable pairing hint keeps the entered code, shows retryable error, and opens only when found", async () => {
+  location.hash = "#settings?section=pairing";
+  let hintAttempts = 0;
+  const view = await mountSettings(
+    () => undefined,
+    (name) => {
+      if (name === "auth.pairing.hint") {
+        hintAttempts += 1;
+        if (hintAttempts === 1) return Promise.reject(Object.assign(new Error("Service Unavailable"), { status: 503 }));
+        return Promise.resolve({ name: "CLI laptop", pending: true });
+      }
+      return Promise.resolve(DATA[name] ?? {});
+    },
+  );
+  try {
+    await view.rerenderOperations([...ADMIN_OPS, op("auth.pairing.hint", "auth")]);
+    await submitPairingCode(view.host, "ABCD-5678");
+    const section = view.host.querySelector<HTMLElement>('[data-settings-section="pairing"] section');
+    const input = view.host.querySelector<HTMLInputElement>('[data-testid="pairing-confirm-section"] input');
+    const submit = view.host.querySelector<HTMLButtonElement>(
+      '[data-testid="pairing-confirm-section"] button[type="submit"]',
+    );
+    assert.ok(section && input && submit);
+    assert.equal(section.getAttribute("data-state"), "error");
+    assert.equal(input.value, "ABCD-5678");
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.ok(view.text().includes("Не удалось проверить код"));
+    assert.equal(submit.textContent.trim(), "Проверить код");
+    await SharedReact.act(() => {
+      submit.click();
+    });
+    await flush();
+    assert.equal(hintAttempts, 2);
+    assert.equal(section.getAttribute("data-state"), "confirm");
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+  } finally {
+    await view.dispose();
+  }
+});
