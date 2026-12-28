@@ -76,6 +76,7 @@ export const schema = {
   relations: {
     out: ["contains", "imports", "code.writes-table", "code.file-repository"],
     in: [
+      "enforced-by",
       "realises",
       "targets",
       "partOf",

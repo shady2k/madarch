@@ -55,6 +55,18 @@ const REQUIRED_BRIDGES: readonly RequiredBridge[] = [
   { from: "pull-request", relation: "contains", to: "commit" },
   { from: "deployment", relation: "deploysRelease", to: "release" },
   { from: "deployment", relation: "deploysCommit", to: "commit" },
+  { from: "rule", relation: "based-on", to: "adr" },
+  { from: "rule", relation: "enforced-by", to: "file" },
+  { from: "rule", relation: "enforced-by", to: "symbol" },
+  { from: "rule", relation: "partOf", to: "milestone" },
+  { from: "open-question", relation: "resolved-by", to: "adr" },
+  { from: "open-question", relation: "owned-by", to: "person" },
+  { from: "open-question", relation: "affects", to: "milestone" },
+  { from: "open-question", relation: "affects", to: "requirement" },
+  { from: "open-question", relation: "affects", to: "adr" },
+  { from: "open-question", relation: "affects", to: "component" },
+  { from: "open-question", relation: "affects", to: "task" },
+  { from: "open-question", relation: "partOf", to: "milestone" },
 ];
 
 function checkDuplicateRelations(item: Declaration, report: (item: Declaration, message: string) => void): void {

@@ -47,6 +47,7 @@ export const schema = {
   relations: {
     out: ["owns", "authored", "executes", "assigns", "approves", "holds", "memberOf", "decides"],
     in: [
+      "owned-by",
       "ownedBy",
       "authoredBy",
       "executedBy",

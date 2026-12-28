@@ -1,4 +1,6 @@
 {
+  "rel-affects:inverse": "Incoming: Affects",
+  "rel-affects:forward": "Affects",
   "choose-stage": "Choose a target stage",
   "close": "Close",
   "description": "Work to be done and who owns it",

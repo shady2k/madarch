@@ -72,7 +72,7 @@ export const schema = {
       "code.writes-table",
       "code.symbol-file",
     ],
-    in: ["partOf", "code.calls", "code.inherits", "code.implements", "code.references"],
+    in: ["enforced-by", "partOf", "code.calls", "code.inherits", "code.implements", "code.references"],
     endpoints: {
       "code.symbol-file": [["symbol"], ["file"]],
       "code.reads-table": [["symbol"], ["table"]],

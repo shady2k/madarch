@@ -1,4 +1,6 @@
 {
+  "rel-affects:inverse": "Incoming: Affects",
+  "rel-affects:forward": "Affects",
   "rel-inMilestone:forward": "In milestone",
   "rel-inMilestone:inverse": "Contains feature",
   "all-tasks": "All tasks",

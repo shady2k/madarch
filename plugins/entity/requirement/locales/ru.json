@@ -1,4 +1,6 @@
 {
+  "rel-affects:inverse": "Входящая: Влияет на",
+  "rel-affects:forward": "Влияет на",
   "description": "Что должна обеспечивать система",
   "field-identifier": "Идентификатор",
   "field-priority": "Приоритет",

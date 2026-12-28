@@ -5,7 +5,16 @@ import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
 export const RELATION_RULES = Object.freeze({
   out: Object.freeze(["decides", "blocks", "depends_on", "partOf", "supersedes", "doc.adr-system"] as const),
-  in: Object.freeze(["implements", "blocks", "describes", "depends_on", "supersedes"] as const),
+  in: Object.freeze([
+    "affects",
+    "resolved-by",
+    "based-on",
+    "implements",
+    "blocks",
+    "describes",
+    "depends_on",
+    "supersedes",
+  ] as const),
   endpoints: Object.freeze({
     partOf: [["adr"], ["milestone"]],
     supersedes: [["adr"], ["adr"]],

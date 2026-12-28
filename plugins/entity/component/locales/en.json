@@ -1,4 +1,6 @@
 {
+  "rel-affects:inverse": "Incoming: Affects",
+  "rel-affects:forward": "Affects",
   "description": "System parts and their responsibilities",
   "field-body": "Body",
   "field-componentKind": "Component kind",

@@ -1,4 +1,6 @@
 {
+  "rel-affects:inverse": "Incoming: Affects",
+  "rel-affects:forward": "Affects",
   "description": "What the system must provide",
   "field-identifier": "Identifier",
   "field-priority": "Priority",

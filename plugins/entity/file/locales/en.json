@@ -1,4 +1,6 @@
 {
+  "rel-enforced-by:inverse": "Incoming: Enforced by",
+  "rel-enforced-by:forward": "Enforced by",
   "rel-realises:forward": "Realises",
   "rel-realises:inverse": "Realised by",
   "rel-targets:forward": "Targets",
