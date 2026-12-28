@@ -15,6 +15,37 @@ export const schema = {
     name: { type: "text" },
     description: { type: "text", nullable: true },
   },
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          name: "Name the system as its users know it.",
+          description:
+            "State who uses the system, what it enables, what it owns, and which external systems it relies on.",
+        },
+        avoid: [
+          "Do not promote each internal module to a separate system.",
+          "Do not draw an external provider inside the system boundary.",
+        ],
+        example:
+          "My Meetings helps members organise and join interest-group meetings. Mail delivery and payment processing are external integrations, not part of the system boundary.",
+      },
+      ru: {
+        hints: {
+          name: "Назовите систему так, как её знают пользователи.",
+          description:
+            "Укажите, для кого и зачем нужна система, что входит в её границу и с какими внешними системами она взаимодействует.",
+        },
+        avoid: [
+          "Не объявляйте каждый внутренний модуль отдельной системой.",
+          "Не помещайте внешнего провайдера внутрь границы системы.",
+        ],
+        example:
+          "My Meetings помогает участникам организовывать и посещать встречи по интересам. Доставка почты и обработка платежей — внешние интеграции, а не части системы.",
+      },
+    },
+  },
   key: ["name"],
   unscopedKey: true,
   keyEdge: {

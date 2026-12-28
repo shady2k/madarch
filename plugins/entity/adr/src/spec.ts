@@ -103,6 +103,36 @@ export const ADR_TYPE_RULE = Object.freeze({
   idPrefix: "ADR",
   key: Object.freeze(["identifier"]),
   fields: FIELDS,
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          context: "Explain the problem, constraints, and alternatives considered.",
+          decision: "State one choice and why it beats the alternatives.",
+          status: "State whether the decision is proposed, accepted, or no longer current.",
+          consequences: "Record benefits, trade-offs, and follow-up work.",
+        },
+        avoid: [
+          "Do not record a choice without its rationale or alternatives.",
+          "Do not hide the costs of the chosen option.",
+        ],
+        example:
+          "docToolchain ADR-16 (accepted): look for marked scripts in the project before the installation, rather than keeping a config list or editing the shared installation. Overrides stay local but can change task behaviour, so dtcw warns when one is used.",
+      },
+      ru: {
+        hints: {
+          context: "Опишите проблему, ограничения и рассмотренные альтернативы.",
+          decision: "Запишите один выбор и объясните, почему он предпочтительнее альтернатив.",
+          status: "Укажите, предложено ли решение, принято или уже не действует.",
+          consequences: "Зафиксируйте выгоды, компромиссы и дальнейшие действия.",
+        },
+        avoid: ["Не записывайте выбор без причин и альтернатив.", "Не скрывайте издержки выбранного варианта."],
+        example:
+          "docToolchain, ADR-16 (принято): искать помеченные скрипты сначала в проекте, а не вести реестр в конфигурации или менять общую установку. Переопределение локально, но меняет поведение задачи, поэтому dtcw предупреждает о нём.",
+      },
+    },
+  } as const,
   statuses: ADR_STATUSES,
   relationTypes: RELATION_TYPES,
   relations: RELATION_RULES,

@@ -27,6 +27,33 @@ export const schema = {
       values: ["active", "retired"],
     },
   },
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          statement: "State what is allowed or forbidden, under what condition, and in which scope.",
+          rationale: "Explain why the constraint exists, separately from how it is enforced.",
+        },
+        avoid: [
+          "Do not specify UI behaviour or error wording as a domain rule.",
+          "Do not write a prohibition without its condition.",
+        ],
+        example: "My Meetings (MeetingCannotBeChangedAfterStartRule): a meeting cannot be changed once it has started.",
+      },
+      ru: {
+        hints: {
+          statement: "Укажите, что допустимо или запрещено, при каком условии и где действует правило.",
+          rationale: "Объясните причину ограничения отдельно от способа его проверки.",
+        },
+        avoid: [
+          "Не выдавайте поведение интерфейса или текст ошибки за правило предметной области.",
+          "Не пишите запрет без условия его применения.",
+        ],
+        example: "My Meetings (MeetingCannotBeChangedAfterStartRule): после начала встречи её нельзя изменить.",
+      },
+    },
+  },
   key: ["identifier"],
   relations: {
     out: ["based-on", "enforced-by", "partOf", "appliesTo"],
