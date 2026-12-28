@@ -243,10 +243,9 @@ function emptyRepository(): UiObjectModel {
   };
 }
 
-test("AroundRelations groups relations with counts, paginates, offers a collapsed diagram, and hides empty", () => {
+test("AroundRelations groups relations with counts and paginates without rendering a diagram", () => {
   const ctx = makeContext();
   const emptyModel = emptyRepository();
-  assert.equal(renderToStaticMarkup(createElement(RelationsRegion, { context: ctx, model: emptyModel })), "");
 
   const relations = Array.from({ length: 45 }, (_, i) => ({
     direction: "out" as const,
@@ -260,7 +259,6 @@ test("AroundRelations groups relations with counts, paginates, offers a collapse
   assert.match(html, /data-around-count="45"/);
   assert.match(html, /data-badge="1">Files<\/span>/);
   assert.doesNotMatch(html, /<details/);
-  assert.match(html, /Relation graph/);
   assert.doesNotMatch(html, /data-around-diagram="1"/);
   assert.match(html, /file-0\.ts/);
   assert.match(html, /file-19\.ts/);
@@ -540,4 +538,45 @@ test("shared UI button writes the technical identifier to the clipboard", async 
     if (prior) Object.defineProperty(navigator, "clipboard", prior);
     else Reflect.deleteProperty(navigator, "clipboard");
   }
+});
+
+test("base object card renders the relation diagram at the end of the document only when related", async () => {
+  const { BaseLayoutView } = await import("../plugins/page/object/src/layout-renderer.tsx");
+  const binding = {
+    owner: "repository",
+    entityKind: "code.repository",
+    listOperation: "repository.list",
+    canUpdate: false,
+    schemaOperation: "repository.schema",
+    detail: { operation: "repository.get", idField: "id", inputField: "id" },
+    collection: { space: "Entities", label: "Repositories", columns: ["name"] },
+  };
+  const baseContext = makeContext();
+  const context = makeContext({
+    component: ((id: string) =>
+      id === "ui.entity-page"
+        ? (p: Record<string, ReactNode>) =>
+            createElement(
+              "article",
+              null,
+              createElement("main", null, p.document),
+              createElement("aside", null, p.relations),
+            )
+        : baseContext.component(id)) as UiComponentContext["component"],
+  });
+  const empty = emptyRepository();
+  const render = (model: UiObjectModel) =>
+    renderToStaticMarkup(createElement(BaseLayoutView, { context, model, binding, role: undefined }));
+  assert.doesNotMatch(render(empty), /data-around-diagram/);
+  const html = render({
+    ...empty,
+    relations: [
+      { direction: "out", key: "contains", target: { entityKind: "code.file", id: "file-1" }, label: "src/entry.ts" },
+    ],
+  });
+  assert.match(
+    html,
+    /<main>.*data-diagram-frame="mermaid"[^>]*data-source="[^"]*Files · 1[^>]*><\/div><\/div><\/main>/,
+  );
+  assert.doesNotMatch(html, /<aside>[\s\S]*data-around-diagram/);
 });

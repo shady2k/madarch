@@ -17,6 +17,7 @@ import { ListTitleRegion, type ListTitleProps } from "./list-title.tsx";
 import { FragmentInspector, type FragmentAddress } from "./fragment-inspector.tsx";
 import { fieldLabel, t } from "./messages.ts";
 import { BodyRegion, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
+import { ObjectRelationsDiagram } from "./around.tsx";
 import { wrapRoleRegion } from "./role-regions.tsx";
 
 interface BoundaryProps {
@@ -149,6 +150,7 @@ export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
           <>
             {document}
             {properties}
+            <ObjectRelationsDiagram context={context} model={model} />
           </>
         }
         relations={relations}
@@ -295,15 +297,14 @@ export function CustomLayoutView(
         node={checked.layout.root}
         list={list}
         listTitle={listTitle}
-        context={p.context}
-        model={p.model}
-        binding={p.binding}
+        {...{ context, model, binding }}
         hoistedFields={hoistedFields}
         card={p.card}
         role={p.role}
         {...extra}
         onFallback={p.onFallback}
       />
+      {!list ? <ObjectRelationsDiagram context={context} model={model} /> : null}
     </div>
   );
 }
