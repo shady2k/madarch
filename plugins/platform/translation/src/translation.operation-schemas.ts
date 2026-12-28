@@ -13,7 +13,7 @@ export const translationReadSchema = {
   },
 } as const;
 
-export const translationRunSchema = {
+const singleRunSchema = {
   type: "object",
   additionalProperties: false,
   required: ["entityType"],
@@ -26,6 +26,18 @@ export const translationRunSchema = {
     revokedAt: { type: ["string", "null"] },
     deleted: { type: "boolean" },
   },
+} as const;
+
+export const translationRunSchema = {
+  anyOf: [
+    singleRunSchema,
+    {
+      type: "object",
+      additionalProperties: false,
+      required: ["batchRequestId"],
+      properties: { batchRequestId: nonBlank },
+    },
+  ],
 } as const;
 
 const version = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } as const;

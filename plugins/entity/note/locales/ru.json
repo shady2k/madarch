@@ -1,0 +1,19 @@
+{
+  "description": "Лёгкая быстрая заметка",
+  "field-body": "Текст",
+  "field-tags": "Теги",
+  "field-title": "Заголовок",
+  "menu": "Заметки",
+  "rel-authoredBy:forward": "Автор",
+  "rel-authoredBy:inverse": "Авторство",
+  "rel-documents:forward": "Документирует",
+  "rel-documents:inverse": "Документируется",
+  "rel-hasPart:forward": "Содержит часть",
+  "rel-hasPart:inverse": "Является частью",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-relatesTo:forward": "Связано с",
+  "rel-relatesTo:inverse": "Связано из",
+  "space": "Сущности",
+  "title": "Заметка"
+}

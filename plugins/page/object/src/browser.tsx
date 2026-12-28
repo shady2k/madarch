@@ -49,9 +49,8 @@ function LayoutSwitch(p: {
 }): ReactElement {
   const { context, loaded, available, layoutKey, failedKey, card, actions, role, onFallback } = p;
   const selection = useMemo(() => selectLayout(loaded.model.schema, available), [loaded.model.schema, available]);
-  const baseView = (
-    <BaseLayoutView context={context} model={loaded.model} binding={loaded.binding} actions={actions} role={role} />
-  );
+  const baseProps = { context, model: loaded.model, binding: loaded.binding, actions, role, card };
+  const baseView = <BaseLayoutView {...baseProps} showBlockExtensions={selection.kind !== "custom"} />;
   if (selection.kind !== "custom" || failedKey === layoutKey) return baseView;
   return (
     <LayoutErrorBoundary resetKey={layoutKey} onError={onFallback} fallback={baseView}>
@@ -154,5 +153,22 @@ export default function ObjectPage({ context }: UiReactComponentProps): ReactEle
     return <Alert variant="problem">{error ?? t("object-unavailable")}</Alert>;
   }
   if (!loaded) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
-  return <RenderedObject context={context} loaded={loaded} onReload={onReload} />;
+  return (
+    <>
+      <DependencyWarning context={context} loaded={loaded} />
+      <RenderedObject context={context} loaded={loaded} onReload={onReload} />
+    </>
+  );
+}
+
+function DependencyWarning({
+  context,
+  loaded,
+}: {
+  context: UiReactComponentProps["context"];
+  loaded: LoadedObjectModel;
+}) {
+  if (!loaded.hasMissingDependencies) return null;
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  return <Alert variant="warning">{t("missing-dependencies")}</Alert>;
 }

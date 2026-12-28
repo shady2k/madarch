@@ -268,11 +268,11 @@ void test("fill.run skips disabled entity plugins fail-closed without orphan nod
     fx.cleanup();
   }
 });
-function makeSchemaFixture(name: string) {
+function makeSchemaFixture(name: string, ddl = "CREATE TABLE widgets (id INT PRIMARY KEY, name TEXT);\n") {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-schema-"));
   const dir = path.join(root, name);
   fs.mkdirSync(path.join(dir, "db"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "db/schema.sql"), "CREATE TABLE widgets (id INT PRIMARY KEY, name TEXT);\n");
+  fs.writeFileSync(path.join(dir, "db/schema.sql"), ddl);
   const git = (...a: string[]) => execFileSync("git", ["-C", dir, ...a], { stdio: "ignore" });
   git("init");
   git("config", "user.name", "Alice");
@@ -403,6 +403,37 @@ void test("fill kinds=[table] with db-schema only and an existing repository att
       "database must attach to existing repository",
     );
     assert.ok(hasEdge(items, "code.table-database", table.id, db.id), "table must attach to the database");
+  } finally {
+    await k.stop();
+    fx.cleanup();
+  }
+});
+
+void test("fill persists same-name tables in distinct SQL schemas with their own columns", async () => {
+  const fx = makeSchemaFixture(
+    "qualified-schema-repo",
+    "CREATE TABLE app.users (email TEXT); CREATE TABLE audit.users (event_id INT);",
+  );
+  const k = makeK();
+  await k.start();
+  try {
+    await k.use(operations, (o) =>
+      o.invoke("fill.run", {
+        source: { kind: "git-repo", path: fx.dir },
+        kinds: [tableKind],
+        requestId: "qualified-schema",
+      }),
+    );
+    const tables = (await graphItems(k)).filter((i) => i.kind === "node" && i.value.entityType === "table");
+    assert.deepEqual(tables.map(({ value }) => value.name).sort(), ["app.users", "audit.users"]);
+    assert.equal(new Set(tables.map(({ value }) => value.id)).size, 2);
+    for (const { value } of tables) {
+      const expected = value.name === "app.users" ? "email" : "event_id";
+      assert.deepEqual(
+        (value.columns as { name: string }[]).map((column) => column.name),
+        [expected],
+      );
+    }
   } finally {
     await k.stop();
     fx.cleanup();

@@ -1,0 +1,26 @@
+{
+  "name": "@madarch/plugin-file-source",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/contract-source": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "file-source",
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      },
+      {
+        "name": "source.git",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

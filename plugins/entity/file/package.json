@@ -7,13 +7,25 @@
   },
   "dependencies": {
     "@madarch/entity-runtime": "workspace:*",
-    "@madarch/contract-i18n": "workspace:*"
+    "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
   },
   "madarch": {
     "id": "file",
     "requires": [
       {
         "name": "graph",
+        "version": "1.0.0"
+      },
+      {
+        "name": "entity.repository",
+        "version": "1.0.0"
+      }
+    ],
+    "provides": [
+      {
+        "name": "entity.file",
         "version": "1.0.0"
       }
     ]
