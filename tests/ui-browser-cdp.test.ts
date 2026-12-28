@@ -135,6 +135,8 @@ export async function startBrowserServer(
     env: serverEnv(port, homeDir, pgUrl, extraEnv),
     stdio: ["ignore", "pipe", "pipe"],
   });
+  proc.stdout?.resume();
+  proc.stderr?.resume();
   await waitForHealth(url, Date.now() + 25_000);
   const cookie = ownerSession(url);
   return {
@@ -161,6 +163,7 @@ export async function startBrowserServer(
 }
 
 export interface CdpPage {
+  screenshot(path: string): Promise<void>;
   setViewport(width: number, height: number): Promise<void>;
   navigate(url: string): Promise<void>;
   evalJs<T>(expression: string): Promise<T>;
@@ -228,6 +231,10 @@ function buildCdpPage(
     },
     navigate: async (url) => {
       await send("Page.navigate", { url });
+    },
+    async screenshot(path) {
+      const { data } = (await send("Page.captureScreenshot", { format: "png" })) as { data: string };
+      fs.writeFileSync(path, Buffer.from(data, "base64"));
     },
     evalJs,
     waitFor: async (predicateJs, timeoutMs = 10_000) => {

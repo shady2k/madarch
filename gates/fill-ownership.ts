@@ -8,6 +8,25 @@ const relationFile = /^plugins\/entity\/[^/]+\/src\/(schema|spec|index|store)\.t
 const entityEntry = /^plugins\/entity\/[^/]+\/src\/index\.ts$/;
 const namespaced = /^[\w-]+(?:\.[\w-]+)+$/;
 
+export function collectEntityPrefixes(program: ts.Program, root: string): Set<string> {
+  const prefixes = new Set<string>();
+  for (const sf of program.getSourceFiles()) {
+    if (!metadataFile.test(path.relative(root, sf.fileName))) continue;
+    const visit = (node: ts.Node): void => {
+      if (
+        ts.isPropertyAssignment(node) &&
+        node.name.getText().replace(/^["']|["']$/g, "") === "prefix" &&
+        ts.isStringLiteralLike(node.initializer) &&
+        node.initializer.text.trim()
+      )
+        prefixes.add(node.initializer.text.trim());
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+  return prefixes;
+}
+
 export function collectKinds(program: ts.Program, root: string, checker: ts.TypeChecker): Set<string> {
   const kinds = new Set<string>();
   for (const sf of program.getSourceFiles()) {

@@ -1,16 +1,20 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "defect",
   catalogId: "istqb.defect",
   kind: "istqb.defect",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "defect-",
+  idPrefix: "DEF",
   titleField: "name",
   summaryField: "severity",
   fields: {
+    identifier: {
+      type: "text",
+    },
     name: {
       type: "text",
     },
@@ -47,5 +51,14 @@ export const schema = {
   relations: {
     out: ["affects", "fixedBy", "hasPart", "work.depends-on"],
     in: ["foundBy", "partOf", "work.depends-on"],
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [
+      { field: "steps", format: "markdown" },
+      { field: "expected", format: "markdown" },
+      { field: "actual", format: "markdown" },
+    ],
   },
 } as const;

@@ -1,5 +1,6 @@
 import type * as G from "@madarch/contract-graph";
 import type { GraphTransaction as Tx, Justification as J } from "@madarch/contract-graph";
+import { validateEvidence } from "./evidence.ts";
 import { isVisible, orderedIntent, place } from "./placement.ts";
 export type Fact = { kind?: unknown; value?: Record<string, unknown> } | null;
 type Cond = NonNullable<Parameters<G.Graph["apply"]>[4]>;
@@ -60,6 +61,17 @@ function batch(cs: Action[], prior: readonly J[], allows: EdgePolicy) {
   const rows = [...new Set(cs.map((c) => state.get(c.id)))].filter((r) => r !== undefined);
   return rows.some((r) => blocked(r, state, allows)) ? undefined : rows;
 }
+async function checkedBatch(
+  tx: Tx,
+  scope: G.Scope,
+  changes: Action[],
+  prior: readonly J[],
+  allows: EdgePolicy,
+  deferredStatements: boolean,
+) {
+  const rows = batch(changes, prior, allows);
+  return rows && (await validateEvidence(tx, scope, rows, deferredStatements)) ? rows : undefined;
+}
 function blocked(r: J, state: ReadonlyMap<string, J>, allows: EdgePolicy) {
   const nodes = r.revokedAt ? [] : endpoints(r).map((id) => state.get(id));
   const [from, to] = nodes.map((n) => body(n)?.entityType);
@@ -76,8 +88,19 @@ function topic(k: unknown, r: boolean, e: boolean) {
   if (k === "edge") return r ? "relation.deleted" : "relation.created";
   return r ? "graph.revoked" : "graph.supported";
 }
+function translationHint(kind: unknown, row: J, value: Rec, prior?: J) {
+  if (kind !== "node") return {};
+  const previous = obj(obj(prior?.fact).value);
+  const changedTextFields = row.revokedAt
+    ? []
+    : Object.keys(value).filter((field) => {
+        const text = value[field];
+        return typeof text === "string" && text.trim() !== "" && text !== previous[field];
+      });
+  return { translationChanged: changedTextFields.length > 0, changedTextFields };
+}
 function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[], act?: string) {
-  const live = new Set(prior.filter((r) => !r.revokedAt).map((r) => r.id));
+  const live = new Map(prior.filter((r) => !r.revokedAt).map((r) => [r.id, r]));
   const base = {
     workspaceId: sc.graphId,
     ...(sc.audit ? { audit: sc.audit } : { actor: sc.subject }),
@@ -94,7 +117,8 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
     const payload = { id, kind: [kind].find(text), entityType, version: v.version, revokedAt };
     const fields = Object.fromEntries(Object.entries(payload).filter(([, x]) => x !== undefined));
     const entry = { ...base, id: `${req}:${String(i)}`, topic: name, entityId, summary, payload: fields };
-    return entityType ? { ...entry, entityType } : entry;
+    if (!entityType) return entry;
+    return { ...entry, entityType, ...translationHint(kind, row, v, live.get(id)) };
   });
 }
 const current = (r: J | undefined, at: number) =>
@@ -174,13 +198,21 @@ const requestKey = (actor: string, cs: Action[], o?: G.OrderedEdge, g?: Guard, o
   canonical(oc ? ["overlay", actor, oc.id, oc.overlay] : o ? orderedIntent(o, actor) : g ? intent(g, actor) : cs);
 type MainReq = { id: string; cs: Action[]; key: string; g?: Guard | undefined; act?: string };
 const deltaOf = (r: MainReq, k: Ranked) => k?.changes?.map(parse) ?? r.cs;
-async function applyMain(tx: Tx, r: MainReq, ranked: Ranked, sig: AbortSignal, a: EdgePolicy, sc: G.Scope) {
+async function applyMain(
+  tx: Tx,
+  r: MainReq,
+  ranked: Ranked,
+  sig: AbortSignal,
+  a: EdgePolicy,
+  sc: G.Scope,
+  deferredStatements: boolean,
+) {
   const delta = deltaOf(r, ranked);
   const keys = ranked ? delta.flatMap(endpoints) : ids(r.cs, r.g);
   const prior = keys.length ? [...(await tx.getByIds(keys))] : [];
   const conflict = r.g && (await guard(tx, r.g, prior, delta));
   if (conflict) return { outcome: "rolled_back" as const, conflict };
-  const rs = batch(delta, prior, a);
+  const rs = await checkedBatch(tx, sc, delta, prior, a, deferredStatements);
   if (!rs) return { outcome: "rolled_back" as const };
   sig.throwIfAborted();
   if (rs.length) await tx.upsert(rs);
@@ -207,7 +239,15 @@ function prepareChunk(c: Chunk, prior: readonly J[]) {
   }
 }
 const rollback = { outcome: "rolled_back" } as const;
-async function applyChunk(st: G.GraphStorage, allows: EdgePolicy, sc: G.Scope, id: string, sig: AbortSignal, c: Chunk) {
+async function applyChunk(
+  st: G.GraphStorage,
+  allows: EdgePolicy,
+  sc: G.Scope,
+  id: string,
+  sig: AbortSignal,
+  c: Chunk,
+  deferredStatements: boolean,
+) {
   const key = canonical(["batch", sc.subject, c.intent, c.progress]);
   const known = new Set(c.ids);
   let decision: G.ApplyOutcome = rollback;
@@ -219,7 +259,7 @@ async function applyChunk(st: G.GraphStorage, allows: EdgePolicy, sc: G.Scope, i
     if (!prepared) return;
     const delta = prepared.changes.map(parse);
     if (ids(delta).some((id) => !known.has(id))) throw bad("Undeclared batch fact");
-    const rs = batch(delta, prior, allows);
+    const rs = await checkedBatch(tx, sc, delta, prior, allows, deferredStatements);
     if (!rs) return;
     sig.throwIfAborted();
     if (rs.length) await tx.upsert(rs);
@@ -230,16 +270,16 @@ async function applyChunk(st: G.GraphStorage, allows: EdgePolicy, sc: G.Scope, i
   return out.outcome === "committed" ? decision : out;
 }
 export const write =
-  (st: G.GraphStorage, allows: EdgePolicy = () => true): G.Graph["apply"] =>
+  (st: G.GraphStorage, allows: EdgePolicy = () => true, inAtomic: () => boolean = () => false): G.Graph["apply"] =>
   async (sc, id, raw, sig, condition, chunk) => {
     checkScope(sc);
     if (!id) throw bad("Invalid graph request");
     if (sig.aborted) return { outcome: "rolled_back" as const };
     if (chunk) {
       if (condition || raw.length) throw bad("Batch cannot mix with other graph changes");
-      return applyChunk(st, allows, sc, id, sig, chunk);
+      return applyChunk(st, allows, sc, id, sig, chunk, inAtomic());
     }
-    return writeChanges(st, allows, sc, id, raw, sig, condition);
+    return writeChanges(st, allows, sc, id, raw, sig, inAtomic(), condition);
   };
 async function writeChanges(
   st: G.GraphStorage,
@@ -248,6 +288,7 @@ async function writeChanges(
   id: string,
   raw: readonly G.Change[],
   sig: AbortSignal,
+  deferredStatements: boolean,
   condition?: Cond,
 ) {
   const [o, g, oc] = split(condition, raw);
@@ -261,7 +302,15 @@ async function writeChanges(
     if (ranked?.conflict) return void (decision = { outcome: "rolled_back", conflict: ranked.conflict });
     if (prev !== undefined) return void (decision = replay(prev, key, withValue, Boolean(condition)));
     if (oc) return void (decision = await overlay(tx, id, key, oc, sig));
-    decision = await applyMain(tx, { id, cs, key, g, ...(o && { act: o.action }) }, ranked, sig, allows, sc);
+    decision = await applyMain(
+      tx,
+      { id, cs, key, g, ...(o && { act: o.action }) },
+      ranked,
+      sig,
+      allows,
+      sc,
+      deferredStatements,
+    );
   });
   return out.outcome === "committed" ? (decision ?? out) : out;
 }

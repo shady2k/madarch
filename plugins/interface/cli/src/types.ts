@@ -16,6 +16,7 @@ export interface CliRuntime {
   readonly mcp?: (url?: string) => Promise<void>;
 }
 export type Remote = {
+  describeAll?(): Promise<readonly OperationDescriptor[]>;
   list(): Promise<readonly string[]>;
   describe(name: string): Promise<OperationDescriptor | undefined>;
   invoke: Operations["invoke"];
