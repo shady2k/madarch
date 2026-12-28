@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
   prefix: "screen",
+  sources: ["nngroup.usability-testing"],
   catalogId: "local.screen",
   kind: "design.screen",
   title: t("title"),
