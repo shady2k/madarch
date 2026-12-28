@@ -8,7 +8,9 @@ export const LOCK_GRAPH = "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($
 export const SELECT_BY_IDS =
   "SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND id = ANY($2::text[])";
 export const SELECT_BY_ID_PREFIX =
-  "SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND starts_with(id, $2) ORDER BY id";
+  'SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND id COLLATE "C" >= $2 AND id COLLATE "C" < $3 ORDER BY id COLLATE "C"';
+export const SELECT_BY_ID_PREFIX_OPEN =
+  'SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND id COLLATE "C" >= $2 ORDER BY id COLLATE "C"';
 export const UPSERT_BATCH =
   "INSERT INTO madarch_graph_justifications (graph_id, id, fact, valid_from, revoked_at) SELECT $1, t.id, t.fact::jsonb, t.valid_from, t.revoked_at FROM unnest($2::text[], $3::text[], $4::text[], $5::text[]) AS t(id, fact, valid_from, revoked_at) ON CONFLICT (graph_id, id) DO UPDATE SET fact = EXCLUDED.fact, valid_from = EXCLUDED.valid_from, revoked_at = EXCLUDED.revoked_at";
 export const SELECT_RECEIPT = "SELECT payload FROM madarch_graph_receipts WHERE graph_id = $1 AND request_id = $2";
@@ -54,6 +56,11 @@ AND ($4::text IS NULL OR id > $4)
 ORDER BY id LIMIT $3`;
 export const LOOKUP_INDEX_MIGRATION_ID = "graph.v1.schema.3";
 export const LOOKUP_INDEX_MIGRATION_CHECKSUM = "sha256:graph-v1-edge-and-field-indexes-3";
+export const ID_PREFIX_INDEX_MIGRATION_ID = "graph.v1.schema.4";
+export const ID_PREFIX_INDEX_MIGRATION_CHECKSUM = "sha256:graph-v1-id-prefix-index-4";
+export const ID_PREFIX_INDEX_DDL = [
+  'CREATE INDEX madarch_graph_id_prefix_c ON madarch_graph_justifications (graph_id, id COLLATE "C")',
+];
 export const LOOKUP_DDL = [
   `
 CREATE INDEX madarch_graph_edge_from ON madarch_graph_justifications (graph_id, (fact #>> '{value,fromId}'), id)

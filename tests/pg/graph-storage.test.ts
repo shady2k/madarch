@@ -381,3 +381,71 @@ void test("an agent relationship cannot use a deterministic endpoint with a malf
     assert.equal((await graph.apply(external, "valid-edge", [valid], signal)).outcome, "committed");
   });
 });
+
+void test("postgres idPrefix lookup uses the C-collated B-tree range index under a generic plan", async () => {
+  const sc = scope(`prefix_${crypto.randomUUID()}`);
+  const missingPrefix = "fill-handoff:missing:producer:";
+  const missingUpper = "fill-handoff:missing:producer;";
+  const targetPrefix = "fill-handoff:run-1:producer:";
+  await withGraph("madarch_id_prefix", 2, async (g) => {
+    await withStorage("madarch_id_prefix_seed", 1, async (store) => {
+      const seeded = await store.transaction(NO_ABORT(), async (tx) => {
+        await tx.query(
+          `INSERT INTO madarch_graph_justifications (graph_id, id, fact, valid_from)
+          SELECT $1, 'node:' || lpad(i::text, 6, '0'),
+            jsonb_build_object('kind', 'node', 'value', jsonb_build_object('entityType', 'noise', 'id', i)),
+            '2026-01-01T00:00:00Z' FROM generate_series(1, 50000) AS i`,
+          [sc.graphId],
+        );
+        await tx.query("ANALYZE madarch_graph_justifications");
+      });
+      assert.equal(seeded.outcome, "committed");
+    });
+
+    await g.apply(
+      sc,
+      "handoffs",
+      [
+        support(`${targetPrefix}s1`, { kind: "handoff", n: 1 }),
+        support(`${targetPrefix}s2`, { kind: "handoff", n: 2 }),
+        support("fill-handoff:run-1:other:s1", { kind: "handoff", n: 99 }),
+      ],
+      NO_ABORT(),
+    );
+
+    const hit = await g.read(sc, { idPrefix: targetPrefix, includeJustifications: true }, NO_ABORT());
+    assert.deepEqual(
+      hit.items.map((item) => (item as { id: string }).id),
+      [`${targetPrefix}s1`, `${targetPrefix}s2`],
+    );
+    const miss = await g.read(sc, { idPrefix: missingPrefix, includeJustifications: true }, NO_ABORT());
+    assert.equal(miss.items.length, 0);
+
+    await withStorage("madarch_id_prefix_explain", 1, async (store) => {
+      const res = await store.transaction(NO_ABORT(), async (tx) => {
+        await tx.query("SET LOCAL plan_cache_mode = force_generic_plan");
+        await tx.query(
+          `PREPARE p_id_prefix (text, text, text) AS
+          SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
+          WHERE graph_id = $1 AND id COLLATE "C" >= $2 AND id COLLATE "C" < $3
+          ORDER BY id COLLATE "C"`,
+        );
+        const { rows } = await tx.query(
+          `EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) EXECUTE p_id_prefix('${sc.graphId}', '${missingPrefix}', '${missingUpper}')`,
+        );
+        await tx.query("DEALLOCATE p_id_prefix");
+        return rows.map((row) => String(row["QUERY PLAN"])).join("\n");
+      });
+      assert.equal(res.outcome, "committed");
+      const plan = res.value;
+      console.info(plan);
+      assert.ok(
+        plan.includes("madarch_graph_id_prefix_c"),
+        `Expected index scan on madarch_graph_id_prefix_c:\n${plan}`,
+      );
+      assert.ok(!plan.includes("Seq Scan"), `Unexpected Seq Scan:\n${plan}`);
+      assert.ok(!plan.includes("Rows Removed by Filter"), `Unexpected full-graph filter:\n${plan}`);
+      assert.ok(plan.includes("rows=0 loops=1"), `Expected 0 rows for missing prefix:\n${plan}`);
+    });
+  });
+});
