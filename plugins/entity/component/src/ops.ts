@@ -3,7 +3,12 @@ import { readOrderedList, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import { componentId, createOp } from "./fill-ops.ts";
-import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import {
+  operationActor,
+  type OperationContext,
+  type OperationProvider,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import {
   emptySchema,
   idSchema,
@@ -13,11 +18,11 @@ import {
   listComponentsSchema,
 } from "./input.operation-schemas.ts";
 import {
-  COMPONENT_ID_PREFIX,
   COMPONENT_TYPE_RULE,
   buildComponentSummary,
   matchesComponent,
   patchComponent,
+  projectComponent,
   searchComponents,
   type ComponentEntity,
   type ComponentListInput,
@@ -77,7 +82,7 @@ function getOp(rt: EntityRuntime): OperationSpec {
     if (!entity) return null;
     const { snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component", { edgeEndpointId: id });
     return {
-      entity,
+      entity: projectComponent(entity),
       outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
       incoming: filterRelations(snapshot, { entityId: id, direction: "in", includeInactive: false }),
     };
@@ -111,7 +116,6 @@ function listOp(rt: EntityRuntime): OperationSpec {
       enumFields: ["status", "componentKind"],
       schemaOperation: "component.schema",
       titleField: "title",
-      idPrefix: COMPONENT_ID_PREFIX,
       summaryField: "summary",
       locales,
       space: t("space"),
@@ -173,7 +177,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
       if (condition?.observedVersion !== expectedVersion)
         return safeApply(rt.backend, scope, requestId, [], signal, condition);
       if (!existing) throw new Error(`Component not found: ${id}`);
-      const entity = patchComponent(existing, patch, ctx.principal.id, rt.now());
+      const entity = patchComponent(existing, patch, operationActor(ctx), rt.now());
       const res = await safeApply(rt.backend, scope, requestId, [{ kind: "node", value: entity }], signal, condition);
       return condition ? res : settle(res.outcome, { entity });
     },

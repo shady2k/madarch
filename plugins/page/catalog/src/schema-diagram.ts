@@ -5,6 +5,8 @@ export interface FieldEntry {
   readonly name: string;
   readonly label: string;
   readonly kind: string;
+  readonly rules?: readonly string[];
+  readonly purpose?: string;
 }
 
 const HEADER = "erDiagram";
@@ -47,6 +49,23 @@ function relationTarget(prefix: string, pair: unknown): string | undefined {
   return to.map(kindName).includes(prefix) ? backwards[0] : undefined;
 }
 
+function relationTargets(
+  prefix: string,
+  schema: Record<string, unknown>,
+  relations: readonly CatalogRelation[],
+): readonly { readonly id: string; readonly target: string; readonly label: string }[] {
+  const endpoints = record(record(schema.relations)?.endpoints) ?? {};
+  const labels = new Map(relations.map((rel) => [rel.id, rel.label]));
+  const ids = new Set([...Object.keys(endpoints), ...labels.keys()]);
+  const out: { id: string; target: string; label: string }[] = [];
+  for (const id of ids) {
+    const target = relationTarget(prefix, endpoints[id]);
+    if (!target) continue;
+    out.push({ id, target, label: labels.get(id) ?? id });
+  }
+  return out;
+}
+
 function relationLines(
   entity: string,
   prefix: string,
@@ -57,11 +76,23 @@ function relationLines(
   const labels = new Map(relations.map((rel) => [rel.id, rel.label]));
   const ids = new Set([...Object.keys(endpoints), ...labels.keys()]);
   const lines: string[] = [];
+  const dependencies = record(schema.dag)?.dependencies;
+  if (Array.isArray(dependencies)) {
+    for (const entry of dependencies) {
+      const dep = record(entry);
+      const id = dep?.relationType;
+      if (!dep || typeof id !== "string") continue;
+      ids.delete(id);
+      const style = dep.requiredForFillOnly ? "o|..o{" : "||--o{";
+      for (const target of kindsOf(dep.targets))
+        lines.push(`  ${identifier(target, "related")} ${style} ${entity} : "${quote(labels.get(id) ?? id)}"`);
+    }
+  }
   for (const id of ids) {
     const target = relationTarget(prefix, endpoints[id]);
     if (!target) continue;
     const label = labels.get(id) ?? id;
-    lines.push(`  ${entity} ||--o{ ${identifier(target, "related")} : "${quote(label)}"`);
+    lines.push(`  ${entity} o|..o{ ${identifier(target, "related")} : "${quote(label)}"`);
   }
   return lines;
 }
@@ -71,6 +102,82 @@ export interface DiagramInput {
   readonly schema: Record<string, unknown>;
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
+}
+
+export interface DiagramEngineSource {
+  readonly id: "likec4" | "mermaid" | "archify";
+  readonly label: string;
+  readonly format: "likec4" | "mermaid" | "archify";
+  readonly source: string;
+}
+
+function buildLikeC4Schema(input: DiagramInput): string {
+  const entity = identifier(input.prefix, "entity");
+  const links = relationTargets(input.prefix, input.schema, input.relations);
+  const targets = [...new Set(links.map((link) => identifier(link.target, "related")))];
+  const model = [
+    `  ${entity} = entity "${quote(input.prefix)}"`,
+    ...targets.filter((t) => t !== entity).map((t) => `  ${t} = entity "${quote(t)}"`),
+    ...links
+      .filter((link) => identifier(link.target, "related") !== entity)
+      .map((link) => `  ${entity} -> ${identifier(link.target, "related")} "${quote(link.label)}"`),
+  ];
+  return [
+    "specification {",
+    "  element entity",
+    "}",
+    "",
+    "model {",
+    ...model,
+    "}",
+    "",
+    "views {",
+    "  view index {",
+    `    title "${quote(input.prefix)}"`,
+    "    include *",
+    "  }",
+    "}",
+  ].join("\n");
+}
+
+function buildArchifyErdSchema(input: DiagramInput): string {
+  const entity = identifier(input.prefix, "entity");
+  const types = fieldTypes(input.schema);
+  const links = relationTargets(input.prefix, input.schema, input.relations);
+  const related = [...new Set(links.map((link) => identifier(link.target, "related")))].filter((t) => t !== entity);
+  const entities = [
+    {
+      id: entity,
+      label: input.prefix,
+      pos: [0, 0],
+      attributes: input.fields.map((field) => ({
+        name: field.name,
+        type: types.get(field.name) ?? "text",
+      })),
+    },
+    ...related.map((id, index) => ({
+      id,
+      label: id,
+      pos: [((index % 2) + 1) * 320, Math.floor(index / 2) * 240],
+      attributes: [],
+    })),
+  ];
+  const relationships = links.map((link) => ({
+    from: entity,
+    to: identifier(link.target, "related"),
+    label: link.label,
+  }));
+  return JSON.stringify(
+    {
+      schema_version: 1,
+      diagram_type: "erd",
+      meta: { title: input.prefix, output: "diagram.html" },
+      entities,
+      relationships,
+    },
+    null,
+    2,
+  );
 }
 
 export function buildSchemaDiagram(input: DiagramInput): string {
@@ -83,4 +190,12 @@ export function buildSchemaDiagram(input: DiagramInput): string {
   }
   lines.push("  }", ...relationLines(entity, input.prefix, input.schema, input.relations));
   return lines.join("\n");
+}
+
+export function buildSchemaDiagramEngines(input: DiagramInput): readonly DiagramEngineSource[] {
+  return [
+    { id: "likec4", label: "LikeC4", format: "likec4", source: buildLikeC4Schema(input) },
+    { id: "mermaid", label: "Mermaid", format: "mermaid", source: buildSchemaDiagram(input) },
+    { id: "archify", label: "Archify", format: "archify", source: buildArchifyErdSchema(input) },
+  ];
 }

@@ -68,6 +68,7 @@ export function createWorkspace(options: Omit<WorkspaceOptions, "store"> & { rea
     lastWorkspaceId: () => store.lastWorkspaceId(),
     contentLanguage: (workspaceId: string) => (workspaceId ? store.get(workspaceId)?.contentLanguage : undefined),
     translationLanguages: (id: string) => store.get(id)?.translationLanguages ?? [],
+    idPrefixes: (workspaceId: string) => (workspaceId ? store.get(workspaceId)?.idPrefixes : undefined),
     enabledPlugins: (id: string) => enabledPlugins(store, id, catalog, options.policy ?? {}),
   };
 }

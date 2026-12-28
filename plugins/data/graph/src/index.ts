@@ -10,6 +10,7 @@ import {
 } from "@madarch/contract-graph";
 import type { Justification as J, Query, Scope } from "@madarch/contract-graph";
 import { checkScope, write, type Fact } from "./write.ts";
+import { atomicGraphStorage } from "./atomic.ts";
 import { isVisible } from "./placement.ts";
 type CursorEntry = {
   readonly scopeKey: string;
@@ -44,6 +45,8 @@ function readByIds(st: GraphStorage, sc: Scope, ids: readonly string[], sig: Abo
 function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   if (q.ids !== undefined) return readByIds(st, sc, q.ids, sig);
   if (q.edgeEndpointId !== undefined && st.readEdges) return st.readEdges(sc, q.edgeEndpointId, sig);
+  if ((q.nodeType !== undefined || q.nodeFields !== undefined) && st.readNodes)
+    return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
   return st.read(sc, sig);
 }
 async function readNodePage(
@@ -63,11 +66,14 @@ async function readNodePage(
       limit: wanted,
       ...(afterId === undefined ? {} : { afterId }),
     });
+    if (batch.length > wanted || batch.some((item) => item.id === afterId)) return undefined;
     for (const item of batch) {
       if (isVisible(item, at) && matchAll(unwrap(item) as Fact, q)) rows.push(item);
     }
     if (batch.length < wanted) break;
-    afterId = batch.at(-1)?.id;
+    const next = batch.at(-1)?.id;
+    if (next === undefined || next === afterId) return undefined;
+    afterId = next;
   }
   return rows;
 }
@@ -80,9 +86,11 @@ function runScoped<T>(sc: Scope, sig: AbortSignal, fn: () => Promise<T>): Promis
   sig.throwIfAborted();
   return fn().then((out) => (sig.throwIfAborted(), out));
 }
-function createBackend(st: GraphStorage, allows: Parameters<typeof write>[1]): Graph {
+function createBackend(storage: GraphStorage, allows: Parameters<typeof write>[1]): Graph {
   const cs = new Map<string, CursorEntry>();
+  const { atomic, storage: st, inAtomic } = atomicGraphStorage(storage);
   return {
+    atomic,
     async read(sc, q, sig) {
       checkQuery(q);
       checkScope(sc);
@@ -123,7 +131,7 @@ function createBackend(st: GraphStorage, allows: Parameters<typeof write>[1]): G
     countNodesWithRevision: (sc, types, at, sig) =>
       runScoped(sc, sig, () => Promise.resolve(st.countNodesWithRevision?.(sc, types, at, sig))),
     listEvents: (sc, q, sig) => runScoped(sc, sig, async () => (await st.listEvents?.(sc, q, sig)) ?? { items: [] }),
-    apply: write(st, allows),
+    apply: write(st, allows, inAtomic),
   };
 }
 export const createGraph = (allows?: Parameters<typeof write>[1]): Plugin => ({

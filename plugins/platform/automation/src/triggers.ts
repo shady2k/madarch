@@ -130,7 +130,7 @@ async function dispatchCron(b: Broker, d: Delivery, at: string, payload: readonl
 function translationCandidate(event: Delivery["event"]) {
   const payload = event.payload;
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || !("target" in payload))
-    return { event, fields: [] };
+    return { event, fields: undefined };
   const fields = Array.isArray(payload.fields)
     ? payload.fields.filter((key): key is string => typeof key === "string")
     : [];
@@ -142,12 +142,21 @@ async function hasTranslationLanguages(b: Broker, workspaceId: string, signal: A
   return languages === undefined || languages.length > 0;
 }
 
+async function acceptsTranslation(
+  b: Broker,
+  event: Delivery["event"],
+  fields: readonly string[] | undefined,
+  signal: AbortSignal,
+) {
+  return fields === undefined || (await b.translationEligible?.(event, fields, signal)) !== false;
+}
+
 async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
   if (!b.translations) return;
   if (!(await hasTranslationLanguages(b, d.event.workspaceId, signal))) return;
   if (b.eventAvailable && !b.eventAvailable(d.event.topic, d.event.workspaceId)) return;
   const { event, fields } = translationCandidate(d.event);
-  if ((await b.translationEligible?.(event, fields, signal)) === false) return;
+  if (!(await acceptsTranslation(b, event, fields, signal))) return;
   const job: Delivery = {
     channel: "automation",
     subscriptionId: TRANSLATION_RUN,
