@@ -12,7 +12,7 @@ import {
 import { isVisible } from "./placement.ts";
 import { checkScope, type Fact } from "./write.ts";
 
-const MAX_FILTER_DEPTH = 8;
+const MAX_FILTER_DEPTH = 12;
 const LEAF_OPS = new Set(["eq", "neq", "in", "contains", "is-empty", "not-empty"]);
 const isStr = (x: unknown): x is string => typeof x === "string";
 const nonBlank = (x: unknown): x is string => isStr(x) && x.trim().length > 0;
@@ -54,6 +54,18 @@ export function validateNodeListQuery(q: NodeListQuery): number {
   if (!Number.isInteger(q.limit) || q.limit <= 0 || q.limit > GRAPH_MAX_LIMIT) throw new Error("Invalid limit");
   if (q.asOf !== undefined && !Number.isFinite(Date.parse(q.asOf))) throw new Error("Invalid asOf");
   if (q.where !== undefined && !isRec(q.where)) throw new Error("Invalid where");
+  if (q.nodeFields !== undefined) {
+    if (!Array.isArray(q.nodeFields)) throw new Error("Invalid nodeFields");
+    for (const nf of q.nodeFields) {
+      if (!isRec(nf) || !nonBlank(nf["field"]) || !isStr(nf["value"])) throw new Error("Invalid nodeFields");
+    }
+  }
+  if (q.arrayContains !== undefined) {
+    if (!Array.isArray(q.arrayContains)) throw new Error("Invalid arrayContains");
+    for (const ac of q.arrayContains) {
+      if (!isRec(ac) || !nonBlank(ac["field"]) || !isStr(ac["value"])) throw new Error("Invalid arrayContains");
+    }
+  }
   if (q.filter !== undefined) validateFilter(q.filter);
   if (q.search !== undefined && !isStr(q.search)) throw new Error("Invalid search");
   if (q.sort !== undefined) validateSort(q.sort);
@@ -162,6 +174,25 @@ function fallbackQueryNodes(rows: readonly J[], q: NodeListQuery, at: number): N
     const val = fact.value;
     if (relIds && (typeof val["id"] !== "string" || !relIds.has(val["id"]))) continue;
     if (whereEntries.length && !whereEntries.every(([k, v]) => Object.is(val[k], v))) continue;
+    if (
+      q.nodeFields?.length &&
+      !q.nodeFields.every((nf) => {
+        const raw = val[nf.field];
+        if (typeof raw !== "string") return false;
+        return nf.ignoreCase
+          ? raw.trim().toLowerCase() === nf.value.trim().toLowerCase()
+          : raw.trim() === nf.value.trim();
+      })
+    )
+      continue;
+    if (
+      q.arrayContains?.length &&
+      !q.arrayContains.every((ac) => {
+        const raw = val[ac.field];
+        return Array.isArray(raw) && raw.includes(ac.value);
+      })
+    )
+      continue;
     if (q.filter && !matchNodeFilter(val, q.filter)) continue;
     if (!matchNodeSearch(val, q.search)) continue;
     matched.push(item);

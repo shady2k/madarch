@@ -3,7 +3,7 @@ import type { OperationSchema } from "@madarch/contract-operations";
 import { closed, nonBlank, text } from "./input-schema.ts";
 
 const LEAF_OPS = ["eq", "neq", "in", "contains", "is-empty", "not-empty"] as const;
-const MAX_FILTER_DEPTH = 8;
+const MAX_FILTER_DEPTH = 10;
 
 const scalarValue: OperationSchema = {
   anyOf: [{ type: "string" }, { type: "number" }, { type: "boolean" }, { type: "null" }],
@@ -90,7 +90,7 @@ export function buildNodeListQuery(
   input: Readonly<Record<string, unknown>>,
   extraFilter?: NodeListFilter,
 ): NodeListQuery {
-  const offset = parseIntBound(input["offset"], 0, 0, 100000);
+  const offset = parseIntBound(input["offset"], 0, 0, Number.MAX_SAFE_INTEGER);
   const limit = parseIntBound(input["limit"], 100, 1, 500);
   const whereRaw = input["where"];
   const where = isRec(whereRaw) && Object.keys(whereRaw).length > 0 ? whereRaw : undefined;

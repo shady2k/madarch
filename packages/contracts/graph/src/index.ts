@@ -65,6 +65,8 @@ export interface NodeListQuery {
   readonly nodeType: string;
   readonly asOf?: string;
   readonly where?: Readonly<Record<string, unknown>>;
+  readonly nodeFields?: readonly { readonly field: string; readonly value: string; readonly ignoreCase?: boolean }[];
+  readonly arrayContains?: readonly { readonly field: string; readonly value: string }[];
   readonly filter?: NodeListFilter;
   readonly search?: string;
   readonly sort?: NodeListSort;

@@ -9,7 +9,7 @@ import type {
 } from "@madarch/contract-graph";
 import { sqlTimeCond } from "./statements.ts";
 
-const MAX_FILTER_DEPTH = 8;
+const MAX_FILTER_DEPTH = 12;
 
 class Params {
   readonly values: unknown[] = [];
@@ -160,6 +160,27 @@ export function buildNodePageSql(
     `(n.revoked_at IS NULL OR ${sqlTimeCond("n.revoked_at", dateIdx, ">", atIdx)})`,
   ];
   if (q.where) conds.push(...compileWhere(params, rowVal, q.where));
+  if (q.nodeFields?.length) {
+    for (const nf of q.nodeFields) {
+      const fieldRef = params.add(nf.field);
+      const valExpr = fieldExpr(rowVal, fieldRef);
+      if (nf.ignoreCase) {
+        const targetRef = params.add(nf.value.trim().toLowerCase());
+        conds.push(`(jsonb_typeof(${valExpr}) = 'string' AND lower(btrim(${valExpr} #>> '{}')) = ${targetRef})`);
+      } else {
+        const targetRef = params.add(nf.value.trim());
+        conds.push(`(jsonb_typeof(${valExpr}) = 'string' AND btrim(${valExpr} #>> '{}') = ${targetRef})`);
+      }
+    }
+  }
+  if (q.arrayContains?.length) {
+    for (const ac of q.arrayContains) {
+      const fieldRef = params.add(ac.field);
+      const valExpr = fieldExpr(rowVal, fieldRef);
+      const targetRef = params.add(JSON.stringify([ac.value]));
+      conds.push(`(jsonb_typeof(${valExpr}) = 'array' AND ${valExpr} @> ${targetRef}::text::jsonb)`);
+    }
+  }
   if (q.filter) conds.push(compileFilter(params, rowVal, q.filter));
   const needle = q.search?.trim();
   if (needle) {
@@ -186,14 +207,16 @@ counted AS (
   SELECT count(*)::int AS total FROM filtered
 ),
 paged AS (
-  SELECT id, fact, valid_from, revoked_at
+  SELECT id, fact, valid_from, revoked_at,
+    row_number() OVER (ORDER BY ${orderBy}) AS _rn
   FROM filtered
   ORDER BY ${orderBy}
   LIMIT ${limitRef} OFFSET ${offsetRef}
 )
 SELECT c.total, p.id, p.fact, p.valid_from, p.revoked_at
 FROM counted c
-LEFT JOIN paged p ON true`;
+LEFT JOIN paged p ON true
+ORDER BY p._rn ASC NULLS FIRST`;
   return { sql, params: params.values };
 }
 

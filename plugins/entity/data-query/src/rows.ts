@@ -72,7 +72,7 @@ function assembleResult(
     ...rowSetHints(col),
     ...(system ? { systemView: true } : {}),
     operation: desc.name,
-    fields: buildFields(desc, rows),
+    fields: buildFields(desc),
     view: buildView(node, col?.columns, system, sort, input.settings),
   };
 }

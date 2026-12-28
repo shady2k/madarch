@@ -94,7 +94,7 @@ export function readView(s: ReadViewSpec, node: object) {
   };
 }
 function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
-  const [off, lim] = [S.integer(i["offset"], 0, 0, 100000), S.integer(i["limit"], 100, 1, 500)];
+  const [off, lim] = [S.integer(i["offset"], 0, 0, Number.MAX_SAFE_INTEGER), S.integer(i["limit"], 100, 1, 500)];
   const [filters, h] = [Object.entries(S.record(i["where"] ?? {})), q?.toLowerCase()];
   const items = [...sn.nodes.values()]
     .filter((n) => n.entityType === s.prefix && filters.every(([f, v]) => Object.is(n[f], v)))

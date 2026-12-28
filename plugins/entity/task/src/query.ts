@@ -75,12 +75,7 @@ export function buildTaskSummary(
 }
 export async function listTasks(rt: EntityRuntime, ctx: OperationContext, input: TaskListInput) {
   const raw = input as TaskListInput & Readonly<Record<string, unknown>>;
-  if (
-    rt.backend.queryNodes &&
-    input.tag === undefined &&
-    input.tracker === undefined &&
-    input.externalKey === undefined
-  ) {
+  if (rt.backend.queryNodes) {
     const access = checkedScope(rt, ctx);
     const types = ctx.principal.types;
     if (types && !types.includes("*") && !types.includes("task")) return { items: [], total: 0 };
@@ -98,7 +93,21 @@ export async function listTasks(rt: EntityRuntime, ctx: OperationContext, input:
         ? [{ originId: input.relatedTo, key: input.relationType, direction: "in" as const }]
         : []),
     ];
-    const query = rels.length ? { ...baseQuery, relations: rels } : baseQuery;
+    const nodeFields = [
+      ...(input.tracker !== undefined
+        ? [{ field: "tracker", value: input.tracker.trim(), ignoreCase: true as const }]
+        : []),
+      ...(input.externalKey !== undefined
+        ? [{ field: "externalKey", value: input.externalKey.trim(), ignoreCase: false as const }]
+        : []),
+    ];
+    const arrayContains = input.tag !== undefined ? [{ field: "tags", value: input.tag }] : [];
+    const query = {
+      ...baseQuery,
+      ...(rels.length ? { relations: rels } : {}),
+      ...(nodeFields.length ? { nodeFields } : {}),
+      ...(arrayContains.length ? { arrayContains } : {}),
+    };
     const result = await readNodePage(rt.backend, access, query, (node) => projectTask(node as unknown as TaskEntity));
     rt.assertActive();
     return result;

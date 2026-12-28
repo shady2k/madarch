@@ -4,13 +4,16 @@ import * as entityRuntime from "../packages/entity-runtime/src/index.ts";
 import type { RowsResult } from "../packages/contracts/object/src/index.ts";
 import type { OperationContext, OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import { buildNodePageSql } from "../plugins/storage/graph/src/node-page.ts";
+import { validateNodeListQuery } from "../plugins/data/graph/src/node-page.ts";
 import { createQueryRowsOp } from "../plugins/entity/data-query/src/rows.ts";
 import { createCollectionRowsOp } from "../plugins/entity/data-collection/src/rows.ts";
-import { graph, type Graph } from "../packages/contracts/graph/src/index.ts";
+import { listTasks } from "../plugins/entity/task/src/query.ts";
+import { graph, type Graph, type NodeListQuery } from "../packages/contracts/graph/src/index.ts";
 import type { PluginContext } from "../packages/plugin-api/src/index.ts";
 
 const makeDesc = (name: string, entityKind: string, idField = "id"): OperationDescriptor => ({
   name,
+  owner: "test",
   description: name,
   mode: "read",
   entityKind,
@@ -215,4 +218,151 @@ test("buildNodePageSql parameterizes fields, uses natural sort, strpos search, E
   assert.ok(params.includes("title"));
   assert.ok(params.includes("repo-1"));
   assert.ok(params.includes("dir-1"));
+  assert.match(sql, /row_number\(\) OVER \(ORDER BY/);
+  assert.match(sql, /ORDER BY p\._rn ASC NULLS FIRST/);
+});
+
+test("offset > 100000 is preserved end-to-end through buildNodeListQuery and rows ops", () => {
+  const q = entityRuntime.buildNodeListQuery("file", { offset: 100001, limit: 25 });
+  assert.equal(q.offset, 100001);
+  assert.equal(q.limit, 25);
+  assert.equal(entityRuntime.pageInput.offset.maximum, Number.MAX_SAFE_INTEGER);
+});
+
+test("fields metadata without fieldKeys is independent of current page rows", async () => {
+  const descWithoutFieldKeys: OperationDescriptor = {
+    name: "task.list",
+    owner: "test",
+    description: "task.list",
+    mode: "read",
+    entityKind: "work.task",
+    inputSchema: { type: "object", additionalProperties: false },
+    collection: {
+      space: "Work",
+      label: "Tasks",
+      titleField: "title",
+      columns: ["id", "title"],
+      fields: { id: "ID", title: "Title", status: "Status" },
+      detail: {
+        operation: "work.task.get",
+        idField: "id",
+        inputField: "id",
+        entityField: "entity",
+        titleField: "title",
+      },
+    },
+  };
+
+  const pages = [
+    { items: [{ id: "t-1", title: "A", extraOnlyOnPage0: "x" }], total: 2 },
+    { items: [{ id: "t-2", title: "B", extraOnlyOnPage1: "y" }], total: 2 },
+    { items: [], total: 2 },
+  ];
+
+  for (const kind of ["query", "collection"] as const) {
+    const node =
+      kind === "query"
+        ? { id: "q-meta", entityType: "data-query", sourceOperation: "task.list" }
+        : { id: "c-meta", entityType: "data-collection", sourceOperation: "task.list" };
+    let callIdx = 0;
+    const op =
+      kind === "query"
+        ? createQueryRowsOp(makePluginCtx(makeGraphMock(node)), () => ({ graphId: "g1", subject: "u1", revision: "1" }))
+        : createCollectionRowsOp(makePluginCtx(makeGraphMock(node)), () => ({
+            graphId: "g1",
+            subject: "u1",
+            revision: "1",
+          }));
+    const ctx: OperationContext = {
+      signal: new AbortController().signal,
+      principal: { id: "u1", permissions: ["*"], types: ["*"] },
+      describeWorkspaceReads: () => [descWithoutFieldKeys],
+      scopedInvoke: async () => pages[callIdx++],
+    } as unknown as OperationContext;
+
+    const r0 = (await op.handler({ id: node.id, offset: 0, limit: 1 }, ctx)) as RowsResult;
+    const r1 = (await op.handler({ id: node.id, offset: 1, limit: 1 }, ctx)) as RowsResult;
+    const rEmpty = (await op.handler({ id: node.id, offset: 100001, limit: 1 }, ctx)) as RowsResult;
+
+    assert.deepEqual(r0.fields, r1.fields, `${kind}: fields must match across pages`);
+    assert.deepEqual(r0.fields, rEmpty.fields, `${kind}: fields must match on empty page`);
+    assert.deepEqual(
+      r0.fields?.map((f) => f.key),
+      ["id", "title", "status"],
+    );
+    assert.equal(rEmpty.offset, 100001);
+    assert.equal(rEmpty.total, 2);
+  }
+});
+
+test("combining max-depth saved filter with settings filter and extraFilter stays valid", () => {
+  const nest = (depth: number): { op: "and"; items: unknown[] } | { op: "eq"; field: string; value: string } =>
+    depth === 0 ? { op: "eq", field: "status", value: "active" } : { op: "and", items: [nest(depth - 1)] };
+  const depth8 = nest(8);
+  const combined = { op: "and" as const, items: [depth8, { op: "eq" as const, field: "group", value: "alpha" }] };
+  const query = entityRuntime.buildNodeListQuery(
+    "task",
+    { offset: 0, limit: 25, filter: combined },
+    { op: "and", items: [{ op: "eq", field: "priority", value: "high" }] },
+  );
+  // Must pass graph validation AND compile to SQL without throwing depth exceeded
+  assert.doesNotThrow(() => validateNodeListQuery(query));
+  assert.doesNotThrow(() => buildNodePageSql("ws-1", query, "2026-12-28T00:00:00.000Z", "^[0-9]{4}-"));
+});
+
+test("task.list routes tag, tracker, externalKey through queryNodes without snapshot fallback", async () => {
+  let readCalls = 0;
+  let capturedQuery: NodeListQuery | undefined;
+  const backend: Graph = {
+    apply: () => Promise.resolve({ outcome: "committed" }),
+    read: async () => {
+      readCalls++;
+      return { items: [] };
+    },
+    queryNodes: async (_scope, query) => {
+      capturedQuery = query;
+      return { items: [], total: 42 };
+    },
+  };
+  const rt = {
+    backend,
+    lifecycle: new AbortController().signal,
+    resolveScope: () => ({ graphId: "g1", subject: "u1", revision: "1" }),
+    assertActive: () => {},
+  };
+  const ctx = {
+    signal: new AbortController().signal,
+    principal: { id: "u1", subject: "u1", permissions: ["*"], types: ["*"] },
+    workspaceId: "g1",
+  } as unknown as OperationContext;
+
+  const res = await listTasks(rt as never, ctx, {
+    tag: "backend",
+    tracker: "Multica",
+    externalKey: "ALX-5629",
+    limit: 25,
+    offset: 25,
+    search: "rows",
+    sort: { field: "title", direction: "asc" },
+  } as never);
+  assert.equal(readCalls, 0, "task.list must not fall back to full snapshot read()");
+  assert.equal(res.total, 42);
+  assert.ok(capturedQuery);
+  assert.equal(capturedQuery?.offset, 25);
+  assert.equal(capturedQuery?.limit, 25);
+  assert.equal(capturedQuery?.search, "rows");
+  assert.deepEqual(capturedQuery?.sort, { field: "title", direction: "asc" });
+  assert.deepEqual(capturedQuery?.arrayContains, [{ field: "tags", value: "backend" }]);
+  assert.deepEqual(capturedQuery?.nodeFields, [
+    { field: "tracker", value: "Multica", ignoreCase: true },
+    { field: "externalKey", value: "ALX-5629", ignoreCase: false },
+  ]);
+
+  const { sql, params } = buildNodePageSql("ws-1", capturedQuery!, "2026-12-28T00:00:00.000Z", "^[0-9]{4}-");
+  assert.match(sql, /@>/);
+  assert.match(sql, /lower\(btrim\(/);
+  assert.match(sql, /btrim\(/);
+  assert.ok(params.includes(JSON.stringify(["backend"])));
+  assert.ok(params.includes("multica"));
+  assert.ok(params.includes("ALX-5629"));
 });

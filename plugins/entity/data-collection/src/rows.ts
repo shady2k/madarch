@@ -10,7 +10,7 @@ import {
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
 import { readSnapshot, rowSetHints, verifyParentAccess, type Node } from "@madarch/entity-runtime";
-import { toJsonRows, type Row } from "./filter.ts";
+import { toJsonRows } from "./filter.ts";
 import { rowsInput } from "./rows.operation-schemas.ts";
 import { schema } from "./schema.ts";
 
@@ -47,11 +47,10 @@ const fieldLabelOf = (
 const localeLabels = (col: OperationDescriptor["collection"]): Readonly<Record<string, string>> =>
   col?.locales?.ru ?? col?.locales?.en ?? {};
 
-function buildFields(desc: OperationDescriptor, rows: readonly Row[]): RowFieldMeta[] {
+function buildFields(desc: OperationDescriptor): RowFieldMeta[] {
   const col = desc.collection;
   const fieldMap = col?.fields ?? {};
   const baseCols = col?.columns ?? [];
-  const rowKeys = rows[0] ? Object.keys(rows[0]) : [];
   const labels = localeLabels(col);
   if (col?.fieldKeys)
     return col.fieldKeys.flatMap((key) => {
@@ -63,7 +62,7 @@ function buildFields(desc: OperationDescriptor, rows: readonly Row[]): RowFieldM
       });
       return [{ key, label, labels: Object.fromEntries(localized), format: "text", sortable: true }];
     });
-  return [...new Set([...baseCols, ...Object.keys(fieldMap), ...rowKeys])]
+  return [...new Set([...baseCols, ...Object.keys(fieldMap)])]
     .filter((k) => k !== "entityType")
     .map((key) => ({ key, label: fieldLabelOf(key, labels, fieldMap), format: "text", sortable: true }));
 }
@@ -108,7 +107,7 @@ function buildRowsResult(
     idField,
     ...rowSetHints(col),
     operation: desc.name,
-    fields: buildFields(desc, rows),
+    fields: buildFields(desc),
     view: buildView(node, desc, sort, input.settings),
   };
 }
