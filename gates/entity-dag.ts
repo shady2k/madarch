@@ -1,3 +1,4 @@
+import { normalizeEntityRelations } from "./entity-relations.ts";
 import { catalogSources } from "../packages/entity-runtime/src/catalog-sources.ts";
 import fs from "node:fs";
 import path from "node:path";
@@ -192,6 +193,7 @@ export function validateEntityDag(declarations: readonly Declaration[]): Violati
   declarations.forEach((item) => {
     checkSources(item, report);
   });
+  const { outgoing } = normalizeEntityRelations(declarations);
   const visiting = new Set<string>();
   const visited = new Set<string>();
   function visit(item: Declaration): void {
@@ -202,13 +204,11 @@ export function validateEntityDag(declarations: readonly Declaration[]): Violati
     if (visited.has(item.kind)) return;
     visiting.add(item.kind);
     checkDeclaration(item, indexed, report);
-    for (const parent of item.parents) {
-      checkParent(item, parent, report);
-      for (const target of parent.targets) {
-        const next = indexed.get(target);
-        if (!next) report(item, `Unknown target: ${target}`);
-        else if (!parent.fillOnly) visit(next);
-      }
+    for (const parent of item.parents) checkParent(item, parent, report);
+    for (const edge of (outgoing.get(item.kind) ?? []).filter((relation) => relation.class !== "trace")) {
+      const next = indexed.get(edge.to);
+      if (!next) report(item, `Unknown target: ${edge.to}`);
+      else if (edge.class !== "fill-only") visit(next);
     }
     visiting.delete(item.kind);
     visited.add(item.kind);

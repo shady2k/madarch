@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { checkEntityDag, loadEntityDagDeclarations, validateEntityDag } from "../gates/entity-dag.ts";
+import { normalizeEntityRelations } from "../gates/entity-relations.ts";
 
 const root = { kind: "a", file: "a.ts", mode: "root", relations: [], parents: [] };
 const child = {
@@ -164,4 +165,14 @@ void test("fill-only edges do not complete ownership cycles but their targets mu
   };
   assert.deepEqual(validateEntityDag([fill, child]), []);
   assert.match(validateEntityDag([fill])[0]?.message ?? "", /Unknown target: b/);
+});
+
+void test("normalizes direction and derives inverse from the same relation", () => {
+  const declaration = {
+    ...child,
+    endpoints: { parent: { from: ["b"], to: ["a"] } },
+  };
+  const { outgoing, inverse } = normalizeEntityRelations([root, declaration]);
+  assert.deepEqual(outgoing.get("b"), [{ from: "b", to: "a", relation: "parent", class: "owner/manual" }]);
+  assert.strictEqual(inverse.get("a")?.[0], outgoing.get("b")?.[0]);
 });
