@@ -106,6 +106,105 @@ function validatePackEntityLabels(def: EntitySchema): void {
   }
 }
 
+function readNonEmptyString(raw: unknown, label: string): string {
+  if (typeof raw !== "string" || !raw.trim()) {
+    throw new Error(`Invalid domain pack ${label}: must be a non-empty string`);
+  }
+  return raw;
+}
+
+function assertNonEmptyStringArray(raw: unknown, label: string, allowEmpty = false): void {
+  if (!Array.isArray(raw) || (!allowEmpty && raw.length === 0)) {
+    throw new Error(`Invalid domain pack ${label}: must be a ${allowEmpty ? "" : "non-empty "}array of strings`);
+  }
+  if (raw.some((item) => typeof item !== "string" || !item.trim())) {
+    throw new Error(`Invalid domain pack ${label}: items must be non-empty strings`);
+  }
+}
+
+function validateFieldFlags(raw: Record<string, unknown>, label: string): void {
+  if (raw["nullable"] !== undefined && typeof raw["nullable"] !== "boolean") {
+    throw new Error(`Invalid domain pack ${label}.nullable: must be a boolean`);
+  }
+  for (const flag of ["translatable", "technical"] as const) {
+    if (raw[flag] !== undefined && raw[flag] !== true) {
+      throw new Error(`Invalid domain pack ${label}.${flag}: must be true`);
+    }
+  }
+}
+
+function validateFieldStructure(fieldName: string, raw: unknown, id: string): void {
+  const label = `entity "${id}" schema.fields.${fieldName}`;
+  if (!isObj(raw)) throw new Error(`Invalid domain pack ${label}: must be an object`);
+  readNonEmptyString(raw["type"], `${label}.type`);
+  validateFieldFlags(raw, label);
+  if (raw["values"] !== undefined) assertNonEmptyStringArray(raw["values"], `${label}.values`);
+}
+
+function validateSchemaIdentity(raw: Record<string, unknown>, id: string): void {
+  const prefix = readNonEmptyString(raw["prefix"], `entity "${id}" schema.prefix`);
+  if (prefix !== id) {
+    throw new Error(`Invalid domain pack entity "${id}": schema.prefix "${prefix}" must match id "${id}"`);
+  }
+  readNonEmptyString(raw["catalogId"], `entity "${id}" schema.catalogId`);
+  const kind = readNonEmptyString(raw["kind"], `entity "${id}" schema.kind`);
+  if (/\s/.test(kind)) throw new Error(`Invalid domain pack entity "${id}": schema.kind must not contain whitespace`);
+  for (const key of ["title", "menu", "titleField"] as const) {
+    readNonEmptyString(raw[key], `entity "${id}" schema.${key}`);
+  }
+}
+
+function assertOptionalLiteral(
+  raw: Record<string, unknown>,
+  key: string,
+  allowed: readonly unknown[],
+  id: string,
+  message: string,
+): void {
+  if (raw[key] !== undefined && !allowed.includes(raw[key])) {
+    throw new Error(`Invalid domain pack entity "${id}": schema.${key} ${message}`);
+  }
+}
+
+function validateSchemaOptions(raw: Record<string, unknown>, id: string): void {
+  for (const key of ["summaryField", "idPrefix"] as const) {
+    if (raw[key] !== undefined) readNonEmptyString(raw[key], `entity "${id}" schema.${key}`);
+  }
+  assertOptionalLiteral(raw, "dag", ["root", "dependencies"], id, 'must be "root" or "dependencies"');
+  assertOptionalLiteral(raw, "deletable", [true], id, "must be true");
+  assertOptionalLiteral(raw, "batching", [false], id, "must be false");
+}
+
+function validateRelationsObject(raw: unknown, id: string): void {
+  const ok = isObj(raw) && Array.isArray(raw["out"]) && Array.isArray(raw["in"]);
+  if (!ok) {
+    throw new Error(`Invalid domain pack entity "${id}": schema.relations must have "out" and "in" arrays`);
+  }
+}
+
+function validateFieldsObject(raw: unknown, id: string): void {
+  if (!isObj(raw) || Object.keys(raw).length === 0) {
+    throw new Error(`Invalid domain pack entity "${id}": schema.fields must be a non-empty object`);
+  }
+  for (const [fieldName, fieldDef] of Object.entries(raw)) {
+    validateFieldStructure(fieldName, fieldDef, id);
+  }
+}
+
+function validateSchemaStructure(raw: Record<string, unknown>, id: string): void {
+  validateSchemaIdentity(raw, id);
+  validateSchemaOptions(raw, id);
+  validateFieldsObject(raw["fields"], id);
+  assertNonEmptyStringArray(raw["key"], `entity "${id}" schema.key`);
+  if (raw["listColumns"] !== undefined) {
+    assertNonEmptyStringArray(raw["listColumns"], `entity "${id}" schema.listColumns`, true);
+  }
+  validateRelationsObject(raw["relations"], id);
+  if (raw["locales"] !== undefined && !isObj(raw["locales"])) {
+    throw new Error(`Invalid domain pack entity "${id}": schema.locales must be an object`);
+  }
+}
+
 function parseEntityEntry(raw: unknown, index: number): DomainPackEntityDef {
   if (!isObj(raw)) throw new Error(`Invalid domain pack entity at index ${String(index)}: expected object`);
   assertAllowedKeys(raw, ENTRY_KEYS, `entity[${String(index)}]`);
@@ -116,13 +215,11 @@ function parseEntityEntry(raw: unknown, index: number): DomainPackEntityDef {
   }
   const schemaRaw = raw["schema"];
   if (!isObj(schemaRaw)) throw new Error(`Invalid domain pack entity "${id}": missing schema object`);
+  validateSchemaStructure(schemaRaw, id);
   const schema = structuredClone(schemaRaw) as unknown as EntitySchema & {
     readonly deletable?: true;
     readonly batching?: false;
   };
-  if (schema.prefix !== id) {
-    throw new Error(`Invalid domain pack entity "${id}": schema.prefix "${schema.prefix}" must match id "${id}"`);
-  }
   validateSchema(schema);
   validatePackEntityLabels(schema);
   return {

@@ -4663,6 +4663,11 @@
       "decision": "attribute",
       "targetId": "adr",
       "activeDeclaration": "plugins/entity/adr/src/spec.ts",
+      "targetFields": [
+        "decision",
+        "consequences",
+        "decision_reason"
+      ],
       "sources": [
         "https://adr.github.io/madr/"
       ]
@@ -4677,6 +4682,10 @@
       "decision": "attribute",
       "targetId": "adr",
       "activeDeclaration": "plugins/entity/adr/src/spec.ts",
+      "targetFields": [
+        "context",
+        "consequences"
+      ],
       "sources": [
         "https://adr.github.io/madr/"
       ]
@@ -5043,6 +5052,9 @@
       "decision": "attribute",
       "targetId": "use-case",
       "activeDeclaration": "plugins/entity/use-case/src/schema.ts",
+      "targetFields": [
+        "steps"
+      ],
       "sources": [
         "https://www.omg.org/spec/UML/"
       ]
@@ -6333,9 +6345,9 @@
       "entryKind": "type",
       "domainPack": "product-engineering",
       "wave": "wave-1a",
-      "decision": "attribute",
-      "targetId": "product",
-      "activeDeclaration": "plugins/entity/product/src/schema.ts",
+      "decision": "defer",
+      "targetId": null,
+      "activeDeclaration": null,
       "sources": [
         "https://backstage.io/docs/features/software-catalog/system-model/",
         "https://github.com/github-linguist/linguist"

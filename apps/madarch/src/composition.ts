@@ -19,8 +19,12 @@ export const PLATFORM_PERMISSIONS = [
   "translation.write",
 ] as const;
 
-export function resolveHostPermissions(enabled: ReadonlySet<string> | undefined): readonly string[] {
-  return [...new Set([...PLATFORM_PERMISSIONS, ...compositionPermissions(enabled)])];
+export function resolveHostPermissions(
+  enabled: ReadonlySet<string> | undefined,
+  extraEntityIds: readonly string[] = [],
+): readonly string[] {
+  const extra = extraEntityIds.flatMap((id) => (!enabled || enabled.has(id) ? [`${id}.read`, `${id}.write`] : []));
+  return [...new Set([...PLATFORM_PERMISSIONS, ...compositionPermissions(enabled), ...extra])];
 }
 
 export interface CompositionPolicy {
@@ -42,6 +46,7 @@ export interface CompositionResolver {
   isEnabled(workspaceId: string, pluginId: string): boolean;
   registerProducerIds(ids: readonly string[]): void;
   registerOwners(owners: readonly string[]): void;
+  registerPackEntities(ids: readonly string[]): void;
   readonly host: {
     permissions(workspaceId: string): readonly string[];
     operationVisibility(
@@ -72,39 +77,50 @@ function makeOperationVisibility(
   };
 }
 
+function makeWebGates(workspaceId: () => string, isEnabled: (ws: string, id: string) => boolean) {
+  return {
+    isUiSlotEnabled: (slotOwner: string) => {
+      const id = uiPluginIds.get(slotOwner);
+      const ws = workspaceId();
+      return !id || !ws || isEnabled(ws, id);
+    },
+    isMcpEnabled: () => isEnabled(workspaceId(), "mcp"),
+    activeTemplate: (candidate: string | undefined) =>
+      candidate && isEnabled(workspaceId(), candidate) ? candidate : undefined,
+  };
+}
+
 export function createCompositionResolver(options: CompositionOptions): CompositionResolver {
   const { policy, serve, workspaceId, enabledPlugins } = options;
   const baseline = new Set([...policy.required.keys(), ...policy.defaults]);
+  const packEntityIds = new Set<string>();
   const enabledIds = (ws: string) => enabledPlugins(ws) ?? (serve ? baseline : undefined);
   const isEnabled = (ws: string, id: string) =>
     enabledPlugins(ws)?.has(id) ?? (policy.required.has(id) || policy.defaults.has(id));
-
+  const addDefaults = (ids: readonly string[]) => {
+    for (const id of ids) {
+      policy.available.add(id);
+      policy.defaults.add(id);
+      baseline.add(id);
+    }
+  };
   return {
     baseline,
     enabledIds,
     isEnabled,
-    registerProducerIds: (ids) => {
-      for (const id of ids) {
-        policy.available.add(id);
-        policy.defaults.add(id);
-      }
-    },
+    registerProducerIds: addDefaults,
     registerOwners: (owners) => {
       for (const owner of owners) policy.available.add(owner === "graph-operations" ? "graph" : owner);
     },
+    registerPackEntities: (ids) => {
+      for (const id of ids) packEntityIds.add(id);
+      addDefaults(ids);
+    },
     host: {
-      permissions: (ws) => resolveHostPermissions(enabledIds(ws)),
+      permissions: (ws) => resolveHostPermissions(enabledIds(ws), [...packEntityIds]),
       operationVisibility: (ownerIds, legacyOwners, ws) =>
         makeOperationVisibility(policy, ownerIds, legacyOwners, enabledPlugins(ws)),
     },
-    web: {
-      isUiSlotEnabled: (slotOwner) => {
-        const id = uiPluginIds.get(slotOwner);
-        const ws = workspaceId();
-        return !id || !ws || isEnabled(ws, id);
-      },
-      isMcpEnabled: () => isEnabled(workspaceId(), "mcp"),
-      activeTemplate: (candidate) => (candidate && isEnabled(workspaceId(), candidate) ? candidate : undefined),
-    },
+    web: makeWebGates(workspaceId, isEnabled),
   };
 }

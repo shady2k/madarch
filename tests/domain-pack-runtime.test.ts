@@ -2,59 +2,43 @@ import { describe, expect, it } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { createCompositionResolver } from "../apps/madarch/src/composition.ts";
-import { graph, GRAPH_EVENTS, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { resolveConfiguredDomainPacks } from "../apps/madarch/src/domain-packs.ts";
+import { buildRuntimeWiring } from "../apps/madarch/src/graph-wiring.ts";
+import { readHost } from "../apps/madarch/src/host.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import {
   compileDomainPack,
   DOMAIN_PACK_FORMAT,
   entityExtensions,
-  loadDomainPack,
   parseDomainPackYaml,
   verifyDomainPackArtifact,
+  type CompiledDomainPackArtifact,
 } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { createGraph } from "../plugins/data/graph/src/index.ts";
-import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const PILOT_YAML = path.join(ROOT, "catalog/packs/pilot-sandbox/pack.yaml");
 const PILOT_ARTIFACT = path.join(ROOT, "catalog/packs/pilot-sandbox/pack.artifact.json");
 
-function buildPilotKernel(artifact: unknown) {
-  const pack = loadDomainPack(verifyDomainPackArtifact(artifact));
-  const resolveScope = (c: {
-    readonly workspaceId: string;
-    readonly principal: { readonly id: string };
-    readonly revision: string;
-  }) => ({ graphId: c.workspaceId, subject: c.principal.id, revision: c.revision });
-  const host = {
-    current: () => ({
-      principal: { id: "tester" },
-      workspaceId: "ws-pilot",
-      revision: "1",
-      permissions: ["pilot-entry.read", "pilot-entry.write"],
-      opaque: undefined,
-      signal: new AbortController().signal,
-    }),
-    subscribe: () => () => {},
-  };
-  const packPlugins = pack.plugins({ resolveScope, now: () => "2026-12-28T00:00:00.000Z" });
-  const validator = { compile: () => () => undefined, assertInput: () => undefined };
-  const ops = createOperations({ host, validator, providers: [...pack.providers], allowRegistration: false });
+function buildComposedPilotKernel(domainPacks: readonly CompiledDomainPackArtifact[]) {
+  const host = readHost({}, true, "ws-pilot");
+  const runtime = buildRuntimeWiring(host, "memory", false, { domainPacks });
+  const entityNames = new Set(runtime.g.providers.map((p) => p.token.name).filter((n) => n.startsWith("entity.")));
   const kernel = createKernel({
-    plugins: [createMemoryGraphStorage(), createGraph(), ...packPlugins, ops],
-    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [...runtime.g.plugins, ...runtime.start.plugins, runtime.ops, runtime.validator],
+    interceptServiceCall: runtime.validator.interceptServiceCall,
+    inspectExtensions: ({ name }) => (entityNames.has(name) ? entityExtensions : undefined),
     grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage] },
-      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-      ...Object.fromEntries(
-        packPlugins.map(({ manifest }) => [manifest.id, { read: [graph], provide: manifest.provides }]),
-      ),
-      operations: { read: pack.providers.map((p) => p.token), provide: [operations] },
+      [runtime.validator.manifest.id]: {},
+      ...runtime.g.grants,
+      ...runtime.start.grants,
+      operations: {
+        read: [...runtime.g.opReads, ...runtime.start.opReads],
+        provide: runtime.opProvides,
+      },
     },
   });
-  return { pack, kernel };
+  return { host, runtime, kernel };
 }
 
 function makeTestResolver() {
@@ -97,27 +81,70 @@ describe("declarative domain pack runtime", () => {
       /unexpected key/i,
     );
   });
+
+  it("rejects declarations missing required structural fields such as kind before compilation", () => {
+    const withoutKind = fs.readFileSync(PILOT_YAML, "utf8").replace(/^\s*kind:.*\n/m, "");
+    expect(() => parseDomainPackYaml(withoutKind)).toThrow(/schema\.kind/i);
+    const artifact = JSON.parse(fs.readFileSync(PILOT_ARTIFACT, "utf8")) as {
+      entities: [{ schema: Record<string, unknown> }];
+    };
+    const brokenSchema = { ...artifact.entities[0].schema };
+    delete brokenSchema["kind"];
+    expect(() =>
+      compileDomainPack({
+        format: DOMAIN_PACK_FORMAT,
+        id: "pilot-sandbox",
+        version: "1.0.0",
+        entities: [{ id: "pilot-entry", schema: brokenSchema as never }],
+      }),
+    ).toThrow(/schema\.kind/i);
+  });
 });
 
-describe("pilot domain pack isolated boot", () => {
-  it("boots the pilot domain pack artifact in isolation without YAML parsing at startup", async () => {
-    const artifact = JSON.parse(fs.readFileSync(PILOT_ARTIFACT, "utf8")) as unknown;
-    const { pack, kernel } = buildPilotKernel(artifact);
-    expect(pack.id).toBe("pilot-sandbox");
-    expect(pack.providers.length).toBe(1);
+describe("domain pack configuration", () => {
+  it("resolves configured domain packs from MADARCH_DOMAIN_PACKS", () => {
+    expect(resolveConfiguredDomainPacks({})).toEqual([]);
+    const resolved = resolveConfiguredDomainPacks({ MADARCH_DOMAIN_PACKS: "pilot-sandbox" });
+    expect(resolved.length).toBe(1);
+    expect(resolved[0]?.id).toBe("pilot-sandbox");
+    expect(() => resolveConfiguredDomainPacks({ MADARCH_DOMAIN_PACKS: "does-not-exist" })).toThrow(
+      /unknown domain pack/i,
+    );
+  });
+});
+
+describe("pilot domain pack standard composition boot", () => {
+  it("boots the pilot artifact through buildRuntimeWiring with the real contract validator", async () => {
+    const configured = resolveConfiguredDomainPacks({ MADARCH_DOMAIN_PACKS: "pilot-sandbox" });
+    const { host, runtime, kernel } = buildComposedPilotKernel(configured);
     await kernel.start();
     try {
       expect(kernel.health().ready).toBe(true);
+      expect(runtime.composition.isEnabled("ws-pilot", "pilot-entry")).toBe(true);
+      expect(host.current().permissions).toContain("pilot-entry.read");
+      expect(host.current().permissions).toContain("pilot-entry.write");
       await kernel.use(operations, async (api) => {
         const created = (await api.invoke("pilot-entry.create", {
           requestId: "req-1",
           title: "First pilot record",
-          summary: "Loaded from compiled JSON artifact",
+          summary: "Loaded via standard composition and contract validator",
         })) as { outcome?: string };
         expect(created.outcome).toBe("committed");
+
         const listed = (await api.invoke("pilot-entry.list", {})) as { items: { readonly title: string }[] };
         expect(listed.items.length).toBe(1);
         expect(listed.items[0]?.title).toBe("First pilot record");
+
+        let invalidRejected = false;
+        try {
+          await api.invoke("pilot-entry.create", {
+            requestId: "req-bad",
+            summary: "Missing required title",
+          });
+        } catch {
+          invalidRejected = true;
+        }
+        expect(invalidRejected).toBe(true);
       });
     } finally {
       await kernel.stop();

@@ -12,7 +12,10 @@ export interface HostAccess {
 export interface Host {
   current(): HostAccess;
   subscribe(listener: (change?: { readonly workspaceId?: string; readonly principalId?: string }) => void): () => void;
-  setComposition?(resolve: (workspaceId: string) => ReadonlySet<string> | undefined): void;
+  setComposition?(
+    resolve: (workspaceId: string) => ReadonlySet<string> | undefined,
+    resolvePermissions?: (workspaceId: string) => readonly string[],
+  ): void;
   setWorkspace(workspaceId: string, notifyIfUnchanged?: boolean): void;
 }
 
@@ -86,16 +89,20 @@ export function readHost(env: NodeJS.ProcessEnv, interactive = false, initialWor
   let current = raw ? (parseAccess(raw, signal) ?? defaultAccess(false, "", signal)) : fallback;
   const listeners = new Set<(change?: { readonly workspaceId?: string; readonly principalId?: string }) => void>();
   let composition: ((workspaceId: string) => ReadonlySet<string> | undefined) | undefined;
+  let permissionsResolver: ((workspaceId: string) => readonly string[]) | undefined;
   return {
-    setComposition(resolve) {
+    setComposition(resolve, resolvePermissions) {
       composition = resolve;
+      permissionsResolver = resolvePermissions;
     },
     current: () =>
       raw || !interactive
         ? current
         : {
             ...current,
-            permissions: resolveHostPermissions(composition?.(current.workspaceId)),
+            permissions: permissionsResolver
+              ? permissionsResolver(current.workspaceId)
+              : resolveHostPermissions(composition?.(current.workspaceId)),
           },
     subscribe(listener) {
       listeners.add(listener);

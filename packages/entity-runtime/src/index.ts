@@ -107,6 +107,7 @@ export {
   updateInput,
   withPage,
 } from "./input-schema.ts";
+export { entityInputs } from "./entity-inputs.ts";
 export { relationInputs } from "./relation-inputs.ts";
 export {
   assertIdPrefix,
