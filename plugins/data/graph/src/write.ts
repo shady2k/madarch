@@ -397,7 +397,7 @@ async function applyChunk(
     const receipt = canonical({ intent: key, value, translation: { schema: 1, targets } });
     const changes = events(sc, id, prior, rs);
     const committed = batchCommitted(c, sc, id, changes, targets, rs);
-    await tx.record(id, receipt, [...changes, batchProgress(c, sc, id), committed], [committed]);
+    await tx.record(id, receipt, [batchProgress(c, sc, id), committed], [committed]);
     decision = { outcome: "committed", value };
   });
   return out.outcome === "committed" ? decision : out;

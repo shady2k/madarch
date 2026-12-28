@@ -107,6 +107,7 @@ export {
   updateInput,
   withPage,
 } from "./input-schema.ts";
+export { entityInputs } from "./entity-inputs.ts";
 export { relationInputs } from "./relation-inputs.ts";
 export {
   assertIdPrefix,
@@ -125,3 +126,29 @@ export {
   type CatalogSource,
   type CatalogSourceId,
 } from "./catalog-sources.ts";
+import {
+  compileDomainPack,
+  DOMAIN_PACK_FORMAT,
+  loadDomainPackWith,
+  parseDomainPackYaml,
+  verifyDomainPackArtifact,
+  type CompiledDomainPackArtifact,
+  type DomainPackEntityDef,
+  type DomainPackRuntimeOptions,
+  type DomainPackSpec,
+  type LoadedDomainPack,
+} from "./domain-pack.ts";
+export {
+  compileDomainPack,
+  DOMAIN_PACK_FORMAT,
+  parseDomainPackYaml,
+  verifyDomainPackArtifact,
+  type CompiledDomainPackArtifact,
+  type DomainPackEntityDef,
+  type DomainPackRuntimeOptions,
+  type DomainPackSpec,
+  type LoadedDomainPack,
+};
+export function loadDomainPack(artifact: CompiledDomainPackArtifact): LoadedDomainPack {
+  return loadDomainPackWith(artifact, defineEntity);
+}

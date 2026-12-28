@@ -19,6 +19,8 @@ export interface PlatformEvent {
   readonly sourceTopic?: string;
   readonly version?: string;
   readonly payload: JsonValue;
+  /** Optional scope key so ephemeral coalescing keeps distinct subjects separate within one topic. */
+  readonly coalesceKey?: string;
   readonly cause?: NonNullable<Audit["causedBy"]>;
 }
 
