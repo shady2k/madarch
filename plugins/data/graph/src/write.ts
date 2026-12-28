@@ -236,17 +236,18 @@ function batchCommitted(
   id: string,
   changes: ReturnType<typeof events>,
   targets: readonly G.BatchTranslationTarget[],
+  rows: readonly J[],
 ) {
   const counts: Record<string, number> = {};
   const types = new Set<string>();
   for (const change of changes) {
     counts[change.topic] = (counts[change.topic] ?? 0) + 1;
-    if ("entityType" in change && text(change.entityType)) {
-      types.add(change.entityType);
-    } else if (change.payload && typeof change.payload === "object") {
-      const relationType = (change.payload as { relationType?: unknown }).relationType;
-      if (text(relationType)) types.add(relationType);
-    }
+    if ("entityType" in change && text(change.entityType)) types.add(change.entityType);
+  }
+  for (const row of rows) {
+    const v = obj(obj(row.fact).value);
+    const kind = [v.entityType, v.type, v.relationType].find(text);
+    if (kind) types.add(kind);
   }
   return {
     ...batchProgress(c, sc, id),
@@ -395,7 +396,7 @@ async function applyChunk(
     const targets = batchTargets(rs, prior);
     const receipt = canonical({ intent: key, value, translation: { schema: 1, targets } });
     const changes = events(sc, id, prior, rs);
-    const committed = batchCommitted(c, sc, id, changes, targets);
+    const committed = batchCommitted(c, sc, id, changes, targets, rs);
     await tx.record(id, receipt, [...changes, batchProgress(c, sc, id), committed], [committed]);
     decision = { outcome: "committed", value };
   });

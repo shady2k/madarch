@@ -109,7 +109,13 @@ function computeDiff(before: WorkspaceDiskState, after: WorkspaceDiskState): Dif
       prevSourcesById.get(ws.id) !== JSON.stringify(nextSources) ||
       isLastTarget;
     if (changed) {
-      entries.push({ id: ws.id, exists: prevById.has(ws.id), recordJson: nextRecordJson, sourcesJson: nextSourcesJson, isLastTarget });
+      entries.push({
+        id: ws.id,
+        exists: prevById.has(ws.id),
+        recordJson: nextRecordJson,
+        sourcesJson: nextSourcesJson,
+        isLastTarget,
+      });
     }
   }
   return entries;
