@@ -1,3 +1,6 @@
+import pullRequestPackage from "../plugins/entity/pull-request/package.json";
+import repositoryRu from "../plugins/entity/repository/locales/ru.json";
+import presetRu from "../plugins/preset/product-management/locales/ru.json";
 import pullRequestRu from "../plugins/entity/pull-request/locales/ru.json";
 import { expect, test } from "bun:test";
 import { createElement, type ComponentType, type ReactElement, type ReactNode } from "react";
@@ -643,6 +646,9 @@ test("Schema diagram resolves disabled target plugin labels across Archify, Merm
 });
 
 test("repository schema shows only public targets with Russian labels across engines", () => {
+  expect(pullRequestPackage.madarch.locales.ru.title).toBe(pullRequestRu.title);
+  expect(presetRu["section-pull-request"]).toBe(pullRequestRu.menu);
+  expect(repositoryRu["rel-pr-repository:inverse"]).toBe(pullRequestRu["rel-pr-repository:inverse"]);
   const diagrams = buildSchemaDiagramEngines({
     prefix: "repository",
     label: "Репозитории",
