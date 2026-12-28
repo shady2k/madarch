@@ -61,3 +61,31 @@ void test("Events and Home render the shared collection in Chromium", { timeout:
     await server.stop();
   }
 });
+
+void test("Russian workspace seed publishes localized default names in Events", { timeout: 180_000 }, async () => {
+  const server = await startBrowserServer(PG_URL);
+  try {
+    await server.invoke("workspace.create", {
+      name: "Russian events collection",
+      template: "product-management",
+      contentLanguage: "ru-RU",
+      plugins: ["person"],
+    });
+    const page = await launchCdpPage();
+    try {
+      await page.navigate(server.url);
+      await page.evalJs(`localStorage.setItem('madarch.language', 'ru'); void 0`);
+      await page.navigate(`${server.url}/#events`);
+      await loginOnEvents(page);
+      const rows = `Array.from(document.querySelectorAll('[data-testid="event-row"]'), row => row.textContent)`;
+      await page.waitFor(`${rows}.some(text => text.includes('Сервисы') || text.includes('Services'))`, 60_000);
+      const titles = await page.evalJs<string[]>(rows);
+      assert.ok(titles.filter((text) => text.includes("Сервисы")).length >= 2);
+      assert.ok(titles.every((text) => !text.includes("Services")));
+    } finally {
+      await page.close();
+    }
+  } finally {
+    await server.stop();
+  }
+});

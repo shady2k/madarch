@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { GraphTransaction, Justification, Scope } from "../../packages/contracts/graph/src/index.ts";
 import { operations, type Operations } from "../../packages/contracts/operations/src/index.ts";
+import { validateEvidence } from "../../plugins/data/graph/src/evidence.ts";
 import { entityId } from "../../packages/entity-runtime/src/index.ts";
 import { seedDoc, withRoot } from "../ai-acp-accept-fx.ts";
 import { authFor, invokeSc, prodKernel } from "./operation-receipts-fx.ts";
@@ -189,40 +191,68 @@ void test("graph writes validate supplied diagram references even in draft", { t
 );
 
 function evidenceFixture(ops: Operations) {
-        const node = (id: string, entityType: string, fields: Record<string, unknown> = {}) =>
-          ({ kind: "node", value: { id, entityType, ...fields } });
-        const edge = (fromId: string, relationType: string, toId: string) =>
-          ({ kind: "edge", value: { id: `${fromId}:${relationType}:${toId}`, fromId, toId, relationType, active: true } });
-        const write = (...facts: (ReturnType<typeof node> | ReturnType<typeof edge>)[]) => ops.invoke("graph.apply", {
-          requestId: crypto.randomUUID(),
-          changes: facts.map((fact) => ({ kind: "support", value: {
-            id: `${fact.kind}:${fact.value.id}`, fact, validFrom: new Date().toISOString(),
-          } })),
-        });
-        const activate = (id: string, step: string) => write(
-          node(id, "use-case", { status: "active", steps: JSON.stringify([{ id: step, label: step }]) }),
-          edge(id, "primaryActor", "role-1"), edge(id, "doc.use-case-system", "system-1"),
-          edge(id, "has-statement", "proof-1"),
-        );
+  const node = (id: string, entityType: string, fields: Record<string, unknown> = {}) => ({
+    kind: "node",
+    value: { id, entityType, ...fields },
+  });
+  const edge = (fromId: string, relationType: string, toId: string) => ({
+    kind: "edge",
+    value: { id: `${fromId}:${relationType}:${toId}`, fromId, toId, relationType, active: true },
+  });
+  const write = (...facts: (ReturnType<typeof node> | ReturnType<typeof edge>)[]) =>
+    ops.invoke("graph.apply", {
+      requestId: crypto.randomUUID(),
+      changes: facts.map((fact) => ({
+        kind: "support",
+        value: {
+          id: `${fact.kind}:${fact.value.id}`,
+          fact,
+          validFrom: new Date().toISOString(),
+        },
+      })),
+    });
+  const activate = (id: string, step: string) =>
+    write(
+      node(id, "use-case", { status: "active", steps: JSON.stringify([{ id: step, label: step }]) }),
+      edge(id, "primaryActor", "role-1"),
+      edge(id, "doc.use-case-system", "system-1"),
+      edge(id, "has-statement", "proof-1"),
+    );
   return { node, write, activate };
 }
 async function verifyVersionedApproval(ops: Operations) {
   const { node, write, activate } = evidenceFixture(ops);
-        assert.deepEqual(await write(node("role-1", "role"), node("system-1", "software-system"),
-          node("proof-1", "statement", {
-            name: "Proof", version: 1, text: "Reviewed text", authorKind: "person", acceptance: "proposed",
-            freshness: "fresh", fragmentField: "steps", fragmentStepId: "reviewed",
-          })), { outcome: "committed" });
-        const review = (expectedVersion: number, patch: Record<string, unknown>) => ops.invoke("statement.update", {
-          requestId: crypto.randomUUID(), id: "proof-1", expectedVersion, patch,
-        });
-        assert.match(JSON.stringify(await review(1, { acceptance: "accepted" })), /committed/);
-        assert.match(JSON.stringify(await activate("wrong-step", "other")), /unverified_evidence/);
-        assert.deepEqual(await activate("reviewed-step", "reviewed"), { outcome: "committed" });
-        assert.match(JSON.stringify(await review(2, { text: "Edited after approval" })), /committed/);
-        assert.match(JSON.stringify(await activate("edited-step", "reviewed")), /unverified_evidence/);
-        assert.match(JSON.stringify(await review(3, { acceptance: "accepted" })), /committed/);
-        assert.deepEqual(await activate("approved-again", "reviewed"), { outcome: "committed" });
+  assert.deepEqual(
+    await write(
+      node("role-1", "role"),
+      node("system-1", "software-system"),
+      node("proof-1", "statement", {
+        name: "Proof",
+        version: 1,
+        text: "Reviewed text",
+        authorKind: "person",
+        acceptance: "proposed",
+        freshness: "fresh",
+        fragmentField: "steps",
+        fragmentStepId: "reviewed",
+      }),
+    ),
+    { outcome: "committed" },
+  );
+  const review = (expectedVersion: number, patch: Record<string, unknown>) =>
+    ops.invoke("statement.update", {
+      requestId: crypto.randomUUID(),
+      id: "proof-1",
+      expectedVersion,
+      patch,
+    });
+  assert.match(JSON.stringify(await review(1, { acceptance: "accepted" })), /committed/);
+  assert.match(JSON.stringify(await activate("wrong-step", "other")), /unverified_evidence/);
+  assert.deepEqual(await activate("reviewed-step", "reviewed"), { outcome: "committed" });
+  assert.match(JSON.stringify(await review(2, { text: "Edited after approval" })), /committed/);
+  assert.match(JSON.stringify(await activate("edited-step", "reviewed")), /unverified_evidence/);
+  assert.match(JSON.stringify(await review(3, { acceptance: "accepted" })), /committed/);
+  assert.deepEqual(await activate("approved-again", "reviewed"), { outcome: "committed" });
 }
 void test("owner approval applies only to the statement step and its approved version", { timeout: 20000 }, () =>
   withRoot(async () => {
@@ -234,4 +264,170 @@ void test("owner approval applies only to the statement step and its approved ve
       await k.stop();
     }
   }),
+);
+
+const EPOCH = "1970-01-01T00:00:00.000Z";
+const nodeRow = (id: string, value: Record<string, unknown>, extra: Record<string, unknown> = {}): Justification => ({
+  id: `node:${id}`,
+  validFrom: EPOCH,
+  fact: { kind: "node", ...extra, value: { id, ...value } },
+});
+const edgeRow = (fromId: string, relationType: string, toId: string, ev?: unknown): Justification => ({
+  id: `edge:${fromId}:${relationType}:${toId}`,
+  validFrom: EPOCH,
+  fact: {
+    kind: "edge",
+    value: {
+      id: `${fromId}:${relationType}:${toId}`,
+      fromId,
+      toId,
+      relationType,
+      active: true,
+      ...(ev !== undefined ? { evidence: ev } : {}),
+    },
+  },
+});
+const memTx = (stored: readonly Justification[]): GraphTransaction => {
+  const byId = new Map(stored.map((r) => [r.id, r]));
+  return {
+    getByIds: (ids) =>
+      Promise.resolve(
+        ids.flatMap((id) => {
+          const row = byId.get(id);
+          return row ? [row] : [];
+        }),
+      ),
+    liveEdges: (id) =>
+      Promise.resolve(
+        stored.filter((r) => {
+          const v = (r.fact as { kind?: string; value?: Record<string, unknown> }).value;
+          return (r.fact as { kind?: string }).kind === "edge" && !r.revokedAt && (v?.fromId === id || v?.toId === id);
+        }),
+      ),
+    receipt: () => Promise.resolve(undefined),
+    upsert: () => Promise.resolve(),
+    record: () => Promise.resolve(),
+  };
+};
+const agentScope = (workspace = "ws-1"): Scope => ({
+  graphId: workspace,
+  subject: "mcp-agent",
+  revision: "1",
+  audit: {
+    actor: { kind: "agent", id: "grant-1", name: "MCP client" },
+    via: "mcp",
+    effectivePrincipal: { id: "local", revision: "1", scope: { permissions: ["graph.write"] } },
+  },
+});
+
+const ownerFixtureNodes = () => [
+  nodeRow("madarch-legacy", { entityType: "software-system", name: "madarch", createdBy: "local" }),
+  nodeRow(
+    "sys-owner",
+    { entityType: "software-system", name: "Owner system", createdBy: "owner-user" },
+    { ownerCreated: true },
+  ),
+  nodeRow("agent-role", { entityType: "role", name: "Agent role", evidence: "stmt-1" }),
+  nodeRow("agent-ungrounded", { entityType: "role", name: "Ungrounded", fillMode: "agent", createdBy: "MCP client" }),
+  nodeRow("stmt-person", {
+    entityType: "statement",
+    version: 1,
+    authorKind: "person",
+    acceptance: "proposed",
+    createdBy: "local",
+  }),
+];
+function ownerGraphFixtures() {
+  const srcText = "The source defines a system";
+  const digest = new Bun.CryptoHasher("sha256").update(srcText).digest("hex");
+  const ev = { source: "repo", path: "README.md", commitSha: "abc123", lineStart: 1, lineEnd: 1 };
+  const ground = edgeRow("stmt-1", "grounded-in", "src-1", { ...ev, digest });
+  return {
+    stored: [
+      nodeRow("src-1", { entityType: "file", fillMode: "deterministic", content: srcText, evidence: ev }),
+      nodeRow("stmt-1", { entityType: "statement", authorKind: "agent", acceptance: "proposed" }),
+      ground,
+      ...ownerFixtureNodes(),
+    ],
+  };
+}
+
+void test("confirmed() accepts owner/human nodes and keeps agent/statement checks strict", async () => {
+  const { stored } = ownerGraphFixtures();
+  const tx = memTx(stored);
+  const scope = agentScope();
+  // Positive: legacy createdBy: "local" and server-stamped fact.ownerCreated as target and source
+  assert.deepEqual(
+    await validateEvidence(tx, scope, [edgeRow("agent-role", "partOf", "madarch-legacy", "stmt-1")], false),
+    [],
+  );
+  assert.deepEqual(
+    await validateEvidence(tx, scope, [edgeRow("madarch-legacy", "hasPart", "agent-role", "stmt-1")], false),
+    [],
+  );
+  assert.deepEqual(
+    await validateEvidence(tx, scope, [edgeRow("agent-role", "partOf", "sys-owner", "stmt-1")], false),
+    [],
+  );
+  assert.deepEqual(
+    await validateEvidence(tx, scope, [edgeRow("sys-owner", "hasPart", "agent-role", "stmt-1")], false),
+    [],
+  );
+  // Negative: edge without grounded statement rejected even to owner node
+  assert.equal(
+    (await validateEvidence(tx, scope, [edgeRow("agent-role", "partOf", "madarch-legacy")], false))[0]?.code,
+    "unverified_evidence",
+  );
+  // Negative: agent forging createdBy: "local" without evidence is rejected
+  const forged = nodeRow("forged-local", { entityType: "role", createdBy: "local" });
+  assert.equal((await validateEvidence(tx, scope, [forged], false))[0]?.code, "unverified_evidence");
+  // Negative: ungrounded agent node and unaccepted person statement rejected even with grounded edge statement
+  assert.equal(
+    (await validateEvidence(tx, scope, [edgeRow("agent-role", "partOf", "agent-ungrounded", "stmt-1")], false))[0]
+      ?.code,
+    "unverified_evidence",
+  );
+  assert.equal(
+    (await validateEvidence(tx, scope, [edgeRow("agent-role", "partOf", "stmt-person", "stmt-1")], false))[0]?.code,
+    "unverified_evidence",
+  );
+});
+
+async function verifyWriteFactOwnerCreated(ops: Operations) {
+  const apply = (id: string, value: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    ops.invoke("graph.apply", {
+      requestId: crypto.randomUUID(),
+      changes: [
+        {
+          kind: "support",
+          value: {
+            id: `node:${id}`,
+            validFrom: new Date().toISOString(),
+            fact: { kind: "node", ...extra, value: { id, ...value } },
+          },
+        },
+      ],
+    });
+  assert.deepEqual(await apply("sys-pg", { entityType: "software-system", createdBy: "owner-user" }), {
+    outcome: "committed",
+  });
+  assert.match(
+    JSON.stringify(await apply("forged-pg", { entityType: "role", fillMode: "agent" }, { ownerCreated: true })),
+    /unverified_evidence/,
+  );
+}
+
+void test(
+  "writeFact strips client-supplied ownerCreated on PostgreSQL and preserves owner stamping",
+  { timeout: 20000 },
+  () =>
+    withRoot(async () => {
+      const { k } = prodKernel(crypto.randomUUID(), () => "", false, ["graph.apply", "workspace.owner"]);
+      await k.start();
+      try {
+        await k.use(operations, verifyWriteFactOwnerCreated);
+      } finally {
+        await k.stop();
+      }
+    }),
 );
