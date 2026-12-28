@@ -29,6 +29,7 @@ export const schema = {
   relations: {
     out: ["hasPart", "partOf", "software-system.contains", "architecture.serves-domain"],
     in: [
+      "partOf",
       "hasPart",
       "software-system.contains",
       "describes",

@@ -1,7 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "persona",
   sources: ["nngroup.persona"],
   catalogId: "local.persona",
@@ -30,9 +30,14 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    required: { partOf: { target: ["product", "software-system", "organization"], count: 1 } },
     out: ["partOf", "relatesTo"],
     in: ["primaryActor", "forPersona", "documents", "relatesTo"],
     endpoints: {
+      partOf: [
+        ["role", "persona"],
+        ["product", "software-system", "organization"],
+      ],
       primaryActor: [["use-case"], ["role", "persona"]],
       forPersona: [["use-case", "feature", "user-story"], ["persona"]],
     },
