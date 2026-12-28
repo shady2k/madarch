@@ -1,4 +1,6 @@
 {
+  "rel-enforced-by:inverse": "Входящая: Обеспечивается",
+  "rel-enforced-by:forward": "Обеспечивается",
   "rel-realises:forward": "Реализует",
   "rel-realises:inverse": "Реализуется",
   "rel-targets:forward": "Относится к",
