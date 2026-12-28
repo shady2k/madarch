@@ -38,6 +38,9 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
+    endpoints: {
+      verifies: [["requirement", "test-case"], ["hypothesis"]],
+    },
     out: ["refines", "appliesTo", "dependsOn"],
     in: ["verifies", "documents", "refines"],
   },
