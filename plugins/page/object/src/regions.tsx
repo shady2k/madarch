@@ -19,12 +19,12 @@ import {
   type UiRecordSummaryProps,
 } from "@madarch/contract-ui";
 import { AroundRelations } from "./around.tsx";
-import { EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
+import { BackToListAction, EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
 import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, safeText } from "./format-value.tsx";
 import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
-import { FragmentEvidence, fragmentSources, type FragmentAddress } from "./fragment-inspector.tsx";
+import { CardEvidence, type FragmentAddress } from "./fragment-inspector.tsx";
 import { Confirmation } from "./confirmation.tsx";
 import { StatusControl } from "./status-control.tsx";
 import { fieldLabel, t } from "./messages.ts";
@@ -156,43 +156,24 @@ function useCollectionListHref(
   return loaded?.ops === operations && loaded.op === op ? loaded.href : undefined;
 }
 
-function collectionBreadcrumbs(label: string, href: string | undefined, title: string) {
-  return [href ? { label, href } : { label }, { label: title }];
-}
-
 export function TitleRegion({ context, model, binding, actions, queryHrefs }: RegionBaseProps): ReactElement {
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const Breadcrumb = context.component("ui.breadcrumb");
   const metadata = renderHeaderMetadata(context, binding, model, actions);
   const titleControl = HeaderKeyControl({ context, model, binding });
   const listHref = useCollectionListHref(context, binding, queryHrefs);
-  const crumbs = collectionBreadcrumbs(binding.collection.label, listHref, model.title);
-  const headerActions = <TitleActions context={context} {...(actions ? { actions } : {})} />;
-  if (context.hasReactComponent?.("ui.record-header") === true) {
-    const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
-    return (
-      <div data-region="title">
-        <RecordHeader
-          variant="entity"
-          title={model.title}
-          trail={crumbs}
-          {...(metadata ? { metadata } : {})}
-          {...(titleControl ? { titleControl, titleControlBefore: true } : {})}
-          actions={headerActions}
-        />
-      </div>
-    );
-  }
+  const props: UiPageHeaderProps = {
+    variant: "entity",
+    title: model.title,
+    breadcrumbs: <BackToListAction context={context} listHref={listHref} />,
+    actions: <TitleActions context={context} {...(actions ? { actions } : {})} />,
+    ...(metadata ? { metadata } : {}),
+    ...(titleControl ? { titleControl, titleControlBefore: true } : {}),
+  };
+  const Header = context.hasReactComponent?.("ui.record-header")
+    ? context.component<UiRecordHeaderProps>("ui.record-header")
+    : context.component<UiPageHeaderProps>("ui.page-header");
   return (
-    <div data-region="title">
-      <PageHeader
-        variant="entity"
-        title={model.title}
-        breadcrumbs={<Breadcrumb items={crumbs} />}
-        {...(metadata ? { metadata } : {})}
-        {...(titleControl ? { titleControl } : {})}
-        actions={headerActions}
-      />
+    <div data-region="title" className="border-b border-line pb-3">
+      <Header {...props} />
     </div>
   );
 }
@@ -266,14 +247,17 @@ function summaryItems(items: readonly PropertyItem[]): readonly UiRecordSummaryI
 export function PropertiesRegion(p: PropertiesProps): ReactElement {
   const { context } = p;
   const { primary, technical } = propertyItems(p);
+  if (!primary.length && !technical.length) return <></>;
   if (context.hasReactComponent?.("ui.record-summary") === true) {
     const RecordSummary = context.component<UiRecordSummaryProps>("ui.record-summary");
     return (
       <section data-region="properties" className="flex flex-col gap-2">
         <RecordSummary
+          title={t("properties")}
           items={summaryItems(primary)}
           technicalItems={summaryItems(technical)}
           technicalLabel={t("technical-properties")}
+          technicalDefaultOpen
         />
       </section>
     );
@@ -291,21 +275,12 @@ export function PropertiesRegion(p: PropertiesProps): ReactElement {
       ) : null}
       {technical.length ? (
         <div data-region="technical-properties">
-          <Disclosure label={t("technical-properties")}>
+          <Disclosure label={t("technical-properties")} defaultOpen>
             <DefinitionList items={technical} />
           </Disclosure>
         </div>
       ) : null}
     </section>
-  );
-}
-
-export function CollapsedProperties(props: PropertiesProps): ReactElement {
-  const Disclosure = props.context.component<UiDisclosureProps>("ui.disclosure");
-  return (
-    <Disclosure label={t("properties")}>
-      <PropertiesRegion {...props} />
-    </Disclosure>
   );
 }
 
@@ -362,7 +337,6 @@ function BodyValue({
     : undefined;
   return (
     <div data-body-item={item.id}>
-      <InspectFragmentButton context={context} item={item} onFragment={onFragment} />
       <FormatValue
         context={context}
         format={item.format}
@@ -370,6 +344,7 @@ function BodyValue({
         activeStep={activeStep}
         onStep={onStep}
         title={fieldLabel(item.id, binding.owner, binding.collection.locales)}
+        titleAction={<InspectFragmentButton context={context} item={item} onFragment={onFragment} />}
         columnLabel={(key) => fieldLabel(key, binding.owner, binding.collection.locales)}
       />
     </div>
@@ -442,10 +417,6 @@ function canManageRelations(context: UiComponentContext, prefix: string): boolea
   );
 }
 
-const cardSources = (model: UiObjectModel) => fragmentSources(model.fragmentStatements ?? []);
-const hasRelationContent = (count: number, editor: ObjectEditActions | undefined, sources: readonly unknown[]) =>
-  count > 0 || editor || sources.length > 0;
-
 export function RelationsRegion({
   context,
   model,
@@ -466,12 +437,10 @@ export function RelationsRegion({
       }}
     />
   ) : undefined;
-  const sources = cardSources(model);
-  if (!hasRelationContent(model.relations.length, editor, sources)) return null;
   return (
     <section data-region="relations" className="flex flex-col gap-3">
-      {sources.length ? <FragmentEvidence context={context} sources={sources} /> : null}
       <AroundRelations context={context} model={model} linkAction={linkAction} />
+      <CardEvidence context={context} model={model} />
       {editor && open ? <EmbeddedRelationsEditor context={context} actions={editor} /> : null}
     </section>
   );
