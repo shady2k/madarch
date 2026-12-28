@@ -1,4 +1,12 @@
 import { locales, t } from "./messages.ts";
+// Activation and fill use the same selection. The system edge still scopes the key.
+export const useCasePrimaryActor = {
+  relation: "primaryActor",
+  targets: ["role", "persona"],
+  count: 1,
+  requiredFor: ["active", "fill"],
+} as const;
+
 export const schema = {
   dag: "dependencies",
   prefix: "use-case",
@@ -44,11 +52,12 @@ export const schema = {
   },
   relations: {
     endpoints: {
+      [useCasePrimaryActor.relation]: [["use-case"], useCasePrimaryActor.targets],
       "doc.use-case-system": [["use-case"], ["software-system"]],
       implements: [["feature"], ["use-case"]],
     },
-    out: ["hasPart", "refines", "partOf", "doc.use-case-system"],
-    in: ["realises", "documents", "refines", "implements"],
+    out: ["primaryActor", "hasPart", "refines", "partOf", "doc.use-case-system"],
+    in: ["supports", "realises", "documents", "refines", "implements"],
     legacyIds: ["implements"],
   },
   presentation: {

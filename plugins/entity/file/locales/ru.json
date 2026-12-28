@@ -1,4 +1,8 @@
 {
+  "rel-realises:forward": "Реализует",
+  "rel-realises:inverse": "Реализуется",
+  "rel-targets:forward": "Относится к",
+  "rel-targets:inverse": "Имеет замечание",
   "description": "Пути, язык и размер файлов",
   "field-added_at": "Добавлено",
   "field-blob": "Хэш содержимого",

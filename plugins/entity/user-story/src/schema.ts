@@ -47,6 +47,9 @@ export const schema = {
   relations: {
     out: ["partOf", "refines", "forPersona"],
     in: ["verifies", "documents", "implements", "refines"],
+    endpoints: {
+      forPersona: [["user-story"], ["persona"]],
+    },
   },
   presentation: {
     version: "1.0.0",

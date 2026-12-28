@@ -1,4 +1,6 @@
 {
+  "rel-deploysRelease:forward": "Deploys release",
+  "rel-deploysRelease:inverse": "Release deployed by",
   "description": "Version of the product made available to users with its changes",
   "field-name": "Name",
   "field-notes": "Release notes",

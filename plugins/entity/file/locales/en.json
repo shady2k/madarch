@@ -1,4 +1,8 @@
 {
+  "rel-realises:forward": "Realises",
+  "rel-realises:inverse": "Realised by",
+  "rel-targets:forward": "Targets",
+  "rel-targets:inverse": "Has review finding",
   "description": "File paths, language, and size",
   "field-added_at": "Added at",
   "field-blob": "Blob",

@@ -1,3 +1,5 @@
+import { normalizeEntityRelations } from "./entity-relations.ts";
+import { catalogSources, type CatalogSourceId } from "./catalog-sources.ts";
 import { entityBaseAttributes, type EntityDependencies, type EntityDependency } from "@madarch/contract-operations";
 import { resolvePresentation } from "./body-fields.ts";
 import { isRecord, type RecordData } from "./graph.ts";
@@ -57,6 +59,7 @@ export interface StatusSnapshotRule {
 export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix" | "labelListFields"> {
   readonly prefix: string;
   readonly catalogId: string;
+  readonly sources?: readonly CatalogSourceId[];
   readonly kind: string;
   readonly title: string;
   readonly menu: string;
@@ -329,10 +332,35 @@ export function describeDependencies(s: Pick<EntitySchema, "keyEdge" | "relation
     });
   return { root: !dependencies.length, dependencies };
 }
-export const schemaView = (s: EntitySchema) =>
-  Object.freeze({
+type RelationSchema = Pick<EntitySchema, "prefix" | "relations" | "keyEdge">;
+
+function relationDeclaration(s: RelationSchema) {
+  const endpoints = Object.fromEntries(
+    Object.entries(s.relations.endpoints ?? {}).map(([name, [from, to]]) => [name, { from, to }]),
+  );
+  return {
+    kind: s.prefix,
+    endpoints,
+    parents: describeDependencies(s).dependencies.map(({ relationType, targets, requiredForFillOnly }) => ({
+      relation: relationType,
+      targets,
+      fillOnly: requiredForFillOnly,
+    })),
+  };
+}
+
+export function describeRelationIndex(schemas: readonly RelationSchema[]) {
+  return normalizeEntityRelations(schemas.map(relationDeclaration));
+}
+
+export const schemaView = (s: EntitySchema) => {
+  const dag = describeDependencies(s);
+  const { outgoing, inverse } = describeRelationIndex([s]);
+  return Object.freeze({
     ...structuredClone(s),
-    dag: describeDependencies(s),
+    catalogSources: (s.sources ?? []).map((id) => ({ id, ...catalogSources[id] })),
+    dag,
+    directedRelations: { outgoing: outgoing.get(s.prefix) ?? [], inverse: inverse.get(s.prefix) ?? [] },
     baseAttributes: entityBaseAttributes,
     individualAttributes: Object.keys(s.fields).filter(
       (name) => name !== s.titleField && name !== s.summaryField && !(s.idPrefix && name === "identifier"),
@@ -348,3 +376,4 @@ export const schemaView = (s: EntitySchema) =>
     content: { field: s.titleField, format: "text" },
     navigation: { label: s.menu, collection: s.prefix },
   });
+};

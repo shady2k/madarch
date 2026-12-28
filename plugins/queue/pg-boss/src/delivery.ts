@@ -6,12 +6,19 @@ export const isEphemeralDelivery = ({ channel, subscriptionId }: Delivery): bool
   channel === "events" && subscriptionId.startsWith(EPHEMERAL_PREFIX);
 
 export const ephemeralCoalesceKey = ({ event, channel, subscriptionId }: Delivery): string =>
-  JSON.stringify([event.workspaceId, subscriptionId, event.topic, channel]);
+  JSON.stringify([event.workspaceId, subscriptionId, event.topic, channel, event.coalesceKey ?? null]);
 
 export const deliveryKey = (delivery: Delivery): string => {
   const { event, channel, subscriptionId } = delivery;
   if (isEphemeralDelivery(delivery)) {
-    return JSON.stringify([event.workspaceId, EPHEMERAL_PREFIX, subscriptionId, event.topic, channel]);
+    return JSON.stringify([
+      event.workspaceId,
+      EPHEMERAL_PREFIX,
+      subscriptionId,
+      event.topic,
+      channel,
+      event.coalesceKey ?? null,
+    ]);
   }
   return JSON.stringify([event.workspaceId, event.id, subscriptionId, channel]);
 };

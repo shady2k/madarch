@@ -4,6 +4,8 @@
   "field-statement": "Statement",
   "field-status": "Status",
   "menu": "Acceptance criteria",
+  "rel-checks:forward": "Checks criterion",
+  "rel-checks:inverse": "Checked by test",
   "rel-verifies:forward": "Verifies",
   "rel-verifies:inverse": "Verified by",
   "space": "Entities",

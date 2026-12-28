@@ -1,4 +1,8 @@
 {
+  "rel-supports:forward": "Поддерживает",
+  "rel-supports:inverse": "Поддерживается",
+  "rel-primaryActor:forward": "Основной актёр",
+  "rel-primaryActor:inverse": "Основной актёр для",
   "description": "Участники и последовательность шагов",
   "field-goal": "Цель",
   "field-goal-purpose": "Какой результат должен получить участник.",

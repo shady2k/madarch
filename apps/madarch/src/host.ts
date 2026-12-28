@@ -1,4 +1,4 @@
-import { compositionPermissions } from "./entities.ts";
+import { PLATFORM_PERMISSIONS, resolveHostPermissions } from "./composition.ts";
 
 export interface HostAccess {
   readonly principal: { readonly id: string };
@@ -12,27 +12,12 @@ export interface HostAccess {
 export interface Host {
   current(): HostAccess;
   subscribe(listener: (change?: { readonly workspaceId?: string; readonly principalId?: string }) => void): () => void;
-  setComposition?(resolve: (workspaceId: string) => ReadonlySet<string> | undefined): void;
+  setComposition?(
+    resolve: (workspaceId: string) => ReadonlySet<string> | undefined,
+    resolvePermissions?: (workspaceId: string) => readonly string[],
+  ): void;
   setWorkspace(workspaceId: string, notifyIfUnchanged?: boolean): void;
 }
-
-const PLATFORM_PERMISSIONS = [
-  "workspace.read",
-  "workspace.write",
-  "auth.manage",
-  "marketplace.read",
-  "marketplace.write",
-  "graph.read",
-  "events.audit.read",
-  "graph.apply",
-  "block.read",
-  "block.write",
-  "automation.read",
-  "automation.write",
-  "fill.read",
-  "fill.write",
-  "translation.write",
-] as const;
 
 const isNonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -104,18 +89,20 @@ export function readHost(env: NodeJS.ProcessEnv, interactive = false, initialWor
   let current = raw ? (parseAccess(raw, signal) ?? defaultAccess(false, "", signal)) : fallback;
   const listeners = new Set<(change?: { readonly workspaceId?: string; readonly principalId?: string }) => void>();
   let composition: ((workspaceId: string) => ReadonlySet<string> | undefined) | undefined;
+  let permissionsResolver: ((workspaceId: string) => readonly string[]) | undefined;
   return {
-    setComposition(resolve) {
+    setComposition(resolve, resolvePermissions) {
       composition = resolve;
+      permissionsResolver = resolvePermissions;
     },
     current: () =>
       raw || !interactive
         ? current
         : {
             ...current,
-            permissions: [
-              ...new Set([...PLATFORM_PERMISSIONS, ...compositionPermissions(composition?.(current.workspaceId))]),
-            ],
+            permissions: permissionsResolver
+              ? permissionsResolver(current.workspaceId)
+              : resolveHostPermissions(composition?.(current.workspaceId)),
           },
     subscribe(listener) {
       listeners.add(listener);

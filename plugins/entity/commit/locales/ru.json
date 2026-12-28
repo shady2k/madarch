@@ -1,4 +1,6 @@
 {
+  "rel-deploysCommit:forward": "Развёртывает коммит",
+  "rel-deploysCommit:inverse": "Развёртывание коммита",
   "description": "Зафиксированное изменение файлов репозитория с хешем, автором и временем",
   "field-algorithm": "Алгоритм",
   "field-author_date": "Дата авторства",

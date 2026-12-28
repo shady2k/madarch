@@ -25,6 +25,7 @@ function stripCustomProps(raw: UiButtonProps) {
     underline: _u,
     fit: _f,
     fullWidth: _fw,
+    selectable: _sel,
     icon: _icon,
     iconTone: _iconTone,
     trailing: _trailing,
@@ -41,7 +42,7 @@ function stripCustomProps(raw: UiButtonProps) {
     ref: _ref,
     ...rest
   } = raw;
-  void [_copy, _v, _s, _u, _f, _fw, _icon, _iconTone, _trailing, _d, _dr, _c, _t, _ad, _href, _ref];
+  void [_copy, _v, _s, _u, _f, _fw, _sel, _icon, _iconTone, _trailing, _d, _dr, _c, _t, _ad, _href, _ref];
   return { children, type, target, rel, rest };
 }
 
@@ -67,6 +68,7 @@ function resolveState(raw: UiButtonProps, reasonId: string) {
     ...(raw.underline !== undefined ? { underline: raw.underline } : {}),
     fit,
     fullWidth,
+    selectable: Boolean(raw.selectable),
     isLink: raw.href !== undefined,
     disabled,
     active,
