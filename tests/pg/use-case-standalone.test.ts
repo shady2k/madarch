@@ -15,8 +15,8 @@ async function createAndClear(origin: string, cookie: string) {
     name: "Example",
     goal: "Example goal",
     participants: JSON.stringify([
-      { id: "client", label: "Client" },
-      { id: "app", label: "App" },
+      { id: "client", label: "Client", targetRef: "role:client" },
+      { id: "app", label: "App", targetRef: "software-system:app" },
     ]),
     identifier: "UC-1",
     steps,

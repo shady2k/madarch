@@ -25,7 +25,12 @@ import { createEntityAccount, entityAccount } from "@madarch/plugin-account";
 import { createEntityPerson, entityPerson } from "@madarch/plugin-person";
 import { createEntityStatement, entityStatement } from "@madarch/plugin-statement";
 import { blocksRelation, createEntityTask, entityTask, implementsRelation } from "@madarch/plugin-task";
-import { createEntityUseCase, entityUseCase, useCasePrimaryActor } from "@madarch/plugin-use-case";
+import {
+  createEntityUseCase,
+  entityUseCase,
+  useCaseParticipantTargets,
+  useCasePrimaryActor,
+} from "@madarch/plugin-use-case";
 import { createEntityBoundedContext, entityBoundedContext } from "@madarch/plugin-bounded-context";
 import { createEntityContract, entityContract } from "@madarch/plugin-contract";
 import { createEntityCrosscuttingConcept, entityCrosscuttingConcept } from "@madarch/plugin-crosscutting-concept";
@@ -235,15 +240,22 @@ export function allowsEntityRelation(type: unknown, from: unknown, to: unknown):
 }
 
 function activeParents(schema: NonNullable<ReturnType<typeof declaredEntitySchema>>) {
-  return describeDependencies(schema).dependencies.filter((d) => !d.requiredForFillOnly).map((d) => ({
-    relation: d.relationType, targets: d.targets, count: 1, parent: true,
-    incoming: schema.keyEdge?.relationType === d.relationType && schema.keyEdge.side === "to",
-  }));
+  return describeDependencies(schema)
+    .dependencies.filter((d) => !d.requiredForFillOnly)
+    .map((d) => ({
+      relation: d.relationType,
+      targets: d.targets,
+      count: 1,
+      parent: true,
+      incoming: schema.keyEdge?.relationType === d.relationType && schema.keyEdge.side === "to",
+    }));
 }
 const isCodeSchema = (schema: ReturnType<typeof declaredEntitySchema>) => Boolean(schema?.kind.startsWith("code."));
 const useCasePolicy = (active: boolean, fill: boolean) => ({
   fragmentField: active ? "steps" : undefined,
   referenceFields: ["participants", "steps"],
+  requiredReferenceFields: ["participants"],
+  allowedReferenceTargets: { participants: useCaseParticipantTargets },
   actorRules: active || fill ? [useCasePrimaryActor] : [],
 });
 export function entityReferencePolicy(node: Readonly<Record<string, unknown>>) {
@@ -254,12 +266,24 @@ export function entityReferencePolicy(node: Readonly<Record<string, unknown>>) {
   const useCaseRules = type === "use-case" ? useCasePolicy(active, node["fillMode"] !== undefined) : undefined;
   return buildPolicy(schema, active, useCaseRules);
 }
-function buildPolicy(schema: ReturnType<typeof declaredEntitySchema>, active: boolean, useCaseRules?: ReturnType<typeof useCasePolicy>) {
+function useCasePolicyFields(useCaseRules?: ReturnType<typeof useCasePolicy>) {
+  if (!useCaseRules) return { referenceFields: [] as readonly string[] };
   return {
-    requirementCoverage: isCodeSchema(schema), fragmentField: useCaseRules?.fragmentField,
-    referenceFields: useCaseRules?.referenceFields ?? [],
+    fragmentField: useCaseRules.fragmentField,
+    referenceFields: useCaseRules.referenceFields,
+    requiredReferenceFields: useCaseRules.requiredReferenceFields,
+    allowedReferenceTargets: useCaseRules.allowedReferenceTargets,
+  };
+}
+function buildPolicy(
+  schema: ReturnType<typeof declaredEntitySchema>,
+  active: boolean,
+  useCaseRules?: ReturnType<typeof useCasePolicy>,
+) {
+  return {
+    requirementCoverage: isCodeSchema(schema),
+    ...useCasePolicyFields(useCaseRules),
     registeredTarget: (kind: unknown) => [...registrations.keys()].some((id) => id === kind),
     requiredRelations: [...(useCaseRules?.actorRules ?? []), ...(active && schema ? activeParents(schema) : [])],
   };
 }
-

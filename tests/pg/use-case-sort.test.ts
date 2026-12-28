@@ -21,7 +21,7 @@ async function seedQuery(server: Server): Promise<string> {
       name,
       goal,
       ownerId,
-      participants: JSON.stringify([{ id: "guest", label: "Guest" }]),
+      participants: JSON.stringify([{ id: "guest", label: "Guest", targetRef: ownerId }]),
     });
   }
   const query = await server.invoke("data-query.create", {

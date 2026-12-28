@@ -1,5 +1,7 @@
 import { locales, t } from "./messages.ts";
 // Activation and fill use the same selection. The system edge still scopes the key.
+export const useCaseParticipantTargets = ["role", "persona", "software-system"] as const;
+
 export const useCasePrimaryActor = {
   relation: "primaryActor",
   targets: ["role", "persona"],

@@ -14,7 +14,7 @@ const payload = {
   identifier: "UC-1",
   name: "First flight",
   goal: "Book a flight",
-  participants: JSON.stringify([{ id: "traveller", label: "Traveller" }]),
+  participants: JSON.stringify([{ id: "traveller", label: "Traveller", targetRef: "role:traveller" }]),
   requestId: "create",
 };
 const parse = (raw: string): unknown => JSON.parse(raw);

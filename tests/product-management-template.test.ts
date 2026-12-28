@@ -205,7 +205,7 @@ async function verifyPairedKeyEdgeFlow(ops: Operations) {
       identifier: `UC-${String(index)}`,
       name: "Book a flight",
       goal: "Reserve a seat",
-      participants: JSON.stringify([{ id: "traveller", label: "Traveller" }]),
+      participants: JSON.stringify([{ id: "traveller", label: "Traveller", targetRef: system.value.entity.id }]),
       ownerId: system.value.entity.id,
     })) as { outcome: string; value: { entity: { id: string } } };
     assert.equal(useCase.outcome, "committed");
@@ -236,7 +236,7 @@ void test("use-case.create without ownerId returns owner_id_required and keeps s
       identifier: "UC-1",
       name: "Book a flight",
       goal: "Reserve a seat",
-      participants: JSON.stringify([{ id: "traveller", label: "Traveller" }]),
+      participants: JSON.stringify([{ id: "traveller", label: "Traveller", targetRef: "role:traveller" }]),
       secretToken: "must-not-leak",
     };
     await assert.rejects(

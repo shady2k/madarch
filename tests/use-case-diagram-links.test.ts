@@ -10,8 +10,8 @@ import { resolveScope, withOperations } from "./wiki-data-operations.ts";
 
 const unsafeLabel = 'Read "#lt;" <value> |\nend; %% comment :';
 const participants = [
-  { id: "a-b", label: unsafeLabel, href: "/entities/caller" },
-  { id: "a_b", label: "Service" },
+  { id: "a-b", label: unsafeLabel, href: "/entities/caller", targetRef: "role:caller" },
+  { id: "a_b", label: "Service", targetRef: "software-system:service" },
 ];
 const steps = [
   { id: "reply", order: 20, from: "a_b", to: "a-b", label: "Reply", href: "javascript:invalid" },
@@ -76,6 +76,23 @@ void test("use-case writes accept scenarios without steps and preserve validated
       );
       await assert.rejects(
         invoke("use-case.upsert", { ...data, requestId: "bad-upsert", participants: "{" }),
+        /Invalid input/,
+      );
+      await assert.rejects(
+        invoke("use-case.create", {
+          ...data,
+          requestId: "missing-target-ref",
+          identifier: "NO-REF",
+          participants: JSON.stringify([{ id: "actor", label: "Actor" }]),
+        }),
+        /Invalid input/,
+      );
+      await assert.rejects(
+        invoke("use-case.update", {
+          requestId: "blank-target-ref",
+          id,
+          patch: { participants: JSON.stringify([{ id: "actor", label: "Actor", targetRef: "   " }]) },
+        }),
         /Invalid input/,
       );
     },

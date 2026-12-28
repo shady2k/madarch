@@ -152,42 +152,67 @@ void test("client batches roll back a verified parent when their last fact lacks
   }),
 );
 
-void test("graph writes validate supplied diagram references even in draft", { timeout: 20000 }, () =>
-  withRoot(async () => {
-    const { k } = prodKernel(crypto.randomUUID(), () => "", false, ["graph.apply"]);
-    await k.start();
-    try {
-      await k.use(operations, async (ops) => {
-        const write = (id: string, status: string, targetRef?: string) =>
-          ops.invoke("graph.apply", {
-            requestId: id,
-            changes: [
-              {
-                kind: "support",
-                value: {
-                  id: `node:${id}`,
-                  validFrom: new Date().toISOString(),
-                  fact: {
-                    kind: "node",
-                    value: {
-                      id,
-                      entityType: "use-case",
-                      status,
-                      participants: JSON.stringify([{ id: "actor", label: "Actor", targetRef }]),
-                    },
-                  },
-                },
-              },
-            ],
-          });
-        assert.deepEqual(await write("draft", "draft"), { outcome: "committed" });
-        assert.match(JSON.stringify(await write("bad-draft", "draft", "missing")), /invalid_target_ref/);
-        assert.match(JSON.stringify(await write("active", "active")), /missing_relation/);
-      });
-    } finally {
-      await k.stop();
-    }
-  }),
+async function verifyParticipantTargets(ops: Operations) {
+  const { node, write } = evidenceFixture(ops);
+  const uc = (id: string, status: string, participants: readonly Record<string, unknown>[]) =>
+    write(node(id, "use-case", { status, participants: JSON.stringify(participants) }));
+  for (const [id, type] of [
+    ["role-actor", "role"],
+    ["persona-actor", "persona"],
+    ["sys-actor", "software-system"],
+    ["repo-target", "repository"],
+    ["file-target", "file"],
+  ] as const) {
+    assert.deepEqual(await write(node(id, type)), { outcome: "committed" });
+  }
+  assert.deepEqual(
+    await uc("valid-draft", "draft", [
+      { id: "r", label: "Role", targetRef: "role-actor" },
+      { id: "p", label: "Persona", targetRef: "persona-actor" },
+      { id: "s", label: "System", targetRef: "sys-actor" },
+    ]),
+    { outcome: "committed" },
+  );
+  const missingRef = JSON.stringify(await uc("no-ref", "draft", [{ id: "actor", label: "Actor" }]));
+  assert.match(missingRef, /invalid_target_ref/);
+  assert.match(missingRef, /Provide targetRef/);
+  assert.match(
+    JSON.stringify(await uc("blank-ref", "draft", [{ id: "actor", label: "Actor", targetRef: "  " }])),
+    /invalid_target_ref/,
+  );
+  const repoRef = JSON.stringify(
+    await uc("repo-ref", "draft", [{ id: "actor", label: "Repo", targetRef: "repo-target" }]),
+  );
+  assert.match(repoRef, /invalid_target_ref/);
+  assert.match(repoRef, /repository/);
+  const fileRef = JSON.stringify(
+    await uc("file-ref", "draft", [{ id: "actor", label: "File", targetRef: "file-target" }]),
+  );
+  assert.match(fileRef, /invalid_target_ref/);
+  assert.match(fileRef, /file/);
+  assert.match(
+    JSON.stringify(await uc("bad-draft", "draft", [{ id: "actor", label: "Actor", targetRef: "missing" }])),
+    /invalid_target_ref/,
+  );
+  assert.match(
+    JSON.stringify(await uc("active", "active", [{ id: "actor", label: "Actor", targetRef: "role-actor" }])),
+    /missing_relation/,
+  );
+}
+
+void test(
+  "graph writes require participant targetRef and allow only role, persona, or software-system",
+  { timeout: 20000 },
+  () =>
+    withRoot(async () => {
+      const { k } = prodKernel(crypto.randomUUID(), () => "", false, ["graph.apply"]);
+      await k.start();
+      try {
+        await k.use(operations, verifyParticipantTargets);
+      } finally {
+        await k.stop();
+      }
+    }),
 );
 
 function evidenceFixture(ops: Operations) {
