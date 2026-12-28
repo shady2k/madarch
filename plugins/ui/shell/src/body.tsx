@@ -200,6 +200,12 @@ function tabProps(props: ShellBodyProps) {
   };
 }
 
+function ToastSlot({ context }: { readonly context: UiComponentContext }): ReactElement | null {
+  if (!context.hasReactComponent?.("ui.toast")) return null;
+  const Toast = context.component("ui.toast");
+  return <Toast />;
+}
+
 export function ShellBody(props: ShellBodyProps): ReactElement {
   const routeScope = props.currentRoute?.slice(0, 2).join("/") || "home";
   const pageId = props.activePage?.pageId ?? "";
@@ -210,6 +216,7 @@ export function ShellBody(props: ShellBodyProps): ReactElement {
       <MobileNav {...props} />
       <div className="shell-main flex min-h-0 min-w-0 flex-1 flex-col">
         <OpenPageTabs {...tabProps(props)} />
+        <ToastSlot context={props.context} />
         <div ref={scrollRef} className="shell-scroll min-h-0 flex-1 overflow-y-auto">
           <div className="shell-document">
             <main id="workspace" aria-live="polite" data-page={pageId} data-route={routeScope}>
