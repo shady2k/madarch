@@ -644,7 +644,7 @@ function useErrorToast(
     lastToastRef.current = toastKey;
     const toastId = `diagram-frame-error:${toastKey}`;
     toastIdRef.current = toastId;
-    showToast({ id: toastId, variant: "alert", message: t("error-toast") });
+    showToast({ id: toastId, variant: "alert", message: t("error-toast"), placement: "top-end" });
   }, [hasToast, mode, activeError, renderKey]);
   useEffect(
     () => () => {
