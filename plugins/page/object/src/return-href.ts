@@ -51,11 +51,12 @@ function isSafeReturnHref(raw: string, context: UiComponentContext): boolean {
   return parts ? matchesRouter(parts, context) : false;
 }
 
-export function returnHref(context: UiComponentContext): string {
+export function returnHref(context: UiComponentContext, listHref?: string): string {
   const hash = typeof location === "undefined" ? "" : location.hash;
   const qIdx = hash.indexOf("?");
   const previous = qIdx === -1 ? null : new URLSearchParams(hash.slice(qIdx + 1)).get("return");
   if (previous && isSafeReturnHref(previous, context)) return previous;
+  if (listHref) return listHref;
   const catalog = (context.pages ?? []).find((p) => p.pageId === "catalog");
   return catalog ? catalog.href : hashHref("");
 }

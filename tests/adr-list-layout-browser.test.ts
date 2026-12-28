@@ -106,10 +106,11 @@ void test(
       await click(page, "group-field");
       await click(page, "group-field-status");
       await page.waitFor(
-        `[...document.querySelectorAll('tbody td[colspan]')].some((cell) => cell.textContent === 'accepted')`,
+        `[...document.querySelectorAll('tbody td[colspan]')].some((cell) => /accepted|принято/i.test(cell.textContent ?? ''))`,
       );
-      await click(page, "view-tool-view");
-      await click(page, "view-mode-board");
+      await page.evalJs(
+        `document.querySelector('[data-testid="view-display-switcher"] [data-tab-id="board"]')?.click()`,
+      );
       await page.waitFor(`Boolean(${byTestId("collection-board")})`);
     } finally {
       await page.close();
