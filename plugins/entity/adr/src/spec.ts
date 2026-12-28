@@ -164,12 +164,18 @@ function toAdrListItem(adr: AdrEntity): AdrListItem {
   void _d;
   void _q;
   const view = readView(ADR_READ_VIEW, { ...adr });
-  return Object.freeze({
+  const out = {
     ...rest,
     shortId: typeof view["shortId"] === "string" ? view["shortId"] : null,
     summary: typeof view["summary"] === "string" ? view["summary"] : null,
     createdBy: typeof view["createdBy"] === "string" ? view["createdBy"] : null,
-  });
+  };
+  if ("confirmation" in view && view["confirmation"] !== undefined) {
+    Object.assign(out, { confirmation: view["confirmation"] });
+  } else {
+    Reflect.deleteProperty(out, "confirmation");
+  }
+  return Object.freeze(out);
 }
 export function filterAdrs(snapshot: EntitySnapshot<AdrEntity>, input: AdrListInput) {
   const matched = [...snapshot.entities.values()]
