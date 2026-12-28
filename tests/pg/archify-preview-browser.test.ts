@@ -37,6 +37,8 @@ void test("Archify preview renders an ERD in the diagram page", { timeout: 60_00
       format: "archify",
       content: source,
     });
+    const css = await fetch(`${server.url}/web.css`);
+    assert.match(css.headers.get("content-type") ?? "", /^text\/css/);
     const page = await launchCdpPage();
     try {
       await page.navigate(server.url);
@@ -54,7 +56,12 @@ void test("Archify preview renders an ERD in the diagram page", { timeout: 60_00
       ] as const) {
         await page.setViewport(width, height);
         await page.evalJs(`document.documentElement.dataset.theme = 'dark'`);
-        await page.waitFor(`document.querySelector('iframe[title="Archify"]')?.srcdoc.includes('<svg')`);
+        await page
+          .waitFor(`document.querySelector('iframe[title="Archify"]')?.srcdoc.includes('<svg')`)
+          .catch(async (cause: unknown) => {
+            const visible = await page.evalJs<string>(`document.body.innerText.slice(0, 500)`);
+            throw new Error(`Archify iframe did not appear. Page: ${visible}`, { cause });
+          });
       }
     } finally {
       await page.close();
