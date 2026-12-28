@@ -48,6 +48,7 @@ const components = new Map<string, (props: Record<string, unknown>) => ReactNode
         p.children as ReactNode,
       ),
   ],
+  ["ui.page-header", (p) => createElement("header", null, label(p.title), p.actions as ReactNode)],
   ["ui.input", (p) => createElement("input", p)],
   ["ui.badge", (p) => createElement("span", { "data-badge": "1" }, p.children as ReactNode)],
   [
@@ -62,6 +63,7 @@ const components = new Map<string, (props: Record<string, unknown>) => ReactNode
           onClick: p.onClick,
           disabled: p.disabled,
           "data-testid": p["data-testid"],
+          title: p.title,
           ...(p["aria-expanded"] !== undefined
             ? { "aria-expanded": p["aria-expanded"] === true ? "true" : "false" }
             : {}),
@@ -241,7 +243,7 @@ function emptyRepository(): UiObjectModel {
   };
 }
 
-test("AroundRelations groups relations with counts, paginates, renders diagram, and hides empty", () => {
+test("AroundRelations groups relations with counts, paginates, offers a collapsed diagram, and hides empty", () => {
   const ctx = makeContext();
   const emptyModel = emptyRepository();
   assert.equal(renderToStaticMarkup(createElement(RelationsRegion, { context: ctx, model: emptyModel })), "");
@@ -256,9 +258,10 @@ test("AroundRelations groups relations with counts, paginates, renders diagram, 
   const html = renderToStaticMarkup(createElement(AroundRelations, { context: ctx, model: fullModel }));
   assert.match(html, /data-around="1"/);
   assert.match(html, /data-around-count="45"/);
-  assert.match(html, /Files · 45/);
-  assert.match(html, /data-diagram-frame="mermaid"/);
-  assert.match(html, /center --&gt; g0/);
+  assert.match(html, /data-badge="1">Files<\/span>/);
+  assert.doesNotMatch(html, /<details/);
+  assert.match(html, /Relation graph/);
+  assert.doesNotMatch(html, /data-around-diagram="1"/);
   assert.match(html, /file-0\.ts/);
   assert.match(html, /file-19\.ts/);
   assert.doesNotMatch(html, /file-20\.ts/);
@@ -267,6 +270,7 @@ test("AroundRelations groups relations with counts, paginates, renders diagram, 
   const queryHrefs = new Map([["file.list", "#object/core.query/q-files"]]);
   const withLink = renderToStaticMarkup(createElement(AroundRelations, { context: ctx, model: fullModel, queryHrefs }));
   assert.match(withLink, /data-testid="around-list-link"/);
+  assert.match(withLink, /Files · 45/);
   assert.match(withLink, /related-id=repo-1/);
   const group = { entityKind: "code.file", relationKey: "contains", direction: "out" } as const;
   assert.deepEqual(parseTarget(groupListHref(ctx, queryHrefs, fullModel.ref, group) ?? ""), {
@@ -274,6 +278,41 @@ test("AroundRelations groups relations with counts, paginates, renders diagram, 
     ref: { entityKind: "core.query", id: "q-files" },
     relationScope: { origin: fullModel.ref, key: "contains", direction: "out" },
   });
+});
+
+test("AroundRelations renders all four sections and uses direction in declarations", () => {
+  const base = emptyRepository();
+  const model: UiObjectModel = {
+    ...base,
+    schema: {
+      ...base.schema,
+      relationSections: { "in:contains": "implementation", "out:references": "mentions" },
+    },
+    relations: (
+      [
+        ["out", "references", "Mention target"],
+        ["in", "references", "Backlink target"],
+        ["in", "contains", "Implementation target"],
+        ["out", "contains", "Context target"],
+      ] as const
+    ).map(([direction, key, label], i) => ({
+      direction,
+      key,
+      label,
+      target: { entityKind: "code.file", id: `file-${String(i)}` },
+    })),
+  };
+  const context = makeContext({
+    component: ((id: string) =>
+      id === "ui.page-header"
+        ? (p: { title: ReactNode }) => createElement("h2", null, label(p.title))
+        : (components.get(id) ?? (() => null))) as UiComponentContext["component"],
+  });
+  const html = renderToStaticMarkup(createElement(AroundRelations, { context, model }));
+  assert.match(
+    html,
+    /<h2>Context<\/h2>.*Context target.*<h2>Implementation and verification<\/h2>.*Implementation target.*<h2>Backlinks<\/h2>.*Backlink target.*<h2>Mentioned in<\/h2>.*Mention target/,
+  );
 });
 
 function editorActions(model: UiObjectModel): ObjectEditActions {
@@ -331,7 +370,7 @@ test("RelationsRegion does not eagerly mount ui.relations on first open", () => 
   const html = renderToStaticMarkup(createElement(RelationsRegion, { context: trackedCtx, model, actions }));
   assert.equal(mounted, 0);
   assert.doesNotMatch(html, /data-ui-relations="mounted"/);
-  assert.match(html, /data-region="relations-editor-toggle"/);
+  assert.match(html, /\+ Link/);
   assert.match(html, /aria-expanded="false"/);
 });
 
@@ -440,7 +479,7 @@ function mountLargeEditor(context: UiComponentContext) {
   return { edges, host, root, render };
 }
 
-test("editor resolves only the visible page on opening, pagination and after unlink", async () => {
+test("editor resolves only visible links on opening, show more and unlink", async () => {
   if (typeof document === "undefined") GlobalRegistrator.register();
   const requests: string[] = [];
   const context = relationTestContext(requests);
@@ -449,7 +488,7 @@ test("editor resolves only the visible page on opening, pagination and after unl
     render();
     await waitForEffects();
     assert.deepEqual(new Set(requests), new Set(edges.slice(0, 20).map(({ targetId }) => targetId)));
-    const next = [...host.querySelectorAll("button")].find((node) => node.textContent === "Next page");
+    const next = [...host.querySelectorAll("button")].find((node) => node.textContent.startsWith("Show more"));
     assert.ok(next instanceof HTMLElement);
     next.click();
     await waitForEffects();
@@ -462,11 +501,8 @@ test("editor resolves only the visible page on opening, pagination and after unl
     unlink.click();
     await waitForEffects();
     assert.equal(edges.length, 2752);
-    assert.deepEqual(
-      requests.slice(40),
-      edges.slice(20, 40).map(({ targetId }) => targetId),
-    );
-    assert.equal(host.querySelectorAll("li").length, 20);
+    assert.deepEqual(requests.slice(40), [edges[39]?.targetId]);
+    assert.equal(host.querySelectorAll("li").length, 40);
   } finally {
     root.unmount();
     host.remove();

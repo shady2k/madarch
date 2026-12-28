@@ -191,12 +191,21 @@ export async function readCatalog<T>(
 }
 
 export function recordPlugins(record: WorkspaceRecord, snapshot: Catalog, policy: PluginPolicy) {
-  return effectivePlugins(
+  const graph = contractGraph(snapshot);
+  const active = effectivePlugins(
     selectedPlugins(record, () => snapshot.templates),
     new Set(record.disabledPlugins),
-    contractGraph(snapshot),
+    graph,
     policy,
   );
+  // Keep legacy selections repairable without exposing operations whose owners are inactive.
+  for (;;) {
+    const missing = unmetContracts(active, active, graph, policy).filter(({ contract }) =>
+      contract.name.startsWith("entity."),
+    );
+    if (missing.length === 0) return active;
+    for (const { dependent } of missing) active.delete(dependent);
+  }
 }
 
 export function enabledPlugins(

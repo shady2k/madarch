@@ -1,9 +1,12 @@
 import type { ReactElement } from "react";
 import {
   catalogTypeLocation,
+  targetHref,
+  type UiDropdownMenuProps,
   type UiActionBindingProps,
   type UiButtonProps,
   type UiComponentContext,
+  type UiDetailInspectorProps,
   type UiDialogProps,
   type UiIconProps,
   type UiPageHeaderProps,
@@ -33,6 +36,7 @@ function EditDialogBody({
   readonly context: UiComponentContext;
   readonly actions: ObjectEditActions;
 }): ReactElement {
+  const Inspector = context.component<UiDetailInspectorProps>("ui.detail-inspector");
   const Section = context.component<UiPageHeaderProps>("ui.page-header");
   const { loaded, onCloseEdit, onChanged } = actions;
   const finish = () => {
@@ -40,7 +44,7 @@ function EditDialogBody({
     onChanged();
   };
   const lang = loaded.translation.targetLang ?? "";
-  return (
+  const form = (
     <div className="flex flex-col gap-4">
       {actions.canEditObject ? (
         <ObjectEditForm context={context} loaded={loaded} onCancel={onCloseEdit} onSaved={finish} plain />
@@ -53,6 +57,7 @@ function EditDialogBody({
       ) : null}
     </div>
   );
+  return <Inspector items={[]} form={form} />;
 }
 
 function EditDialog({
@@ -114,13 +119,44 @@ function AboutTypeAction({
   );
 }
 
-function BackToListAction({ context }: { readonly context: UiComponentContext }): ReactElement {
-  const href = returnHref(context);
-  if (context.hasReactComponent?.("ui.action-binding") === true) {
-    const ActionBinding = context.component<UiActionBindingProps>("ui.action-binding");
-    return <ActionBinding href={href} variant="link" size="sm" label={t("back-to-list")} />;
-  }
-  return <a href={href}>{t("back-to-list")}</a>;
+export function BackToListAction({
+  context,
+  listHref,
+}: {
+  readonly context: UiComponentContext;
+  readonly listHref?: string | undefined;
+}): ReactElement {
+  const href = returnHref(context, listHref);
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button href={href} variant="link" size="content" icon="arrow-left" fit>
+      {t("back-to-list")}
+    </Button>
+  );
+}
+
+function MoreActions({
+  context,
+  actions,
+}: {
+  readonly context: UiComponentContext;
+  readonly actions: ObjectEditActions;
+}): ReactElement | null {
+  if (!context.hasReactComponent?.("ui.dropdown-menu")) return null;
+  const Menu = context.component<UiDropdownMenuProps>("ui.dropdown-menu");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const label = t("more-actions");
+  return (
+    <Menu
+      label={label}
+      align="end"
+      items={[{ id: "open-record", label: t("open-record-in-new-tab") }]}
+      trigger={<Button variant="outline" size="icon-sm" icon="more-horizontal" aria-label={label} />}
+      onSelect={() => {
+        window.open(targetHref({ kind: "object", ref: actions.loaded.model.ref }), "_blank", "noopener,noreferrer");
+      }}
+    />
+  );
 }
 
 export function TitleActions({
@@ -135,7 +171,7 @@ export function TitleActions({
     <div className="flex flex-wrap items-center gap-2">
       {actions?.canEdit ? <EditDialog context={context} actions={actions} /> : null}
       {actions && catalog ? <AboutTypeAction context={context} href={catalog.typeHref} /> : null}
-      <BackToListAction context={context} />
+      {actions ? <MoreActions context={context} actions={actions} /> : null}
     </div>
   );
 }
