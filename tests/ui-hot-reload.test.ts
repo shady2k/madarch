@@ -106,7 +106,7 @@ async function coldModule(slot: UiSlotValue, etag?: string) {
       body: await response.text(),
     };
   } finally {
-    server.stop(true);
+    await server.stop(true);
     ui.close();
   }
 }
