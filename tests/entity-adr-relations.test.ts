@@ -39,6 +39,35 @@ async function targets(invoke: Invoke) {
   };
 }
 
+void test("ADR operation returns 25 filtered and ordered records with an exact total", () => {
+  const items = Array.from({ length: 1200 }, (_, n) => {
+    const id = `adr-${String(n).padStart(4, "0")}`;
+    return {
+      id: `node:${id}`,
+      validFrom: "2020-01-01T00:00:00Z",
+      fact: { kind: "node", value: { id, entityType: "adr", version: 1, tags: n % 2 ? ["match"] : [] } },
+    };
+  });
+  return withOperations(
+    providers,
+    async (invoke) => {
+      const start = performance.now();
+      const result = await invoke<{ items: { id: string }[]; total: number }>("adr.list", {
+        tag: "match",
+        offset: 100,
+        limit: 25,
+      });
+      const elapsed = performance.now() - start;
+      console.info(`adr.list: ${elapsed.toFixed(2)} ms (25 of 600 matching rows)`);
+      assert.equal(result.total, 600);
+      assert.equal(result.items.length, 25);
+      assert.equal(result.items[0]?.id, "adr-0201");
+      assert.equal(result.items[24]?.id, "adr-0249");
+    },
+    items,
+  );
+});
+
 void test("an ADR links to a milestone and supersedes an older ADR", () =>
   withOperations(providers, async (invoke) => {
     const { newer, older, milestone } = await targets(invoke);

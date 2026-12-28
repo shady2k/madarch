@@ -32,7 +32,6 @@ async function fetchFillReport(invoke: UiComponentContext["invoke"], runId: stri
     return undefined;
   }
 }
-const loadError = (error: unknown) => (error instanceof Error ? error.message : "") || t("run-load-error");
 async function loadRunState(
   invoke: UiComponentContext["invoke"],
   fillStatus: boolean,
@@ -47,8 +46,8 @@ async function loadRunState(
     const progress = rowsOf(snapshot?.progress);
     const fill = fillStatus ? await fetchFillReport(invoke, runId, signal) : undefined;
     return { phase: "ready", run, progress, ...(fill ? { fill } : {}) };
-  } catch (error) {
-    return { phase: "error", message: loadError(error) };
+  } catch {
+    return { phase: "error", message: t("run-load-error") };
   }
 }
 function useRunDetails(ctx: UiComponentContext, runGet: string | undefined, runId: string) {
@@ -122,7 +121,7 @@ function ReadyDetails(props: ReadyProps): ReactElement {
   const onRestart = restartAction({ ...base, prefix: ctx.route?.[0] });
   return (
     <>
-      {page.failed ? <Alert variant="problem">{page.errorReason ?? t("write-error")}</Alert> : null}
+      {page.failed ? <Alert variant="problem">{t("write-error")}</Alert> : null}
       <RunProgress
         context={ctx}
         snapshot={snapshot}

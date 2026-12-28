@@ -1,3 +1,7 @@
+import { normalizeEntityRelations } from "./entity-relations.ts";
+import { describeCatalogSources, type CatalogSourceId } from "./catalog-sources.ts";
+import { entityBaseAttributes, type EntityDependencies, type EntityDependency } from "@madarch/contract-operations";
+import { resolvePresentation } from "./body-fields.ts";
 import { isRecord, type RecordData } from "./graph.ts";
 type FieldType = keyof typeof types;
 interface Field {
@@ -6,14 +10,17 @@ interface Field {
   readonly technical?: true;
   readonly nullable?: boolean;
   readonly values?: readonly string[];
+  readonly recordFields?: Readonly<Record<string, Field>>;
 }
 export interface KeyEdge {
   readonly role: string;
   readonly relationType: string;
+  readonly legacyRelationTypes?: readonly string[];
   readonly side: "from" | "to";
   readonly target: string;
   readonly optional?: boolean;
   readonly requiredForFill?: true;
+  readonly linkable?: true;
 }
 export interface RelationEndpointValueRule {
   readonly from?: Readonly<Record<string, readonly string[]>>;
@@ -37,9 +44,22 @@ export interface RelationRules {
   readonly endpointValues?: Readonly<Record<string, RelationEndpointValueRule>>;
 }
 type Collection = NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>;
-export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix"> {
+export interface StatusSnapshotRule {
+  /** Field holding the lifecycle status value. */
+  readonly statusField: string;
+  /** Status values that require the snapshot fields to be present and non-empty. */
+  readonly requireOn: readonly string[];
+  /** Fields that must be present and non-empty when status is in `requireOn`. */
+  readonly requiredFields: readonly string[];
+  /** Status values in which all non-status entity fields are immutable. */
+  readonly immutableIn: readonly string[];
+  /** Allowed status transitions from an immutable status. */
+  readonly allowTransitions?: Readonly<Record<string, readonly string[]>>;
+}
+export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix" | "labelListFields"> {
   readonly prefix: string;
   readonly catalogId: string;
+  readonly sources?: readonly CatalogSourceId[];
   readonly kind: string;
   readonly title: string;
   readonly menu: string;
@@ -48,8 +68,11 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly fields: Readonly<Record<string, Field>>;
   readonly key: readonly string[];
   readonly legacyUnscopedId?: true;
+  readonly unscopedKey?: true;
   readonly idempotentCreate?: true;
   readonly legacyKey?: readonly string[];
+  readonly dag?: "root" | "dependencies";
+  readonly statusSnapshot?: StatusSnapshotRule;
   readonly keyEdge?: KeyEdge;
   readonly pathProjection?: { readonly path: string; readonly measures?: readonly string[] };
   readonly relations: RelationRules;
@@ -66,6 +89,7 @@ const types = {
   integer: (v: unknown) => Number.isSafeInteger(v),
   bigint: (v: unknown) => Number.isSafeInteger(v) || (typeof v === "string" && /^-?\d+$/.test(v)),
   boolean: (v: unknown) => typeof v === "boolean",
+  "record-list": (v: unknown) => Array.isArray(v) && v.every(isRecord),
   "text-list": (v: unknown) => Array.isArray(v) && v.every((i: unknown) => typeof i === "string"),
 };
 export const record = (v: unknown): RecordData => {
@@ -114,10 +138,25 @@ const NORM_EV = ["source", "path", "lineStart", "lineEnd", "commitSha", "digest"
 const norm = (v: unknown): unknown => (isRecord(v) && isEv(v) ? NORM_EV.map((k) => v[k]) : (v ?? null));
 export const sameProps = (a: RecordData, b: RecordData, ks: readonly string[]) =>
   ks.every((k) => k === "validFrom" || k === "verifiedAt" || JSON.stringify(norm(a[k])) === JSON.stringify(norm(b[k])));
-const validVal = (f: Field, v: unknown) =>
-  v === null ? f.nullable === true : (!f.values || (typeof v === "string" && f.values.includes(v))) && types[f.type](v);
-function requireFields({ fields: rules, key }: EntitySchema, fields: RecordData): RecordData {
-  const missing = Object.keys(rules).find((n) => !rules[n]?.nullable && !Object.hasOwn(fields, n));
+const validVal = (f: Field, v: unknown): boolean =>
+  v === null
+    ? f.nullable === true
+    : (!f.values || (typeof v === "string" && f.values.includes(v))) &&
+      types[f.type](v) &&
+      (!f.recordFields ||
+        (Array.isArray(v) &&
+          v.every(
+            (row: unknown) =>
+              isRecord(row) &&
+              Object.keys(row).every((key) => Object.hasOwn(f.recordFields ?? {}, key)) &&
+              Object.entries(f.recordFields ?? {}).every(([key, field]) =>
+                row[key] === undefined ? field.nullable === true : validVal(field, row[key]),
+              ),
+          )));
+function requireFields({ fields: rules, key, idPrefix }: EntitySchema, fields: RecordData): RecordData {
+  const missing = Object.keys(rules).find(
+    (n) => !rules[n]?.nullable && !(n === "identifier" && idPrefix !== undefined) && !Object.hasOwn(fields, n),
+  );
   if (missing !== undefined) throw new Error(`Missing field: ${missing}`);
   for (const n of key) string(fields[n]);
   return fields;
@@ -133,7 +172,7 @@ export function validateFields(s: EntitySchema, fields: RecordData, patch: boole
   }
   return patch ? fields : requireFields(s, fields);
 }
-const SYSTEM = "id entityType version createdAt updatedAt updatedBy";
+const SYSTEM = "id entityType version createdAt updatedAt createdBy updatedBy";
 const RESERVED = new Set(
   `${SYSTEM} requestId ownerId ownerEvidence requiredRelations evidence validFrom producerId fillMode`.split(" "),
 );
@@ -169,9 +208,14 @@ function checkRelations(r: RelationRules): void {
   }
   checkEndpointValues(r.endpointValues);
 }
-function checkKeyFields({ legacyKey: lk, keyEdge, pathProjection, fields }: EntitySchema): void {
+function checkLegacyKey(lk: EntitySchema["legacyKey"], keyEdge: KeyEdge | undefined): void {
   if (lk !== undefined && (!lk.length || new Set(lk).size !== lk.length || keyEdge))
     throw new Error("Invalid legacyKey");
+}
+function checkKeyFields({ legacyKey: lk, keyEdge, unscopedKey, pathProjection, fields }: EntitySchema): void {
+  checkLegacyKey(lk, keyEdge);
+  if (keyEdge?.linkable && (!keyEdge.optional || !unscopedKey))
+    throw new Error("Only optional unscoped keyEdge can be linkable");
   if (pathProjection && fields[string(pathProjection.path)]?.type !== "path") throw new Error("Invalid path field");
 }
 const validOwnerRule = (key: KeyEdge | undefined, relation: string | undefined) =>
@@ -192,21 +236,135 @@ function checkRequired(s: EntitySchema) {
       throw new Error(`Invalid required relation: ${type}`);
   }
 }
+function checkIdPrefix(s: EntitySchema): void {
+  if (s.idPrefix === undefined) return;
+  if (!/^[A-Z][A-Z0-9]*$/.test(s.idPrefix)) throw new Error(`Invalid idPrefix: ${s.idPrefix}`);
+  if (s.fields.identifier?.type !== "text") throw new Error("idPrefix requires a text identifier field");
+}
+const hasSnapshotValue = (value: unknown): boolean => {
+  if (value === null || value === undefined) return false;
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0 && value.every((item) => typeof item === "string" && item.trim());
+  return true;
+};
+function assertSnapshotTransition(prefix: string, rule: StatusSnapshotRule, from: string, to: unknown): void {
+  if (to === from) return;
+  const allowed = rule.allowTransitions?.[from] ?? [];
+  if (typeof to !== "string" || !allowed.includes(to)) {
+    throw new Error(`Immutable ${prefix} snapshot in status "${from}" cannot transition to "${String(to)}"`);
+  }
+}
+function assertSnapshotFieldsUnchanged(s: EntitySchema, statusField: string, cur: RecordData, next: RecordData): void {
+  const from = String(cur[statusField]);
+  for (const field of Object.keys(s.fields)) {
+    if (field !== statusField && JSON.stringify(norm(cur[field])) !== JSON.stringify(norm(next[field]))) {
+      throw new Error(`Immutable ${s.prefix} snapshot in status "${from}" cannot modify field "${field}"`);
+    }
+  }
+}
+function assertSnapshotRequired(rule: StatusSnapshotRule, status: unknown, next: RecordData): void {
+  if (typeof status !== "string" || !rule.requireOn.includes(status)) return;
+  for (const field of rule.requiredFields) {
+    if (!hasSnapshotValue(next[field])) throw new Error(`Status "${status}" requires non-empty field "${field}"`);
+  }
+}
+export function checkStatusSnapshot(s: EntitySchema, next: RecordData, cur?: RecordData): void {
+  const rule = s.statusSnapshot;
+  if (!rule) return;
+  const curStatus = cur?.[rule.statusField];
+  if (cur && typeof curStatus === "string" && rule.immutableIn.includes(curStatus)) {
+    assertSnapshotTransition(s.prefix, rule, curStatus, next[rule.statusField]);
+    assertSnapshotFieldsUnchanged(s, rule.statusField, cur, next);
+  }
+  assertSnapshotRequired(rule, next[rule.statusField], next);
+}
+function checkTransitions(allowed: ReadonlySet<string>, transitions: StatusSnapshotRule["allowTransitions"]): void {
+  for (const [from, tos] of Object.entries(transitions ?? {})) {
+    if (!allowed.has(from) || !tos.every((to) => allowed.has(to))) {
+      throw new Error(`Invalid statusSnapshot transition from: ${from}`);
+    }
+  }
+}
+function checkStatusSnapshotRule(s: EntitySchema): void {
+  const rule = s.statusSnapshot;
+  if (!rule) return;
+  const values = s.fields[rule.statusField]?.values;
+  if (!values?.length) throw new Error(`Invalid statusSnapshot statusField: ${rule.statusField}`);
+  const allowed = new Set(values);
+  if (![...rule.requireOn, ...rule.immutableIn].every((v) => allowed.has(v))) {
+    throw new Error("Invalid statusSnapshot status value");
+  }
+  for (const field of rule.requiredFields) {
+    if (!Object.hasOwn(s.fields, field)) throw new Error(`Invalid statusSnapshot requiredField: ${field}`);
+  }
+  checkTransitions(allowed, rule.allowTransitions);
+}
 export function validateSchema(s: EntitySchema): EntitySchema {
   if (![s.key.length, /^[a-z][a-z0-9-]*$/.test(s.prefix), new Set(s.key).size === s.key.length].every(Boolean))
     throw new Error("Invalid entity");
+  checkIdPrefix(s);
   checkKeyFields(s);
   const keys = [...s.key, ...(s.legacyKey ?? [])];
   for (const f of [...keys, s.titleField, s.summaryField ?? s.titleField, ...(s.listColumns ?? [])])
     if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
   for (const [n, f] of Object.entries(s.fields)) checkField(n, f, keys);
+  checkStatusSnapshotRule(s);
   checkRelations(s.relations);
   checkRequired(s);
   return s;
 }
-export const schemaView = (s: EntitySchema) =>
-  Object.freeze({
+export function describeDependencies(s: Pick<EntitySchema, "keyEdge" | "relations">): EntityDependencies {
+  const dependencies: EntityDependency[] = [];
+  const edge = s.keyEdge;
+  if (edge && (!edge.optional || edge.requiredForFill))
+    dependencies.push({
+      relationType: edge.relationType,
+      role: edge.role,
+      targets: [edge.target],
+      requiredForFillOnly: Boolean(edge.optional),
+    });
+  for (const [relationType, rule] of Object.entries(s.relations.required ?? {}))
+    dependencies.push({
+      relationType,
+      role: relationType,
+      targets: typeof rule.target === "string" ? [rule.target] : rule.target,
+      requiredForFillOnly: false,
+    });
+  return { root: !dependencies.length, dependencies };
+}
+type RelationSchema = Pick<EntitySchema, "prefix" | "relations" | "keyEdge">;
+
+function relationDeclaration(s: RelationSchema) {
+  const endpoints = Object.fromEntries(
+    Object.entries(s.relations.endpoints ?? {}).map(([name, [from, to]]) => [name, { from, to }]),
+  );
+  return {
+    kind: s.prefix,
+    endpoints,
+    parents: describeDependencies(s).dependencies.map(({ relationType, targets, requiredForFillOnly }) => ({
+      relation: relationType,
+      targets,
+      fillOnly: requiredForFillOnly,
+    })),
+  };
+}
+
+export function describeRelationIndex(schemas: readonly RelationSchema[]) {
+  return normalizeEntityRelations(schemas.map(relationDeclaration));
+}
+
+export const schemaView = (s: EntitySchema) => {
+  const dag = describeDependencies(s);
+  const { outgoing, inverse } = describeRelationIndex([s]);
+  return Object.freeze({
     ...structuredClone(s),
+    catalogSources: describeCatalogSources(s.sources),
+    dag,
+    directedRelations: { outgoing: outgoing.get(s.prefix) ?? [], inverse: inverse.get(s.prefix) ?? [] },
+    baseAttributes: entityBaseAttributes,
+    individualAttributes: Object.keys(s.fields).filter(
+      (name) => name !== s.titleField && name !== s.summaryField && !(s.idPrefix && name === "identifier"),
+    ),
     pluginId: `system.entity.${s.prefix}`,
     entityType: s.prefix,
     owner: s.prefix,
@@ -214,6 +372,8 @@ export const schemaView = (s: EntitySchema) =>
     translatableFields: Object.keys(s.fields).filter((k) => s.fields[k]?.translatable),
     fieldRules: structuredClone(s.fields),
     fields: Object.keys(s.fields),
+    presentation: resolvePresentation(s),
     content: { field: s.titleField, format: "text" },
     navigation: { label: s.menu, collection: s.prefix },
   });
+};

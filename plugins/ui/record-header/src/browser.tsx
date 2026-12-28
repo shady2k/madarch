@@ -132,6 +132,7 @@ function headerDisplayProps(raw: UiRecordHeaderProps) {
 function headerContentProps(raw: UiRecordHeaderProps) {
   return {
     ...(raw.titleControl === undefined ? {} : { titleControl: raw.titleControl }),
+    ...(raw.titleControlBefore ? { titleControlBefore: true } : {}),
     ...(raw.lead === undefined ? {} : { lead: raw.lead }),
     ...(raw.description ? { description: raw.description } : {}),
     ...(raw.badge === undefined ? {} : { badge: raw.badge }),

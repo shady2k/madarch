@@ -46,7 +46,9 @@ function trackOne(
   if (invalidateBundle) invalidated.add(item.key);
   seen.set(item.key, next);
   const basePath = `/ui/${pre.slotPathId(item)}.js`;
-  return { ...item, fp: next.fp, hash: next.hash, basePath, url: `${basePath}?v=${next.fp}`, css: next.css };
+  // Move browsers off URLs previously served with a year-long immutable lifetime.
+  const url = `${basePath}?v=revalidate-${next.fp}`;
+  return { ...item, fp: next.fp, hash: next.hash, basePath, url, css: next.css };
 }
 
 function diskPaths(
