@@ -71,6 +71,8 @@ interface EditFieldsProps {
   readonly onCancel: () => void;
 }
 
+const DIALOG_FIELDS_CLASS = "-mx-1 -mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pt-1 pb-3";
+
 export function EditFields(p: EditFieldsProps): ReactElement {
   const [FieldLabel, Button] = [
     p.context.component<UiFieldLabelProps>("ui.field-label"),
@@ -80,7 +82,7 @@ export function EditFields(p: EditFieldsProps): ReactElement {
   const Actions = p.context.component<UiFormActionsProps>("ui.form-actions");
   return (
     <>
-      <Fields {...(p.dialog ? { className: "min-h-0 flex-1 overflow-y-auto overscroll-contain" } : {})}>
+      <Fields {...(p.dialog ? { className: DIALOG_FIELDS_CLASS } : {})}>
         {p.leading}
         {p.fields.map((field) => (
           <FieldLabel key={field.name} stacked small emphasis>
@@ -97,7 +99,7 @@ export function EditFields(p: EditFieldsProps): ReactElement {
           </FieldLabel>
         ))}
       </Fields>
-      <Actions className="shrink-0">
+      <Actions className={p.dialog ? "shrink-0 border-t border-line pt-3" : "shrink-0"}>
         <Button type="submit" variant="default" size="default" disabled={p.busy}>
           {p.busy ? t("saving") : (p.submitLabel ?? t("save-changes"))}
         </Button>

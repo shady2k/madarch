@@ -5162,6 +5162,18 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   }
 }
 
+/* Keep dialog form actions pinned below a single scrolling fields area. */
+.ui-dialog [data-slot="dialog-body"]:has(.ui-form[data-dialog="true"]) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ui-dialog [data-slot="dialog-body"]:has(.ui-form[data-dialog="true"]) > div {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 /* Server folder picker (ALX-5499): one fixed dialog whose only scrolling
    region is the folder list, with the path and actions always visible. */
 .ui-dialog.sf-dialog {
