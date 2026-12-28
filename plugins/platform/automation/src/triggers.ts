@@ -7,6 +7,11 @@ export type Broker = {
   store: AutomationStore;
   queue: Queue;
   translations?: boolean;
+  /** Returns configured target locales; empty means translation dispatch is disabled. */
+  translationLanguages?: ((workspaceId: string, signal: AbortSignal) => Promise<readonly string[]>) | undefined;
+  translationEligible?:
+    | ((event: Delivery["event"], fields: readonly string[], signal: AbortSignal) => Promise<boolean>)
+    | undefined;
   safeFor?: ((name: string, input: unknown) => SafeJson) | undefined;
   workspaceEnabled?: ((id: string) => boolean) | undefined;
   eventAvailable?: ((topic: string, workspaceId?: string) => boolean) | undefined;
@@ -122,9 +127,40 @@ async function dispatchCron(b: Broker, d: Delivery, at: string, payload: readonl
   const next = nextOccurrence(rule, new Date(Math.max(Date.parse(at), Date.now())).toISOString());
   if (next) await b.queue.enqueue([next], signal);
 }
+function translationCandidate(event: Delivery["event"]) {
+  const payload = event.payload;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) || !("target" in payload))
+    return { event, fields: undefined };
+  const fields = Array.isArray(payload.fields)
+    ? payload.fields.filter((key): key is string => typeof key === "string")
+    : [];
+  return { event: { ...event, payload: payload.target }, fields };
+}
+
+async function hasTranslationLanguages(b: Broker, workspaceId: string, signal: AbortSignal) {
+  const languages = await b.translationLanguages?.(workspaceId, signal);
+  return languages === undefined || languages.length > 0;
+}
+
+async function acceptsTranslation(
+  b: Broker,
+  event: Delivery["event"],
+  fields: readonly string[] | undefined,
+  signal: AbortSignal,
+) {
+  return (
+    event.topic === "graph.batch.committed" ||
+    fields === undefined ||
+    (await b.translationEligible?.(event, fields, signal)) !== false
+  );
+}
+
 async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
   if (!b.translations) return;
+  if (!(await hasTranslationLanguages(b, d.event.workspaceId, signal))) return;
   if (b.eventAvailable && !b.eventAvailable(d.event.topic, d.event.workspaceId)) return;
+  const { event, fields } = translationCandidate(d.event);
+  if (!(await acceptsTranslation(b, event, fields, signal))) return;
   const job: Delivery = {
     channel: "automation",
     subscriptionId: TRANSLATION_RUN,
@@ -134,7 +170,7 @@ async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal):
       workspaceId: d.event.workspaceId,
       topic: TRANSLATION_RUN,
       sourceTopic: d.event.topic,
-      payload: d.event.payload,
+      payload: event.payload,
       ...(d.event.cause && { cause: d.event.cause }),
     },
   };

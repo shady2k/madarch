@@ -1,13 +1,14 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
+  sources: ["endoflife.date"],
   prefix: "technology",
   catalogId: "local.technology",
   kind: "local.technology",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "tech-",
   titleField: "name",
   summaryField: "purpose",
   fields: {
@@ -27,5 +28,10 @@ export const schema = {
   relations: {
     out: ["dependsOn", "partOf"],
     in: ["dependsOn"],
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "purpose", format: "markdown" }],
   },
 } as const;

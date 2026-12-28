@@ -1,0 +1,19 @@
+/** Table cells supplied by UI Kit composites that render interactive content. */
+export interface UiTableLayout {
+  readonly columns: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly widthClass?: string;
+    readonly cellClass?: string;
+    readonly hideOnMobile?: boolean;
+  }[];
+  readonly rows: readonly {
+    readonly id: string;
+    readonly testId?: string;
+    readonly cells: Readonly<Record<string, unknown>>;
+  }[];
+}
+
+export interface UiTableLayoutProps {
+  readonly layout?: UiTableLayout;
+}

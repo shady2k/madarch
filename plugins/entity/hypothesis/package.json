@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-hypothesis",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "hypothesis",
+    "title": "Hypothesis",
+    "description": "Product hypothesis with a measurable success criterion",
+    "locales": {
+      "en": {
+        "title": "Hypothesis",
+        "description": "Product hypothesis with a measurable success criterion"
+      },
+      "ru": {
+        "title": "Гипотеза",
+        "description": "Продуктовая гипотеза и критерий проверки"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

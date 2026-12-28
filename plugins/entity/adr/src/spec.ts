@@ -1,5 +1,6 @@
+import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { t } from "./messages.ts";
-import { countActiveRelations } from "@madarch/entity-runtime";
+import { countActiveRelations, readView } from "@madarch/entity-runtime";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
 import { RELATION_RULES, RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
 import { assertAllowedKeys, checkEntityId, optEnum, optString, reqString, type JsonRecord } from "./validators.ts";
@@ -90,13 +91,16 @@ const BODY_FIELDS = Object.freeze([
   Object.freeze({ field: "body", format: "markdown" }),
 ]);
 export const ADR_TYPE_RULE = Object.freeze({
+  dag: { root: true, dependencies: [] } as const,
   pluginId: "system.entity.adr",
   entityType: "adr",
   kind: "doc.adr",
   title: t("title"),
   owner: "adr",
+  sources: [internalEntityCatalogSource] as const,
   prefix: "adr",
-  createIdPrefix: "adr-",
+  createIdPrefix: "ADR",
+  idPrefix: "ADR",
   key: Object.freeze(["identifier"]),
   fields: FIELDS,
   statuses: ADR_STATUSES,
@@ -145,16 +149,41 @@ export function patchAdr(existing: AdrEntity, patch: JsonRecord, actor: string, 
     ...optCompat(patch, existing),
   });
 }
-function matchesAdr(adr: AdrEntity, input: AdrListInput): boolean {
+export function matchesAdr(adr: AdrEntity, input: AdrListInput): boolean {
   if (input.status !== undefined && adr.status !== input.status) return false;
   if (input.identifier !== undefined && adr.identifier !== input.identifier) return false;
   return input.tag === undefined || adr.tags.includes(input.tag);
+}
+export type AdrListItem = Omit<AdrEntity, "context" | "decision" | "consequences" | "summary" | "createdBy"> & {
+  readonly shortId: string | null;
+  readonly summary: string | null;
+  readonly createdBy: string | null;
+};
+const ADR_READ_VIEW = { idPrefix: ADR_TYPE_RULE.createIdPrefix, summaryField: "summary" } as const;
+function toAdrListItem(adr: AdrEntity): AdrListItem {
+  const { context: _c, decision: _d, consequences: _q, ...rest } = adr;
+  void _c;
+  void _d;
+  void _q;
+  const view = readView(ADR_READ_VIEW, { ...adr });
+  const out = {
+    ...rest,
+    shortId: typeof view["shortId"] === "string" ? view["shortId"] : null,
+    summary: typeof view["summary"] === "string" ? view["summary"] : null,
+    createdBy: typeof view["createdBy"] === "string" ? view["createdBy"] : null,
+  };
+  if ("confirmation" in view && view["confirmation"] !== undefined) {
+    Object.assign(out, { confirmation: view["confirmation"] });
+  } else {
+    Reflect.deleteProperty(out, "confirmation");
+  }
+  return Object.freeze(out);
 }
 export function filterAdrs(snapshot: EntitySnapshot<AdrEntity>, input: AdrListInput) {
   const matched = [...snapshot.entities.values()]
     .filter((adr) => matchesAdr(adr, input))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: matched.slice(input.offset, input.offset + input.limit), total: matched.length };
+  return { items: matched.slice(input.offset, input.offset + input.limit).map(toAdrListItem), total: matched.length };
 }
 function adrSearchText(a: AdrEntity): string {
   const parts = [a.id, a.identifier ?? "", a.title, a.summary ?? "", a.body ?? "", ...a.tags, a.status, a.context];

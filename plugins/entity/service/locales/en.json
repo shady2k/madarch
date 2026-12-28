@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
   "description": "Running services and entrypoints",
   "field-frameworks": "Frameworks",
   "field-language": "Language",
