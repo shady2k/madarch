@@ -2,8 +2,14 @@
   "about": "About {{name}}",
   "empty": "No plugins to show.",
   "search": "Search types",
-  "select-all": "Select all",
-  "clear-selection": "Clear selection",
+  "select-all": "Select visible",
+  "clear-selection": "Clear visible selection",
   "selected-count": "{{selected}} of {{total}} selected",
-  "no-match": "No matching types."
+  "no-match": "No matching types.",
+  "areas": "Areas",
+  "all-areas": "All areas",
+  "type": "Type",
+  "description": "Description",
+  "records": "Records",
+  "selection": "Select"
 }

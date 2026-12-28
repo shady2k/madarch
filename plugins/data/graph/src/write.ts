@@ -1,5 +1,13 @@
 import type * as G from "@madarch/contract-graph";
 import type { GraphTransaction as Tx, Justification as J } from "@madarch/contract-graph";
+import {
+  authorizedOwner,
+  markCoverageGaps,
+  needsEvidence,
+  validateEvidence,
+  validateReferences,
+  type NodeWritePolicy,
+} from "./evidence.ts";
 import { isVisible, orderedIntent, place } from "./placement.ts";
 export type Fact = { kind?: unknown; value?: Record<string, unknown> } | null;
 type Cond = NonNullable<Parameters<G.Graph["apply"]>[4]>;
@@ -60,6 +68,49 @@ function batch(cs: Action[], prior: readonly J[], allows: EdgePolicy) {
   const rows = [...new Set(cs.map((c) => state.get(c.id)))].filter((r) => r !== undefined);
   return rows.some((r) => blocked(r, state, allows)) ? undefined : rows;
 }
+const explicitApproval = (value: Rec, patch: Rec) => {
+  const field = value.entityType === "statement" ? "acceptance" : value.entityType === "adr" ? "status" : undefined;
+  return field && value[field] === "accepted" && patch[field] === "accepted";
+};
+const stampableNode = (row: J) => {
+  const value = body(row);
+  if (!row.id.startsWith("node:") || row.revokedAt || !value) return undefined;
+  return value.authorKind === "agent" || value.fillMode === "agent" ? undefined : value;
+};
+const ownerApprovalTarget = (row: J, value: Rec, approval?: Guard) =>
+  Boolean(
+    approval && "patch" in approval && row.id === `node:${approval.id}` && explicitApproval(value, obj(approval.patch)),
+  );
+function ownerFact(scope: G.Scope, row: J, approval?: Guard): J {
+  const value = stampableNode(row);
+  if (!value) return row;
+  const fact = obj(row.fact);
+  if (ownerApprovalTarget(row, value, approval))
+    return { ...row, fact: { ...fact, ownerApproval: { version: value.version } } };
+  if (value.entityType !== "statement" && value.fillMode !== "deterministic" && !needsEvidence(scope, row))
+    return { ...row, fact: { ...fact, ownerCreated: true } };
+  return row;
+}
+async function checkedBatch(
+  tx: Tx,
+  scope: G.Scope,
+  changes: Action[],
+  prior: readonly J[],
+  allows: EdgePolicy,
+  deferredStatements: boolean,
+  policy?: NodeWritePolicy,
+  approval?: Guard,
+) {
+  let rows = batch(changes, prior, allows);
+  if (!rows) return { outcome: "rolled_back" } as const;
+  if (authorizedOwner(scope)) rows = rows.map((row) => ownerFact(scope, row, approval));
+  rows = await markCoverageGaps(tx, rows, policy);
+  const gaps = [
+    ...(await validateReferences(tx, rows, policy)),
+    ...(await validateEvidence(tx, scope, rows, deferredStatements)),
+  ];
+  return gaps.length ? ({ outcome: "rolled_back", gaps } as const) : { rows };
+}
 function blocked(r: J, state: ReadonlyMap<string, J>, allows: EdgePolicy) {
   const nodes = r.revokedAt ? [] : endpoints(r).map((id) => state.get(id));
   const [from, to] = nodes.map((n) => body(n)?.entityType);
@@ -67,17 +118,42 @@ function blocked(r: J, state: ReadonlyMap<string, J>, allows: EdgePolicy) {
 }
 function transition(c: Action, row?: J): J {
   if (c.action === "support" && row) throw bad("Support already exists");
-  if (c.action !== "revoke") return { id: c.id, fact: c.fact, validFrom: c.validFrom };
+  if (c.action !== "revoke") return writeFact(c);
   if (!row || row.revokedAt || Date.parse(c.revokedAt) < Date.parse(row.validFrom)) throw bad("Invalid retraction");
   return { ...row, revokedAt: c.revokedAt };
+}
+function writeFact(c: Exclude<Action, { action: "revoke" }>): J {
+  const fact = obj(c.fact);
+  if (
+    !Object.hasOwn(fact, "ownerApproval") &&
+    !Object.hasOwn(fact, "coverageGap") &&
+    !Object.hasOwn(fact, "ownerCreated")
+  )
+    return { id: c.id, fact: c.fact, validFrom: c.validFrom };
+  const clean = { ...fact };
+  delete clean.ownerApproval;
+  delete clean.coverageGap;
+  delete clean.ownerCreated;
+  return { id: c.id, fact: clean, validFrom: c.validFrom };
 }
 function topic(k: unknown, r: boolean, e: boolean) {
   if (k === "node") return r ? "entity.deleted" : e ? "entity.updated" : "entity.created";
   if (k === "edge") return r ? "relation.deleted" : "relation.created";
   return r ? "graph.revoked" : "graph.supported";
 }
+function translationHint(kind: unknown, row: J, value: Rec, prior?: J) {
+  if (kind !== "node") return {};
+  const previous = obj(obj(prior?.fact).value);
+  const changedTextFields = row.revokedAt
+    ? []
+    : Object.keys(value).filter((field) => {
+        const text = value[field];
+        return typeof text === "string" && text.trim() !== "" && text !== previous[field];
+      });
+  return { translationChanged: changedTextFields.length > 0, changedTextFields };
+}
 function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[], act?: string) {
-  const live = new Set(prior.filter((r) => !r.revokedAt).map((r) => r.id));
+  const live = new Map(prior.filter((r) => !r.revokedAt).map((r) => [r.id, r]));
   const base = {
     workspaceId: sc.graphId,
     ...(sc.audit ? { audit: sc.audit } : { actor: sc.subject }),
@@ -91,18 +167,31 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
     const entityId = [v.id, id].find(text) ?? id;
     const name = act === "move" ? "relation.updated" : topic(kind, !!revokedAt || act === "unlink", live.has(id));
     const summary = [v.title, v.name].find(text) ?? entityId;
-    const payload = { id, kind: [kind].find(text), entityType, version: v.version, revokedAt };
+    const payload = {
+      id,
+      ownerApproval: obj(row.fact).ownerApproval,
+      coverageGap: obj(row.fact).coverageGap,
+      kind: [kind].find(text),
+      entityType,
+      version: v.version,
+      revokedAt,
+    };
     const fields = Object.fromEntries(Object.entries(payload).filter(([, x]) => x !== undefined));
     const entry = { ...base, id: `${req}:${String(i)}`, topic: name, entityId, summary, payload: fields };
-    return entityType ? { ...entry, entityType } : entry;
+    if (!entityType) return entry;
+    return { ...entry, entityType, ...translationHint(kind, row, v, live.get(id)) };
   });
 }
 const current = (r: J | undefined, at: number) =>
   r && !r.revokedAt && isVisible(r, at) && (r.fact as Fact)?.kind === "node" ? body(r) : undefined;
+const patchVersionOk = (g: Extract<Guard, { patch: unknown }>, v: Rec | undefined) =>
+  g.expectedVersion === 0
+    ? !v && g.observedVersion === 0
+    : v?.version === g.expectedVersion && g.observedVersion === g.expectedVersion;
 async function guard(tx: Tx, g: Guard, prior: J[], cs: Action[]) {
   const v = current(prior[0], Date.now());
+  if ("patch" in g) return patchVersionOk(g, v) ? undefined : ("version" as const);
   if (!v || v.version !== g.expectedVersion) return "version" as const;
-  if ("patch" in g) return g.observedVersion === g.expectedVersion ? undefined : ("version" as const);
   if (![v.entityType === g.entityType, v.id === g.id].every(Boolean)) return "version" as const;
   return revokeEntity(tx, g, prior, cs);
 }
@@ -174,14 +263,24 @@ const requestKey = (actor: string, cs: Action[], o?: G.OrderedEdge, g?: Guard, o
   canonical(oc ? ["overlay", actor, oc.id, oc.overlay] : o ? orderedIntent(o, actor) : g ? intent(g, actor) : cs);
 type MainReq = { id: string; cs: Action[]; key: string; g?: Guard | undefined; act?: string };
 const deltaOf = (r: MainReq, k: Ranked) => k?.changes?.map(parse) ?? r.cs;
-async function applyMain(tx: Tx, r: MainReq, ranked: Ranked, sig: AbortSignal, a: EdgePolicy, sc: G.Scope) {
+async function applyMain(
+  tx: Tx,
+  r: MainReq,
+  ranked: Ranked,
+  sig: AbortSignal,
+  a: EdgePolicy,
+  sc: G.Scope,
+  deferredStatements: boolean,
+  policy?: NodeWritePolicy,
+) {
   const delta = deltaOf(r, ranked);
   const keys = ranked ? delta.flatMap(endpoints) : ids(r.cs, r.g);
   const prior = keys.length ? [...(await tx.getByIds(keys))] : [];
   const conflict = r.g && (await guard(tx, r.g, prior, delta));
   if (conflict) return { outcome: "rolled_back" as const, conflict };
-  const rs = batch(delta, prior, a);
-  if (!rs) return { outcome: "rolled_back" as const };
+  const checked = await checkedBatch(tx, sc, delta, prior, a, deferredStatements, policy, r.g);
+  if (!("rows" in checked)) return checked;
+  const rs = checked.rows;
   sig.throwIfAborted();
   if (rs.length) await tx.upsert(rs);
   const value = resultValue(ranked, r.g, rs, prior[0]);
@@ -198,6 +297,135 @@ const batchProgress = (c: Chunk, sc: G.Scope, id: string) => ({
   occurredAt: new Date().toISOString(),
   payload: c.progress,
 });
+function batchCommitted(
+  c: Chunk,
+  sc: G.Scope,
+  id: string,
+  changes: ReturnType<typeof events>,
+  targets: readonly G.BatchTranslationTarget[],
+  rows: readonly J[],
+) {
+  const counts: Record<string, number> = {};
+  const types = new Set<string>();
+  for (const change of changes) {
+    counts[change.topic] = (counts[change.topic] ?? 0) + 1;
+    if ("entityType" in change && text(change.entityType)) types.add(change.entityType);
+  }
+  for (const row of rows) {
+    const v = obj(obj(row.fact).value);
+    const kind = [v.entityType, v.type, v.relationType].find(text);
+    if (kind) types.add(kind);
+  }
+  return {
+    ...batchProgress(c, sc, id),
+    id: `${id}:committed`,
+    topic: "graph.batch.committed",
+    payload: {
+      runId: c.progress.runId,
+      requestId: id,
+      affectedTypes: [...types].sort(),
+      counts,
+      hasTranslationTargets: targets.length > 0,
+    },
+  };
+}
+function translationTarget(value: unknown): G.BatchTranslationTarget | undefined {
+  const { id, entityType, version } = obj(value);
+  if (!text(id) || !text(entityType) || typeof version !== "number" || !Number.isSafeInteger(version)) return;
+  return { id, entityType, version };
+}
+function batchTargets(rows: readonly J[], prior: readonly J[]): G.BatchTranslationTarget[] {
+  const previous = new Map(prior.map((row) => [row.id, row]));
+  return rows.flatMap((row) => {
+    const fact = row.fact as Fact;
+    if (row.revokedAt || fact?.kind !== "node") return [];
+    const before = previous.get(row.id);
+    if (before && !before.revokedAt && canonical(before.fact) === canonical(row.fact)) return [];
+    const target = translationTarget(fact.value);
+    return target ? [target] : [];
+  });
+}
+function targetPage(payload: string, offset: number, limit: number) {
+  const { translation } = obj(JSON.parse(payload));
+  const { schema, targets } = obj(translation);
+  if (schema !== 1 || !Array.isArray(targets)) throw new Error("Batch translation targets unavailable");
+  const end = offset + limit;
+  const items = targets.slice(offset, end).map((raw: unknown) => {
+    const target = translationTarget(raw);
+    if (!target) throw new Error("Invalid batch translation target");
+    return target;
+  });
+  return { items, ...(end < targets.length ? { nextOffset: end } : {}) };
+}
+const validPage = (offset: number, limit: number) =>
+  Number.isSafeInteger(offset) && offset >= 0 && Number.isSafeInteger(limit) && limit >= 1 && limit <= 1000;
+export const listBatchTranslationTargets =
+  (st: G.GraphStorage): NonNullable<G.Graph["listBatchTranslationTargets"]> =>
+  async (scope, requestId, offset, limit, signal) => {
+    checkScope(scope);
+    if (!requestId || !validPage(offset, limit)) throw bad("Invalid batch target page");
+    let payload: string | undefined;
+    const result = await st.transaction(scope, signal, async (tx) => {
+      payload = await tx.receipt(requestId);
+    });
+    signal.throwIfAborted();
+    if (result.outcome !== "committed" || !payload) throw new Error("Batch receipt unavailable");
+    return targetPage(payload, offset, limit);
+  };
+
+const checkpointKey = (requestId: string) => `${requestId}:translation-offset`;
+async function readCheckpointState(tx: Tx, requestId: string) {
+  const raw = await tx.receipt(checkpointKey(requestId));
+  if (!raw) return undefined;
+  const parsed = obj(JSON.parse(raw));
+  if (typeof parsed.offset !== "number" || typeof parsed.total !== "number") {
+    throw new Error("Invalid batch translation checkpoint");
+  }
+  return { offset: parsed.offset, total: parsed.total };
+}
+async function readLegacyOffset(tx: Tx, requestId: string) {
+  const payload = await tx.receipt(requestId);
+  if (!payload) throw new Error("Batch receipt unavailable");
+  const receipt = obj(JSON.parse(payload));
+  const translation = obj(receipt.translation);
+  if (translation.schema !== 1 || !Array.isArray(translation.targets)) throw new Error("Invalid batch receipt");
+  return {
+    offset: typeof translation.offset === "number" ? translation.offset : 0,
+    total: translation.targets.length,
+  };
+}
+export function batchTranslationProgress(st: G.GraphStorage) {
+  async function access(scope: G.Scope, requestId: string, signal: AbortSignal, offset?: number) {
+    checkScope(scope);
+    let current = 0;
+    const result = await st.transaction(scope, signal, async (tx) => {
+      const saved = await readCheckpointState(tx, requestId);
+      const state = saved ?? (await readLegacyOffset(tx, requestId));
+      current = state.offset;
+      if (offset === undefined || offset <= current) return;
+      if (offset !== current + 1 || offset > state.total) {
+        throw new Error("Invalid batch translation checkpoint");
+      }
+      const nextPayload = canonical({ offset, total: state.total });
+      if (saved) {
+        if (!tx.updateReceipt) throw new Error("Invalid batch translation checkpoint");
+        await tx.updateReceipt(checkpointKey(requestId), nextPayload);
+      } else {
+        await tx.record(checkpointKey(requestId), nextPayload);
+      }
+    });
+    if (result.outcome !== "committed") throw new Error("Batch translation checkpoint unavailable");
+    return current;
+  }
+  return {
+    batchTranslationOffset: (scope: G.Scope, requestId: string, signal: AbortSignal) =>
+      access(scope, requestId, signal),
+    async checkpointBatchTranslation(scope: G.Scope, requestId: string, offset: number, signal: AbortSignal) {
+      await access(scope, requestId, signal, offset);
+    },
+  };
+}
+
 function prepareChunk(c: Chunk, prior: readonly J[]) {
   const at = Date.now();
   try {
@@ -207,7 +435,16 @@ function prepareChunk(c: Chunk, prior: readonly J[]) {
   }
 }
 const rollback = { outcome: "rolled_back" } as const;
-async function applyChunk(st: G.GraphStorage, allows: EdgePolicy, sc: G.Scope, id: string, sig: AbortSignal, c: Chunk) {
+async function applyChunk(
+  st: G.GraphStorage,
+  allows: EdgePolicy,
+  sc: G.Scope,
+  id: string,
+  sig: AbortSignal,
+  c: Chunk,
+  deferredStatements: boolean,
+  policy?: NodeWritePolicy,
+) {
   const key = canonical(["batch", sc.subject, c.intent, c.progress]);
   const known = new Set(c.ids);
   let decision: G.ApplyOutcome = rollback;
@@ -219,27 +456,40 @@ async function applyChunk(st: G.GraphStorage, allows: EdgePolicy, sc: G.Scope, i
     if (!prepared) return;
     const delta = prepared.changes.map(parse);
     if (ids(delta).some((id) => !known.has(id))) throw bad("Undeclared batch fact");
-    const rs = batch(delta, prior, allows);
-    if (!rs) return;
+    const checked = await checkedBatch(tx, sc, delta, prior, allows, deferredStatements, policy);
+    if (!("rows" in checked)) {
+      decision = checked;
+      return;
+    }
+    const rs = checked.rows;
     sig.throwIfAborted();
     if (rs.length) await tx.upsert(rs);
     const value = { entity: prepared.items };
-    await tx.record(id, encode(key, value), [...events(sc, id, prior, rs), batchProgress(c, sc, id)]);
+    const targets = batchTargets(rs, prior);
+    const receipt = canonical({ intent: key, value, translation: { schema: 1, targets } });
+    const changes = events(sc, id, prior, rs);
+    const committed = batchCommitted(c, sc, id, changes, targets, rs);
+    await tx.record(id, receipt, [batchProgress(c, sc, id), committed], [committed]);
     decision = { outcome: "committed", value };
   });
   return out.outcome === "committed" ? decision : out;
 }
 export const write =
-  (st: G.GraphStorage, allows: EdgePolicy = () => true): G.Graph["apply"] =>
+  (
+    st: G.GraphStorage,
+    allows: EdgePolicy = () => true,
+    inAtomic: () => boolean = () => false,
+    policy?: NodeWritePolicy,
+  ): G.Graph["apply"] =>
   async (sc, id, raw, sig, condition, chunk) => {
     checkScope(sc);
     if (!id) throw bad("Invalid graph request");
     if (sig.aborted) return { outcome: "rolled_back" as const };
     if (chunk) {
       if (condition || raw.length) throw bad("Batch cannot mix with other graph changes");
-      return applyChunk(st, allows, sc, id, sig, chunk);
+      return applyChunk(st, allows, sc, id, sig, chunk, inAtomic(), policy);
     }
-    return writeChanges(st, allows, sc, id, raw, sig, condition);
+    return writeChanges(st, allows, sc, id, raw, sig, inAtomic(), condition, policy);
   };
 async function writeChanges(
   st: G.GraphStorage,
@@ -248,7 +498,9 @@ async function writeChanges(
   id: string,
   raw: readonly G.Change[],
   sig: AbortSignal,
+  deferredStatements: boolean,
   condition?: Cond,
+  policy?: NodeWritePolicy,
 ) {
   const [o, g, oc] = split(condition, raw);
   const cs = raw.map(parse),
@@ -261,7 +513,16 @@ async function writeChanges(
     if (ranked?.conflict) return void (decision = { outcome: "rolled_back", conflict: ranked.conflict });
     if (prev !== undefined) return void (decision = replay(prev, key, withValue, Boolean(condition)));
     if (oc) return void (decision = await overlay(tx, id, key, oc, sig));
-    decision = await applyMain(tx, { id, cs, key, g, ...(o && { act: o.action }) }, ranked, sig, allows, sc);
+    decision = await applyMain(
+      tx,
+      { id, cs, key, g, ...(o && { act: o.action }) },
+      ranked,
+      sig,
+      allows,
+      sc,
+      deferredStatements,
+      policy,
+    );
   });
   return out.outcome === "committed" ? (decision ?? out) : out;
 }

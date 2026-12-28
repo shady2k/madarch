@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
   "description": "Ограничения и их обоснования",
   "field-identifier": "Идентификатор",
   "field-rationale": "Обоснование",
