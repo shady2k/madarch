@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import {
+  graphCountTopic,
+  graphCountVersion,
   readerRole,
   record,
   resolveRole,
-  staticCollection,
-  text,
   type UiAlertProps,
   type UiBadgeProps,
-  type UiCollectionViewProps,
   type UiComponentContext,
   type UiDisclosureProps,
   type UiEventsProps,
+  type UiPageLoadingProps,
   type UiReaderRoleState,
   type UiRoleDefinition,
 } from "@madarch/contract-ui";
@@ -128,23 +128,15 @@ function ActivityCollection({
   title: string;
   items: readonly GroupItem[];
 }) {
-  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
-  const Header = context.component("ui.page-header");
-  const rows = items.map(({ label, href, description }, index) => ({
-    id: `${href}:${String(index)}`,
-    label,
-    href,
-    description: description ?? "",
-  }));
+  const Projection = context.component("ui.collection-projection");
   return (
-    <>
-      <Header variant="section" title={title} />
-      <Collection
-        {...staticCollection({ entityKind: "page", id: "home" }, rows, [{ key: "label", label: title }])}
-        empty={{ title: t("empty-section") }}
-        rowControls={(row) => ({ href: text(row.href), subtitle: text(row.description) })}
-      />
-    </>
+    <Projection
+      title={title}
+      source={{ entityKind: "page", id: "home" }}
+      items={items}
+      fields={[{ key: "label", label: title }]}
+      empty={{ title: t("empty-section") }}
+    />
   );
 }
 function Activity({ context, config, data, changes }: Props & { readonly changes: boolean }) {
@@ -226,11 +218,12 @@ export default function HomeView({
   const config = useMemo(() => parseHomeConfig(raw), [JSON.stringify(raw ?? null)]);
   const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
   const role = context.roles ? resolveRole(context.roles, roleState.role) : undefined;
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   const state = useHomeData(context, config);
   return state ? (
     <HomePage context={context} config={config} {...state} role={role} />
   ) : (
-    <p role="status">{t("loading")}</p>
+    <PageLoading label={t("loading")} />
   );
 }
 
@@ -251,7 +244,7 @@ function useHomeData(context: UiComponentContext, config: ReturnType<typeof pars
       if (scoped.signal.aborted || current !== generation) return;
       save({ data: next, running: record(fill)?.running === true });
     }
-    const off = context.subscribeEvent?.("graph.counts.live", "1.0.0", (payload) => {
+    const off = context.subscribeEvent?.(graphCountTopic, graphCountVersion, (payload) => {
       const event = record(payload);
       if (typeof event?.revision !== "string") return;
       live = record(event.counts);

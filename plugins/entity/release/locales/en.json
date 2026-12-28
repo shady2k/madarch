@@ -1,4 +1,6 @@
 {
+  "rel-deploysRelease:forward": "Deploys release",
+  "rel-deploysRelease:inverse": "Release deployed by",
   "description": "Version of the product made available to users with its changes",
   "field-name": "Name",
   "field-notes": "Release notes",
@@ -9,6 +11,8 @@
   "rel-contains:inverse": "Contained in",
   "rel-hasDistributionArtifact:forward": "Has distribution artifact",
   "rel-hasDistributionArtifact:inverse": "Distributed by",
+  "rel-ops.release-repository:forward": "Release in repository",
+  "rel-ops.release-repository:inverse": "Has release",
   "space": "Entities",
   "title": "Release"
 }
