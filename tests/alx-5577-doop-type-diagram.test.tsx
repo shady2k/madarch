@@ -168,7 +168,7 @@ test("CatalogTypePage renders type passport, 3 relation groups, and rules column
   expect(html).toContain("Transition");
   expect(html).not.toContain("Transition source");
   expect(html).toContain('data-cols="label,kind,rules,purpose"');
-  expect(html).toContain('data-title-style="serif"');
+  expect(html).toContain('data-title-style="sans"');
   expect(html).toContain('data-section="System context and relations"');
   expect(html).toContain('data-section="Type fields"');
   expect(html).toContain("<ul");

@@ -734,7 +734,7 @@ li.ui-plugin-directory-row {
 }
 
 main h1 {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--fs-h1);
   line-height: var(--fs-h1-line);
   font-weight: 600;
@@ -4292,10 +4292,10 @@ ul.ui-plain-list {
 }
 
 /* ---- v4 overview / entity card surfaces (Iteration 3) ------------------------------------------------ */
-/* A home fact card's number is a metric, not prose: one serif figure with tabular digits on the kit's card. */
+/* A home fact card's number is a metric, not prose: one sans figure with tabular digits on the kit's card. */
 [data-testid="fact-number"] {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: 34px;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
@@ -4723,7 +4723,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .home-project-map .home-lead .statement-link,
 .home-project-map .statement-section[data-section=""] :is(p, li, .statement-link),
 .home-project-map .statement-section[data-section="overview"] :is(p, li, .statement-link) {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--fs-home-lead);
   line-height: 1.5;
 }
@@ -4948,7 +4948,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .owner-login-epigraph {
   margin: 0;
   max-inline-size: 420px;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--fs-body);
   line-height: var(--fs-body-line);
   font-style: italic;
