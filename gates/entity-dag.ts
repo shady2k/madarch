@@ -212,6 +212,11 @@ const SOURCE_REQUIRED_TYPES = new Set([
   "external-system",
   "software-system",
   "host",
+  "ci-job",
+  "ci-workflow",
+  "deployment",
+  "release",
+  "environment",
 ]);
 
 function checkSources(item: Declaration, report: (item: Declaration, message: string) => void): void {

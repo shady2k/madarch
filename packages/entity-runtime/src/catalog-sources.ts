@@ -212,6 +212,30 @@ export const catalogSources = {
     url: "https://c4model.com/diagrams/deployment",
     kind: "adapted",
   },
+  "otel.cicd-attributes": {
+    publisher: "OpenTelemetry",
+    document: "Semantic Conventions",
+    version: "Online edition",
+    locator: "CI/CD attributes",
+    url: "https://opentelemetry.io/docs/specs/semconv/registry/attributes/cicd/",
+    kind: "adapted",
+  },
+  "dora.delivery-metrics": {
+    publisher: "DORA",
+    document: "DORA metrics",
+    version: "Online edition",
+    locator: "Software delivery performance",
+    url: "https://dora.dev/guides/dora-metrics/",
+    kind: "adapted",
+  },
+  "c4.deployment-environment": {
+    publisher: "C4 model",
+    document: "The C4 model for visualising software architecture",
+    version: "Online edition",
+    locator: "Deployment diagram / Deployment environment",
+    url: "https://c4model.com/diagrams/deployment",
+    kind: "adapted",
+  },
 } as const satisfies Readonly<Record<string, CatalogSource>>;
 
 export type CatalogSourceId = keyof typeof catalogSources;
