@@ -5,7 +5,6 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiDisclosureProps,
-  type UiFieldHeadingProps,
   type UiPageHeaderProps,
   type UiObjectModel,
 } from "@madarch/contract-ui";
@@ -126,31 +125,6 @@ function SourceLink({ context, source }: { readonly context: UiComponentContext;
   );
 }
 
-function InspectorSection({
-  context,
-  label,
-  children,
-}: {
-  readonly context: UiComponentContext;
-  readonly label: string;
-  readonly children: ReactElement | string;
-}): ReactElement {
-  const heading = context.hasReactComponent?.("ui.field-heading") ? (
-    (() => {
-      const FieldHeading = context.component<UiFieldHeadingProps>("ui.field-heading");
-      return <FieldHeading label={label} />;
-    })()
-  ) : (
-    <h3 className="m-0 text-small font-medium text-ink">{label}</h3>
-  );
-  return (
-    <section className="flex flex-col gap-1.5 border-b border-line py-2 text-ink">
-      {heading}
-      <div className="min-w-0 text-small text-secondary">{children}</div>
-    </section>
-  );
-}
-
 function FragmentEvidence({
   context,
   sources,
@@ -173,16 +147,9 @@ function FragmentEvidence({
   ) : (
     t("no-fragment-evidence")
   );
-  if (!collapsible) {
-    return (
-      <InspectorSection context={context} label={label}>
-        {body}
-      </InspectorSection>
-    );
-  }
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   return (
-    <Disclosure appearance="plain" label={label} defaultOpen>
+    <Disclosure appearance="plain" label={label} collapsible={collapsible} defaultOpen>
       {body}
     </Disclosure>
   );
@@ -234,6 +201,7 @@ function FragmentReferences({
   model: UiObjectModel;
   address: FragmentAddress;
 }) {
+  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   const Button = context.component<UiButtonProps>("ui.button");
   const links = fragmentReferences(model.fragmentStatements ?? [], address);
   const roles = links.filter((link) => link.role);
@@ -250,17 +218,16 @@ function FragmentReferences({
     </ul>
   );
   return (
-    <InspectorSection context={context} label={t("fragment-references")}>
+    <Disclosure appearance="plain" label={t("fragment-references")} collapsible={false}>
       <div className="flex flex-col gap-2">
         {links.length ? list(links.filter((link) => !link.role)) : t("no-fragment-references")}
         {roles.length ? (
-          <div className="flex flex-col gap-1">
-            <span className="text-meta font-medium text-muted">{t("fragment-all-roles")}</span>
+          <Disclosure appearance="plain" label={t("fragment-all-roles")} collapsible={false}>
             {list(roles)}
-          </div>
+          </Disclosure>
         ) : null}
       </div>
-    </InspectorSection>
+    </Disclosure>
   );
 }
 

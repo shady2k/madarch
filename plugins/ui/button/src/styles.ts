@@ -42,7 +42,7 @@ const NAV_SIZE_CLASSES: Readonly<Record<UiButtonSize, string>> = {
 };
 
 const BASE_BUTTON =
-  "ui-button cursor-pointer select-none outline-none transition-[color,background-color,border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-page disabled:pointer-events-none disabled:opacity-50";
+  "ui-button cursor-pointer outline-none transition-[color,background-color,border-color,box-shadow,opacity] duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-page disabled:pointer-events-none disabled:opacity-50";
 
 const DISPLAY_TOKENS = new Set(["grid", "inline-grid", "block", "inline-block", "flex", "inline-flex"]);
 
@@ -125,6 +125,7 @@ interface ButtonClassInput {
   readonly underline?: "always" | "hover" | "none";
   readonly fit: boolean;
   readonly fullWidth: boolean;
+  readonly selectable?: boolean;
   readonly isLink: boolean;
   readonly disabled: boolean;
   readonly active: boolean;
@@ -132,10 +133,22 @@ interface ButtonClassInput {
 }
 
 export function buildButtonClassName(input: ButtonClassInput): string {
-  const { variant, size, underline = "always", fit, fullWidth, isLink, disabled, active, extra } = input;
+  const {
+    variant,
+    size,
+    underline = "always",
+    fit,
+    fullWidth,
+    selectable = false,
+    isLink,
+    disabled,
+    active,
+    extra,
+  } = input;
   const linkDisabled = isLink && disabled ? "pointer-events-none opacity-50" : false;
   return cn(
     BASE_BUTTON,
+    selectable ? "select-text" : "select-none",
     layoutClasses(variant, size, extra),
     radiusClasses(variant, size),
     variantClasses(variant, isLink, active, underline),

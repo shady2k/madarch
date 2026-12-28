@@ -76,7 +76,7 @@ function defaultAccess(interactive: boolean, initialWorkspaceId: string, signal:
     principal: Object.freeze({ id: "local" }),
     workspaceId: initialWorkspaceId,
     revision: "1",
-    permissions: PLATFORM_PERMISSIONS,
+    permissions: [...PLATFORM_PERMISSIONS, "workspace.owner"],
     opaque: undefined,
     signal,
   });
@@ -100,9 +100,12 @@ export function readHost(env: NodeJS.ProcessEnv, interactive = false, initialWor
         ? current
         : {
             ...current,
-            permissions: permissionsResolver
-              ? permissionsResolver(current.workspaceId)
-              : resolveHostPermissions(composition?.(current.workspaceId)),
+            permissions: [
+              ...(permissionsResolver
+                ? permissionsResolver(current.workspaceId)
+                : resolveHostPermissions(composition?.(current.workspaceId))),
+              "workspace.owner",
+            ],
           },
     subscribe(listener) {
       listeners.add(listener);

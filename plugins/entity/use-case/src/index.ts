@@ -1,7 +1,7 @@
 import { defineEntity } from "@madarch/entity-runtime";
 import { validateDiagramFields } from "./diagram-fields.ts";
 import { schema } from "./schema.ts";
-export { useCasePrimaryActor } from "./schema.ts";
+export { schema as useCaseSchema, useCasePrimaryActor } from "./schema.ts";
 
 const { token: entityUseCase, create } = defineEntity({
   ...schema,
