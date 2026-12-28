@@ -1,4 +1,4 @@
-import { normalizeEntityRelations } from "./entity-relations.ts";
+import { normalizeEntityRelations } from "../packages/entity-runtime/src/entity-relations.ts";
 import { catalogSources } from "../packages/entity-runtime/src/catalog-sources.ts";
 import fs from "node:fs";
 import path from "node:path";

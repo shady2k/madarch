@@ -1,4 +1,12 @@
-import type { Declaration } from "./entity-dag.ts";
+export interface RelationDeclaration {
+  readonly kind: string;
+  readonly parents: readonly {
+    readonly relation?: string | undefined;
+    readonly targets: readonly string[];
+    readonly fillOnly?: boolean;
+  }[];
+  readonly endpoints?: Readonly<Record<string, { readonly from: readonly string[]; readonly to: readonly string[] }>>;
+}
 
 type RelationClass = "owner/manual" | "fill-only" | "one-of" | "trace";
 
@@ -9,7 +17,7 @@ interface DirectedRelation {
   readonly class: RelationClass;
 }
 
-function* declaredRelations(item: Declaration): Iterable<DirectedRelation> {
+function* declaredRelations(item: RelationDeclaration): Iterable<DirectedRelation> {
   for (const parent of item.parents) {
     const kind = parent.fillOnly ? "fill-only" : parent.targets.length > 1 ? "one-of" : "owner/manual";
     for (const to of parent.targets) {
@@ -19,7 +27,7 @@ function* declaredRelations(item: Declaration): Iterable<DirectedRelation> {
   yield* traceRelations(item);
 }
 
-function* traceRelations(item: Declaration): Iterable<DirectedRelation> {
+function* traceRelations(item: RelationDeclaration): Iterable<DirectedRelation> {
   for (const [relation, endpoints] of Object.entries(item.endpoints ?? {})) {
     for (const from of endpoints.from) {
       for (const to of endpoints.to) {
@@ -29,7 +37,7 @@ function* traceRelations(item: Declaration): Iterable<DirectedRelation> {
   }
 }
 
-export function normalizeEntityRelations(declarations: readonly Declaration[]) {
+export function normalizeEntityRelations(declarations: readonly RelationDeclaration[]) {
   const pairs = new Map<string, DirectedRelation>();
   for (const item of declarations) {
     for (const edge of declaredRelations(item)) {

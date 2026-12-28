@@ -1,3 +1,4 @@
+import { normalizeEntityRelations } from "./entity-relations.ts";
 import { catalogSources, type CatalogSourceId } from "./catalog-sources.ts";
 import { entityBaseAttributes, type EntityDependencies, type EntityDependency } from "@madarch/contract-operations";
 import { resolvePresentation } from "./body-fields.ts";
@@ -259,11 +260,31 @@ export function describeDependencies(s: Pick<EntitySchema, "keyEdge" | "relation
     });
   return { root: !dependencies.length, dependencies };
 }
-export const schemaView = (s: EntitySchema) =>
-  Object.freeze({
+function describeRelations(s: EntitySchema, dag: EntityDependencies) {
+  const endpoints = Object.fromEntries(
+    Object.entries(s.relations.endpoints ?? {}).map(([name, [from, to]]) => [name, { from, to }]),
+  );
+  const { outgoing, inverse } = normalizeEntityRelations([
+    {
+      kind: s.prefix,
+      endpoints,
+      parents: dag.dependencies.map(({ relationType, targets, requiredForFillOnly }) => ({
+        relation: relationType,
+        targets,
+        fillOnly: requiredForFillOnly,
+      })),
+    },
+  ]);
+  return { outgoing: outgoing.get(s.prefix) ?? [], inverse: inverse.get(s.prefix) ?? [] };
+}
+
+export const schemaView = (s: EntitySchema) => {
+  const dag = describeDependencies(s);
+  return Object.freeze({
     ...structuredClone(s),
     catalogSources: (s.sources ?? []).map((id) => ({ id, ...catalogSources[id] })),
-    dag: describeDependencies(s),
+    dag,
+    directedRelations: describeRelations(s, dag),
     baseAttributes: entityBaseAttributes,
     individualAttributes: Object.keys(s.fields).filter(
       (name) => name !== s.titleField && name !== s.summaryField && !(s.idPrefix && name === "identifier"),
@@ -279,3 +300,4 @@ export const schemaView = (s: EntitySchema) =>
     content: { field: s.titleField, format: "text" },
     navigation: { label: s.menu, collection: s.prefix },
   });
+};

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { checkEntityDag, loadEntityDagDeclarations, validateEntityDag } from "../gates/entity-dag.ts";
-import { normalizeEntityRelations } from "../gates/entity-relations.ts";
+import { normalizeEntityRelations } from "../packages/entity-runtime/src/entity-relations.ts";
 
 const root = { kind: "a", file: "a.ts", mode: "root", relations: [], parents: [] };
 const child = {
