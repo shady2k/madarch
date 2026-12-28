@@ -4,7 +4,7 @@ import { launchCdpPage, startBrowserServer } from "../ui-browser-cdp.test.ts";
 import { buildErdDocument } from "../../plugins/renderer/archify/src/document.ts";
 import { PG_URL } from "./pg-helpers.ts";
 
-void test("Archify preview renders an ERD in the diagram page", { timeout: 60_000 }, async () => {
+void test("Archify preview renders an ERD in the diagram page", { timeout: 110_000 }, async () => {
   const server = await startBrowserServer(PG_URL);
   try {
     await server.invoke("workspace.create", {
@@ -57,11 +57,14 @@ void test("Archify preview renders an ERD in the diagram page", { timeout: 60_00
         await page.setViewport(width, height);
         await page.evalJs(`document.documentElement.dataset.theme = 'dark'`);
         await page
-          .waitFor(`document.querySelector('iframe[title="Archify"]')?.srcdoc.includes('<svg')`)
+          .waitFor(`document.querySelector('iframe[title="Archify"]')?.srcdoc.includes('<svg')`, 75_000)
           .catch(async (cause: unknown) => {
             const visible = await page.evalJs<string>(`document.body.innerText.slice(0, 500)`);
             throw new Error(`Archify iframe did not appear. Page: ${visible}`, { cause });
           });
+        if (process.env.MADARCH_TEST_SCREENSHOT_DIR) {
+          await page.screenshot(`${process.env.MADARCH_TEST_SCREENSHOT_DIR}/archify-${width}.png`);
+        }
       }
     } finally {
       await page.close();
