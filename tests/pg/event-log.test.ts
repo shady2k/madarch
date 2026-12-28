@@ -1,6 +1,9 @@
 import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { eventLog } from "../../packages/contracts/event-log/src/index.ts";
+import { operationReceipts } from "../../packages/contracts/operation-receipt/src/index.ts";
+import { createPostgresOperationReceipts } from "../../plugins/storage/operation-receipts/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { graph, graphStorage, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
 import { operations, operationRegistry } from "../../packages/contracts/operations/src/index.ts";
@@ -39,7 +42,14 @@ const grants = {
     provide: [operations, operationRegistry],
   },
 };
-function createPgEventsKernel(workspaceId: string) {
+const receipts = createPostgresOperationReceipts();
+const auditGrants = {
+  ...grants,
+  postgres: { read: [], provide: [storage, eventLog] },
+  "operation-receipts-postgres": { read: [eventLog], provide: receipts.manifest.provides },
+  operations: { ...grants.operations, read: [graphOperations, operationReceipts] },
+};
+function createPgEventsKernel(workspaceId: string, auditReads = false) {
   let ws = workspaceId;
   const signal = new AbortController().signal;
   const host = {
@@ -56,7 +66,8 @@ function createPgEventsKernel(workspaceId: string) {
   };
   const kernel = createKernel({
     plugins: [
-      createPostgres({ connectionString: PG_URL }),
+      createPostgres({ connectionString: PG_URL, eventLog: auditReads }),
+      ...(auditReads ? [receipts] : []),
       createPostgresGraphStorage(),
       createGraph(),
       createGraphOperations({ resolveScope, onAccessChange: () => () => {} }),
@@ -66,9 +77,10 @@ function createPgEventsKernel(workspaceId: string) {
         host,
         providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
         allowRegistration: true,
+        ...(auditReads && { receiptSinkToken: operationReceipts }),
       }),
     ],
-    grants,
+    grants: auditReads ? auditGrants : grants,
   });
   return { kernel, host };
 }
@@ -132,6 +144,50 @@ type EvPage = {
   cursor?: string;
   snapshot?: string;
 };
+
+async function assertRejectedReadIsAudited(invoke: (name: string, input: unknown) => Promise<unknown>) {
+  await assert.rejects(() => invoke("events.list", { afterSnapshot: "not-a-snapshot" }));
+  const afterError = (await invoke("events.list", { category: "errors" })) as EvPage;
+  assert.ok(
+    afterError.items.some(({ topic, summary }) => topic === "operation.receipt" && summary.startsWith("events.list (")),
+  );
+}
+
+void test("event feed reads do not append receipts or retrigger the journal listener", async () => {
+  const workspaceId = crypto.randomUUID();
+  const { kernel } = createPgEventsKernel(workspaceId, true);
+  const invoke = (name: string, input: unknown) => kernel.use(operations, (ops) => ops.invoke(name, input));
+  await kernel.start();
+  try {
+    const appended: string[] = [];
+    const count = () => appended.length;
+    const unsubscribe = await kernel.use(eventLog, (log) =>
+      log.subscribe((entries) => {
+        for (const entry of entries) if (entry.workspaceId === workspaceId) appended.push(entry.id);
+        return Promise.resolve();
+      }),
+    );
+    try {
+      const initial = (await invoke("events.list", {})) as EvPage;
+      assert.deepEqual(initial.items, []);
+      assert.equal(count(), 0, "initial read must not trigger a live refresh");
+      await invoke("graph.apply", {
+        requestId: "live-change",
+        changes: [nodeSupport("live-node", "task", "Live change", 1, "2026-01-01T00:00:00Z")],
+      });
+      assert.ok(count() > 0, "a real entity change must notify the journal listener");
+      const afterWrite = count();
+      const refreshed = (await invoke("events.list", {})) as EvPage;
+      assert.ok(refreshed.items.some(({ topic, entityId }) => topic === "entity.created" && entityId === "live-node"));
+      assert.equal(count(), afterWrite, "live refresh must not retrigger itself");
+      await assertRejectedReadIsAudited(invoke);
+    } finally {
+      unsubscribe();
+    }
+  } finally {
+    await kernel.stop();
+  }
+});
 
 async function assertFiltersAndIsolation(
   invoke: (name: string, input: unknown) => Promise<unknown>,
