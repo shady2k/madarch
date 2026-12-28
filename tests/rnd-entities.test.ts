@@ -9,6 +9,7 @@ import { createEntityIdea, entityIdea } from "../plugins/entity/idea/src/index.t
 import { createEntityOpenQuestion, entityOpenQuestion } from "../plugins/entity/open-question/src/index.ts";
 import { createEntityResearch, entityResearch } from "../plugins/entity/research/src/index.ts";
 import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
+import { buildCreateFields, buildPatch, parseEditSchema } from "../plugins/page/object/src/schema-edit.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
@@ -283,6 +284,46 @@ void it("enforces dated immutable snapshots for completed and superseded researc
   const env = await boot();
   try {
     await verifySnapshotImmutability(env);
+  } finally {
+    await env.kernel.stop();
+  }
+});
+
+void it("serializes text-list fields as string arrays on create and first draft edit", async () => {
+  const env = await boot();
+  try {
+    const rawSchema = await env.call("research.schema", {});
+    const editSchema = parseEditSchema(rawSchema);
+    const sourcesField = editSchema.fields.find((f) => f.name === "sources");
+    assert.equal(sourcesField?.kind, "list");
+
+    const createFields = buildCreateFields(editSchema, {
+      identifier: "RES-UI-1",
+      title: "UI created snapshot",
+      status: "completed",
+      question: "Does schema-edit serialize text-list?",
+      findings: "Yes",
+      sources: "git:abc1234, https://example.com/report",
+      researchedAt: "2026-12-28T17:00:00.000Z",
+    });
+    assert.deepEqual(createFields.sources, ["git:abc1234", "https://example.com/report"]);
+    const createdId = await createOne(env, "research", createFields);
+    assert.ok(createdId);
+
+    const draftId = await createOne(env, "research", {
+      identifier: "RES-UI-DRAFT",
+      title: "Draft without sources",
+      status: "planned",
+      question: "Can we add sources later?",
+    });
+    const draftEntity = await env.call<{ entity: Record<string, unknown> }>("research.get", { id: draftId });
+    const patch = buildPatch(editSchema, draftEntity.entity, {
+      sources: "git:def5678, internal:ADR-0007",
+    });
+    assert.deepEqual(patch.sources, ["git:def5678", "internal:ADR-0007"]);
+    await env.call("research.update", { requestId: crypto.randomUUID(), id: draftId, patch });
+    const updated = await env.call<{ entity: { sources: string[] } }>("research.get", { id: draftId });
+    assert.deepEqual(updated.entity.sources, ["git:def5678", "internal:ADR-0007"]);
   } finally {
     await env.kernel.stop();
   }

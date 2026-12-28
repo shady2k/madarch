@@ -28,12 +28,19 @@ export interface ParsedEditSchema {
 const strArr = (v: unknown): readonly string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
+const FORMAT_KINDS: Readonly<Record<string, EditFieldKind>> = {
+  boolean: "boolean",
+  number: "number",
+  list: "list",
+  markdown: "multiline",
+};
+
 function ruleKind(rule: FieldRule, isMd: boolean): EditFieldKind {
   if (rule.values?.length) return "enum";
-  if (rule.format === "boolean") return "boolean";
-  if (rule.format === "number") return "number";
-  if (rule.format === "list") return "list";
-  return isMd || rule.format === "markdown" ? "multiline" : "text";
+  const mapped = rule.format ? FORMAT_KINDS[rule.format] : undefined;
+  if (mapped) return mapped;
+  if (rule.type === "text-list") return "list";
+  return isMd ? "multiline" : "text";
 }
 
 function parseEndpoints(raw: unknown): RelationEndpointMap {
