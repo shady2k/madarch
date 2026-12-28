@@ -61,7 +61,10 @@ const A = Object.fromEntries(
     .split(" ")
     .map((x) => x.split("=") as [string, string]),
 );
-const opActs = (op: string) => A[op]?.split(",");
+const opActs = (prefix: string, op: string) => {
+  if (prefix === "graph" && (op === "neighbors" || op === "batch_get")) return ["read"];
+  return A[op]?.split(",");
+};
 const okOp = (acts: readonly string[] | undefined, t: string, descriptor: O.OperationDescriptor, r: CR): boolean => {
   // The batch operation delegates every write to this same scoped operation facade.
   if (descriptor.name === "graph.apply-evidence") return r.actions.some((action) => action !== "read");
@@ -79,7 +82,7 @@ export const clientOperation = ({ scope, descriptor }: Op, r?: CR): boolean => {
   if (!m) return false;
   const [, t, op] = m;
   if (!t || !op || !r || !r.actions.length || !r.types.length) return false;
-  return okOp(opActs(op), t, descriptor, r);
+  return okOp(opActs(t, op), t, descriptor, r);
 };
 const grants = (g: ClientGrant | null | undefined) => {
   if (!g || typeof g.live !== "function" || !(g.live as () => boolean)()) throw new Error(NF);

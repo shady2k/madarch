@@ -12,11 +12,14 @@ import { originOf, revokePairing, type PairingChannel, type PairingClient } from
 import {
   PairingApproved,
   PairingChannelSwitch,
+  PairingCliCommand,
   PairingClients,
   PairingCodeForm,
-  PairingCommands,
   PairingConsentModal,
+  PairingMcpGroups,
+  PairingOrigin,
   PairingSectionHeader,
+  PairingStepCards,
 } from "./pairing-ui.tsx";
 
 interface PairingView {
@@ -29,25 +32,50 @@ interface PairingView {
   readonly headingId: string;
 }
 
-function PairingBody({ context, channel, flow, clients, onChannel, onRevoke }: PairingView): ReactElement {
-  const Stack = context.component<UiStackProps>("ui.stack");
-  const List = context.component<UiDefinitionListProps>("ui.definition-list");
-  const rows: readonly UiDefinitionListItem[] = [
-    {
-      id: "channel",
-      label: t("pairing-channel"),
-      value: <PairingChannelSwitch context={context} channel={channel} onChange={onChannel} />,
-      align: "center",
-    },
+function pairingChannelDetails(context: UiComponentContext, channel: PairingChannel, origin: string): ReactElement {
+  return channel === "cli" ? (
+    <div className="flex min-w-0 flex-col gap-3">
+      <PairingCliCommand context={context} origin={origin} />
+      <PairingStepCards context={context} />
+    </div>
+  ) : (
+    <PairingMcpGroups context={context} origin={origin} />
+  );
+}
+
+function pairingRows(
+  context: UiComponentContext,
+  channel: PairingChannel,
+  origin: string,
+  onChannel: (channel: PairingChannel) => void,
+): readonly UiDefinitionListItem[] {
+  return [
     {
       id: "address",
       label: t("pairing-workspace-address"),
-      value: <PairingCommands context={context} channel={channel} origin={originOf()} />,
+      value: <PairingOrigin context={context} origin={origin} />,
+    },
+    {
+      id: "channel",
+      label: t("pairing-channel"),
+      value: (
+        <div className="flex min-w-0 flex-col gap-3">
+          <PairingChannelSwitch context={context} channel={channel} onChange={onChannel} />
+          {pairingChannelDetails(context, channel, origin)}
+        </div>
+      ),
+      align: "start",
     },
   ];
+}
+
+function PairingBody({ context, channel, flow, clients, onChannel, onRevoke }: PairingView): ReactElement {
+  const Stack = context.component<UiStackProps>("ui.stack");
+  const List = context.component<UiDefinitionListProps>("ui.definition-list");
+  const origin = originOf();
   return (
-    <Stack layout="steps" className="mt-4" data-testid="pairing-steps">
-      <List variant="ruled" items={rows} />
+    <Stack gap={5} className="mt-4" data-testid="pairing-steps">
+      <List variant="ruled" items={pairingRows(context, channel, origin, onChannel)} />
       <div className="flex min-w-0 flex-col gap-3">
         {flow.phase === "approved" ? <PairingApproved context={context} /> : null}
         <PairingCodeForm

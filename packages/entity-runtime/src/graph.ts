@@ -59,9 +59,39 @@ export async function readSnapshot(g: Graph, c: Scope, s: AbortSignal, m = 200, 
   }
   throw new Error("Graph pagination limit exceeded");
 }
+// Offset clients require an exact total and locale-aware ordering. Keep only the
+// requested prefix while visiting graph pages; never build an entity snapshot.
+export async function readOrderedList<T extends { id: string }>(
+  graph: Graph,
+  access: Access,
+  query: Query,
+  maxPages: number,
+  page: { offset: number; limit: number },
+  select: (node: Node) => T | undefined,
+) {
+  let items: T[] = [];
+  let total = 0;
+  const end = page.offset + page.limit;
+  for (let index = 0; index < maxPages; index++) {
+    const batch = emptySnap();
+    const cursor = await readInto(batch, graph, access.scope, query, access.signal);
+    for (const node of batch.nodes.values()) {
+      const item = select(node);
+      if (!item) continue;
+      items.push(item);
+      total++;
+    }
+    items = items.sort((a, b) => a.id.localeCompare(b.id)).slice(0, end);
+    if (cursor === undefined) return { items: items.slice(page.offset), total };
+    if (cursor === query.cursor) throw new Error("Repeated graph cursor");
+    query = { ...query, cursor };
+  }
+  throw new Error("Graph pagination limit exceeded");
+}
 export async function readByIds(g: Graph, sc: Scope, ids: readonly string[], sig: AbortSignal): Promise<Snapshot> {
   const [sn, uniq] = [emptySnap(), [...new Set(ids)]];
-  for (let i = 0; i < uniq.length; i += 200) await readInto(sn, g, sc, { ids: uniq.slice(i, i + 200) }, sig);
+  for (let i = 0; i < uniq.length; i += 200)
+    await readInto(sn, g, sc, { ids: uniq.slice(i, i + 200), limit: 200 }, sig);
   return sn;
 }
 export function checkAccess(rt: Pick<Runtime, "scope" | "signal">, ctx: OperationContext) {
@@ -74,8 +104,8 @@ export const load = async (rt: Runtime, ctx: OperationContext, filter?: string |
   const a = checkAccess(rt, ctx),
     [pages, size] = [rt.maxPages ?? 200, rt.pageSize ?? 200];
   const base = typeof filter === "string" ? { nodeType: filter } : filter;
-  const query = base === undefined ? size : { ...base, limit: pages * size };
-  const snapshot = await readSnapshot(rt.graph, a.scope, a.signal, base ? 1 : pages, query, ctx.principal.types);
+  const query = base === undefined ? size : { limit: size, ...base };
+  const snapshot = await readSnapshot(rt.graph, a.scope, a.signal, pages, query, ctx.principal.types);
   return { ...a, snapshot };
 };
 const unknown = Object.freeze({ outcome: "unknown" as const });

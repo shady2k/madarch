@@ -1,3 +1,4 @@
+export { listOperations, operationListSchema } from "./discovery.ts";
 import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 export type OperationScope = "app" | "workspace";
@@ -150,6 +151,8 @@ export interface OperationInputFields {
 }
 export interface OperationDescriptor extends OperationMetadata, Pick<OperationSpec, "name" | "description"> {
   readonly owner: string;
+  readonly mode?: "read" | "write";
+  readonly inputSchema?: OperationSchema;
   readonly dispatch?: OperationDispatch;
   readonly inputFields?: OperationInputFields;
 }

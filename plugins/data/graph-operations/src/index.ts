@@ -1,5 +1,5 @@
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
-import { graph, type ApplyOutcome, type Change, type Graph, type Scope } from "@madarch/contract-graph";
+import { graph, type ApplyOutcome, type Change, type Graph, type Query, type Scope } from "@madarch/contract-graph";
 import {
   operationWriteTransaction,
   readOperationErrorCode,
@@ -19,7 +19,7 @@ import {
 } from "./graph-operations.operation-schemas.ts";
 import { createEventsOperationsPlugin, type EventCatalogItem, type TranslationHost } from "./events.ts";
 const isoOffset = z.iso.datetime({ offset: true });
-type ReadInput = { cursor?: string; limit?: number; asOf?: string };
+type ReadInput = { ids?: readonly string[]; idPrefix?: string; cursor?: string; limit?: number; asOf?: string };
 const validateRead = (raw: unknown): boolean => {
   const { asOf } = raw as ReadInput;
   return asOf === undefined || isoOffset.safeParse(asOf).success;
@@ -164,8 +164,14 @@ const buildReadOp = (rt: OpRuntime): OperationSpec =>
     mode: "read" as const,
     handler: async (raw: unknown, context: OperationContext) => {
       const { scope, signal } = readAccess(rt, context);
-      const { cursor, limit, asOf } = raw as ReadInput;
-      const rawQ = { ...(cursor && { cursor }), ...(limit && { limit }), ...(asOf && { asOf }) };
+      const { ids, idPrefix, cursor, limit, asOf } = raw as ReadInput;
+      const rawQ = {
+        ...(ids && { ids }),
+        ...(idPrefix && { idPrefix }),
+        ...(cursor && { cursor }),
+        ...(limit && { limit }),
+        ...(asOf && { asOf }),
+      };
       const q = rt.cursors.resolve(rawQ, scope);
       signal.throwIfAborted();
       const page = await rt.backend.read(scope, q, signal);
@@ -269,6 +275,32 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
   };
   return { runtime, stop };
 }
+async function readAliases(target: string, read: (query: Query) => Promise<ReturnType<typeof snapshotOf>>) {
+  const byId = await read({ nodeFields: [{ field: "id", value: target }] });
+  if (byId.nodes.has(target)) return byId;
+  const [keys, identifiers] = await Promise.all(
+    ["key", "identifier"].map((field) => read({ nodeFields: [{ field, value: target }] })),
+  );
+  if (!keys || !identifiers) throw new Error("Incomplete alias lookup");
+  return { nodes: new Map([...identifiers.nodes, ...keys.nodes]), edges: keys.edges };
+}
+function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
+  return async (context: OperationContext, target?: string) => {
+    const { scope, signal } = readAccess(rt, context);
+    const read = async (query: Query) => {
+      const page = await rt.backend.read(scope, { ...query, includeJustifications: true }, signal);
+      signal.throwIfAborted();
+      if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
+      return snapshotOf(page.items, context.principal.types);
+    };
+    const snapshot = await read(target === undefined ? {} : { ids: [`node:${target}`] });
+    return {
+      snapshot: target !== undefined && !snapshot.nodes.has(target) ? await readAliases(target, read) : snapshot,
+      scope,
+      signal,
+    };
+  };
+}
 function setupGraphOperations(
   ctx: PluginContext,
   options: GraphOperationsOptions,
@@ -284,17 +316,7 @@ function setupGraphOperations(
   }
   const { runtime: rt, stop } = wireRuntime(backend, options, maxCursors);
   ctx.effect(() => stop);
-  const reads = progressiveReads(async (context, nodeId) => {
-    const { scope, signal } = readAccess(rt, context);
-    const page = await backend.read(
-      scope,
-      { includeJustifications: true, ...(nodeId === undefined ? {} : { ids: [`node:${nodeId}`] }) },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
-    return { snapshot: snapshotOf(page.items, context.principal.types), scope, signal };
-  }, rt.searchCursors);
+  const reads = progressiveReads(snapshotLoader(rt), rt.searchCursors);
   const ops = Object.freeze([
     buildReadOp(rt),
     buildCountsOp(rt),

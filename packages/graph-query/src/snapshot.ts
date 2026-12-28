@@ -1,5 +1,5 @@
 type Row = Readonly<Record<string, unknown>>;
-interface Entry {
+export interface Entry {
   readonly fields: Row;
   readonly evidence: Row;
 }

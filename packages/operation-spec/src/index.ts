@@ -12,7 +12,7 @@ export type CompiledOperation = Pick<OperationSpec, "permission" | "handler"> & 
   descriptor: D;
   schema: OperationSpec["inputSchema"];
 };
-const [IDENT_RE, OP_RE] = [/^[a-z][a-z0-9-]*$/, /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/];
+const [IDENT_RE, OP_RE] = [/^[a-z][a-z0-9-]*$/, /^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*(?:_[a-z0-9][a-z0-9-]*)*)+$/];
 const OP_PREFIX = /^([a-z][a-z0-9-]*)\./;
 export const assertBindingId = (b: OperationBase): void => {
   if (!IDENT_RE.test(b.owner) || !IDENT_RE.test(b.prefix)) throw new Error(`Invalid provider binding: ${b.owner}`);
@@ -146,6 +146,7 @@ function registeredEntityKind(s: OperationSpec): string | undefined {
   const local = kind.slice(kind.lastIndexOf(".") + 1);
   return [kind, local, s.entityType?.trim()].includes(prefix) ? kind : undefined;
 }
+const operationMode = (s: OperationSpec) => s.mode ?? "read";
 function buildDescriptor(b: OperationBase, s: OperationSpec): D {
   if (s.inputDescription !== undefined) assertStr(s.inputDescription, "inputDescription", s.name);
   if (s.entityKind !== undefined) assertStr(s.entityKind, "entityKind", s.name, true);
@@ -170,6 +171,8 @@ function buildDescriptor(b: OperationBase, s: OperationSpec): D {
     name: s.name,
     owner: b.owner,
     description: s.description,
+    mode: operationMode(s),
+    inputSchema: cloneEx(s.name, s.inputSchema) as OperationSpec["inputSchema"],
     ...present,
     inputFields: inputFieldsOf(s.inputSchema),
   });

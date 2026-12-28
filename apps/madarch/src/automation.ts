@@ -22,6 +22,7 @@ import type { Host } from "./host.ts";
 import {
   RUN_TTL_MS,
   createTranslationTrigger,
+  translationEligibility,
   failureOutcome,
   statusOf,
   type FillSourceContract,
@@ -41,7 +42,7 @@ export function resolveAutomationHost(host: Host, authority: RuleAuthority): Hos
   return undefined;
 }
 
-const FILL_READS = ["graph.schema", "graph.search", "graph.show", "graph.text"];
+const FILL_READS = ["graph.schema", "graph.search", "graph.show", "graph.text", "graph.read"];
 function buildRunAuthority(
   rule: AutomationRule,
   run: Parameters<NonNullable<Parameters<typeof createQueuedAutomation>[0]>>[1],
@@ -51,12 +52,15 @@ function buildRunAuthority(
   const { runId } = run;
   const isFill = rule.operation === "fill.run";
   const fillReads = [...FILL_READS, ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.resolve`])];
-  const fillWrites = entityPrefixes.flatMap((prefix) => [
-    `${prefix}.upsert`,
-    `${prefix}.upsert-batch`,
-    `${prefix}.relation.link`,
-    `${prefix}.relation.link-batch`,
-  ]);
+  const fillWrites = [
+    "graph.apply",
+    ...entityPrefixes.flatMap((prefix) => [
+      `${prefix}.upsert`,
+      `${prefix}.upsert-batch`,
+      `${prefix}.relation.link`,
+      `${prefix}.relation.link-batch`,
+    ]),
+  ];
   const writeOperations = [rule.operation, ...(isFill ? fillWrites : [])];
   const runPrincipal = {
     runId,
@@ -203,6 +207,7 @@ export function automationWiring(
   fillSource?: FillSourceContract,
   live?: Parameters<typeof createEvents>[0],
   fillProgress?: Map<string, (event: unknown) => Promise<void>>,
+  translationLanguages?: Parameters<typeof createQueuedAutomation>[4],
 ) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as ServiceToken<unknown>[] };
   const pgStorage = createPostgresAutomationStorage(Boolean(live));
@@ -221,6 +226,8 @@ export function automationWiring(
         worker ? createTranslationTrigger(host, fillPrefixes) : undefined,
         pluginEnabled ? (id) => pluginEnabled(id, "automation-runtime") : undefined,
         eventAvailable,
+        translationLanguages,
+        translationEligibility(host, fillPrefixes),
       ),
       createAutomationRunOperations(),
     ],

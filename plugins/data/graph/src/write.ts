@@ -88,8 +88,19 @@ function topic(k: unknown, r: boolean, e: boolean) {
   if (k === "edge") return r ? "relation.deleted" : "relation.created";
   return r ? "graph.revoked" : "graph.supported";
 }
+function translationHint(kind: unknown, row: J, value: Rec, prior?: J) {
+  if (kind !== "node") return {};
+  const previous = obj(obj(prior?.fact).value);
+  const changedTextFields = row.revokedAt
+    ? []
+    : Object.keys(value).filter((field) => {
+        const text = value[field];
+        return typeof text === "string" && text.trim() !== "" && text !== previous[field];
+      });
+  return { translationChanged: changedTextFields.length > 0, changedTextFields };
+}
 function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[], act?: string) {
-  const live = new Set(prior.filter((r) => !r.revokedAt).map((r) => r.id));
+  const live = new Map(prior.filter((r) => !r.revokedAt).map((r) => [r.id, r]));
   const base = {
     workspaceId: sc.graphId,
     ...(sc.audit ? { audit: sc.audit } : { actor: sc.subject }),
@@ -106,7 +117,8 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
     const payload = { id, kind: [kind].find(text), entityType, version: v.version, revokedAt };
     const fields = Object.fromEntries(Object.entries(payload).filter(([, x]) => x !== undefined));
     const entry = { ...base, id: `${req}:${String(i)}`, topic: name, entityId, summary, payload: fields };
-    return entityType ? { ...entry, entityType } : entry;
+    if (!entityType) return entry;
+    return { ...entry, entityType, ...translationHint(kind, row, v, live.get(id)) };
   });
 }
 const current = (r: J | undefined, at: number) =>
