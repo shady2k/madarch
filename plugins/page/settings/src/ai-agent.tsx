@@ -85,7 +85,7 @@ function AgentChoices({
   const opts = (values: readonly { value: string; label?: string }[] = []) =>
     values.map((v) => ({ value: v.value, label: v.label ?? v.value }));
   return (
-    <div className="grid gap-3 min-[901px]:grid-cols-[repeat(3,minmax(0,1fr))]">
+    <div className="grid gap-3 min-[901px]:grid-cols-3">
       <ProfileChoice context={context} profiles={profiles} profileId={profileId} setProfileId={setProfileId} />
       <Field label={t("ai-model")}>
         <Choice

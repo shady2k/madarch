@@ -122,10 +122,10 @@ export function matchConnection(
   items: readonly import("@madarch/contract-source").SourceConnection[],
   workspaceId: string,
   enabled: ConnectionOptions["enabled"],
-  repo: { name: string | null; url: string | null },
+  repository: { name: string | null; url: string | null },
 ) {
   if (!enabled(workspaceId, gitSource.name)) return undefined;
-  const rawUrl = repo.url?.trim() ?? "";
+  const rawUrl = repository.url?.trim() ?? "";
   if (rawUrl) {
     const targetUrl = normalizeRepoUrl(rawUrl);
     if (!targetUrl) return undefined;
@@ -135,7 +135,7 @@ export function matchConnection(
     return matches.length === 1 ? matches[0] : undefined;
   }
   const matches = items.filter(
-    (item) => item.type === gitSource.name && Boolean(repo.name && item.inspection.title === repo.name),
+    (item) => item.type === gitSource.name && Boolean(repository.name && item.inspection.title === repository.name),
   );
   return matches.length === 1 ? matches[0] : undefined;
 }
@@ -159,12 +159,12 @@ export function repositoryResolver(
 ) {
   return async (
     workspaceId: string,
-    repo: { name: string | null; url: string | null },
+    repository: { name: string | null; url: string | null },
     selection: import("@madarch/contract-source").SourceSelection,
     signal: AbortSignal,
   ) => {
     const items = store.list(workspaceId) as readonly import("@madarch/contract-source").SourceConnection[];
-    const match = matchConnection(items, workspaceId, enabled, repo);
+    const match = matchConnection(items, workspaceId, enabled, repository);
     const connector = match ? captureConnector(gitPlugin) : undefined;
     if (!match || !connector) return null;
     const result = await connector.snapshotAt(
@@ -175,7 +175,7 @@ export function repositoryResolver(
     );
     signal.throwIfAborted();
     const afterItems = store.list(workspaceId) as readonly import("@madarch/contract-source").SourceConnection[];
-    const afterMatch = matchConnection(afterItems, workspaceId, enabled, repo);
+    const afterMatch = matchConnection(afterItems, workspaceId, enabled, repository);
     if (!afterMatch || afterMatch.id !== match.id) throw new Error("Forbidden");
     return result;
   };

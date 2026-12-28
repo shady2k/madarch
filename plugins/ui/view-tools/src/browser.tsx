@@ -33,40 +33,6 @@ const isCommandActive = (raw: UiViewToolsProps, id: UiViewToolPanel): boolean =>
   (id === "sort" && raw.hasSort === true) ||
   (id === "group" && raw.hasGroup === true);
 
-function FallbackDisplayTabs(p: {
-  readonly context: UiComponentContext;
-  readonly items: readonly { readonly id: string; readonly label: string; readonly active: boolean }[];
-  readonly onSelect: (id: string) => void;
-}): ReactElement {
-  const Button = p.context.component<UiButtonProps>("ui.button");
-  return (
-    <div
-      className="flex shrink-0 items-center gap-1"
-      role="tablist"
-      aria-label={t("display")}
-      data-testid="view-display-switcher"
-    >
-      {p.items.map((item) => (
-        <Button
-          key={item.id}
-          type="button"
-          role="tab"
-          variant={item.active ? "default" : "ghost"}
-          size="sm"
-          aria-selected={item.active}
-          data-tab-id={item.id}
-          data-testid={`view-display-${item.id}`}
-          onClick={() => {
-            p.onSelect(item.id);
-          }}
-        >
-          {item.label}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
 function DisplaySwitcher({
   context,
   raw,
@@ -84,9 +50,6 @@ function DisplaySwitcher({
   const onSelect = (id: string) => {
     onDisplayChange(id === "board" ? "board" : "table");
   };
-  if (!context.hasReactComponent?.("ui.tabs")) {
-    return <FallbackDisplayTabs context={context} items={items} onSelect={onSelect} />;
-  }
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   return (
     <div className="shrink-0" data-testid="view-display-switcher">

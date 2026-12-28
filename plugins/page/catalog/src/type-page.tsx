@@ -224,13 +224,15 @@ function RelationGroups({
     }
     return <p className="m-0 text-small text-muted">{t("no-relations")}</p>;
   }
+  const Card = context.component("ui.card");
   return (
-    <div
-      className="grid min-w-0 grid-cols-1 divide-y divide-line overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] min-[741px]:grid-cols-3 min-[741px]:divide-x min-[741px]:divide-y-0"
-      data-testid="type-relation-groups"
-    >
+    <div className="grid min-w-0 grid-cols-1 gap-3 min-[741px]:grid-cols-3" data-testid="type-relation-groups">
       {groupRelations(relations).map((group) => (
-        <RelationGroupColumn key={group.id} context={context} id={group.id} items={group.items} />
+        <Card
+          key={group.id}
+          className="overflow-hidden [&>div]:p-0"
+          content={<RelationGroupColumn context={context} id={group.id} items={group.items} />}
+        />
       ))}
     </div>
   );
