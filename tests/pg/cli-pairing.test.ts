@@ -55,6 +55,33 @@ async function pair(
   assert.equal((await post("/api/pairing/approve", { code, name: "Test CLI" }, { origin, cookie: auth })).status, 200);
   assert.equal(await pairing.exited, 0);
 }
+function assertEvidenceRefusal(result: unknown) {
+  const refusal = result as { outcome?: string; gaps?: { code: string }[] };
+  assert.equal(refusal.outcome, "rolled_back", JSON.stringify(result));
+  assert.equal(refusal.gaps?.[0]?.code, "unverified_evidence");
+}
+
+async function verifyEvidenceIntake(call: (args: string[]) => Promise<unknown>, env: NodeJS.ProcessEnv) {
+  const name = "service.upsert";
+  const input = { name: "Unsupported service", requestId: "unsupported-cli" };
+  assertEvidenceRefusal(await call(["invoke", name, JSON.stringify(input)]));
+  const write = { operation: name, input: { ...input, evidence: "@local:proof:statement" } };
+  const batchName = "graph.apply-evidence";
+  const batch = { writes: [write] };
+  const expected = {
+    outcome: "rolled_back",
+    failure: { index: 0, operation: name, code: "unresolved_local_reference" },
+  };
+  assert.deepEqual(await call(["invoke", batchName, JSON.stringify(batch)]), expected);
+  await withMcpProcess([binary], env, async (request) => {
+    const invoke = async (name: string, input: object) => {
+      const result = await request("tools/call", { name: "operations.invoke", arguments: { name, input } });
+      return (result as { structuredContent?: unknown }).structuredContent;
+    };
+    assertEvidenceRefusal(await invoke(name, { ...input, requestId: "unsupported-mcp" }));
+    assert.deepEqual(await invoke(batchName, batch), expected);
+  });
+}
 async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: string, env: NodeJS.ProcessEnv) {
   const { operations: descriptions } = (await call(["list", "--prefix", "use-case."])) as { operations: string[] };
   assert.ok(
@@ -197,6 +224,7 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   await verifyMissingOwner(env);
   await pairMcp(env, auth, post);
   await verifyCrud(call, await createSystem(post, auth), env);
+  await verifyEvidenceIntake(call, env);
   await verifyRevocation(post, auth, machine);
   assert.equal(
     (

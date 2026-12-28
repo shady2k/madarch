@@ -3,7 +3,6 @@ import { test } from "node:test";
 import type { GraphTransaction, Justification, Scope } from "../../packages/contracts/graph/src/index.ts";
 import { operations, type Operations } from "../../packages/contracts/operations/src/index.ts";
 import { validateEvidence } from "../../plugins/data/graph/src/evidence.ts";
-import { entityId } from "../../packages/entity-runtime/src/index.ts";
 import { seedDoc, withRoot } from "../ai-acp-accept-fx.ts";
 import { authFor, invokeSc, prodKernel } from "./operation-receipts-fx.ts";
 
@@ -59,11 +58,12 @@ async function sourceEvidence(ops: Operations, sourceId: string) {
     digest: new Bun.CryptoHasher("sha256").update(found.text).digest("hex"),
   };
 }
-async function evidenceWrites(via: string, name: string, sourceId: string, evidence: object) {
-  const statementId = await entityId("statement", [name, null]);
+function groundingWrites(via: string, name: string, sourceId: string, evidence: object) {
+  const proof = "@local:proof:statement";
   return [
     {
       operation: "statement.upsert",
+      label: "proof",
       input: {
         requestId: name,
         name,
@@ -86,14 +86,47 @@ async function evidenceWrites(via: string, name: string, sourceId: string, evide
       input: {
         requestId: `${name}-source`,
         relationType: "grounded-in",
-        fromId: statementId,
+        fromId: proof,
         toId: sourceId,
         evidence,
       },
     },
+  ];
+}
+
+function scenarioWrites(name: string, ownerId: string) {
+  const proof = "@local:proof:statement";
+  const role = "@local:actor:role";
+  return [
     {
-      operation: "service.upsert",
-      input: { requestId: `${name}-parent`, name, evidence: statementId },
+      operation: "role.upsert",
+      label: "actor",
+      input: { requestId: `${name}-actor`, name, evidence: proof, requiredRelations: { partOf: [ownerId] } },
+    },
+    {
+      operation: "use-case.create",
+      label: "scenario",
+      input: {
+        requestId: `${name}-scenario`,
+        identifier: `UC-${name}`,
+        name,
+        goal: "Describe a workflow",
+        ownerId,
+        ownerEvidence: proof,
+        evidence: proof,
+        participants: JSON.stringify([{ id: "actor", label: "Actor", targetRef: role }]),
+        status: "draft",
+      },
+    },
+    {
+      operation: "use-case.relation.link",
+      input: {
+        requestId: `${name}-primary`,
+        relationType: "primaryActor",
+        fromId: "@local:scenario:use-case",
+        toId: role,
+        evidence: proof,
+      },
     },
   ];
 }
@@ -104,6 +137,7 @@ async function assertClientBatch(
   sourceId: string,
   evidence: object,
   via: string,
+  ownerId: string,
 ) {
   const client = ops.forClient?.({
     grantId: via,
@@ -117,7 +151,25 @@ async function assertClientBatch(
   });
   assert.ok(client);
   const name = `proof-${via}`;
-  const writes = await evidenceWrites(via, name, sourceId, evidence);
+  const grounding = groundingWrites(via, name, sourceId, evidence);
+  const writes = [...grounding, ...scenarioWrites(name, ownerId)];
+  await assertRejectedWrites(client, grounding, writes, name);
+  const count = via === "cli" ? 0 : 1;
+  assert.equal(((await ops.invoke("statement.list", {})) as { total: number }).total, count);
+  assert.equal(((await ops.invoke("role.list", {})) as { total: number }).total, count);
+  assert.equal(((await ops.invoke("use-case.list", {})) as { total: number }).total, count);
+  await assertCommittedWrites(ops, client, writes);
+}
+
+type BatchClient = Pick<Operations, "invoke">;
+type BatchWrites = readonly (ReturnType<typeof groundingWrites>[number] | ReturnType<typeof scenarioWrites>[number])[];
+
+async function assertRejectedWrites(
+  client: BatchClient,
+  grounding: ReturnType<typeof groundingWrites>,
+  writes: BatchWrites,
+  name: string,
+) {
   const unsupported = { operation: "service.upsert", input: { requestId: `${name}-bad`, name: "unsupported" } };
   const denied = (await client.invoke(unsupported.operation, unsupported.input)) as {
     outcome: string;
@@ -131,20 +183,93 @@ async function assertClientBatch(
     outcome: "rolled_back",
     failure: { index: writes.length, operation: unsupported.operation, code: "rolled_back", gaps: denied.gaps },
   });
-  assert.equal(((await ops.invoke("statement.list", {})) as { total: number }).total, via === "cli" ? 0 : 1);
-  assert.deepEqual(await client.invoke("graph.apply-evidence", { writes }), { outcome: "committed" });
+  const wrongReferences = [
+    { writes: [grounding[1], grounding[0]], index: 0, code: "unresolved_local_reference" },
+    { writes: [grounding[0], grounding[0]], index: 1, code: "duplicate_local_label" },
+    {
+      writes: [grounding[0], { operation: "role.upsert", input: { evidence: "@local:proof:role" } }],
+      index: 1,
+      code: "local_reference_type_mismatch",
+    },
+  ];
+  for (const invalid of wrongReferences) {
+    assert.deepEqual(await client.invoke("graph.apply-evidence", { writes: invalid.writes }), {
+      outcome: "rolled_back",
+      failure: { index: invalid.index, operation: invalid.writes[invalid.index]?.operation, code: invalid.code },
+    });
+  }
+}
+
+async function assertCommittedWrites(ops: Operations, client: BatchClient, writes: BatchWrites) {
+  const applied = (await client.invoke("graph.apply-evidence", { writes })) as {
+    outcome: string;
+    entities: Record<"proof" | "actor" | "scenario", { id: string; entityType: string }>;
+  };
+  assert.equal(applied.outcome, "committed", JSON.stringify(applied));
+  assert.deepEqual(Object.keys(applied.entities), ["proof", "actor", "scenario"]);
+  const { proof, actor, scenario } = applied.entities;
+  assert.equal(proof.entityType, "statement");
+  assert.equal(actor.entityType, "role");
+  assert.equal(scenario.entityType, "use-case");
+  const graph = (await ops.invoke("graph.read", {})) as {
+    items: {
+      kind: string;
+      value: { id: string; relationType?: string; fromId?: string; toId?: string; participants?: string };
+    }[];
+  };
+  assert.ok(
+    graph.items.some(
+      ({ kind, value }) =>
+        kind === "edge" &&
+        value.relationType === "primaryActor" &&
+        value.fromId === scenario.id &&
+        value.toId === actor.id,
+    ),
+  );
+  const useCase = graph.items.find(({ kind, value }) => kind === "node" && value.id === scenario.id);
+  assert.equal(useCase?.value.participants, JSON.stringify([{ id: "actor", label: "Actor", targetRef: actor.id }]));
+  assert.deepEqual(await client.invoke("graph.apply-evidence", { writes }), applied);
+}
+
+async function seedEvidenceWorkspace(ops: Operations, workspace: string) {
+  const ownerId = "owner-system";
+  const { node, write } = evidenceFixture(ops);
+  assert.match(
+    JSON.stringify(
+      await ops.invoke("workspace.create", {
+        id: workspace,
+        name: "Evidence intake",
+        plugins: ["role", "use-case", "service", "statement", "file", "software-system", "symbol", "repository"],
+      }),
+    ),
+    /committed/,
+  );
+  assert.deepEqual(await write(node(ownerId, "software-system", { name: "Owner system", createdBy: "local" })), {
+    outcome: "committed",
+  });
+  return ownerId;
 }
 
 void test("client batches roll back a verified parent when their last fact lacks evidence", { timeout: 20000 }, () =>
   withRoot(async () => {
     const workspace = crypto.randomUUID();
-    const { k, host } = prodKernel(workspace, () => "");
+    const permissions = [
+      "workspace.write",
+      "graph.apply",
+      "role.read",
+      "role.write",
+      "use-case.read",
+      "use-case.write",
+    ];
+    const { k, host } = prodKernel(workspace, () => "", false, permissions);
     await k.start();
     try {
       const sourceId = await seedDoc(k);
       await k.use(operations, async (ops) => {
         const evidence = await sourceEvidence(ops, sourceId);
-        for (const via of ["cli", "mcp"]) await assertClientBatch(ops, host, workspace, sourceId, evidence, via);
+        const ownerId = await seedEvidenceWorkspace(ops, workspace);
+        for (const via of ["cli", "mcp"])
+          await assertClientBatch(ops, host, workspace, sourceId, evidence, via, ownerId);
       });
     } finally {
       await k.stop();
