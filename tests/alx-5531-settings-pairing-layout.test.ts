@@ -216,7 +216,8 @@ function assertPairingRows(container: HTMLElement): void {
   assert.equal(channelRow.getAttribute("data-align"), "start");
   assert.equal(channelRow.querySelector("dt")?.textContent.trim(), "Способ подключения");
   const channelValue = channelRow.querySelector("dd");
-  assert.ok(channelValue?.textContent.includes("CLI"));
+  assert.ok(channelValue);
+  assert.ok(channelValue.textContent.includes("CLI"));
   const cliCommand = channelValue.querySelector<HTMLElement>('[data-testid="pairing-command-cli-0"]');
   const nameHint = channelValue.querySelector<HTMLElement>('[data-testid="pairing-cli-name-hint"]');
   const cards = channelValue.querySelector<HTMLElement>('[data-testid="pairing-step-cards"]');
