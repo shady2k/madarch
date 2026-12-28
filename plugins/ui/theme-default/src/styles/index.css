@@ -4827,8 +4827,24 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 }
 
 .ui-toast-viewport[data-toast-placement="top-end"] {
-  inset-block-start: 96px;
+  inset-block-start: 60px;
   inset-block-end: auto;
+  max-inline-size: min(46rem, calc(100% - 48px));
+}
+
+.ui-toast-viewport[data-toast-placement="top-end"] .ui-toast {
+  gap: 0.75rem;
+  padding: 0.25rem 0.5rem 0.25rem 0.75rem;
+  font-size: var(--fs-meta);
+  line-height: 1.3;
+}
+
+.ui-toast-viewport[data-toast-placement="top-end"] .ui-toast .ui-button {
+  block-size: 28px;
+  min-block-size: 28px;
+  padding-block: 0;
+  padding-inline: 0.625rem;
+  font-size: var(--fs-meta);
 }
 
 .ui-toast {
@@ -4854,6 +4870,11 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   .ui-toast-viewport[data-toast-placement="top-end"] {
     inset-block-start: max(6rem, calc(env(safe-area-inset-top) + 5.5rem));
     inset-block-end: auto;
+    max-inline-size: calc(100% - 2rem);
+  }
+  .ui-toast-viewport[data-toast-placement="top-end"] .ui-toast {
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
   }
   .ui-toast {
     gap: 0.5rem;
