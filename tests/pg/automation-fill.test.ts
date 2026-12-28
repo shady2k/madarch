@@ -22,7 +22,7 @@ async function waitForRun(ops: Operations, runId: string) {
 async function queueFill(ops: Operations) {
   const rule = (await ops.invoke("automation.rule.create", {
     name: "Fill",
-    trigger: { topic: "manual" },
+    trigger: { manual: true },
     enabled: true,
     operation: "fill.run",
     input: { source: { kind: "git-repo", revision: "HEAD" }, producers: ["agent"] },

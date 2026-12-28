@@ -57,7 +57,9 @@ function defaultPlugins(mode: Mode, serve: boolean) {
   if (serve && mode === "postgres") defaults.add("mcp");
   if (process.env.MADARCH_WEBHOOKS?.trim() === "1") defaults.add("webhooks");
   if (mode !== "none")
-    ["fill", "translation", "source.git", "source.worktree", "source-excerpt"].forEach((id) => defaults.add(id));
+    ["graph", "fill", "translation", "source.git", "source.worktree", "source-excerpt"].forEach((id) =>
+      defaults.add(id),
+    );
   if (mode === "postgres") ["automation-runtime", "automation-operations"].forEach((id) => defaults.add(id));
   return defaults;
 }
