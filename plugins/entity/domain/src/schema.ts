@@ -1,13 +1,13 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "domain",
   catalogId: "backstage.domain",
   kind: "backstage.domain",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "dom-",
   titleField: "name",
   summaryField: "description",
   fields: {
@@ -23,5 +23,10 @@ export const schema = {
       "domain.contains": [["domain"], ["domain"]],
       "architecture.serves-domain": [["software-system", "component"], ["domain"]],
     },
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
   },
 } as const;

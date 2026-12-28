@@ -22,6 +22,7 @@ function stripCustomProps(raw: UiButtonProps) {
     copyValue: _copy,
     variant: _v,
     size: _s,
+    underline: _u,
     fit: _f,
     fullWidth: _fw,
     icon: _icon,
@@ -40,7 +41,7 @@ function stripCustomProps(raw: UiButtonProps) {
     ref: _ref,
     ...rest
   } = raw;
-  void [_copy, _v, _s, _f, _fw, _icon, _iconTone, _trailing, _d, _dr, _c, _t, _ad, _href, _ref];
+  void [_copy, _v, _s, _u, _f, _fw, _icon, _iconTone, _trailing, _d, _dr, _c, _t, _ad, _href, _ref];
   return { children, type, target, rel, rest };
 }
 
@@ -63,6 +64,7 @@ function resolveState(raw: UiButtonProps, reasonId: string) {
   const className = buildButtonClassName({
     variant,
     size,
+    ...(raw.underline !== undefined ? { underline: raw.underline } : {}),
     fit,
     fullWidth,
     isLink: raw.href !== undefined,
@@ -190,8 +192,10 @@ function CopyButton({
         <span>{raw.children as ReactNode}</span>
       </>
     );
+  const { icon: _icon, ...base } = raw;
+  void _icon;
   const props = {
-    ...raw,
+    ...base,
     children,
     onClick: () => {
       void writeClipboard(raw.copyValue, field.current).then((ok) => {
@@ -203,7 +207,7 @@ function CopyButton({
   return (
     <>
       {renderControl(context, resolveState(props, reasonId), stripCustomProps(props), props)}
-      <Input ref={field} className="sr-only" aria-hidden tabIndex={-1} value={raw.copyValue} readOnly />
+      <Input ref={field} className="ui-visually-hidden" aria-hidden tabIndex={-1} value={raw.copyValue} readOnly />
     </>
   );
 }

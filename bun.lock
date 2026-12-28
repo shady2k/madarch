@@ -79,6 +79,7 @@
         "@madarch/plugin-database": "workspace:*",
         "@madarch/plugin-defect": "workspace:*",
         "@madarch/plugin-deployment": "workspace:*",
+        "@madarch/plugin-design-frame": "workspace:*",
         "@madarch/plugin-dev-workspace": "workspace:*",
         "@madarch/plugin-diagram": "workspace:*",
         "@madarch/plugin-directory": "workspace:*",
@@ -90,18 +91,23 @@
         "@madarch/plugin-environment": "workspace:*",
         "@madarch/plugin-events": "workspace:*",
         "@madarch/plugin-external-system": "workspace:*",
+        "@madarch/plugin-feature": "workspace:*",
         "@madarch/plugin-file": "workspace:*",
+        "@madarch/plugin-file-source": "workspace:*",
         "@madarch/plugin-fill": "workspace:*",
         "@madarch/plugin-fill-agent": "workspace:*",
         "@madarch/plugin-fill-db-schema": "workspace:*",
         "@madarch/plugin-fill-markdown": "workspace:*",
         "@madarch/plugin-fill-repo": "workspace:*",
         "@madarch/plugin-glossary-term": "workspace:*",
+        "@madarch/plugin-goal": "workspace:*",
         "@madarch/plugin-graph": "workspace:*",
         "@madarch/plugin-graph-memory": "workspace:*",
         "@madarch/plugin-graph-operations": "workspace:*",
         "@madarch/plugin-graph-storage": "workspace:*",
+        "@madarch/plugin-handoff": "workspace:*",
         "@madarch/plugin-host": "workspace:*",
+        "@madarch/plugin-hypothesis": "workspace:*",
         "@madarch/plugin-i18n": "workspace:*",
         "@madarch/plugin-incident": "workspace:*",
         "@madarch/plugin-known-issue": "workspace:*",
@@ -115,9 +121,11 @@
         "@madarch/plugin-milestone": "workspace:*",
         "@madarch/plugin-module": "workspace:*",
         "@madarch/plugin-network": "workspace:*",
+        "@madarch/plugin-note": "workspace:*",
         "@madarch/plugin-open-question": "workspace:*",
         "@madarch/plugin-operation-receipts": "workspace:*",
         "@madarch/plugin-operations": "workspace:*",
+        "@madarch/plugin-organization": "workspace:*",
         "@madarch/plugin-page-automations": "workspace:*",
         "@madarch/plugin-page-catalog": "workspace:*",
         "@madarch/plugin-page-home": "workspace:*",
@@ -127,22 +135,31 @@
         "@madarch/plugin-page-settings": "workspace:*",
         "@madarch/plugin-page-sources": "workspace:*",
         "@madarch/plugin-person": "workspace:*",
+        "@madarch/plugin-persona": "workspace:*",
         "@madarch/plugin-pg-boss": "workspace:*",
         "@madarch/plugin-postgres": "workspace:*",
+        "@madarch/plugin-practice": "workspace:*",
+        "@madarch/plugin-product": "workspace:*",
         "@madarch/plugin-product-management": "workspace:*",
         "@madarch/plugin-provenance-badge": "workspace:*",
+        "@madarch/plugin-pull-request": "workspace:*",
         "@madarch/plugin-release": "workspace:*",
         "@madarch/plugin-renderer-charts": "workspace:*",
         "@madarch/plugin-renderer-registry": "workspace:*",
         "@madarch/plugin-repository": "workspace:*",
         "@madarch/plugin-requirement": "workspace:*",
+        "@madarch/plugin-review-finding": "workspace:*",
+        "@madarch/plugin-risk": "workspace:*",
+        "@madarch/plugin-role": "workspace:*",
         "@madarch/plugin-rule": "workspace:*",
         "@madarch/plugin-rule-check": "workspace:*",
         "@madarch/plugin-runtime-scenario": "workspace:*",
         "@madarch/plugin-scenario-step": "workspace:*",
+        "@madarch/plugin-screen": "workspace:*",
         "@madarch/plugin-search": "workspace:*",
         "@madarch/plugin-service": "workspace:*",
         "@madarch/plugin-sidebar": "workspace:*",
+        "@madarch/plugin-skill": "workspace:*",
         "@madarch/plugin-software-system": "workspace:*",
         "@madarch/plugin-source-excerpt": "workspace:*",
         "@madarch/plugin-source-git": "workspace:*",
@@ -156,6 +173,8 @@
         "@madarch/plugin-table": "workspace:*",
         "@madarch/plugin-tabs": "workspace:*",
         "@madarch/plugin-task": "workspace:*",
+        "@madarch/plugin-team": "workspace:*",
+        "@madarch/plugin-technical-debt": "workspace:*",
         "@madarch/plugin-technology": "workspace:*",
         "@madarch/plugin-telemetry": "workspace:*",
         "@madarch/plugin-test-case": "workspace:*",
@@ -163,7 +182,9 @@
         "@madarch/plugin-theme-default": "workspace:*",
         "@madarch/plugin-transition": "workspace:*",
         "@madarch/plugin-translation": "workspace:*",
+        "@madarch/plugin-ui-action-binding": "workspace:*",
         "@madarch/plugin-ui-alert": "workspace:*",
+        "@madarch/plugin-ui-automation-workspace": "workspace:*",
         "@madarch/plugin-ui-badge": "workspace:*",
         "@madarch/plugin-ui-breadcrumb": "workspace:*",
         "@madarch/plugin-ui-button": "workspace:*",
@@ -173,25 +194,33 @@
         "@madarch/plugin-ui-choice-card": "workspace:*",
         "@madarch/plugin-ui-choice-menu": "workspace:*",
         "@madarch/plugin-ui-code-frame": "workspace:*",
+        "@madarch/plugin-ui-collection-actions": "workspace:*",
+        "@madarch/plugin-ui-collection-entry": "workspace:*",
+        "@madarch/plugin-ui-collection-message": "workspace:*",
+        "@madarch/plugin-ui-collection-page": "workspace:*",
+        "@madarch/plugin-ui-collection-projection": "workspace:*",
+        "@madarch/plugin-ui-collection-tools": "workspace:*",
         "@madarch/plugin-ui-collection-view": "workspace:*",
+        "@madarch/plugin-ui-component": "workspace:*",
         "@madarch/plugin-ui-component-inspector": "workspace:*",
         "@madarch/plugin-ui-confirmation-panel": "workspace:*",
         "@madarch/plugin-ui-copy-key": "workspace:*",
+        "@madarch/plugin-ui-criteria-list": "workspace:*",
         "@madarch/plugin-ui-date-time-field": "workspace:*",
         "@madarch/plugin-ui-date-time-panel": "workspace:*",
-        "@madarch/plugin-ui-action-binding": "workspace:*",
-        "@madarch/plugin-ui-criteria-list": "workspace:*",
-        "@madarch/plugin-ui-field-heading": "workspace:*",
-        "@madarch/plugin-ui-record-header": "workspace:*",
-        "@madarch/plugin-ui-record-summary": "workspace:*",
-        "@madarch/plugin-ui-record-trail": "workspace:*",
         "@madarch/plugin-ui-definition-list": "workspace:*",
         "@madarch/plugin-ui-dependency-view": "workspace:*",
+        "@madarch/plugin-ui-detail-inspector": "workspace:*",
         "@madarch/plugin-ui-diagram-frame": "workspace:*",
         "@madarch/plugin-ui-dialog": "workspace:*",
         "@madarch/plugin-ui-disclosure": "workspace:*",
         "@madarch/plugin-ui-dropdown-menu": "workspace:*",
+        "@madarch/plugin-ui-entity-page": "workspace:*",
+        "@madarch/plugin-ui-entity-row": "workspace:*",
+        "@madarch/plugin-ui-entity-workspace": "workspace:*",
+        "@madarch/plugin-ui-event-feed": "workspace:*",
         "@madarch/plugin-ui-evidence-panel": "workspace:*",
+        "@madarch/plugin-ui-field-heading": "workspace:*",
         "@madarch/plugin-ui-file-card": "workspace:*",
         "@madarch/plugin-ui-filter-bar": "workspace:*",
         "@madarch/plugin-ui-form": "workspace:*",
@@ -207,10 +236,21 @@
         "@madarch/plugin-ui-page-loading": "workspace:*",
         "@madarch/plugin-ui-plugin-directory": "workspace:*",
         "@madarch/plugin-ui-plugin-switch": "workspace:*",
+        "@madarch/plugin-ui-progress-breakdown": "workspace:*",
+        "@madarch/plugin-ui-progress-summary": "workspace:*",
         "@madarch/plugin-ui-radio-group": "workspace:*",
         "@madarch/plugin-ui-reader-role-switcher": "workspace:*",
         "@madarch/plugin-ui-reading-content": "workspace:*",
+        "@madarch/plugin-ui-reading-page": "workspace:*",
+        "@madarch/plugin-ui-reading-route": "workspace:*",
+        "@madarch/plugin-ui-reading-workspace": "workspace:*",
+        "@madarch/plugin-ui-record-header": "workspace:*",
+        "@madarch/plugin-ui-record-inspector": "workspace:*",
+        "@madarch/plugin-ui-record-picker": "workspace:*",
+        "@madarch/plugin-ui-record-summary": "workspace:*",
+        "@madarch/plugin-ui-record-trail": "workspace:*",
         "@madarch/plugin-ui-relations": "workspace:*",
+        "@madarch/plugin-ui-schema-view": "workspace:*",
         "@madarch/plugin-ui-segmented-bar": "workspace:*",
         "@madarch/plugin-ui-segmented-choice": "workspace:*",
         "@madarch/plugin-ui-sequence-view": "workspace:*",
@@ -219,6 +259,8 @@
         "@madarch/plugin-ui-shell": "workspace:*",
         "@madarch/plugin-ui-skeleton": "workspace:*",
         "@madarch/plugin-ui-stack": "workspace:*",
+        "@madarch/plugin-ui-stage-item": "workspace:*",
+        "@madarch/plugin-ui-stage-list": "workspace:*",
         "@madarch/plugin-ui-statement-link": "workspace:*",
         "@madarch/plugin-ui-syntax-token": "workspace:*",
         "@madarch/plugin-ui-table": "workspace:*",
@@ -228,14 +270,21 @@
         "@madarch/plugin-ui-toast": "workspace:*",
         "@madarch/plugin-ui-toggle": "workspace:*",
         "@madarch/plugin-ui-tooltip": "workspace:*",
+        "@madarch/plugin-ui-trace-tree": "workspace:*",
+        "@madarch/plugin-ui-type-catalog": "workspace:*",
+        "@madarch/plugin-ui-type-definition": "workspace:*",
         "@madarch/plugin-ui-typography": "workspace:*",
         "@madarch/plugin-ui-view-description": "workspace:*",
         "@madarch/plugin-ui-view-inspector": "workspace:*",
         "@madarch/plugin-ui-view-options": "workspace:*",
         "@madarch/plugin-ui-view-selector": "workspace:*",
         "@madarch/plugin-ui-view-tools": "workspace:*",
+        "@madarch/plugin-ui-work-collection": "workspace:*",
+        "@madarch/plugin-ui-work-view": "workspace:*",
         "@madarch/plugin-ui-workspace-navigation": "workspace:*",
+        "@madarch/plugin-ui-workspace-settings": "workspace:*",
         "@madarch/plugin-use-case": "workspace:*",
+        "@madarch/plugin-user-story": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
         "@madarch/plugin-webhooks": "workspace:*",
         "@madarch/plugin-workspace": "workspace:*",
@@ -614,6 +663,13 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/design-frame": {
+      "name": "@madarch/plugin-design-frame",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/diagram": {
       "name": "@madarch/plugin-diagram",
       "dependencies": {
@@ -659,11 +715,20 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/feature": {
+      "name": "@madarch/plugin-feature",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/file": {
       "name": "@madarch/plugin-file",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
+        "react": "19.3.0",
       },
     },
     "plugins/entity/glossary-term": {
@@ -673,8 +738,29 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/goal": {
+      "name": "@madarch/plugin-goal",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/handoff": {
+      "name": "@madarch/plugin-handoff",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/host": {
       "name": "@madarch/plugin-host",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/hypothesis": {
+      "name": "@madarch/plugin-hypothesis",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -710,8 +796,22 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/note": {
+      "name": "@madarch/plugin-note",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/open-question": {
       "name": "@madarch/plugin-open-question",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/organization": {
+      "name": "@madarch/plugin-organization",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -724,6 +824,34 @@
         "@madarch/contract-ui": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
         "react": "19.3.0",
+      },
+    },
+    "plugins/entity/persona": {
+      "name": "@madarch/plugin-persona",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/practice": {
+      "name": "@madarch/plugin-practice",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/product": {
+      "name": "@madarch/plugin-product",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/pull-request": {
+      "name": "@madarch/plugin-pull-request",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
       },
     },
     "plugins/entity/release": {
@@ -742,6 +870,27 @@
     },
     "plugins/entity/requirement": {
       "name": "@madarch/plugin-requirement",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/review-finding": {
+      "name": "@madarch/plugin-review-finding",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/risk": {
+      "name": "@madarch/plugin-risk",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/role": {
+      "name": "@madarch/plugin-role",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -786,8 +935,22 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/screen": {
+      "name": "@madarch/plugin-screen",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/service": {
       "name": "@madarch/plugin-service",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/skill": {
+      "name": "@madarch/plugin-skill",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -857,6 +1020,20 @@
         "react": "19.3.0",
       },
     },
+    "plugins/entity/team": {
+      "name": "@madarch/plugin-team",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/technical-debt": {
+      "name": "@madarch/plugin-technical-debt",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/technology": {
       "name": "@madarch/plugin-technology",
       "dependencies": {
@@ -885,8 +1062,22 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/ui-component": {
+      "name": "@madarch/plugin-ui-component",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/use-case": {
       "name": "@madarch/plugin-use-case",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/user-story": {
+      "name": "@madarch/plugin-user-story",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -906,6 +1097,9 @@
         "@madarch/contract-fill": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+        "node-sql-parser": "5.4.0",
+        "pg-query-emscripten": "5.1.0",
+        "typescript": "5.9.3",
       },
     },
     "plugins/fill/markdown": {
@@ -945,6 +1139,7 @@
       "name": "@madarch/plugin-web",
       "dependencies": {
         "@madarch/contract-auth": "workspace:*",
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-localization": "workspace:*",
         "@madarch/contract-mcp": "workspace:*",
@@ -1008,6 +1203,8 @@
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-audit": "workspace:*",
+        "@madarch/contract-event-log": "workspace:*",
+        "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
@@ -1036,6 +1233,7 @@
       "name": "@madarch/plugin-page-settings",
       "version": "0.1.0",
       "dependencies": {
+        "@madarch/contract-auth": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
@@ -1057,6 +1255,7 @@
       "dependencies": {
         "@madarch/ai-run-support": "workspace:*",
         "@madarch/contract-ai": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1090,7 +1289,16 @@
     "plugins/platform/events": {
       "name": "@madarch/plugin-events",
       "dependencies": {
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-queue": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/platform/file-source": {
+      "name": "@madarch/plugin-file-source",
+      "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/contract-source": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1204,6 +1412,7 @@
       "name": "@madarch/plugin-archify",
       "dependencies": {
         "@madarch/contract-renderer": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1235,6 +1444,7 @@
       "name": "@madarch/plugin-mermaid",
       "dependencies": {
         "@happy-dom/global-registrator": "20.14.5",
+        "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
@@ -1278,6 +1488,7 @@
       "name": "@madarch/plugin-auth-storage",
       "dependencies": {
         "@madarch/contract-auth": "workspace:*",
+        "@madarch/contract-queue": "workspace:*",
         "@madarch/contract-storage": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1336,14 +1547,33 @@
     "plugins/storage/workspace": {
       "name": "@madarch/plugin-workspace-storage",
       "dependencies": {
+        "@madarch/contract-storage": "workspace:*",
         "@madarch/contract-workspace-state": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+      },
+    },
+    "plugins/ui/action-binding": {
+      "name": "@madarch/plugin-ui-action-binding",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
       },
     },
     "plugins/ui/alert": {
       "name": "@madarch/plugin-ui-alert",
       "version": "0.1.0",
       "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/automation-workspace": {
+      "name": "@madarch/plugin-ui-automation-workspace",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -1421,6 +1651,58 @@
       "name": "@madarch/plugin-ui-code-frame",
       "version": "0.1.0",
       "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+        "shiki": "4.8.2",
+      },
+    },
+    "plugins/ui/collection-actions": {
+      "name": "@madarch/plugin-ui-collection-actions",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/collection-entry": {
+      "name": "@madarch/plugin-ui-collection-entry",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/collection-message": {
+      "name": "@madarch/plugin-ui-collection-message",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/collection-page": {
+      "name": "@madarch/plugin-ui-collection-page",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/collection-projection": {
+      "name": "@madarch/plugin-ui-collection-projection",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/collection-tools": {
+      "name": "@madarch/plugin-ui-collection-tools",
+      "version": "0.1.0",
+      "dependencies": {
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -1443,59 +1725,8 @@
         "react": "19.3.0",
       },
     },
-    "plugins/ui/action-binding": {
-      "name": "@madarch/plugin-ui-action-binding",
-      "version": "0.1.0",
-      "dependencies": {
-        "@madarch/contract-i18n": "workspace:*",
-        "@madarch/contract-ui": "workspace:*",
-        "react": "19.3.0",
-      },
-    },
     "plugins/ui/confirmation-panel": {
       "name": "@madarch/plugin-ui-confirmation-panel",
-      "version": "0.1.0",
-      "dependencies": {
-        "@madarch/contract-ui": "workspace:*",
-        "react": "19.3.0",
-      },
-    },
-    "plugins/ui/criteria-list": {
-      "name": "@madarch/plugin-ui-criteria-list",
-      "version": "0.1.0",
-      "dependencies": {
-        "@madarch/contract-ui": "workspace:*",
-        "react": "19.3.0",
-      },
-    },
-    "plugins/ui/field-heading": {
-      "name": "@madarch/plugin-ui-field-heading",
-      "version": "0.1.0",
-      "dependencies": {
-        "@madarch/contract-ui": "workspace:*",
-        "react": "19.3.0",
-      },
-    },
-    "plugins/ui/record-header": {
-      "name": "@madarch/plugin-ui-record-header",
-      "version": "0.1.0",
-      "dependencies": {
-        "@madarch/contract-i18n": "workspace:*",
-        "@madarch/contract-ui": "workspace:*",
-        "react": "19.3.0",
-      },
-    },
-    "plugins/ui/record-summary": {
-      "name": "@madarch/plugin-ui-record-summary",
-      "version": "0.1.0",
-      "dependencies": {
-        "@madarch/contract-i18n": "workspace:*",
-        "@madarch/contract-ui": "workspace:*",
-        "react": "19.3.0",
-      },
-    },
-    "plugins/ui/record-trail": {
-      "name": "@madarch/plugin-ui-record-trail",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-ui": "workspace:*",
@@ -1507,6 +1738,14 @@
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/criteria-list": {
+      "name": "@madarch/plugin-ui-criteria-list",
+      "version": "0.1.0",
+      "dependencies": {
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -1540,6 +1779,15 @@
     },
     "plugins/ui/dependency-view": {
       "name": "@madarch/plugin-ui-dependency-view",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/detail-inspector": {
+      "name": "@madarch/plugin-ui-detail-inspector",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
@@ -1582,11 +1830,52 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/entity-page": {
+      "name": "@madarch/plugin-ui-entity-page",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/entity-row": {
+      "name": "@madarch/plugin-ui-entity-row",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/entity-workspace": {
+      "name": "@madarch/plugin-ui-entity-workspace",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/event-feed": {
+      "name": "@madarch/plugin-ui-event-feed",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/evidence-panel": {
       "name": "@madarch/plugin-ui-evidence-panel",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/field-heading": {
+      "name": "@madarch/plugin-ui-field-heading",
+      "version": "0.1.0",
+      "dependencies": {
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -1728,6 +2017,24 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/progress-breakdown": {
+      "name": "@madarch/plugin-ui-progress-breakdown",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/progress-summary": {
+      "name": "@madarch/plugin-ui-progress-summary",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/provenance-badge": {
       "name": "@madarch/plugin-provenance-badge",
       "version": "0.1.0",
@@ -1764,11 +2071,88 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/reading-page": {
+      "name": "@madarch/plugin-ui-reading-page",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/reading-route": {
+      "name": "@madarch/plugin-ui-reading-route",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/reading-workspace": {
+      "name": "@madarch/plugin-ui-reading-workspace",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/record-header": {
+      "name": "@madarch/plugin-ui-record-header",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/record-inspector": {
+      "name": "@madarch/plugin-ui-record-inspector",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/record-picker": {
+      "name": "@madarch/plugin-ui-record-picker",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/record-summary": {
+      "name": "@madarch/plugin-ui-record-summary",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/record-trail": {
+      "name": "@madarch/plugin-ui-record-trail",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/relations": {
       "name": "@madarch/plugin-ui-relations",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/schema-view": {
+      "name": "@madarch/plugin-ui-schema-view",
+      "version": "0.1.0",
+      "dependencies": {
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -1857,6 +2241,24 @@
       "name": "@madarch/plugin-ui-stack",
       "version": "0.1.0",
       "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/stage-item": {
+      "name": "@madarch/plugin-ui-stage-item",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/stage-list": {
+      "name": "@madarch/plugin-ui-stage-list",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -1953,6 +2355,31 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/trace-tree": {
+      "name": "@madarch/plugin-ui-trace-tree",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/type-catalog": {
+      "name": "@madarch/plugin-ui-type-catalog",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/type-definition": {
+      "name": "@madarch/plugin-ui-type-definition",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/typography": {
       "name": "@madarch/plugin-ui-typography",
       "version": "0.1.0",
@@ -2006,8 +2433,35 @@
         "react": "19.3.0",
       },
     },
+    "plugins/ui/work-collection": {
+      "name": "@madarch/plugin-ui-work-collection",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/work-view": {
+      "name": "@madarch/plugin-ui-work-view",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
     "plugins/ui/workspace-navigation": {
       "name": "@madarch/plugin-ui-workspace-navigation",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/workspace-settings": {
+      "name": "@madarch/plugin-ui-workspace-settings",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
@@ -2261,6 +2715,8 @@
 
     "@madarch/plugin-deployment": ["@madarch/plugin-deployment@workspace:plugins/entity/deployment"],
 
+    "@madarch/plugin-design-frame": ["@madarch/plugin-design-frame@workspace:plugins/entity/design-frame"],
+
     "@madarch/plugin-dev-workspace": ["@madarch/plugin-dev-workspace@workspace:plugins/preset/dev-workspace"],
 
     "@madarch/plugin-diagram": ["@madarch/plugin-diagram@workspace:plugins/entity/diagram"],
@@ -2283,7 +2739,11 @@
 
     "@madarch/plugin-external-system": ["@madarch/plugin-external-system@workspace:plugins/entity/external-system"],
 
+    "@madarch/plugin-feature": ["@madarch/plugin-feature@workspace:plugins/entity/feature"],
+
     "@madarch/plugin-file": ["@madarch/plugin-file@workspace:plugins/entity/file"],
+
+    "@madarch/plugin-file-source": ["@madarch/plugin-file-source@workspace:plugins/platform/file-source"],
 
     "@madarch/plugin-fill": ["@madarch/plugin-fill@workspace:plugins/platform/fill"],
 
@@ -2297,6 +2757,8 @@
 
     "@madarch/plugin-glossary-term": ["@madarch/plugin-glossary-term@workspace:plugins/entity/glossary-term"],
 
+    "@madarch/plugin-goal": ["@madarch/plugin-goal@workspace:plugins/entity/goal"],
+
     "@madarch/plugin-graph": ["@madarch/plugin-graph@workspace:plugins/data/graph"],
 
     "@madarch/plugin-graph-memory": ["@madarch/plugin-graph-memory@workspace:plugins/storage/graph-memory"],
@@ -2305,7 +2767,11 @@
 
     "@madarch/plugin-graph-storage": ["@madarch/plugin-graph-storage@workspace:plugins/storage/graph"],
 
+    "@madarch/plugin-handoff": ["@madarch/plugin-handoff@workspace:plugins/entity/handoff"],
+
     "@madarch/plugin-host": ["@madarch/plugin-host@workspace:plugins/entity/host"],
+
+    "@madarch/plugin-hypothesis": ["@madarch/plugin-hypothesis@workspace:plugins/entity/hypothesis"],
 
     "@madarch/plugin-i18n": ["@madarch/plugin-i18n@workspace:plugins/platform/i18n"],
 
@@ -2333,11 +2799,15 @@
 
     "@madarch/plugin-network": ["@madarch/plugin-network@workspace:plugins/platform/network"],
 
+    "@madarch/plugin-note": ["@madarch/plugin-note@workspace:plugins/entity/note"],
+
     "@madarch/plugin-open-question": ["@madarch/plugin-open-question@workspace:plugins/entity/open-question"],
 
     "@madarch/plugin-operation-receipts": ["@madarch/plugin-operation-receipts@workspace:plugins/storage/operation-receipts"],
 
     "@madarch/plugin-operations": ["@madarch/plugin-operations@workspace:plugins/platform/operations"],
+
+    "@madarch/plugin-organization": ["@madarch/plugin-organization@workspace:plugins/entity/organization"],
 
     "@madarch/plugin-page-automations": ["@madarch/plugin-page-automations@workspace:plugins/page/automations"],
 
@@ -2357,13 +2827,21 @@
 
     "@madarch/plugin-person": ["@madarch/plugin-person@workspace:plugins/entity/person"],
 
+    "@madarch/plugin-persona": ["@madarch/plugin-persona@workspace:plugins/entity/persona"],
+
     "@madarch/plugin-pg-boss": ["@madarch/plugin-pg-boss@workspace:plugins/queue/pg-boss"],
 
     "@madarch/plugin-postgres": ["@madarch/plugin-postgres@workspace:plugins/storage/postgres"],
 
+    "@madarch/plugin-practice": ["@madarch/plugin-practice@workspace:plugins/entity/practice"],
+
+    "@madarch/plugin-product": ["@madarch/plugin-product@workspace:plugins/entity/product"],
+
     "@madarch/plugin-product-management": ["@madarch/plugin-product-management@workspace:plugins/preset/product-management"],
 
     "@madarch/plugin-provenance-badge": ["@madarch/plugin-provenance-badge@workspace:plugins/ui/provenance-badge"],
+
+    "@madarch/plugin-pull-request": ["@madarch/plugin-pull-request@workspace:plugins/entity/pull-request"],
 
     "@madarch/plugin-release": ["@madarch/plugin-release@workspace:plugins/entity/release"],
 
@@ -2375,6 +2853,12 @@
 
     "@madarch/plugin-requirement": ["@madarch/plugin-requirement@workspace:plugins/entity/requirement"],
 
+    "@madarch/plugin-review-finding": ["@madarch/plugin-review-finding@workspace:plugins/entity/review-finding"],
+
+    "@madarch/plugin-risk": ["@madarch/plugin-risk@workspace:plugins/entity/risk"],
+
+    "@madarch/plugin-role": ["@madarch/plugin-role@workspace:plugins/entity/role"],
+
     "@madarch/plugin-rule": ["@madarch/plugin-rule@workspace:plugins/entity/rule"],
 
     "@madarch/plugin-rule-check": ["@madarch/plugin-rule-check@workspace:plugins/entity/rule-check"],
@@ -2383,11 +2867,15 @@
 
     "@madarch/plugin-scenario-step": ["@madarch/plugin-scenario-step@workspace:plugins/entity/scenario-step"],
 
+    "@madarch/plugin-screen": ["@madarch/plugin-screen@workspace:plugins/entity/screen"],
+
     "@madarch/plugin-search": ["@madarch/plugin-search@workspace:plugins/ui/search"],
 
     "@madarch/plugin-service": ["@madarch/plugin-service@workspace:plugins/entity/service"],
 
     "@madarch/plugin-sidebar": ["@madarch/plugin-sidebar@workspace:plugins/nav/sidebar"],
+
+    "@madarch/plugin-skill": ["@madarch/plugin-skill@workspace:plugins/entity/skill"],
 
     "@madarch/plugin-software-system": ["@madarch/plugin-software-system@workspace:plugins/entity/software-system"],
 
@@ -2415,6 +2903,10 @@
 
     "@madarch/plugin-task": ["@madarch/plugin-task@workspace:plugins/entity/task"],
 
+    "@madarch/plugin-team": ["@madarch/plugin-team@workspace:plugins/entity/team"],
+
+    "@madarch/plugin-technical-debt": ["@madarch/plugin-technical-debt@workspace:plugins/entity/technical-debt"],
+
     "@madarch/plugin-technology": ["@madarch/plugin-technology@workspace:plugins/entity/technology"],
 
     "@madarch/plugin-telemetry": ["@madarch/plugin-telemetry@workspace:plugins/platform/telemetry"],
@@ -2429,7 +2921,11 @@
 
     "@madarch/plugin-translation": ["@madarch/plugin-translation@workspace:plugins/platform/translation"],
 
+    "@madarch/plugin-ui-action-binding": ["@madarch/plugin-ui-action-binding@workspace:plugins/ui/action-binding"],
+
     "@madarch/plugin-ui-alert": ["@madarch/plugin-ui-alert@workspace:plugins/ui/alert"],
+
+    "@madarch/plugin-ui-automation-workspace": ["@madarch/plugin-ui-automation-workspace@workspace:plugins/ui/automation-workspace"],
 
     "@madarch/plugin-ui-badge": ["@madarch/plugin-ui-badge@workspace:plugins/ui/badge"],
 
@@ -2449,25 +2945,29 @@
 
     "@madarch/plugin-ui-code-frame": ["@madarch/plugin-ui-code-frame@workspace:plugins/ui/code-frame"],
 
+    "@madarch/plugin-ui-collection-actions": ["@madarch/plugin-ui-collection-actions@workspace:plugins/ui/collection-actions"],
+
+    "@madarch/plugin-ui-collection-entry": ["@madarch/plugin-ui-collection-entry@workspace:plugins/ui/collection-entry"],
+
+    "@madarch/plugin-ui-collection-message": ["@madarch/plugin-ui-collection-message@workspace:plugins/ui/collection-message"],
+
+    "@madarch/plugin-ui-collection-page": ["@madarch/plugin-ui-collection-page@workspace:plugins/ui/collection-page"],
+
+    "@madarch/plugin-ui-collection-projection": ["@madarch/plugin-ui-collection-projection@workspace:plugins/ui/collection-projection"],
+
+    "@madarch/plugin-ui-collection-tools": ["@madarch/plugin-ui-collection-tools@workspace:plugins/ui/collection-tools"],
+
     "@madarch/plugin-ui-collection-view": ["@madarch/plugin-ui-collection-view@workspace:plugins/ui/collection-view"],
 
+    "@madarch/plugin-ui-component": ["@madarch/plugin-ui-component@workspace:plugins/entity/ui-component"],
+
     "@madarch/plugin-ui-component-inspector": ["@madarch/plugin-ui-component-inspector@workspace:plugins/ui/component-inspector"],
-    "@madarch/plugin-ui-action-binding": ["@madarch/plugin-ui-action-binding@workspace:plugins/ui/action-binding"],
-
-    "@madarch/plugin-ui-criteria-list": ["@madarch/plugin-ui-criteria-list@workspace:plugins/ui/criteria-list"],
-
-    "@madarch/plugin-ui-field-heading": ["@madarch/plugin-ui-field-heading@workspace:plugins/ui/field-heading"],
-
-    "@madarch/plugin-ui-record-header": ["@madarch/plugin-ui-record-header@workspace:plugins/ui/record-header"],
-
-    "@madarch/plugin-ui-record-summary": ["@madarch/plugin-ui-record-summary@workspace:plugins/ui/record-summary"],
-
-    "@madarch/plugin-ui-record-trail": ["@madarch/plugin-ui-record-trail@workspace:plugins/ui/record-trail"],
-
 
     "@madarch/plugin-ui-confirmation-panel": ["@madarch/plugin-ui-confirmation-panel@workspace:plugins/ui/confirmation-panel"],
 
     "@madarch/plugin-ui-copy-key": ["@madarch/plugin-ui-copy-key@workspace:plugins/ui/copy-key"],
+
+    "@madarch/plugin-ui-criteria-list": ["@madarch/plugin-ui-criteria-list@workspace:plugins/ui/criteria-list"],
 
     "@madarch/plugin-ui-date-time-field": ["@madarch/plugin-ui-date-time-field@workspace:plugins/ui/date-time-field"],
 
@@ -2477,6 +2977,8 @@
 
     "@madarch/plugin-ui-dependency-view": ["@madarch/plugin-ui-dependency-view@workspace:plugins/ui/dependency-view"],
 
+    "@madarch/plugin-ui-detail-inspector": ["@madarch/plugin-ui-detail-inspector@workspace:plugins/ui/detail-inspector"],
+
     "@madarch/plugin-ui-diagram-frame": ["@madarch/plugin-ui-diagram-frame@workspace:plugins/ui/diagram-frame"],
 
     "@madarch/plugin-ui-dialog": ["@madarch/plugin-ui-dialog@workspace:plugins/ui/dialog"],
@@ -2485,7 +2987,17 @@
 
     "@madarch/plugin-ui-dropdown-menu": ["@madarch/plugin-ui-dropdown-menu@workspace:plugins/ui/dropdown-menu"],
 
+    "@madarch/plugin-ui-entity-page": ["@madarch/plugin-ui-entity-page@workspace:plugins/ui/entity-page"],
+
+    "@madarch/plugin-ui-entity-row": ["@madarch/plugin-ui-entity-row@workspace:plugins/ui/entity-row"],
+
+    "@madarch/plugin-ui-entity-workspace": ["@madarch/plugin-ui-entity-workspace@workspace:plugins/ui/entity-workspace"],
+
+    "@madarch/plugin-ui-event-feed": ["@madarch/plugin-ui-event-feed@workspace:plugins/ui/event-feed"],
+
     "@madarch/plugin-ui-evidence-panel": ["@madarch/plugin-ui-evidence-panel@workspace:plugins/ui/evidence-panel"],
+
+    "@madarch/plugin-ui-field-heading": ["@madarch/plugin-ui-field-heading@workspace:plugins/ui/field-heading"],
 
     "@madarch/plugin-ui-file-card": ["@madarch/plugin-ui-file-card@workspace:plugins/ui/file-card"],
 
@@ -2517,13 +3029,35 @@
 
     "@madarch/plugin-ui-plugin-switch": ["@madarch/plugin-ui-plugin-switch@workspace:plugins/ui/plugin-switch"],
 
+    "@madarch/plugin-ui-progress-breakdown": ["@madarch/plugin-ui-progress-breakdown@workspace:plugins/ui/progress-breakdown"],
+
+    "@madarch/plugin-ui-progress-summary": ["@madarch/plugin-ui-progress-summary@workspace:plugins/ui/progress-summary"],
+
     "@madarch/plugin-ui-radio-group": ["@madarch/plugin-ui-radio-group@workspace:plugins/ui/radio-group"],
 
     "@madarch/plugin-ui-reader-role-switcher": ["@madarch/plugin-ui-reader-role-switcher@workspace:plugins/ui/reader-role-switcher"],
 
     "@madarch/plugin-ui-reading-content": ["@madarch/plugin-ui-reading-content@workspace:plugins/ui/reading-content"],
 
+    "@madarch/plugin-ui-reading-page": ["@madarch/plugin-ui-reading-page@workspace:plugins/ui/reading-page"],
+
+    "@madarch/plugin-ui-reading-route": ["@madarch/plugin-ui-reading-route@workspace:plugins/ui/reading-route"],
+
+    "@madarch/plugin-ui-reading-workspace": ["@madarch/plugin-ui-reading-workspace@workspace:plugins/ui/reading-workspace"],
+
+    "@madarch/plugin-ui-record-header": ["@madarch/plugin-ui-record-header@workspace:plugins/ui/record-header"],
+
+    "@madarch/plugin-ui-record-inspector": ["@madarch/plugin-ui-record-inspector@workspace:plugins/ui/record-inspector"],
+
+    "@madarch/plugin-ui-record-picker": ["@madarch/plugin-ui-record-picker@workspace:plugins/ui/record-picker"],
+
+    "@madarch/plugin-ui-record-summary": ["@madarch/plugin-ui-record-summary@workspace:plugins/ui/record-summary"],
+
+    "@madarch/plugin-ui-record-trail": ["@madarch/plugin-ui-record-trail@workspace:plugins/ui/record-trail"],
+
     "@madarch/plugin-ui-relations": ["@madarch/plugin-ui-relations@workspace:plugins/ui/relations"],
+
+    "@madarch/plugin-ui-schema-view": ["@madarch/plugin-ui-schema-view@workspace:plugins/ui/schema-view"],
 
     "@madarch/plugin-ui-segmented-bar": ["@madarch/plugin-ui-segmented-bar@workspace:plugins/ui/segmented-bar"],
 
@@ -2540,6 +3074,10 @@
     "@madarch/plugin-ui-skeleton": ["@madarch/plugin-ui-skeleton@workspace:plugins/ui/skeleton"],
 
     "@madarch/plugin-ui-stack": ["@madarch/plugin-ui-stack@workspace:plugins/ui/stack"],
+
+    "@madarch/plugin-ui-stage-item": ["@madarch/plugin-ui-stage-item@workspace:plugins/ui/stage-item"],
+
+    "@madarch/plugin-ui-stage-list": ["@madarch/plugin-ui-stage-list@workspace:plugins/ui/stage-list"],
 
     "@madarch/plugin-ui-statement-link": ["@madarch/plugin-ui-statement-link@workspace:plugins/ui/statement-link"],
 
@@ -2559,6 +3097,12 @@
 
     "@madarch/plugin-ui-tooltip": ["@madarch/plugin-ui-tooltip@workspace:plugins/ui/tooltip"],
 
+    "@madarch/plugin-ui-trace-tree": ["@madarch/plugin-ui-trace-tree@workspace:plugins/ui/trace-tree"],
+
+    "@madarch/plugin-ui-type-catalog": ["@madarch/plugin-ui-type-catalog@workspace:plugins/ui/type-catalog"],
+
+    "@madarch/plugin-ui-type-definition": ["@madarch/plugin-ui-type-definition@workspace:plugins/ui/type-definition"],
+
     "@madarch/plugin-ui-typography": ["@madarch/plugin-ui-typography@workspace:plugins/ui/typography"],
 
     "@madarch/plugin-ui-view-description": ["@madarch/plugin-ui-view-description@workspace:plugins/ui/view-description"],
@@ -2571,9 +3115,17 @@
 
     "@madarch/plugin-ui-view-tools": ["@madarch/plugin-ui-view-tools@workspace:plugins/ui/view-tools"],
 
+    "@madarch/plugin-ui-work-collection": ["@madarch/plugin-ui-work-collection@workspace:plugins/ui/work-collection"],
+
+    "@madarch/plugin-ui-work-view": ["@madarch/plugin-ui-work-view@workspace:plugins/ui/work-view"],
+
     "@madarch/plugin-ui-workspace-navigation": ["@madarch/plugin-ui-workspace-navigation@workspace:plugins/ui/workspace-navigation"],
 
+    "@madarch/plugin-ui-workspace-settings": ["@madarch/plugin-ui-workspace-settings@workspace:plugins/ui/workspace-settings"],
+
     "@madarch/plugin-use-case": ["@madarch/plugin-use-case@workspace:plugins/entity/use-case"],
+
+    "@madarch/plugin-user-story": ["@madarch/plugin-user-story@workspace:plugins/entity/user-story"],
 
     "@madarch/plugin-web": ["@madarch/plugin-web@workspace:plugins/interface/web"],
 
@@ -2739,6 +3291,22 @@
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.2", "", {}, "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="],
 
+    "@shikijs/core": ["@shikijs/core@4.8.2", "", { "dependencies": { "@shikijs/primitive": "4.8.2", "@shikijs/types": "4.8.2", "@shikijs/vscode-textmate": "^10.1.0", "@types/hast": "^3.0.5", "hast-util-to-html": "^9.0.7" } }, "sha512-rMESIYZqufQXLjyBv2L+wZyXLmzS7/GEs0+XMCbiVO9jEBSYWWXZ83HZvCMtJPyrDQ0yQgUafBGQQa2//Hd9Rg=="],
+
+    "@shikijs/engine-javascript": ["@shikijs/engine-javascript@4.8.2", "", { "dependencies": { "@shikijs/types": "4.8.2", "@shikijs/vscode-textmate": "^10.1.0", "oniguruma-to-es": "^4.3.6" } }, "sha512-tcSrfkfTyEhDWTQfELVwN44Mnn0oDsjJ0mPEZlblkw7h+zlwusImgMnPqXHclwtoKBaClXJzgWLJj1BUPHarbQ=="],
+
+    "@shikijs/engine-oniguruma": ["@shikijs/engine-oniguruma@4.8.2", "", { "dependencies": { "@shikijs/types": "4.8.2", "@shikijs/vscode-textmate": "^10.1.0" } }, "sha512-gmzIrXk7LHQR7X8OzvLy18KKPNEPMySj9DRuwDWNJCEYCEpzBClj916FJBEPGo82tjWBiAT1LIWIvIsIbRC91Q=="],
+
+    "@shikijs/langs": ["@shikijs/langs@4.8.2", "", { "dependencies": { "@shikijs/types": "4.8.2" } }, "sha512-DwvaeTvHw9wx3FpM6rhNWomAHaf2NdaLgip2vQPGPzisNBUdhw0M4Emg1ZxoqRRQ3KxrvEDdGcFiMgSxo6/0ow=="],
+
+    "@shikijs/primitive": ["@shikijs/primitive@4.8.2", "", { "dependencies": { "@shikijs/types": "4.8.2", "@shikijs/vscode-textmate": "^10.1.0", "@types/hast": "^3.0.5" } }, "sha512-ZN7mPn4grhOTThKby24l8YcztnZ7WRxTTI3SNTGsdLN6htm6RCy4eA2EstpeMdP785lDNQUCN5AUIl/y6PJUrA=="],
+
+    "@shikijs/themes": ["@shikijs/themes@4.8.2", "", { "dependencies": { "@shikijs/types": "4.8.2" } }, "sha512-8B2Q36LFX7PoESCpaa72sf/xjLp3rCgji2i6KYLu3rDZqQ9Y3ZZZaahWDxxLp/uT5twpigBWnzY3ld829KrLzQ=="],
+
+    "@shikijs/types": ["@shikijs/types@4.8.2", "", { "dependencies": { "@shikijs/vscode-textmate": "^10.1.0", "@types/hast": "^3.0.5" } }, "sha512-j1C8J7ZlbQSzjye9hN28dYqO5NZw4D3ri8MQ8GdAThSqpk7Ib1QEKaV6s9LB3RZJfwFGeH4CGnaIWX8pBG90yA=="],
+
+    "@shikijs/vscode-textmate": ["@shikijs/vscode-textmate@10.1.0", "", {}, "sha512-cVBuhDQjBZaNMTwBquYfPydrUP+E3hE6oYGasx8h6ZrODIM7/r+gxLDXdd66oszbrggZHEntdE6j+5gYIVyMWQ=="],
+
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
     "@tybys/wasm-util": ["@tybys/wasm-util@0.10.5", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA=="],
@@ -2811,9 +3379,15 @@
 
     "@types/geojson": ["@types/geojson@7946.0.16", "", {}, "sha512-6C8nqWur3j98U6+lXDfTUWIfgvZU+EumvpHKcYjujKH7woYyLj2sUmff0tRhrqM7BohUw7Pz3ZB1jj2gW9Fvmg=="],
 
+    "@types/hast": ["@types/hast@3.0.5", "", { "dependencies": { "@types/unist": "*" } }, "sha512-rp/ezSWaD1m44dPKICGhiskI13nVr7qTloFwDa/IYkhhf5nzwP+zIQcIJh3WIFSBOy/H1PzB40jPjMDksN4F+g=="],
+
     "@types/json-schema": ["@types/json-schema@7.0.15", "", {}, "sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA=="],
 
+    "@types/mdast": ["@types/mdast@4.0.4", "", { "dependencies": { "@types/unist": "*" } }, "sha512-kGaNbPh1k7AFzgpud/gMdvIm5xuECykRR+JnWKQno9TAXVa6WIVCGTPvYGekIDL4uwCZQSYbUxNBSb1aUo79oA=="],
+
     "@types/node": ["@types/node@22.15.3", "", { "dependencies": { "undici-types": "~6.21.0" } }, "sha512-lX7HFZeHf4QG/J7tBZqrCAXwz9J5RD56Y6MpP0eJkka8p+K0RY/yBTW7CYFJ4VGCclxqOLKmiGP5juQc6MKgcw=="],
+
+    "@types/pegjs": ["@types/pegjs@0.10.6", "", {}, "sha512-eLYXDbZWXh2uxf+w8sXS8d6KSoXTswfps6fvCUuVAGN8eRpfe7h9eSRydxiSJvo9Bf+GzifsDOr9TMQlmJdmkw=="],
 
     "@types/pg": ["@types/pg@8.23.1", "", { "dependencies": { "@types/node": "*", "pg-protocol": "*", "pg-types": "^2.2.0" } }, "sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A=="],
 
@@ -2822,6 +3396,8 @@
     "@types/react-dom": ["@types/react-dom@19.3.0", "", { "peerDependencies": { "@types/react": "^19.3.0" } }, "sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q=="],
 
     "@types/trusted-types": ["@types/trusted-types@2.0.7", "", {}, "sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw=="],
+
+    "@types/unist": ["@types/unist@3.0.3", "", {}, "sha512-ko/gIFJRv177XgZsZcBwnqJN5x/Gien8qNOn0D5bQU/zAzVf9Zt3BlcUiLqhV9y4ARk0GbT3tnUiPNgnTXzc/Q=="],
 
     "@types/whatwg-mimetype": ["@types/whatwg-mimetype@3.0.2", "", {}, "sha512-c2AKvDT8ToxLIOUlN51gTiHXflsfIFisS4pO7pDPoKouJCESkhZnEy623gwP9laCy5lnLDAw1vAzu2vM2YLOrA=="],
 
@@ -2846,6 +3422,8 @@
     "@typescript-eslint/utils": ["@typescript-eslint/utils@8.55.0", "", { "dependencies": { "@eslint-community/eslint-utils": "^4.9.1", "@typescript-eslint/scope-manager": "8.55.0", "@typescript-eslint/types": "8.55.0", "@typescript-eslint/typescript-estree": "8.55.0" }, "peerDependencies": { "eslint": "^8.57.0 || ^9.0.0", "typescript": ">=4.8.4 <6.0.0" } }, "sha512-BqZEsnPGdYpgyEIkDC1BadNY8oMwckftxBT+C8W0g1iKPdeqKZBtTfnvcq0nf60u7MkjFO8RBvpRGZBPw4L2ow=="],
 
     "@typescript-eslint/visitor-keys": ["@typescript-eslint/visitor-keys@8.55.0", "", { "dependencies": { "@typescript-eslint/types": "8.55.0", "eslint-visitor-keys": "^4.2.1" } }, "sha512-AxNRwEie8Nn4eFS1FzDMJWIISMGoXMb037sgCBJ3UR6o0fQTzr2tqN9WT+DkWJPhIdQCfV7T6D387566VtnCJA=="],
+
+    "@ungap/structured-clone": ["@ungap/structured-clone@1.4.1", "", {}, "sha512-Xbfi8Fb8nlnv2fxnjYiTB2lBaeXxMK6v7n+mQsSAZ6F1I8GA8Bv5j01/rjIPswXU2tRL34ZdWBqMYDpGxPpNcA=="],
 
     "@upsetjs/venn.js": ["@upsetjs/venn.js@2.0.0", "", { "optionalDependencies": { "d3-selection": "^3.0.0", "d3-transition": "^3.0.1" } }, "sha512-WbBhLrooyePuQ1VZxrJjtLvTc4NVfpOyKx0sKqioq9bX1C1m7Jgykkn8gLrtwumBioXIqam8DLxp88Adbue6Hw=="],
 
@@ -2873,6 +3451,8 @@
 
     "balanced-match": ["balanced-match@1.0.2", "", {}, "sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw=="],
 
+    "big-integer": ["big-integer@1.6.52", "", {}, "sha512-QxD8cf2eVqJOOz63z6JIN9BzvVs/dlySa5HGSBH5xtR8dPteIRQnBxxKqkNTiT6jbDTF6jAfrd4oMcND9RGbQg=="],
+
     "brace-expansion": ["brace-expansion@1.1.22", "", { "dependencies": { "balanced-match": "^1.0.0", "concat-map": "0.0.1" } }, "sha512-CKLDTuSsN0+r1ThM0WkzzBI7dnPI6xEGfa/JnVYIK9JNBA1N1NyPwXVHor//NKD/y3sDxp764sZdLhFK7pH8XQ=="],
 
     "braces": ["braces@3.0.3", "", { "dependencies": { "fill-range": "^7.1.1" } }, "sha512-yQbXgO/OSZVD2IsiLlro+7Hf6Q18EJrKSEsdoMzKePKXct3gvD8oLcOQdIzGupr5Fj+EDe8gO/lxc1BzfMpxvA=="],
@@ -2885,7 +3465,13 @@
 
     "callsites": ["callsites@3.1.0", "", {}, "sha512-P8BjAsXvZS+VIDUI11hHCQEv74YT67YUi5JJFNWIqL235sBmjX4+qx9Muvls5ivyNENctx46xQLQ3aTuE7ssaQ=="],
 
+    "ccount": ["ccount@2.0.1", "", {}, "sha512-eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg=="],
+
     "chalk": ["chalk@4.1.2", "", { "dependencies": { "ansi-styles": "^4.1.0", "supports-color": "^7.1.0" } }, "sha512-oKnbhFyRIXpUuez8iBMmyEa4nbj4IOQyuhc/wy9kY7/WVPcwIO9VA668Pu8RkO7+0G76SLROeyw9CpQ061i4mA=="],
+
+    "character-entities-html4": ["character-entities-html4@2.1.0", "", {}, "sha512-1v7fgQRj6hnSwFpq1Eu0ynr/CDEw0rXo2B61qXrLNdHZmPKgb7fqS1a2JwF0rISo9q77jDI8VMEHoApn8qDoZA=="],
+
+    "character-entities-legacy": ["character-entities-legacy@3.0.0", "", {}, "sha512-RpPp0asT/6ufRm//AJVwpViZbGM/MkjQFxJccQRHmISF/22NBtsHqAWmL+/pmkPWoIUJdWyeVleTl1wydHATVQ=="],
 
     "chevrotain": ["chevrotain@11.1.2", "", { "dependencies": { "@chevrotain/cst-dts-gen": "11.1.2", "@chevrotain/gast": "11.1.2", "@chevrotain/regexp-to-ast": "11.1.2", "@chevrotain/types": "11.1.2", "@chevrotain/utils": "11.1.2", "lodash-es": "4.17.23" } }, "sha512-opLQzEVriiH1uUQ4Kctsd49bRoFDXGGSC4GUqj7pGyxM3RehRhvTlZJc1FL/Flew2p5uwxa1tUDWKzI4wNM8pg=="],
 
@@ -2896,6 +3482,8 @@
     "color-convert": ["color-convert@2.0.1", "", { "dependencies": { "color-name": "~1.1.4" } }, "sha512-RRECPsj7iu/xb5oKYcsFHSppFNnsj/52OVTRKb4zP5onXwVF3zVmmToNcOfGC+CRDpfK/U584fMg38ZHCaElKQ=="],
 
     "color-name": ["color-name@1.1.4", "", {}, "sha512-dOy+3AuW3a2wNbZHIuMZpTcgjGuLU/uBL/ubcZF9OXbDo8ff4O8yVp5Bf0efS8uEoYo5q4Fx7dY9OgQGXgAsQA=="],
+
+    "comma-separated-tokens": ["comma-separated-tokens@2.0.3", "", {}, "sha512-Fu4hJdvzeylCfQPp9SGWidpzrMs7tTrlu6Vb8XGaRGck8QSNZJJp538Wrb60Lax4fPwR64ViY468OIUTbRlGZg=="],
 
     "commander": ["commander@14.0.2", "", {}, "sha512-TywoWNNRbhoD0BXs1P3ZEScW8W5iKrnbithIl0YH+uCmBd0QpPOA8yc82DS3BIE5Ma6FnBVUsJ7wVUDz4dvOWQ=="],
 
@@ -2993,9 +3581,13 @@
 
     "dependency-cruiser": ["dependency-cruiser@17.3.2", "", { "dependencies": { "acorn": "8.15.0", "acorn-jsx": "5.3.2", "acorn-jsx-walk": "2.0.0", "acorn-loose": "8.5.2", "acorn-walk": "8.3.4", "ajv": "8.17.1", "commander": "14.0.2", "enhanced-resolve": "5.18.3", "ignore": "7.0.5", "interpret": "3.1.1", "is-installed-globally": "1.0.0", "json5": "2.2.3", "memoize": "10.2.0", "picomatch": "4.0.3", "prompts": "2.4.2", "rechoir": "0.8.0", "safe-regex": "2.1.1", "semver": "7.7.3", "tsconfig-paths-webpack-plugin": "4.2.0", "watskeburt": "5.0.0" }, "bin": { "depcruise": "bin/dependency-cruise.mjs", "depcruise-fmt": "bin/depcruise-fmt.mjs", "dependency-cruise": "bin/dependency-cruise.mjs", "depcruise-baseline": "bin/depcruise-baseline.mjs", "dependency-cruiser": "bin/dependency-cruise.mjs", "depcruise-wrap-stream-in-html": "bin/wrap-stream-in-html.mjs" } }, "sha512-1xx1Q1i7WuW85W1x1cLFcl4L5bjW5bT+qBm6kwnAdIHDA87x/gU7NWKknpBWMilX2lQphxtB1VeU3GVOj3wYqw=="],
 
+    "dequal": ["dequal@2.0.3", "", {}, "sha512-0je+qPKHEMohvfRTCEo3CrPG6cAzAYgmzKyxRiYSSDkS6eGJdyVJm7WaYA5ECaAD9wLB2T4EEeymA5aFVcYXCA=="],
+
     "detect-libc": ["detect-libc@2.1.2", "", {}, "sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ=="],
 
     "detect-node-es": ["detect-node-es@1.1.0", "", {}, "sha512-ypdmJU/TbBby2Dxibuv7ZLW3Bs1QEmM7nHjEANfohJLvE0XVujisn1qPJcZxg+qDucsr+bP6fLD1rPS3AhJ7EQ=="],
+
+    "devlop": ["devlop@1.1.0", "", { "dependencies": { "dequal": "^2.0.0" } }, "sha512-RWmIqhcFf1lRYBvNmr7qTNuyCt/7/ns2jbpp1+PalgE/rDQcBT0fioSMUpJ93irlUhC5hrg4cYqe6U+0ImW0rA=="],
 
     "dompurify": ["dompurify@3.3.3", "", { "optionalDependencies": { "@types/trusted-types": "^2.0.7" } }, "sha512-Oj6pzI2+RqBfFG+qOaOLbFXLQ90ARpcGG6UePL82bJLtdsa6CYJD7nmiU8MW9nQNOtCHV3lZ/Bzq1X0QYbBZCA=="],
 
@@ -3086,6 +3678,12 @@
     "has-flag": ["has-flag@4.0.0", "", {}, "sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ=="],
 
     "hasown": ["hasown@2.0.4", "", { "dependencies": { "function-bind": "^1.1.2" } }, "sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A=="],
+
+    "hast-util-to-html": ["hast-util-to-html@9.0.7", "", { "dependencies": { "@types/hast": "^3.0.0", "@types/unist": "^3.0.0", "ccount": "^2.0.0", "comma-separated-tokens": "^2.0.0", "hast-util-whitespace": "^3.0.0", "html-void-elements": "^3.0.0", "mdast-util-to-hast": "^13.0.0", "property-information": "^7.0.0", "space-separated-tokens": "^2.0.0", "stringify-entities": "^4.0.0", "zwitch": "^2.0.4" } }, "sha512-HYNDA3qdnzUPitY/LcQm1nWs8z0cWFNH1Nz09jdI/tXifAqF7h3+jrLl4S/b9Mi4VSjn0Dsn54ctuTV6zhBthA=="],
+
+    "hast-util-whitespace": ["hast-util-whitespace@3.0.0", "", { "dependencies": { "@types/hast": "^3.0.0" } }, "sha512-88JUN06ipLwsnv+dVn+OIYOvAuvBMy/Qoi6O7mQHxdPXpjy+Cd6xRkWwux7DKO+4sYILtLBRIKgsdpS2gQc7qw=="],
+
+    "html-void-elements": ["html-void-elements@3.0.0", "", {}, "sha512-bEqo66MRXsUGxWHV5IP0PUiAWwoEjba4VCzg0LjFJBpchPaTfyfCKTG6bc5F8ucKec3q5y6qOdGyYTSBEvhCrg=="],
 
     "i18next": ["i18next@25.8.18", "", { "dependencies": { "@babel/runtime": "^7.28.6" }, "peerDependencies": { "typescript": "^5" }, "optionalPeers": ["typescript"] }, "sha512-lzY5X83BiL5AP77+9DydbrqkQHFN9hUzWGjqjLpPcp5ZOzuu1aSoKaU3xbBLSjWx9dAzW431y+d+aogxOZaKRA=="],
 
@@ -3189,11 +3787,23 @@
 
     "marked": ["marked@16.4.1", "", { "bin": { "marked": "bin/marked.js" } }, "sha512-ntROs7RaN3EvWfy3EZi14H4YxmT6A5YvywfhO+0pm+cH/dnSQRmdAmoFIc3B9aiwTehyk7pESH4ofyBY+V5hZg=="],
 
+    "mdast-util-to-hast": ["mdast-util-to-hast@13.2.2", "", { "dependencies": { "@types/hast": "^3.0.0", "@types/mdast": "^4.0.0", "@ungap/structured-clone": "^1.0.0", "devlop": "^1.0.0", "micromark-util-sanitize-uri": "^2.0.0", "trim-lines": "^3.0.0", "unist-util-position": "^5.0.0", "unist-util-visit": "^5.0.0", "vfile": "^6.0.0" } }, "sha512-l2pnmOuqs+SGLVpTVXnRLQu5v1AzvDe181404fbXzzqObVxrAnnVxapAP27pUwzLBL/ABIkgUhGlPVU7QSvIFg=="],
+
     "memoize": ["memoize@10.2.0", "", { "dependencies": { "mimic-function": "^5.0.1" } }, "sha512-DeC6b7QBrZsRs3Y02A6A7lQyzFbsQbqgjI6UW0GigGWV+u1s25TycMr0XHZE4cJce7rY/vyw2ctMQqfDkIhUEA=="],
 
     "merge2": ["merge2@1.4.1", "", {}, "sha512-8q7VEgMJW4J8tcfVPy8g09NcQwZdbwFEqhe/WZkoIzjn/3TGDwtOCYtXGxA3O8tPzpczCCDgv+P2P5y00ZJOOg=="],
 
     "mermaid": ["mermaid@12.0.0", "", { "dependencies": { "@braintree/sanitize-url": "^7.1.2", "@iconify/utils": "^3.0.2", "@mermaid-js/parser": "^2.0.0", "@types/d3": "^7.4.3", "@upsetjs/venn.js": "^2.0.0", "chevrotain": "~11.1.2", "cytoscape": "^3.34.0", "cytoscape-cose-bilkent": "^4.1.0", "cytoscape-fcose": "^2.2.0", "d3": "^7.9.0", "d3-sankey": "^0.12.3", "dagre-d3-es": "7.0.14", "dayjs": "^1.11.21", "dompurify": "^3.4.12", "elkjs": "^0.9.3", "es-toolkit": "^1.45.1", "katex": "^0.16.47", "khroma": "^2.1.0", "marked": "^16.3.0", "roughjs": "^4.6.6", "stylis": "^4.3.6", "ts-dedent": "^2.2.0", "uuid": "^11.1.0 || ^12 || ^13 || ^14.0.0" } }, "sha512-/wQXC9iBxoGV8p3erbvaXs9h77VyLDBH6GdayVjj3hEcSQhFU4N1WUhUppotCEqlIxI2pRMwjwBSwTB1MfZBgQ=="],
+
+    "micromark-util-character": ["micromark-util-character@2.1.1", "", { "dependencies": { "micromark-util-symbol": "^2.0.0", "micromark-util-types": "^2.0.0" } }, "sha512-wv8tdUTJ3thSFFFJKtpYKOYiGP2+v96Hvk4Tu8KpCAsTMs6yi+nVmGh1syvSCsaxz45J6Jbw+9DD6g97+NV67Q=="],
+
+    "micromark-util-encode": ["micromark-util-encode@2.0.1", "", {}, "sha512-c3cVx2y4KqUnwopcO9b/SCdo2O67LwJJ/UyqGfbigahfegL9myoEFoDYZgkT7f36T0bLrM9hZTAaAyH+PCAXjw=="],
+
+    "micromark-util-sanitize-uri": ["micromark-util-sanitize-uri@2.0.1", "", { "dependencies": { "micromark-util-character": "^2.0.0", "micromark-util-encode": "^2.0.0", "micromark-util-symbol": "^2.0.0" } }, "sha512-9N9IomZ/YuGGZZmQec1MbgxtlgougxTodVwDzzEouPKo3qFWvymFHWcnDi2vzV1ff6kas9ucW+o3yzJK9YB1AQ=="],
+
+    "micromark-util-symbol": ["micromark-util-symbol@2.0.1", "", {}, "sha512-vs5t8Apaud9N28kgCrRUdEed4UJ+wWNvicHLPxCa9ENlYuAY31M0ETy5y1vA33YoNPDFTghEbnh6efaE8h4x0Q=="],
+
+    "micromark-util-types": ["micromark-util-types@2.0.3", "", {}, "sha512-oxB2Ik03hI0gv+VNn9tnh1t1YEe9MDPptViAEgfdf3YQHsn0pzGTgCdlSCJXcwhqm8phaEuM7zeEu3QQzVBrPg=="],
 
     "micromatch": ["micromatch@4.0.8", "", { "dependencies": { "braces": "^3.0.3", "picomatch": "^2.3.1" } }, "sha512-PXwfBhYu0hBCPw8Dn0E+WDYb7af3dSLVWKi3HGv84IdF4TyFoC0ysxFd0Goxw7nSv4T/PzEJQxsYsEiFCKo2BA=="],
 
@@ -3213,7 +3823,13 @@
 
     "natural-compare": ["natural-compare@1.4.0", "", {}, "sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw=="],
 
+    "node-sql-parser": ["node-sql-parser@5.4.0", "", { "dependencies": { "@types/pegjs": "^0.10.0", "big-integer": "^1.6.48" } }, "sha512-jVe6Z61gPcPjCElPZ6j8llB3wnqGcuQzefim1ERsqIakxnEy5JlzV7XKdO1KmacRG5TKwPc4vJTgSRQ0LfkbFw=="],
+
     "non-error": ["non-error@0.1.0", "", {}, "sha512-TMB1uHiGsHRGv1uYclfhivcnf0/PdFp2pNqRxXjncaAsjYMoisaQJI+SSZCqRq+VliwRTC8tsMQfmrWjDMhkPQ=="],
+
+    "oniguruma-parser": ["oniguruma-parser@0.12.2", "", {}, "sha512-6HVa5oIrgMC6aA6WF6XyyqbhRPJrKR02L20+2+zpDtO5QAzGHAUGw5TKQvwi5vctNnRHkJYmjAhRVQF2EKdTQw=="],
+
+    "oniguruma-to-es": ["oniguruma-to-es@4.3.6", "", { "dependencies": { "oniguruma-parser": "^0.12.2", "regex": "^6.1.0", "regex-recursion": "^6.0.2" } }, "sha512-csuQ9x3Yr0cEIs/Zgx/OEt9iBw9vqIunAPQkx19R/fiMq2oGVTgcMqO/V3Ybqefr1TBvosI6jU539ksaBULJyA=="],
 
     "optionator": ["optionator@0.9.4", "", { "dependencies": { "deep-is": "^0.1.3", "fast-levenshtein": "^2.0.6", "levn": "^0.4.1", "prelude-ls": "^1.2.1", "type-check": "^0.4.0", "word-wrap": "^1.2.5" } }, "sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g=="],
 
@@ -3249,6 +3865,8 @@
 
     "pg-protocol": ["pg-protocol@1.16.1", "", {}, "sha512-p9VOFMiHB/ZbJATetbg+99PxssTVSQRnyuPSQ67mN1+1KBOjZaZ83ZQzltnxPhJwSsC3nwVjJ10DVJlerbFzLg=="],
 
+    "pg-query-emscripten": ["pg-query-emscripten@5.1.0", "", {}, "sha512-H1ZWOzLRddmHuE4GZqFjjo55hA9zMiePz/WDDGANA/EnvILCJps9pcRucyGd+MFvapeYOy6TWSYz6DbtBOaxRQ=="],
+
     "pg-types": ["pg-types@2.2.0", "", { "dependencies": { "pg-int8": "1.0.1", "postgres-array": "~2.0.0", "postgres-bytea": "~1.0.0", "postgres-date": "~1.0.4", "postgres-interval": "^1.1.0" } }, "sha512-qTAAlrEsl8s4OiEQY69wDvcMIdQN6wdz5ojQiOy6YRMuynxenON0O5oCpJI6lshc6scgAY8qvJ2On/p+CXY0GA=="],
 
     "pgpass": ["pgpass@1.0.5", "", { "dependencies": { "split2": "^4.1.0" } }, "sha512-FdW9r/jQZhSeohs1Z3sI1yxFQNFvMcnmfuj4WBMUTxOrAyLMaTcE1aAMBiTlbMNaXvBCQuVi0R7hd8udDSP7ug=="],
@@ -3283,6 +3901,8 @@
 
     "prompts": ["prompts@2.4.2", "", { "dependencies": { "kleur": "^3.0.3", "sisteransi": "^1.0.5" } }, "sha512-NxNv/kLguCA7p3jE8oL2aEBsrJWgAakBpgmgK6lpPWV+WuOmY6r2/zbAVnP+T8bQlA0nzHXSJSJW0Hq7ylaD2Q=="],
 
+    "property-information": ["property-information@7.2.0", "", {}, "sha512-IAtzIB6sUiWaJYrX9smp3V46pBGbBeLFRGdh25kg1334VcBlD8HzhPeNIWQH9zhGmo2itIe25EHt9dQP7G5hmg=="],
+
     "punycode": ["punycode@2.3.1", "", {}, "sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg=="],
 
     "queue-microtask": ["queue-microtask@1.2.3", "", {}, "sha512-NuaNSa6flKT5JaSYQzJok04JzTL1CA6aGhv5rfLW3PgqA+M2ChpZQnAC8h8i4ZFkBS8X5RqkDBHA7r4hej3K9A=="],
@@ -3302,6 +3922,12 @@
     "readdirp": ["readdirp@5.1.1", "", {}, "sha512-Kko+Y5XQ6fM+Ce3dq3m9YGxnacYZYl9cA1wZjaF3Vbry2L3i1qVg8+CAgNPsXRArPMUMCaOR7oa9Nqntc43JKA=="],
 
     "rechoir": ["rechoir@0.8.0", "", { "dependencies": { "resolve": "^1.20.0" } }, "sha512-/vxpCXddiX8NGfGO/mTafwjq4aFa/71pvamip0++IQk3zG8cbCj0fifNPrjjF1XMXUne91jL9OoxmdykoEtifQ=="],
+
+    "regex": ["regex@6.1.0", "", { "dependencies": { "regex-utilities": "^2.3.0" } }, "sha512-6VwtthbV4o/7+OaAF9I5L5V3llLEsoPyq9P1JVXkedTP33c7MfCG0/5NOPcSJn0TzXcG9YUrR0gQSWioew3LDg=="],
+
+    "regex-recursion": ["regex-recursion@6.0.2", "", { "dependencies": { "regex-utilities": "^2.3.0" } }, "sha512-0YCaSCq2VRIebiaUviZNs0cBz1kg5kVS2UKUfNIx8YVs1cN3AV7NTctO5FOKBA+UT2BPJIWZauYHPqJODG50cg=="],
+
+    "regex-utilities": ["regex-utilities@2.3.0", "", {}, "sha512-8VhliFJAWRaUiVvREIiW2NXXTmHs4vMNnSzuJVhscgmGav3g9VDxLrQndI3dZZVVdp0ZO/5v0xmX516/7M9cng=="],
 
     "regexp-tree": ["regexp-tree@0.1.27", "", { "bin": { "regexp-tree": "bin/regexp-tree" } }, "sha512-iETxpjK6YoRWJG5o6hXLwvjYAoW+FEZn9os0PD/b6AP6xQwsa/Y7lCVgIixBbUPMfhu+i2LtdeAqVTgGlQarfA=="],
 
@@ -3341,17 +3967,23 @@
 
     "shebang-regex": ["shebang-regex@3.0.0", "", {}, "sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A=="],
 
+    "shiki": ["shiki@4.8.2", "", { "dependencies": { "@shikijs/core": "4.8.2", "@shikijs/engine-javascript": "4.8.2", "@shikijs/engine-oniguruma": "4.8.2", "@shikijs/langs": "4.8.2", "@shikijs/themes": "4.8.2", "@shikijs/types": "4.8.2", "@shikijs/vscode-textmate": "^10.1.0", "@types/hast": "^3.0.5" } }, "sha512-2lIsVqVzjo8jWNhjCFl1RHKDtDahUz/NhiTKxbOgGb708zUXQOaZDyYl84ADhYOo8KNnRmhp9rP9dsUNCffIqA=="],
+
     "sisteransi": ["sisteransi@1.0.5", "", {}, "sha512-bLGGlR1QxBcynn2d5YmDX4MGjlZvy2MRBDRNHLJ8VI6l6+9FUiyTFNJ0IveOSP0bcXgVDPRcfGqA0pjaqUpfVg=="],
 
     "smol-toml": ["smol-toml@1.9.1", "", {}, "sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ=="],
 
     "source-map-js": ["source-map-js@1.3.0", "", {}, "sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q=="],
 
+    "space-separated-tokens": ["space-separated-tokens@2.0.2", "", {}, "sha512-PEGlAwrG8yXGXRjW32fGbg66JAlOAwbObuqVoJpv/mRgoWDQfgH1wDPvtzWyUSNAXBGSk8h755YDbbcEy3SH2Q=="],
+
     "split2": ["split2@4.2.0", "", {}, "sha512-UcjcJOWknrNkF6PLX83qcHM6KHgVKNkV62Y8a5uYDVv9ydGQVwAHMKqHdJje1VTWpljG0WYpCDhrCdAOYH4TWg=="],
 
     "std-env": ["std-env@4.3.0", "", {}, "sha512-OtU/EgQ1kIm5KwqQpBC6ZEMXrZRui11w8zgfTWp8cdO9B8OaPsbA8bTHO2P+HNo1VlUTGMVBwPhydu6poeXiag=="],
 
     "string-width": ["string-width@4.2.3", "", { "dependencies": { "emoji-regex": "^8.0.0", "is-fullwidth-code-point": "^3.0.0", "strip-ansi": "^6.0.1" } }, "sha512-wKyQRQpjJ0sIp62ErSZdGsjMJWsap5oRNihHhu6G7JVO/9jIB6UyevL+tXuOqrng8j/cxKTWyWUwvSTriiZz/g=="],
+
+    "stringify-entities": ["stringify-entities@4.0.5", "", { "dependencies": { "character-entities-html4": "^2.0.0", "character-entities-legacy": "^3.0.0" } }, "sha512-jNuI2fNNw5ecxrWmgm90R3iH0Kc/94AQwoQWoSUYphWzvmUA2pjFG34H56Z7Z3FkvH3FpYwwewKAa97oQnPFhw=="],
 
     "strip-ansi": ["strip-ansi@6.0.1", "", { "dependencies": { "ansi-regex": "^5.0.1" } }, "sha512-Y38VPSHcqkFrCpFnQ9vuSXmquuv5oXOKpGeT6aGrr3o3Gc9AlVa6JBfUSOCnbxGGZF+/0ooI7KrPuUSztUdU5A=="],
 
@@ -3379,6 +4011,8 @@
 
     "to-regex-range": ["to-regex-range@5.0.1", "", { "dependencies": { "is-number": "^7.0.0" } }, "sha512-65P7iz6X5yEr1cwcgvQxbbIw7Uk3gOy5dIdtZ4rDveLqhrdJP+Li/Hx6tyK0NEb+2GCyneCMJiGqrADCSNk8sQ=="],
 
+    "trim-lines": ["trim-lines@3.0.1", "", {}, "sha512-kRj8B+YHZCc9kQYdWfJB2/oUl9rA99qbowYYBtr4ui4mZyAQ2JpvVBd/6U2YloATfqBhBTSMhTpgBHtU0Mf3Rg=="],
+
     "ts-api-utils": ["ts-api-utils@2.5.0", "", { "peerDependencies": { "typescript": ">=4.8.4" } }, "sha512-OJ/ibxhPlqrMM0UiNHJ/0CKQkoKF243/AEmplt3qpRgkW8VG7IfOS41h7V8TjITqdByHzrjcS/2si+y4lIh8NA=="],
 
     "ts-dedent": ["ts-dedent@2.3.0", "", {}, "sha512-JfJeIHke7y2egdGGgRAvpCwYFUsHlM2gPcrVOxFkznt/4uzQ7HFmvE63iFHVLBJNDuyDOQgijDK/tXH/f6Msjg=="],
@@ -3399,6 +4033,16 @@
 
     "undici-types": ["undici-types@6.21.0", "", {}, "sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ=="],
 
+    "unist-util-is": ["unist-util-is@6.0.1", "", { "dependencies": { "@types/unist": "^3.0.0" } }, "sha512-LsiILbtBETkDz8I9p1dQ0uyRUWuaQzd/cuEeS1hoRSyW5E5XGmTzlwY1OrNzzakGowI9Dr/I8HVaw4hTtnxy8g=="],
+
+    "unist-util-position": ["unist-util-position@5.0.0", "", { "dependencies": { "@types/unist": "^3.0.0" } }, "sha512-fucsC7HjXvkB5R3kTCO7kUjRdrS0BJt3M/FPxmHMBOm8JQi2BsHAHFsy27E0EolP8rp0NzXsJ+jNPyDWvOJZPA=="],
+
+    "unist-util-stringify-position": ["unist-util-stringify-position@4.0.0", "", { "dependencies": { "@types/unist": "^3.0.0" } }, "sha512-0ASV06AAoKCDkS2+xw5RXJywruurpbC4JZSm7nr7MOt1ojAzvyyaO+UxZf18j8FCF6kmzCZKcAgN/yu2gm2XgQ=="],
+
+    "unist-util-visit": ["unist-util-visit@5.2.0", "", { "dependencies": { "@types/unist": "^3.0.0", "unist-util-is": "^6.0.0", "unist-util-visit-parents": "^6.1.0" } }, "sha512-fpsYs/VVoZxfGY9/j3FQpZmN8wdLJaV1Pt38AaJNZu9uKIHcFU3halCdBveEq1HGKO1OEfJY65w1zvoFV1b3qQ=="],
+
+    "unist-util-visit-parents": ["unist-util-visit-parents@6.1.0", "", { "dependencies": { "@types/unist": "^3.0.0", "unist-util-is": "^6.0.0" } }, "sha512-vKXxz6O38sKDj1mtx/k2cWvkkFBuYGx6uGrlzBkVeWCRF/F8sdI0j3Wbkz/5rVNRRuVc8UrgRdbCxNhmYXgP3w=="],
+
     "uri-js": ["uri-js@4.4.1", "", { "dependencies": { "punycode": "^2.1.0" } }, "sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg=="],
 
     "use-callback-ref": ["use-callback-ref@1.3.3", "", { "dependencies": { "tslib": "^2.0.0" }, "peerDependencies": { "@types/react": "*", "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-jQL3lRnocaFtu3V00JToYz/4QkNWswxijDaCVNZRiRTO3HQDLsdu1ZtmIUvV4yPp+rvWm5j0y0TG/S61cuijTg=="],
@@ -3410,6 +4054,10 @@
     "util-deprecate": ["util-deprecate@1.0.2", "", {}, "sha512-EPD5q1uXyFxJpCrLnCc1nHnq3gOa6DZBocAIiI2TaSCA7VCJ1UJDMagCzIkXNsUYfD1daK//LTEQ8xiIbrHtcw=="],
 
     "uuid": ["uuid@14.0.3", "", { "bin": { "uuid": "dist-node/bin/uuid" } }, "sha512-Sc5u1VVln93y1Xnz4R+CunOZc7R9LUcTmhj7Rc7Eg3HVcf7rVn2FOoa812fe0W8p3jD7xeoGSYbfqCGGH2B6xw=="],
+
+    "vfile": ["vfile@6.0.3", "", { "dependencies": { "@types/unist": "^3.0.0", "vfile-message": "^4.0.0" } }, "sha512-KzIbH/9tXat2u30jf+smMwFCsno4wHVdNmzFyL+T/L3UGqqk6JKfVqOFOZEpZSHADH1k40ab6NUIXZq422ov3Q=="],
+
+    "vfile-message": ["vfile-message@4.0.4", "", { "dependencies": { "@types/unist": "^3.0.0", "unist-util-stringify-position": "^4.0.0" } }, "sha512-66ycRswIkNmHH9PHku7ADtv5RVwgIrOcuv3J8Svz6h4qgGRrKVa+9/neuKyJZUXyOpYwLTvS+whZ4R2urHHgQg=="],
 
     "vite": ["vite@8.4.4", "", { "dependencies": { "lightningcss": "^1.33.0", "picomatch": "^4.0.7", "postcss": "^8.5.35", "rolldown": "~1.5.0", "tinyglobby": "^0.2.17" }, "optionalDependencies": { "fsevents": "~2.3.3", "napi-windows-process-start-time": "^0.1.0" }, "peerDependencies": { "@types/node": "^20.19.0 || >=22.12.0", "@vitejs/devtools": "^0.7.1 || ^0.8.0 || ^0.9.0", "esbuild": "^0.27.0 || ^0.28.0", "jiti": ">=1.21.0", "less": "^4.0.0", "sass": "^1.70.0", "sass-embedded": "^1.70.0", "stylus": ">=0.54.8", "sugarss": "^5.0.0", "terser": "^5.16.0", "tsx": "^4.8.1", "yaml": "^2.4.2" }, "optionalPeers": ["@types/node", "@vitejs/devtools", "esbuild", "jiti", "less", "sass", "sass-embedded", "stylus", "sugarss", "terser", "tsx", "yaml"], "bin": { "vite": "bin/vite.js" } }, "sha512-UTXAyqEBRcwJNo562rfFirbxBDHRJg7RbYGBdSDsBp+UyZQqc3aOX39Mi0ga4gPT8T0/9w8lMTaDC/RTaJO+RQ=="],
 
@@ -3440,6 +4088,8 @@
     "yocto-queue": ["yocto-queue@0.1.0", "", {}, "sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q=="],
 
     "zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
+
+    "zwitch": ["zwitch@2.0.4", "", {}, "sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A=="],
 
     "@chevrotain/cst-dts-gen/@chevrotain/types": ["@chevrotain/types@11.1.2", "", {}, "sha512-U+HFai5+zmJCkK86QsaJtoITlboZHBqrVketcO2ROv865xfCMSFpELQoz1GkX5GzME8pTa+3kbKrZHQtI0gdbw=="],
 

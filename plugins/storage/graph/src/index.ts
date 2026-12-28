@@ -4,8 +4,32 @@ import { platformEvents, queue, type PlatformEvents, type Queue } from "@madarch
 import type { Plugin } from "@madarch/plugin-api";
 import { stageAutomationEvents } from "./automation-events.ts";
 import { graphCommitted, stageGraphCommit } from "./live-events.ts";
+import { runNodePageQuery } from "./node-page.ts";
 import * as SQL from "./statements.ts";
 type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
+type Route = (tx: StorageTx, delivery: Parameters<Queue["stage"]>[1][number]) => Promise<boolean>;
+function routedQueue(broker: Queue, tx: StorageTx, route: Route): Queue {
+  const decisions = new Map<string, Promise<boolean>>();
+  return {
+    ...broker,
+    async stage(handle, deliveries) {
+      const selected = [];
+      for (const delivery of deliveries) {
+        const key =
+          delivery.subscriptionId === "translation.event"
+            ? `${delivery.subscriptionId}\0${delivery.event.workspaceId}`
+            : `${delivery.subscriptionId}\0${delivery.event.workspaceId}\0${delivery.event.topic}`;
+        let decision = decisions.get(key);
+        if (!decision) {
+          decision = route(tx, delivery);
+          decisions.set(key, decision);
+        }
+        if (await decision) selected.push(delivery);
+      }
+      if (selected.length) await broker.stage(handle, selected);
+    },
+  };
+}
 type Snapshot = { readonly revision: string; readonly items: readonly Justification[] };
 const MAX_CACHED_GRAPHS = 4;
 const MAX_CACHED_ROWS = 20_000;
@@ -67,6 +91,57 @@ async function readLiveEdges(tx: StorageTx, graphId: string, id: string, at: str
     .filter((r) => !(Date.parse(String(r.valid_from)) > time || Date.parse(String(r.revoked_at)) <= time))
     .map(toJustification);
 }
+async function readGraphRows(tx: StorageTx, graphId: string) {
+  const { rows } = await tx.query(SQL.READ_SNAPSHOT, [graphId, null]);
+  return rows[0]?.id === null ? [] : rows.map(toJustification);
+}
+function normalizedFields(nodeFields: Parameters<NonNullable<GraphStorage["readNodes"]>>[3]) {
+  return nodeFields?.map((p) => ({
+    f: p.field,
+    v: p.ignoreCase ? p.value.trim().toLowerCase() : p.value.trim(),
+    ic: Boolean(p.ignoreCase),
+  }));
+}
+const pageParams = (page?: Parameters<NonNullable<GraphStorage["readNodes"]>>[4]) => [
+  page?.limit ?? null,
+  page?.afterId ?? null,
+];
+function nodeLookup(
+  graphId: string,
+  nodeType: string,
+  nodeFields?: Parameters<NonNullable<GraphStorage["readNodes"]>>[3],
+  page?: Parameters<NonNullable<GraphStorage["readNodes"]>>[4],
+) {
+  const nf = normalizedFields(nodeFields);
+  const indexed = Boolean(nf?.length && nf.every((p) => p.v.length <= 256));
+  const params =
+    indexed && nf
+      ? [graphId, nodeType, nf.map((p) => p.f), nf.map((p) => p.v), nf.map((p) => p.ic)]
+      : [graphId, nodeType];
+  return [indexed ? SQL.SELECT_NODES_BY_FIELDS : SQL.SELECT_NODES, [...params, ...pageParams(page)]] as const;
+}
+function transactionReads(
+  tx: StorageTx,
+  graphId: string,
+): Pick<GraphTransaction, "read" | "readNodes" | "readEdges" | "getByIds"> {
+  return {
+    read: () => readGraphRows(tx, graphId),
+    readNodes: async (type, fields) => (await tx.query(...nodeLookup(graphId, type, fields))).rows.map(toJustification),
+    readEdges: async (id) => (await tx.query(SQL.SELECT_EDGES, [graphId, id])).rows.map(toJustification),
+    getByIds: async (ids) => (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification),
+  };
+}
+function receiptAccess(tx: StorageTx, graphId: string): Pick<GraphTransaction, "updateReceipt" | "receipt"> {
+  return {
+    async updateReceipt(requestId, payload) {
+      await tx.query(SQL.UPDATE_RECEIPT, [graphId, requestId, payload]);
+    },
+    async receipt(requestId) {
+      const payload = (await tx.query(SQL.SELECT_RECEIPT, [graphId, requestId])).rows[0]?.payload;
+      return typeof payload === "string" ? payload : undefined;
+    },
+  };
+}
 function makeGraphTx(
   tx: StorageTx,
   handle: symbol,
@@ -82,7 +157,7 @@ function makeGraphTx(
     hasLiveEdges: async (id, at) => (await liveEdges(id, at)).length > 0,
     orderedEdges: async (id, type, incoming) =>
       (await tx.query(SQL.selectOrderedEdges(incoming), [graphId, id, type])).rows.map(toJustification),
-    getByIds: async (ids) => (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification),
+    ...transactionReads(tx, graphId),
     async upsert(items) {
       await tx.query(SQL.UPSERT_BATCH, [
         graphId,
@@ -92,16 +167,13 @@ function makeGraphTx(
         items.map((i) => i.revokedAt ?? null),
       ]);
     },
-    async receipt(requestId) {
-      const payload = (await tx.query(SQL.SELECT_RECEIPT, [graphId, requestId])).rows[0]?.payload;
-      return typeof payload === "string" ? payload : undefined;
-    },
-    async record(requestId, payload, events) {
+    ...receiptAccess(tx, graphId),
+    async record(requestId, payload, events, dispatch = events) {
       await tx.query(SQL.INSERT_RECEIPT, [graphId, requestId, payload]);
       if (!events?.length) return;
       await svc.eventLog?.append(handle, events);
       if (live) await stageGraphCommit(live, handle, graphId, requestId);
-      if (broker) await stageAutomationEvents(broker, handle, events, isEventRegistered);
+      if (broker) await stageAutomationEvents(broker, handle, dispatch ?? [], isEventRegistered);
     },
   };
 }
@@ -109,7 +181,7 @@ const isRolledBackError = (cause: unknown): cause is Error =>
   cause instanceof Error && (cause as { outcome?: unknown }).outcome === "rolled_back";
 const SQL_DATE =
   "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?(Z|[+-](0[0-9]|1[0-5]):[0-5][0-9])$";
-async function query(svc: Storage, sig: AbortSignal, sql: string, params: unknown[]) {
+async function query(svc: Storage, sig: AbortSignal, sql: string, params: readonly unknown[]) {
   const res = await svc.transaction(sig, async (tx) => (await tx.query(sql, params)).rows);
   if (res.outcome !== "committed") throw new Error("Graph read failed");
   return res.value;
@@ -130,49 +202,98 @@ function countMethods(svc: Storage): Pick<GraphStorage, "countNodes" | "countNod
   const count = createCounter(svc);
   return { countNodesWithRevision: count, countNodes: async (...args) => (await count(...args))?.counts };
 }
+type ReadRows = (signal: AbortSignal, sql: string, params: readonly unknown[]) => Promise<Justification[]>;
+function nodeReader(svc: Storage, read: ReadRows): NonNullable<GraphStorage["readNodes"]> {
+  return (scope, nodeType, signal, fields, page) => {
+    const { graphId } = scope;
+    if (nodeType === undefined) return readUntypedNodes(svc, read, scope, signal, fields);
+    return read(signal, ...nodeLookup(graphId, nodeType, fields, page));
+  };
+}
+function readUntypedNodes(
+  svc: Storage,
+  read: ReadRows,
+  scope: Parameters<GraphStorage["read"]>[0],
+  signal: AbortSignal,
+  fields: Parameters<NonNullable<GraphStorage["readNodes"]>>[3],
+) {
+  const key = fields?.[0];
+  return fields?.length === 1 && key && ["id", "key", "identifier"].includes(key.field) && !key.ignoreCase
+    ? read(signal, SQL.SELECT_NODES_BY_KEY, [scope.graphId, key.value.trim(), key.field])
+    : createSnapshotReader(svc)(scope, signal);
+}
+function prefixUpperBound(prefix: string): string | null {
+  const chars = Array.from(prefix);
+  for (let i = chars.length - 1; i >= 0; i--) {
+    const cp = chars[i]?.codePointAt(0);
+    if (cp === undefined || cp >= 0x10ffff) continue;
+    const next = cp === 0xd7ff ? 0xe000 : cp + 1;
+    return chars.slice(0, i).join("") + String.fromCodePoint(next);
+  }
+  return null;
+}
 function createPgGraphStorage(
   svc: Storage,
   broker?: Queue,
   isEventRegistered?: (topic: string) => boolean,
   live?: PlatformEvents,
+  route?: Route,
 ): GraphStorage {
-  const readTx = async (sig: AbortSignal, sql: string, params: unknown[]) =>
+  const readTx = async (sig: AbortSignal, sql: string, params: readonly unknown[]) =>
     (await query(svc, sig, sql, params)).map(toJustification);
   return {
     async transaction(scope, signal, work) {
       const res = await svc.transaction(signal, async (tx, handle) => {
         await tx.query(SQL.LOCK_GRAPH, ["madarch_graph", scope.graphId]);
-        await work(makeGraphTx(tx, handle, scope.graphId, svc, broker, isEventRegistered, live));
+        const routing = broker && route ? routedQueue(broker, tx, route) : broker;
+        await work(makeGraphTx(tx, handle, scope.graphId, svc, routing, isEventRegistered, live));
       });
       if (res.outcome === "rolled_back" && isRolledBackError(res.cause)) throw res.cause;
       return { outcome: res.outcome };
     },
     read: createSnapshotReader(svc),
     ...countMethods(svc),
-    readNodes({ graphId }, nodeType, signal, nodeFields) {
-      const nf = nodeFields?.map((p) => ({
-        f: p.field,
-        v: p.ignoreCase ? p.value.trim().toLowerCase() : p.value.trim(),
-        ic: Boolean(p.ignoreCase),
-      }));
-      const indexed = Boolean(nf?.length && nf.every((p) => p.v.length <= 256));
-      const params =
-        indexed && nf
-          ? [graphId, nodeType, nf.map((p) => p.f), nf.map((p) => p.v), nf.map((p) => p.ic)]
-          : [graphId, nodeType];
-      return readTx(signal, indexed ? SQL.SELECT_NODES_BY_FIELDS : SQL.SELECT_NODES, params);
-    },
+    readNodes: nodeReader(svc, readTx),
+    readNodePage: (scope, q, at, signal) =>
+      runNodePageQuery(
+        (sig, sql, params) => query(svc, sig, sql, params),
+        toJustification,
+        scope.graphId,
+        q,
+        at,
+        SQL_DATE,
+        signal,
+      ),
     readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
     getByIds: (scope, ids, signal) =>
       ids.length ? readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]) : Promise.resolve([]),
+    getByIdPrefix: (scope, prefix, signal, page) => {
+      if (!prefix.length) return Promise.resolve([]);
+      const upper = prefixUpperBound(prefix);
+      const limit = page?.limit ?? null;
+      const afterId = page?.afterId;
+      const at = page?.at;
+      const params: unknown[] = [scope.graphId, prefix];
+      if (afterId !== undefined) params.push(afterId);
+      if (upper !== null) params.push(upper);
+      params.push(limit);
+      if (at !== undefined) params.push(new Date(at).toISOString(), SQL_DATE);
+      return readTx(signal, SQL.selectByIdPrefix(upper === null, afterId !== undefined, at !== undefined), params);
+    },
     listEvents: (sc, q, sig) =>
       svc.eventLog ? svc.eventLog.list({ workspaceId: sc.graphId, ...q }, sig) : Promise.resolve({ items: [] }),
   };
 }
+const migrationFailed = (error: unknown) =>
+  error instanceof MigrationChecksumMismatchError
+    ? error
+    : new Error("Graph storage migration failed", { cause: error });
+
 export function createPostgresGraphStorage(
   automationEvents = false,
   isEventRegistered?: (topic: string) => boolean,
   live = false,
+  route?: Route,
 ): Plugin {
   return {
     manifest: {
@@ -192,9 +313,9 @@ export function createPostgresGraphStorage(
         await run(SQL.MIGRATION_ID, SQL.MIGRATION_CHECKSUM, [SQL.CREATE_JUSTIFICATIONS_DDL, SQL.CREATE_RECEIPTS_DDL]);
         await run(SQL.REVISION_MIGRATION_ID, SQL.REVISION_MIGRATION_CHECKSUM, SQL.REVISION_DDL);
         await run(SQL.LOOKUP_INDEX_MIGRATION_ID, SQL.LOOKUP_INDEX_MIGRATION_CHECKSUM, SQL.LOOKUP_DDL);
+        await run(SQL.ID_PREFIX_INDEX_MIGRATION_ID, SQL.ID_PREFIX_INDEX_MIGRATION_CHECKSUM, SQL.ID_PREFIX_INDEX_DDL);
       } catch (error) {
-        if (error instanceof MigrationChecksumMismatchError) throw error;
-        throw new Error("Graph storage migration failed", { cause: error });
+        throw migrationFailed(error);
       }
       ctx.provide(
         graphStorage,
@@ -203,6 +324,7 @@ export function createPostgresGraphStorage(
           automationEvents ? ctx.get(queue) : undefined,
           isEventRegistered,
           live ? ctx.get(platformEvents) : undefined,
+          route,
         ),
       );
     },

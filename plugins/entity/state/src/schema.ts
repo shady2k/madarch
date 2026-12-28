@@ -1,13 +1,13 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "state",
   catalogId: "uml.state",
   kind: "uml.state",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "state-",
   titleField: "name",
   summaryField: "stateLabel",
   fields: {

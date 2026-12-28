@@ -61,3 +61,11 @@ export const appendProgress = `INSERT INTO automation_progress (workspace_id, ru
   ON CONFLICT DO NOTHING RETURNING sequence`;
 export const listProgress = `SELECT record FROM automation_progress
   WHERE workspace_id = $1 AND run_id = $2 ORDER BY sequence`;
+
+// Rule edits update this partial index in the same transaction as the rule revision.
+export const activeTopicIndex = `CREATE INDEX automation_rules_active_topic
+  ON automation_rules (workspace_id, (record #>> '{trigger,topic}'), revision)
+  WHERE record->>'enabled' = 'true' AND record #>> '{trigger,topic}' IS NOT NULL`;
+
+export const activeTopicInterest = `SELECT revision FROM automation_rules
+  WHERE workspace_id = $1 AND record->>'enabled' = 'true' AND record #>> '{trigger,topic}' = $2 LIMIT 1`;
