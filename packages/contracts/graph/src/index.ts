@@ -42,6 +42,42 @@ export interface Query {
   /** Restrict results to node facts whose trimmed string fields match all predicates. */
   readonly nodeFields?: readonly { readonly field: string; readonly value: string; readonly ignoreCase?: boolean }[];
 }
+export interface NodeListRelation {
+  readonly originId: string;
+  readonly key: string;
+  readonly direction: "in" | "out";
+}
+export interface NodeListSort {
+  readonly field: string;
+  readonly direction: "asc" | "desc";
+}
+export type NodeListFilter =
+  | {
+      readonly op: "eq" | "neq" | "in" | "contains" | "is-empty" | "not-empty";
+      readonly field: string;
+      readonly value?: unknown;
+    }
+  | {
+      readonly op: "and" | "or";
+      readonly items: readonly NodeListFilter[];
+    };
+export interface NodeListQuery {
+  readonly nodeType: string;
+  readonly asOf?: string;
+  readonly where?: Readonly<Record<string, unknown>>;
+  readonly nodeFields?: readonly { readonly field: string; readonly value: string; readonly ignoreCase?: boolean }[];
+  readonly arrayContains?: readonly { readonly field: string; readonly value: string }[];
+  readonly filter?: NodeListFilter;
+  readonly search?: string;
+  readonly sort?: NodeListSort;
+  readonly relations?: readonly NodeListRelation[];
+  readonly offset: number;
+  readonly limit: number;
+}
+export interface NodeListPage {
+  readonly items: readonly unknown[];
+  readonly total: number;
+}
 export const GRAPH_DEFAULT_LIMIT = 100;
 export const GRAPH_MAX_LIMIT = 500;
 export interface Page {
@@ -159,6 +195,7 @@ export interface GraphStorage {
     nodeFields?: Query["nodeFields"],
     page?: { readonly limit: number; readonly afterId?: string },
   ): Promise<readonly Justification[]>;
+  readNodePage?(scope: Scope, query: NodeListQuery, at: number, signal: AbortSignal): Promise<NodeListPage>;
   readEdges?(scope: Scope, endpointId: string, signal: AbortSignal): Promise<readonly Justification[]>;
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;
   getByIdPrefix?(
@@ -227,6 +264,7 @@ export interface Graph {
   ): Promise<{ readonly items: readonly BatchTranslationTarget[]; readonly nextOffset?: number }>;
   /** An aborted read must not return an unfinished result. */
   read(scope: Scope, query: Query, signal: AbortSignal): Promise<Page>;
+  queryNodes?(scope: Scope, query: NodeListQuery, signal: AbortSignal): Promise<NodeListPage>;
   countNodesWithRevision?(
     scope: Scope,
     types: readonly string[],
@@ -252,6 +290,7 @@ export const graphStorage: ServiceToken<GraphStorage> = {
       countNodes: { 3: "signal" },
       countNodesWithRevision: { 3: "signal" },
       readNodes: { 2: "signal" },
+      readNodePage: { 3: "signal" },
       readEdges: { 2: "signal" },
       getByIds: { 2: "signal" },
       getByIdPrefix: { 2: "signal" },
@@ -268,6 +307,7 @@ export const graph: ServiceToken<Graph> = {
       atomic: { 1: "signal", 2: "callback" },
       apply: { 3: "signal", 5: ["prepare"] },
       read: { 2: "signal" },
+      queryNodes: { 2: "signal" },
       countNodes: { 3: "signal" },
       countNodesWithRevision: { 3: "signal" },
       listEvents: { 2: "signal" },

@@ -1,7 +1,6 @@
-import { relationInputs } from "@madarch/entity-runtime";
+import { closedListSchema, relationInputs } from "@madarch/entity-runtime";
 import {
   choices,
-  closed,
   createInput,
   emptyInput,
   entityProperties,
@@ -27,7 +26,7 @@ const fields = {
 export { emptyInput as emptySchema, idInput as idSchema, searchInput as searchSchema };
 export const createSchema = createInput(fields, ["title"]);
 export const updateSchema = updateInput(fields);
-export const listTasksSchema = closed({
+export const listTasksSchema = closedListSchema({
   ...pageInput,
   status: fields.status,
   priority: fields.priority,

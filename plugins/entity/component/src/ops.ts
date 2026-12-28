@@ -1,5 +1,5 @@
 import { isEntity } from "./store.ts";
-import { readOrderedList, withPage } from "@madarch/entity-runtime";
+import { buildNodeListQuery, readNodePage, readOrderedList, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import { componentId, createOp } from "./fill-ops.ts";
@@ -89,10 +89,23 @@ function getOp(rt: EntityRuntime): OperationSpec {
   });
 }
 async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
-  const input = withPage(raw as Partial<ComponentListInput>);
+  const input = withPage(raw as Partial<ComponentListInput> & Record<string, unknown>);
   const access = checkedScope(rt, ctx);
   const types = ctx.principal.types;
   if (types && !types.includes("*") && !types.includes("component")) return { items: [], total: 0 };
+  if (rt.backend.queryNodes && input.tag === undefined) {
+    const items = [
+      ...(input.componentKind !== undefined
+        ? [{ op: "eq" as const, field: "componentKind", value: input.componentKind }]
+        : []),
+      ...(input.status !== undefined ? [{ op: "eq" as const, field: "status", value: input.status }] : []),
+    ];
+    const extraFilter = items.length ? { op: "and" as const, items } : undefined;
+    const query = buildNodeListQuery("component", input, extraFilter);
+    const result = await readNodePage(rt.backend, access, query, (node) => node as unknown as ComponentEntity);
+    rt.assertActive();
+    return result;
+  }
   const result = await readOrderedList(
     rt.backend,
     access,

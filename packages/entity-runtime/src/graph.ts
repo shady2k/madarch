@@ -1,4 +1,4 @@
-import type { ApplyOutcome, Change, Graph, Query, Scope } from "@madarch/contract-graph";
+import type { ApplyOutcome, Change, Graph, NodeListQuery, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 import type { IdPrefixOverrides } from "./id-prefix.ts";
 export type RecordData = Readonly<Record<string, unknown>>;
@@ -58,6 +58,26 @@ export async function readSnapshot(g: Graph, c: Scope, s: AbortSignal, m = 200, 
     query = (seen.add(cursor), { ...query, cursor });
   }
   throw new Error("Graph pagination limit exceeded");
+}
+export async function readNodePage<T = Node>(
+  graph: Graph,
+  access: Access,
+  query: NodeListQuery,
+  map?: (node: Node) => T,
+): Promise<{ items: T[]; total: number }> {
+  if (!graph.queryNodes) {
+    throw new Error("Graph backend does not support paginated queryNodes");
+  }
+  const page = await graph.queryNodes(access.scope, query, access.signal);
+  access.signal.throwIfAborted();
+  const items: T[] = [];
+  for (const row of page.items) {
+    if (!isRecord(row) || !isRecord(row["value"])) continue;
+    const v = row["value"];
+    if (!isNode(v, row["kind"])) continue;
+    items.push(map ? map(v) : (v as T));
+  }
+  return { items, total: page.total };
 }
 // Offset clients require an exact total and locale-aware ordering. Keep only the
 // requested prefix while visiting graph pages; never build an entity snapshot.
