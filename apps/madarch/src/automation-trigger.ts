@@ -37,6 +37,11 @@ function translationAuthority(
   };
 }
 
+function translationInput(event: TranslateEvent) {
+  if (event.sourceTopic !== "graph.batch.committed") return event.payload;
+  return { batchRequestId: asRecord(event.payload)?.["requestId"] };
+}
+
 export function createTranslationTrigger(host: Host, entityPrefixes: readonly string[]): TranslateFn {
   const reads = [
     "workspace.translation-settings",
@@ -62,7 +67,7 @@ export function createTranslationTrigger(host: Host, entityPrefixes: readonly st
         authority,
         access.permissions,
         "translation.run",
-        event.payload,
+        translationInput(event),
         combined,
         () => {
           revoked.abort();

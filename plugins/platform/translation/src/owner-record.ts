@@ -19,6 +19,16 @@ export type Ctx = {
   readonly scopedInvoke?: Invoke;
 };
 export type OwnerBackend = {
+  listBatchTranslationTargets?(
+    scope: Scope,
+    requestId: string,
+    offset: number,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<{
+    readonly items: readonly { id: string; entityType: string; version: number }[];
+    readonly nextOffset?: number;
+  }>;
   read(scope: Scope, query: Query, signal: AbortSignal): Promise<{ readonly items: readonly unknown[] }>;
   apply(
     scope: Scope,

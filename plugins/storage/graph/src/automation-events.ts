@@ -3,6 +3,7 @@ import type { JsonValue, Queue } from "@madarch/contract-queue";
 
 type Events = NonNullable<Parameters<GraphTransaction["record"]>[2]>;
 const isNodeEvent = (event: Events[number]): boolean => {
+  if (event.topic === "graph.batch.committed") return true;
   if (!event.topic.startsWith("entity.") || !event.entityType) return false;
   const payload = event.payload as { kind?: unknown } | undefined;
   return payload?.kind === "node";

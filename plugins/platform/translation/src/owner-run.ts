@@ -1,7 +1,7 @@
 import type { GraphCallContext } from "./call.ts";
 import { canonicalLocale, isObj, isStr } from "./owner-codec.ts";
 import { parseTranslationSettings } from "./owner-settings.ts";
-import type { Ctx, OwnerOpSpec } from "./owner-record.ts";
+import type { Ctx, OwnerBackend, OwnerOpSpec } from "./owner-record.ts";
 import { sourceLanguage } from "./digest.ts";
 import { translationRunSchema } from "./translation.operation-schemas.ts";
 import type { MarkStaleOutcome, TranslateRecordOutcome } from "./types.ts";
@@ -13,7 +13,12 @@ const SKIPPED: Readonly<Record<string, string>> = {
   skipped_language: "no_languages",
   not_found: "not_found",
 };
-type RunInput = { readonly entityType: string; readonly entityId: string; readonly deleted: boolean };
+type RunInput = {
+  readonly entityType: string;
+  readonly entityId: string;
+  readonly deleted: boolean;
+  readonly sourceVersion?: number;
+};
 type Settings = { readonly contentLanguage: string; readonly translationLanguages: readonly string[] };
 type RunService = {
   translateRecord(
@@ -68,6 +73,7 @@ function callContext(input: RunInput, settings: Settings, context: Ctx, call: Ca
     invoke: call,
     requestId: `translation:${context.runPrincipal?.runId ?? "run"}:${input.entityType}:${input.entityId}`,
     signal: context.signal,
+    ...(input.sourceVersion === undefined ? {} : { sourceVersion: input.sourceVersion }),
   };
 }
 function outcomeValue(input: RunInput, results: readonly TranslateOutcome[]) {
@@ -103,7 +109,37 @@ async function translateAll(svc: RunService, input: RunInput, context: Ctx, call
   }
   return outcomeValue(input, results);
 }
-export function createTranslationRunOp(svc: RunService): OwnerOpSpec {
+function batchReference(raw: unknown) {
+  return isObj(raw) && isStr(raw["batchRequestId"]) ? raw["batchRequestId"] : undefined;
+}
+async function translateBatch(
+  svc: RunService,
+  backend: OwnerBackend | undefined,
+  requestId: string,
+  context: Ctx,
+  call: Call,
+) {
+  if (!backend?.listBatchTranslationTargets) throw new Error("Batch translation targets unavailable");
+  const scope = { graphId: context.workspaceId, subject: context.principal.id, revision: context.revision };
+  let offset: number | undefined = 0;
+  while (offset !== undefined) {
+    context.signal.throwIfAborted();
+    const page = await backend.listBatchTranslationTargets(scope, requestId, offset, 100, context.signal);
+    for (const target of page.items) {
+      const input = {
+        entityId: target.id,
+        entityType: target.entityType,
+        deleted: false,
+        sourceVersion: target.version,
+      };
+      const result = await translateAll(svc, input, context, call);
+      if (result.outcome !== "committed") throw new Error("Batch translation target did not commit");
+    }
+    offset = page.nextOffset;
+  }
+  return { outcome: "committed" as const, value: { status: "completed" } };
+}
+export function createTranslationRunOp(svc: RunService, backend?: OwnerBackend): OwnerOpSpec {
   return {
     name: "translation.run",
     description: "Translate an entity record for all configured target languages after a change event",
@@ -113,19 +149,21 @@ export function createTranslationRunOp(svc: RunService): OwnerOpSpec {
     mode: "write",
     inputSchema: translationRunSchema,
     validate: (raw) => {
-      parseRun(raw);
+      if (!batchReference(raw)) parseRun(raw);
       return true;
     },
     inputDescription: "Event target with entityType and id (or entityId); scoped run authority required",
     inputExample: { entityType: "document", id: "node:doc-1", kind: "entity.updated", version: 2 },
     handler: async (raw, context) => {
-      const input = parseRun(raw);
       if (!context.scopedInvoke || !context.runPrincipal) throw new Error("Operation not found");
       const scoped = context.scopedInvoke;
+      const call: Call = (name, value, signal) => scoped(name, value, signal ?? context.signal);
+      const requestId = batchReference(raw);
+      if (requestId) return translateBatch(svc, backend, requestId, context, call);
+      const input = parseRun(raw);
       const summary = { entityType: input.entityType, entityId: input.entityId };
       if (input.deleted)
         return { outcome: "committed", value: { status: "skipped", reason: "deleted", ...summary, results: [] } };
-      const call: Call = (name, value, signal) => scoped(name, value, signal ?? context.signal);
       return translateAll(svc, input, context, call);
     },
   };
