@@ -14,6 +14,7 @@
   },
   "madarch": {
     "id": "block",
+    "catalogService": true,
     "requires": [
       {
         "name": "graph",

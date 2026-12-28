@@ -59,7 +59,7 @@ async function assertRunForm(host: HTMLElement) {
   const kindBox = host.querySelector<HTMLInputElement>('input[aria-label="Tasks"]');
   assert.ok(kindBox);
   const order = [...(submit.closest("form")?.querySelectorAll('button[type="submit"], input[type="checkbox"]') ?? [])];
-  assert.equal(order[0], submit);
+  assert.equal(order.at(-1), submit);
   assert.match(host.textContent, /Entities/);
   assert.doesNotMatch(host.textContent, /RAW_SPACE/);
   assert.equal(host.querySelector('input[type="text"]'), null);
@@ -424,9 +424,7 @@ function assertDetailsText(host: HTMLElement) {
   const tiles = [...host.querySelectorAll<HTMLElement>('[data-variant="tile"]')].map((tile) =>
     [...tile.querySelectorAll("h3, p")].map((item) => item.textContent.trim()).join("="),
   );
-  for (const tile of ["Created=2", "Updated=1", "Deleted=0", "Up to date=4", "Skipped=0", "Failed=1"]) {
-    assert.ok(tiles.includes(tile), `missing counter tile ${tile}: ${tiles.join(", ")}`);
-  }
+  assert.deepEqual(tiles, ["2=Created", "1=Updated", "0=Deleted", "0=Skipped", "1=Failed"]);
   assert.doesNotMatch(host.textContent, /undefined/);
   assert.match(host.textContent, /Check docs/);
   assert.match(host.textContent, /ADR/);

@@ -1,13 +1,15 @@
 import { localization } from "@madarch/contract-i18n";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import {
   staticCollection,
-  type UiBadgeProps,
   type UiButtonProps,
-  type UiComponentContext,
   type UiCollectionViewProps,
+  type UiComponentContext,
   type UiDependencyViewProps,
-  type UiPageHeaderProps,
+  type UiProgressBreakdownProps,
+  type UiProgressMetric,
+  type UiProgressSegment,
+  type UiRecordInspectorProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { RunProgressSnapshot, TokenUsageRow } from "./run-progress-model.ts";
@@ -40,30 +42,21 @@ function runAction({ snapshot, onStart, onStop, onRestart }: RunProgressProps) {
   return { callback: onRestart, label: t("restart-run") };
 }
 
-function RunProgressHeader(props: RunProgressProps): ReactElement {
-  const { context, snapshot, runsHref } = props;
-  const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const Badge = context.component<UiBadgeProps>("ui.badge");
+function InspectorActions(props: RunProgressProps): ReactElement {
+  const { context, runsHref } = props;
   const Button = context.component<UiButtonProps>("ui.button");
-  const run = snapshot.run;
   const { callback, label } = runAction(props);
   return (
-    <Header
-      title={snapshot.title}
-      badge={run ? <Badge variant="outline">{t(run.status)}</Badge> : undefined}
-      actions={
-        <>
-          <Button href={runsHref} variant="outline">
-            {t("all-runs")}
-          </Button>
-          {callback ? (
-            <Button type="button" onClick={callback}>
-              {label}
-            </Button>
-          ) : null}
-        </>
-      }
-    />
+    <>
+      <Button href={runsHref} variant="outline">
+        {t("all-runs")}
+      </Button>
+      {callback ? (
+        <Button type="button" onClick={callback}>
+          {label}
+        </Button>
+      ) : null}
+    </>
   );
 }
 
@@ -90,39 +83,52 @@ function runDates(run: RunProgressSnapshot["run"]) {
   ] as const;
 }
 
-function RunFacts({ context, snapshot }: RunProgressProps): ReactElement {
+function runFacts(context: UiComponentContext, snapshot: RunProgressSnapshot): UiProgressMetric[] {
   const { run } = snapshot;
-  const Facts = context.component("ui.definition-list");
   const Button = context.component<UiButtonProps>("ui.button");
   const facts = [...runMetadata(snapshot), ...runDates(run)].flatMap(([id, label, value]) =>
     value ? [{ id, label, value }] : [],
   );
-  const idFact = run
-    ? [
-        {
-          id: "run-id",
-          label: t("run-id"),
-          value: (
-            <span className="inline-flex flex-wrap items-center gap-1">
-              {run.runId}
-              <Button variant="ghost" size="icon-sm" copyValue={run.runId} aria-label={t("copy-run-id")} />
-            </span>
-          ),
-        },
-      ]
-    : [];
-  return <Facts items={[...idFact, ...facts]} variant="compact" />;
+  if (!run) return facts;
+  const copy = <Button variant="ghost" size="icon-sm" copyValue={run.runId} aria-label={t("copy-run-id")} />;
+  return [
+    {
+      id: "run-id",
+      label: t("run-id"),
+      value: (
+        <span className="inline-flex flex-wrap items-center gap-1">
+          {run.runId}
+          {copy}
+        </span>
+      ) as ReactNode,
+    },
+    ...facts,
+  ];
 }
 
-function TokenUsage({ context, snapshot }: RunProgressProps): ReactElement {
+function RunInspector(props: RunProgressProps): ReactElement {
+  const { context, snapshot } = props;
+  const Inspector = context.component<UiRecordInspectorProps>("ui.record-inspector");
+  const run = snapshot.run;
+  return (
+    <Inspector
+      title={snapshot.title}
+      {...(run ? { badge: t(run.status) } : {})}
+      facts={runFacts(context, snapshot)}
+      actions={<InspectorActions {...props} />}
+    />
+  );
+}
+
+function TokenUsage({ context, snapshot }: RunProgressProps): ReactElement | null {
+  if (!snapshot.usage?.length) return null;
   const Card = context.component("ui.card");
   const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
   const fields = tokenFields();
   const columns = fields.map(({ key }) => key);
-  const rows =
-    snapshot.usage?.map((row) =>
-      Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value ?? t("no-data")])),
-    ) ?? [];
+  const rows = snapshot.usage.map((row) =>
+    Object.fromEntries(Object.entries(row).map(([key, value]) => [key, value ?? t("no-data")])),
+  );
   const collection = staticCollection({ entityKind: "page", id: "run-token-usage" }, rows, fields);
   const maxTokens = snapshot.budget?.maxTokens;
   return (
@@ -174,25 +180,27 @@ function RunPlan({ context, snapshot }: RunProgressProps): ReactElement {
   );
 }
 
-function RunCounters({ context, snapshot }: RunProgressProps): ReactElement | null {
-  const Card = context.component("ui.card");
-  const { counters } = snapshot;
-  if (!counters) return null;
-  const labels = {
+function counterLabels() {
+  return {
     created: t("count-created"),
     updated: t("count-updated"),
     deleted: t("count-deleted"),
-    fresh: t("count-fresh"),
     skipped: t("count-skipped"),
     failed: t("count-failed"),
-  };
-  return (
-    <div className="grid grid-cols-2 gap-2 lg:grid-cols-6">
-      {(Object.keys(labels) as (keyof typeof labels)[]).map((key) => (
-        <Card key={key} variant="tile" title={labels[key]} description={String(counters[key])} />
-      ))}
-    </div>
-  );
+  } as const;
+}
+
+function RunCounters({ context, snapshot }: RunProgressProps): ReactElement | null {
+  const Breakdown = context.component<UiProgressBreakdownProps>("ui.progress-breakdown");
+  const { counters } = snapshot;
+  if (!snapshot.run && !counters) return null;
+  const labels = counterLabels();
+  const segments: UiProgressSegment[] = (Object.keys(labels) as (keyof typeof labels)[]).map((key) => ({
+    id: key,
+    label: labels[key],
+    value: String(counters?.[key] ?? (snapshot.run?.status === "queued" ? 0 : t("no-data"))),
+  }));
+  return <Breakdown segments={segments} />;
 }
 
 export function RunProgress(props: RunProgressProps): ReactElement {
@@ -204,13 +212,16 @@ export function RunProgress(props: RunProgressProps): ReactElement {
   const journal = staticCollection({ entityKind: "page", id: "run-log" }, logRows, []);
   return (
     <>
-      <RunProgressHeader {...props} />
-      <RunFacts {...props} />
+      <RunInspector {...props} />
       {snapshot.run?.error ? <Alert variant="problem">{snapshot.run.error}</Alert> : null}
-      <TokenUsage {...props} />
-      <RunPlan {...props} />
       <RunCounters {...props} />
-      <Card title={t("run-log")} content={<LogCollection {...journal} presentation="log" />} />
+      <RunPlan {...props} />
+      <TokenUsage {...props} />
+      <Card
+        title={t("run-log")}
+        content={logRows.length ? <LogCollection {...journal} presentation="log" /> : undefined}
+        description={logRows.length ? undefined : t("no-data")}
+      />
     </>
   );
 }

@@ -235,25 +235,42 @@ li.ui-plugin-directory-row {
   margin-block: 0;
 }
 
-.ui-plugin-directory-row > [data-state] {
+.ui-plugin-directory-row [data-state] {
   display: contents;
 }
 
-.ui-plugin-directory-row > [data-state] > [role="switch"] {
-  grid-column: 5;
-  grid-row: 1;
-  align-self: center;
+.ui-plugin-directory-row [data-state] [role="switch"] {
+  justify-self: end;
 }
 
-.ui-plugin-directory-row > [data-state] > :not([role="switch"]) {
+.ui-plugin-directory-row [data-state] .ui-plugin-switch-panel {
   grid-column: 1 / -1;
+  grid-row: 2;
   min-inline-size: 0;
 }
 
-@media (width < 700px) {
-  .ui-plugin-directory-row > [data-state] > [role="switch"] {
+@media (width >= 741px) {
+  .ui-plugin-directory-row [data-state] [role="switch"] {
+    grid-column: 5;
+    grid-row: 1;
+    align-self: center;
+  }
+}
+
+@media (width < 741px) {
+  .ui-plugin-directory-row [data-state] [role="switch"] {
     grid-column: 2;
+    grid-row: 1;
     align-self: start;
+  }
+
+  .ui-plugin-directory-row[data-has-description] [data-state] .ui-plugin-switch-panel,
+  .ui-plugin-directory-row[data-has-below] [data-state] .ui-plugin-switch-panel {
+    grid-row: 3;
+  }
+
+  .ui-plugin-directory-row[data-has-description][data-has-below] [data-state] .ui-plugin-switch-panel {
+    grid-row: 4;
   }
 }
 
@@ -595,8 +612,8 @@ li.ui-plugin-directory-row {
 }
 
 /* 4.4 The measure (madarch-64o5.99): the work area takes the screen's width up to the work cap; running prose keeps a
-   reading measure, while tables, lists, diagrams, figures and cards take the width they are given. */
-.reading :is(p, h1, h2, h3, h4, h5, h6, blockquote) {
+   reading measure, while tables, diagrams, figures and cards take the width they are given. */
+.reading :is(p, h1, h2, h3, h4, h5, h6, blockquote, ul, ol) {
   max-inline-size: var(--prose);
 }
 
@@ -717,7 +734,7 @@ li.ui-plugin-directory-row {
 }
 
 main h1 {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--fs-h1);
   line-height: var(--fs-h1-line);
   font-weight: 600;
@@ -934,6 +951,15 @@ main .table-wrap,
   box-shadow: var(--shadow-low);
 }
 
+.ui-table-wrap:has(> .table-scroll) {
+  margin-block: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 /* A table that fits follows the document's scroll. When it is wider than its wrapper, both axes scroll locally so
    its sticky header follows the rows and the document keeps its own width. */
 .table-wrap.table-wrap-sticky {
@@ -1028,7 +1054,7 @@ main tbody tr:nth-child(odd) {
 .shell-scroll {
   min-height: 0;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: auto;
   margin: 0 10px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-page);
@@ -1038,6 +1064,7 @@ main tbody tr:nth-child(odd) {
 @media (width < 700px) {
   .shell-scroll {
     margin: 0 6px 6px;
+    scrollbar-gutter: auto;
   }
 }
 
@@ -1661,6 +1688,7 @@ likec4-view,
     .flowchart-link,
     .edge-thickness-normal,
     .edge-thickness-thick,
+    .relationshipLine,
     .messageLine0,
     .messageLine1,
     .actor-line,
@@ -1677,9 +1705,56 @@ likec4-view,
   fill: var(--text) !important;
 }
 
-.diagram-mermaid-browser > svg :is(.node .label-container, rect.actor, .edgeLabel .labelBkg, .labelBox, .note) {
+.diagram-mermaid-browser
+  > svg
+  :is(
+    .node .label-container,
+    .node rect,
+    .node circle,
+    .node ellipse,
+    .node polygon,
+    .entityBox,
+    rect.actor,
+    .edgeLabel .labelBkg,
+    .edgeLabel .label rect,
+    .relationshipLabelBox rect,
+    .labelBox,
+    .note
+  ) {
   fill: var(--surface-card) !important;
-  stroke: var(--text-secondary) !important;
+  stroke: var(--border-strong) !important;
+}
+
+.diagram-mermaid-browser > svg .node[data-look][data-color-id] .outer-path path,
+.diagram-mermaid-browser > svg .node .outer-path path {
+  fill: var(--surface-card) !important;
+  stroke: var(--border-strong) !important;
+}
+
+.diagram-mermaid-browser > svg .node[data-look][data-color-id] .row-rect-odd path,
+.diagram-mermaid-browser > svg .row-rect-odd path {
+  fill: var(--surface-card) !important;
+  stroke: var(--border-strong) !important;
+}
+
+.diagram-mermaid-browser > svg .node[data-look][data-color-id] .row-rect-even path,
+.diagram-mermaid-browser > svg .row-rect-even path {
+  fill: var(--surface-zebra) !important;
+  stroke: var(--border-strong) !important;
+}
+
+.diagram-mermaid-browser > svg .node[data-look][data-color-id] .divider path,
+.diagram-mermaid-browser > svg .divider path {
+  stroke: var(--border-strong) !important;
+  fill: none !important;
+}
+
+.diagram-mermaid-browser > svg :is(.edgeLabel, .edgeLabel .labelBkg, .relationshipLabelBox) {
+  background-color: var(--surface-card) !important;
+}
+
+.diagram-mermaid-browser > svg :is(.edgeLabel span, .edgeLabel p, .nodeLabel, .label) {
+  color: var(--text) !important;
 }
 
 .diagram-mermaid-browser > svg :is(text, tspan) {
@@ -3222,6 +3297,13 @@ a.graph-diagram-element-label:hover {
   text-transform: none;
 }
 
+.ui-badge[data-wrap="true"] {
+  height: auto;
+  min-height: 20px;
+  line-height: 1.35;
+  padding: 2px 6px;
+}
+
 /* The page's trail and its metadata line: the smallest readable step, 12px, on the body's own rhythm. */
 .text-meta {
   font-size: var(--fs-meta);
@@ -3236,22 +3318,33 @@ a.graph-diagram-element-label:hover {
   gap: 4px 10px;
 }
 .page-header-entity {
-  min-block-size: 94px;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   margin-block-end: 12px;
 }
-.page-header-entity .page-headline {
-  align-items: center;
+.page-header-entity .page-heading {
+  margin-block-end: 0;
+}
+.ui-record-header.border-b .page-header-entity,
+.page-header-entity.border-b {
+  margin-block-end: 0;
+}
+.ui-record-header.border-b .page-header-entity .ui-tabs-trigger {
+  min-height: 30px;
+  padding-block: 5px;
+}
+@media (min-width: 640px) {
+  .ui-record-header.border-b .page-header-entity .page-headline,
+  .page-header-entity.border-b .page-headline {
+    align-items: flex-end;
+  }
+  .page-header-entity .page-headline {
+    align-items: center;
+  }
 }
 .table-scroll {
   max-inline-size: 100%;
   -webkit-overflow-scrolling: touch;
-}
-@media (width < 700px) {
-  .page-header-entity {
-    min-block-size: 84px;
-  }
 }
 .page-headline > h1 {
   margin-block-end: 0;
@@ -3863,11 +3956,14 @@ a.graph-diagram-element-label:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   margin: 0 0 6px;
 }
 .dg-zoom-bar .ui-button {
   cursor: pointer;
+  padding-inline: 6px;
+  font-size: 12px;
+  white-space: nowrap;
 }
 .dg-pannable {
   cursor: grab;
@@ -4196,25 +4292,44 @@ ul.ui-plain-list {
 }
 
 /* ---- v4 overview / entity card surfaces (Iteration 3) ------------------------------------------------ */
-/* A home fact card's number is a metric, not prose: one serif figure with tabular digits on the kit's card. */
+/* A home fact card's number is a metric, not prose: one sans figure with tabular digits on the kit's card. */
 [data-testid="fact-number"] {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: 34px;
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 
-/* The row owns the full separator. Subgrid keeps the terms aligned across rows. */
+/* Ruled definition lists own the label/value column grid used by settings sections. */
+.ui-definition-list-ruled {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+  container-type: inline-size;
+}
 .ui-definition-list-ruled > .ui-definition-row {
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: baseline;
-  row-gap: 2px;
-  padding-block: 7px;
+  grid-template-columns: minmax(128px, 26%) minmax(0, 1fr);
+  align-items: start;
+  column-gap: 16px;
+  row-gap: 6px;
+  min-width: 0;
+  padding-block: 12px;
   border-block-end: 1px solid var(--border-subtle);
+}
+.ui-definition-list-ruled > .ui-definition-row:first-child {
+  padding-block-start: 0;
+}
+.ui-definition-list-ruled > .ui-definition-row:last-child {
+  padding-block-end: 0;
+  border-block-end: 0;
+}
+.ui-definition-list-ruled > .ui-definition-row[data-align="center"] {
+  align-items: center;
 }
 .ui-definition-list-ruled > .ui-definition-row > :is(dt, dd) {
   min-width: 0;
@@ -4225,6 +4340,11 @@ ul.ui-plain-list {
 .ui-definition-list-ruled > .ui-definition-row > dt {
   color: var(--text-secondary);
   font-size: var(--fs-small);
+}
+@container (max-width: 560px) {
+  .ui-definition-list-ruled > .ui-definition-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Relations and facts stay on the sheet's own scroll: each list reads as a calm block, never a second scroll area. */
@@ -4603,7 +4723,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .home-project-map .home-lead .statement-link,
 .home-project-map .statement-section[data-section=""] :is(p, li, .statement-link),
 .home-project-map .statement-section[data-section="overview"] :is(p, li, .statement-link) {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--fs-home-lead);
   line-height: 1.5;
 }
@@ -4693,10 +4813,15 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   outline-offset: 2px;
 }
 
+.dg-zoom-box .diagram-mermaid-browser > details {
+  display: none;
+}
+
 .ui-toast-viewport {
   position: fixed;
   z-index: var(--layer-toast);
-  inset-block-start: 24px;
+  inset-block-start: auto;
+  inset-block-end: 24px;
   inset-inline-end: 24px;
   max-inline-size: min(32rem, calc(100% - 48px));
 }
@@ -4715,11 +4840,17 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 
 @media (max-width: 639px) {
   .ui-toast-viewport {
-    inset-block-start: 16px;
-    inset-block-end: auto;
-    inset-inline-start: auto;
-    inset-inline-end: 16px;
-    max-inline-size: calc(100% - 32px);
+    inset-block-start: auto;
+    inset-block-end: max(1rem, env(safe-area-inset-bottom));
+    inset-inline-start: 1rem;
+    inset-inline-end: 1rem;
+    max-inline-size: calc(100% - 2rem);
+  }
+  .ui-toast {
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    font-size: var(--fs-meta);
+    line-height: 1.3;
   }
 }
 
@@ -4817,7 +4948,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .owner-login-epigraph {
   margin: 0;
   max-inline-size: 420px;
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-size: var(--fs-body);
   line-height: var(--fs-body-line);
   font-style: italic;
@@ -4875,6 +5006,10 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .ui-form {
   container-type: inline-size;
 }
+.ui-form.ui-form-embedded {
+  max-width: none;
+  margin-block: 0;
+}
 
 .ui-form-layout {
   display: grid;
@@ -4882,12 +5017,54 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   gap: 16px;
   min-width: 0;
 }
+.ui-form-layout[data-variant="field-action"] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+}
+.ui-form-layout[data-variant="field-action"] > .ui-form-actions {
+  padding-block-start: 24px;
+}
+@container (max-width: 560px) {
+  .ui-form-layout[data-variant="field-action"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ui-form-layout[data-variant="field-action"] > .ui-form-actions {
+    padding-block-start: 0;
+  }
+}
+
+.ui-form-layout[data-variant="inline"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+.ui-form-layout[data-variant="inline"] .ui-form-actions {
+  padding-block-start: 24px;
+}
+@container (max-width: 560px) {
+  .ui-form-layout[data-variant="inline"] {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ui-form-layout[data-variant="inline"] .ui-form-actions {
+    padding-block-start: 0;
+  }
+}
 
 .ui-form-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .ui-form-field[data-field-layout="compact"] {
+    grid-template-columns: minmax(0, 1fr) 92px;
+    align-items: center;
+  }
 }
 
 .ui-form.space-y-4 > .ui-button + .ui-button {
@@ -5427,6 +5604,48 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   min-width: 0;
 }
 
+/* Numbered steps compose heading, copy and forms into one vertical sequence. */
+.ui-stack-steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ui-stack-step {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 12px;
+  min-width: 0;
+  padding-block: 20px;
+  border-block-end: 1px solid var(--border);
+}
+.ui-stack-step:first-child {
+  padding-block-start: 0;
+}
+.ui-stack-step:last-child {
+  padding-block-end: 0;
+  border-block-end: 0;
+}
+.ui-stack-step-number {
+  padding-block-start: 2px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-meta);
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.ui-stack-step-content {
+  min-width: 0;
+}
+@media (min-width: 700px) {
+  .ui-stack-step {
+    grid-template-columns: 32px minmax(0, 1fr);
+    column-gap: 20px;
+  }
+}
+
 .ui-text {
   color: inherit;
 }
@@ -5494,7 +5713,12 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 
 .ui-code-frame-line {
   display: flex;
-  min-width: 0;
+  min-width: 100%;
+  width: max-content;
+}
+
+.ui-code-frame[data-wrap="true"] .ui-code-frame-line {
+  width: 100%;
 }
 
 .ui-code-frame-line[data-tone="added"] {
@@ -5516,4 +5740,137 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 
 .ui-code-frame-content {
   min-width: 0;
+}
+
+.ui-trace-track {
+  display: flex;
+  min-height: 0.5rem;
+}
+.ui-trace-track > span {
+  flex: none;
+  width: 0;
+}
+.ui-trace-track > [data-role],
+.ui-trace-swatch {
+  background: var(--text-muted);
+}
+.ui-trace-swatch {
+  width: 0.5rem;
+  height: 0.5rem;
+}
+.ui-trace-track > [data-role="child"][data-layer="1"],
+.ui-trace-swatch[data-role="child"][data-layer="1"] {
+  background: var(--facet-arch);
+}
+.ui-trace-track > [data-role="child"][data-layer="2"],
+.ui-trace-swatch[data-role="child"][data-layer="2"] {
+  background: var(--facet-code);
+}
+.ui-trace-track > [data-role="child"][data-layer="3"],
+.ui-trace-swatch[data-role="child"][data-layer="3"] {
+  background: var(--facet-proc);
+}
+.ui-trace-track > [data-role="child"][data-layer="4"],
+.ui-trace-swatch[data-role="child"][data-layer="4"] {
+  background: var(--facet-key);
+}
+:is(.ui-trace-track > span, .ui-trace-swatch)[data-role="root"] {
+  background: var(--text);
+}
+:is(.ui-trace-track > span, .ui-trace-swatch)[data-role="error"] {
+  background: var(--facet-risk);
+}
+
+.ui-trace-track > [data-tens="1"] {
+  width: 10%;
+}
+.ui-trace-track > [data-tens="2"] {
+  width: 20%;
+}
+.ui-trace-track > [data-tens="3"] {
+  width: 30%;
+}
+.ui-trace-track > [data-tens="4"] {
+  width: 40%;
+}
+.ui-trace-track > [data-tens="5"] {
+  width: 50%;
+}
+.ui-trace-track > [data-tens="6"] {
+  width: 60%;
+}
+.ui-trace-track > [data-tens="7"] {
+  width: 70%;
+}
+.ui-trace-track > [data-tens="8"] {
+  width: 80%;
+}
+.ui-trace-track > [data-tens="9"] {
+  width: 90%;
+}
+.ui-trace-track > [data-tens="10"] {
+  width: 100%;
+}
+.ui-trace-track > [data-units="1"] {
+  width: 1%;
+}
+.ui-trace-track > [data-units="2"] {
+  width: 2%;
+}
+.ui-trace-track > [data-units="3"] {
+  width: 3%;
+}
+.ui-trace-track > [data-units="4"] {
+  width: 4%;
+}
+.ui-trace-track > [data-units="5"] {
+  width: 5%;
+}
+.ui-trace-track > [data-units="6"] {
+  width: 6%;
+}
+.ui-trace-track > [data-units="7"] {
+  width: 7%;
+}
+.ui-trace-track > [data-units="8"] {
+  width: 8%;
+}
+.ui-trace-track > [data-units="9"] {
+  width: 9%;
+}
+
+.ui-entity-page [data-slot="record-steps"] {
+  margin: 0;
+  padding-inline-start: 2rem;
+  list-style: decimal;
+}
+
+.ui-entity-page [data-slot="record-steps"] > li {
+  margin-block: 0.25rem;
+}
+
+.ui-entity-page [data-slot="record-steps"] .ui-button {
+  width: 100%;
+  justify-content: flex-start;
+  height: auto;
+  min-height: 2rem;
+  white-space: normal;
+  text-align: start;
+}
+
+.ui-entity-page [data-slot="record-steps"] .ui-button[aria-current="step"] {
+  background: var(--surface-card);
+  box-shadow: inset 2px 0 currentColor;
+}
+
+.ui-entity-page [data-body-item] {
+  padding-block-end: 0.65rem;
+  border-block-end: 1px solid var(--color-line);
+}
+
+@media (min-width: 741px) {
+  .ui-entity-page > [data-slot="body"] > [data-slot="aside"] {
+    border-inline-start: 1px solid var(--color-line);
+    padding-inline-start: 1.25rem;
+  }
 }

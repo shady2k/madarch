@@ -9,6 +9,7 @@ export interface StorageTransaction {
 export interface OutboxEntry {
   readonly key: string;
   readonly payload: string;
+  readonly coalesce?: boolean;
 }
 interface EventLogQuery {
   readonly id?: string | undefined;
@@ -17,7 +18,7 @@ interface EventLogQuery {
   readonly entityType?: string | undefined;
   readonly entityId?: string | undefined;
   readonly search?: string | undefined;
-  readonly category?: "changes" | "errors" | "technical" | "all" | undefined;
+  readonly category?: "changes" | "runs" | "errors" | "technical" | "all" | undefined;
   readonly outcome?: "success" | "error" | "in-progress" | undefined;
   readonly runId?: string | undefined;
   readonly actor?: string | undefined;
@@ -25,6 +26,7 @@ interface EventLogQuery {
   readonly until?: string | undefined;
   readonly since?: string | undefined;
   readonly cursor?: string | undefined;
+  readonly afterSnapshot?: string | undefined;
   readonly limit?: number | undefined;
 }
 type EventLogRecord = EventLogEntry & { readonly seq: number };
@@ -50,7 +52,12 @@ export interface Storage {
     list(
       q: EventLogQuery,
       signal?: AbortSignal,
-    ): Promise<{ readonly items: readonly EventLogRecord[]; readonly cursor?: string }>;
+    ): Promise<{
+      readonly items: readonly EventLogRecord[];
+      readonly cursor?: string;
+      readonly snapshot?: string;
+      readonly total?: number;
+    }>;
   };
   migrate(id: string, checksum: string, work: (tx: StorageTransaction) => Promise<void>): Promise<void>;
 }

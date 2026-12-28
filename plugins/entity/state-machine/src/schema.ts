@@ -1,13 +1,13 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "state-machine",
   catalogId: "uml.state-machine",
   kind: "uml.state-machine",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "sm-",
   titleField: "name",
   summaryField: "description",
   fields: {
@@ -32,5 +32,10 @@ export const schema = {
       "state-belongs-to-machine": [["state"], ["state-machine"]],
       "transition-machine": [["transition"], ["state-machine"]],
     },
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
   },
 } as const;

@@ -9,7 +9,7 @@ import {
   type AutomationStore,
 } from "../../packages/contracts/automation/src/index.ts";
 import { operations, operationRegistry, scopedOperations } from "../../packages/contracts/operations/src/index.ts";
-import { queue } from "../../packages/contracts/queue/src/index.ts";
+import { queue, type Delivery } from "../../packages/contracts/queue/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { createAutomationRunOperations } from "../../plugins/platform/automation-operations/src/index.ts";
@@ -68,10 +68,11 @@ function fixture(rule: AutomationRule, entered?: (input: unknown) => void) {
     }),
     subscribe: () => () => undefined,
   };
+  const pgStorage = createPostgresAutomationStorage();
   return createKernel({
     plugins: [
       createPostgres({ connectionString: PG_URL }),
-      createPostgresAutomationStorage(),
+      pgStorage,
       createPgBossQueue(Boolean(entered)),
       entered ? worker(entered) : createQueuedAutomation(),
       createOperations({ validator: createContractValidator(), host, ruleHost: () => host, allowRegistration: true }),
@@ -79,7 +80,7 @@ function fixture(rule: AutomationRule, entered?: (input: unknown) => void) {
     ],
     grants: {
       ...PG_GRANTS,
-      "automation-storage-postgres": { read: [storage], provide: [automationStore] },
+      "automation-storage-postgres": { read: [storage], provide: pgStorage.manifest.provides },
       "pg-boss": { read: [storage], provide: [queue] },
       "automation-runtime": {
         read: [automationStore, queue, scopedOperations],
@@ -150,6 +151,63 @@ void test(
     } finally {
       await client.stop();
       await kernel.stop();
+    }
+  },
+);
+
+void test(
+  "delayed PostgreSQL events do not run a replaced rule, but fresh events run its new revision once",
+  { timeout: 20000 },
+  async () => {
+    const workspaceId = crypto.randomUUID();
+    const v1: AutomationRule = {
+      workspaceId,
+      ruleId: "event-rule",
+      revision: "1",
+      name: "Event rule",
+      principalId: "alice",
+      enabled: true,
+      trigger: { topic: "entity.created" },
+      operation: "fill.run",
+      permissions: [],
+    };
+    const v2 = { ...v1, revision: "2" };
+    const producer = fixture(v1);
+    const consumer = fixture(v2, () => undefined);
+    const signal = NO_ABORT();
+    const event = (id: string): Delivery => ({
+      channel: "automation",
+      subscriptionId: "automation.event",
+      notBefore: new Date().toISOString(),
+      event: { id, workspaceId, topic: "entity.created", payload: null },
+    });
+    try {
+      await producer.start();
+      await producer.use(automationStore, async (store) => {
+        assert.ok(await store.saveRule(v1, null, signal));
+        await producer.use(queue, (q) => q.enqueue([event("delayed")], signal));
+        assert.ok(await store.saveRule(v2, v1.revision, signal));
+        await Bun.sleep(5); // The delivery clock has millisecond precision; PostgreSQL's save clock does not.
+        const fresh = event("fresh");
+        await producer.use(queue, (q) => q.enqueue([fresh, fresh], signal));
+      });
+      await consumer.start();
+      const deadline = Date.now() + 8000;
+      while (Date.now() < deadline) {
+        const runs = await producer.use(automationStore, (store) => store.listRuns(workspaceId, signal));
+        if (runs.length === 1 && runs[0]?.ruleRevision === v2.revision) {
+          assert.deepEqual(
+            runs.map(({ ruleRevision, trigger }) => ({ ruleRevision, trigger })),
+            [{ ruleRevision: v2.revision, trigger: { kind: "event", topic: "entity.created", eventId: "fresh" } }],
+          );
+          return;
+        }
+        await Bun.sleep(25);
+      }
+      assert.fail("Both persisted source deliveries must complete");
+    } finally {
+      await consumer.stop();
+      await producer.stop();
     }
   },
 );
