@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { graph } from "../packages/contracts/graph/src/index.ts";
+import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
+import { createEntityIdea, entityIdea } from "../plugins/entity/idea/src/index.ts";
+import { createEntityOpenQuestion, entityOpenQuestion } from "../plugins/entity/open-question/src/index.ts";
+import { createEntityResearch, entityResearch } from "../plugins/entity/research/src/index.ts";
+import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
+import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
+
+const defs = [
+  ["idea", entityIdea, createEntityIdea],
+  ["research", entityResearch, createEntityResearch],
+  ["open-question", entityOpenQuestion, createEntityOpenQuestion],
+  ["adr", entityAdr, createEntityAdr],
+  ["software-system", entitySoftwareSystem, createEntitySoftwareSystem],
+] as const;
+
+function resolveScope(context: OperationContext) {
+  return { graphId: context.workspaceId, revision: context.revision, subject: context.principal.id };
+}
+
+async function boot() {
+  const harness = createMemoryGraph();
+  const providers = defs.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
+  const perms = defs.flatMap(([p]) => [`${p}.read`, `${p}.write`]);
+  const host = createTestHost("developer:alx-5655", "rnd-funnel", perms);
+  const plugins = defs.map(([, , create]) => create({ resolveScope }));
+  const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [harness.plugin, ...plugins, createOperations({ validator: createContractValidator(), host, providers })],
+    grants: {
+      "memory-graph": { read: [], provide: [graph] },
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
+      ...Object.fromEntries(
+        plugins.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
+      ),
+    },
+  });
+  await kernel.start();
+  const call = <T>(name: string, input: unknown) =>
+    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
+  return { kernel, call };
+}
+
+type Env = Awaited<ReturnType<typeof boot>>;
+
+async function createOne(env: Env, prefix: string, input: Record<string, unknown>): Promise<string> {
+  const res = await env.call<{ outcome: string; value: { entity: { id: string } } }>(`${prefix}.create`, {
+    requestId: crypto.randomUUID(),
+    ...input,
+  });
+  assert.equal(res.outcome, "committed");
+  return res.value.entity.id;
+}
+
+async function linkOne(env: Env, prefix: string, relationType: string, fromId: string, toId: string): Promise<void> {
+  await env.call(`${prefix}.relation.link`, { requestId: crypto.randomUUID(), relationType, fromId, toId });
+}
+
+async function seedResearch(env: Env) {
+  const res1Id = await createOne(env, "research", {
+    identifier: "RES-1",
+    title: "Initial catalog scaling study",
+    status: "completed",
+    question: "How does catalog scale with root entities?",
+    scope: "Catalog and relation registry",
+    method: "Benchmark and schema review",
+    findings: "Root entities need area grouping",
+    sources: ["git:451ba650e2f6c02e393edcba07b729192187ce11"],
+    researchedAt: "2026-12-28T13:00:00.000Z",
+  });
+  const res2Id = await createOne(env, "research", {
+    identifier: "RES-2",
+    title: "Updated catalog scaling study",
+    status: "in-progress",
+    question: "Does pagination hold under 10k nodes?",
+  });
+  return { res1Id, res2Id };
+}
+
+async function seedFunnel(env: Env) {
+  const systemId = await createOne(env, "software-system", { name: "madarch", description: "Architecture platform" });
+  const ideaId = await createOne(env, "idea", {
+    identifier: "IDEA-1",
+    title: "R&D funnel inside catalog",
+    description: "Track raw ideas before ADRs",
+    status: "new",
+    sources: ["internal", "ADR-0007"],
+    owner: "Alex",
+  });
+  const oqId = await createOne(env, "open-question", {
+    identifier: "OQ-1",
+    title: "How should research snapshots stay immutable?",
+    context: "Need dated R&D evidence",
+    status: "open",
+  });
+  const { res1Id, res2Id } = await seedResearch(env);
+  const adrId = await createOne(env, "adr", {
+    title: "Separate idea and research entities",
+    status: "accepted",
+    context: "R&D funnel approved",
+    decision: "Add root idea and research plugins",
+  });
+  return { systemId, ideaId, oqId, res1Id, res2Id, adrId };
+}
+
+async function verifyRndFunnel(env: Env) {
+  assert.equal((await env.call<{ kind: string }>("idea.schema", {})).kind, "doc.idea");
+  assert.equal((await env.call<{ kind: string }>("research.schema", {})).kind, "doc.research");
+  const { systemId, ideaId, oqId, res1Id, res2Id, adrId } = await seedFunnel(env);
+  await env.call("idea.update", { requestId: crypto.randomUUID(), id: ideaId, patch: { status: "exploring" } });
+  await assert.rejects(() =>
+    env.call("idea.update", { requestId: crypto.randomUUID(), id: ideaId, patch: { status: "invalid" } }),
+  );
+  await assert.rejects(() =>
+    env.call("research.update", { requestId: crypto.randomUUID(), id: res1Id, patch: { status: "invalid" } }),
+  );
+  await linkOne(env, "idea", "leads-to", ideaId, oqId);
+  await linkOne(env, "idea", "partOf", ideaId, systemId);
+  await linkOne(env, "research", "investigates", res1Id, ideaId);
+  await linkOne(env, "research", "investigates", res1Id, oqId);
+  await linkOne(env, "research", "supersedes", res2Id, res1Id);
+  await linkOne(env, "research", "partOf", res1Id, systemId);
+  await linkOne(env, "adr", "informs", adrId, res1Id);
+  const ideaView = await env.call<{
+    entity: { status: string; sources: string[] };
+    outgoing: { relationType: string }[];
+    incoming: { relationType: string }[];
+  }>("idea.get", { id: ideaId });
+  assert.equal(ideaView.entity.status, "exploring");
+  assert.deepEqual(ideaView.entity.sources, ["internal", "ADR-0007"]);
+  assert.deepEqual(ideaView.outgoing.map((r) => r.relationType).sort(), ["leads-to", "partOf"]);
+  assert.deepEqual(
+    ideaView.incoming.map((r) => r.relationType),
+    ["investigates"],
+  );
+  const resView = await env.call<{
+    entity: { status: string; researchedAt: string };
+    outgoing: { relationType: string }[];
+    incoming: { relationType: string }[];
+  }>("research.get", { id: res1Id });
+  assert.equal(resView.entity.status, "completed");
+  assert.equal(resView.entity.researchedAt, "2026-12-28T13:00:00.000Z");
+  assert.deepEqual(resView.outgoing.map((r) => r.relationType).sort(), ["investigates", "investigates", "partOf"]);
+  assert.deepEqual(resView.incoming.map((r) => r.relationType).sort(), ["informs", "supersedes"]);
+}
+
+void it("supports idea and research R&D funnel entities, statuses, and symmetric relations", async () => {
+  const env = await boot();
+  try {
+    await verifyRndFunnel(env);
+    const rndArea = PRODUCT_MANAGEMENT_PRESET.views.catalog.areas.find((a) => a.id === "rnd");
+    assert.deepEqual(rndArea?.sections.rnd, ["idea.list", "research.list", "adr.list"]);
+  } finally {
+    await env.kernel.stop();
+  }
+});

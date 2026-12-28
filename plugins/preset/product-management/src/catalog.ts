@@ -11,7 +11,7 @@ export const catalogAreas = [
     statements: listOps("requirement use-case rule glossary-term statement acceptance-criterion"),
     quality: listOps("test-case test-result defect known-issue rule-check"),
   }),
-  area("rnd", { rnd: ["adr.list"] }),
+  area("rnd", { rnd: ["idea.list", "research.list", "adr.list"] }),
   area("organization", { people: ["person.list", "account.list"] }),
   area("architecture", {
     diagrams: listOps("diagram crosscutting-concept"),

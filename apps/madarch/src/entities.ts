@@ -1,5 +1,7 @@
 import { graph } from "@madarch/contract-graph";
 import { ADR_TYPE_RULE, createEntityAdr, decidesRelation, entityAdr } from "@madarch/plugin-adr";
+import { createEntityIdea, entityIdea } from "@madarch/plugin-idea";
+import { createEntityResearch, entityResearch } from "@madarch/plugin-research";
 import { createEntityOpenQuestion, entityOpenQuestion } from "@madarch/plugin-open-question";
 import { createEntityRule, entityRule } from "@madarch/plugin-rule";
 import { createEntityRuleCheck, entityRuleCheck } from "@madarch/plugin-rule-check";
@@ -64,6 +66,8 @@ const ENTITY_REGISTRY = {
   requirement: { token: entityRequirement, create: createEntityRequirement },
   "use-case": { token: entityUseCase, create: createEntityUseCase },
   milestone: { token: entityMilestone, create: createEntityMilestone },
+  idea: { token: entityIdea, create: createEntityIdea },
+  research: { token: entityResearch, create: createEntityResearch },
   adr: { token: entityAdr, create: createEntityAdr },
   "open-question": { token: entityOpenQuestion, create: createEntityOpenQuestion },
   rule: { token: entityRule, create: createEntityRule },
@@ -111,6 +115,14 @@ function resolveTemplate(templateEnv?: string, seedEnv?: string): TemplateName {
   return "product-management";
 }
 
+const DEV_SEED_RELATIONS = {
+  implements: implementsRelation,
+  blocks: blocksRelation,
+  decides: decidesRelation,
+  describes: describesRelation,
+  depends_on: dependsOnRelation,
+};
+
 export function buildEntityWiring(
   resolveScope: (ctx: ScopeInput) => { graphId: string; subject: string; revision: string },
   templateEnv?: string,
@@ -125,16 +137,9 @@ export function buildEntityWiring(
   );
   const entityPlugins = entries.map(({ create }) => create(opts));
   const entityProviders = entries.map(({ token, owner, prefix }) => ({ token, owner, prefix }));
-  const devSeedRelations = {
-    implements: implementsRelation,
-    blocks: blocksRelation,
-    decides: decidesRelation,
-    describes: describesRelation,
-    depends_on: dependsOnRelation,
-  };
   const presetPlugin =
     template === "dev-workspace"
-      ? createDevWorkspace({ ...opts, relations: devSeedRelations })
+      ? createDevWorkspace({ ...opts, relations: DEV_SEED_RELATIONS })
       : createProductManagement(opts);
   const presetProvider =
     template === "dev-workspace"

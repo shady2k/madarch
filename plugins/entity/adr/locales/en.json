@@ -24,6 +24,8 @@
   "rel-describes:inverse": "Described by",
   "rel-implements:forward": "Implements",
   "rel-implements:inverse": "Implemented by",
+  "rel-informs:forward": "Informs",
+  "rel-informs:inverse": "Informed by",
   "rel-partOf:forward": "Part of",
   "rel-partOf:forward:adr:milestone": "Part of milestone",
   "rel-partOf:inverse": "Contains part",

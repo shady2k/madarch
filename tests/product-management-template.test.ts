@@ -18,6 +18,8 @@ const ALL_PREFIXES = [
   "requirement",
   "use-case",
   "milestone",
+  "idea",
+  "research",
   "adr",
   "open-question",
   "rule",
@@ -108,7 +110,7 @@ export function createProductManagementRuntime(
     );
   return { kernel, call, list, describeAll };
 }
-void test("product-management template creates clean workspace with all 41 product entities and excludes retired types", async () => {
+void test("product-management template creates clean workspace with all 43 product entities and excludes retired types", async () => {
   const rt = createProductManagementRuntime(createMemoryGraphStorage(), readHost({}, true).current().permissions);
   await rt.kernel.start();
   try {

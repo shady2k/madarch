@@ -63,7 +63,7 @@ const A = Object.fromEntries(
 );
 const opActs = (op: string) => A[op]?.split(",");
 const TYPES =
-  /^(adr|diagram|rule|document|statement|requirement|use-case|milestone|open-question|component|glossary-term|person|task)$/;
+  /^(adr|diagram|rule|document|statement|requirement|use-case|milestone|idea|research|open-question|component|glossary-term|person|task)$/;
 const okOp = (acts: readonly string[] | undefined, t: string, r: CR): boolean =>
   acts !== undefined &&
   acts.every((a) => r.actions.includes(a)) &&
