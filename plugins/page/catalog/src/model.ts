@@ -51,11 +51,48 @@ export interface CatalogEntry {
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
   readonly endpoints?: readonly CatalogDependencyEndpoint[];
+  readonly catalogSources?: readonly CatalogSourceEntry[];
   readonly schemaDiagram: string;
   readonly schemaDiagrams?: readonly DiagramEngineSource[];
   readonly keyFields?: readonly string[];
   readonly idPrefix?: string;
   readonly ownerRelation?: string;
+}
+
+interface CatalogSourceEntry {
+  readonly id: string;
+  readonly document: string;
+  readonly details: string;
+  readonly href: string | undefined;
+  readonly kind: "defined" | "adapted";
+  readonly internal: boolean;
+}
+
+function catalogSourceHref(raw: unknown): string | undefined {
+  const url = typeof raw === "string" ? URL.parse(raw) : null;
+  return url?.protocol === "https:" ? url.href : undefined;
+}
+
+function readCatalogSources(raw: unknown): readonly CatalogSourceEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as unknown[]).flatMap((item) => {
+    const source = record(item);
+    if (!source || typeof source.id !== "string" || typeof source.document !== "string") return [];
+    if (source.kind !== "defined" && source.kind !== "adapted") return [];
+    const details = [source.publisher, source.version, source.locator]
+      .filter((value): value is string => typeof value === "string")
+      .join(" · ");
+    return [
+      {
+        id: source.id,
+        document: source.document,
+        details,
+        href: catalogSourceHref(source.url),
+        kind: source.kind,
+        internal: source.internal === true,
+      },
+    ];
+  });
 }
 
 export interface CatalogArea {
@@ -144,6 +181,7 @@ function passportMeta(schema: Record<string, unknown> | undefined) {
   const keyEdge = record(schema.keyEdge);
   const ownerRelation = keyEdge && typeof keyEdge.relationType === "string" ? keyEdge.relationType : undefined;
   return {
+    catalogSources: readCatalogSources(schema.catalogSources),
     ...(keyFields.length > 0 ? { keyFields } : {}),
     ...(idPrefix ? { idPrefix } : {}),
     ...(ownerRelation ? { ownerRelation } : {}),
