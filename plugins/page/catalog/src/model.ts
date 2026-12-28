@@ -1,5 +1,7 @@
-import { lookupLabel } from "@madarch/contract-i18n";
+import { localizeAuthoringGuide, type AuthoringGuideText } from "@madarch/contract-operations";
+import { localization, lookupLabel } from "@madarch/contract-i18n";
 import {
+  catalogTypeLocation,
   loadCollectionCounts,
   loadQueryHrefs,
   schemaPresentation,
@@ -47,6 +49,7 @@ export interface CatalogEntry {
   readonly openLabel: string;
   readonly section: string;
   readonly about: string;
+  readonly authoringGuide?: AuthoringGuideText;
   readonly count?: number;
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
@@ -56,7 +59,6 @@ export interface CatalogEntry {
   readonly schemaDiagrams?: readonly DiagramEngineSource[];
   readonly keyFields?: readonly string[];
   readonly idPrefix?: string;
-  readonly ownerRelation?: string;
 }
 
 interface CatalogSourceEntry {
@@ -107,11 +109,14 @@ function kindLabel(rule: unknown): string {
   return translate(schemaPresentation, `type-${kind}`, kind);
 }
 
-function enumValuesRule(values: unknown): string | undefined {
-  if (!Array.isArray(values)) return undefined;
-  const vals = values.filter((item): item is string => typeof item === "string");
-  if (!vals.length) return undefined;
-  const summary = vals.length > 4 ? `${vals.slice(0, 4).join(", ")}…` : vals.join(", ");
+function enumValuesRule(values: unknown, op: OpDesc): string | undefined {
+  const options = stringItems(values);
+  if (!options.length) return undefined;
+  const labels = options
+    .slice(0, 4)
+    .map((value) => lookupLabel(`entity.${op.owner}`, op.collection?.locales, `value-${value}`));
+  if (labels.some((label) => label === undefined)) return undefined;
+  const summary = labels.join(", ") + (options.length > labels.length ? "…" : "");
   return t("rule-values", { values: summary });
 }
 
@@ -130,6 +135,7 @@ function fieldRulesList(
   rule: unknown,
   keys: ReadonlySet<string>,
   legacyKeys: ReadonlySet<string>,
+  op: OpDesc,
 ): readonly string[] {
   const row = record(rule);
   const candidates = [
@@ -137,7 +143,7 @@ function fieldRulesList(
     nullabilityRule(row?.nullable),
     row?.technical === true ? t("rule-technical") : undefined,
     row?.translatable === true ? t("rule-translatable") : undefined,
-    enumValuesRule(row?.values),
+    enumValuesRule(row?.values, op),
   ];
   return candidates.filter((item): item is string => item !== undefined);
 }
@@ -156,7 +162,7 @@ function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEn
   const list = stringItems(raw.fields);
   const names = list.length ? list : Object.keys(rules);
   return names.map((name) => {
-    const fieldRules = fieldRulesList(name, rules[name], keys, legacyKeys);
+    const fieldRules = fieldRulesList(name, rules[name], keys, legacyKeys, op);
     const purpose = fieldPurpose(rules[name], op, name);
     return {
       name,
@@ -176,15 +182,14 @@ async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<Rec
 
 function passportMeta(schema: Record<string, unknown> | undefined) {
   if (!schema) return {};
+  const authoringGuide = localizeAuthoringGuide(schema.authoringGuide, localization()?.language() ?? "en");
   const keyFields = stringItems(schema.key);
   const idPrefix = typeof schema.idPrefix === "string" ? schema.idPrefix : undefined;
-  const keyEdge = record(schema.keyEdge);
-  const ownerRelation = keyEdge && typeof keyEdge.relationType === "string" ? keyEdge.relationType : undefined;
   return {
     catalogSources: readCatalogSources(schema.catalogSources),
+    ...(authoringGuide ? { authoringGuide } : {}),
     ...(keyFields.length > 0 ? { keyFields } : {}),
     ...(idPrefix ? { idPrefix } : {}),
-    ...(ownerRelation ? { ownerRelation } : {}),
   };
 }
 
@@ -447,4 +452,12 @@ export function formatAreaCounts(items: readonly CatalogEntry[]): string {
 
 export function entryHref(entry: CatalogEntry): string | undefined {
   return entry.pageId ? hashHref(entry.pageId) : entry.queryHref;
+}
+
+export function catalogTypeHref(
+  pages: UiComponentContext["pages"],
+  entry: Pick<CatalogEntry, "enabled" | "listOp"> | undefined,
+): string | undefined {
+  if (!entry?.enabled || !entry.listOp) return undefined;
+  return catalogTypeLocation(pages, entry.listOp)?.typeHref;
 }

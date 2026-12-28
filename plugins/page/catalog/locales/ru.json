@@ -1,4 +1,7 @@
 {
+  "how-to-fill": "Как заполнить",
+  "authoring-avoid": "Чего избегать",
+  "authoring-example": "Пример",
   "schema-column-field": "Поле",
   "schema-column-format": "Тип поля",
   "schema-column-rules": "Правила",
@@ -29,7 +32,6 @@
   "passport-area": "Область",
   "passport-fields": "Полей",
   "passport-key": "Ключ",
-  "passport-owner": "Владелец связи",
   "passport-prefix": "Префикс ID",
   "passport-records": "Записей",
   "passport-relations": "Связей",

@@ -8,7 +8,13 @@ export type NodeWritePolicy = (node: Row) =>
       fragmentField?: string | undefined;
       referenceFields: readonly string[];
       registeredTarget: (type: unknown) => boolean;
-      requiredRelations: readonly { relation: string; targets: readonly string[]; count: number; parent?: boolean; incoming?: boolean }[];
+      requiredRelations: readonly {
+        relation: string;
+        targets: readonly string[];
+        count: number;
+        parent?: boolean;
+        incoming?: boolean;
+      }[];
     }>
   | undefined;
 type ProofState = { tx: GraphTransaction; rows: Map<string, Justification>; at: number };
@@ -59,9 +65,16 @@ function relationTarget(state: ProofState, edge: Justification, id: string, rela
   const v = body(edge);
   if (!visibleEdge(state, edge)) return undefined;
   const to = v[incoming ? "fromId" : "toId"];
-  return v[incoming ? "toId" : "fromId"] === id && v["relationType"] === relation && typeof to === "string" ? to : undefined;
+  return v[incoming ? "toId" : "fromId"] === id && v["relationType"] === relation && typeof to === "string"
+    ? to
+    : undefined;
 }
-async function matchingParents(state: ProofState, edges: readonly Justification[], id: string, rule: Rules["requiredRelations"][number]) {
+async function matchingParents(
+  state: ProofState,
+  edges: readonly Justification[],
+  id: string,
+  rule: Rules["requiredRelations"][number],
+) {
   const found = new Map<string, Row>();
   for (const edge of edges) {
     const to = relationTarget(state, edge, id, rule.relation, rule.incoming);
@@ -72,37 +85,106 @@ async function matchingParents(state: ProofState, edges: readonly Justification[
   return found;
 }
 async function relationGaps(
-  state: ProofState, id: string, rules: Rules, policy: NodeWritePolicy, ancestors: ReadonlySet<string>,
+  state: ProofState,
+  id: string,
+  rules: Rules,
+  policy: NodeWritePolicy,
+  ancestors: ReadonlySet<string>,
 ): Promise<WriteGap[]> {
   if (ancestors.has(id)) return [{ code: "missing_relation", entityId: id, fix: "Remove the cyclic ownership link." }];
   const path = new Set([...ancestors, id]);
   const gaps: WriteGap[] = [];
   if (!rules.requiredRelations.length) return gaps;
-  const edges = [...await proofEdges(state, id)];
+  const edges = [...(await proofEdges(state, id))];
   for (const { relation, targets, count, parent, incoming } of rules.requiredRelations) {
     const matches = await matchingParents(state, edges, id, { relation, targets, count, incoming: Boolean(incoming) });
     for (const [to, target] of matches) {
       const required = parent && policy({ ...target, status: "active" });
-      if (required) gaps.push(...await relationGaps(state, to, required, policy, path));
+      if (required) gaps.push(...(await relationGaps(state, to, required, policy, path)));
     }
-    if (matches.size !== count) gaps.push({
-      code: "missing_relation", entityId: id, field: relation,
-      fix: `Link exactly ${String(count)} existing ${targets.join(" or ")} via ${relation}.`,
-    });
+    if (matches.size !== count)
+      gaps.push({
+        code: "missing_relation",
+        entityId: id,
+        field: relation,
+        fix: `Link exactly ${String(count)} existing ${targets.join(" or ")} via ${relation}.`,
+      });
   }
   return gaps;
 }
-const freshFragment = (value: Row, field: string) => isStatement(value) && value["fragmentField"] === field && value["freshness"] === "fresh";
+const freshFragment = (value: Row, field: string) =>
+  isStatement(value) && value["fragmentField"] === field && value["freshness"] === "fresh";
 async function verifiedFragmentSteps(state: ProofState, id: string, field: string) {
   const steps = new Set<unknown>();
   for (const edge of await proofEdges(state, id)) {
     const target = relationTarget(state, edge, id, "has-statement");
     if (!target || !(await grounded(state, target))) continue;
     const statement = await node(state, target);
-    if (statement && freshFragment(statement, field))
-      steps.add(statement["fragmentStepId"] ?? null);
+    if (statement && freshFragment(statement, field)) steps.add(statement["fragmentStepId"] ?? null);
   }
   return steps;
+}
+
+const STATEMENT_ID_HINT =
+  'compute <statementId> as "statement-" + SHA-256 hex of UTF-8 JSON.stringify([name, null]) (see madarch agent-guide)';
+const EXAMPLE_GROUND_EVIDENCE = {
+  source: "<source>",
+  path: "<path>",
+  commitSha: "<sha>",
+  verifiedAt: "<iso-timestamp>",
+  lineStart: 1,
+  lineEnd: 1,
+  digest: "<sha256>",
+};
+const EXAMPLE_STATEMENT_BASE = {
+  requestId: "proof-1",
+  name: "proof-1",
+  page: "fill",
+  section: null,
+  order: 0,
+  text: "The source describes this step",
+  language: "en",
+  author: "agent",
+  authorKind: "agent",
+  availability: "available",
+  support: "supported",
+  acceptance: "proposed",
+  freshness: "fresh",
+  staleReason: null,
+};
+
+function fragmentFix(id: string, field: string, step: unknown): string {
+  const stepId = typeof step === "string" ? step : null;
+  const target = stepId ? `${field} step ${stepId}` : field;
+  const example = JSON.stringify({
+    writes: [
+      {
+        operation: "statement.upsert",
+        input: { ...EXAMPLE_STATEMENT_BASE, fragmentField: field, fragmentStepId: stepId },
+      },
+      {
+        operation: "statement.relation.link",
+        input: {
+          requestId: "proof-1-source",
+          relationType: "grounded-in",
+          fromId: "<statementId>",
+          toId: "<sourceId>",
+          evidence: EXAMPLE_GROUND_EVIDENCE,
+        },
+      },
+      {
+        operation: "statement.relation.link",
+        input: {
+          requestId: "proof-1-link",
+          relationType: "has-statement",
+          fromId: id,
+          toId: "<statementId>",
+          evidence: "<statementId>",
+        },
+      },
+    ],
+  });
+  return `Use graph.apply-evidence (the single atomic write path) to link a fresh source-grounded or owner-approved statement to ${target}: statement -> grounded-in -> entity/relations (${STATEMENT_ID_HINT}, or reuse an already confirmed statement ID). Example: ${example}.`;
 }
 
 async function fragmentGaps(state: ProofState, id: string, field: string, value: Row): Promise<WriteGap[]> {
@@ -115,7 +197,7 @@ async function fragmentGaps(state: ProofState, id: string, field: string, value:
       code: "unverified_evidence",
       entityId: id,
       field,
-      fix: `Link a fresh source-grounded or owner-approved statement to ${typeof step === "string" ? `${field} step ${step}` : field} before activation.`,
+      fix: fragmentFix(id, field, step),
     }));
 }
 
@@ -130,7 +212,7 @@ async function referenceGaps(state: ProofState, row: Justification, policy: Node
     if (items) gaps.push(...(await fieldGaps(state, id, field, items, rules)));
     else gaps.push(invalidReference(id, field, "Supply a valid array of diagram entries."));
   }
-  gaps.push(...await relationGaps(state, id, rules, policy, new Set()));
+  gaps.push(...(await relationGaps(state, id, rules, policy, new Set())));
   if (rules.fragmentField) gaps.push(...(await fragmentGaps(state, id, rules.fragmentField, value)));
   return gaps;
 }
@@ -145,14 +227,14 @@ export async function markCoverageGaps(tx: GraphTransaction, rows: readonly Just
   return result;
 }
 async function markCoverage(state: ProofState, row: Justification, policy?: NodeWritePolicy) {
-    const value = body(row);
-    const id = value["id"];
-    if (!deterministicNode(row, state) || typeof id !== "string" || !policy?.(value)?.requirementCoverage) return row;
-    for (const edge of await proofEdges(state, id)) {
-      const target = await node(state, relationTarget(state, edge, id, "satisfies"));
-      if (isRequirement(target)) return row;
-    }
-    return { ...row, fact: { ...object(row.fact), coverageGap: "functional-requirement" } };
+  const value = body(row);
+  const id = value["id"];
+  if (!deterministicNode(row, state) || typeof id !== "string" || !policy?.(value)?.requirementCoverage) return row;
+  for (const edge of await proofEdges(state, id)) {
+    const target = await node(state, relationTarget(state, edge, id, "satisfies"));
+    if (isRequirement(target)) return row;
+  }
+  return { ...row, fact: { ...object(row.fact), coverageGap: "functional-requirement" } };
 }
 
 export async function validateReferences(
@@ -169,7 +251,7 @@ export async function validateReferences(
   return gaps;
 }
 
-function needsEvidence(scope: Scope, row: Justification) {
+export function needsEvidence(scope: Scope, row: Justification) {
   const { audit } = scope;
   const value = body(row);
   if (audit && (audit.via === "cli" || audit.via === "mcp" || audit.actor.kind === "agent")) return true;
@@ -216,25 +298,34 @@ function lineSlice(text: string, start: number, end: number) {
   return lines.slice(start, end + 1).join("\n");
 }
 
-async function node({ tx, rows, at }: ProofState, id: unknown) {
+async function nodeRow({ tx, rows, at }: ProofState, id: unknown) {
   if (typeof id !== "string" || !id) return undefined;
   const key = `node:${id}`;
   const row = rows.get(key) ?? (await tx.getByIds([key]))[0];
-  return row && kind(row) === "node" && live(row, at) && body(row)["id"] === id ? body(row) : undefined;
+  return row && kind(row) === "node" && live(row, at) && body(row)["id"] === id ? row : undefined;
+}
+
+async function node(state: ProofState, id: unknown) {
+  const row = await nodeRow(state, id);
+  return row ? body(row) : undefined;
 }
 
 const delegatedAudit = (audit: NonNullable<Scope["audit"]>) => Boolean(audit.runId || audit.issuedBy || audit.causedBy);
 export function authorizedOwner(scope: Scope) {
   const audit = scope.audit;
   return Boolean(
-    audit && !delegatedAudit(audit) &&
-      (audit.actor.kind === "user" || (audit.actor.kind === "system" && audit.actor.id === "local")) &&
-      audit.effectivePrincipal.scope.permissions.includes("workspace.owner") &&
-      !audit.effectivePrincipal.scope.allowedOperations,
+    audit &&
+    !delegatedAudit(audit) &&
+    (audit.actor.kind === "user" || (audit.actor.kind === "system" && audit.actor.id === "local")) &&
+    audit.effectivePrincipal.scope.permissions.includes("workspace.owner") &&
+    !audit.effectivePrincipal.scope.allowedOperations,
   );
 }
 
-const acceptedDecision = (value: Row) => isStatement(value) ? value["acceptance"] === "accepted" : value["entityType"] === "adr" && value["status"] === "accepted";
+const acceptedDecision = (value: Row) =>
+  isStatement(value)
+    ? value["acceptance"] === "accepted"
+    : value["entityType"] === "adr" && value["status"] === "accepted";
 async function ownerApproved(state: ProofState, id: string, value: Row) {
   if (!acceptedDecision(value)) return false;
   const key = `node:${id}`;
@@ -284,11 +375,19 @@ async function grounded(state: ProofState, id: unknown) {
   return false;
 }
 
+const ownerNode = (row: Justification, value: Row) =>
+  !isStatement(value) &&
+  value["fillMode"] !== "agent" &&
+  value["authorKind"] !== "agent" &&
+  (object(row.fact)["ownerCreated"] === true || value["createdBy"] === "local");
+
 async function confirmed(state: ProofState, id: unknown) {
-  const value = await node(state, id);
-  if (!value) return false;
+  const row = await nodeRow(state, id);
+  if (!row) return false;
+  const value = body(row);
   const evidence = object(value["evidence"]);
   if (value["fillMode"] === "deterministic") return validSourceEvidence(evidence);
+  if (ownerNode(row, value)) return true;
   return grounded(state, isStatement(value) ? id : value["evidence"]);
 }
 
@@ -332,7 +431,7 @@ export async function validateEvidence(
   const gap = (entityId: string): WriteGap => ({
     code: "unverified_evidence",
     entityId,
-    fix: "Link a statement for this fact to a verified source using grounded-in before writing it.",
+    fix: `Use graph.apply-evidence (the single atomic write path): create statement -> link grounded-in to a verified source -> write entities/relations with evidence set to that statement ID (${STATEMENT_ID_HINT}, or reuse an already confirmed statement ID). Example: {"writes":[{"operation":"statement.upsert","input":{"requestId":"proof-1","name":"proof-1","page":"fill","section":null,"order":0,"text":"The source describes a service","language":"en","author":"agent","authorKind":"agent","availability":"available","support":"supported","acceptance":"proposed","freshness":"fresh","staleReason":null}},{"operation":"statement.relation.link","input":{"requestId":"proof-1-source","relationType":"grounded-in","fromId":"<statementId>","toId":"<sourceId>","evidence":{"source":"<source>","path":"<path>","commitSha":"<sha>","verifiedAt":"<iso-timestamp>","lineStart":1,"lineEnd":1,"digest":"<sha256>"}}},{"operation":"service.upsert","input":{"requestId":"proof-1-parent","name":"proof-1","evidence":"<statementId>"}}]}.`,
   });
   if (!rows.some((row) => needsEvidence(scope, row))) return gaps;
   const state: ProofState = { tx, rows: new Map(), at: Date.now() };

@@ -40,20 +40,29 @@ async function readInto(sn: Snapshot, g: Graph, sc: Scope, query: Query, sig: Ab
   for (const row of (sig.throwIfAborted(), items)) fold(sn, row);
   return cursor;
 }
-const filterSnap = async (sn: Snapshot, g: Graph, sc: Scope, s: AbortSignal, a?: readonly string[]) => {
+const filterSnap = async (
+  sn: Snapshot,
+  g: Graph,
+  sc: Scope,
+  s: AbortSignal,
+  a?: readonly string[],
+  keepPeers = false,
+) => {
   if (!a || a.includes("*")) return sn;
   const mapped = [...sn.edges.values()].flatMap((e) => [`node:${e.fromId}`, `node:${e.toId}`]);
   const got = await readByIds(g, sc, mapped, s);
+  const pool = keepPeers ? [...got.nodes, ...sn.nodes] : [...sn.nodes];
   const ids = new Set([...sn.nodes, ...got.nodes].filter(([, n]) => a.includes(n.entityType)).map(([id]) => id));
   sn.edges = new Map([...sn.edges].filter(([, e]) => [e.fromId, e.toId].every((x) => ids.has(x))));
-  sn.nodeIds = new Set((sn.nodes = new Map([...sn.nodes].filter(([id]) => ids.has(id)))).keys());
+  sn.nodeIds = new Set((sn.nodes = new Map(pool.filter(([id]) => ids.has(id)))).keys());
   return sn;
 };
 export async function readSnapshot(g: Graph, c: Scope, s: AbortSignal, m = 200, q: Q = 200, a?: readonly string[]) {
+  const keepPeers = typeof q === "object" && typeof q.edgeEndpointId === "string";
   const [sn, seen] = [emptySnap(), new Set<string>()];
   for (let p = 0, query: Query = typeof q === "number" ? { limit: q } : q; p < m; p++) {
     const cursor = await readInto(sn, g, c, query, s);
-    if (cursor === undefined) return filterSnap(sn, g, c, s, a);
+    if (cursor === undefined) return filterSnap(sn, g, c, s, a, keepPeers);
     if (seen.has(cursor)) throw new Error("Repeated graph cursor");
     query = (seen.add(cursor), { ...query, cursor });
   }
@@ -142,9 +151,18 @@ function singleReceipt(value: ApplyOutcome["value"], update: boolean): Receipt {
   const v = { entity: value.entity, ...(value.unchanged === true && { unchanged: true as const }) };
   return Object.freeze({ outcome, value: Object.freeze(v) });
 }
-function receipt({ outcome, conflict: c, value, gaps }: ApplyOutcome, update: boolean, chunk: boolean): Receipt {
+function receipt(
+  { outcome, conflict: c, value, gaps, reason }: ApplyOutcome,
+  update: boolean,
+  chunk: boolean,
+): Receipt {
   if (outcome === "rolled_back")
-    return Object.freeze({ outcome, ...(/^[vr]/.test(c as string) && { conflict: c }), ...(gaps && { gaps }) });
+    return Object.freeze({
+      outcome,
+      ...(/^[vr]/.test(c as string) && { conflict: c }),
+      ...(reason && { reason }),
+      ...(gaps && { gaps }),
+    });
   if (outcome !== "committed") return unknown;
   return chunk ? chunkReceipt(value?.entity) : singleReceipt(value, update);
 }

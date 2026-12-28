@@ -1,4 +1,7 @@
 {
+  "how-to-fill": "How to fill in",
+  "authoring-avoid": "What to avoid",
+  "authoring-example": "Example",
   "schema-column-field": "Field",
   "schema-column-format": "Field type",
   "schema-column-rules": "Rules",
@@ -27,7 +30,6 @@
   "passport-area": "Area",
   "passport-fields": "Fields",
   "passport-key": "Key",
-  "passport-owner": "Owner relation",
   "passport-prefix": "ID prefix",
   "passport-records": "Records",
   "passport-relations": "Relations",

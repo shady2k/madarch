@@ -3,6 +3,7 @@ import type { GraphTransaction as Tx, Justification as J } from "@madarch/contra
 import {
   authorizedOwner,
   markCoverageGaps,
+  needsEvidence,
   validateEvidence,
   validateReferences,
   type NodeWritePolicy,
@@ -58,19 +59,82 @@ function endpoints(row: Action | J) {
     v = f?.value;
   return f?.kind === "edge" && v && v.active !== false ? [v.fromId, v.toId].filter(text).map((id) => `node:${id}`) : [];
 }
-function batch(cs: Action[], prior: readonly J[], allows: EdgePolicy) {
+type BatchRejection = {
+  readonly outcome: "rolled_back";
+  readonly reason: "revoked_node" | "edge_blocked";
+  readonly gaps: readonly G.WriteGap[];
+};
+const revokedGap = (entityId: string, fix: string): BatchRejection => ({
+  outcome: "rolled_back",
+  reason: "revoked_node",
+  gaps: [{ code: "revoked_node", entityId, fix }],
+});
+const labelOf = (value: unknown) => (text(value) ? value : "unknown");
+const edgeBlockedGap = (entityId: string, rel: unknown, from: unknown, to: unknown): BatchRejection => ({
+  outcome: "rolled_back",
+  reason: "edge_blocked",
+  gaps: [
+    {
+      code: "edge_blocked",
+      entityId,
+      fix: `Relation ${labelOf(rel)} is not allowed between ${labelOf(from)} and ${labelOf(to)}.`,
+    },
+  ],
+});
+function blockedRejection(r: J, state: ReadonlyMap<string, J>, allows: EdgePolicy): BatchRejection | undefined {
+  const endpointIds = r.revokedAt ? [] : endpoints(r);
+  if (!endpointIds.length) return undefined;
+  const nodes = endpointIds.map((id) => state.get(id));
+  const revokedIndex = nodes.findIndex((n) => n?.revokedAt);
+  if (revokedIndex >= 0)
+    return revokedGap(
+      r.id,
+      `Endpoint ${endpointIds[revokedIndex] ?? r.id} is deleted/revoked and cannot be linked. Use a live node ID.`,
+    );
+  const [from, to] = nodes.map((n) => body(n)?.entityType);
+  const rel = body(r)?.relationType;
+  return allows(rel, from, to) ? undefined : edgeBlockedGap(r.id, rel, from, to);
+}
+function batch(cs: Action[], prior: readonly J[], allows: EdgePolicy): { rows: J[] } | BatchRejection {
   const state = new Map(prior.map((r) => [r.id, r]));
   for (const c of cs) {
-    if (c.action === "upsert" && c.id.startsWith("node:") && state.get(c.id)?.revokedAt) return undefined;
+    if (c.action === "upsert" && c.id.startsWith("node:") && state.get(c.id)?.revokedAt)
+      return revokedGap(
+        c.id,
+        `Node ${c.id} was deleted/revoked and cannot be recreated with the same ID. Use a new ID.`,
+      );
     state.set(c.id, transition(c, state.get(c.id)));
   }
   const rows = [...new Set(cs.map((c) => state.get(c.id)))].filter((r) => r !== undefined);
-  return rows.some((r) => blocked(r, state, allows)) ? undefined : rows;
+  for (const r of rows) {
+    const rejection = blockedRejection(r, state, allows);
+    if (rejection) return rejection;
+  }
+  return { rows };
 }
 const explicitApproval = (value: Rec, patch: Rec) => {
   const field = value.entityType === "statement" ? "acceptance" : value.entityType === "adr" ? "status" : undefined;
   return field && value[field] === "accepted" && patch[field] === "accepted";
 };
+const stampableNode = (row: J) => {
+  const value = body(row);
+  if (!row.id.startsWith("node:") || row.revokedAt || !value) return undefined;
+  return value.authorKind === "agent" || value.fillMode === "agent" ? undefined : value;
+};
+const ownerApprovalTarget = (row: J, value: Rec, approval?: Guard) =>
+  Boolean(
+    approval && "patch" in approval && row.id === `node:${approval.id}` && explicitApproval(value, obj(approval.patch)),
+  );
+function ownerFact(scope: G.Scope, row: J, approval?: Guard): J {
+  const value = stampableNode(row);
+  if (!value) return row;
+  const fact = obj(row.fact);
+  if (ownerApprovalTarget(row, value, approval))
+    return { ...row, fact: { ...fact, ownerApproval: { version: value.version } } };
+  if (value.entityType !== "statement" && value.fillMode !== "deterministic" && !needsEvidence(scope, row))
+    return { ...row, fact: { ...fact, ownerCreated: true } };
+  return row;
+}
 async function checkedBatch(
   tx: Tx,
   scope: G.Scope,
@@ -81,34 +145,16 @@ async function checkedBatch(
   policy?: NodeWritePolicy,
   approval?: Guard,
 ) {
-  let rows = batch(changes, prior, allows);
-  if (!rows) return { outcome: "rolled_back" } as const;
-  if (approval && "patch" in approval && authorizedOwner(scope)) {
-    const patch = obj(approval.patch);
-    rows = rows.map((row) => {
-      const value = body(row);
-      if (
-        row.id !== `node:${approval.id}` ||
-        !value ||
-        value.authorKind === "agent" ||
-        value.fillMode === "agent" ||
-        !explicitApproval(value, patch)
-      )
-        return row;
-      return { ...row, fact: { ...obj(row.fact), ownerApproval: { version: value.version } } };
-    });
-  }
+  const applied = batch(changes, prior, allows);
+  if (!("rows" in applied)) return applied;
+  let rows = applied.rows;
+  if (authorizedOwner(scope)) rows = rows.map((row) => ownerFact(scope, row, approval));
   rows = await markCoverageGaps(tx, rows, policy);
   const gaps = [
     ...(await validateReferences(tx, rows, policy)),
     ...(await validateEvidence(tx, scope, rows, deferredStatements)),
   ];
   return gaps.length ? ({ outcome: "rolled_back", gaps } as const) : { rows };
-}
-function blocked(r: J, state: ReadonlyMap<string, J>, allows: EdgePolicy) {
-  const nodes = r.revokedAt ? [] : endpoints(r).map((id) => state.get(id));
-  const [from, to] = nodes.map((n) => body(n)?.entityType);
-  return nodes.length > 0 && (nodes.some((n) => n?.revokedAt) || !allows(body(r)?.relationType, from, to));
 }
 function transition(c: Action, row?: J): J {
   if (c.action === "support" && row) throw bad("Support already exists");
@@ -118,11 +164,16 @@ function transition(c: Action, row?: J): J {
 }
 function writeFact(c: Exclude<Action, { action: "revoke" }>): J {
   const fact = obj(c.fact);
-  if (!Object.hasOwn(fact, "ownerApproval") && !Object.hasOwn(fact, "coverageGap"))
+  if (
+    !Object.hasOwn(fact, "ownerApproval") &&
+    !Object.hasOwn(fact, "coverageGap") &&
+    !Object.hasOwn(fact, "ownerCreated")
+  )
     return { id: c.id, fact: c.fact, validFrom: c.validFrom };
   const clean = { ...fact };
   delete clean.ownerApproval;
   delete clean.coverageGap;
+  delete clean.ownerCreated;
   return { id: c.id, fact: clean, validFrom: c.validFrom };
 }
 function topic(k: unknown, r: boolean, e: boolean) {

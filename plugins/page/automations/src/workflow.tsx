@@ -158,10 +158,10 @@ function WorkflowContent({ props, rule, mode }: { props: ViewProps; rule: Row | 
   if (!rule || !schema) return <Alert variant="problem">{t("workflow-missing")}</Alert>;
   return <LoadedWorkflow props={props} rule={rule} schema={schema} operation={operation} mode={mode} />;
 }
-const headerTitle = (title: string, mode: Mode, runId: string | undefined) => {
+const headerTitle = (title: string, mode: Mode) => {
   if (mode === "settings") return `${title} · ${t("settings")}`;
   if (mode === "run") return `${title} · ${t("parameters")}`;
-  if (mode === "details") return [title, t("run-details"), runId].filter(Boolean).join(" · ");
+  if (mode === "details") return t("run-details");
   return title;
 };
 function BackAction(props: { ctx: ViewProps["ctx"]; prefix?: string | undefined; id: string; mode: Mode }) {
@@ -183,7 +183,7 @@ export function WorkflowPage(props: ViewProps) {
   const rule = page.data?.rules.find((r) => fText(r, b.ruleFields?.id) === id);
   const title = rule ? workflowTitle(rule, b) : t("title");
   const runId = ctx.route?.[3];
-  const heading = headerTitle(title, mode, runId);
+  const heading = headerTitle(title, mode);
   const tabKey = workflowTabKey(ctx);
   useEffect(() => {
     ctx.setPageTitle?.(tabKey, heading);

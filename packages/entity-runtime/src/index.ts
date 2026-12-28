@@ -19,6 +19,7 @@ export {
   type Snapshot,
 } from "./graph.ts";
 export { countActiveRelations, createRelationOps, filterRelations } from "./relation-ops.ts";
+export { enrichEdgeLabel } from "./relations.ts";
 interface Options {
   readonly resolveScope: (c: OperationContext) => Scope;
   readonly now?: () => string;

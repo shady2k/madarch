@@ -227,7 +227,7 @@ function fillProgress(item: EventItem) {
 function progressLabel(progress?: Record<string, unknown>) {
   const [processed, total] = [progress?.processed, progress?.total];
   if (typeof processed !== "number" || typeof total !== "number") return undefined;
-  return t("fill-progress").replace("{processed}", String(processed)).replace("{total}", String(total));
+  return t("fill-progress", { processed, total });
 }
 function eventOrigin(item: EventItem) {
   return {
