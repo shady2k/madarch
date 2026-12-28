@@ -1,4 +1,5 @@
 import { hasAutomationTopicInterest } from "@madarch/plugin-automation-storage";
+import { readOptionalWorkspaceSettings } from "@madarch/plugin-workspace-storage";
 import { storageGrant } from "@madarch/plugin-postgres";
 import { graph, GRAPH_EVENTS, graphStorage } from "@madarch/contract-graph";
 import { platformEvents, queue, type ManifestEvent } from "@madarch/contract-queue";
@@ -42,7 +43,10 @@ const resolveScope = (
 
 function storageWiring(
   isPg: boolean,
-  translationEnabled: (workspaceId: string) => boolean,
+  translationEnabled: (
+    tx: Parameters<typeof readOptionalWorkspaceSettings>[0],
+    workspaceId: string,
+  ) => Promise<boolean>,
   isEventRegistered?: (topic: string) => boolean,
   live = false,
 ) {
@@ -57,7 +61,7 @@ function storageWiring(
   const graphPlugin = createPostgresGraphStorage(true, isEventRegistered, live, (tx, delivery) =>
     delivery.subscriptionId === "automation.event"
       ? hasAutomationTopicInterest(tx, delivery.event.workspaceId, delivery.event.topic)
-      : Promise.resolve(translationEnabled(delivery.event.workspaceId)),
+      : translationEnabled(tx, delivery.event.workspaceId),
   );
   return {
     plugins: [graphPlugin, receipts],
@@ -107,6 +111,13 @@ function buildWorkspaceEntityWiring(start: ReturnType<typeof buildStartWiring>) 
     idPrefixes: ({ workspaceId }) => start.workspace.idPrefixes(workspaceId),
   });
 }
+const translatesFor =
+  (start: ReturnType<typeof buildStartWiring>) =>
+  async (tx: Parameters<typeof readOptionalWorkspaceSettings>[0], ws: string): Promise<boolean> => {
+    const record = await readOptionalWorkspaceSettings(tx, ws, "share");
+    if (!record?.translationLanguages?.length) return false;
+    return start.workspace.enabledPluginsForRecord(record).has("translation");
+  };
 function buildGraphWiring(
   host: Host,
   mode: "memory" | "postgres",
@@ -128,8 +139,7 @@ function buildGraphWiring(
     live,
     fillProgress,
   );
-  const translates = (ws: string) => enabled(ws, "translation") && start.workspace.hasTranslationTargets(ws);
-  const sw = storageWiring(mode === "postgres", translates, isEventRegistered, live);
+  const sw = storageWiring(mode === "postgres", translatesFor(start), isEventRegistered, live);
   const [gOps, evOps] = buildGraphOps(host, fillPrefixes(entities.providers), eventCatalog);
   return {
     plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ...entities.plugins, ...fill.plugins],
@@ -204,6 +214,13 @@ function operationPluginIds(providers: readonly { owner: string }[], graph: bool
   return ids;
 }
 type RuntimePolicy = ReturnType<typeof runtimePluginPolicy>;
+function registerGraphIds(policy: RuntimePolicy, graph: ReturnType<typeof buildGraphWiring> | typeof EMPTY_WIRING) {
+  for (const id of graph.producerIds) {
+    policy.available.add(id);
+    policy.defaults.add(id);
+  }
+  for (const { owner } of graph.providers) policy.available.add(owner === "graph-operations" ? "graph" : owner);
+}
 function composeWorkspace(
   host: Host,
   mode: "none" | "memory" | "postgres",
@@ -213,34 +230,23 @@ function composeWorkspace(
   eventCatalog?: (workspaceId?: string) => readonly ManifestEvent[],
   isEventRegistered?: (topic: string) => boolean,
 ) {
-  const { available, defaults, required } = policy;
   const { builtinCatalog, initializeWorkspace } = options;
-  const start = buildStartWiring(host, process.env, available, { builtinCatalog, initializeWorkspace, policy });
+  const startOpts = { builtinCatalog, initializeWorkspace, policy, postgres: mode === "postgres" };
+  const start = buildStartWiring(host, process.env, policy.available, startOpts);
   const enabledPlugins = cachedEnabledPlugins(
     (ws) => start.workspace.enabledPlugins(ws),
     (listener) => host.subscribe(listener),
   );
-  const baseline = new Set([...required.keys(), ...defaults]);
+  const baseline = new Set([...policy.required.keys(), ...policy.defaults]);
   host.setComposition?.((ws) => enabledPlugins(ws) ?? (serve ? baseline : undefined));
   const pluginEnabled = (ws: string, id: string) =>
-    enabledPlugins(ws)?.has(id) ?? (required.has(id) || defaults.has(id));
+    enabledPlugins(ws)?.has(id) ?? (policy.required.has(id) || policy.defaults.has(id));
+  const live = Boolean(options.eventRegistry);
   const graph =
     mode === "none"
       ? EMPTY_WIRING
-      : buildGraphWiring(
-          host,
-          mode,
-          start,
-          pluginEnabled,
-          eventCatalog,
-          isEventRegistered,
-          Boolean(options.eventRegistry),
-        );
-  for (const id of graph.producerIds) {
-    available.add(id);
-    defaults.add(id);
-  }
-  for (const { owner } of graph.providers) available.add(owner === "graph-operations" ? "graph" : owner);
+      : buildGraphWiring(host, mode, start, pluginEnabled, eventCatalog, isEventRegistered, live);
+  registerGraphIds(policy, graph);
   return { start, graph, pluginEnabled, enabledPlugins };
 }
 function operationVisibility(

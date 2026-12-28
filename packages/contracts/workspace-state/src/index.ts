@@ -82,6 +82,7 @@ export interface WorkspaceDiskState {
 export interface WorkspaceStateStore {
   read(file: string): WorkspaceDiskState;
   transact<T>(file: string, change: (state: WorkspaceDiskState) => T): T;
+  transactAsync?<T>(file: string, change: (state: WorkspaceDiskState) => T, signal?: AbortSignal): Promise<T>;
 }
 
 export const workspaceState: ServiceToken<WorkspaceStateStore> = {

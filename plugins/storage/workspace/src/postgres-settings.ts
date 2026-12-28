@@ -5,7 +5,9 @@ export async function migrateWorkspaceSettings(storage: Storage): Promise<void> 
   await storage.migrate("workspace_settings_v1", "workspace-settings-jsonb-v1", async (tx) => {
     await tx.query(`CREATE TABLE IF NOT EXISTS madarch_workspace_settings (
       workspace_id text PRIMARY KEY,
-      record jsonb NOT NULL
+      record jsonb NOT NULL,
+      sources jsonb,
+      last_opened_at timestamptz
     )`);
   });
 }
@@ -17,17 +19,26 @@ export async function createWorkspaceSettings(tx: StorageTransaction, record: Ra
   ]);
 }
 
-export async function readWorkspaceSettings(
+export async function readOptionalWorkspaceSettings(
   tx: StorageTransaction,
   workspaceId: string,
   mode: "share" | "update",
-): Promise<RawWorkspaceRecord> {
+): Promise<RawWorkspaceRecord | undefined> {
   const lock = mode === "share" ? "FOR SHARE" : "FOR UPDATE";
   const { rows } = await tx.query(`SELECT record FROM madarch_workspace_settings WHERE workspace_id = $1 ${lock}`, [
     workspaceId,
   ]);
   const record = rows[0]?.record as RawWorkspaceRecord | undefined;
-  if (!record || record.id !== workspaceId) throw new Error("Workspace settings unavailable");
+  return record && record.id === workspaceId ? record : undefined;
+}
+
+export async function readWorkspaceSettings(
+  tx: StorageTransaction,
+  workspaceId: string,
+  mode: "share" | "update",
+): Promise<RawWorkspaceRecord> {
+  const record = await readOptionalWorkspaceSettings(tx, workspaceId, mode);
+  if (!record) throw new Error("Workspace settings unavailable");
   return record;
 }
 
