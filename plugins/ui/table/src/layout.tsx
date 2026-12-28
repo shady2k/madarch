@@ -19,7 +19,7 @@ function LayoutHeader({ columns }: Pick<UiTableLayout, "columns">) {
 
 export function LayoutTable({ columns, rows }: UiTableLayout) {
   return (
-    <div className="min-w-0 lg:max-h-60 lg:overflow-y-auto">
+    <div className="min-w-0">
       <table className="ui-table-layout w-full table-fixed text-left">
         <colgroup>
           {columns.map((column) => (
