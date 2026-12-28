@@ -87,8 +87,7 @@ async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: s
   assert.ok(
     Array.isArray(descriptions) &&
       descriptions.includes("use-case.delete") &&
-      descriptions.includes("software-system.list") &&
-      !descriptions.includes("workspace.create"),
+      descriptions.every((name) => name.startsWith("use-case.")),
   );
   const systems = (await call(["invoke", "software-system.list", "{}"])) as { items: Array<{ id: string }> };
   assert.ok(systems.items.some(({ id }) => id === ownerId));
