@@ -32,9 +32,12 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
-    out: ["refines", "verifies", "satisfies"],
+    out: ["refines", "verifies", "satisfies", "partOf"],
     in: ["verifies", "affects", "satisfies", "refines", "documents", "implements"],
-    endpoints: { implements: [["task", "feature"], ["requirement"]] },
+    endpoints: {
+      implements: [["task", "feature"], ["requirement"]],
+      partOf: [["requirement"], ["feature"]],
+    },
     legacyIds: ["implements"],
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

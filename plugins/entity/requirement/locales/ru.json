@@ -1,4 +1,6 @@
 {
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-partOf:forward": "Является частью",
   "rel-affects:inverse": "Входящая: Влияет на",
   "rel-affects:forward": "Влияет на",
   "description": "Что должна обеспечивать система",
