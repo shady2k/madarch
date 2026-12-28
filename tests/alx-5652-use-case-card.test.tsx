@@ -140,7 +140,7 @@ test("FragmentInspector renders calm section headings via ui.disclosure with col
   expect(html).toContain("Оператор");
 });
 
-test("TitleRegion keeps leading key on one row on desktop and does not mix fragment evidence into entity provenance", () => {
+test("TitleRegion keeps leading key on one row across mobile and desktop and does not mix fragment evidence into entity provenance", () => {
   const model = {
     ref: { entityKind: "doc.use-case", id: "uc-1" },
     title: "Длинный заголовок сценария использования",
@@ -154,8 +154,9 @@ test("TitleRegion keeps leading key on one row on desktop and does not mix fragm
     fragmentStatements: [{ grounds: [{ evidence: { path: "src/app.ts", commitSha: "deadbeef1234" } }] }],
   } as unknown as UiObjectModel;
   const html = renderToStaticMarkup(createElement(TitleRegion, { context: makeContext(), model, binding }));
-  expect(html).toContain("min-[640px]:flex-nowrap");
-  expect(html).toContain("min-[640px]:flex-1");
+  expect(html).toContain("flex-nowrap");
+  expect(html).toContain("min-w-0 flex-1");
+  expect(html).not.toContain("max-[639px]:flex-col");
   expect(html).not.toContain("ui-provenance-badge");
   expect(html).not.toContain("deadbeef1234");
   expect(html).not.toContain("src/app.ts");

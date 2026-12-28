@@ -21,16 +21,16 @@ function titleLayout(raw: UiPageHeaderProps) {
   return cn(
     "page-heading flex w-full min-w-0 flex-wrap items-center min-[640px]:w-auto min-[640px]:flex-1",
     raw.compact ? "!gap-1" : "gap-2",
-    raw.titleControlBefore && "max-[639px]:flex-col max-[639px]:items-start min-[640px]:flex-nowrap",
+    raw.titleControlBefore && "flex-nowrap items-start min-[640px]:items-center",
   );
 }
 
 const headlineHeadingClass = (raw: UiPageHeaderProps): string =>
-  cn(headingClass(raw), raw.titleControlBefore && "min-[640px]:min-w-0 min-[640px]:flex-1");
+  cn(headingClass(raw), raw.titleControlBefore && "min-w-0 flex-1");
 
 function LeadingControl({ raw }: { readonly raw: UiPageHeaderProps }): ReactElement | null {
   if (!raw.titleControlBefore || !raw.titleControl) return null;
-  return <div className="flex shrink-0 items-center">{raw.titleControl as ReactNode}</div>;
+  return <div className="flex shrink-0 items-center max-[639px]:pt-[0.3rem]">{raw.titleControl as ReactNode}</div>;
 }
 
 function HeadlineTitle({
