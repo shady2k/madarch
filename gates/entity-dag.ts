@@ -25,7 +25,11 @@ export interface Declaration {
   readonly in?: readonly string[];
   readonly endpoints?: Readonly<Record<string, EndpointPair>>;
   readonly keyEdge?: KeyEdgeDecl | undefined;
-  readonly parents: readonly { relation?: string | undefined; targets: readonly string[] }[];
+  readonly parents: readonly {
+    relation?: string | undefined;
+    targets: readonly string[];
+    fillOnly?: boolean;
+  }[];
 }
 
 interface RequiredBridge {
@@ -202,8 +206,8 @@ export function validateEntityDag(declarations: readonly Declaration[]): Violati
       checkParent(item, parent, report);
       for (const target of parent.targets) {
         const next = indexed.get(target);
-        if (next) visit(next);
-        else report(item, `Unknown target: ${target}`);
+        if (!next) report(item, `Unknown target: ${target}`);
+        else if (!parent.fillOnly) visit(next);
       }
     }
     visiting.delete(item.kind);
@@ -277,8 +281,13 @@ function readParents(
 ): Declaration["parents"] {
   const declaredTrue = (type?: ts.Type) => type !== undefined && checker.typeToString(type) === "true";
   const parents: Declaration["parents"][number][] = [];
-  if (edge && (!declaredTrue(field(edge, "optional")) || declaredTrue(field(edge, "requiredForFill"))))
-    parents.push({ relation: text(field(edge, "relationType")), targets: strings(field(edge, "target")) });
+  const fillOnly = declaredTrue(field(edge, "optional"));
+  if (edge && (!fillOnly || declaredTrue(field(edge, "requiredForFill"))))
+    parents.push({
+      relation: text(field(edge, "relationType")),
+      targets: strings(field(edge, "target")),
+      fillOnly,
+    });
   for (const { name } of required?.getProperties() ?? [])
     parents.push({ relation: name, targets: strings(field(field(required, name), "target")) });
   return parents;
