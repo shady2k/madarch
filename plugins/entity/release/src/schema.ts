@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "dependencies",
   prefix: "release",
+  sources: ["dora.delivery-metrics"],
   catalogId: "local.release",
   kind: "ops.release",
   title: t("title"),
