@@ -1,6 +1,6 @@
 import { effectiveIdPrefix, nextIdentifier, unpackCreate, withIdentifierLock } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
-import { createRelationOps, describeCatalogSources, filterRelations } from "@madarch/entity-runtime";
+import { createRelationOps, describeCatalogSources, filterRelations, readSnapshot } from "@madarch/entity-runtime";
 import {
   operationActor,
   type OperationContext,
@@ -17,7 +17,15 @@ import {
   listTasksSchema,
 } from "./input.operation-schemas.ts";
 import { buildTaskSummary, listTasks, projectTask, searchTasks } from "./query.ts";
-import { TASK_CAUSE_TYPES, TASK_PRIORITIES, TASK_STATUSES, TASK_TYPE_RULE, createTask, normalizeTaskList, patchTask } from "./spec.ts";
+import {
+  TASK_CAUSE_TYPES,
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+  TASK_TYPE_RULE,
+  createTask,
+  normalizeTaskList,
+  patchTask,
+} from "./spec.ts";
 import type { TaskEntity } from "./spec.ts";
 import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 function schemaOp(): OperationSpec {
@@ -29,7 +37,11 @@ function schemaOp(): OperationSpec {
     inputSchema: emptySchema,
     mode: "read",
     handler: () =>
-      Promise.resolve({ ...TASK_TYPE_RULE, catalogSources: describeCatalogSources(TASK_TYPE_RULE.sources) }),
+      Promise.resolve({
+        ...TASK_TYPE_RULE,
+        createFields: { causeId: { type: "text", required: true } },
+        catalogSources: describeCatalogSources(TASK_TYPE_RULE.sources),
+      }),
   };
 }
 function getOp(rt: EntityRuntime): OperationSpec {
@@ -118,67 +130,80 @@ function summaryOp(rt: EntityRuntime): OperationSpec {
       buildTaskSummary((await loadSnapshot<TaskEntity>(rt, ctx, "task")).snapshot, TASK_STATUSES, TASK_PRIORITIES),
   };
 }
+function causeEdge(entity: TaskEntity, causeId: string) {
+  return {
+    kind: "edge",
+    value: {
+      id: `implements:${entity.id}:${causeId}`,
+      relationType: "implements",
+      fromId: entity.id,
+      toId: causeId,
+      active: true,
+      createdAt: entity.createdAt,
+      updatedAt: entity.updatedAt,
+      updatedBy: entity.updatedBy,
+      version: 1,
+    },
+  } as const;
+}
+
+async function taskIdentifier(rt: EntityRuntime, ctx: OperationContext) {
+  const prefix = effectiveIdPrefix(TASK_TYPE_RULE.createIdPrefix, "task", ctx, rt.idPrefixes);
+  const { snapshot } = await loadSnapshot<TaskEntity>(rt, ctx, "task", true);
+  return nextIdentifier(
+    prefix ?? TASK_TYPE_RULE.createIdPrefix,
+    [...snapshot.entities.values()].map((t) => t.identifier),
+  );
+}
+
+async function writeTask(
+  rt: EntityRuntime,
+  ctx: OperationContext,
+  input: ReturnType<typeof unpackCreate>,
+  needsId: boolean,
+) {
+  const { causeId, ...fields } = input.data;
+  if (typeof causeId !== "string" || !causeId) throw new Error("Task creation requires causeId");
+  const data = needsId ? { ...fields, identifier: await taskIdentifier(rt, ctx) } : fields;
+  const entity = createTask(data, input.id, operationActor(ctx), rt.now());
+  const { scope, signal, snapshot } = await loadByIds<TaskEntity>(rt, ctx, "task", [`node:${entity.id}`]);
+  if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
+  await checkExternalKey(rt, ctx, entity);
+  const causes = await readSnapshot(
+    rt.backend,
+    scope,
+    signal,
+    rt.maxPages,
+    { ids: [`node:${causeId}`] },
+    ctx.principal.types,
+  );
+  const target = causes.nodes.get(causeId);
+  if (!TASK_CAUSE_TYPES.some((type) => type === target?.entityType)) {
+    throw new Error(`Task cause must be an existing ${TASK_CAUSE_TYPES.join(", ")}`);
+  }
+  const res = await safeApply(
+    rt.backend,
+    scope,
+    input.requestId,
+    [{ kind: "node", value: entity }, causeEdge(entity, causeId)],
+    signal,
+  );
+  return settle(res.outcome, { entity });
+}
+
 function createOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "task.create",
-    description: "Create a new task entity in the current graph",
+    description: "Create a task and link its cause in the current graph",
     locales: { en: { title: "Create task" }, ru: { title: "Создание задачи" } },
     permission: "task.write",
     inputSchema: createSchema,
     mode: "write",
-    handler: async (raw, ctx) => {
+    handler: (raw, ctx) => {
       const input = unpackCreate(raw);
       checkedScope(rt, ctx);
-      const run = async () => {
-        const { causeId, ...fields } = input.data;
-        if (typeof causeId !== "string" || !causeId) throw new Error("Task creation requires causeId");
-        let data = fields;
-        if (typeof data["identifier"] !== "string" || !data["identifier"].trim()) {
-          const prefix = effectiveIdPrefix(TASK_TYPE_RULE.createIdPrefix, "task", ctx, rt.idPrefixes);
-          const all = (await loadSnapshot<TaskEntity>(rt, ctx, "task", true)).snapshot;
-          const identifier = nextIdentifier(
-            prefix ?? TASK_TYPE_RULE.createIdPrefix,
-            [...all.entities.values()].map((t) => t.identifier),
-          );
-          data = { ...data, identifier };
-        }
-        const actor = operationActor(ctx);
-        const now = rt.now();
-        const entity = createTask(data, input.id, actor, now);
-        const { scope, signal, snapshot } = await loadByIds<TaskEntity>(rt, ctx, "task", [`node:${entity.id}`]);
-        if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
-        await checkExternalKey(rt, ctx, entity);
-        const cause = await rt.backend.read(scope, { ids: [`node:${causeId}`] }, signal);
-        const target = cause.items.find((item) => item.kind === "node" && item.value.id === causeId)?.value;
-        if (!TASK_CAUSE_TYPES.some((type) => type === target?.["entityType"])) {
-          throw new Error(`Task cause must be an existing ${TASK_CAUSE_TYPES.join(", ")}`);
-        }
-        const res = await safeApply(
-          rt.backend,
-          scope,
-          input.requestId,
-          [
-            { kind: "node", value: entity },
-            {
-              kind: "edge",
-              value: {
-                id: `implements:${entity.id}:${causeId}`,
-                relationType: "implements",
-                fromId: entity.id,
-                toId: causeId,
-                active: true,
-                createdAt: now,
-                updatedAt: now,
-                updatedBy: actor,
-                version: 1,
-              },
-            },
-          ],
-          signal,
-        );
-        return settle(res.outcome, { entity });
-      };
       const needsId = typeof input.data["identifier"] !== "string" || !input.data["identifier"].trim();
+      const run = () => writeTask(rt, ctx, input, needsId);
       return needsId ? withIdentifierLock(rt.backend, ctx, "task", run) : run();
     },
   };

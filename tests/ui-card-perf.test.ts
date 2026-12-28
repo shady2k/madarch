@@ -32,7 +32,15 @@ async function seedWorkspace(server: Awaited<ReturnType<typeof startMemoryWebSer
     status: "active",
   });
   const msId = (ms.value as { entity?: { id?: string } } | undefined)?.entity?.id ?? "";
+  const causeId = (
+    (await server.invoke("requirement.create", {
+      requestId: "task-cause",
+      identifier: "FR-TASK-CAUSE",
+      statement: "Task fixture requirement",
+    })) as { value: { entity: { id: string } } }
+  ).value.entity.id;
   const task = await server.invoke("task.create", {
+    causeId,
     requestId: "t-card-1",
     id: "tsk-4eff885d-card",
     title: "Fix UX card",
@@ -45,6 +53,7 @@ async function seedWorkspace(server: Awaited<ReturnType<typeof startMemoryWebSer
   });
   const taskId = (task.value as { entity?: { id?: string } } | undefined)?.entity?.id ?? "";
   await server.invoke("task.create", {
+    causeId,
     requestId: "t-card-empty",
     id: "tsk-empty-tags",
     title: "Task without tags",

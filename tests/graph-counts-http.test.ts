@@ -17,6 +17,27 @@ async function counts(url: string, input: unknown, expected = 200): Promise<unkn
   return body.value;
 }
 
+async function createTaskWithCause(server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
+  const causeId = (
+    (await server.invoke("requirement.create", {
+      requestId: "task-cause",
+      identifier: "FR-TASK-CAUSE",
+      statement: "Task fixture requirement",
+    })) as { value: { entity: { id: string } } }
+  ).value.entity.id;
+  await assert.rejects(() => server.invoke("task.create", { requestId: "no-cause", title: "Missing cause" }), /422/);
+  await assert.rejects(
+    () => server.invoke("task.create", { requestId: "unknown-cause", title: "Unknown cause", causeId: "missing" }),
+    /422/,
+  );
+  await server.invoke("task.create", { causeId, requestId: "counts-task-1", title: "Count this task once" });
+  const list = await server.invoke("task.list", {});
+  const taskId = (list.value as { items: { id: string }[] }).items[0]?.id;
+  const task = await server.invoke("task.get", { id: taskId });
+  const { outgoing } = task.value as { outgoing: { relationType: string; toId: string }[] };
+  assert.ok(outgoing.some((edge) => edge.relationType === "implements" && edge.toId === causeId));
+}
+
 serveTest("HTTP graph.counts describes executable input without enumerating collections by default", async () => {
   const server = await startMemoryWebServer();
   const { url } = server;
@@ -36,7 +57,7 @@ serveTest("HTTP graph.counts describes executable input without enumerating coll
     await counts(url, {}, 422);
     await counts(url, { collections: ["task.get"] }, 422);
     await counts(url, { collections: Array<string>(257).fill("task.list") }, 422);
-    await server.invoke("task.create", { requestId: "counts-task-1", title: "Count this task once" });
+    await createTaskWithCause(server);
     const input = { collections: ["task.list", "unknown.list", "task.list"] };
     assert.deepEqual(await counts(url, input), { "task.list": 1 });
     await server.invoke("workspace.update-plugins", { disable: ["task"] });

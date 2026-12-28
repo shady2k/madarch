@@ -51,7 +51,7 @@ async function withKernel(
   const kernel = createKernel({
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     plugins: [
-      createMemoryGraph().plugin,
+      createMemoryGraph(SCOPE.graphId).plugin,
       ...plugins,
       createOperations({ host, providers, validator: createContractValidator() }),
     ],
@@ -434,6 +434,7 @@ void it("ALX-5582: legacy hash-id task -> feature implements edge stays idempote
       const task = (await api.invoke("task.create", {
         requestId: "t1",
         title: "Implement DAG",
+        causeId: "fixture-cause",
       })) as CreateRes;
       const feat = (await api.invoke("feature.create", {
         requestId: "f1",
@@ -533,7 +534,9 @@ void it("ALX-5582: legacy hash-id task -> feature implements edge stays idempote
 
       const snap = await backend.read(SCOPE, { limit: 100 }, new AbortController().signal);
       const items = snap.items as readonly { kind: string; value: Record<string, unknown> }[];
-      const implEdges = items.filter((i) => i.kind === "edge" && i.value["relationType"] === "implements");
+      const implEdges = items.filter(
+        (i) => i.kind === "edge" && i.value["relationType"] === "implements" && i.value["toId"] === featId,
+      );
       assert.equal(implEdges.length, 1, "must not create a duplicate implements edge");
     },
   );

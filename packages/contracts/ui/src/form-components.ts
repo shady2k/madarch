@@ -8,6 +8,7 @@ export interface UiTextareaProps extends UiHtmlProps {
   readonly rows?: number;
   readonly disabled?: boolean;
   readonly readOnly?: boolean;
+  readonly required?: boolean;
   readonly onChange?: (event: UiInputChangeEvent) => void;
   readonly ref?: UiRef<HTMLTextAreaElement>;
 }

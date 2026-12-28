@@ -263,8 +263,20 @@ async function seedUserSession(storage: ReturnType<typeof createMemoryGraphStora
   await rt.kernel.start();
   try {
     await rt.call("template.apply", { requestId: "apply-1" });
-    await rt.call("task.create", { requestId: "t1", id: "tsk-user-1", title: "Запуск релиза", status: "todo" });
-    await rt.call("requirement.create", { requestId: "r1", identifier: "REQ-1", statement: "Чистый шаблон" });
+    const causeId = (
+      await rt.call<{ value: { entity: { id: string } } }>("requirement.create", {
+        requestId: "r1",
+        identifier: "REQ-1",
+        statement: "Чистый шаблон",
+      })
+    ).value.entity.id;
+    await rt.call("task.create", {
+      causeId,
+      requestId: "t1",
+      id: "tsk-user-1",
+      title: "Запуск релиза",
+      status: "todo",
+    });
     tick = "2026-12-20T02:00:00.000Z";
     const cfg = await rt.call<{ outcome: string; state: { title: string } }>("template.configure", {
       requestId: "cfg-1",

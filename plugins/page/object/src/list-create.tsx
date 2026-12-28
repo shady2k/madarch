@@ -18,7 +18,7 @@ import {
 import { t } from "./messages.ts";
 import { EditFields } from "./object-edit.tsx";
 import { PAGE_SIZE, useTargetOptions } from "./relation-add.tsx";
-import { buildCreateFields, parseEditSchema } from "./schema-edit.ts";
+import { buildCreateFields, parseCreateSchema } from "./schema-edit.ts";
 
 interface CreateProps {
   readonly context: UiComponentContext;
@@ -66,7 +66,7 @@ function ownerDescriptor(context: UiComponentContext, ownerType: string | undefi
 function useCreateSchema(p: CreateProps) {
   const { context, binding } = p;
   const { invoke, signal } = context;
-  const [schema, setSchema] = useState<ReturnType<typeof parseEditSchema>>();
+  const [schema, setSchema] = useState<ReturnType<typeof parseCreateSchema>>();
   const [schemaOwner, setSchemaOwner] = useState<string>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -76,7 +76,7 @@ function useCreateSchema(p: CreateProps) {
       (raw) => {
         if (requestSignal.aborted) return;
         setSchemaOwner(requiredOwnerFromSchema(raw));
-        setSchema(parseEditSchema(raw, binding.collection.fields));
+        setSchema(parseCreateSchema(raw, binding.collection.fields));
       },
       () => {
         if (!requestSignal.aborted) setFailed(true);

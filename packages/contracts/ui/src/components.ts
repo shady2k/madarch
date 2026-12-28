@@ -282,6 +282,7 @@ export interface UiInputProps extends UiHtmlProps {
   readonly placeholder?: string;
   readonly disabled?: boolean;
   readonly readOnly?: boolean;
+  readonly required?: boolean;
   readonly autoFocus?: boolean;
   readonly autoComplete?: string;
   readonly min?: number;

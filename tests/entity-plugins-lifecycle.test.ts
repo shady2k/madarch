@@ -93,7 +93,13 @@ async function phaseTaskOnly(
       { pluginId: schema.pluginId, entityType: schema.entityType },
       { pluginId: "system.entity.task", entityType: "task" },
     );
-    await env.call("task.create", { requestId: "t-c1", id: "tsk-1", title: "Ship plugin split", priority: "high" });
+    await env.call("task.create", {
+      causeId: "fixture-cause",
+      requestId: "t-c1",
+      id: "tsk-1",
+      title: "Ship plugin split",
+      priority: "high",
+    });
     await env.call("task.update", { requestId: "t-u1", id: "tsk-1", patch: { status: "in_progress" } });
     const list = await env.call<ListView<TaskEntity>>("task.list", { status: "in_progress" });
     assert.equal(list.total, 1);
@@ -121,7 +127,13 @@ async function phaseAddAdrAndLink(
       consequences: "Unique decision note",
     });
     await assert.rejects(
-      () => env.call("task.create", { requestId: "t-dup", id: "adr-1", title: "Cross-plugin collision" }),
+      () =>
+        env.call("task.create", {
+          causeId: "fixture-cause",
+          requestId: "t-dup",
+          id: "adr-1",
+          title: "Cross-plugin collision",
+        }),
       /Operation failed/,
     );
     await env.call("adr.relation.link", { requestId: "l-1", relationType: "decides", fromId: "adr-1", toId: "tsk-1" });
@@ -199,7 +211,7 @@ async function phaseReenableAdrIntact(
 
 void describe("independent entity plugin toggle lifecycle", () => {
   void it("runs task only, adds adr and links, disables adr without losing data or links, and re-enables", async () => {
-    const graphHarness = createMemoryGraph();
+    const graphHarness = createMemoryGraph("graph-toggle");
     const tick = { value: 0 };
     await phaseTaskOnly(graphHarness, tick);
     await phaseAddAdrAndLink(graphHarness, tick);
