@@ -543,9 +543,21 @@ async function mountRelationEvents(operations: UiComponentContext["operations"])
   return el;
 }
 
+const REL_ENTITY_TYPES = [
+  "statement",
+  "use-case",
+  "software-system",
+  "role",
+  "task",
+  "milestone",
+  "handoff",
+  "technical-debt",
+  "user-story",
+] as const;
+
 void test("EventsView formats relation events using canonical relation and catalog labels instead of unavailable placeholder", async () => {
   const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
-  const relOps = [...OPS, ...["statement", "use-case", "software-system", "task", "milestone"].map(loadEntityOp)];
+  const relOps = [...OPS, ...REL_ENTITY_TYPES.map(loadEntityOp)];
   try {
     localStorage.setItem("madarch.language", "ru");
     await bootLocalization({});
