@@ -1,6 +1,7 @@
 import {
   aiStore,
   type AiPolicy,
+  type AiPreset,
   type AiReserveInput,
   type AiReserveResult,
   type AiSettleInput,
@@ -45,6 +46,7 @@ function reserveMem(
 }
 function createMemoryAiStore(policies: readonly AiPolicy[] = []): AiStore {
   const policyMap = new Map(policies.map((p) => [p.workspaceId, Object.freeze({ ...p })]));
+  const presetMap = new Map<string, AiPreset>();
   const [reservations, usedByRequest] = [new Map<string, Reservation>(), new Map<string, number>()];
   return {
     loadPolicy: (ws, s) => {
@@ -54,6 +56,23 @@ function createMemoryAiStore(policies: readonly AiPolicy[] = []): AiStore {
     savePolicy: (policy, s) => {
       s.throwIfAborted();
       policyMap.set(policy.workspaceId, Object.freeze({ ...policy }));
+      return Promise.resolve();
+    },
+    listPresets: (ws, s) => {
+      s.throwIfAborted();
+      return Promise.resolve([...presetMap.values()].filter((p) => p.workspaceId === ws));
+    },
+    savePreset: (preset, s) => {
+      s.throwIfAborted();
+      const existing = presetMap.get(preset.id);
+      if (existing && existing.workspaceId !== preset.workspaceId) return Promise.resolve();
+      presetMap.set(preset.id, Object.freeze({ ...preset }));
+      return Promise.resolve();
+    },
+    deletePreset: (ws, presetId, s) => {
+      s.throwIfAborted();
+      const existing = presetMap.get(presetId);
+      if (existing?.workspaceId === ws) presetMap.delete(presetId);
       return Promise.resolve();
     },
     reserve: (i, s) => reserveMem(reservations, usedByRequest, i, s),

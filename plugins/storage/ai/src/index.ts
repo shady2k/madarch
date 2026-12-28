@@ -1,6 +1,7 @@
 import {
   aiStore,
   type AiPolicy,
+  type AiPreset,
   type AiReserveInput,
   type AiReserveResult,
   type AiSettleInput,
@@ -28,12 +29,61 @@ function policyParams(p: AiPolicy): readonly unknown[] {
     p.enabled,
     nullable(optStr(p.profileId)),
     nullable(optStr(p.driverId)),
+    nullable(optStr(p.presetId)),
     nullable(optStr(p.model)),
     nullable(optStr(p.thoughtLevel)),
     nullable(optPos(p.maxTurns)),
     nullable(optPos(p.maxTokens)),
     nullable(optPos(p.timeoutMs)),
   ];
+}
+
+function presetParams(p: AiPreset): readonly unknown[] {
+  const id = optStr(p.id);
+  const ws = optStr(p.workspaceId);
+  const name = optStr(p.name);
+  const profileId = optStr(p.profileId);
+  const timeoutMs = optPos(p.timeoutMs);
+  if (!id || !ws || !name || !profileId || !timeoutMs) throw new Error("Invalid AI preset");
+  return [
+    id,
+    ws,
+    name,
+    profileId,
+    nullable(optStr(p.model)),
+    nullable(optStr(p.thoughtLevel)),
+    timeoutMs,
+    nullable(optPos(p.maxTurns)),
+  ];
+}
+
+function presetExtras(row: Row): Pick<AiPreset, "model" | "thoughtLevel" | "maxTurns"> {
+  const model = optStr(row.model);
+  const thoughtLevel = optStr(row.thought_level);
+  const maxTurns = optPos(row.max_turns);
+  return {
+    ...(model ? { model } : {}),
+    ...(thoughtLevel ? { thoughtLevel } : {}),
+    ...(maxTurns !== undefined ? { maxTurns } : {}),
+  };
+}
+
+function toPreset(row: Row): AiPreset {
+  const [id, workspaceId, name, profileId] = [
+    optStr(row.id),
+    optStr(row.workspace_id),
+    optStr(row.name),
+    optStr(row.profile_id),
+  ];
+  if (!id || !workspaceId || !name || !profileId) throw new Error("Invalid AI preset row");
+  return Object.freeze({
+    id,
+    workspaceId,
+    name,
+    profileId,
+    timeoutMs: optPos(row.timeout_ms) ?? 900_000,
+    ...presetExtras(row),
+  });
 }
 
 async function syncPolicies(svc: Storage, policies: readonly AiPolicy[], signal: AbortSignal): Promise<void> {
@@ -57,14 +107,18 @@ function toPolicy(row: Row): AiPolicy {
   });
 }
 
-function policySelection(row: Row): Partial<Pick<AiPolicy, "profileId" | "driverId" | "model" | "thoughtLevel">> {
+function policySelection(
+  row: Row,
+): Partial<Pick<AiPolicy, "profileId" | "driverId" | "presetId" | "model" | "thoughtLevel">> {
   const profileId = optStr(row.profile_id);
   const driverId = optStr(row.driver_id);
+  const presetId = optStr(row.preset_id);
   const model = optStr(row.model);
   const thoughtLevel = optStr(row.thought_level);
   return {
     ...(profileId ? { profileId } : {}),
     ...(driverId ? { driverId } : {}),
+    ...(presetId ? { presetId } : {}),
     ...(model ? { model } : {}),
     ...(thoughtLevel ? { thoughtLevel } : {}),
   };
@@ -99,35 +153,55 @@ async function reservePg(svc: Storage, input: AiReserveInput, signal: AbortSigna
   return res.value;
 }
 
+async function settlePg(svc: Storage, input: AiSettleInput, signal: AbortSignal): Promise<void> {
+  const res = await svc.transaction(signal, async (tx) => {
+    if (input.usage.status === "complete" && input.usage.totalTokens !== null) {
+      await tx.query(SQL.SETTLE_REPORTED, [input.workspaceId, input.reservationId, input.usage.totalTokens]);
+    } else if (input.usage.status === "partial" && input.usage.totalTokens !== null) {
+      await tx.query(SQL.SETTLE_PARTIAL, [input.workspaceId, input.reservationId, input.usage.totalTokens]);
+    } else {
+      await tx.query(SQL.SETTLE_UNKNOWN, [input.workspaceId, input.reservationId]);
+    }
+  });
+  if (res.outcome !== "committed") throw new Error("AI budget settle failed");
+}
+
+async function runTx<T>(
+  svc: Storage,
+  signal: AbortSignal,
+  msg: string,
+  fn: (tx: Parameters<Parameters<Storage["transaction"]>[1]>[0]) => Promise<T>,
+): Promise<T> {
+  const res = await svc.transaction(signal, fn);
+  if (res.outcome !== "committed") throw new Error(msg);
+  return res.value;
+}
+
 function createPgAiStore(svc: Storage): AiStore {
   return {
-    async loadPolicy(workspaceId, signal) {
-      const res = await svc.transaction(signal, async (tx) => {
-        const { rows } = await tx.query(SQL.SELECT_POLICY, [workspaceId]);
+    loadPolicy: (ws, signal) =>
+      runTx(svc, signal, "AI policy load failed", async (tx) => {
+        const { rows } = await tx.query(SQL.SELECT_POLICY, [ws]);
         return rows[0] ? toPolicy(rows[0]) : undefined;
-      });
-      if (res.outcome !== "committed") throw new Error("AI policy load failed");
-      return res.value;
-    },
-    async savePolicy(policy, signal) {
-      const res = await svc.transaction(signal, async (tx) => {
+      }),
+    savePolicy: (policy, signal) =>
+      runTx(svc, signal, "AI policy save failed", async (tx) => {
         await tx.query(SQL.UPSERT_POLICY, policyParams(policy));
-      });
-      if (res.outcome !== "committed") throw new Error("AI policy save failed");
-    },
+      }),
+    listPresets: (ws, signal) =>
+      runTx(svc, signal, "AI preset list failed", async (tx) =>
+        (await tx.query(SQL.SELECT_PRESETS, [ws])).rows.map((row) => toPreset(row)),
+      ),
+    savePreset: (preset, signal) =>
+      runTx(svc, signal, "AI preset save failed", async (tx) => {
+        await tx.query(SQL.UPSERT_PRESET, presetParams(preset));
+      }),
+    deletePreset: (ws, presetId, signal) =>
+      runTx(svc, signal, "AI preset delete failed", async (tx) => {
+        await tx.query(SQL.DELETE_PRESET, [ws, presetId]);
+      }),
     reserve: (input, signal) => reservePg(svc, input, signal),
-    async settle(input: AiSettleInput, signal): Promise<void> {
-      const res = await svc.transaction(signal, async (tx) => {
-        if (input.usage.status === "complete" && input.usage.totalTokens !== null) {
-          await tx.query(SQL.SETTLE_REPORTED, [input.workspaceId, input.reservationId, input.usage.totalTokens]);
-        } else if (input.usage.status === "partial" && input.usage.totalTokens !== null) {
-          await tx.query(SQL.SETTLE_PARTIAL, [input.workspaceId, input.reservationId, input.usage.totalTokens]);
-        } else {
-          await tx.query(SQL.SETTLE_UNKNOWN, [input.workspaceId, input.reservationId]);
-        }
-      });
-      if (res.outcome !== "committed") throw new Error("AI budget settle failed");
-    },
+    settle: (input, signal) => settlePg(svc, input, signal),
   };
 }
 
@@ -143,6 +217,11 @@ export function createPostgresAiStorage(policies: readonly AiPolicy[] = []): Plu
           await tx.query(SQL.ALTER_POLICIES_DDL);
           await tx.query(SQL.CREATE_RESERVATIONS_DDL);
           await tx.query(SQL.INDEX_RESERVATIONS_DDL);
+        });
+        await svc.migrate(SQL.MIGRATION_V3_ID, SQL.MIGRATION_V3_CHECKSUM, async (tx) => {
+          await tx.query(SQL.ALTER_POLICIES_V3_DDL);
+          await tx.query(SQL.CREATE_PRESETS_DDL);
+          await tx.query(SQL.INDEX_PRESETS_DDL);
         });
       } catch (error) {
         if (error instanceof MigrationChecksumMismatchError) throw error;

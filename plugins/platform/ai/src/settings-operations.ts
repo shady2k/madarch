@@ -1,139 +1,287 @@
-import { input, profileInput, policyInput } from "./settings.operation-schemas.ts";
-import type { AiProfile, AiStore } from "@madarch/contract-ai";
+import {
+  input,
+  policyInput,
+  presetCreateInput,
+  presetDeleteInput,
+  presetUpdateInput,
+  profileInput,
+} from "./settings.operation-schemas.ts";
+import type { AiPreset, AiProfile, AiProvider, AiStore } from "@madarch/contract-ai";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
-import type { AiProvider } from "@madarch/contract-ai";
 
 export type Profile = {
   readonly id: string;
   readonly label: string;
   readonly command: string;
   readonly driverId: string;
+  readonly status?: AiProfile["status"];
+  readonly source?: AiProfile["source"];
 };
-const text = (value: unknown): string => (typeof value === "string" ? value : "");
+const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 const workspace = (ctx: OperationContext) => ctx.workspaceId;
-const profileList = (profiles: readonly Profile[]): readonly AiProfile[] =>
-  profiles.map(({ id, label, command }) => ({ id, label, command }));
+type ListFn = (signal: AbortSignal, refresh?: boolean) => Promise<readonly Profile[]>;
+
+async function resolveProfiles(
+  providers: ReadonlyMap<string, AiProvider>,
+  fallback: readonly Profile[],
+  signal: AbortSignal,
+  refresh = false,
+): Promise<readonly Profile[]> {
+  const collected: Profile[] = [];
+  const seen = new Set<string>();
+  for (const [driverId, provider] of providers) {
+    if (!provider.listProfiles) continue;
+    for (const item of await provider.listProfiles(signal, refresh)) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      collected.push({ ...item, driverId });
+    }
+  }
+  for (const item of fallback) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    collected.push(item);
+  }
+  return collected;
+}
+
+const toPublicProfiles = (items: readonly Profile[]): readonly AiProfile[] =>
+  items.map(({ id, label, command, status, source }) => ({
+    id,
+    label,
+    command,
+    ...(status ? { status } : {}),
+    ...(source ? { source } : {}),
+  }));
+
 export function aiSettingsOperations(
   store: AiStore,
   providers: ReadonlyMap<string, AiProvider>,
   profiles: readonly Profile[],
 ): OperationProvider {
-  const find = (id: string) => profiles.find((p) => p.id === id);
-  const operations = [...policyOperations(store, profiles), ...profileOperations(providers, find)];
-  return { owner: "ai-settings", prefix: "ai", operations };
+  const list: ListFn = (signal, refresh = false) => resolveProfiles(providers, profiles, signal, refresh);
+  return {
+    owner: "ai-settings",
+    prefix: "ai",
+    operations: [...policyOperations(store, list), ...profileOperations(providers, list), ...presetOperations(store)],
+  };
 }
 
-function policyOperations(store: AiStore, profiles: readonly Profile[]): OperationSpec[] {
+const readOp = (
+  name: string,
+  description: string,
+  en: string,
+  ru: string,
+  inputSchema: OperationSpec["inputSchema"],
+  handler: OperationSpec["handler"],
+): OperationSpec => ({
+  name,
+  description,
+  locales: { en: { title: en }, ru: { title: ru } },
+  permission: "workspace.read",
+  scope: "workspace",
+  mode: "read",
+  inputSchema,
+  handler,
+});
+
+const writeOp = (
+  name: string,
+  description: string,
+  en: string,
+  ru: string,
+  inputSchema: OperationSpec["inputSchema"],
+  handler: OperationSpec["handler"],
+): OperationSpec => ({
+  name,
+  description,
+  locales: { en: { title: en }, ru: { title: ru } },
+  permission: "workspace.write",
+  scope: "workspace",
+  mode: "write",
+  inputSchema,
+  handler,
+});
+
+function policyOperations(store: AiStore, list: ListFn): OperationSpec[] {
   return [
-    {
-      name: "ai.settings.profiles",
-      description: "List ACP profiles",
-      locales: { en: { title: "List ACP profiles" }, ru: { title: "Список профилей ACP" } },
-      permission: "workspace.read",
-      scope: "workspace",
-      mode: "read",
-      inputSchema: input,
-      handler: () => Promise.resolve(profileList(profiles)),
-    },
-    {
-      name: "ai.settings.policy.get",
-      description: "Read AI policy",
-      locales: { en: { title: "Read AI policy" }, ru: { title: "Политика ИИ" } },
-      permission: "workspace.read",
-      scope: "workspace",
-      mode: "read",
-      inputSchema: input,
-      handler: async (_, c) =>
+    readOp(
+      "ai.settings.profiles",
+      "List ACP profiles",
+      "List ACP profiles",
+      "Список профилей ACP",
+      input,
+      async (_, c) => toPublicProfiles(await list(c.signal, false)),
+    ),
+    readOp(
+      "ai.settings.profiles.refresh",
+      "Refresh ACP profiles",
+      "Refresh ACP profiles",
+      "Обновить профили ACP",
+      input,
+      async (_, c) => toPublicProfiles(await list(c.signal, true)),
+    ),
+    readOp(
+      "ai.settings.policy.get",
+      "Read AI policy",
+      "Read AI policy",
+      "Политика ИИ",
+      input,
+      async (_, c) =>
         (await store.loadPolicy(workspace(c), c.signal)) ?? {
           workspaceId: workspace(c),
           enabled: false,
           timeoutMs: 900000,
           maxTurns: 100,
         },
-    },
-    policyUpdate(store, profiles),
+    ),
+    policyUpdate(store, list),
   ];
 }
 
-const POLICY_UPDATE_META = {
-  name: "ai.settings.policy.update",
-  description: "Update AI policy",
-  locales: { en: { title: "Update AI policy" }, ru: { title: "Изменение политики ИИ" } },
-} as const;
+type PolicyBody = {
+  profileId: string;
+  presetId?: string | null;
+  model?: string;
+  thoughtLevel?: string;
+  enabled: boolean;
+  timeoutMs: number;
+  maxTurns: number | null;
+};
 
-function policyUpdate(store: AiStore, profiles: readonly Profile[]): OperationSpec {
-  return {
-    ...POLICY_UPDATE_META,
-    permission: "workspace.write",
-    scope: "workspace",
-    mode: "write",
-    inputSchema: policyInput,
-    handler: async (raw, c) => {
-      const v = raw as {
-        profileId: string;
-        model?: string;
-        thoughtLevel?: string;
-        enabled: boolean;
-        timeoutMs: number;
-        maxTurns: number | null;
-      };
-      const profile = profiles.find(({ id }) => id === v.profileId);
-      if (!profile) throw new Error("ACP profile unavailable");
-      const { maxTurns: previousLimit, ...current } = (await store.loadPolicy(workspace(c), c.signal)) ?? {};
-      void previousLimit;
-      if (!store.savePolicy) throw new Error("AI storage is read-only");
-      await store.savePolicy(
-        {
-          ...current,
-          workspaceId: workspace(c),
-          enabled: v.enabled,
-          timeoutMs: v.timeoutMs,
-          ...(v.maxTurns === null ? {} : { maxTurns: v.maxTurns }),
-          profileId: profile.id,
-          driverId: profile.driverId,
-          model: text(v.model),
-          thoughtLevel: text(v.thoughtLevel),
-        },
-        c.signal,
-      );
-      return { outcome: "committed" };
+async function commitPolicy(store: AiStore, list: ListFn, v: PolicyBody, c: OperationContext) {
+  const profile = (await list(c.signal, false)).find(({ id }) => id === v.profileId);
+  if (!profile) throw new Error("ACP profile unavailable");
+  const {
+    maxTurns: prevTurns,
+    presetId: prevPreset,
+    ...current
+  } = (await store.loadPolicy(workspace(c), c.signal)) ?? {};
+  void prevTurns;
+  if (!store.savePolicy) throw new Error("AI storage is read-only");
+  const nextPreset = v.presetId === undefined ? prevPreset : v.presetId ? text(v.presetId) : undefined;
+  await store.savePolicy(
+    {
+      ...current,
+      workspaceId: workspace(c),
+      enabled: v.enabled,
+      timeoutMs: v.timeoutMs,
+      ...(v.maxTurns === null ? {} : { maxTurns: v.maxTurns }),
+      ...(nextPreset ? { presetId: nextPreset } : {}),
+      profileId: profile.id,
+      driverId: profile.driverId,
+      model: text(v.model),
+      thoughtLevel: text(v.thoughtLevel),
     },
-  };
+    c.signal,
+  );
+  return { outcome: "committed" };
 }
 
-function profileOperations(
-  providers: ReadonlyMap<string, AiProvider>,
-  find: (id: string) => Profile | undefined,
-): OperationSpec[] {
+function policyUpdate(store: AiStore, list: ListFn): OperationSpec {
+  return writeOp(
+    "ai.settings.policy.update",
+    "Update AI policy",
+    "Update AI policy",
+    "Изменение политики ИИ",
+    policyInput,
+    (raw, c) => commitPolicy(store, list, raw as PolicyBody, c),
+  );
+}
+
+function profileOperations(providers: ReadonlyMap<string, AiProvider>, list: ListFn): OperationSpec[] {
   const discover: OperationSpec["handler"] = async (raw, ctx) => {
-    const profile = find(text((raw as Record<string, unknown>).profileId));
+    const id = text((raw as Record<string, unknown>).profileId);
+    const profile = (await list(ctx.signal, false)).find((p) => p.id === id);
     const provider = profile && providers.get(profile.driverId);
     if (!profile || !provider?.getConfigOptions) throw new Error("ACP profile unavailable");
     return await provider.getConfigOptions(profile.id, ctx.signal);
   };
   return [
-    {
-      name: "ai.settings.config-options",
-      description: "Read ACP config options",
-      locales: { en: { title: "Read ACP config options" }, ru: { title: "Параметры конфигурации ACP" } },
-      permission: "workspace.read",
-      scope: "workspace",
-      mode: "read",
-      inputSchema: profileInput,
-      handler: discover,
-    },
-    {
-      name: "ai.settings.check-connection",
-      description: "Check ACP connection",
-      locales: { en: { title: "Check ACP connection" }, ru: { title: "Проверка подключения ACP" } },
-      permission: "workspace.read",
-      scope: "workspace",
-      mode: "read",
-      inputSchema: profileInput,
-      handler: async (raw, ctx) => {
+    readOp(
+      "ai.settings.config-options",
+      "Read ACP config options",
+      "Read ACP config options",
+      "Параметры конфигурации ACP",
+      profileInput,
+      discover,
+    ),
+    readOp(
+      "ai.settings.check-connection",
+      "Check ACP connection",
+      "Check ACP connection",
+      "Проверка подключения ACP",
+      profileInput,
+      async (raw, ctx) => {
         await discover(raw, ctx);
         return true;
       },
-    },
+    ),
+  ];
+}
+
+function buildPreset(id: string, ws: string, raw: Record<string, unknown>): AiPreset {
+  const model = text(raw.model);
+  const thoughtLevel = text(raw.thoughtLevel);
+  const maxTurns = typeof raw.maxTurns === "number" ? raw.maxTurns : undefined;
+  return {
+    id,
+    workspaceId: ws,
+    name: text(raw.name),
+    profileId: text(raw.profileId),
+    timeoutMs: Number(raw.timeoutMs),
+    ...(model ? { model } : {}),
+    ...(thoughtLevel ? { thoughtLevel } : {}),
+    ...(maxTurns !== undefined ? { maxTurns } : {}),
+  };
+}
+
+function savePreset(store: AiStore, id: string, raw: unknown, c: OperationContext) {
+  if (!store.savePreset) return Promise.reject(new Error("AI storage is read-only"));
+  const preset = buildPreset(id, workspace(c), raw as Record<string, unknown>);
+  return store.savePreset(preset, c.signal).then(() => preset);
+}
+
+function deletePreset(store: AiStore, raw: unknown, c: OperationContext) {
+  if (!store.deletePreset) return Promise.reject(new Error("AI storage is read-only"));
+  return store
+    .deletePreset(workspace(c), text((raw as Record<string, unknown>).id), c.signal)
+    .then(() => ({ outcome: "committed" }));
+}
+
+function presetOperations(store: AiStore): OperationSpec[] {
+  return [
+    readOp(
+      "ai.settings.presets.list",
+      "List AI presets",
+      "List AI presets",
+      "Список пресетов ИИ",
+      input,
+      async (_, c) => (store.listPresets ? await store.listPresets(workspace(c), c.signal) : []),
+    ),
+    writeOp(
+      "ai.settings.presets.create",
+      "Create AI preset",
+      "Create AI preset",
+      "Создать пресет ИИ",
+      presetCreateInput,
+      (r, c) => savePreset(store, crypto.randomUUID(), r, c),
+    ),
+    writeOp(
+      "ai.settings.presets.update",
+      "Update AI preset",
+      "Update AI preset",
+      "Изменить пресет ИИ",
+      presetUpdateInput,
+      (r, c) => savePreset(store, text((r as Record<string, unknown>).id), r, c),
+    ),
+    writeOp(
+      "ai.settings.presets.delete",
+      "Delete AI preset",
+      "Delete AI preset",
+      "Удалить пресет ИИ",
+      presetDeleteInput,
+      (r, c) => deletePreset(store, r, c),
+    ),
   ];
 }
