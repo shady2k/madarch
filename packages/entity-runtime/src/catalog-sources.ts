@@ -60,6 +60,22 @@ export const catalogSources = {
     url: "https://www.nngroup.com/articles/usability-testing-101/",
     kind: "adapted",
   },
+  "scrum.guide.2020": {
+    publisher: "Ken Schwaber and Jeff Sutherland",
+    document: "The Scrum Guide",
+    version: "2020-11",
+    locator: "Sprint Backlog",
+    url: "https://scrumguides.org/scrum-guide.html",
+    kind: "adapted",
+  },
+  "atlassian.jira-work-item": {
+    publisher: "Atlassian",
+    document: "Create a work item and a subtask",
+    version: "Online edition",
+    locator: "Jira Cloud documentation",
+    url: "https://support.atlassian.com/jira-software-cloud/docs/create-a-work-item-and-a-subtask/",
+    kind: "adapted",
+  },
   "atlassian.jira-epic": {
     publisher: "Atlassian",
     document: "What is an epic?",
@@ -103,3 +119,7 @@ export const catalogSources = {
 } as const satisfies Readonly<Record<string, CatalogSource>>;
 
 export type CatalogSourceId = keyof typeof catalogSources;
+
+export function describeCatalogSources(sources: readonly CatalogSourceId[] = []) {
+  return sources.map((id) => ({ id, ...catalogSources[id] }));
+}
