@@ -804,16 +804,6 @@ function EmptyTraceHeader({
   );
 }
 
-function traceTitle(
-  trace: Pick<TraceTreeProps, "spans" | "complete"> | undefined,
-  filled: boolean,
-  traceId: string | undefined,
-): string {
-  if (!trace) return t("trace");
-  if (!filled) return t("trace-unavailable");
-  return traceId ? t("trace-tab", { traceId }) : t("trace");
-}
-
 function traceIdOf(
   event: EventItem | undefined,
   trace: Pick<TraceTreeProps, "spans" | "complete"> | undefined,
@@ -921,19 +911,17 @@ function traceTabTitle(
   return traceId ? t("trace-tab", { traceId: traceId.slice(0, 8) }) : t("trace");
 }
 
-function useTraceTitle(
+function useTraceTabTitle(
   context: UiComponentContext,
   trace: Pick<TraceTreeProps, "spans" | "complete"> | undefined,
   filled: boolean,
   traceId: string | undefined,
-): string {
-  const title = traceTitle(trace, filled, traceId);
+): void {
   const tabTitle = traceTabTitle(trace, filled, traceId);
   const tabKey = tabKeyOf(context);
   useEffect(() => {
     if (tabKey) context.setPageTitle?.(tabKey, tabTitle);
   }, [context.setPageTitle, tabKey, tabTitle]);
-  return title;
 }
 function traceWhen(event: EventItem | undefined): string | undefined {
   return preciseTime(event?.occurredAt);
@@ -950,14 +938,14 @@ export function EventTrace({ context, id, operation = "events.list", catalog }: 
   const traceId = traceIdOf(event, trace);
   const spans = traceSpans(trace);
   const filled = spans.length > 0;
-  const title = useTraceTitle(context, trace, filled, traceId);
+  useTraceTabTitle(context, trace, filled, traceId);
   const when = traceWhen(event);
   if (filled && trace) {
     return (
       <FilledTraceView
         context={context}
         id={id}
-        title={title}
+        title={t("trace")}
         description={traceDescription(item, event)}
         spans={spans}
         trace={trace}
