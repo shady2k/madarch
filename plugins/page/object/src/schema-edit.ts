@@ -171,7 +171,14 @@ export function parseCreateSchema(rawSchema: unknown, md: Readonly<Record<string
     required: record(createFields[name])?.required === true,
   }));
   const names = new Set(fields.map(({ name }) => name));
-  return { ...schema, fields: [...schema.fields.filter(({ name }) => !names.has(name)), ...fields] };
+  return {
+    ...schema,
+    fields: [
+      ...fields.filter(({ required }) => required),
+      ...schema.fields.filter(({ name }) => !names.has(name)),
+      ...fields.filter(({ required }) => !required),
+    ],
+  };
 }
 
 export function buildCreateFields(schema: ParsedEditSchema, draft: Readonly<Record<string, string>>) {

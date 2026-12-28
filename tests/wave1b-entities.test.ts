@@ -67,7 +67,12 @@ const OWNERS: readonly Entry[] = [
     { name: "Review screen", goal: "Compare UI", participants: "[]" },
     true,
   ],
-  ["task", task.entityTask, task.createEntityTask, { title: "Implement wave 1B", body: "Add 5 plugins" }],
+  [
+    "task",
+    task.entityTask,
+    task.createEntityTask,
+    { title: "Implement wave 1B", body: "Add 5 plugins", causeId: "fixture-cause" },
+  ],
   ["commit", commit.entityCommit, commit.createEntityCommit, { hash: "deadbeef1234", commitSubject: "wave 1b" }],
 ];
 
@@ -78,7 +83,7 @@ const scope = (ctx: OperationContext) => ({
 });
 
 async function bootSubset(entries: readonly Entry[]) {
-  const harness = createMemoryGraph();
+  const harness = createMemoryGraph("wave1b-entities");
   const providers = entries.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
   const entityPlugins = entries.map(([, , fn]) => fn({ resolveScope: scope }));
   const perms = entries.flatMap(([p]) => [`${p}.read`, `${p}.write`]);
@@ -152,7 +157,7 @@ it("enforces required DAG owners and supports shortId + wave 1B traceability lin
       { name: "Review screen", goal: "Compare UI", participants: JSON.stringify([{ id: "u1", label: "Reviewer" }]) },
       sysNode.id,
     );
-    const taskNode = await mk("task", { title: "Implement wave 1B", body: "Add 5 plugins" });
+    const taskNode = await mk("task", { title: "Implement wave 1B", body: "Add 5 plugins", causeId: "fixture-cause" });
     const commitNode = await mk("commit", { hash: "deadbeef1234", commitSubject: "wave 1b" });
 
     // Required DAG owners must be enforced.

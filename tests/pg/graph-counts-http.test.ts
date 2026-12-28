@@ -1,15 +1,28 @@
 import assert from "node:assert/strict";
-import { serveTest } from "./cli-timeout.ts";
-import { startMemoryWebServer } from "./ui-browser-cdp.test.ts";
+import { serveTest } from "../cli-timeout.ts";
+import { startBrowserServer } from "../ui-browser-cdp.test.ts";
+import { PG_URL } from "./pg-helpers.ts";
 
-async function names(url: string): Promise<string[]> {
-  return (await (await fetch(`${url}/api/operations`)).json()) as string[];
+async function login(url: string): Promise<string> {
+  const response = await fetch(`${url}/api/auth/local`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: url },
+    body: "{}",
+  });
+  assert.equal(response.status, 204);
+  const cookie = response.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(cookie);
+  return cookie;
 }
 
-async function counts(url: string, input: unknown, expected = 200): Promise<unknown> {
+async function names(url: string, cookie: string): Promise<string[]> {
+  return (await (await fetch(`${url}/api/operations`, { headers: { cookie } })).json()) as string[];
+}
+
+async function counts(url: string, cookie: string, input: unknown, expected = 200): Promise<unknown> {
   const response = await fetch(`${url}/api/operations/invoke?name=graph.counts`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-madarch-request": "invoke" },
+    headers: { "content-type": "application/json", "x-madarch-request": "invoke", origin: url, cookie },
     body: JSON.stringify(input),
   });
   const body = (await response.json()) as { value?: unknown };
@@ -17,7 +30,7 @@ async function counts(url: string, input: unknown, expected = 200): Promise<unkn
   return body.value;
 }
 
-async function createTaskWithCause(server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
+async function createTaskWithCause(server: Awaited<ReturnType<typeof startBrowserServer>>) {
   const causeId = (
     (await server.invoke("requirement.create", {
       requestId: "task-cause",
@@ -39,12 +52,13 @@ async function createTaskWithCause(server: Awaited<ReturnType<typeof startMemory
 }
 
 serveTest("HTTP graph.counts describes executable input without enumerating collections by default", async () => {
-  const server = await startMemoryWebServer();
+  const server = await startBrowserServer(PG_URL);
   const { url } = server;
   try {
+    const cookie = await login(url);
     await server.invoke("workspace.create", { name: "Counts", template: "product-management" });
-    assert.ok((await names(url)).includes("graph.counts"));
-    const response = await fetch(`${url}/api/operations/describe?name=graph.counts`);
+    assert.ok((await names(url, cookie)).includes("graph.counts"));
+    const response = await fetch(`${url}/api/operations/describe?name=graph.counts`, { headers: { cookie } });
     assert.equal(response.status, 200);
     const { inputDescription, inputExample } = (await response.json()) as {
       inputDescription: string;
@@ -52,17 +66,17 @@ serveTest("HTTP graph.counts describes executable input without enumerating coll
     };
     assert.match(inputDescription, /collections/);
     assert.deepEqual(inputExample, { collections: ["task.list"] });
-    assert.deepEqual(await counts(url, inputExample), { "task.list": 0 });
-    assert.deepEqual(await counts(url, { collections: [] }), {});
-    await counts(url, {}, 422);
-    await counts(url, { collections: ["task.get"] }, 422);
-    await counts(url, { collections: Array<string>(257).fill("task.list") }, 422);
+    assert.deepEqual(await counts(url, cookie, inputExample), { "task.list": 0 });
+    assert.deepEqual(await counts(url, cookie, { collections: [] }), {});
+    await counts(url, cookie, {}, 422);
+    await counts(url, cookie, { collections: ["task.get"] }, 422);
+    await counts(url, cookie, { collections: Array<string>(257).fill("task.list") }, 422);
     await createTaskWithCause(server);
     const input = { collections: ["task.list", "unknown.list", "task.list"] };
-    assert.deepEqual(await counts(url, input), { "task.list": 1 });
+    assert.deepEqual(await counts(url, cookie, input), { "task.list": 1 });
     await server.invoke("workspace.update-plugins", { disable: ["task"] });
-    assert.ok(!(await names(url)).includes("task.list"));
-    assert.deepEqual(await counts(url, input), {});
+    assert.ok(!(await names(url, cookie)).includes("task.list"));
+    assert.deepEqual(await counts(url, cookie, input), {});
   } finally {
     await server.stop();
   }
