@@ -1,6 +1,14 @@
 import { normalizeEntityRelations } from "./entity-relations.ts";
 import { describeCatalogSources, type CatalogSourceId } from "./catalog-sources.ts";
-import { entityBaseAttributes, type EntityDependencies, type EntityDependency } from "@madarch/contract-operations";
+import {
+  authoringGuideBytes,
+  readAuthoringGuide,
+  MAX_AUTHORING_GUIDE_BYTES,
+  type AuthoringGuide,
+  entityBaseAttributes,
+  type EntityDependencies,
+  type EntityDependency,
+} from "@madarch/contract-operations";
 import { resolvePresentation } from "./body-fields.ts";
 import { isRecord, type RecordData } from "./graph.ts";
 type FieldType = keyof typeof types;
@@ -66,6 +74,7 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly titleField: string;
   readonly listColumns?: Collection["columns"];
   readonly fields: Readonly<Record<string, Field>>;
+  readonly authoringGuide?: AuthoringGuide;
   readonly key: readonly string[];
   readonly legacyUnscopedId?: true;
   readonly unscopedKey?: true;
@@ -299,6 +308,52 @@ function checkStatusSnapshotRule(s: EntitySchema): void {
   }
   checkTransitions(allowed, rule.allowTransitions);
 }
+function isAuthoringGuidePath(s: EntitySchema, path: string): boolean {
+  const [root, ...rest] = path.split(".");
+  if (!root) return false;
+  const list = root.endsWith("[]");
+  const name = list ? root.slice(0, -2) : root;
+  if (!Object.hasOwn(s.fields, name)) return false;
+  if (list) return rest.length === 1 && rest[0] === "label" && hasLabelList(s, name);
+  return hasNestedField(s.fields[name], rest);
+}
+
+function hasLabelList(s: EntitySchema, name: string): boolean {
+  // These presentation formats describe JSON lists encoded in text fields.
+  const body = s.presentation?.["bodyFields"];
+  return (
+    Array.isArray(body) &&
+    body.some(
+      (entry: unknown) =>
+        isRecord(entry) &&
+        entry["field"] === name &&
+        (entry["format"] === "step-list" || entry["format"] === "label-list"),
+    )
+  );
+}
+
+function hasNestedField(field: Field | undefined, rest: readonly string[]): boolean {
+  for (const part of rest) {
+    if (!field?.recordFields || !Object.hasOwn(field.recordFields, part)) return false;
+    field = field.recordFields[part];
+  }
+  return true;
+}
+
+function checkAuthoringGuide(s: EntitySchema): void {
+  if (s.authoringGuide === undefined) return;
+  const guide = readAuthoringGuide(s.authoringGuide);
+  if (!guide || authoringGuideBytes(s.authoringGuide) > MAX_AUTHORING_GUIDE_BYTES)
+    throw new Error("Invalid authoringGuide: expected bounded English and Russian text");
+  const paths = Object.keys(guide.locales.en.hints);
+  const ru = guide.locales.ru.hints;
+  if (
+    Object.keys(ru).length !== paths.length ||
+    paths.some((path) => !Object.hasOwn(ru, path) || !isAuthoringGuidePath(s, path))
+  )
+    throw new Error("Invalid authoringGuide field paths");
+}
+
 export function validateSchema(s: EntitySchema): EntitySchema {
   if (![s.key.length, /^[a-z][a-z0-9-]*$/.test(s.prefix), new Set(s.key).size === s.key.length].every(Boolean))
     throw new Error("Invalid entity");
@@ -308,6 +363,7 @@ export function validateSchema(s: EntitySchema): EntitySchema {
   for (const f of [...keys, s.titleField, s.summaryField ?? s.titleField, ...(s.listColumns ?? [])])
     if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
   for (const [n, f] of Object.entries(s.fields)) checkField(n, f, keys);
+  checkAuthoringGuide(s);
   checkStatusSnapshotRule(s);
   checkRelations(s.relations);
   checkRequired(s);

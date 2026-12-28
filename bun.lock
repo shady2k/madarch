@@ -1104,6 +1104,7 @@
       "version": "1.0.0",
       "dependencies": {
         "@madarch/contract-fill": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1202,6 +1203,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },

@@ -51,6 +51,9 @@ const op = (
   entityKind: s.kind,
   entityType: s.prefix,
   inputSchema,
+  ...(["create", "upsert", "upsert-batch", "update"].includes(n)
+    ? { inputDescription: `Pass JSON matching inputSchema. For field guidance, run madarch invoke ${s.prefix}.schema.` }
+    : {}),
   mode,
   handler: (r, c) => fn(S.record(r), G.checkAccess(rt, c), c),
 });

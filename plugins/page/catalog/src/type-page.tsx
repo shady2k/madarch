@@ -5,6 +5,7 @@ import {
   type UiCollectionMessageProps,
   type UiComponentContext,
   type UiDefinitionListItem,
+  type UiDefinitionListProps,
   type UiDiagramFrameProps,
   type UiInlineContentProps,
   type UiPageHeaderProps,
@@ -363,6 +364,39 @@ function TypeSources({ context, entry }: { readonly context: UiComponentContext;
   );
 }
 
+function TypeAuthoringGuide({
+  context,
+  guide,
+}: {
+  readonly context: UiComponentContext;
+  readonly guide: NonNullable<CatalogEntry["authoringGuide"]>;
+}): ReactElement {
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const DefinitionList = context.component<UiDefinitionListProps>("ui.definition-list");
+  return (
+    <section className={TYPE_SECTION_CLASS} data-testid="catalog-authoring-guide">
+      <Header variant="section" titleStyle="sans" title={t("how-to-fill")} className="!mb-0" />
+      <DefinitionList
+        items={Object.entries(guide.hints).map(([path, hint]) => ({
+          id: path,
+          label: path,
+          value: hint,
+        }))}
+      />
+      <Header variant="section" titleStyle="sans" title={t("authoring-avoid")} className="!mb-0" />
+      <ul className="m-0 flex min-w-0 list-disc flex-col gap-1 ps-5">
+        {guide.avoid.map((text) => (
+          <li key={text}>
+            <TypeAboutText context={context} aboutText={text} />
+          </li>
+        ))}
+      </ul>
+      <Header variant="section" titleStyle="sans" title={t("authoring-example")} className="!mb-0" />
+      <TypeAboutText context={context} aboutText={guide.example} />
+    </section>
+  );
+}
+
 export function CatalogTypePage({
   context,
   entry,
@@ -386,6 +420,7 @@ export function CatalogTypePage({
         <Header variant="section" titleStyle="sans" title={t("fields")} className="!mb-0" />
         <FieldsList context={context} fields={entry.fields} />
       </section>
+      {entry.authoringGuide ? <TypeAuthoringGuide context={context} guide={entry.authoringGuide} /> : null}
       <TypeSources context={context} entry={entry} />
       {entry.schemaDiagram ? <SchemaDiagram context={context} entry={entry} /> : null}
     </section>
