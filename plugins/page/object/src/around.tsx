@@ -200,7 +200,10 @@ function RelationRows({
           ) : badge ? (
             <Badge variant="outline">{badge}</Badge>
           ) : null}
-          <a href={targetHref({ kind: "object", ref: rel.target })} className="min-w-0 flex-1 break-words text-ink underline underline-offset-2">
+          <a
+            href={targetHref({ kind: "object", ref: rel.target })}
+            className="min-w-0 flex-1 break-words text-ink underline underline-offset-2"
+          >
             {rel.label}
           </a>
         </li>
