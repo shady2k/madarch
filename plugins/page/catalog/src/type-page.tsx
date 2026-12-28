@@ -296,11 +296,11 @@ function TypeHeader({
     context.hasReactComponent?.("ui.record-header") === true
       ? (() => {
           const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
-          return <RecordHeader title={entry.label} titleStyle="serif" className="!mb-0 shrink-0" />;
+          return <RecordHeader title={entry.label} titleStyle="sans" className="!mb-0 shrink-0" />;
         })()
       : (() => {
           const Header = context.component<UiPageHeaderProps>("ui.page-header");
-          return <Header title={entry.label} titleStyle="serif" className="!mb-0 shrink-0" inlineActions />;
+          return <Header title={entry.label} titleStyle="sans" className="!mb-0 shrink-0" inlineActions />;
         })();
   return (
     <div className="flex min-w-0 flex-col gap-1 min-[741px]:flex-row min-[741px]:items-center min-[741px]:justify-between min-[741px]:gap-3">
@@ -350,11 +350,11 @@ export function CatalogTypePage({
         <TypeMetadataRow context={context} entry={entry} />
       </div>
       <section className={TYPE_SECTION_CLASS}>
-        <Header variant="section" titleStyle="serif" title={t("relations")} className="!mb-0" />
+        <Header variant="section" titleStyle="sans" title={t("relations")} className="!mb-0" />
         <RelationGroups context={context} relations={entry.relations} />
       </section>
       <section className={TYPE_SECTION_CLASS}>
-        <Header variant="section" titleStyle="serif" title={t("fields")} className="!mb-0" />
+        <Header variant="section" titleStyle="sans" title={t("fields")} className="!mb-0" />
         <FieldsList context={context} fields={entry.fields} />
       </section>
       {entry.schemaDiagram ? <SchemaDiagram context={context} entry={entry} /> : null}

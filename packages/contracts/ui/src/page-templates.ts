@@ -1,7 +1,7 @@
 import type { UiHtmlProps, UiBreadcrumbItem } from "./components.ts";
 import type { UiTabItem } from "./form-components.ts";
 
-export type UiTemplateTitleStyle = "sans" | "serif";
+export type UiTemplateTitleStyle = "sans";
 
 export interface UiCollectionPageProps extends UiHtmlProps {
   readonly title?: string;

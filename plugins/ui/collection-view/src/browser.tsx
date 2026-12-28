@@ -178,7 +178,7 @@ function CollectionEmpty({
       {...(empty.testId ? { "data-testid": empty.testId } : {})}
     >
       <EmptyIcon context={context} />
-      <p className="m-0 text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-serif)]">
+      <p className="m-0 text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-sans)]">
         {empty.title}
       </p>
       {empty.description ? <p className="m-0 text-small text-secondary">{empty.description}</p> : null}

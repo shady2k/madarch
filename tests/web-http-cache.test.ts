@@ -176,7 +176,7 @@ void test("handler marks versioned assets immutable and compresses css and ui li
   assert.equal(immutableModule.headers.get("content-encoding"), "br");
   assert.match(await decode(immutableModule, "br"), /export default/);
 
-  const font = await call("/ui/theme/SourceSerif4Variable-Roman.woff2");
+  const font = await call("/ui/theme/GeistMonoVariable.woff2");
   assert.equal(font.headers.get("cache-control"), IMMUTABLE_CACHE);
 
   const listing = await call("/api/ui", { "accept-encoding": "br" });

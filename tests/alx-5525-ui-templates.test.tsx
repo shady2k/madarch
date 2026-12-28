@@ -37,7 +37,7 @@ test("wave 3 plugins publish component slots", () => {
 test("CollectionPage composes header, modes, tools, navigation and records", () => {
   const html = renderWith(CollectionPage, {
     title: "Catalog",
-    titleStyle: "serif",
+    titleStyle: "sans",
     badge: createElement("span", null, "12"),
     actions: createElement("a", { "data-actions": "1" }, "Settings"),
     modes: createElement("div", { "data-modes": "1" }),
@@ -46,7 +46,7 @@ test("CollectionPage composes header, modes, tools, navigation and records", () 
     records: createElement("div", { "data-records": "1" }),
   });
   expect(html).toContain('data-page-header="Catalog"');
-  expect(html).toContain('data-title-style="serif"');
+  expect(html).toContain('data-title-style="sans"');
   expect(html).toContain('data-actions="1"');
   expect(html).toContain('data-slot="modes"');
   expect(html).toContain('data-slot="tools"');

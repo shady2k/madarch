@@ -19,7 +19,7 @@ function InspectorHeader(p: {
   const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <div className="flex items-center justify-between gap-2">
-      <span className="text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-serif)]">
+      <span className="text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-sans)]">
         {p.title}
       </span>
       <div className="flex items-center gap-1">

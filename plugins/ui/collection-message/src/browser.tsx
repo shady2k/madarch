@@ -56,7 +56,7 @@ function StructuredText({
 }): ReactElement {
   const titleClass =
     kind === "empty"
-      ? "block text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-serif)]"
+      ? "block text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-sans)]"
       : "block text-body font-medium text-ink";
   return (
     <>
