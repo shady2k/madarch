@@ -416,6 +416,28 @@ test("buildSchemaDiagramEngines generates real LikeC4, Mermaid, and Archify sour
   expect(archify.entities?.length).toBe(2);
 });
 
+test("buildSchemaDiagramEngines omits self-relationships from Archify ERD output", () => {
+  const result = buildSchemaDiagramEngines({
+    prefix: "state",
+    schema: {
+      fieldRules: { name: { type: "text" } },
+      relations: {
+        endpoints: {
+          constrains: [["entity.state"], ["entity.rule"]],
+          supersedes: [["entity.state"], ["entity.state"]],
+        },
+      },
+    },
+    fields: [{ name: "name", label: "Name", kind: "Text" }],
+    relations: [
+      { id: "constrains", label: "Constrains", direction: "forward" },
+      { id: "supersedes", label: "Supersedes", direction: "forward" },
+    ],
+  });
+  const archify = JSON.parse(result[2]?.source ?? "{}") as { relationships?: { from: string; to: string }[] };
+  expect(archify.relationships).toEqual([expect.objectContaining({ from: "state", to: "entity_rule" })]);
+});
+
 test("DiagramFrame hides engine switch and divider for single-engine callers", () => {
   const context = makeContext(diagramRegistry());
   const html = renderToStaticMarkup(
