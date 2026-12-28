@@ -12,6 +12,7 @@ const hasMarginOverride = (cls: unknown): boolean => typeof cls === "string" && 
 const headingClass = (raw: UiPageHeaderProps): string =>
   cn(
     "m-0 break-words [overflow-wrap:anywhere] font-semibold tracking-[-0.02em] text-ink",
+    raw.compact && "m-0!",
     raw.titleStyle === "sans" ? SANS_HEADING : DEFAULT_HEADING,
     Boolean(raw.hideTitle && raw.titleControl) && "sr-only",
   );
@@ -70,7 +71,14 @@ function PageHeadline({
     >
       <HeadlineTitle raw={raw} inlineBadge={inlineBadge} />
       {raw.actions ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">{raw.actions as ReactNode}</div>
+        <div
+          className={cn(
+            "flex shrink-0 flex-wrap items-center gap-2",
+            raw.actionsFirstOnMobile && "max-[639px]:order-first",
+          )}
+        >
+          {raw.actions as ReactNode}
+        </div>
       ) : null}
     </div>
   );

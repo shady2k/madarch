@@ -10,6 +10,7 @@ import {
   type UiFormProps,
 } from "@madarch/contract-ui";
 import { DispatchFields, fieldMenu, fieldValue, normalizeDispatchInput, setField, textField } from "./dispatch.tsx";
+import { DispatchAvailability, useDispatchAvailability } from "./dispatch-notice.tsx";
 import { fieldVisible, validNumberField } from "./dispatch-model.ts";
 import { t, tKey } from "./messages.ts";
 import { useEventCatalog, useWorkspaceTimeZone, type EventOption, type Page } from "./model.ts";
@@ -127,17 +128,26 @@ async function startRuleRun(
   return result;
 }
 
-function useWorkflowForm({
-  ctx,
-  b,
-  rule,
-  page,
-  id,
-  operation,
-  schema,
-  settings,
-  timeZone,
-}: FormProps & { timeZone: string }) {
+function saveWorkflowSettings(
+  { page, b, rule, id, operation }: FormProps,
+  op: string | undefined,
+  revision: string,
+  input: Row,
+  trigger: Row,
+) {
+  return page.invoke(op, {
+    id,
+    revision,
+    input,
+    operation,
+    name: fText(rule, b.ruleFields?.name),
+    enabled: isRuleEnabled(b, rule),
+    trigger,
+  });
+}
+
+function useWorkflowForm(props: FormProps & { timeZone: string }) {
+  const { ctx, b, rule, page, id, schema, settings, timeZone } = props;
   const [input, change] = useState(() => initialInput(ctx, b, rule, schema, settings));
   const trigger = ruleTrigger(b, rule);
   const [mode, setMode] = useState(() => defaultTrigger(trigger));
@@ -166,16 +176,8 @@ function useWorkflowForm({
       return result;
     }
     const { topic, cron } = fields;
-    const ok = await page.invoke(op, {
-      id,
-      revision,
-      input: normalized,
-      operation,
-      name: fText(rule, b.ruleFields?.name),
-      enabled: isRuleEnabled(b, rule),
-      trigger: mode === "event" ? { topic } : mode === "schedule" ? { cron, timeZone } : { manual: true },
-    });
-    return { ok };
+    const trigger = mode === "event" ? { topic } : mode === "schedule" ? { cron, timeZone } : { manual: true };
+    return { ok: await saveWorkflowSettings(props, op, revision, normalized, trigger) };
   }
   return { input, change, mode, setMode, fields, setFields, op, valid, submit };
 }
@@ -309,7 +311,7 @@ function notifyBatchFailure(batch: BatchState, rows: readonly Row[] | null | und
 }
 
 const STICKY_RUN_ACTIONS_CLASS =
-  "fixed inset-x-0 bottom-0 z-20 border-t border-line bg-page px-4 py-3 sm:static sm:inset-auto sm:z-auto sm:border-t-0 sm:bg-transparent sm:p-0";
+  "fixed inset-x-2 bottom-0 z-20 border-t border-line bg-page px-5 py-3 sm:static sm:inset-auto sm:z-auto sm:bg-transparent sm:px-0";
 
 function WorkflowActions({
   ctx,
@@ -326,7 +328,7 @@ function WorkflowActions({
   const Button = ctx.component<UiButtonProps>("ui.button");
   return (
     <Actions {...(stickyMobile ? { className: STICKY_RUN_ACTIONS_CLASS } : {})}>
-      <Button type="submit" disabled={!ready}>
+      <Button type="submit" disabled={!ready} {...(stickyMobile ? { className: "w-full sm:w-auto" } : {})}>
         {label}
       </Button>
     </Actions>
@@ -357,10 +359,26 @@ function useWorkflowView(props: FormProps) {
   const state = useWorkflowForm({ ...props, timeZone });
   const source = useSourceField(ctx, schema, state, !settings);
   const disabled = formDisabled(page, settings, b, rule);
-  const invalid = formInvalid(state, source);
+  const availability = useDispatchAvailability(ctx, source.schema, state.input);
+  const blocked = availability.status !== "idle" && availability.status !== "ready";
+  const invalid = formInvalid(state, source) || (!settings && blocked);
   const ready = canSubmit(disabled, invalid);
   const [label, formLabel] = formLabels(settings);
-  return { ctx, settings, b, timeZone, eventOptions, state, source, disabled, invalid, ready, label, formLabel };
+  return {
+    ctx,
+    settings,
+    b,
+    timeZone,
+    eventOptions,
+    state,
+    source,
+    availability,
+    disabled,
+    invalid,
+    ready,
+    label,
+    formLabel,
+  };
 }
 
 type WorkflowView = ReturnType<typeof useWorkflowView>;
@@ -384,12 +402,13 @@ function WorkflowFormBody(view: WorkflowView & { onDone?: (() => void) | undefin
   return (
     <Form
       aria-label={formLabel}
+      embedded={!settings}
       focusInvalid={!disabled && invalid}
       onSubmit={(event) => {
         submitForm(event, ready, state, settings, view.onDone, source.sourceIds, source.control?.rows);
       }}
     >
-      <Layout {...(settings ? {} : { className: "pb-20 sm:pb-0" })}>
+      <Layout {...(settings ? {} : { className: "max-w-[760px] gap-3! pb-20 sm:pb-0" })}>
         <TriggerSection {...makeTriggerProps(view)} />
         <WorkflowSource ctx={ctx} control={source.control} disabled={disabled} />
         <DispatchFields
@@ -398,6 +417,7 @@ function WorkflowFormBody(view: WorkflowView & { onDone?: (() => void) | undefin
           input={state.input}
           change={state.change}
           disabled={disabled}
+          availabilityNotice={<DispatchAvailability ctx={ctx} schema={source.schema} result={view.availability} />}
         />
         <WorkflowActions ctx={ctx} label={label} ready={ready} stickyMobile={!settings} />
       </Layout>

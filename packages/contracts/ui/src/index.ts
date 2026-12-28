@@ -1,4 +1,6 @@
+export { loadCollectionCounts } from "./collection-counts.ts";
 export { graphCountTopic, graphCountUpdates, graphCountVersion } from "./graph-events.ts";
+export type { UiTableLayout, UiTableLayoutProps } from "./table-layout.ts";
 export type { UiInspection, UiInspectorProps } from "./inspection.ts";
 export type { DispatchField, OperationDispatch } from "@madarch/contract-operations";
 export type {

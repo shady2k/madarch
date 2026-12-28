@@ -112,32 +112,35 @@ function resolveSourceIds(
   if (!required || !sources || sources.length <= 1 || currentId) return undefined;
   return sources.map((row) => fText(row, "id")).filter(Boolean);
 }
+type SourceField = {
+  schema: OperationDispatch;
+  ready: boolean;
+  sourceIds?: readonly string[];
+  control?: Omit<ControlProps, "ctx" | "disabled">;
+};
+
 export function useSourceField(
   ctx: UiComponentContext,
   schema: OperationDispatch,
   state: FormState,
   required: boolean,
-): {
-  schema: OperationDispatch;
-  ready: boolean;
-  sourceIds?: readonly string[];
-  control?: Omit<ControlProps, "ctx" | "disabled">;
-} {
+): SourceField {
   const selection = schema.sourceSelection;
   const sources = useSourceOptions(ctx, selection?.operation);
   const autoSelectedRef = useRef<string | undefined>(undefined);
   const currentId = selection ? fieldValue(state.input, selection.path) : undefined;
   const singleSourceId = singleSource(required, sources);
   const { input, change } = state;
+  const selected = selection ? pickSelected(sources, selection, input) : undefined;
   useEffect(() => {
-    if (!selection || !singleSourceId || currentId) return;
+    if (!selection || !singleSourceId || selected) return;
     const key = `${selection.operation}:${singleSourceId}`;
     if (autoSelectedRef.current === key) return;
     autoSelectedRef.current = key;
-    change(setField(input, selection.path, singleSourceId));
-  }, [selection, singleSourceId, currentId, input, change]);
+    if (currentId) sourceChange({ input, change }, selection)(singleSourceId);
+    else change(setField(input, selection.path, singleSourceId));
+  }, [selection, singleSourceId, selected, currentId, input, change]);
   if (!selection) return { schema, ready: true };
-  const selected = pickSelected(sources, selection, state.input);
   const sourceIds = resolveSourceIds(required, sources, currentId);
   return {
     schema: sourceSchema(schema, selection, selected),
