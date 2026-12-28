@@ -169,7 +169,20 @@ function checkDeclaration(
   checkDirectionsAndKeyEdges(item, indexed, report);
 }
 
-const SOURCE_REQUIRED_TYPES = new Set(["note", "open-question", "idea", "research"]);
+const SOURCE_REQUIRED_TYPES = new Set([
+  "note",
+  "open-question",
+  "idea",
+  "research",
+  "block",
+  "data-collection",
+  "data-query",
+  "saved-view",
+  "handoff",
+  "rule-check",
+  "statement",
+  "requirement",
+]);
 
 function checkSources(item: Declaration, report: (item: Declaration, message: string) => void): void {
   const { sources } = item;
