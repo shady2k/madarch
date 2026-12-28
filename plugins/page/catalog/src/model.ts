@@ -167,7 +167,10 @@ function schemaDiagramMeta(
     prefix,
     label,
     typeLabels,
-    schema: { ...schema, ...(schema.directedRelations ? { directedRelations } : {}) },
+    schema: {
+      ...schema,
+      ...(schema.directedRelations || directedRelations.inverse.length ? { directedRelations } : {}),
+    },
     fields,
     relations,
   };

@@ -73,7 +73,7 @@ function normalizedTargets(schema: Record<string, unknown>, labels: ReadonlyMap<
       if (!target) continue;
       const { id, type } = target;
       const label = directedLabel(directed, side, id) ?? labels.get(id) ?? id;
-      targets.set(JSON.stringify([id, type]), { id, target: type, label });
+      targets.set(JSON.stringify([side, id, type]), { id, target: type, label });
     }
   }
   return [...targets.values()];
