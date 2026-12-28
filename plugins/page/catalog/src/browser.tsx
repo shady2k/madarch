@@ -187,7 +187,7 @@ function CatalogBody({ context, entries, plugins, role }: CatalogBodyProps): Rea
         </Alert>
       ) : null}
       {state.detailEntry ? (
-        <CatalogTypePage context={context} entry={state.detailEntry} />
+        <CatalogTypePage context={context} entry={state.detailEntry} allEntries={entries} />
       ) : (
         <CatalogWorkspace
           context={context}

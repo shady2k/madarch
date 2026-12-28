@@ -192,3 +192,22 @@ void test("prefers manifest madarch.locales over plugin locales fallback", () =>
   assert.equal(ru.title, "Из манифеста");
   assert.equal(ru.description, "Описание из файла");
 });
+
+void test("emits click links only for safe relative/hash hrefs on dependency diagram nodes", () => {
+  const req = makeEntry("requirement", "Требования", "product", [
+    { id: "r", label: "Реализуется", from: ["requirement"], to: ["task"] },
+  ]);
+  const task = makeEntry("task", "Задачи", "work");
+  const bad = makeEntry("bad", "Bad", "work", [{ id: "x", label: "x", from: ["bad"], to: ["task"] }]);
+  const hrefs = new Map([
+    ["requirement", "#catalog?area=product&type=requirement.list"],
+    ["task", "#catalog?area=work&type=task.list"],
+    ["bad", 'javascript:alert("1")'],
+  ]);
+  const pages = buildDependencyPages([req, task, bad], [req, task, bad], (prefix) => hrefs.get(prefix));
+  const first = pages[0];
+  assert.ok(first);
+  assert.match(first.source, /click n\d+ href "#catalog\?area=product&type=requirement\.list" "Требования" _self/);
+  assert.match(first.source, /click n\d+ href "#catalog\?area=work&type=task\.list" "Задачи" _self/);
+  assert.doesNotMatch(first.source, /javascript:/);
+});

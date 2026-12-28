@@ -1,5 +1,6 @@
 import { lookupLabel } from "@madarch/contract-i18n";
 import {
+  catalogTypeLocation,
   loadCollectionCounts,
   loadQueryHrefs,
   schemaPresentation,
@@ -447,4 +448,12 @@ export function formatAreaCounts(items: readonly CatalogEntry[]): string {
 
 export function entryHref(entry: CatalogEntry): string | undefined {
   return entry.pageId ? hashHref(entry.pageId) : entry.queryHref;
+}
+
+export function catalogTypeHref(
+  pages: UiComponentContext["pages"],
+  entry: Pick<CatalogEntry, "enabled" | "listOp"> | undefined,
+): string | undefined {
+  if (!entry?.enabled || !entry.listOp) return undefined;
+  return catalogTypeLocation(pages, entry.listOp)?.typeHref;
 }
