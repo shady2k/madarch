@@ -222,7 +222,11 @@ async function readPage(st: GraphStorage, cs: Cursors, sc: Scope, q: Query, sig:
   return finishPage(cs, q, rows, { scopeKey: key, at, offset: start + limit }, limit, keyset !== undefined);
 }
 
-function createBackend(storage: GraphStorage, allows: Parameters<typeof write>[1]): Graph {
+function createBackend(
+  storage: GraphStorage,
+  allows: Parameters<typeof write>[1],
+  policy: Parameters<typeof write>[3],
+): Graph {
   const cs = new Map<string, CursorEntry>();
   const { atomic, storage: st, inAtomic } = atomicGraphStorage(storage);
   return {
@@ -235,10 +239,10 @@ function createBackend(storage: GraphStorage, allows: Parameters<typeof write>[1
     listEvents: (sc, q, sig) => runScoped(sc, sig, async () => (await st.listEvents?.(sc, q, sig)) ?? { items: [] }),
     ...batchTranslationProgress(storage),
     listBatchTranslationTargets: listBatchTranslationTargets(storage),
-    apply: write(st, allows, inAtomic),
+    apply: write(st, allows, inAtomic, policy),
   };
 }
-export const createGraph = (allows?: Parameters<typeof write>[1]): Plugin => ({
+export const createGraph = (allows?: Parameters<typeof write>[1], policy?: Parameters<typeof write>[3]): Plugin => ({
   manifest: {
     version: "0.1.0",
     id: "system.graph",
@@ -247,7 +251,7 @@ export const createGraph = (allows?: Parameters<typeof write>[1]): Plugin => ({
   },
   setup(ctx) {
     const store = ctx.get(graphStorage);
-    if (store) ctx.provide(graph, createBackend(store, allows));
+    if (store) ctx.provide(graph, createBackend(store, allows, policy));
     else throw new Error("Graph storage service unavailable");
   },
 });

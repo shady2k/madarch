@@ -1,6 +1,6 @@
 import type * as G from "@madarch/contract-graph";
 import type { GraphTransaction as Tx, Justification as J } from "@madarch/contract-graph";
-import { validateEvidence } from "./evidence.ts";
+import { authorizedOwner, markCoverageGaps, validateEvidence, validateReferences, type NodeWritePolicy } from "./evidence.ts";
 import { isVisible, orderedIntent, place } from "./placement.ts";
 export type Fact = { kind?: unknown; value?: Record<string, unknown> } | null;
 type Cond = NonNullable<Parameters<G.Graph["apply"]>[4]>;
@@ -61,6 +61,10 @@ function batch(cs: Action[], prior: readonly J[], allows: EdgePolicy) {
   const rows = [...new Set(cs.map((c) => state.get(c.id)))].filter((r) => r !== undefined);
   return rows.some((r) => blocked(r, state, allows)) ? undefined : rows;
 }
+const explicitApproval = (value: Rec, patch: Rec) => {
+  const field = value.entityType === "statement" ? "acceptance" : value.entityType === "adr" ? "status" : undefined;
+  return field && value[field] === "accepted" && patch[field] === "accepted";
+};
 async function checkedBatch(
   tx: Tx,
   scope: G.Scope,
@@ -68,9 +72,28 @@ async function checkedBatch(
   prior: readonly J[],
   allows: EdgePolicy,
   deferredStatements: boolean,
+  policy?: NodeWritePolicy,
+  approval?: Guard,
 ) {
-  const rows = batch(changes, prior, allows);
-  return rows && (await validateEvidence(tx, scope, rows, deferredStatements)) ? rows : undefined;
+  let rows = batch(changes, prior, allows);
+  if (!rows) return { outcome: "rolled_back" } as const;
+  if (approval && "patch" in approval && authorizedOwner(scope)) {
+    const patch = obj(approval.patch);
+    rows = rows.map((row) => {
+      const value = body(row);
+      if (
+        row.id !== `node:${approval.id}` || !value || value.authorKind === "agent" || value.fillMode === "agent" ||
+        !explicitApproval(value, patch)
+      ) return row;
+      return { ...row, fact: { ...obj(row.fact), ownerApproval: { version: value.version } } };
+    });
+  }
+  rows = await markCoverageGaps(tx, rows, policy);
+  const gaps = [
+    ...(await validateReferences(tx, rows, policy)),
+    ...(await validateEvidence(tx, scope, rows, deferredStatements)),
+  ];
+  return gaps.length ? ({ outcome: "rolled_back", gaps } as const) : { rows };
 }
 function blocked(r: J, state: ReadonlyMap<string, J>, allows: EdgePolicy) {
   const nodes = r.revokedAt ? [] : endpoints(r).map((id) => state.get(id));
@@ -79,9 +102,18 @@ function blocked(r: J, state: ReadonlyMap<string, J>, allows: EdgePolicy) {
 }
 function transition(c: Action, row?: J): J {
   if (c.action === "support" && row) throw bad("Support already exists");
-  if (c.action !== "revoke") return { id: c.id, fact: c.fact, validFrom: c.validFrom };
+  if (c.action !== "revoke") return writeFact(c);
   if (!row || row.revokedAt || Date.parse(c.revokedAt) < Date.parse(row.validFrom)) throw bad("Invalid retraction");
   return { ...row, revokedAt: c.revokedAt };
+}
+function writeFact(c: Exclude<Action, { action: "revoke" }>): J {
+    const fact = obj(c.fact);
+    if (!Object.hasOwn(fact, "ownerApproval") && !Object.hasOwn(fact, "coverageGap"))
+      return { id: c.id, fact: c.fact, validFrom: c.validFrom };
+    const clean = { ...fact };
+    delete clean.ownerApproval;
+    delete clean.coverageGap;
+    return { id: c.id, fact: clean, validFrom: c.validFrom };
 }
 function topic(k: unknown, r: boolean, e: boolean) {
   if (k === "node") return r ? "entity.deleted" : e ? "entity.updated" : "entity.created";
@@ -114,7 +146,7 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
     const entityId = [v.id, id].find(text) ?? id;
     const name = act === "move" ? "relation.updated" : topic(kind, !!revokedAt || act === "unlink", live.has(id));
     const summary = [v.title, v.name].find(text) ?? entityId;
-    const payload = { id, kind: [kind].find(text), entityType, version: v.version, revokedAt };
+    const payload = { id, ownerApproval: obj(row.fact).ownerApproval, coverageGap: obj(row.fact).coverageGap, kind: [kind].find(text), entityType, version: v.version, revokedAt };
     const fields = Object.fromEntries(Object.entries(payload).filter(([, x]) => x !== undefined));
     const entry = { ...base, id: `${req}:${String(i)}`, topic: name, entityId, summary, payload: fields };
     if (!entityType) return entry;
@@ -206,14 +238,16 @@ async function applyMain(
   a: EdgePolicy,
   sc: G.Scope,
   deferredStatements: boolean,
+  policy?: NodeWritePolicy,
 ) {
   const delta = deltaOf(r, ranked);
   const keys = ranked ? delta.flatMap(endpoints) : ids(r.cs, r.g);
   const prior = keys.length ? [...(await tx.getByIds(keys))] : [];
   const conflict = r.g && (await guard(tx, r.g, prior, delta));
   if (conflict) return { outcome: "rolled_back" as const, conflict };
-  const rs = await checkedBatch(tx, sc, delta, prior, a, deferredStatements);
-  if (!rs) return { outcome: "rolled_back" as const };
+  const checked = await checkedBatch(tx, sc, delta, prior, a, deferredStatements, policy, r.g);
+  if (!("rows" in checked)) return checked;
+  const rs = checked.rows;
   sig.throwIfAborted();
   if (rs.length) await tx.upsert(rs);
   const value = resultValue(ranked, r.g, rs, prior[0]);
@@ -376,6 +410,7 @@ async function applyChunk(
   sig: AbortSignal,
   c: Chunk,
   deferredStatements: boolean,
+  policy?: NodeWritePolicy,
 ) {
   const key = canonical(["batch", sc.subject, c.intent, c.progress]);
   const known = new Set(c.ids);
@@ -388,8 +423,12 @@ async function applyChunk(
     if (!prepared) return;
     const delta = prepared.changes.map(parse);
     if (ids(delta).some((id) => !known.has(id))) throw bad("Undeclared batch fact");
-    const rs = await checkedBatch(tx, sc, delta, prior, allows, deferredStatements);
-    if (!rs) return;
+    const checked = await checkedBatch(tx, sc, delta, prior, allows, deferredStatements, policy);
+    if (!("rows" in checked)) {
+      decision = checked;
+      return;
+    }
+    const rs = checked.rows;
     sig.throwIfAborted();
     if (rs.length) await tx.upsert(rs);
     const value = { entity: prepared.items };
@@ -403,16 +442,21 @@ async function applyChunk(
   return out.outcome === "committed" ? decision : out;
 }
 export const write =
-  (st: G.GraphStorage, allows: EdgePolicy = () => true, inAtomic: () => boolean = () => false): G.Graph["apply"] =>
+  (
+    st: G.GraphStorage,
+    allows: EdgePolicy = () => true,
+    inAtomic: () => boolean = () => false,
+    policy?: NodeWritePolicy,
+  ): G.Graph["apply"] =>
   async (sc, id, raw, sig, condition, chunk) => {
     checkScope(sc);
     if (!id) throw bad("Invalid graph request");
     if (sig.aborted) return { outcome: "rolled_back" as const };
     if (chunk) {
       if (condition || raw.length) throw bad("Batch cannot mix with other graph changes");
-      return applyChunk(st, allows, sc, id, sig, chunk, inAtomic());
+      return applyChunk(st, allows, sc, id, sig, chunk, inAtomic(), policy);
     }
-    return writeChanges(st, allows, sc, id, raw, sig, inAtomic(), condition);
+    return writeChanges(st, allows, sc, id, raw, sig, inAtomic(), condition, policy);
   };
 async function writeChanges(
   st: G.GraphStorage,
@@ -423,6 +467,7 @@ async function writeChanges(
   sig: AbortSignal,
   deferredStatements: boolean,
   condition?: Cond,
+  policy?: NodeWritePolicy,
 ) {
   const [o, g, oc] = split(condition, raw);
   const cs = raw.map(parse),
@@ -443,6 +488,7 @@ async function writeChanges(
       allows,
       sc,
       deferredStatements,
+      policy,
     );
   });
   return out.outcome === "committed" ? (decision ?? out) : out;

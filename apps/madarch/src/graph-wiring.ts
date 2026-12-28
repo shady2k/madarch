@@ -27,7 +27,13 @@ import { createGraph } from "@madarch/plugin-graph";
 import { createGraphOperations, graphOperations, progressiveReadToolSchemas } from "@madarch/plugin-graph-operations";
 import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage";
 import { createMemoryGraphStorage } from "@madarch/plugin-graph-memory";
-import { allowsEntityRelation, buildEntityWiring, presets, wireEntityPlugins } from "./entities.ts";
+import {
+  allowsEntityRelation,
+  entityReferencePolicy,
+  buildEntityWiring,
+  presets,
+  wireEntityPlugins,
+} from "./entities.ts";
 import { runtimePluginPolicy } from "./plugin-policy.ts";
 import { buildFillWiring } from "./fill.ts";
 import type { Host } from "./host.ts";
@@ -135,6 +141,8 @@ const translatesFor =
     if (!record?.translationLanguages?.length) return false;
     return start.workspace.enabledPluginsForRecord(record).has("translation");
   };
+const entityGraph = () => createGraph(allowsEntityRelation, entityReferencePolicy);
+
 function buildGraphWiring(
   host: Host,
   mode: "memory" | "postgres",
@@ -160,7 +168,7 @@ function buildGraphWiring(
   const sw = storageWiring(mode === "postgres", translatesFor(start), isEventRegistered, live);
   const [gOps, evOps] = buildGraphOps(host, fillPrefixes(entities.providers), eventCatalog);
   return {
-    plugins: [...sw.plugins, createGraph(allowsEntityRelation), gOps, evOps, ...entities.plugins, ...fill.plugins],
+    plugins: [...sw.plugins, entityGraph(), gOps, evOps, ...entities.plugins, ...fill.plugins],
     providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...entities.providers],
     grants: {
       ...sw.grants,
