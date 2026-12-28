@@ -49,9 +49,9 @@ function makeNoise(rows: Map<string, Justification>): void {
   }
 }
 
-const matchFields = (j: Justification, type: string, nf: Query["nodeFields"]): boolean => {
+const matchFields = (j: Justification, type: string | undefined, nf: Query["nodeFields"]): boolean => {
   const f = j.fact as Fact;
-  if (f.kind !== "node" || f.value["entityType"] !== type) return false;
+  if (f.kind !== "node" || (type !== undefined && f.value["entityType"] !== type)) return false;
   return (nf ?? []).every((p) => {
     const v = f.value[p.field];
     return typeof v === "string" && norm(v, p.ignoreCase) === norm(p.value, p.ignoreCase);

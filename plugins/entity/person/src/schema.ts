@@ -1,12 +1,12 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
   prefix: "person",
   catalogId: "org.person",
   kind: "org.person",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "person-",
   summaryField: "responsibility",
   titleField: "name",
   fields: {
@@ -68,5 +68,9 @@ export const schema = {
       maintainedBy: { from: { kind: ["bot", "service"] } },
     },
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [{ field: "responsibility", format: "markdown" }],
+  },
 } as const;

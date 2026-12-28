@@ -26,6 +26,8 @@
   "rel-code.file-repository:inverse": "Incoming: File in repository",
   "rel-code.symbol-file:forward": "Symbol in file",
   "rel-code.symbol-file:inverse": "Incoming: Symbol in file",
+  "rel-code.test-case-file:forward": "Declared in file",
+  "rel-code.test-case-file:inverse": "Declares test case",
   "rel-code.writes-table:forward": "Writes table",
   "rel-code.writes-table:inverse": "Written by",
   "rel-commit:forward": "Touches",
