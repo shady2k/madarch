@@ -21,6 +21,8 @@
   "response-array": "Возвращён список.",
   "response-value": "Возвращено значение.",
   "response-empty": "Нет тела ответа.",
+  "response-title": "Ответ",
+  "response-truncated": "Ответ усечён из-за ограничения размера (исходный размер: {size}).",
   "outcome-committed": "Успешно",
   "outcome-failed": "Ошибка",
   "outcome-denied": "отклонено",

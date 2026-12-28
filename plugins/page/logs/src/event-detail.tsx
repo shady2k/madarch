@@ -202,6 +202,46 @@ function EventLinks({ context, event, item, names }: EventLinksProps) {
   );
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${String(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+const truncatedNotice = (originalBytes: unknown) =>
+  t("response-truncated").replace("{size}", typeof originalBytes === "number" ? formatBytes(originalBytes) : "—");
+
+function receiptResponseMeta(event: EventItem): { code: string; notice?: string } | null {
+  if (event.topic !== "operation.receipt") return null;
+  const response = record(record(event.payload)?.response);
+  if (!response || !Object.hasOwn(response, "body")) return null;
+  const truncated = response.truncated === true;
+  const code = truncated && typeof response.body === "string" ? response.body : JSON.stringify(response.body, null, 2);
+  return truncated ? { code, notice: truncatedNotice(response.originalBytes) } : { code };
+}
+
+export function ResponseCard({
+  context,
+  event,
+  embedded = false,
+}: {
+  context: UiComponentContext;
+  event: EventItem;
+  embedded?: boolean;
+}): ReactElement | null {
+  const meta = receiptResponseMeta(event);
+  if (!meta) return null;
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
+  return (
+    <section className="flex min-w-0 flex-col gap-2" data-testid="receipt-response-card">
+      {embedded ? null : <h2 className="m-0 text-sm font-medium text-ink">{t("response-title")}</h2>}
+      {meta.notice ? <Alert variant="warning">{meta.notice}</Alert> : null}
+      <CodeFrame code={meta.code} title="json · response" language="json" copy={meta.code} wrap />
+    </section>
+  );
+}
+
 function EventPayload({ context, event }: { context: UiComponentContext; event: EventItem }): ReactElement {
   const source = JSON.stringify(event, null, 2);
   if (context.hasReactComponent?.("ui.code-frame")) {
@@ -437,11 +477,45 @@ type ResponseCardProps = {
   issues: readonly ReceiptValidationIssue[];
 };
 
-function ResponseCard({ context, event, outcome, kind, resultDigest, response, issues }: ResponseCardProps) {
-  const Card = context.component("ui.card");
+function ReceiptResponseContent({
+  context,
+  event,
+  alert,
+  response,
+  issues,
+}: Pick<ResponseCardProps, "context" | "event" | "response" | "issues"> & {
+  alert: { readonly variant: "default" | "warning" | "problem"; readonly title: string };
+}) {
   const Alert = context.component<UiAlertProps>("ui.alert");
-  const List = context.component<UiDefinitionListProps>("ui.definition-list");
   const Code = context.component<UiCodeFrameProps>("ui.code-frame");
+  if (receiptResponseMeta(event)) {
+    return (
+      <>
+        {issues.length ? (
+          <Alert variant={alert.variant} title={alert.title}>
+            <EventValidationIssues context={context} issues={issues} />
+          </Alert>
+        ) : null}
+        <ResponseCard context={context} event={event} embedded />
+      </>
+    );
+  }
+  return (
+    <>
+      <Alert variant={alert.variant} title={alert.title}>
+        <div className="flex min-w-0 flex-col gap-2">
+          {issues.length ? <EventValidationIssues context={context} issues={issues} /> : null}
+          <p className="m-0 text-small text-secondary">{t("response-note")}</p>
+        </div>
+      </Alert>
+      <Code title="json · response" language="json" code={response} copy={response} wrap />
+    </>
+  );
+}
+
+function ReceiptResponseCard({ context, event, outcome, kind, resultDigest, response, issues }: ResponseCardProps) {
+  const Card = context.component("ui.card");
+  const List = context.component<UiDefinitionListProps>("ui.definition-list");
   const httpStatus = responseHttpStatus(kind);
   const alert = responseAlertProps(event, outcome, kind, issues);
   const rows = responseMetaRows(context, outcome, kind, resultDigest, httpStatus);
@@ -452,13 +526,7 @@ function ResponseCard({ context, event, outcome, kind, resultDigest, response, i
       badges={[{ label: responseBadgeLabel(outcome, httpStatus), variant: badgeVariant }]}
       content={
         <div className="flex min-w-0 flex-col gap-3">
-          <Alert variant={alert.variant} title={alert.title}>
-            <div className="flex min-w-0 flex-col gap-2">
-              {issues.length ? <EventValidationIssues context={context} issues={issues} /> : null}
-              <p className="m-0 text-small text-secondary">{t("response-note")}</p>
-            </div>
-          </Alert>
-          <Code title="json · response" language="json" code={response} copy={response} wrap />
+          <ReceiptResponseContent context={context} event={event} alert={alert} response={response} issues={issues} />
           {rows.length ? <List variant="rows" items={rows} /> : null}
         </div>
       }
@@ -509,7 +577,7 @@ function ReceiptSections({ context, event }: { context: UiComponentContext; even
     <div className="flex min-w-0 flex-col gap-4">
       <RequestCard context={context} operation={receiptOperation(event, payload)} args={args} />
       <ContextCard context={context} event={event} payload={payload} />
-      <ResponseCard
+      <ReceiptResponseCard
         context={context}
         event={event}
         outcome={outcome}

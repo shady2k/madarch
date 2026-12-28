@@ -21,6 +21,8 @@
   "response-array": "Returned a list.",
   "response-value": "Returned a value.",
   "response-empty": "No response body.",
+  "response-title": "Response",
+  "response-truncated": "Response truncated due to size limit (original size: {size}).",
   "outcome-committed": "Success",
   "outcome-failed": "Failed",
   "outcome-denied": "Denied",

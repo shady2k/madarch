@@ -1,7 +1,7 @@
-import { digestAuditValue } from "./redact.ts";
+import { DEFAULT_RECEIPT_RESPONSE_MAX_BYTES, digestAuditValue, redactResponseValue } from "./redact.ts";
 import type * as O from "@madarch/contract-operations";
 import type { Actor, Via } from "@madarch/contract-audit";
-import type { OperationReceipt } from "@madarch/contract-operation-receipt";
+import type { OperationReceipt, ReceiptResponse } from "@madarch/contract-operation-receipt";
 type CR = Readonly<{ actions: readonly string[]; types: readonly string[] }>;
 type ClientGrant = Readonly<Record<string, unknown>>;
 type Op = { scope: O.OperationScope; descriptor: O.OperationDescriptor };
@@ -52,9 +52,27 @@ export function scopedHost<A extends AccessLike, C>(h: HostLike<A, C>, au: RA, p
     },
   };
 }
-export async function buildReceipt(r: Omit<OperationReceipt, "resultDigest" | "occurredAt">, result: unknown) {
-  return freeze({ ...r, resultDigest: await digestAuditValue(result), occurredAt: new Date().toISOString() });
+const hasResponseBody = (kind: ReceiptResponse["kind"]) => kind === "object" || kind === "array" || kind === "value";
+export async function buildReceipt(
+  r: Omit<OperationReceipt, "resultDigest" | "occurredAt">,
+  result: unknown,
+  maxResponseBytes = DEFAULT_RECEIPT_RESPONSE_MAX_BYTES,
+) {
+  const response = r.response
+    ? freeze(
+        hasResponseBody(r.response.kind) && !Object.hasOwn(r.response, "body")
+          ? { ...r.response, ...redactResponseValue(result, r.operation, maxResponseBytes) }
+          : { ...r.response },
+      )
+    : undefined;
+  return freeze({
+    ...r,
+    ...(response && { response }),
+    resultDigest: await digestAuditValue(result),
+    occurredAt: new Date().toISOString(),
+  });
 }
+export { DEFAULT_RECEIPT_RESPONSE_MAX_BYTES, redactResponseValue } from "./redact.ts";
 export { safeArgsFrom } from "./safe-args.ts";
 const A = Object.fromEntries(
   "list=read get=read search=read schema=read show=read text=read relation.list=read create=create relation.link=create upsert=create,update update=update delete=delete relation.unlink=delete"

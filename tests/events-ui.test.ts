@@ -16,6 +16,7 @@ import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
+import CodeFramePlugin from "../plugins/ui/code-frame/src/browser.tsx";
 import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
@@ -36,6 +37,7 @@ import Form from "../plugins/ui/form/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import EventsView from "../plugins/page/logs/src/events.tsx";
+import { ResponseCard } from "../plugins/page/logs/src/event-detail.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import HomeView from "../plugins/page/home/src/browser.tsx";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -98,6 +100,7 @@ const lookup = createComponentLookup(
     ["ui.badge", { render: BadgePlugin, framework: "react" }],
     ["ui.button", { render: ButtonPlugin, framework: "react" }],
     ["ui.card", { render: CardPlugin, framework: "react" }],
+    ["ui.code-frame", { render: CodeFramePlugin, framework: "react" }],
     ["ui.filter-bar", { render: FilterBarPlugin, framework: "react" }],
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputPlugin, framework: "react" }],
@@ -352,6 +355,62 @@ async function seedFillHistory(kernel: ReturnType<typeof makeKernel>, host: Retu
     }),
   );
 }
+
+async function mountResponseCard(event: {
+  id: string;
+  workspaceId: string;
+  topic: string;
+  occurredAt: string;
+  payload: Record<string, unknown>;
+}) {
+  let el: HTMLElement | undefined;
+  await SharedReact.act(async () => {
+    el = mountReactComponent(({ context }) => SharedReact.createElement(ResponseCard, { context, event }), {
+      instanceId: "resp-card",
+      componentId: "view.events",
+      operations: UI_OPS,
+      invoke: () => Promise.resolve({}),
+      signal: new AbortController().signal,
+      renderBlock: () => document.createElement("div"),
+      renderComponent: () => Promise.resolve(document.createElement("div")),
+      component: lookup,
+    });
+    await Promise.resolve();
+  });
+  assert.ok(el);
+  return el;
+}
+
+void test("ResponseCard renders full json · response block, truncation notice, and skips legacy receipts", async () => {
+  const base = {
+    id: "ev-rec-1",
+    workspaceId: "w1",
+    topic: "operation.receipt",
+    occurredAt: "2026-12-28T08:00:00Z",
+    payload: {
+      operation: "task.get",
+      outcome: "committed",
+      response: { kind: "object", body: { id: "t-1", title: "Alpha", token: "[REDACTED]" } },
+    },
+  };
+  const fullEl = await mountResponseCard(base);
+  assert.ok(fullEl.querySelector('[data-testid="receipt-response-card"]'));
+  assert.ok(fullEl.textContent.includes("json · response") && fullEl.textContent.includes('"Alpha"'));
+  assert.ok(fullEl.textContent.includes("[REDACTED]") && !fullEl.textContent.includes("truncated"));
+  const truncEl = await mountResponseCard({
+    ...base,
+    payload: {
+      ...base.payload,
+      response: { kind: "object", body: '{"preview":', truncated: true, originalBytes: 512000 },
+    },
+  });
+  assert.ok(truncEl.textContent.includes("500.0 KB") && truncEl.textContent.includes("json · response"));
+  const legacyEl = await mountResponseCard({
+    ...base,
+    payload: { ...base.payload, response: { kind: "object" } },
+  });
+  assert.equal(legacyEl.querySelector('[data-testid="receipt-response-card"]'), null);
+});
 
 void test("memory events attach fill progress to the receipt before filtering", async () => {
   const host = makeHost("fill-events");

@@ -9,9 +9,13 @@ type ReceiptValidationIssue = {
   readonly message: string;
   readonly fix: string;
 };
-type ReceiptResponse = {
+/** Operation receipt response summary and optional redacted, size-bounded body. */
+export type ReceiptResponse = {
   readonly kind: "aborted" | "validation" | "denied" | "internal" | "object" | "array" | "value" | "empty";
   readonly issues?: readonly ReceiptValidationIssue[];
+  readonly body?: SafeJson;
+  readonly truncated?: boolean;
+  readonly originalBytes?: number;
 };
 
 export interface OperationReceipt {
