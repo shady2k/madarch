@@ -49,6 +49,13 @@ function headerWithAsideJump(
 
 type ReadingMode = "text" | "code" | "diagram";
 
+function readingMode(root: HTMLElement): ReadingMode {
+  const hasDocumentDiagram = Array.from(root.querySelectorAll(".diagram-frame")).some(
+    (frame) => !frame.closest("[data-around-diagram]"),
+  );
+  return hasDocumentDiagram ? "diagram" : root.querySelector(".ui-code-frame") ? "code" : "text";
+}
+
 function useAsidePreference(documentRef: RefObject<HTMLDivElement | null>, enabled: boolean) {
   const [mode, setMode] = useState<ReadingMode>("text");
   const [choices, setChoices] = useState<Partial<Record<ReadingMode, boolean>>>({});
@@ -56,9 +63,7 @@ function useAsidePreference(documentRef: RefObject<HTMLDivElement | null>, enabl
     const root = documentRef.current;
     if (!enabled || !root) return;
     const update = () => {
-      setMode(
-        root.querySelector(".diagram-frame") ? "diagram" : root.querySelector(".ui-code-frame") ? "code" : "text",
-      );
+      setMode(readingMode(root));
     };
     update();
     const observer = new MutationObserver(update);

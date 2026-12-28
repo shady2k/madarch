@@ -136,6 +136,30 @@ const baseCtx = (overrides: Partial<UiComponentContext>): UiComponentContext => 
   ...overrides,
 });
 
+test("an embedded relations diagram does not collapse the text card aside", async () => {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  activeRoots.push(root);
+  root.render(
+    <EntityPagePlugin
+      context={baseCtx({})}
+      props={{
+        aside: "Relations",
+        asideDisclosure: { label: "Relations (0)", returnLabel: "Return", renderHeader: (control) => control },
+        document: (
+          <div data-around-diagram="1">
+            <div className="diagram-frame" />
+          </div>
+        ),
+      }}
+    />,
+  );
+  await flush();
+  await flush();
+  expect(host.querySelector('[data-slot="aside"]')?.className).not.toContain("min-[741px]:hidden");
+});
+
 const CUSTOM_LAYOUT: UiLayout = {
   version: "1.0.0",
   root: {
