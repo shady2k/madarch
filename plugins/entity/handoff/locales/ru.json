@@ -1,0 +1,20 @@
+{
+  "description": "Зафиксированная передача контекста между сессиями или агентами",
+  "field-fromSession": "Из сессии",
+  "field-nextAction": "Следующее действие",
+  "field-status": "Статус",
+  "field-summary": "Краткое описание",
+  "field-title": "Название",
+  "field-toSession": "В сессию",
+  "menu": "Передачи работы",
+  "rel-dependsOn:forward": "Зависит от",
+  "rel-dependsOn:inverse": "Блокирует",
+  "rel-documents:forward": "Документирует",
+  "rel-documents:inverse": "Документируется",
+  "rel-partOf:forward": "Входит в",
+  "rel-partOf:inverse": "Содержит",
+  "rel-references:forward": "Ссылается на",
+  "rel-references:inverse": "Упоминается в",
+  "space": "Сущности",
+  "title": "Передача работы"
+}

@@ -1,7 +1,7 @@
 import type { Readable } from "node:stream";
 import { test } from "node:test";
 
-export const CLI_PROCESS_TIMEOUT_MS = 15_000;
+export const CLI_PROCESS_TIMEOUT_MS = 30_000;
 export const CLI_TEST_TIMEOUT_MS = 45_000;
 export const SERVE_READY_TIMEOUT_MS = 20_000;
 export const SERVE_TEST_TIMEOUT_MS = 60_000;

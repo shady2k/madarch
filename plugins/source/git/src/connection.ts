@@ -46,6 +46,7 @@ async function prepareRemote(
   cache: string,
   signal: AbortSignal,
   allowClone: boolean,
+  allowFetch = true,
 ) {
   const transport = options.transport?.(url);
   const run = (root: string, args: readonly string[]) => git(root, args, signal, undefined, undefined, transport, true);
@@ -62,14 +63,16 @@ async function prepareRemote(
   } else {
     if ((await run(cache, ["config", "--get", "remote.origin.url"])).toString().trim() !== url.href)
       throw new Error("Git source cache does not match the connection");
-    await run(cache, [
-      "fetch",
-      "--prune",
-      "--no-recurse-submodules",
-      "--no-auto-maintenance",
-      "origin",
-      "+refs/heads/*:refs/heads/*",
-    ]);
+    if (allowFetch) {
+      await run(cache, [
+        "fetch",
+        "--prune",
+        "--no-recurse-submodules",
+        "--no-auto-maintenance",
+        "origin",
+        "+refs/heads/*:refs/heads/*",
+      ]);
+    }
   }
   return cache;
 }
@@ -98,10 +101,10 @@ export function gitConnection(options: GitConnectionOptions) {
     return path;
   }
   return {
-    prepare: (location: string, cache: string, signal: AbortSignal, allowClone: boolean) =>
+    prepare: (location: string, cache: string, signal: AbortSignal, allowClone: boolean, allowFetch = true) =>
       isAbsolute(location)
         ? prepareLocal(location, signal)
-        : prepareRemote(options, remote(location, options.hosts ?? []), cache, signal, allowClone),
+        : prepareRemote(options, remote(location, options.hosts ?? []), cache, signal, allowClone, allowFetch),
     title: (location: string, path: string) =>
       basename(isAbsolute(location) ? path : remote(location, options.hosts ?? []).pathname).replace(/\.git$/, ""),
     remove,

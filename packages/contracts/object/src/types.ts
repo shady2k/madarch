@@ -53,14 +53,19 @@ export interface BlockRef {
 }
 
 export interface ObjectBodyField {
+  readonly formatField?: string;
   readonly field: string;
   readonly format: string;
+  readonly participantsField?: string;
 }
+
+export type RelationSection = "context" | "implementation" | "backlinks" | "mentions";
 
 export interface ObjectPresentation {
   readonly version: "1.0.0";
   readonly bodyFields: readonly ObjectBodyField[];
   readonly acceptsBlocks: boolean;
+  readonly relationSections?: Readonly<Record<string, RelationSection>>;
   readonly selfEmbed?: true;
   readonly navigationSourceField?: string;
   readonly layout?: ObjectLayout;

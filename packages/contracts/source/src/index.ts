@@ -6,6 +6,7 @@ export interface SourceFile {
   readonly digest: string;
   readonly bytes: number;
   readonly binary: boolean;
+  readonly tooLarge?: boolean;
 }
 export interface SourceCommit {
   readonly sha: string;
@@ -31,6 +32,8 @@ export interface SourceSelection {
   readonly revision?: string;
   readonly include?: readonly string[];
   readonly exclude?: readonly string[];
+  readonly cachedOnly?: boolean;
+  readonly includeTooLarge?: boolean;
 }
 export interface SourceProvider {
   snapshot(selection: SourceSelection, signal: AbortSignal): Promise<SourceSnapshot>;

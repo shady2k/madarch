@@ -26,6 +26,9 @@ export function extractUsageSample(meta: unknown): A.AiUsageSample | undefined {
     ...(isN(u.outputTokens) ? { outputTokens: u.outputTokens } : {}),
   });
 }
+export function extractContextWindow(u: Obj): A.AiContextWindow | undefined {
+  return isN(u.used) && isN(u.size) && u.size > 0 ? Object.freeze({ used: u.used, size: u.size }) : undefined;
+}
 const textOf = (u: Obj) => {
   if (!isRec(u.content) || u.content.type !== "text" || typeof u.content.text !== "string")
     throw new AiError("protocol_error", "Malformed ACP content chunk");
@@ -40,14 +43,30 @@ const toolEv = (kind: "tool-call" | "tool-update", u: Obj): EventDraft => {
   const ex = kind === "tool-call" ? callEx(u) : u.rawOutput !== undefined ? { output: u.rawOutput } : {};
   return { kind, callId: u.toolCallId, ...(typeof u.status === "string" ? { status: u.status } : {}), ...ex };
 };
-const MAP: Record<string, (u: Obj) => { draft?: EventDraft; sample?: A.AiUsageSample }> = {
+const MAP: Record<
+  string,
+  (u: Obj) => { draft?: EventDraft; sample?: A.AiUsageSample; contextWindow?: A.AiContextWindow }
+> = {
   agent_message_chunk: (u) => ({ draft: { kind: "message", text: textOf(u) } }),
   agent_thought_chunk: (u) => ({ draft: { kind: "thought", text: textOf(u) } }),
   tool_call: (u) => ({ draft: toolEv("tool-call", u) }),
   tool_call_update: (u) => ({ draft: toolEv("tool-update", u) }),
   usage_update: (u) => {
     const sample = extractUsageSample(u._meta);
-    return sample ? { draft: { kind: "usage", usage: sample }, sample } : {};
+    const contextWindow = extractContextWindow(u);
+    const draft: EventDraft | undefined =
+      sample || contextWindow
+        ? {
+            kind: "usage",
+            ...(sample ? { usage: sample } : {}),
+            ...(contextWindow ? { contextWindow } : {}),
+          }
+        : undefined;
+    return {
+      ...(draft ? { draft } : {}),
+      ...(sample ? { sample } : {}),
+      ...(contextWindow ? { contextWindow } : {}),
+    };
   },
 };
 export const adaptSessionUpdate = (p: unknown) => {

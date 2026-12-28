@@ -6,6 +6,7 @@ import type {
   ObjectBodyField,
   ObjectLayout,
   ObjectRef,
+  ObjectPresentation,
 } from "@madarch/contract-object";
 
 export type UiLayout = ObjectLayout;
@@ -18,6 +19,7 @@ export interface UiObjectSchema {
   readonly fieldRules: Readonly<Record<string, FieldRule>>;
   readonly bodyFields: readonly ObjectBodyField[];
   readonly acceptsBlocks: boolean;
+  readonly relationSections?: ObjectPresentation["relationSections"];
   readonly selfEmbed?: true;
   readonly navigationSourceField?: string;
   readonly layout?: UiLayout;
@@ -31,7 +33,13 @@ export interface UiRelation {
 }
 
 export type UiBodyItem =
-  | { readonly kind: "value"; readonly id: string; readonly format: string; readonly value: JsonValue }
+  | {
+      readonly kind: "value";
+      readonly id: string;
+      readonly format: string;
+      readonly value: JsonValue;
+      readonly sequenceParticipants?: JsonValue;
+    }
   | { readonly kind: "embed"; readonly id: string; readonly ref: BlockRef; readonly navigationOperation?: string };
 
 export interface UiObjectModel {
@@ -43,6 +51,7 @@ export interface UiObjectModel {
   readonly properties: Readonly<Record<string, JsonValue>>;
   readonly body: readonly UiBodyItem[];
   readonly relations: readonly UiRelation[];
+  readonly fragmentStatements?: readonly unknown[];
 }
 
 export interface UiObjectBinding {

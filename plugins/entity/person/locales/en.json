@@ -1,4 +1,6 @@
 {
+  "rel-owned-by:inverse": "Incoming: Owned by",
+  "rel-owned-by:forward": "Owned by",
   "assignee-unlinked": "Assignee is not linked to this record.",
   "description": "Roles and areas of responsibility",
   "field-contacts": "Contacts",

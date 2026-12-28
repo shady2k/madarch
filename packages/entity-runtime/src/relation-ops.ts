@@ -49,7 +49,7 @@ const mk = (
     description: `${n} relations for ${r.prefix}`,
     locales: { en: { title: `${en} (${r.prefix})` }, ru: { title: `${ru} (${r.prefix})` } },
     permission: `${r.prefix}.${mode}`,
-    ...(r.kind ? { entityKind: r.kind } : {}),
+    ...(r.kind ? { entityKind: r.kind, entityType: r.prefix } : {}),
     mode,
     inputSchema,
     handler,

@@ -11,8 +11,7 @@ function requiredText(value: unknown): value is string {
 function validStep(item: Record<string, unknown>): boolean {
   const { from, to, order, note } = item;
   return (
-    requiredText(from) &&
-    requiredText(to) &&
+    ((from === undefined && to === undefined) || (requiredText(from) && requiredText(to))) &&
     Number.isSafeInteger(order) &&
     Number(order) >= 0 &&
     (note === undefined || typeof note === "string")
