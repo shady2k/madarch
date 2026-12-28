@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { graph, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { enrichEdgeLabel, entityExtensions, type Edge } from "../packages/entity-runtime/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
+import { createEntityRepository, entityRepository } from "../plugins/entity/repository/src/index.ts";
+import { createEntitySymbol, entitySymbol } from "../plugins/entity/symbol/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
+
+const resolveScope = (ctx: OperationContext) => ({
+  graphId: ctx.workspaceId,
+  subject: ctx.principal.id,
+  revision: ctx.revision,
+});
+
+type EdgeRow = Edge & { label?: string };
+type Detail = { entity: { id: string }; outgoing: EdgeRow[]; incoming: EdgeRow[] };
+
+void it("enrichEdgeLabel uses title, falls back to name, and preserves explicit label", () => {
+  const base: Edge = { id: "e1", relationType: "grounded-in", fromId: "a", toId: "b", active: true };
+  assert.equal(enrichEdgeLabel(base, { id: "b", title: "SourceStep", name: "other" })["label"], "SourceStep");
+  assert.equal(enrichEdgeLabel(base, { id: "b", title: "  ", name: "fallback-name" })["label"], "fallback-name");
+  assert.equal(enrichEdgeLabel({ ...base, label: "explicit" }, { id: "b", title: "SourceStep" })["label"], "explicit");
+  assert.equal(enrichEdgeLabel(base, undefined), base);
+  assert.equal(enrichEdgeLabel(base, { id: "b" }), base);
+});
+
+async function bootSymbolFile() {
+  const opts = { resolveScope };
+  const host = createTestHost("alice", "rel-labels", [
+    "repository.read",
+    "repository.write",
+    "symbol.read",
+    "symbol.write",
+    "file.read",
+    "file.write",
+  ]);
+  const entities = [createEntityRepository(opts), createEntitySymbol(opts), createEntityFile(opts)];
+  const providers = [entityRepository, entitySymbol, entityFile].map((token) => ({
+    token,
+    owner: token.name.slice(7),
+    prefix: token.name.slice(7),
+  }));
+  const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [
+      createMemoryGraph().plugin,
+      ...entities,
+      createOperations({ host, providers, validator: createContractValidator() }),
+    ],
+    grants: {
+      "memory-graph": { read: [], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+      ...Object.fromEntries(
+        entities.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
+      ),
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
+    },
+  });
+  await kernel.start();
+  const call = <T>(name: string, input: unknown) =>
+    kernel.use(operations, (ops) => ops.invoke(name, input)) as Promise<T>;
+  return { kernel, call };
+}
+
+void it("entity-runtime get enriches outgoing and incoming edges with peer titles and respects principal types", async () => {
+  const { kernel, call } = await bootSymbolFile();
+  try {
+    const repo = await call<{ value: { entity: { id: string } } }>("repository.create", {
+      name: "madarch",
+      requestId: "r-repo",
+    });
+    const file = await call<{ value: { entity: { id: string } } }>("file.create", {
+      path: "src/source-step.ts",
+      ownerId: repo.value.entity.id,
+      requestId: "r-file",
+    });
+    const sym = await call<{ value: { entity: { id: string } } }>("symbol.create", {
+      name: "SourceStep",
+      ownerId: file.value.entity.id,
+      requestId: "r-sym",
+    });
+    const [fileId, symId] = [file.value.entity.id, sym.value.entity.id];
+    assert.equal((await call<Detail>("symbol.get", { id: symId })).outgoing[0]?.label, "src/source-step.ts");
+    assert.equal((await call<Detail>("file.get", { id: fileId })).incoming[0]?.label, "SourceStep");
+
+    const restricted = (await kernel.use(entitySymbol, async (provider) => {
+      const getOp = provider.operations.find((op) => op.name === "symbol.get");
+      assert.ok(getOp);
+      const ctx = {
+        principal: { id: "alice", types: ["symbol"] },
+        workspaceId: "rel-labels",
+        revision: "r1",
+        opaque: undefined,
+        signal: new AbortController().signal,
+      };
+      return getOp.handler({ id: symId }, ctx);
+    })) as Detail;
+    assert.deepEqual(restricted.outgoing, []);
+  } finally {
+    await kernel.stop();
+  }
+});

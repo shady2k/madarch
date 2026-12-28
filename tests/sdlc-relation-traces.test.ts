@@ -81,7 +81,7 @@ async function assertRequirementTrace(): Promise<void> {
     const from = await env.call<{ outgoing: Relation[] }>("task.get", { id: task });
     const to = await env.call<{ incoming: Relation[] }>("requirement.get", { id: requirement });
     assert.deepEqual(from.outgoing, [link.value.relation]);
-    assert.deepEqual(to.incoming, [link.value.relation]);
+    assert.deepEqual(to.incoming, [{ ...link.value.relation, label: "Add export" }]);
     assert.equal((await env.unlink("requirement", "implements", task, requirement)).value?.relation.active, false);
     assert.deepEqual((await env.call<{ outgoing: Relation[] }>("task.get", { id: task })).outgoing, []);
   } finally {

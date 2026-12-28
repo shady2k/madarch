@@ -4,7 +4,7 @@ import { entityDeleteInput, entityInputs, entityReadInput } from "./entity-input
 import { relationInputs } from "./relation-inputs.ts";
 import * as G from "./graph.ts";
 import { preparePatch, readNode, resolveWithLegacy } from "./legacy-key.ts";
-import { relationBatch, relationOpHandler, touching } from "./relations.ts";
+import { enrichEdgeLabel, relationBatch, relationOpHandler, touching } from "./relations.ts";
 import * as S from "./schema.ts";
 import { writeBatch, writeHandler } from "./writes.ts";
 type Direct = (i: G.RecordData, a: G.Access, c: OperationContext) => Promise<unknown>;
@@ -92,11 +92,33 @@ async function update(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Ac
   if (condition) return G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
   return G.apply(rt.graph, a, requestId, changes, { entity });
 }
+const visibleNode = (allowed: readonly string[] | undefined, node?: G.Node): G.Node | undefined =>
+  node && (!allowed || allowed.includes("*") || allowed.includes(node.entityType)) ? node : undefined;
 async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationContext, id: string) {
   const entity = await readNode(rt, a, s, id);
   if (!entity) return null;
   const { snapshot } = await G.load(rt, c, { edgeEndpointId: id });
-  return { entity, outgoing: touching(snapshot, id, "fromId"), incoming: touching(snapshot, id, "toId") };
+  const outgoing = touching(snapshot, id, "fromId");
+  const incoming = touching(snapshot, id, "toId");
+  const missing = [...new Set([...outgoing.map((e) => e.toId), ...incoming.map((e) => e.fromId)])].filter(
+    (peerId) => !snapshot.nodes.has(peerId),
+  );
+  const peers = missing.length
+    ? (
+        await G.readByIds(
+          rt.graph,
+          a.scope,
+          missing.map((peerId) => `node:${peerId}`),
+          a.signal,
+        )
+      ).nodes
+    : new Map<string, G.Node>();
+  const peerOf = (peerId: string) => visibleNode(c.principal.types, snapshot.nodes.get(peerId) ?? peers.get(peerId));
+  return {
+    entity,
+    outgoing: outgoing.map((e) => enrichEdgeLabel(e, peerOf(e.toId))),
+    incoming: incoming.map((e) => enrichEdgeLabel(e, peerOf(e.fromId))),
+  };
 }
 const top = { idField: "id", inputField: "id", entityField: "entity", titleField: "title" };
 function defaultListColumns({ fields, titleField, summaryField }: S.EntitySchema): readonly string[] {

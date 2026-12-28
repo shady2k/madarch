@@ -9,6 +9,7 @@ export { readListRows, rowSetHints } from "./list-rows.ts";
 export { entityId, keyRelation } from "./identity.ts";
 export { readSnapshot, safeApply, type Edge, type Node, type Snapshot } from "./graph.ts";
 export { countActiveRelations, createRelationOps, filterRelations } from "./relation-ops.ts";
+export { enrichEdgeLabel } from "./relations.ts";
 interface Options {
   readonly resolveScope: (c: OperationContext) => Scope;
   readonly now?: () => string;

@@ -246,3 +246,16 @@ void test("seeds real Git anchors without accepting any proposals; replay does n
   assert.equal((await get(registration.entity.id)).entity.freshness, "stale");
   assert.deepEqual(await get(independent.entity.id), independent);
 });
+void test("enriches statement.get outgoing and incoming edges with readable peer labels", async ({
+  upsert,
+  link,
+  get,
+}) => {
+  const from = await upsert("from-stmt");
+  const to = await upsert("to-stmt");
+  await link(from.id, to.id, "grounded-in");
+  const fromDetail = await get(from.id);
+  const toDetail = await get(to.id);
+  assert.equal((fromDetail.outgoing[0] as { label?: string } | undefined)?.label, "to-stmt");
+  assert.equal((toDetail.incoming[0] as { label?: string } | undefined)?.label, "from-stmt");
+});
