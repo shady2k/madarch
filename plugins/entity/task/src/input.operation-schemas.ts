@@ -24,7 +24,7 @@ const fields = {
   externalKey: nonBlank,
 };
 export { emptyInput as emptySchema, idInput as idSchema, searchInput as searchSchema };
-export const createSchema = createInput(fields, ["title"]);
+export const createSchema = createInput({ ...fields, causeId: entityIdInput }, ["title", "causeId"]);
 export const updateSchema = updateInput(fields);
 export const listTasksSchema = closedListSchema({
   ...pageInput,
