@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
   prefix: "persona",
+  sources: ["nngroup.persona"],
   catalogId: "local.persona",
   kind: "persona",
   title: t("title"),
