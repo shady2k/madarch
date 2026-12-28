@@ -29,7 +29,7 @@ function named(
   return [{ slot: "page", version: mod.version, url, pageId: id, page: mod.page, ...fw }];
 }
 
-function toContribution(mod: UiModule, url: string, cssFp: string, seen: Set<string>): UiContribution[] {
+function toContribution(mod: UiModule, url: string, cssQuery: string, seen: Set<string>): UiContribution[] {
   if (mod.slot === "object-extension") return [mod];
   if (mod.slot === "theme") {
     return addOnce(seen, "theme")
@@ -37,7 +37,7 @@ function toContribution(mod: UiModule, url: string, cssFp: string, seen: Set<str
           {
             slot: "theme",
             version: mod.version,
-            url: `/web.css?v=${cssFp}`,
+            url: `/web.css?${cssQuery}`,
             themeId: mod.themeId,
             ...(mod.entry ? { runtimeUrl: url } : {}),
           },
@@ -56,7 +56,7 @@ function createLookup(
   prebuilt?: PrebuiltUiAssets,
 ) {
   const prebuiltBlob = pre.createPrebuiltBlobCache(prebuilt);
-  const emptyPageBlob = pre.jsBlob("export default undefined;\n");
+  const emptyPageBlob = pre.jsBlob(pre.EMPTY_PAGE_SOURCE);
   const find = (p: string) =>
     entries().find(
       (e) =>
@@ -76,24 +76,49 @@ function createLookup(
           () => true,
           () => false,
         );
+  const readAsset = assetReader(find, font, prebuiltBlob, emptyPageBlob, store, prebuilt, checkFor);
   return {
     isAvailable,
     hasAsset: async (p: string) =>
       p.startsWith(THEME_PREFIX) ? Boolean(font(p)) : ((f) => (f ? isAvailable(f) : false))(find(p)),
-    asset: async (p: string): Promise<Blob | undefined> => {
-      if (p.startsWith(THEME_PREFIX)) return font(p);
-      const f = find(p);
-      if (!f) return undefined;
-      const idx = pre.prebuiltModuleIndex(prebuilt, f, checkFor(f));
-      return idx !== undefined ? prebuiltBlob(idx) : f.module.entry ? store.load(f.module.entry) : emptyPageBlob;
-    },
+    asset: async (p: string): Promise<Blob | undefined> => (await readAsset(p))?.blob,
+    readAsset,
   };
 }
 
-function toList(list: readonly EntryItem[]): UiContribution[] {
+function assetReader(
+  find: (p: string) => EntryItem | undefined,
+  font: (p: string) => Blob | undefined,
+  prebuiltBlob: (i: number) => Blob,
+  emptyPageBlob: Blob,
+  store: BundleStore,
+  prebuilt: PrebuiltUiAssets | undefined,
+  checkFor: (i: EntryItem) => pre.PrebuiltCheck,
+) {
+  return async (p: string) => {
+    if (p.startsWith(THEME_PREFIX)) {
+      const blob = font(p);
+      return blob && { blob, immutable: true };
+    }
+    const f = find(p);
+    if (!f) return undefined;
+    const idx = pre.prebuiltModuleIndex(prebuilt, f, checkFor(f));
+    if (idx !== undefined)
+      return { blob: prebuiltBlob(idx), immutable: matchesVersion(p, f, prebuilt?.byKey[f.key]?.hash) };
+    if (!f.module.entry) return { blob: emptyPageBlob, immutable: matchesVersion(p, f, pre.EMPTY_PAGE_HASH) };
+    const blob = await store.load(f.module.entry);
+    return { blob, immutable: matchesVersion(p, f, store.hashOf(f.module.entry)) };
+  };
+}
+
+const matchesVersion = (path: string, entry: EntryItem, hash: string | undefined): boolean =>
+  hash !== undefined && hash !== "" && path === entry.url && path === `${entry.basePath}?v=${hash}`;
+
+function toList(list: readonly EntryItem[], immutableCss: boolean): UiContribution[] {
   const cssFp = pre.combinedCssFingerprint(list.map((e) => e.fp));
+  const query = `${immutableCss ? "rev" : "v"}=${cssFp}`;
   const seen = new Set<string>();
-  return list.flatMap((e) => toContribution(e.module, e.url, cssFp, seen));
+  return list.flatMap((e) => toContribution(e.module, e.url, query, seen));
 }
 
 async function resolveWorkspaceItems(
@@ -114,6 +139,24 @@ async function resolveWorkspaceItems(
   return out.filter((item) => item !== undefined);
 }
 
+async function workspaceItems(
+  entries: () => EntryItem[],
+  contributions: (items: EntryItem[]) => UiContribution[],
+  isAvailable: (item: EntryItem) => Promise<boolean>,
+  sync: (items: UiContribution[]) => unknown,
+  production: boolean,
+) {
+  const list = entries();
+  const all = contributions(list);
+  const available = await resolveWorkspaceItems(list, all, isAvailable);
+  if (!production) return (sync(all), available);
+  // Runtime fallbacks acquire a content hash only after their first build.
+  const resolved = contributions(entries());
+  const keys = new Set(available.map(pre.contributionKey));
+  sync(resolved);
+  return resolved.filter((item) => keys.has(pre.contributionKey(item)));
+}
+
 export function uiAssets(
   read: ModuleSource,
   platformStyles: readonly string[] = [],
@@ -123,11 +166,13 @@ export function uiAssets(
   subscribePlugins?: (listener: () => void) => () => void,
 ) {
   const store = createBundleStore(inputStamp);
-  const { entries, prepare, refresh, checkFor } = createTracker(read, store, prebuilt);
-  const { hasAsset, asset, isAvailable } = createLookup(entries, checkFor, store, prebuilt);
-  const prepareList = () => prepare().then(toList);
+  const { entries, prepare, refresh, checkFor } = createTracker(read, store, prebuilt, Boolean(inputStamp));
+  const { hasAsset, asset, readAsset, isAvailable } = createLookup(entries, checkFor, store, prebuilt);
+  const production = Boolean(prebuilt && !inputStamp);
+  const contributions = (list: readonly EntryItem[]) => toList(list, production);
+  const prepareList = () => prepare().then(contributions);
   const { sync, ...pubEvents } = createUiEventHub(
-    () => toList(entries()),
+    () => contributions(entries()),
     refresh,
     prepareList,
     subscribeAccess,
@@ -137,17 +182,14 @@ export function uiAssets(
   const css = cssProvider(entries, platformStyles, store, prebuilt, checkFor);
   return {
     list: () => {
-      const items = toList(entries());
+      const items = contributions(entries());
       return (sync(items), items);
     },
-    workspaceItems: () => {
-      const list = entries();
-      const all = toList(list);
-      return (sync(all), resolveWorkspaceItems(list, all, isAvailable));
-    },
+    workspaceItems: () => workspaceItems(entries, contributions, isAvailable, sync, production),
     css,
     hasAsset,
     asset,
+    readAsset,
     ...pubEvents,
   };
 }
