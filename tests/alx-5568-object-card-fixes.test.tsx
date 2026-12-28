@@ -87,7 +87,7 @@ test("BodyRegion renders label-list and step-list as readable markdown instead o
     properties: {},
     body: [
       { kind: "value", id: "participants", format: "label-list", value: participants },
-      { kind: "value", id: "steps", format: "step-list", value: steps },
+      { kind: "value", id: "steps", format: "step-list", value: steps, sequenceParticipants: participants },
     ],
     relations: [],
   };
@@ -99,8 +99,8 @@ test("BodyRegion renders label-list and step-list as readable markdown instead o
   assert.doesNotMatch(html, /\[\{&quot;id&quot;/);
   assert.match(html, /- Пользователь/);
   assert.match(html, /- madarch/);
-  assert.match(html, /1\. Открывает сценарий — По прямой ссылке/);
-  assert.match(html, /2\. Показывает карточку(?![^<]*→)/);
+  assert.match(html, /1\. Пользователь → madarch: Открывает сценарий — По прямой ссылке/);
+  assert.match(html, /2\. madarch → Пользователь: Показывает карточку/);
 });
 
 test("RecordSummary omits technical field type badge on view", () => {

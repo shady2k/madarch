@@ -161,3 +161,125 @@ test("TitleRegion keeps leading key on one row across mobile and desktop and doe
   expect(html).not.toContain("deadbeef1234");
   expect(html).not.toContain("src/app.ts");
 });
+
+const actorOps = [
+  {
+    name: "role.list",
+    owner: "role",
+    entityKind: "doc.role",
+    collection: { label: "Роли", idPrefix: "ROLE", detail: { operation: "role.get", idField: "id", inputField: "id" } },
+  },
+  { name: "role.schema", owner: "role" },
+  { name: "role.get", owner: "role" },
+  {
+    name: "software-system.list",
+    owner: "software-system",
+    entityKind: "arch.software-system",
+    collection: {
+      label: "Программные системы",
+      idPrefix: "SYS",
+      detail: { operation: "software-system.get", idField: "id", inputField: "id" },
+    },
+  },
+  { name: "software-system.schema", owner: "software-system" },
+  { name: "software-system.get", owner: "software-system" },
+] as unknown as UiComponentContext["operations"];
+
+test("FormatValue step-list renders from → to actors and clickable targetRef links outside step button", () => {
+  const participants = [
+    { id: "editor", label: "Редактор", targetRef: "ROLE-001" },
+    { id: "sys", label: "madarch", targetRef: "SYS-001" },
+  ];
+  const steps = JSON.stringify([
+    { id: "s1", order: 1, from: "editor", to: "sys", label: "Открывает форму создания", targetRef: "SYS-002" },
+  ]);
+  const html = renderToStaticMarkup(
+    createElement(FormatValue, {
+      context: makeContext({ operations: actorOps }),
+      format: "step-list",
+      value: steps,
+      activeStep: "s1",
+      onStep: () => {},
+      sequenceParticipants: participants,
+    }),
+  );
+  expect(html).toContain('class="record-step-meta');
+  expect(html).toContain("ROLE-001");
+  expect(html).toContain("SYS-001");
+  expect(html).toContain("SYS-002");
+  expect(html).toContain("Редактор");
+  expect(html).toContain("madarch");
+  expect(html).toContain("→");
+  expect(html).toContain('data-badge="outline">ROLE</span>');
+  expect(html).toContain('data-badge="outline">SYS</span>');
+  expect(html).toContain("Программные системы");
+  // Ensure interactive links are siblings outside the step <button>, not nested inside it.
+  const buttonEnd = html.indexOf("</button>");
+  const metaStart = html.indexOf('class="record-step-meta');
+  expect(buttonEnd).toBeGreaterThan(-1);
+  expect(metaStart).toBeGreaterThan(buttonEnd);
+});
+
+test("FormatValue step-list does not duplicate step targetRef when it matches from/to actor targetRef", () => {
+  const participants = [
+    { id: "editor", label: "Редактор", targetRef: "ROLE-001" },
+    { id: "sys", label: "madarch", targetRef: "SYS-001" },
+  ];
+  const steps = JSON.stringify([
+    { id: "s1", order: 1, from: "editor", to: "sys", label: "Проверяет права", targetRef: "SYS-001" },
+  ]);
+  const html = renderToStaticMarkup(
+    createElement(FormatValue, {
+      context: makeContext({ operations: actorOps }),
+      format: "step-list",
+      value: steps,
+      activeStep: "s1",
+      onStep: () => {},
+      sequenceParticipants: participants,
+    }),
+  );
+  expect(html).toContain("ROLE-001");
+  expect(html).toContain("SYS-001");
+  expect(html).not.toContain("Программные системы");
+});
+
+test("FormatValue step-list markdown fallback includes from → to actor names", () => {
+  const participants = [
+    { id: "editor", label: "Редактор" },
+    { id: "sys", label: "madarch" },
+  ];
+  const steps = JSON.stringify([
+    { id: "s1", order: 1, from: "editor", to: "sys", label: "Сохраняет запись", note: "проверка прав" },
+  ]);
+  const html = renderToStaticMarkup(
+    createElement(FormatValue, {
+      context: makeContext(),
+      format: "step-list",
+      value: steps,
+      sequenceParticipants: participants,
+    }),
+  );
+  expect(html).toContain("1. Редактор → madarch: Сохраняет запись — проверка прав");
+});
+
+test("FormatValue label-list renders targetRef participants with type badge and clickable link", () => {
+  const participants = JSON.stringify([
+    { id: "editor", label: "Редактор", targetRef: "ROLE-001", note: "Основной актор" },
+    { id: "ext", label: "Внешний сервис", targetRef: "UNKNOWN-9" },
+  ]);
+  const html = renderToStaticMarkup(
+    createElement(FormatValue, {
+      context: makeContext({ operations: actorOps }),
+      format: "label-list",
+      value: participants,
+      title: "Участники",
+    }),
+  );
+  expect(html).toContain('data-slot="record-labels"');
+  expect(html).toContain('data-badge="outline">ROLE</span>');
+  expect(html).toContain("ROLE-001");
+  expect(html).toContain("Редактор");
+  expect(html).toContain("Основной актор");
+  expect(html).toContain("Внешний сервис");
+  expect(html).not.toContain("UNKNOWN-9");
+});

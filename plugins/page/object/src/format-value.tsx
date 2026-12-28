@@ -1,13 +1,16 @@
 import type { ReactElement, ReactNode } from "react";
-import type {
-  JsonValue,
-  UiButtonProps,
-  UiComponentContext,
-  UiInlineContentProps,
-  UiDefinitionListProps,
-  UiStackProps,
+import {
+  targetHref,
+  type JsonValue,
+  type UiBadgeProps,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiInlineContentProps,
+  type UiDefinitionListProps,
+  type UiStackProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
+import { readableRelationTarget } from "./relations.ts";
 
 function isPlainObject(value: unknown): value is Record<string, JsonValue> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -102,6 +105,105 @@ function escapeMdText(value: string): string {
   return value.replaceAll("\n", " ").trim();
 }
 
+interface ParticipantEntry {
+  readonly id: string;
+  readonly label: string;
+  readonly targetRef?: string;
+  readonly note?: string;
+}
+
+interface ResolvedTarget {
+  readonly href: string;
+  readonly badge?: string;
+  readonly entityLabel?: string;
+}
+
+function collectionForKind(context: UiComponentContext, entityKind: string) {
+  return context.operations.find((op) => op.entityKind === entityKind && op.collection)?.collection;
+}
+
+function resolveTarget(context: UiComponentContext, targetRef: string | undefined): ResolvedTarget | undefined {
+  const ref = targetRef ? readableRelationTarget(context.operations, targetRef) : undefined;
+  if (!ref) return undefined;
+  const collection = collectionForKind(context, ref.entityKind);
+  const entityLabel = collection?.label;
+  const badge = collection?.idPrefix ?? entityLabel;
+  return {
+    href: targetHref({ kind: "object", ref }),
+    ...(badge ? { badge } : {}),
+    ...(entityLabel ? { entityLabel } : {}),
+  };
+}
+
+function parseParticipantRows(source: JsonValue | undefined): readonly Record<string, unknown>[] {
+  if (typeof source === "string") return parseJsonArray(source) ?? [];
+  if (!Array.isArray(source)) return [];
+  return source.filter(
+    (item): item is Record<string, unknown> => item !== null && typeof item === "object" && !Array.isArray(item),
+  );
+}
+
+function participantIndex(source: JsonValue | undefined): ReadonlyMap<string, ParticipantEntry> {
+  const map = new Map<string, ParticipantEntry>();
+  for (const row of parseParticipantRows(source)) {
+    const id = stringField(row, "id");
+    const label = stringField(row, "label");
+    if (!id || !label) continue;
+    const targetRef = stringField(row, "targetRef");
+    const note = stringField(row, "note");
+    map.set(id, {
+      id,
+      label,
+      ...(targetRef ? { targetRef } : {}),
+      ...(note ? { note } : {}),
+    });
+  }
+  return map;
+}
+
+function renderTargetAnchor(context: UiComponentContext, href: string, label: string): ReactElement {
+  if (context.hasReactComponent?.("ui.button") === false) {
+    return (
+      <a href={href} className="text-ink underline underline-offset-2">
+        {label}
+      </a>
+    );
+  }
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button variant="link" size="content" href={href}>
+      {label}
+    </Button>
+  );
+}
+
+function renderTargetBadge(context: UiComponentContext, badge: string | undefined, show: boolean): ReactElement | null {
+  if (!show || !badge || context.hasReactComponent?.("ui.badge") === false) return null;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return <Badge variant="outline">{badge}</Badge>;
+}
+
+function TargetLink({
+  context,
+  label,
+  targetRef,
+  showBadge = false,
+}: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+  readonly targetRef?: string | undefined;
+  readonly showBadge?: boolean;
+}): ReactElement {
+  const target = resolveTarget(context, targetRef);
+  if (!target) return <span className="text-ink">{label}</span>;
+  return (
+    <span className="inline-flex min-w-0 items-baseline gap-1.5">
+      {renderTargetBadge(context, target.badge, showBadge)}
+      {renderTargetAnchor(context, target.href, label)}
+    </span>
+  );
+}
+
 function formatLabelListMarkdown(source: string): string | undefined {
   const rows = parseJsonArray(source);
   if (!rows?.length) return undefined;
@@ -118,19 +220,105 @@ function stepOrder(row: Record<string, unknown>): number {
   return typeof row["order"] === "number" ? row["order"] : 0;
 }
 
-function formatStepLine(row: Record<string, unknown>, index: number): string[] {
+function participantName(id: string, participants: ReadonlyMap<string, ParticipantEntry>): string {
+  return id ? (participants.get(id)?.label ?? id) : "";
+}
+
+function stepActorsLabel(
+  row: Record<string, unknown>,
+  participants: ReadonlyMap<string, ParticipantEntry>,
+): string | undefined {
+  const parts = [
+    participantName(stringField(row, "from"), participants),
+    participantName(stringField(row, "to"), participants),
+  ].filter(Boolean);
+  return parts.length ? parts.join(" → ") : undefined;
+}
+
+function formatStepLine(
+  row: Record<string, unknown>,
+  index: number,
+  participants: ReadonlyMap<string, ParticipantEntry>,
+): string[] {
   const label = escapeMdText(stringField(row, "label"));
   if (!label) return [];
   const note = escapeMdText(stringField(row, "note"));
-  return [`${String(index + 1)}. ${label}${note ? ` — ${note}` : ""}`];
+  const actors = stepActorsLabel(row, participants);
+  const head = actors ? `${actors}: ${label}` : label;
+  return [`${String(index + 1)}. ${head}${note ? ` — ${note}` : ""}`];
 }
 
-function formatStepListMarkdown(source: string): string | undefined {
+function formatStepListMarkdown(
+  source: string,
+  participants: ReadonlyMap<string, ParticipantEntry>,
+): string | undefined {
   const rows = parseJsonArray(source);
   if (!rows?.length) return undefined;
   const sorted = [...rows].sort((a, b) => stepOrder(a) - stepOrder(b));
-  const lines = sorted.flatMap((row, idx) => formatStepLine(row, idx));
+  const lines = sorted.flatMap((row, idx) => formatStepLine(row, idx, participants));
   return lines.length ? lines.join("\n") : undefined;
+}
+
+function LabelListView({
+  context,
+  rows,
+}: {
+  readonly context: UiComponentContext;
+  readonly rows: readonly Record<string, unknown>[];
+}): ReactElement {
+  return (
+    <ul className="record-labels m-0 flex list-none flex-col gap-1.5 p-0" data-slot="record-labels">
+      {rows.map((row, index) => {
+        const id = stringField(row, "id");
+        const label = stringField(row, "label");
+        if (!label) return null;
+        const note = stringField(row, "note");
+        const targetRef = stringField(row, "targetRef");
+        return (
+          <li key={id || index} className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-small">
+            <TargetLink context={context} label={label} targetRef={targetRef || undefined} showBadge />
+            {note ? <span className="text-muted">— {note}</span> : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function hasAnyTargetRef(rows: readonly Record<string, unknown>[]): boolean {
+  return rows.some((row) => Boolean(stringField(row, "targetRef")));
+}
+
+function canRenderInteractiveLabels(context: UiComponentContext, rows: readonly Record<string, unknown>[]): boolean {
+  return hasAnyTargetRef(rows) || context.hasReactComponent?.("ui.button") === true;
+}
+
+function renderStructuredList(
+  context: UiComponentContext,
+  format: string,
+  rows: readonly Record<string, unknown>[],
+  title: string | undefined,
+  onStep: ((id: string, order: number) => void) | undefined,
+  activeStep: string | undefined,
+  titleAction: ReactNode,
+  participants: ReadonlyMap<string, ParticipantEntry>,
+): ReactElement | undefined {
+  if (format === "step-list" && onStep) {
+    const view = (
+      <SelectableSteps
+        context={context}
+        rows={rows}
+        participants={participants}
+        onStep={onStep}
+        activeStep={activeStep}
+      />
+    );
+    return withSectionTitle(context, view, title);
+  }
+  if (format === "label-list" && canRenderInteractiveLabels(context, rows)) {
+    return withSectionTitle(context, <LabelListView context={context} rows={rows} />, title, titleAction);
+  }
+  return undefined;
 }
 
 function renderListValue(
@@ -141,18 +329,14 @@ function renderListValue(
   onStep?: (id: string, order: number) => void,
   activeStep?: string,
   titleAction?: ReactNode,
+  participants: ReadonlyMap<string, ParticipantEntry> = new Map(),
 ): ReactElement {
-  if (format === "step-list" && onStep) {
-    const rows = parseJsonArray(source);
-    if (rows?.length) {
-      return withSectionTitle(
-        context,
-        <SelectableSteps context={context} rows={rows} onStep={onStep} activeStep={activeStep} />,
-        title,
-      );
-    }
-  }
-  const md = format === "label-list" ? formatLabelListMarkdown(source) : formatStepListMarkdown(source);
+  const rows = parseJsonArray(source);
+  const structured = rows?.length
+    ? renderStructuredList(context, format, rows, title, onStep, activeStep, titleAction, participants)
+    : undefined;
+  if (structured) return structured;
+  const md = format === "label-list" ? formatLabelListMarkdown(source) : formatStepListMarkdown(source, participants);
   return renderMarkdown(context, "markdown", md ?? source, title, titleAction);
 }
 
@@ -300,6 +484,7 @@ function renderSequenceListValue(p: {
   readonly sequenceParticipants?: JsonValue | undefined;
 }): ReactElement {
   const hasTabs = p.sequenceParticipants !== undefined && p.context.hasReactComponent?.("ui.sequence-view") === true;
+  const participants = participantIndex(p.sequenceParticipants);
   const list = renderListValue(
     p.context,
     p.format,
@@ -308,6 +493,7 @@ function renderSequenceListValue(p: {
     p.onStep,
     p.activeStep,
     p.titleAction,
+    participants,
   );
   return sequenceList(p.context, list, p.sequenceParticipants, p.source);
 }
@@ -316,8 +502,98 @@ function hasTextSelection(): boolean {
   return typeof window !== "undefined" && Boolean(window.getSelection()?.toString());
 }
 
+function ActorRefLink({
+  context,
+  id,
+  participants,
+}: {
+  readonly context: UiComponentContext;
+  readonly id: string;
+  readonly participants: ReadonlyMap<string, ParticipantEntry>;
+}): ReactElement {
+  const entry = participants.get(id);
+  const targetRef = entry?.targetRef;
+  return (
+    <TargetLink context={context} label={entry?.label ?? id} targetRef={targetRef} showBadge={Boolean(targetRef)} />
+  );
+}
+
+function StepActors({
+  context,
+  fromId,
+  toId,
+  participants,
+}: {
+  readonly context: UiComponentContext;
+  readonly fromId: string;
+  readonly toId: string;
+  readonly participants: ReadonlyMap<string, ParticipantEntry>;
+}): ReactElement | null {
+  if (!fromId && !toId) return null;
+  return (
+    <span className="inline-flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+      {fromId ? <ActorRefLink context={context} id={fromId} participants={participants} /> : null}
+      {fromId && toId ? <span aria-hidden="true">→</span> : null}
+      {toId ? <ActorRefLink context={context} id={toId} participants={participants} /> : null}
+    </span>
+  );
+}
+
+function isActorTarget(
+  targetRef: string,
+  fromId: string,
+  toId: string,
+  participants: ReadonlyMap<string, ParticipantEntry>,
+): boolean {
+  if (!targetRef) return false;
+  return participants.get(fromId)?.targetRef === targetRef || participants.get(toId)?.targetRef === targetRef;
+}
+
+function extraStepTarget(
+  context: UiComponentContext,
+  row: Record<string, unknown>,
+  fromId: string,
+  toId: string,
+  participants: ReadonlyMap<string, ParticipantEntry>,
+): { readonly ref: string; readonly target: ResolvedTarget } | undefined {
+  const targetRef = stringField(row, "targetRef");
+  if (!targetRef || isActorTarget(targetRef, fromId, toId, participants)) return undefined;
+  const target = resolveTarget(context, targetRef);
+  return target ? { ref: targetRef, target } : undefined;
+}
+
+function StepMeta({
+  context,
+  row,
+  participants,
+}: {
+  readonly context: UiComponentContext;
+  readonly row: Record<string, unknown>;
+  readonly participants: ReadonlyMap<string, ParticipantEntry>;
+}): ReactElement | null {
+  const fromId = stringField(row, "from");
+  const toId = stringField(row, "to");
+  const extra = extraStepTarget(context, row, fromId, toId, participants);
+  if (!fromId && !toId && !extra) return null;
+  return (
+    <div className="record-step-meta flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-small text-muted">
+      <StepActors context={context} fromId={fromId} toId={toId} participants={participants} />
+      {extra ? (
+        <TargetLink
+          context={context}
+          label={extra.target.entityLabel ?? extra.ref}
+          targetRef={extra.ref}
+          showBadge={Boolean(extra.target.badge && extra.target.badge !== extra.target.entityLabel)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 interface StepRowProps {
   readonly context: UiComponentContext;
+  readonly row: Record<string, unknown>;
+  readonly participants: ReadonlyMap<string, ParticipantEntry>;
   readonly id: string;
   readonly order: number;
   readonly text: string;
@@ -325,7 +601,7 @@ interface StepRowProps {
   readonly onStep: (id: string, order: number) => void;
 }
 
-function StepRow({ context, id, order, text, active, onStep }: StepRowProps): ReactElement {
+function StepRow({ context, row, participants, id, order, text, active, onStep }: StepRowProps): ReactElement {
   const inner = (
     <>
       <span className="record-step-number" aria-hidden="true">
@@ -334,10 +610,12 @@ function StepRow({ context, id, order, text, active, onStep }: StepRowProps): Re
       <span className="record-step-text">{text}</span>
     </>
   );
+  const meta = <StepMeta context={context} row={row} participants={participants} />;
   if (!id)
     return (
       <li>
         <div className="record-step-row">{inner}</div>
+        {meta}
       </li>
     );
   const Button = context.component<UiButtonProps>("ui.button");
@@ -355,6 +633,7 @@ function StepRow({ context, id, order, text, active, onStep }: StepRowProps): Re
       >
         {inner}
       </Button>
+      {meta}
     </li>
   );
 }
@@ -362,11 +641,13 @@ function StepRow({ context, id, order, text, active, onStep }: StepRowProps): Re
 function SelectableSteps({
   context,
   rows,
+  participants,
   onStep,
   activeStep,
 }: {
   readonly context: UiComponentContext;
   readonly rows: readonly Record<string, unknown>[];
+  readonly participants: ReadonlyMap<string, ParticipantEntry>;
   readonly onStep: (id: string, order: number) => void;
   readonly activeStep?: string | undefined;
 }): ReactElement {
@@ -379,6 +660,8 @@ function SelectableSteps({
           <StepRow
             key={id || index}
             context={context}
+            row={row}
+            participants={participants}
             id={id}
             order={index + 1}
             text={stepText(row)}
