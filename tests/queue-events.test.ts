@@ -6,6 +6,7 @@ import {
   type DeliveryHandler,
   type PlatformEvents,
 } from "../packages/contracts/queue/src/index.ts";
+import { eventLog, eventLogAppended } from "../packages/contracts/event-log/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createMemoryQueue } from "../plugins/queue/pg-boss/src/index.ts";
@@ -94,7 +95,10 @@ function fixture(subscriber: Plugin) {
     ],
     grants: {
       "memory-broker": { provide: [queue] },
-      events: { read: [queue], provide: [platformEvents] },
+      events: {
+        read: [queue, eventLog],
+        provide: [{ ...platformEvents, extensions: [eventLogAppended] }],
+      },
       owner: { read: [platformEvents], provide: [eventGrant] },
       subscriber: { read: [platformEvents] },
     },
@@ -194,9 +198,94 @@ void test("successful replacement takes the stable subscription; failed replacem
     await fx.drain();
     assert.deepEqual(seen, ["old", "new"]);
     await fx.kernel.replace(owner(() => undefined, false));
-    assert.deepEqual(fx.kernel.events(), []);
+    assert.deepEqual(
+      fx.kernel.events().map(({ topic }) => topic),
+      ["event.log.appended"],
+    );
     await assert.rejects(old.emit(notification), /publisher is not active/);
     await assert.rejects(fx.deliver(), /Unregistered event topic: updated/);
+  } finally {
+    await fx.kernel.stop();
+  }
+});
+
+function ephemeralFixture(seen: string[]) {
+  let off: (() => void) | undefined;
+  let capturedHandler: DeliveryHandler | undefined;
+  const memory = createMemoryQueue();
+  const broker: Plugin = {
+    manifest: { id: "memory-broker", version: "0.1.0", requires: [], provides: [queue] },
+    setup(ctx) {
+      ctx.provide(queue, {
+        ...memory.queue,
+        consume(channel, consume) {
+          capturedHandler = consume;
+          return memory.queue.consume(channel, consume);
+        },
+      });
+    },
+  };
+  const kernel = createKernel({
+    plugins: [
+      owner(() => undefined),
+      obs((events) => {
+        off = events.subscribe({ id: "sse:updated", workspaceId: "alpha", topic: "updated", ephemeral: true }, (ev) => {
+          seen.push(ev.id);
+          return noop();
+        });
+      }),
+      createEvents({ eventRegistry: () => kernel.events(), compile: () => () => {} }),
+      broker,
+    ],
+    grants: {
+      "memory-broker": { provide: [queue] },
+      events: { read: [queue, eventLog], provide: [{ ...platformEvents, extensions: [eventLogAppended] }] },
+      owner: { read: [platformEvents], provide: [eventGrant] },
+      subscriber: { read: [platformEvents] },
+    },
+  });
+  return { kernel, off: () => off?.(), handler: () => capturedHandler };
+}
+
+void test("ephemeral subscription skips delivery cleanly when detached; durable subscription still rejects", async () => {
+  const seen: string[] = [];
+  const fx = ephemeralFixture(seen);
+  try {
+    await fx.kernel.start();
+    const handler = fx.handler();
+    assert.ok(handler);
+    fx.off();
+    await handler({ channel: "events", event: notification, subscriptionId: "ephemeral:sse:updated" }, signal, 0);
+    await assert.rejects(
+      handler({ channel: "events", event: notification, subscriptionId: "sse:updated" }, signal, 0),
+      /Event subscription not available/,
+    );
+    assert.deepEqual(seen, []);
+  } finally {
+    await fx.kernel.stop();
+  }
+});
+
+void test("legacy UUID subscription on event.log.appended skips cleanly when detached; durable ID still rejects", async () => {
+  const seen: string[] = [];
+  const fx = ephemeralFixture(seen);
+  try {
+    await fx.kernel.start();
+    const handler = fx.handler();
+    assert.ok(handler);
+    const appendedEvent = {
+      id: `event.log.appended:alpha:${crypto.randomUUID()}`,
+      topic: "event.log.appended",
+      version: "1.0.0",
+      workspaceId: "alpha",
+      payload: {},
+    };
+    await handler({ channel: "events", event: appendedEvent, subscriptionId: crypto.randomUUID() }, signal, 0);
+    await assert.rejects(
+      handler({ channel: "events", event: appendedEvent, subscriptionId: "durable-listener" }, signal, 0),
+      /Event subscription not available/,
+    );
+    assert.deepEqual(seen, []);
   } finally {
     await fx.kernel.stop();
   }

@@ -1,0 +1,345 @@
+import { normalizeEntityRelations } from "../packages/entity-runtime/src/entity-relations.ts";
+import { catalogSources } from "../packages/entity-runtime/src/catalog-sources.ts";
+import fs from "node:fs";
+import path from "node:path";
+import ts from "typescript";
+import { loadTsOptions, type Violation } from "./scan.ts";
+
+interface EndpointPair {
+  readonly from: readonly string[];
+  readonly to: readonly string[];
+}
+
+interface KeyEdgeDecl {
+  readonly relationType?: string | undefined;
+  readonly side?: string | undefined;
+  readonly target?: string | undefined;
+}
+
+export interface Declaration {
+  readonly kind: string;
+  readonly sources?: readonly string[] | undefined;
+  readonly file: string;
+  readonly mode?: string | undefined;
+  readonly relations: readonly string[];
+  readonly out?: readonly string[];
+  readonly in?: readonly string[];
+  readonly endpoints?: Readonly<Record<string, EndpointPair>>;
+  readonly keyEdge?: KeyEdgeDecl | undefined;
+  readonly parents: readonly {
+    relation?: string | undefined;
+    targets: readonly string[];
+    fillOnly?: boolean;
+  }[];
+}
+
+interface RequiredBridge {
+  readonly from: string;
+  readonly relation: string;
+  readonly to: string;
+}
+
+const REQUIRED_BRIDGES: readonly RequiredBridge[] = [
+  { from: "feature", relation: "implements", to: "requirement" },
+  { from: "feature", relation: "implements", to: "use-case" },
+  { from: "user-story", relation: "forPersona", to: "persona" },
+  { from: "test-case", relation: "checks", to: "acceptance-criterion" },
+  { from: "adr", relation: "doc.adr-system", to: "software-system" },
+];
+
+function checkDuplicateRelations(item: Declaration, report: (item: Declaration, message: string) => void): void {
+  for (const side of ["out", "in"] as const) {
+    const list = item[side];
+    if (!list) continue;
+    const seen = new Set<string>();
+    for (const rel of list) {
+      if (seen.has(rel)) report(item, `Duplicate ${side} relation: ${rel}`);
+      seen.add(rel);
+    }
+  }
+}
+
+function checkEndpointDirection(
+  item: Declaration,
+  rel: string,
+  pair: EndpointPair,
+  report: (item: Declaration, message: string) => void,
+): void {
+  const out = item.out ?? [];
+  const inn = item.in ?? [];
+  if (out.includes(rel) && !pair.from.includes(item.kind))
+    report(item, `Broken out direction for ${rel}: ${item.kind} not in [${pair.from.join(", ")}]`);
+  if (inn.includes(rel) && !pair.to.includes(item.kind))
+    report(item, `Broken in direction for ${rel}: ${item.kind} not in [${pair.to.join(", ")}]`);
+}
+
+function matchesEndpoints(pair: EndpointPair, from: string, to: string): boolean {
+  return pair.from.includes(from) && pair.to.includes(to);
+}
+
+function checkKeyEdgeInverse(
+  item: Declaration,
+  relation: string,
+  side: string | undefined,
+  target: Declaration,
+  report: (item: Declaration, message: string) => void,
+): void {
+  if (side !== "from" && side !== "to") return;
+  const expectedSide = side === "from" ? "in" : "out";
+  const targetList = target[expectedSide];
+  if (targetList?.includes(relation) === false) {
+    report(item, `Broken keyEdge inverse: ${target.kind}.relations.${expectedSide} missing ${relation}`);
+  }
+  const targetEp = target.endpoints?.[relation];
+  if (targetEp) checkInverseEndpoints(item, relation, side, target.kind, targetEp, report);
+}
+
+function checkInverseEndpoints(
+  item: Declaration,
+  relation: string,
+  side: "from" | "to",
+  target: string,
+  pair: EndpointPair,
+  report: (item: Declaration, message: string) => void,
+): void {
+  const [fromKind, toKind] = side === "from" ? [item.kind, target] : [target, item.kind];
+  if (!matchesEndpoints(pair, fromKind, toKind)) {
+    report(item, `Incompatible keyEdge endpoints on ${target} for ${relation}: expected ${fromKind} -> ${toKind}`);
+  }
+}
+
+function checkDirectionsAndKeyEdges(
+  item: Declaration,
+  indexed: ReadonlyMap<string, Declaration>,
+  report: (item: Declaration, message: string) => void,
+): void {
+  for (const [rel, pair] of Object.entries(item.endpoints ?? {})) checkEndpointDirection(item, rel, pair, report);
+  const edge = item.keyEdge;
+  const target = edge?.target ? indexed.get(edge.target) : undefined;
+  if (edge?.relationType && target) checkKeyEdgeInverse(item, edge.relationType, edge.side, target, report);
+}
+
+function checkRequiredBridges(
+  indexed: ReadonlyMap<string, Declaration>,
+  report: (item: Declaration, message: string) => void,
+): void {
+  for (const bridge of REQUIRED_BRIDGES) {
+    const fromDecl = indexed.get(bridge.from);
+    const toDecl = indexed.get(bridge.to);
+    if (!fromDecl || !toDecl) continue;
+    checkBridgeSide(bridge, fromDecl, "out", report);
+    checkBridgeSide(bridge, toDecl, "in", report);
+  }
+}
+
+function checkBridgeSide(
+  bridge: RequiredBridge,
+  item: Declaration,
+  direction: "out" | "in",
+  report: (item: Declaration, message: string) => void,
+): void {
+  const { from, to, relation } = bridge;
+  if (!item[direction]?.includes(relation)) {
+    report(item, `Broken bridge: ${item.kind}.relations.${direction} missing ${relation} for ${from} -> ${to}`);
+  }
+  const pair = item.endpoints?.[relation];
+  if (pair && !matchesEndpoints(pair, from, to)) {
+    report(item, `Incompatible bridge endpoints on ${item.kind} for ${relation}: expected ${from} -> ${to}`);
+  }
+}
+
+function checkParent(
+  item: Declaration,
+  parent: Declaration["parents"][number],
+  report: (item: Declaration, message: string) => void,
+): void {
+  const relation = parent.relation ?? "undefined";
+  if (!parent.relation || !item.relations.includes(relation)) report(item, `Undeclared relation: ${relation}`);
+  if (!parent.targets.length) report(item, `Missing target for ${relation}`);
+}
+
+function checkDeclaration(
+  item: Declaration,
+  indexed: ReadonlyMap<string, Declaration>,
+  report: (item: Declaration, message: string) => void,
+): void {
+  if (item.mode !== (item.parents.length ? "dependencies" : "root"))
+    report(item, "Declare root or dependencies explicitly");
+  checkDuplicateRelations(item, report);
+  checkDirectionsAndKeyEdges(item, indexed, report);
+}
+
+const SOURCE_REQUIRED_TYPES = new Set(["note", "open-question", "idea", "research"]);
+
+function checkSources(item: Declaration, report: (item: Declaration, message: string) => void): void {
+  const { sources } = item;
+  if (!sources && !SOURCE_REQUIRED_TYPES.has(item.kind)) return;
+  if (!sources?.length) {
+    report(item, "Declare at least one catalog source");
+    return;
+  }
+  if (new Set(sources).size !== sources.length) report(item, "Duplicate catalog source");
+  for (const id of sources) {
+    if (!Object.hasOwn(catalogSources, id)) report(item, `Unknown catalog source: ${id}`);
+  }
+}
+
+export function validateEntityDag(declarations: readonly Declaration[]): Violation[] {
+  const indexed = new Map(declarations.map((item) => [item.kind, item]));
+  const errors: Violation[] = [];
+  const report = (item: Declaration, message: string) =>
+    errors.push({ rule: "entity/dag", file: item.file, line: 1, message });
+  checkRequiredBridges(indexed, report);
+  declarations.forEach((item) => {
+    checkSources(item, report);
+  });
+  const { outgoing } = normalizeEntityRelations(declarations);
+  const visiting = new Set<string>();
+  const visited = new Set<string>();
+  function visit(item: Declaration): void {
+    if (visiting.has(item.kind)) {
+      report(item, `Dependency cycle: ${[...visiting, item.kind].join(" -> ")}`);
+      return;
+    }
+    if (visited.has(item.kind)) return;
+    visiting.add(item.kind);
+    checkDeclaration(item, indexed, report);
+    for (const parent of item.parents) checkParent(item, parent, report);
+    for (const edge of (outgoing.get(item.kind) ?? []).filter((relation) => relation.class !== "trace")) {
+      const next = indexed.get(edge.to);
+      if (!next) report(item, `Unknown target: ${edge.to}`);
+      else if (edge.class !== "fill-only") visit(next);
+    }
+    visiting.delete(item.kind);
+    visited.add(item.kind);
+  }
+  declarations.forEach(visit);
+  return errors;
+}
+
+function textMode(type: ts.Type | undefined, checker: ts.TypeChecker) {
+  if (!type) return undefined;
+  const value = checker.typeToString(type);
+  return value === "true" ? "root" : value === "false" ? "dependencies" : undefined;
+}
+
+export function loadEntityDagDeclarations(root: string): Declaration[] {
+  const base = path.join(root, "plugins/entity");
+  if (!fs.existsSync(base)) return [];
+  const entities = fs.readdirSync(base).filter((kind) => fs.existsSync(path.join(base, kind, "package.json")));
+  const files = entities.map((kind) => {
+    const schema = path.join(base, kind, "src/schema.ts");
+    return { kind, filename: fs.existsSync(schema) ? schema : path.join(base, kind, "src/spec.ts") };
+  });
+  const program = ts.createProgram(
+    files.map(({ filename }) => filename),
+    loadTsOptions(root),
+  );
+  const checker = program.getTypeChecker();
+  return files.map(({ kind, filename }) =>
+    readDeclaration(kind, path.relative(root, filename), program.getSourceFile(filename), checker),
+  );
+}
+
+type ReadField = (type: ts.Type | undefined, name: string) => ts.Type | undefined;
+type ReadStrings = (type?: ts.Type) => string[];
+
+function text(type?: ts.Type): string | undefined {
+  return type?.isStringLiteral() ? type.value : undefined;
+}
+
+function readKeyEdge(edge: ts.Type | undefined, field: ReadField): KeyEdgeDecl | undefined {
+  if (!edge) return undefined;
+  return {
+    relationType: text(field(edge, "relationType")),
+    side: text(field(edge, "side")),
+    target: text(field(edge, "target")),
+  };
+}
+
+function readEndpoints(
+  type: ts.Type | undefined,
+  field: ReadField,
+  strings: ReadStrings,
+): Record<string, EndpointPair> {
+  const endpoints: Record<string, EndpointPair> = {};
+  for (const { name } of type?.getProperties() ?? []) {
+    const pair = field(type, name);
+    const from = strings(field(pair, "0"));
+    const to = strings(field(pair, "1"));
+    if (from.length || to.length) endpoints[name] = { from, to };
+  }
+  return endpoints;
+}
+
+function readParents(
+  edge: ts.Type | undefined,
+  required: ts.Type | undefined,
+  field: ReadField,
+  strings: ReadStrings,
+  checker: ts.TypeChecker,
+): Declaration["parents"] {
+  const declaredTrue = (type?: ts.Type) => type !== undefined && checker.typeToString(type) === "true";
+  const parents: Declaration["parents"][number][] = [];
+  const fillOnly = declaredTrue(field(edge, "optional"));
+  if (edge && (!fillOnly || declaredTrue(field(edge, "requiredForFill"))))
+    parents.push({
+      relation: text(field(edge, "relationType")),
+      targets: strings(field(edge, "target")),
+      fillOnly,
+    });
+  for (const { name } of required?.getProperties() ?? [])
+    parents.push({ relation: name, targets: strings(field(field(required, name), "target")) });
+  return parents;
+}
+
+function readStrings(type: ts.Type | undefined, field: ReadField): string[] {
+  const single = text(type);
+  if (single !== undefined) return [single];
+  return (type?.getProperties() ?? []).flatMap(({ name }) =>
+    Number.isInteger(Number(name)) ? readStrings(field(type, name), field) : [],
+  );
+}
+
+function readDeclaration(
+  kind: string,
+  file: string,
+  source: ts.SourceFile | undefined,
+  checker: ts.TypeChecker,
+): Declaration {
+  const fallback = { kind, file, relations: [], parents: [] };
+  const module = source && checker.getSymbolAtLocation(source);
+  const symbol =
+    module && checker.getExportsOfModule(module).find(({ name }) => name === "schema" || name.endsWith("_TYPE_RULE"));
+  if (!source || !symbol) return fallback;
+  const field = (type: ts.Type | undefined, name: string) => {
+    const prop = type?.getProperty(name);
+    return prop && checker.getTypeOfSymbolAtLocation(prop, source);
+  };
+  const strings: ReadStrings = (type) => readStrings(type, field);
+  const schema = checker.getTypeOfSymbolAtLocation(symbol, source);
+  const dag = field(schema, "dag");
+  const rules = field(schema, "relations");
+  const edge = field(schema, "keyEdge");
+  const parents = readParents(edge, field(rules, "required"), field, strings, checker);
+  const out = strings(field(rules, "out"));
+  const inn = strings(field(rules, "in"));
+  const endpoints = readEndpoints(field(rules, "endpoints"), field, strings);
+  const keyEdge = readKeyEdge(edge, field);
+  return {
+    kind,
+    file,
+    sources: field(schema, "sources") ? strings(field(schema, "sources")) : undefined,
+    mode: text(dag) ?? textMode(field(dag, "root"), checker),
+    relations: [...out, ...inn],
+    out,
+    in: inn,
+    endpoints,
+    keyEdge,
+    parents,
+  };
+}
+
+export function checkEntityDag(root: string): Violation[] {
+  return validateEntityDag(loadEntityDagDeclarations(root));
+}

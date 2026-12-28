@@ -19,6 +19,8 @@ export interface PlatformEvent {
   readonly sourceTopic?: string;
   readonly version?: string;
   readonly payload: JsonValue;
+  /** Optional scope key so ephemeral coalescing keeps distinct subjects separate within one topic. */
+  readonly coalesceKey?: string;
   readonly cause?: NonNullable<Audit["causedBy"]>;
 }
 
@@ -26,6 +28,8 @@ export interface Subscription {
   readonly id: string;
   readonly workspaceId: string;
   readonly topic: string;
+  /** Ephemeral listeners (e.g. live SSE tabs) are best-effort and skip retries if detached before delivery. */
+  readonly ephemeral?: boolean;
 }
 
 export type DeliveryChannel = "events" | "automation";

@@ -1,13 +1,13 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "scenario-step",
   catalogId: "arc42.scenario-step",
   kind: "arc42.scenario-step",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "step-",
   titleField: "name",
   summaryField: "stepMessage",
   fields: {
@@ -39,5 +39,10 @@ export const schema = {
     endpoints: {
       "scenario-step-scenario": [["scenario-step"], ["runtime-scenario"]],
     },
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "stepMessage", format: "plain" }],
   },
 } as const;

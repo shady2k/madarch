@@ -16,13 +16,14 @@ const verifiableTargets = [
 ] as const;
 
 export const schema = {
+  dag: "dependencies",
   prefix: "acceptance-criterion",
   catalogId: "istqb.acceptance-criterion",
   kind: "istqb.acceptance-criterion",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "ac-",
+  idPrefix: "AC",
   titleField: "statement",
   fields: {
     identifier: {
@@ -39,11 +40,12 @@ export const schema = {
   key: ["identifier"],
   relations: {
     out: ["verifies"],
-    in: ["verifies"],
+    in: ["checks"],
     required: {
       verifies: { target: verifiableTargets, count: 1 },
     },
     endpoints: {
+      checks: [["test-case"], ["acceptance-criterion"]],
       verifies: [["acceptance-criterion"], [...verifiableTargets]],
     },
   },

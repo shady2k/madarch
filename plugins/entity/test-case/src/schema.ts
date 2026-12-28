@@ -1,13 +1,13 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "test-case",
   catalogId: "istqb.test-case",
   kind: "code.test-case",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "tc-",
   titleField: "name",
   summaryField: "path",
   fields: {
@@ -51,10 +51,11 @@ export const schema = {
     target: "file",
   },
   relations: {
-    out: ["verifies", "hasTestCase", "partOf", "code.test-case-file"],
+    out: ["checks", "verifies", "hasTestCase", "partOf", "code.test-case-file"],
     in: ["hasTest", "partOf", "test-result-test"],
     keyOnly: ["test-result-test"],
     endpoints: {
+      checks: [["test-case"], ["acceptance-criterion"]],
       "code.test-case-file": [["test-case"], ["file"]],
       "test-result-test": [["test-result"], ["test-case"]],
     },

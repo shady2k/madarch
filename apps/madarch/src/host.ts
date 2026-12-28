@@ -1,6 +1,4 @@
-import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
-import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
-import { CODE_ENTITY_PERMISSIONS } from "./code-entities.ts";
+import { PLATFORM_PERMISSIONS, resolveHostPermissions } from "./composition.ts";
 
 export interface HostAccess {
   readonly principal: { readonly id: string };
@@ -14,35 +12,12 @@ export interface HostAccess {
 export interface Host {
   current(): HostAccess;
   subscribe(listener: (change?: { readonly workspaceId?: string; readonly principalId?: string }) => void): () => void;
+  setComposition?(
+    resolve: (workspaceId: string) => ReadonlySet<string> | undefined,
+    resolvePermissions?: (workspaceId: string) => readonly string[],
+  ): void;
   setWorkspace(workspaceId: string, notifyIfUnchanged?: boolean): void;
 }
-
-const PLATFORM_PERMISSIONS = [
-  "workspace.read",
-  "workspace.write",
-  "auth.manage",
-  "marketplace.read",
-  "marketplace.write",
-  "graph.read",
-  "events.audit.read",
-  "graph.apply",
-  "block.read",
-  "block.write",
-  "automation.read",
-  "automation.write",
-  "fill.read",
-  "fill.write",
-  "translation.write",
-] as const;
-
-const LOCAL_PERMISSIONS = Object.freeze([
-  ...new Set([
-    ...PLATFORM_PERMISSIONS,
-    ...PRODUCT_MANAGEMENT_PRESET.permissions,
-    ...DEV_WORKSPACE_PRESET.permissions,
-    ...CODE_ENTITY_PERMISSIONS,
-  ]),
-]);
 
 const isNonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -101,7 +76,7 @@ function defaultAccess(interactive: boolean, initialWorkspaceId: string, signal:
     principal: Object.freeze({ id: "local" }),
     workspaceId: initialWorkspaceId,
     revision: "1",
-    permissions: LOCAL_PERMISSIONS,
+    permissions: PLATFORM_PERMISSIONS,
     opaque: undefined,
     signal,
   });
@@ -113,8 +88,22 @@ export function readHost(env: NodeJS.ProcessEnv, interactive = false, initialWor
   const fallback = defaultAccess(interactive, initialWorkspaceId, signal);
   let current = raw ? (parseAccess(raw, signal) ?? defaultAccess(false, "", signal)) : fallback;
   const listeners = new Set<(change?: { readonly workspaceId?: string; readonly principalId?: string }) => void>();
+  let composition: ((workspaceId: string) => ReadonlySet<string> | undefined) | undefined;
+  let permissionsResolver: ((workspaceId: string) => readonly string[]) | undefined;
   return {
-    current: () => current,
+    setComposition(resolve, resolvePermissions) {
+      composition = resolve;
+      permissionsResolver = resolvePermissions;
+    },
+    current: () =>
+      raw || !interactive
+        ? current
+        : {
+            ...current,
+            permissions: permissionsResolver
+              ? permissionsResolver(current.workspaceId)
+              : resolveHostPermissions(composition?.(current.workspaceId)),
+          },
     subscribe(listener) {
       listeners.add(listener);
       return () => {

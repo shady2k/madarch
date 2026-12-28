@@ -1,13 +1,13 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "commit",
   catalogId: "local.commit",
   kind: "code.commit",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "commit-",
   titleField: "hash",
   summaryField: "commitSubject",
   fields: {
@@ -40,11 +40,22 @@ export const schema = {
     },
   },
   key: ["hash"],
+  unscopedKey: true,
+  keyEdge: {
+    role: "repository",
+    relationType: "code.commit-repository",
+    legacyRelationTypes: ["commit"],
+    side: "from",
+    target: "repository",
+    optional: true,
+    requiredForFill: true,
+  },
   relations: {
-    out: ["contains", "authoredBy", "commit"],
-    in: ["partOf"],
+    out: ["contains", "authoredBy", "commit", "code.commit-repository"],
+    in: ["deploysCommit", "contains", "partOf"],
     endpoints: {
       authoredBy: [["commit"], ["account"]],
+      "code.commit-repository": [["commit"], ["repository"]],
     },
   },
 } as const;

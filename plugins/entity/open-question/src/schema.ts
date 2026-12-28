@@ -1,12 +1,15 @@
+import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
   prefix: "open-question",
+  sources: [internalEntityCatalogSource],
   catalogId: "local.open-question",
   kind: "doc.open-question",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "oq-",
+  idPrefix: "OQ",
   summaryField: "context",
   titleField: "title",
   fields: {
@@ -47,5 +50,13 @@ export const schema = {
       partOf: [["open-question"], ["milestone"]],
     },
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "context", format: "markdown" },
+      { field: "options", format: "markdown" },
+      { field: "recommendation", format: "markdown" },
+    ],
+  },
 } as const;

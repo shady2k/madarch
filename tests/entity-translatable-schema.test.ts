@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { schemaView, validateSchema, type EntitySchema } from "../packages/entity-runtime/src/schema.ts";
+import {
+  describeRelationIndex,
+  schemaView,
+  validateSchema,
+  type EntitySchema,
+} from "../packages/entity-runtime/src/schema.ts";
 import { schema as documentSchema } from "../plugins/entity/document/src/schema.ts";
 
 const base = (fields: EntitySchema["fields"], key = ["identifier"]): EntitySchema => ({
@@ -42,4 +47,21 @@ void it("rejects translatable declarations on key and non-text fields", () => {
 void it("defaults translatableFields to empty when no field opts in", () => {
   const view = schemaView(validateSchema(base({ identifier: { type: "text" }, status: { type: "text" } })));
   assert.deepEqual(view.translatableFields, []);
+});
+
+void it("indexes incoming edges declared only by another schema", () => {
+  const target = base({ identifier: { type: "text" } });
+  const source: EntitySchema = {
+    ...target,
+    prefix: "source",
+    relations: {
+      in: [],
+      out: ["links"],
+      endpoints: { links: [["source"], ["widget"]] },
+    },
+  };
+  const { outgoing, inverse } = describeRelationIndex([target, source]);
+  const edge = outgoing.get("source")?.[0];
+  assert.deepEqual(edge, { from: "source", to: "widget", relation: "links", class: "trace" });
+  assert.strictEqual(inverse.get("widget")?.[0], edge);
 });

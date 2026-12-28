@@ -11,6 +11,7 @@ import type {
 } from "../packages/contracts/ui/src/index.ts";
 import ActionBindingPlugin from "../plugins/ui/action-binding/src/browser.tsx";
 import CriteriaListPlugin from "../plugins/ui/criteria-list/src/browser.tsx";
+import DefinitionListPlugin from "../plugins/ui/definition-list/src/browser.tsx";
 import FieldHeadingPlugin from "../plugins/ui/field-heading/src/browser.tsx";
 import RecordTrailPlugin from "../plugins/ui/record-trail/src/browser.tsx";
 
@@ -72,6 +73,28 @@ function click(calls: Record<string, Record<string, unknown>[]>, index: number):
   const handler = calls["ui.button"]?.[index]?.onClick as ((event: unknown) => void) | undefined;
   handler?.({});
 }
+
+test("ui.definition-list ruled variant renders shared rows and alignment", () => {
+  const html = renderToStaticMarkup(
+    createElement(DefinitionListPlugin, {
+      context: contextFor({}).context,
+      props: {
+        variant: "ruled",
+        items: [
+          { id: "channel", label: "Connection", value: "CLI", align: "center" },
+          { id: "address", label: "Workspace address", value: "https://example.test" },
+        ],
+      },
+    }),
+  );
+  expect(html).toContain('class="ui-definition-list ui-definition-list-ruled m-0"');
+  expect(html).toContain('data-variant="ruled"');
+  expect(html.match(/class="ui-definition-row"/g)?.length).toBe(2);
+  expect(html).toContain('data-align="center"');
+  expect(html).toContain('data-align="start"');
+  expect(html).toContain("<dt>Connection</dt>");
+  expect(html).toContain("<dd>CLI</dd>");
+});
 
 test("ui.field-heading shows the label, data type and key copy", () => {
   const { context, calls } = contextFor({
