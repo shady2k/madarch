@@ -116,6 +116,22 @@ export const catalogSources = {
     url: "https://glossary.istqb.org/en_US/term/defect",
     kind: "adapted",
   },
+  "omg.uml.2.5.1.state-machines": {
+    publisher: "OMG",
+    document: "Unified Modeling Language",
+    version: "2.5.1",
+    locator: "Chapter 14 — StateMachines",
+    url: "https://www.omg.org/spec/UML/2.5.1",
+    kind: "adapted",
+  },
+  "omg.uml.2.5.1.events": {
+    publisher: "OMG",
+    document: "Unified Modeling Language",
+    version: "2.5.1",
+    locator: "Chapter 13 — CommonBehavior, Events",
+    url: "https://www.omg.org/spec/UML/2.5.1",
+    kind: "adapted",
+  },
   "omg.uml.2.5.1": {
     publisher: "OMG",
     document: "Unified Modeling Language",

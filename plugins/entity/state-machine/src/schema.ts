@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
   prefix: "state-machine",
+  sources: ["omg.uml.2.5.1.state-machines"],
   catalogId: "uml.state-machine",
   kind: "uml.state-machine",
   title: t("title"),
