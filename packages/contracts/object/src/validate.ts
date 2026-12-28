@@ -11,7 +11,7 @@ import type {
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const OBJECT_REF_KEYS = new Set(["entityKind", "id"]);
 const BLOCK_REF_KEYS = new Set(["source", "view"]);
-const BODY_FIELD_KEYS = new Set(["field", "format", "participantsField"]);
+const BODY_FIELD_KEYS = new Set(["field", "format", "participantsField", "formatField"]);
 const PRESENTATION_KEYS = new Set([
   "version",
   "bodyFields",
@@ -67,14 +67,21 @@ export function parseBlockRef(raw: unknown): BlockRef | undefined {
   return view ? Object.freeze({ source, view }) : undefined;
 }
 
+function withParticipants(body: ObjectBodyField, raw: unknown): ObjectBodyField | undefined {
+  if (raw === undefined) return Object.freeze(body);
+  const participantsField = nonEmptyString(raw);
+  return participantsField && body.format === "step-list" ? Object.freeze({ ...body, participantsField }) : undefined;
+}
+
 function parseBodyField(raw: unknown): ObjectBodyField | undefined {
   if (!isPlainRecord(raw) || !hasOnlyKeys(raw, BODY_FIELD_KEYS)) return undefined;
   const field = nonEmptyString(raw.field);
   const format = nonEmptyString(raw.format);
   if (!field || !format) return undefined;
-  if (raw.participantsField === undefined) return Object.freeze({ field, format });
-  const participantsField = nonEmptyString(raw.participantsField);
-  return participantsField && format === "step-list" ? Object.freeze({ field, format, participantsField }) : undefined;
+  const formatField = nonEmptyString(raw.formatField);
+  if (raw.formatField !== undefined && !formatField) return undefined;
+  const body = { field, format, ...(formatField ? { formatField } : {}) };
+  return withParticipants(body, raw.participantsField);
 }
 
 function parseBodyFields(raw: unknown): readonly ObjectBodyField[] | undefined {

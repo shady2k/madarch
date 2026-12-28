@@ -487,7 +487,15 @@ test("DiagramFrame puts export and fullscreen in header and renders mobile Choic
   const html = renderToStaticMarkup(
     createElement(DiagramFrame, {
       context,
-      props: { title: "Pipeline", format: "mermaid", source: "flowchart LR\nA-->B", engines, defaultEngine: "mermaid" },
+      props: {
+        title: "Pipeline",
+        format: "mermaid",
+        source: "flowchart LR\nA-->B",
+        engines,
+        defaultEngine: "mermaid",
+        defaultZoom: "fit",
+        hideTitle: true,
+      },
     }) as ReactElement,
   );
   const headerStart = html.indexOf('data-testid="diagram-frame-header"');
@@ -495,6 +503,8 @@ test("DiagramFrame puts export and fullscreen in header and renders mobile Choic
   expect(headerStart).toBeGreaterThan(-1);
   expect(zoomStart).toBeGreaterThan(headerStart);
   const headerHtml = html.slice(headerStart, zoomStart);
+  expect(headerHtml).not.toContain(">Pipeline<");
+  expect(html).toContain('data-diagram-mode="fit"');
   expect(headerHtml).toContain('data-testid="diagram-engine-menu"');
   expect(headerHtml).toContain('data-testid="diagram-engine-switch"');
   expect(headerHtml).toContain('data-testid="diagram-export-trigger"');

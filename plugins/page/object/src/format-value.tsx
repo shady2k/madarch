@@ -133,20 +133,27 @@ function renderListValue(
   return renderMarkdown(context, "markdown", md ?? source, title);
 }
 
+const EMBEDDED_FORMATS = ["mermaid", "archify", "likec4", "sequence"] as const;
+type EmbeddedFormat = (typeof EMBEDDED_FORMATS)[number];
+
+function isEmbeddedFormat(format: string): format is EmbeddedFormat {
+  return EMBEDDED_FORMATS.some((candidate) => candidate === format);
+}
+
 function renderEmbeddedValue(
   context: UiComponentContext,
-  format: "mermaid" | "sequence",
+  format: EmbeddedFormat,
   source: string,
   title: string | undefined,
   strict: boolean | undefined,
   onMissingComponent?: (reason: string) => void,
 ): ReactElement {
-  const componentId = format === "mermaid" ? "ui.diagram-frame" : "ui.sequence-view";
+  const componentId = format === "sequence" ? "ui.sequence-view" : "ui.diagram-frame";
   if (!checkComponent(context, componentId, strict, onMissingComponent)) {
     return <p className="m-0 text-small text-muted">{source}</p>;
   }
   const Comp = context.component(componentId);
-  return format === "mermaid" ? (
+  return format !== "sequence" ? (
     <Comp title={title ?? t("body")} format={format} source={source} />
   ) : (
     <Comp source={source} />
@@ -236,7 +243,7 @@ export function FormatValue({
 }): ReactElement {
   if (isRecordList(format, context)) return renderRecordList(context, value, title, columnLabel);
   const source = typeof value === "string" ? value : safeText(value);
-  if (format === "mermaid" || format === "sequence") {
+  if (isEmbeddedFormat(format)) {
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent);
   }
   if (format === "label-list" || format === "step-list") {
