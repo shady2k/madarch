@@ -4,19 +4,22 @@ const nullable = { ...text, nullable: true } as const;
 const choices = <const T extends readonly string[]>(...values: T) => ({ type: "value-set-value", values }) as const;
 export const availability = choices("available", "changed", "unavailable", "missing");
 export const schema = {
+  dag: "root",
   prefix: "statement",
+  sources: ["w3c.prov-o.2013"],
   catalogId: "local.statement",
   kind: "doc.statement",
   title: t("title"),
   menu: t("menu"),
   locales,
-  idPrefix: "statement-",
   summaryField: "text",
   titleField: "name",
   fields: {
     page: text,
     name: text,
     section: nullable,
+    fragmentField: nullable,
+    fragmentStepId: nullable,
     order: { type: "integer" },
     text,
     language: text,
@@ -32,7 +35,33 @@ export const schema = {
   deletable: true,
   stampsRelationEvidence: true,
   relations: {
+    endpoints: {
+      verifies: [
+        ["acceptance-criterion", "requirement", "test-case"],
+        [
+          "requirement",
+          "use-case",
+          "rule",
+          "statement",
+          "adr",
+          "task",
+          "milestone",
+          "component",
+          "contract",
+          "api-operation",
+          "service",
+          "module",
+          "user-story",
+          "hypothesis",
+        ],
+      ],
+    },
     out: ["grounded-in", "about"],
-    in: ["grounded-in", "has-statement"],
+    in: ["verifies", "grounded-in", "has-statement"],
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "text", format: "markdown" }],
   },
 } as const;

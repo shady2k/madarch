@@ -115,11 +115,14 @@ function createWorkspace(
   const create = async (selection: { enable?: readonly string[] }) => {
     ctx.signal.throwIfAborted();
     const navigation = navigationDefaults?.(request.template);
-    const record = store.create({
-      ...request,
-      plugins: selection.enable ?? [],
-      ...(navigation ? { navigation } : {}),
-    });
+    const record = await store.createAsync(
+      {
+        ...request,
+        plugins: selection.enable ?? [],
+        ...(navigation ? { navigation } : {}),
+      },
+      ctx.signal,
+    );
     await onActiveChange?.(record);
     return { outcome: "committed" as const, value: record };
   };
@@ -178,7 +181,7 @@ function openOp({ store, onActiveChange }: WorkspaceOptions, catalog: CatalogLoo
     inputExample: { workspaceId: "my-space" },
     handler: (input, ctx) =>
       readCatalog(catalog, ctx.signal, async () => {
-        const record = store.open(parseOpen(input).workspaceId);
+        const record = await store.openAsync(parseOpen(input).workspaceId, ctx.signal);
         await onActiveChange?.(record);
         return { outcome: "committed" as const, value: record };
       }),
@@ -203,12 +206,15 @@ function updatePluginsOp(
     },
     handler: (input, ctx) =>
       readCatalog(catalog, ctx.signal, async (snapshot) => {
-        const record = store.updatePlugins(ctx.workspaceId, (current) =>
-          resolveComposition(
-            { catalog: snapshot, available, policy },
-            { ...current, plugins: selectedPlugins(current, () => snapshot.templates.filter((item) => item.builtin)) },
-            parseUpdatePlugins(input),
-          ),
+        const record = await store.updatePluginsAsync(
+          ctx.workspaceId,
+          (current) =>
+            resolveComposition(
+              { catalog: snapshot, available, policy },
+              { ...current, plugins: selectedPlugins(current, () => snapshot.templates.filter((item) => item.builtin)) },
+              parseUpdatePlugins(input),
+            ),
+          ctx.signal,
         );
         await onActiveChange?.(record);
         return { outcome: "committed" as const, value: record };
@@ -219,7 +225,8 @@ function updatePluginsOp(
 function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
   return {
     name: "workspace.update-settings",
-    description: "Update the source language, translation languages, and time zone for the current workspace",
+    description:
+      "Update the source language, translation languages, time zone, and reference ID prefixes for the current workspace",
     locales: { en: { title: "Update workspace settings" }, ru: { title: "Обновление настроек пространства" } },
     permission: "workspace.write",
     scope: "workspace",
@@ -230,11 +237,16 @@ function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): Operatio
       return true;
     },
     inputDescription:
-      "Object with contentLanguage (BCP 47 tag), translationLanguages (BCP 47 tag list), and/or timeZone (IANA time zone)",
-    inputExample: { contentLanguage: "en", translationLanguages: ["ru"], timeZone: "Europe/Moscow" },
+      "Object with contentLanguage (BCP 47 tag), translationLanguages (BCP 47 tag list), timeZone (IANA time zone), and/or idPrefixes (entity type to uppercase prefix)",
+    inputExample: {
+      contentLanguage: "en",
+      translationLanguages: ["ru"],
+      timeZone: "Europe/Moscow",
+      idPrefixes: { requirement: "NEED", adr: "DEC" },
+    },
     async handler(input, ctx) {
       ctx.signal.throwIfAborted();
-      const record = store.updateSettings(ctx.workspaceId, parseUpdateSettings(input));
+      const record = await store.updateSettingsAsync(ctx.workspaceId, parseUpdateSettings(input), ctx.signal);
       await onActiveChange?.(record);
       return { outcome: "committed" as const, value: record };
     },

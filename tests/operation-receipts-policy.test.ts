@@ -14,7 +14,7 @@ import {
   type RunPrincipal,
 } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { buildReceipt, safeArgsFrom } from "../packages/operation-scope/src/index.ts";
+import { buildReceipt, redactResponseValue, safeArgsFrom } from "../packages/operation-scope/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
@@ -249,6 +249,17 @@ void test("audit projects declared nested fields and drops secrets and unknown k
   assert.match(built.resultDigest, /^[a-f0-9]{64}$/);
 });
 
+function assertReceiptSpans(seen: OperationReceipt[]) {
+  for (const receipt of seen) {
+    assert.ok(receipt.traceId);
+    assert.ok(receipt.requestId);
+    assert.ok(receipt.spanId);
+    assert.ok(receipt.parentSpanId);
+    assert.ok(typeof receipt.durationMs === "number" && receipt.durationMs >= 0);
+  }
+  assert.equal(new Set(seen.map((receipt) => receipt.spanId)).size, seen.length);
+}
+
 void test("receipts retain only safe response summaries and distinguish client cancellation", async () => {
   const seen: OperationReceipt[] = [];
   const host = makeHost();
@@ -275,12 +286,128 @@ void test("receipts retain only safe response summaries and distinguish client c
         ["aborted", { kind: "aborted" }],
         ["failed", { kind: "validation" }],
         ["denied", { kind: "denied" }],
-        ["committed", { kind: "object" }],
+        ["committed", { kind: "object", body: { ok: true, token: "[REDACTED]" } }],
       ],
     );
+    assertReceiptSpans(seen);
     assert.doesNotMatch(JSON.stringify(seen), /private_data|private-response-token/);
     assert.notEqual(seen[1]?.resultDigest, "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b");
   } finally {
     await k.stop();
   }
+});
+
+void test("receipt response redacts only sensitive fields and auth.* one-time codes", () => {
+  const input = {
+    id: "item-1",
+    code: "KEEP_IN_NON_AUTH",
+    totalTokens: 120,
+    token: "t-1",
+    accessToken: "a-1",
+    refreshToken: "r-1",
+    secret: "s-1",
+    apiKey: "k-1",
+    password: "p-1",
+    authorization: "Bearer secret-val-1234",
+    cookie: "sid=abc",
+  };
+  const nonAuth = redactResponseValue(input, "task.get");
+  assert.deepEqual(nonAuth.body, {
+    ...input,
+    token: "[REDACTED]",
+    accessToken: "[REDACTED]",
+    refreshToken: "[REDACTED]",
+    secret: "[REDACTED]",
+    apiKey: "[REDACTED]",
+    password: "[REDACTED]",
+    authorization: "[REDACTED]",
+    cookie: "[REDACTED]",
+  });
+  assert.equal(nonAuth.truncated, undefined);
+  const authRes = redactResponseValue(
+    { name: "cli", code: "ABCD-1234", pairingCode: "123456", otp: "999999", nested: { userCode: "XY-12" } },
+    "auth.pairing.hint",
+  );
+  assert.deepEqual(authRes.body, {
+    name: "cli",
+    code: "[REDACTED]",
+    pairingCode: "[REDACTED]",
+    otp: "[REDACTED]",
+    nested: { userCode: "[REDACTED]" },
+  });
+});
+
+void test("receipt response preserves non-secret fields, formatted JSON strings, and shared references", () => {
+  const formattedJson = '{\n  "title": "Alpha",\n  "tokenType": "Bearer",\n  "secretCount": 0\n}';
+  const formattedWithSecret = '{\n  "title": "Alpha",\n  "token": "secret-tok"\n}';
+  const shared = { status: "ok", tokenType: "jwt" };
+  const cyclic: Record<string, unknown> = { name: "root" };
+  cyclic.self = cyclic;
+
+  const res = redactResponseValue(
+    {
+      tokenType: "Bearer",
+      secretCount: 3,
+      note: 'tokenType: "Bearer", secretCount=0',
+      formattedJson,
+      formattedWithSecret,
+      before: shared,
+      after: shared,
+      cyclic,
+    },
+    "task.get",
+  );
+  assert.deepEqual(res.body, {
+    tokenType: "Bearer",
+    secretCount: 3,
+    note: 'tokenType: "Bearer", secretCount=0',
+    formattedJson,
+    formattedWithSecret: '{\n  "title": "Alpha",\n  "token": "[REDACTED]"\n}',
+    before: { status: "ok", tokenType: "jwt" },
+    after: { status: "ok", tokenType: "jwt" },
+    cyclic: { name: "root", self: "[Circular]" },
+  });
+});
+
+void test("receipt response truncates oversized bodies with valid UTF-8 preview", async () => {
+  const built = await buildReceipt(
+    {
+      id: "r-big",
+      workspaceId: "ws",
+      operation: "task.list",
+      mode: "read",
+      outcome: "committed",
+      safeArgs: null,
+      response: { kind: "object" },
+    },
+    { text: "Привет мир! ".repeat(50) },
+    128,
+  );
+  const { response } = built;
+  assert.ok(response);
+  assert.equal(response.truncated, true);
+  assert.equal(typeof response.body, "string");
+  assert.ok((response.originalBytes ?? 0) > 128);
+  assert.ok(new TextEncoder().encode(response.body as string).byteLength <= 128);
+  assert.doesNotMatch(response.body as string, /\uFFFD$/);
+});
+
+void test("receipt response escapes U+0000 in strings, keys, and nested JSON for PostgreSQL jsonb", () => {
+  const res = redactResponseValue(
+    {
+      text: "before\0after",
+      "bad\0key": "val\0",
+      nestedJson: '{\n  "msg": "x\\u0000y"\n}',
+      literalEscape: "already\\u0000escaped",
+    },
+    "workspace.current",
+  );
+  assert.deepEqual(res.body, {
+    text: "before\\u0000after",
+    "bad\\u0000key": "val\\u0000",
+    nestedJson: '{\n  "msg": "x\\\\u0000y"\n}',
+    literalEscape: "already\\u0000escaped",
+  });
+  assert.doesNotMatch(JSON.stringify(res.body), /(?<!\\)(?:\\\\)*\\u0000/i);
+  assert.equal((res.body as Record<string, string>).text?.includes("\0"), false);
 });

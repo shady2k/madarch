@@ -6,10 +6,21 @@ async function digest(value: readonly unknown[]): Promise<string> {
 }
 export const entityId = async (prefix: string, key: readonly unknown[]) => `${prefix}-${await digest(key)}`;
 export const keyId = (
-  s: { readonly prefix: string; readonly key: readonly string[]; readonly legacyKey?: readonly string[] },
+  s: {
+    readonly prefix: string;
+    readonly key: readonly string[];
+    readonly legacyKey?: readonly string[];
+    readonly unscopedKey?: true;
+  },
   vals: readonly unknown[],
   owner?: string,
-) => entityId(s.prefix, s.legacyKey ? [{ key: s.key, values: vals, owner: owner ?? null }] : [...vals, owner ?? null]);
+) =>
+  entityId(
+    s.prefix,
+    s.legacyKey
+      ? [{ key: s.key, values: vals, owner: owner ?? null }]
+      : [...vals, s.unscopedKey ? null : (owner ?? null)],
+  );
 export const edgeId = async (rel: string, fromId: string, toId: string) => `rel-${await digest([rel, fromId, toId])}`;
 export const requiredEdgeId = async (rel: string, fromId: string, slot: number) =>
   `rel-${await digest([rel, fromId, slot])}`;

@@ -13,12 +13,13 @@ const [PF, FR, FM, FD] = [
   "plugins/fill/db-schema",
 ];
 const EX = "plugins/platform/source-excerpt";
+const FS = "plugins/platform/file-source";
 const FA = "plugins/fill/agent";
 const CF_S =
   "FillCoverage,FillCapability,FillOutcome,FillPlanNodeReason,FillPlanNodeStatus,FillLogLevel,FillSource,FillEvidence,FillBudget,FillScope,FillOwnerRef,FillCounters,FillUsageByModel,FillUsage,FillSourceRevision,FillRunActions,FillEntityIntent,FillRelationIntent,FillIntent,FillProblem,FillBatch,FillProducerInput,FillProducerContext,FillProducer,FillAgentCitation,FillAgentFact,FillAgentProposal,FillAgentTask,FillAgentParseResult,FillAgentSessionInput,FillAgentSession,FillProducerDescriptor,FillPlanNode,FillPlanDiagnostic,FillAiBlock,FillPlan,FillLogEntry,FillPlanEvent,FillProducerReport,FillRunInput,FillRunReport,FillStatus,FillService,fill,requiresAiProducer,fillReportStatus";
 const digestModules = new Set([`${FR}/src/git.ts`, `${FD}/src/files.ts`]);
 
-export const FILL_APP_INT = `${PF},${EX},${FR},${FM},${FD},${FA},${CF},${CS},${SG},${SW}`;
+export const FILL_APP_INT = `${PF},${EX},${FS},${FR},${FM},${FD},${FA},${CF},${CS},${SG},${SW}`;
 
 export const isFillDigestBuiltin = (file: string, spec: string): boolean =>
   digestModules.has(file) && spec === "node:crypto";
@@ -53,6 +54,7 @@ export function fillPluginSpecs(api: string, co: string, typeOnly: Readonly<{ ty
     [SW, "@madarch/plugin-source-worktree", "createWorktreeSource", `${api},${CS},${co}`, {}],
     [CF, "@madarch/contract-fill", CF_S, `${api},${CS}`, {}, typeOnly],
     [EX, "@madarch/plugin-source-excerpt", "createSourceExcerpt", `${api},${co},${CS}`, {}],
+    [FS, "@madarch/plugin-file-source", "createFileSource", `${api},${co},${CS}`, {}],
     [FP, "@madarch/fill-plan", FP_S, CF, {}, typeOnly],
     [PF, "@madarch/plugin-fill", "createFill", `${api},${CF},${FP},${co},${CA},${CS},packages/contracts/queue`, {}],
     [FR, "@madarch/plugin-fill-repo", "fillRepo,createFillRepo", `${api},${CF},${CS}`, {}],

@@ -4,7 +4,7 @@ import { t } from "./messages.ts";
 import type { CatalogBindings } from "./bindings.ts";
 import { groupAreas, loadCatalogEntries, matchesQuery, type CatalogEntry } from "./model.ts";
 
-import { availableEntries, canManagePlugins, loadPlugins, updatePlugin } from "./plugins.ts";
+import { availableEntries, canManagePlugins, loadPlugins, pluginTypeLabels, updatePlugin } from "./plugins.ts";
 
 const STORAGE_KEY = "madarch.catalog.state";
 
@@ -14,27 +14,63 @@ interface SavedCatalogState {
   readonly menuOpen: boolean;
 }
 
+const LIVE_DEBOUNCE_MS = 200;
+
+function useLiveRefreshTick(subscribeEvent: UiComponentContext["subscribeEvent"], signal: AbortSignal): number {
+  const [liveTick, setLiveTick] = useState(0);
+  useEffect(() => {
+    if (!subscribeEvent) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (signal.aborted) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!signal.aborted) setLiveTick((n) => n + 1);
+      }, LIVE_DEBOUNCE_MS);
+    };
+    const offCounts = subscribeEvent("graph.counts.live", "1.0.0", (payload) => {
+      if (typeof record(payload)?.revision === "string") schedule();
+    });
+    const offFill = subscribeEvent("fill.changed", "1.0.0", schedule);
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      offFill();
+      offCounts();
+    };
+  }, [subscribeEvent, signal]);
+  return liveTick;
+}
+
 export function useCatalogData(context: UiComponentContext, config?: CatalogBindings) {
   const [data, setData] = useState<{
     context: UiComponentContext;
     entries?: readonly CatalogEntry[];
     plugins?: Awaited<ReturnType<typeof loadPlugins>>;
   }>();
+  const liveTick = useLiveRefreshTick(context.subscribeEvent, context.signal);
   useEffect(() => {
     let active = true;
-    void Promise.all([loadCatalogEntries(context, config), loadPlugins(context)]).then(
-      ([entries, plugins]) => {
-        if (active && !context.signal.aborted)
-          setData({ context, entries: [...entries, ...availableEntries(plugins, config ?? {})], plugins });
-      },
-      () => {
-        if (active && !context.signal.aborted) setData({ context });
-      },
-    );
+    void loadPlugins(context)
+      .then(
+        async (plugins) => {
+          const entries = await loadCatalogEntries(context, config, pluginTypeLabels(plugins));
+          return { entries: [...entries, ...availableEntries(plugins, config ?? {})], plugins };
+        },
+        async () => ({ entries: await loadCatalogEntries(context, config) }),
+      )
+      .then(
+        (result) => {
+          if (active && !context.signal.aborted) setData({ context, ...result });
+        },
+        () => {
+          if (active && !context.signal.aborted) setData({ context });
+        },
+      );
     return () => {
       active = false;
     };
-  }, [context, config]);
+  }, [context, config, liveTick]);
   return data?.context === context ? data : undefined;
 }
 
