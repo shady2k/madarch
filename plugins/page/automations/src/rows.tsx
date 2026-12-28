@@ -75,7 +75,10 @@ export function EmptyState(p: EmptyProps) {
 }
 export function workflowTitle(row: Row, b: Bindings) {
   const locales = record(row.titles);
-  return fText(locales, localization()?.language().split("-")[0]) || fText(row, b.ruleFields?.name);
+  const language = localization()?.language().split("-")[0];
+  const preset = b.defaultWorkflow;
+  const presetTitle = preset && fText(row, b.ruleFields?.id) === preset.id ? fText(preset.titles, language) : "";
+  return fText(locales, language) || presetTitle || fText(row, b.ruleFields?.name);
 }
 
 export const statusVariant = (b: Bindings, raw: string) => b.runStatus?.variants?.[raw] ?? "neutral";

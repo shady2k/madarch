@@ -21,8 +21,8 @@ function SegmentCard({
   return (
     <Card
       variant="tile"
-      title={segment.label}
-      description={segment.hint ? `${String(segment.value)} · ${segment.hint}` : String(segment.value)}
+      title={String(segment.value)}
+      description={segment.hint ? `${segment.label} · ${segment.hint}` : segment.label}
     />
   );
 }
@@ -77,7 +77,7 @@ export default function ProgressBreakdownPlugin({
     >
       <BreakdownHeader context={context} raw={raw} />
       {segments.length ? (
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-6">
+        <div className={cn("grid grid-cols-2 gap-2", segments.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-6")}>
           {segments.map((segment, index) => (
             <SegmentCard key={segment.id ?? String(index)} context={context} segment={segment} />
           ))}
