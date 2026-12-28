@@ -151,7 +151,7 @@ export function buildRunProgressSnapshot(input: SnapshotInput): RunProgressSnaps
   const collected = collectProgress(progress);
   const payload = payloadOf(collected, fill);
   return {
-    title: `${runTitle(run, rule, b) || runId} · ${t("run-details")}`,
+    title: runTitle(run, rule, b) || t("run-details"),
     run: runSnapshot({ run, rule, b, runId }),
     ...snapshotExtras(rule, fill, b, collected.usage),
     ...snapshotPayload(payload),
