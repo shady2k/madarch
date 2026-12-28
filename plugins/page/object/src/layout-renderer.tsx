@@ -110,22 +110,25 @@ function BaseBlockExtensions({
   );
 }
 
-export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
-  const { context, model, binding, actions, role, card, showBlockExtensions } = p;
-  const fragment = useFragment(model);
-  const extra = actions ? { actions } : {};
-  const wrap = (key: string, label: string, body: ReactElement) => wrapRoleRegion(context, role, key, label, body);
-  const header = <TitleRegion context={context} model={model} binding={binding} {...extra} />;
+function BaseDocumentContent(p: LayoutSharedProps & { readonly body: ReactElement }): ReactElement {
+  const { context, model, card, showBlockExtensions, body } = p;
   const blocks =
     showBlockExtensions && card ? <BaseBlockExtensions context={context} model={model} card={card} /> : null;
-  const document = wrap(
-    "body",
-    t("body"),
+  return (
     <>
       {blocks}
-      <BodyRegion context={context} model={model} binding={binding} {...fragment.body} />
-    </>,
+      {body}
+    </>
   );
+}
+
+export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
+  const { context, model, binding, actions, role } = p;
+  const fragment = useFragment(model);
+  const extra = actions ? { actions } : {};
+  const header = <TitleRegion context={context} model={model} binding={binding} {...extra} />;
+  const body = <BodyRegion context={context} model={model} binding={binding} {...fragment.body} />;
+  const document = wrapRoleRegion(context, role, "body", t("body"), <BaseDocumentContent {...p} body={body} />);
   const properties = <PropertiesRegion context={context} model={model} binding={binding} {...extra} />;
   const relations = fragment.address ? (
     <FragmentInspector context={context} model={model} address={fragment.address} onBack={fragment.clear} />
