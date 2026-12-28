@@ -1,7 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 import type {
   JsonValue,
-  UiButtonProps,
   UiComponentContext,
   UiInlineContentProps,
   UiDefinitionListProps,
@@ -145,11 +144,7 @@ function renderListValue(
   if (format === "step-list" && onStep) {
     const rows = parseJsonArray(source);
     if (rows?.length) {
-      return withSectionTitle(
-        context,
-        <SelectableSteps context={context} rows={rows} onStep={onStep} activeStep={activeStep} />,
-        title,
-      );
+      return withSectionTitle(context, <SelectableSteps rows={rows} onStep={onStep} activeStep={activeStep} />, title);
     }
   }
   const md = format === "label-list" ? formatLabelListMarkdown(source) : formatStepListMarkdown(source);
@@ -258,19 +253,7 @@ const isRecordList = (format: string, value: JsonValue, context: UiComponentCont
   context.hasReactComponent?.("ui.definition-list") === true &&
   (format === "record-list" || (format !== "label-list" && format !== "step-list" && isRecordValue(value)));
 
-export function FormatValue({
-  context,
-  format,
-  value,
-  title,
-  titleAction,
-  strict,
-  onMissingComponent,
-  onStep,
-  activeStep,
-  sequenceParticipants,
-  columnLabel,
-}: {
+interface FormatValueProps {
   readonly context: UiComponentContext;
   readonly format: string;
   readonly value: JsonValue;
@@ -282,16 +265,16 @@ export function FormatValue({
   readonly columnLabel?: (key: string) => string;
   readonly sequenceParticipants?: JsonValue | undefined;
   readonly onMissingComponent?: (reason: string) => void;
-}): ReactElement {
+}
+
+export function FormatValue(p: FormatValueProps): ReactElement {
+  const { context, format, value, title, titleAction, strict, onMissingComponent, columnLabel } = p;
   if (isRecordList(format, value, context)) return renderRecordList(context, value, title, columnLabel, titleAction);
   const source = typeof value === "string" ? value : safeText(value, columnLabel);
   if (isEmbeddedFormat(format)) {
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent, titleAction);
   }
-  if (format === "label-list" || format === "step-list") {
-    const list = renderListValue(context, format, source, title, onStep, activeStep, titleAction);
-    return sequenceList(context, list, sequenceParticipants, source);
-  }
+  if (format === "label-list" || format === "step-list") return renderSequenceListValue({ ...p, source });
   return renderMarkdown(context, format, source, title, titleAction);
 }
 
@@ -301,43 +284,106 @@ function stepText(row: Record<string, unknown>): string {
   return note ? `${label} — ${note}` : label;
 }
 
+function renderSequenceListValue(p: {
+  readonly context: UiComponentContext;
+  readonly format: string;
+  readonly source: string;
+  readonly title?: string | undefined;
+  readonly onStep?: ((id: string, order: number) => void) | undefined;
+  readonly activeStep?: string | undefined;
+  readonly titleAction?: ReactNode;
+  readonly sequenceParticipants?: JsonValue | undefined;
+}): ReactElement {
+  const hasTabs = p.sequenceParticipants !== undefined && p.context.hasReactComponent?.("ui.sequence-view") === true;
+  const list = renderListValue(
+    p.context,
+    p.format,
+    p.source,
+    hasTabs ? undefined : p.title,
+    p.onStep,
+    p.activeStep,
+    p.titleAction,
+  );
+  return sequenceList(p.context, list, p.sequenceParticipants, p.source);
+}
+
+function hasTextSelection(): boolean {
+  return typeof window !== "undefined" && Boolean(window.getSelection()?.toString());
+}
+
+interface StepRowProps {
+  readonly id: string;
+  readonly order: number;
+  readonly text: string;
+  readonly active: boolean;
+  readonly onStep: (id: string, order: number) => void;
+}
+
+function StepRow({ id, order, text, active, onStep }: StepRowProps): ReactElement {
+  const inner = (
+    <>
+      <span className="record-step-number" aria-hidden="true">
+        {String(order)}.
+      </span>
+      <span className="record-step-text">{text}</span>
+    </>
+  );
+  if (!id)
+    return (
+      <li>
+        <div className="record-step-row">{inner}</div>
+      </li>
+    );
+  const onClick = () => {
+    if (!hasTextSelection()) onStep(id, order);
+  };
+  const onKeyDown = (event: { key: string; preventDefault: () => void }) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onStep(id, order);
+    }
+  };
+  return (
+    <li data-current={active ? "step" : undefined}>
+      <div
+        role="button"
+        tabIndex={0}
+        className="record-step-row"
+        aria-current={active ? "step" : undefined}
+        onClick={onClick}
+        onKeyDown={onKeyDown}
+      >
+        {inner}
+      </div>
+    </li>
+  );
+}
+
 function SelectableSteps({
-  context,
   rows,
   onStep,
   activeStep,
 }: {
-  readonly context: UiComponentContext;
   readonly rows: readonly Record<string, unknown>[];
   readonly onStep: (id: string, order: number) => void;
   readonly activeStep?: string | undefined;
 }): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
+  const sorted = [...rows].sort((a, b) => stepOrder(a) - stepOrder(b));
   return (
     <ol data-slot="record-steps">
-      {[...rows]
-        .sort((a, b) => stepOrder(a) - stepOrder(b))
-        .map((row, index) => {
-          const id = stringField(row, "id");
-          const text = stepText(row);
-          return (
-            <li key={id || index}>
-              {id ? (
-                <Button
-                  variant="ghost"
-                  aria-current={id === activeStep ? "step" : false}
-                  onClick={() => {
-                    onStep(id, index + 1);
-                  }}
-                >
-                  {text}
-                </Button>
-              ) : (
-                text
-              )}
-            </li>
-          );
-        })}
+      {sorted.map((row, index) => {
+        const id = stringField(row, "id");
+        return (
+          <StepRow
+            key={id || index}
+            id={id}
+            order={index + 1}
+            text={stepText(row)}
+            active={Boolean(id && id === activeStep)}
+            onStep={onStep}
+          />
+        );
+      })}
     </ol>
   );
 }

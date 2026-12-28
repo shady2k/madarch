@@ -5,6 +5,7 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiDisclosureProps,
+  type UiFieldHeadingProps,
   type UiPageHeaderProps,
   type UiObjectModel,
 } from "@madarch/contract-ui";
@@ -125,29 +126,64 @@ function SourceLink({ context, source }: { readonly context: UiComponentContext;
   );
 }
 
+function InspectorSection({
+  context,
+  label,
+  children,
+}: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+  readonly children: ReactElement | string;
+}): ReactElement {
+  const heading = context.hasReactComponent?.("ui.field-heading") ? (
+    (() => {
+      const FieldHeading = context.component<UiFieldHeadingProps>("ui.field-heading");
+      return <FieldHeading label={label} />;
+    })()
+  ) : (
+    <h3 className="m-0 text-small font-medium text-ink">{label}</h3>
+  );
+  return (
+    <section className="flex flex-col gap-1.5 border-b border-line py-2 text-ink">
+      {heading}
+      <div className="min-w-0 text-small text-secondary">{children}</div>
+    </section>
+  );
+}
+
 function FragmentEvidence({
   context,
   sources,
   label = t("fragment-evidence"),
+  collapsible = true,
 }: {
   readonly context: UiComponentContext;
   readonly sources: readonly FragmentSource[];
   readonly label?: string;
+  readonly collapsible?: boolean;
 }): ReactElement {
+  const body = sources.length ? (
+    <ul>
+      {sources.map((source) => (
+        <li key={JSON.stringify(source)}>
+          <SourceLink context={context} source={source} />
+        </li>
+      ))}
+    </ul>
+  ) : (
+    t("no-fragment-evidence")
+  );
+  if (!collapsible) {
+    return (
+      <InspectorSection context={context} label={label}>
+        {body}
+      </InspectorSection>
+    );
+  }
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   return (
     <Disclosure appearance="plain" label={label} defaultOpen>
-      {sources.length ? (
-        <ul>
-          {sources.map((source) => (
-            <li key={JSON.stringify(source)}>
-              <SourceLink context={context} source={source} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        t("no-fragment-evidence")
-      )}
+      {body}
     </Disclosure>
   );
 }
@@ -198,7 +234,6 @@ function FragmentReferences({
   model: UiObjectModel;
   address: FragmentAddress;
 }) {
-  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   const Button = context.component<UiButtonProps>("ui.button");
   const links = fragmentReferences(model.fragmentStatements ?? [], address);
   const roles = links.filter((link) => link.role);
@@ -215,14 +250,17 @@ function FragmentReferences({
     </ul>
   );
   return (
-    <Disclosure appearance="plain" label={t("fragment-references")} defaultOpen>
-      {links.length ? list(links.filter((link) => !link.role)) : t("no-fragment-references")}
-      {roles.length ? (
-        <Disclosure appearance="plain" label={t("fragment-all-roles")} defaultOpen>
-          {list(roles)}
-        </Disclosure>
-      ) : null}
-    </Disclosure>
+    <InspectorSection context={context} label={t("fragment-references")}>
+      <div className="flex flex-col gap-2">
+        {links.length ? list(links.filter((link) => !link.role)) : t("no-fragment-references")}
+        {roles.length ? (
+          <div className="flex flex-col gap-1">
+            <span className="text-meta font-medium text-muted">{t("fragment-all-roles")}</span>
+            {list(roles)}
+          </div>
+        ) : null}
+      </div>
+    </InspectorSection>
   );
 }
 
@@ -254,7 +292,11 @@ export function FragmentInspector({
       {address.order ? (
         <Header variant="section" title={t("step-inspector", { order: String(address.order) })} />
       ) : null}
-      <FragmentEvidence context={context} sources={fragmentSources(model.fragmentStatements ?? [], address)} />
+      <FragmentEvidence
+        context={context}
+        sources={fragmentSources(model.fragmentStatements ?? [], address)}
+        collapsible={false}
+      />
       <FragmentReferences context={context} model={model} address={address} />
     </section>
   );
