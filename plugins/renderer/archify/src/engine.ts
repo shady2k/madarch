@@ -76,7 +76,9 @@ function resolveVendor(entry: readonly string[]): string {
     throw new Error(`Vendored archify renderer not found (looked in ${archifyVendorCandidates().join(", ")})`);
   }
   const absoluteVendor = resolve(vendor);
-  if (!existsSync(join(absoluteVendor, ...entry))) throw new Error(`Archify renderer entry not found: ${entry.join("/")}`);
+  if (!existsSync(join(absoluteVendor, ...entry))) {
+    throw new Error(`Archify renderer entry not found: ${entry.join("/")}`);
+  }
   return absoluteVendor;
 }
 
