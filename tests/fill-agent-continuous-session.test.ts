@@ -994,7 +994,10 @@ void test("loadFrontierHandoff uses keyed graph.read lookup and keeps newer sess
   // Loading performs one keyed lookup by ids and must NOT downgrade v2 in cache to stale v1 from graph.
   const loaded = await loadFrontierHandoff(ctx, runState, scope, "run-p", "agent");
   assert.equal(queries.length, 1);
-  assert.deepEqual(queries[0], { ids: ["fill-handoff:run-p:agent"] });
+  const queriedIds = (queries[0] as { ids: string[] }).ids;
+  assert.equal(queriedIds.length, 200);
+  assert.equal(queriedIds[0], "fill-handoff:run-p:agent");
+  assert.equal(queriedIds[1], "fill-handoff:run-p:agent:s1");
   assert.equal(loaded?.sessionNumber, 2);
   assert.equal(loaded?.notes, "v2");
 });
@@ -1521,7 +1524,8 @@ void test("boundary abort without reported usage keeps reservation charged and d
     id: "agent",
     name: "agent",
     coverage: "gaps",
-    handles: ["kind.owner"],
+    produces: ["kind.owner"],
+    requiresAi: true,
     run: (_input, ctx) =>
       ctx.runAgentSession(() => ({
         task: { instructions: "fill", initialMessage: "go" },
