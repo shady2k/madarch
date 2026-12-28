@@ -2,6 +2,7 @@ import type { Plugin } from "@madarch/plugin-api";
 import { graph, GRAPH_EVENTS, graphStorage, type Graph, type GraphStorage } from "@madarch/contract-graph";
 import type { Justification as J, Page, Query, Scope } from "@madarch/contract-graph";
 import { checkScope, write, type Fact } from "./write.ts";
+import { atomicGraphStorage } from "./atomic.ts";
 import { isVisible } from "./placement.ts";
 type CursorEntry = { readonly scopeKey: string; readonly offset: number };
 type FieldSpec = NonNullable<Query["nodeFields"]>[number];
@@ -31,7 +32,8 @@ function readByIds(st: GraphStorage, sc: Scope, ids: readonly string[], sig: Abo
 function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   if (q.ids !== undefined) return readByIds(st, sc, q.ids, sig);
   if (q.edgeEndpointId !== undefined && st.readEdges) return st.readEdges(sc, q.edgeEndpointId, sig);
-  if (q.nodeType !== undefined && st.readNodes) return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
+  if ((q.nodeType !== undefined || q.nodeFields !== undefined) && st.readNodes)
+    return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
   return st.read(sc, sig);
 }
 function offset(cs: Map<string, CursorEntry>, key: string, cur?: string) {
@@ -59,14 +61,20 @@ function runScoped<T>(sc: Scope, sig: AbortSignal, fn: () => Promise<T>): Promis
   sig.throwIfAborted();
   return fn().then((out) => (sig.throwIfAborted(), out));
 }
-function createBackend(st: GraphStorage, allows: Parameters<typeof write>[1]): Graph {
+function createBackend(storage: GraphStorage, allows: Parameters<typeof write>[1]): Graph {
   const cs = new Map<string, CursorEntry>();
+  const { atomic, storage: st, inAtomic } = atomicGraphStorage(storage);
   return {
+    atomic,
     async read(sc, q, sig) {
       checkQuery(q);
       const items = await runScoped(sc, sig, () => readRows(st, sc, q, sig));
       const at = q.asOf === undefined ? Date.now() : Date.parse(q.asOf);
-      const vis = items.filter((i) => isVisible(i, at) && (matchOverlay(i, q) || matchAll(unwrap(i) as Fact, q)));
+      const vis = items.filter(
+        (i) =>
+          isVisible(i, at) &&
+          (matchOverlay(i, q) || matchAll((q.includeJustifications && q.nodeFields ? i.fact : unwrap(i)) as Fact, q)),
+      );
       const page = paginate(cs, sc, q, q.includeJustifications ? vis : vis.map(unwrap));
       return Object.isFrozen(items) ? structuredClone(page) : page;
     },
@@ -74,7 +82,7 @@ function createBackend(st: GraphStorage, allows: Parameters<typeof write>[1]): G
     countNodesWithRevision: (sc, types, at, sig) =>
       runScoped(sc, sig, () => Promise.resolve(st.countNodesWithRevision?.(sc, types, at, sig))),
     listEvents: (sc, q, sig) => runScoped(sc, sig, async () => (await st.listEvents?.(sc, q, sig)) ?? { items: [] }),
-    apply: write(st, allows),
+    apply: write(st, allows, inAtomic),
   };
 }
 export const createGraph = (allows?: Parameters<typeof write>[1]): Plugin => ({

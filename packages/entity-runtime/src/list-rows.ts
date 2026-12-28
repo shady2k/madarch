@@ -29,13 +29,27 @@ type RowSetHints = {
   readonly titleField: string;
   readonly keyField?: string;
   readonly badgeColumns?: readonly string[];
+  readonly labelListFields?: readonly string[];
 };
 
+function projectedField(
+  columns: readonly string[] | undefined,
+  declared: string | undefined,
+  alias: string,
+): string | undefined {
+  if (declared && columns?.includes(declared)) return declared;
+  if (columns?.includes(alias)) return alias;
+  return declared;
+}
+
 export function rowSetHints(col: OperationDescriptor["collection"]): RowSetHints {
-  const out: { titleField: string; keyField?: string; badgeColumns?: readonly string[] } = {
-    titleField: col?.titleField ?? "title",
+  if (!col) return { titleField: "title" };
+  const titleField = projectedField(col.columns, col.titleField, "title") ?? "title";
+  const keyField = projectedField(col.columns, col.keyField, "shortId");
+  return {
+    titleField,
+    ...(keyField ? { keyField } : {}),
+    ...(col.badgeColumns?.length ? { badgeColumns: col.badgeColumns } : {}),
+    ...(col.labelListFields?.length ? { labelListFields: col.labelListFields } : {}),
   };
-  if (col?.keyField) out.keyField = col.keyField;
-  if (col?.badgeColumns?.length) out.badgeColumns = col.badgeColumns;
-  return out;
 }

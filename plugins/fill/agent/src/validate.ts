@@ -53,9 +53,20 @@ function parseCitation(raw: unknown): FillAgentCitation | undefined {
   return { id: raw.id, lineStart: raw.lineStart, lineEnd: raw.lineEnd };
 }
 
-function pickEntityExtras(raw: Row): Pick<FillEntityIntent, "ownerRef" | "ownerKind" | "ownerWhere"> | undefined {
+function isRequiredRelations(value: unknown): value is NonNullable<FillEntityIntent["requiredRelations"]> {
+  return (
+    isRecord(value) &&
+    Object.values(value).every((refs) => Array.isArray(refs) && refs.length > 0 && refs.every(isOwnerRef))
+  );
+}
+function pickEntityExtras(
+  raw: Row,
+): Pick<FillEntityIntent, "ownerRef" | "ownerKind" | "ownerWhere" | "requiredRelations"> | undefined {
   if (!optStr(raw.ownerRef) || !optStr(raw.ownerKind) || !optRec(raw.ownerWhere)) return undefined;
+  const requiredRelations = raw.requiredRelations;
+  if (requiredRelations !== undefined && !isRequiredRelations(requiredRelations)) return undefined;
   return {
+    ...(requiredRelations === undefined ? {} : { requiredRelations }),
     ...(raw.ownerRef === undefined ? {} : { ownerRef: raw.ownerRef as string }),
     ...(raw.ownerKind === undefined ? {} : { ownerKind: raw.ownerKind as string }),
     ...(raw.ownerWhere === undefined ? {} : { ownerWhere: raw.ownerWhere as Row }),

@@ -24,10 +24,24 @@ import { createThemeDefault } from "../plugins/ui/theme-default/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import PluginSwitch from "../plugins/ui/plugin-switch/src/browser.tsx";
-import DropdownMenu from "../plugins/ui/dropdown-menu/src/browser.tsx";
+import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import Tooltip from "../plugins/ui/tooltip/src/browser.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
 import CatalogView from "../plugins/page/catalog/src/browser.tsx";
+import CollectionPagePlugin from "../plugins/ui/collection-page/src/browser.tsx";
+import CollectionMessage from "../plugins/ui/collection-message/src/browser.tsx";
+import CollectionTools from "../plugins/ui/collection-tools/src/browser.tsx";
+import CollectionActions from "../plugins/ui/collection-actions/src/browser.tsx";
+import RecordHeader from "../plugins/ui/record-header/src/browser.tsx";
+import FieldHeading from "../plugins/ui/field-heading/src/browser.tsx";
+import ActionBinding from "../plugins/ui/action-binding/src/browser.tsx";
+import InlineContent from "../plugins/ui/inline-content/src/browser.tsx";
+import Typography from "../plugins/ui/typography/src/browser.tsx";
+import DiagramFrame from "../plugins/ui/diagram-frame/src/browser.tsx";
+import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
+import SchemaViewPlugin from "../plugins/ui/schema-view/src/browser.tsx";
+import TypeCatalogPlugin from "../plugins/ui/type-catalog/src/browser.tsx";
+import TypeDefinitionPlugin from "../plugins/ui/type-definition/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -78,9 +92,23 @@ const WIDGETS = Object.entries({
   "ui.skeleton": SkeletonPlugin,
   "ui.plugin-directory": PluginDirectory,
   "ui.plugin-switch": PluginSwitch,
-  "ui.dropdown-menu": DropdownMenu,
+  "ui.tabs": TabsPlugin,
   "ui.tooltip": Tooltip,
   "ui.alert": Alert,
+  "ui.collection-page": CollectionPagePlugin,
+  "ui.collection-message": CollectionMessage,
+  "ui.collection-tools": CollectionTools,
+  "ui.collection-actions": CollectionActions,
+  "ui.record-header": RecordHeader,
+  "ui.field-heading": FieldHeading,
+  "ui.action-binding": ActionBinding,
+  "ui.inline-content": InlineContent,
+  "ui.typography": Typography,
+  "ui.diagram-frame": DiagramFrame,
+  "ui.breadcrumb": Breadcrumb,
+  "ui.schema-view": SchemaViewPlugin,
+  "ui.type-catalog": TypeCatalogPlugin,
+  "ui.type-definition": TypeDefinitionPlugin,
   "page.catalog": CatalogView,
 });
 const REPLIES: Readonly<Record<string, unknown>> = {
@@ -170,6 +198,8 @@ void test("theme compiler emits the responsive area column and no permanent deta
   assert.ok(themeMod);
   const files = [
     ...["browser", "parts", "list-parts"].map((n) => `plugins/page/catalog/src/${n}.tsx`),
+    "plugins/ui/collection-page/src/browser.tsx",
+    "plugins/ui/type-catalog/src/browser.tsx",
     "plugins/ui/plugin-directory/src/browser.tsx",
     "plugins/ui/button/src/browser.tsx",
     "plugins/ui/button/src/styles.ts",
@@ -204,8 +234,10 @@ function assertTypePage(lang: "en" | "ru", expected: readonly string[], openHref
     assert.equal(openLink, null);
   }
   for (const label of expected) assert.ok(preview.textContent.includes(label), `${lang}: missing ${label}`);
+  const localizedPreview = preview.cloneNode(true) as HTMLElement;
+  for (const keyLabel of localizedPreview.querySelectorAll(".field-heading-key")) keyLabel.remove();
   for (const raw of ["identifier", "ambiguous", "defines"]) {
-    assert.equal(preview.textContent.includes(raw), false, `${lang}: raw key leaked: ${raw}`);
+    assert.equal(localizedPreview.textContent.includes(raw), false, `${lang}: raw key leaked: ${raw}`);
   }
 }
 async function assertInitialCatalog(lang: "en" | "ru", texts: readonly [string, string]) {
@@ -214,23 +246,31 @@ async function assertInitialCatalog(lang: "en" | "ru", texts: readonly [string, 
     assert.equal(document.querySelector(".cat-preview"), null);
     assert.equal(view.host.querySelector('[data-testid="catalog-row-fixture-query"]'), null);
     assert.equal(view.host.querySelector('[data-testid="catalog-service"], [role="switch"]'), null);
+    const tabs = [...view.host.querySelectorAll('[data-testid^="catalog-status-"]')];
+    assert.equal(tabs.length, 3);
+    assert.equal(view.host.querySelector('[data-icon="info"]'), null);
     const row = view.host.querySelector('[data-testid="catalog-row-glossary-term"]');
     assert.ok(row);
     assert.match(view.host.querySelector('[data-testid="catalog-summary"]')?.textContent ?? "", /23/);
-    const links = row.querySelectorAll('a.ui-button[href="#object/fixture.query/glossary"]');
-    assert.equal(links.length, 2);
-    assert.equal(links[1]?.textContent, texts[0]);
+    const titleButton = row.querySelector<HTMLButtonElement>("button.ui-button");
+    assert.ok(titleButton, "routed active type must keep a clickable title for details");
+    assert.equal(titleButton.className.includes("no-underline"), true);
+    const countLink = row.querySelector('a.ui-button[href="#object/fixture.query/glossary"]');
+    assert.ok(countLink);
+    assert.equal(countLink.textContent, texts[0]);
+    assert.equal(countLink.className.includes("no-underline"), true);
     const unrouted = view.host.querySelector('[data-testid="catalog-row-task"]');
     assert.ok(unrouted);
-    assert.equal(unrouted.querySelector("a"), null);
+    assert.equal(unrouted.querySelector('[data-icon="info"]'), null);
     assert.match(unrouted.textContent, /18/);
-    const inspectUnrouted = unrouted.querySelector("button");
-    assert.ok(inspectUnrouted);
+    const unroutedTitle = unrouted.querySelector<HTMLButtonElement>("button.ui-button");
+    assert.ok(unroutedTitle, "unrouted active type must keep a clickable title for details");
+    assert.equal(unroutedTitle.className.includes("no-underline"), true);
     await SharedReact.act(() => {
-      inspectUnrouted.click();
+      unroutedTitle.click();
     });
     assertTypePage(lang, [], undefined);
-    assert.equal(document.querySelector(".cat-preview a"), null);
+    assert.equal(document.querySelector('.cat-preview [data-testid="open-records"]'), null);
   } finally {
     await view.stop();
     sessionStorage.clear();
@@ -238,22 +278,19 @@ async function assertInitialCatalog(lang: "en" | "ru", texts: readonly [string, 
   }
 }
 
-async function assertReloadedCatalog(lang: "en" | "ru", texts: readonly [string, string], expected: readonly string[]) {
-  const second = await mountCatalog(lang);
+async function assertReloadedCatalog(lang: "en" | "ru", expected: readonly string[]) {
+  const view = await mountCatalog(lang);
   try {
-    assert.equal(location.hash, "#catalog");
-    const row = second.host.querySelector('[data-testid="catalog-row-glossary-term"]');
-    assert.ok(row);
-    const inspectBtn = [...row.querySelectorAll("button")].find((b) =>
-      b.getAttribute("aria-label")?.startsWith(texts[1]),
+    const titleButton = view.host.querySelector<HTMLButtonElement>(
+      '[data-testid="catalog-row-glossary-term"] button.ui-button',
     );
-    assert.ok(inspectBtn);
+    assert.ok(titleButton, "catalog row title must open type details");
     await SharedReact.act(() => {
-      inspectBtn.click();
+      titleButton.click();
     });
     assertTypePage(lang, expected, "#object/fixture.query/glossary");
   } finally {
-    await second.stop();
+    await view.stop();
     sessionStorage.clear();
     location.hash = "";
   }
@@ -262,7 +299,7 @@ async function assertReloadedCatalog(lang: "en" | "ru", texts: readonly [string,
 async function verifyLocale(lang: "en" | "ru", texts: readonly [string, string], expected: readonly string[]) {
   sessionStorage.clear();
   await assertInitialCatalog(lang, texts);
-  await assertReloadedCatalog(lang, texts, expected);
+  await assertReloadedCatalog(lang, expected);
 }
 void test("catalog shows separate counts, direct link, full type page, and localized labels", async () => {
   await verifyLocale("en", ["5", "About "], ["Key", "Do not confuse with", "Defines"]);

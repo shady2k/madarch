@@ -38,9 +38,7 @@ function policyParams(p: AiPolicy): readonly unknown[] {
 
 async function syncPolicies(svc: Storage, policies: readonly AiPolicy[], signal: AbortSignal): Promise<void> {
   const res = await svc.transaction(signal, async (tx) => {
-    const rows = policies.map((p) => policyParams(p));
-    for (const params of rows) await tx.query(SQL.UPSERT_POLICY, params);
-    await tx.query(SQL.PRUNE_POLICIES, [rows.map((params) => params[0])]);
+    for (const policy of policies) await tx.query(SQL.SEED_POLICY, policyParams(policy));
   });
   if (res.outcome !== "committed") throw new Error("AI policy sync failed");
 }

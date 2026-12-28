@@ -57,14 +57,26 @@ function policyUpdate(store: AiStore, profiles: readonly Profile[]): OperationSp
     mode: "write",
     inputSchema: policyInput,
     handler: async (raw, c) => {
-      const v = raw as Record<string, unknown>;
+      const v = raw as {
+        profileId: string;
+        model?: string;
+        thoughtLevel?: string;
+        enabled: boolean;
+        timeoutMs: number;
+        maxTurns: number | null;
+      };
       const profile = profiles.find(({ id }) => id === v.profileId);
       if (!profile) throw new Error("ACP profile unavailable");
-      const current = await store.loadPolicy(workspace(c), c.signal);
+      const { maxTurns: previousLimit, ...current } = (await store.loadPolicy(workspace(c), c.signal)) ?? {};
+      void previousLimit;
       if (!store.savePolicy) throw new Error("AI storage is read-only");
       await store.savePolicy(
         {
-          ...(current ?? { workspaceId: workspace(c), enabled: true, timeoutMs: 900000, maxTurns: 100 }),
+          ...current,
+          workspaceId: workspace(c),
+          enabled: v.enabled,
+          timeoutMs: v.timeoutMs,
+          ...(v.maxTurns === null ? {} : { maxTurns: v.maxTurns }),
           profileId: profile.id,
           driverId: profile.driverId,
           model: text(v.model),

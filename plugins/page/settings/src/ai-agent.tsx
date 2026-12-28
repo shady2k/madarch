@@ -1,10 +1,11 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useState, type ReactElement } from "react";
 import type {
   UiButtonProps,
   UiChoiceMenuProps,
   UiComponentContext,
   UiFormFieldProps,
   UiPageHeaderProps,
+  UiInputProps,
 } from "@madarch/contract-ui";
 import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
@@ -22,11 +23,14 @@ export function AiAgentSection({ context }: { readonly context: UiComponentConte
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const Button = context.component<UiButtonProps>("ui.button");
   const state = useAgentSettings(context);
-  if (state.profiles.length === 0)
+  if (state.initial === "loading") return <p role="status">{t("ai-loading-settings")}</p>;
+  if (state.initial === "error" || state.profiles.length === 0)
     return (
       <section className={SECTION_CLS}>
         <Header variant="section" title={t("ai-agent")} />
-        <p className="text-small text-muted">{t("ai-agent-unconfigured")}</p>
+        <p className="text-small text-muted">
+          {t(state.initial === "error" ? "ai-load-error" : "ai-agent-unconfigured")}
+        </p>
         <Button type="button" variant="outline" size="sm" onClick={state.retry}>
           {t("ai-agent-retry")}
         </Button>
@@ -35,20 +39,9 @@ export function AiAgentSection({ context }: { readonly context: UiComponentConte
   return (
     <section className={SECTION_CLS} data-testid="ai-agent-settings">
       <Header variant="section" title={t("ai-agent")} description={t("ai-agent-desc")} />
-      <div className="flex flex-col gap-3">
-        <AgentChoices context={context} state={state} />
-        <Button
-          type="button"
-          variant="default"
-          size="default"
-          disabled={state.loading || state.saving}
-          onClick={() => {
-            void state.save();
-          }}
-        >
-          {t("save")}
-        </Button>
-      </div>
+      <AgentChoices context={context} state={state} />
+      <AgentPolicyFields context={context} state={state} />
+      <AgentActions context={context} state={state} />
     </section>
   );
 }
@@ -74,7 +67,8 @@ function AgentChoices({
           value={model}
           options={opts(config?.model)}
           onChange={setModel}
-          disabledReason={loading ? t("ai-loading-models") : null}
+          className="w-full"
+          {...(loading ? { loadingLabel: t("ai-loading-models") } : {})}
         />
       </Field>
       <Field label={t("ai-thought-level")}>
@@ -83,7 +77,8 @@ function AgentChoices({
           value={thought}
           options={opts(config?.thoughtLevel)}
           onChange={setThought}
-          disabledReason={loading ? t("ai-loading-levels") : null}
+          className="w-full"
+          {...(loading ? { loadingLabel: t("ai-loading-levels") } : {})}
         />
       </Field>
     </>
@@ -106,6 +101,7 @@ function ProfileChoice({
       <Choice
         label={label}
         value={profileId}
+        className="w-full"
         options={profiles.map((p) => ({ value: p.id, label: p.label }))}
         onChange={setProfileId}
       />
@@ -113,42 +109,171 @@ function ProfileChoice({
   );
 }
 
-function useAgentSelection(context: UiComponentContext) {
-  const [profiles, setProfiles] = useState<readonly Profile[]>([]);
-  const [profileId, setProfileId] = useState("");
-  const [model, setModel] = useState("");
-  const [thought, setThought] = useState("");
+type SettingsState = ReturnType<typeof useAgentSettings>;
+const validLimit = (value: string) =>
+  Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 2147483647;
+
+function AgentPolicyFields({ context, state }: { context: UiComponentContext; state: SettingsState }): ReactElement {
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
+  const Input = context.component<UiInputProps>("ui.input");
+  const command = state.profiles.find(({ id }) => id === state.profileId)?.command ?? "";
+  return (
+    <>
+      <Field label={t("ai-command")}>
+        <Input value={command} readOnly />
+      </Field>
+      <Field label={t("ai-timeout")}>
+        <Input
+          type="number"
+          value={state.timeout}
+          onChange={(e) => {
+            state.setTimeoutValue(e.target.value);
+          }}
+        />
+      </Field>
+      <Field label={t("ai-turns")}>
+        <Input
+          type="number"
+          value={state.turns}
+          onChange={(e) => {
+            state.setTurns(e.target.value);
+          }}
+        />
+      </Field>
+      <Field label={t("ai-enabled")}>
+        <Input
+          type="checkbox"
+          checked={state.enabled}
+          onChange={(e) => {
+            state.setEnabled(e.target.checked === true);
+          }}
+        />
+      </Field>
+    </>
+  );
+}
+
+function cannotSave(state: SettingsState) {
+  return (
+    state.busy ||
+    state.loading ||
+    !state.config ||
+    !validLimit(state.timeout) ||
+    (state.turns !== "" && !validLimit(state.turns))
+  );
+}
+
+function AgentActions({ context, state }: { context: UiComponentContext; state: SettingsState }): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={state.busy || !state.profileId}
+          onClick={() => {
+            void state.check();
+          }}
+        >
+          {t("ai-check")}
+        </Button>
+        <Button
+          type="button"
+          disabled={cannotSave(state)}
+          onClick={() => {
+            void state.save();
+          }}
+        >
+          {t("save")}
+        </Button>
+      </div>
+      {!state.loading && !state.config && <p role="alert">{t("ai-load-error")}</p>}
+      {state.notice && <p role="status">{t(state.notice)}</p>}
+    </>
+  );
+}
+
+function usePolicyFields() {
+  const [timeout, setTimeoutValue] = useState("900000");
+  const [turns, setTurns] = useState("100");
+  const [enabled, setEnabled] = useState(false);
+  return { timeout, setTimeoutValue, turns, setTurns, enabled, setEnabled };
+}
+
+type Policy = {
+  profileId?: string;
+  model?: string;
+  thoughtLevel?: string;
+  timeoutMs?: number;
+  maxTurns?: number;
+  enabled?: boolean;
+};
+
+function useInitialSettings(context: UiComponentContext, apply: (profiles: Profile[], policy: Policy) => void) {
   const [attempt, setAttempt] = useState(0);
-  const canRead = context.operations.some((o) => o.name === list) && context.operations.some((o) => o.name === read);
+  const [initial, setInitial] = useState<"loading" | "ready" | "error">("loading");
+  const canRead = [list, read].every((name) => context.operations.some((o) => o.name === name));
   useEffect(() => {
     if (!canRead) return;
+    setInitial("loading");
     let alive = true;
     void Promise.all([context.invoke(list, {}, context.signal), context.invoke(read, {}, context.signal)]).then(
-      ([rawProfiles, policy]) => {
+      ([profiles, policy]) => {
         if (!alive) return;
-        const next = Array.isArray(rawProfiles) ? (rawProfiles as Profile[]) : [];
-        const p = policy as { profileId?: string; model?: string; thoughtLevel?: string };
-        setProfiles(next);
-        setProfileId(p.profileId ?? next[0]?.id ?? "");
-        setModel(p.model ?? "");
-        setThought(p.thoughtLevel ?? "");
+        apply(profiles as Profile[], policy as Policy);
+        setInitial("ready");
       },
-      () => undefined,
+      () => {
+        if (alive) setInitial("error");
+      },
     );
     return () => {
       alive = false;
     };
-  }, [attempt, canRead, context]);
+  }, [attempt, canRead, context, apply]);
   return {
+    initial: canRead ? initial : "ready",
+    retry: () => {
+      setAttempt((n) => n + 1);
+    },
+  };
+}
+
+function useAgentSelection(context: UiComponentContext) {
+  const fields = usePolicyFields();
+  const { setTimeoutValue, setTurns, setEnabled } = fields;
+  const [profiles, setProfiles] = useState<readonly Profile[]>([]);
+  const [profileId, setProfileId] = useState("");
+  const [model, setModel] = useState("");
+  const [thought, setThought] = useState("");
+  const apply = useCallback(
+    (next: Profile[], p: Policy) => {
+      const savedProfile = next.find(({ id }) => id === p.profileId);
+      setProfiles(next);
+      setProfileId((savedProfile ?? next[0])?.id ?? "");
+      setTimeoutValue(String(p.timeoutMs ?? 900000));
+      setTurns(p.maxTurns === undefined ? "" : String(p.maxTurns));
+      setEnabled(p.enabled === true);
+      setModel(p.model ?? "");
+      setThought(p.thoughtLevel ?? "");
+    },
+    [setTimeoutValue, setTurns, setEnabled],
+  );
+  const initial = useInitialSettings(context, apply);
+  return {
+    ...fields,
+    ...initial,
     profiles,
     profileId,
-    setProfileId,
     model,
     setModel,
     thought,
     setThought,
-    retry: () => {
-      setAttempt((n) => n + 1);
+    setProfileId: (id: string) => {
+      setProfileId(id);
+      setModel("");
+      setThought("");
     },
   };
 }
@@ -168,7 +293,7 @@ function useProfileChoices(context: UiComponentContext, profileId: string) {
           if (alive) setConfig(value as Options);
         },
         () => {
-          if (alive) setConfig({ model: [], thoughtLevel: [] });
+          if (alive) setConfig(undefined);
         },
       )
       .finally(() => {
@@ -181,15 +306,50 @@ function useProfileChoices(context: UiComponentContext, profileId: string) {
   return { config, loading };
 }
 
+function useAgentActions(context: UiComponentContext, profileId: string) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{
+    profileId: string;
+    key: "ai-save-ok" | "ai-save-error" | "ai-check-ok" | "ai-check-error";
+  }>();
+  const run = async (action: "save" | "check", input: Record<string, unknown>) => {
+    setBusy(true);
+    setResult(undefined);
+    try {
+      await context.invoke(action === "save" ? write : "ai.settings.check-connection", input, context.signal);
+      setResult({ profileId, key: action === "save" ? "ai-save-ok" : "ai-check-ok" });
+    } catch {
+      setResult({ profileId, key: action === "save" ? "ai-save-error" : "ai-check-error" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, notice: result?.profileId === profileId ? result.key : undefined, run };
+}
+
+function selectedValue(choices: Options["model"] = [], selected: string) {
+  return (choices.find(({ value }) => value === selected) ?? choices[0])?.value ?? "";
+}
+
 function useAgentSettings(context: UiComponentContext) {
   const selection = useAgentSelection(context);
   const { profileId, model, thought } = selection;
   const choices = useProfileChoices(context, profileId);
-  const [saving, setSaving] = useState(false);
-  const save = async () => {
-    setSaving(true);
-    await context.invoke(write, { profileId, model, thoughtLevel: thought }, context.signal).catch(() => undefined);
-    setSaving(false);
+  const { busy, notice, run } = useAgentActions(context, profileId);
+  return {
+    ...selection,
+    ...choices,
+    busy,
+    notice,
+    check: () => run("check", { profileId }),
+    save: () =>
+      run("save", {
+        profileId,
+        enabled: selection.enabled,
+        timeoutMs: Number(selection.timeout),
+        maxTurns: selection.turns === "" ? null : Number(selection.turns),
+        model: selectedValue(choices.config?.model, model),
+        thoughtLevel: selectedValue(choices.config?.thoughtLevel, thought),
+      }),
   };
-  return { ...selection, ...choices, saving, save };
 }
