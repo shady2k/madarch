@@ -83,25 +83,53 @@ function parseLocaleEntry(lang: string, raw: unknown): readonly [string, ItemLoc
   return [key, Object.freeze({ ...(title ? { title } : {}), ...(description ? { description } : {}) })];
 }
 
-function parseItemLocales(value: unknown): Readonly<Record<string, ItemLocaleEntry>> | undefined {
-  if (!isRecord(value)) return undefined;
-  const entries = Object.entries(value).flatMap(([lang, raw]) => {
-    const entry = parseLocaleEntry(lang, raw);
-    return entry ? [entry] : [];
-  });
-  return entries.length ? Object.freeze(Object.fromEntries(entries)) : undefined;
+function parseLocaleFallback(lang: string, raw: unknown): readonly [string, ItemLocaleEntry] | undefined {
+  const key = lang.trim();
+  if (!key || !isRecord(raw)) return undefined;
+  const title = str(raw.menu) || str(raw.title);
+  const description = str(raw.description);
+  if (!title && !description) return undefined;
+  return [key, Object.freeze({ ...(title ? { title } : {}), ...(description ? { description } : {}) })];
 }
 
-function optionalMeta(meta: Record<string, unknown>, kind: "template" | "plugin") {
+function parseItemLocales(
+  value: unknown,
+  fallback?: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, ItemLocaleEntry>> | undefined {
+  const merged = new Map<string, ItemLocaleEntry>();
+  if (fallback) {
+    for (const [lang, raw] of Object.entries(fallback)) {
+      const entry = parseLocaleFallback(lang, raw);
+      if (entry) merged.set(entry[0], entry[1]);
+    }
+  }
+  if (isRecord(value)) {
+    for (const [lang, raw] of Object.entries(value)) {
+      const entry = parseLocaleEntry(lang, raw);
+      if (!entry) continue;
+      const prev = merged.get(entry[0]);
+      merged.set(entry[0], Object.freeze({ ...prev, ...entry[1] }));
+    }
+  }
+  return merged.size ? Object.freeze(Object.fromEntries(merged)) : undefined;
+}
+
+function optionalMeta(
+  meta: Record<string, unknown>,
+  kind: "template" | "plugin",
+  pkgLocales?: Readonly<Record<string, unknown>>,
+) {
   const plugins = kind === "template" ? members(meta.plugins, "plugins") : undefined;
   const provides = contracts(meta.provides, "provides");
   const requires = contracts(meta.requires, "requires");
+  const optional = contracts(meta.optional, "optional");
   const extensions = parseExtensions(meta.extensions);
-  const locales = parseItemLocales(meta.locales);
+  const locales = parseItemLocales(meta.locales, pkgLocales);
   return {
     ...(plugins ? { plugins } : {}),
     ...(provides ? { provides } : {}),
     ...(requires ? { requires } : {}),
+    ...(optional ? { optional } : {}),
     ...(extensions ? { extensions } : {}),
     ...(locales ? { locales } : {}),
   };
@@ -110,7 +138,12 @@ function optionalMeta(meta: Record<string, unknown>, kind: "template" | "plugin"
 const catalogVisibility = (meta: Record<string, unknown>) =>
   meta.catalogService === true ? { catalogService: true } : {};
 
-function buildBuiltinItem(raw: Record<string, unknown>, category: string, dirName: string): CatalogItem {
+function buildBuiltinItem(
+  raw: Record<string, unknown>,
+  category: string,
+  dirName: string,
+  pkgLocales?: Readonly<Record<string, unknown>>,
+): CatalogItem {
   const meta = isRecord(raw.madarch) ? raw.madarch : {};
   const kind = category === "preset" || meta.kind === "template" ? "template" : "plugin";
   const id = catalogId(meta.id, `${category}/${dirName}`);
@@ -125,16 +158,16 @@ function buildBuiltinItem(raw: Record<string, unknown>, category: string, dirNam
     source: "builtin",
     builtin: true,
     ...catalogVisibility(meta),
-    ...optionalMeta(meta, kind),
+    ...optionalMeta(meta, kind, pkgLocales),
   });
 }
 
 export function readBuiltinCatalog(pluginsRoot: string, files: MarketplaceFiles): CatalogSnapshot {
   const templates: CatalogItem[] = [];
   const plugins: CatalogItem[] = [];
-  for (const { category, dirName, manifest } of files.readPackages(pluginsRoot)) {
+  for (const { category, dirName, manifest, locales } of files.readPackages(pluginsRoot)) {
     if (!isRecord(manifest)) throw new Error(`Invalid catalog manifest: ${category}/${dirName}/package.json`);
-    const item = buildBuiltinItem(manifest, category, dirName);
+    const item = buildBuiltinItem(manifest, category, dirName, locales);
     if (item.kind === "template") templates.push(item);
     else plugins.push(item);
   }

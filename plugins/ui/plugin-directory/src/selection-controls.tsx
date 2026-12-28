@@ -1,9 +1,16 @@
 import type { ReactElement } from "react";
 import { messages } from "@madarch/contract-i18n";
-import type { UiButtonProps, UiComponentContext, UiInputProps, UiPluginDirectoryProps } from "@madarch/contract-ui";
+import type {
+  UiButtonProps,
+  UiComponentContext,
+  UiInputProps,
+  UiPluginDirectoryProps,
+  UiTableLayout,
+  UiTableLayoutProps,
+} from "@madarch/contract-ui";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
-import { SelectionRow } from "./selection-row.tsx";
+import { SelectionTitle, SelectionToggle } from "./selection-row.tsx";
 
 const t = messages("ui.plugin-directory", { en, ru });
 type Props = {
@@ -12,6 +19,8 @@ type Props = {
   readonly onQuery: (value: string) => void;
   readonly selectedCount: number;
   readonly totalCount: number;
+  readonly visibleCount: number;
+  readonly visibleSelectedCount: number;
   readonly onSelectAll: () => void;
   readonly onClear: () => void;
   readonly disabled: boolean;
@@ -44,23 +53,35 @@ function SelectionActions(props: Props): ReactElement {
         size="sm"
         variant="outline"
         onClick={props.onSelectAll}
-        disabled={props.disabled || props.totalCount === 0}
+        disabled={props.disabled || props.visibleCount === 0}
       >
         {t("select-all")}
       </Button>
-      <Button size="sm" variant="ghost" onClick={props.onClear} disabled={props.disabled || props.selectedCount === 0}>
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={props.onClear}
+        disabled={props.disabled || props.visibleSelectedCount === 0}
+      >
         {t("clear-selection")}
       </Button>
-      <p role="status" className="m-0 ml-auto text-small text-secondary">
-        {t("selected-count", { selected: props.selectedCount, total: props.totalCount })}
-      </p>
     </div>
   );
 }
 export function SelectionControls(props: Props): ReactElement {
   return (
-    <div className="grid gap-2">
-      <SelectionSearch context={props.context} query={props.query} onQuery={props.onQuery} disabled={props.disabled} />
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="min-w-0 flex-[1_1_10rem]">
+        <SelectionSearch
+          context={props.context}
+          query={props.query}
+          onQuery={props.onQuery}
+          disabled={props.disabled}
+        />
+      </div>
+      <p role="status" className="m-0! text-small text-secondary">
+        {t("selected-count", { selected: props.selectedCount, total: props.totalCount })}
+      </p>
       <SelectionActions {...props} />
     </div>
   );
@@ -73,37 +94,28 @@ type ResultProps = {
   readonly disabled: boolean;
   readonly emptyMessage: string;
 };
-function SelectionGroup({
-  context,
-  group,
-  selectedSet,
-  onToggle,
-  disabled,
-}: Omit<ResultProps, "groups" | "emptyMessage"> & {
-  readonly group: UiPluginDirectoryProps["groups"][number];
-}): ReactElement {
-  const Card = context.component("ui.card");
-  return (
-    <Card
-      {...(group.title ? { title: group.title } : {})}
-      content={
-        <ul className="m-0 list-none divide-y divide-line p-0">
-          {group.items.map((item) => (
-            <SelectionRow
-              key={item.id}
-              context={context}
-              item={item}
-              checked={selectedSet.has(item.id)}
-              onToggle={onToggle}
-              disabled={disabled}
-            />
-          ))}
-        </ul>
-      }
-    />
-  );
+function selectionColumns(): UiTableLayout["columns"] {
+  return [
+    { id: "type", label: t("type"), widthClass: "lg:w-[32%]" },
+    {
+      id: "description",
+      label: t("description"),
+      hideOnMobile: true,
+      cellClass: "text-small text-secondary [overflow-wrap:anywhere]",
+    },
+    {
+      id: "records",
+      label: t("records"),
+      widthClass: "w-20",
+      hideOnMobile: true,
+      cellClass: "text-right text-small tabular-nums text-secondary",
+    },
+    { id: "selection", label: t("selection"), widthClass: "w-16", cellClass: "text-center" },
+  ];
 }
+
 export function SelectionResults(props: ResultProps): ReactElement {
+  const Table = props.context.component<UiTableLayoutProps>("ui.table");
   if (props.groups.length === 0) {
     return (
       <p role="status" className="m-0 text-small text-muted">
@@ -111,18 +123,25 @@ export function SelectionResults(props: ResultProps): ReactElement {
       </p>
     );
   }
-  return (
-    <>
-      {props.groups.map((group) => (
-        <SelectionGroup
-          key={group.id}
-          context={props.context}
-          group={group}
-          selectedSet={props.selectedSet}
-          onToggle={props.onToggle}
-          disabled={props.disabled}
-        />
-      ))}
-    </>
+  const rows = props.groups.flatMap((group) =>
+    group.items.map((item) => ({
+      id: item.id,
+      testId: item.testId ?? `plugin-directory-item-${item.id}`,
+      cells: {
+        type: <SelectionTitle context={props.context} item={item} />,
+        description: item.description,
+        records: item.meta ?? "—",
+        selection: (
+          <SelectionToggle
+            context={props.context}
+            item={item}
+            checked={props.selectedSet.has(item.id)}
+            onToggle={props.onToggle}
+            disabled={props.disabled}
+          />
+        ),
+      },
+    })),
   );
+  return <Table layout={{ columns: selectionColumns(), rows }} />;
 }

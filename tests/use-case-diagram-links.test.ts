@@ -2,6 +2,15 @@ import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mermaidRenderer, type RenderInput } from "../packages/contracts/renderer/src/index.ts";
+import {
+  authoringGuideBytes,
+  localizeAuthoringGuide,
+  readAuthoringGuide,
+} from "../packages/contracts/operations/src/index.ts";
+import { validateSchema } from "../packages/entity-runtime/src/schema.ts";
+import { schema } from "../plugins/entity/use-case/src/schema.ts";
+import { authoringGuideProjection } from "../plugins/fill/agent/src/prompt.ts";
+import { runCli } from "../plugins/interface/cli/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
@@ -17,7 +26,29 @@ const steps = [
   { id: "reply", order: 20, from: "a_b", to: "a-b", label: "Reply", href: "javascript:invalid" },
   { id: "request", order: 10, from: "a-b", to: "a_b", label: unsafeLabel, href: "/operation/read", title: "Read" },
 ];
-type Write = { value: { entity: { id: string; participants?: string; steps?: string } } };
+const renamed = [
+  ...steps.map((step) => ({ ...step, label: `Renamed ${step.label}` })),
+  { id: "plain", order: 30, label: "Open the saved scenario" },
+];
+type Write = {
+  value: { entity: { id: string; participants?: string; steps?: string; status?: string | null; version: number } };
+};
+
+async function verifyLegacyStatus(
+  invoke: <T = unknown>(name: string, input: unknown) => Promise<T>,
+  entity: Write["value"]["entity"],
+) {
+  assert.equal(entity.status, undefined);
+  await invoke("use-case.update", {
+    requestId: "set-status",
+    id: entity.id,
+    expectedVersion: entity.version,
+    patch: { status: "active" },
+  });
+  const updated = await invoke<Write["value"]>("use-case.get", { id: entity.id });
+  assert.equal(updated.entity.status, "active");
+  assert.equal(updated.entity.steps, entity.steps);
+}
 
 void test("use-case writes accept scenarios without steps and preserve validated diagram IDs across renames", async () => {
   await withOperations(
@@ -43,11 +74,11 @@ void test("use-case writes accept scenarios without steps and preserve validated
       await assert.rejects(invoke("use-case.create", { ...data, unexpected: true }), /Invalid input/);
       const fresh = await invoke<Write>("use-case.create", data);
       const { id } = fresh.value.entity;
-      const renamed = steps.map((step) => ({ ...step, label: `Renamed ${step.label}` }));
       await invoke("use-case.update", { requestId: "rename", id, patch: { steps: JSON.stringify(renamed) } });
       const result = await invoke<Write["value"]>("use-case.get", { id });
       assert.equal(result.entity.steps, JSON.stringify(renamed));
       assert.equal(result.entity.participants, data.participants);
+      await verifyLegacyStatus(invoke, result.entity);
       await assert.rejects(
         invoke("use-case.update", { requestId: "bad", id, patch: { steps: JSON.stringify([steps[0], steps[0]]) } }),
         /Invalid input/,
@@ -106,4 +137,84 @@ void test("Mermaid renders safe, stable flowchart and sequence bindings", { time
   } finally {
     await kernel.stop();
   }
+});
+
+void test("use-case.schema publishes its guide without adding a guide to software-system.schema", async () => {
+  await withOperations(
+    [
+      ["use-case", entityUseCase, createEntityUseCase({ resolveScope })],
+      ["software-system", entitySoftwareSystem, createEntitySoftwareSystem({ resolveScope })],
+    ],
+    async (invoke) => {
+      const result = await runCli(["invoke", "use-case.schema", "{}"], {
+        operations: { list: () => ["use-case.schema"], describe: () => undefined, invoke },
+      });
+      assert.equal(result.exitCode, 0);
+      const pilot = result.output as { authoringGuide?: unknown };
+      const plain = await invoke<{ authoringGuide?: unknown }>("software-system.schema", {});
+      assert.ok(pilot.authoringGuide);
+      const guide = readAuthoringGuide(pilot.authoringGuide);
+      assert.ok(guide?.locales.en.hints["steps[].label"]);
+      assert.ok(guide.locales.ru.hints["steps[].label"]);
+      assert.equal(Object.hasOwn(plain, "authoringGuide"), false);
+    },
+  );
+});
+
+void test("authoring guide enforces matching declared paths, complete locales and a byte limit", () => {
+  const { authoringGuide } = validateSchema(schema);
+  assert.ok(authoringGuide);
+  assert.equal(localizeAuthoringGuide(authoringGuide, "ru-RU"), authoringGuide.locales.ru);
+  assert.equal(localizeAuthoringGuide(authoringGuide, "pt-BR"), authoringGuide.locales.en);
+  const { en, ru } = authoringGuide.locales;
+  const invalid = { "steps[].unknown": "Incorrect path" };
+  assert.throws(
+    () =>
+      validateSchema({
+        ...schema,
+        authoringGuide: {
+          fallback: "en",
+          locales: {
+            en: { ...en, hints: invalid },
+            ru: { ...ru, hints: invalid },
+          },
+        },
+      }),
+    /field paths/,
+  );
+  assert.equal(readAuthoringGuide({ fallback: "en", locales: { en } }), undefined);
+  assert.throws(
+    () =>
+      validateSchema({
+        ...schema,
+        authoringGuide: {
+          fallback: "en",
+          locales: {
+            en,
+            ru: { ...ru, example: "я".repeat(3000) },
+          },
+        },
+      }),
+    /bounded/,
+  );
+});
+
+void test("fill projects one locale and caps the total added guide payload", () => {
+  const { authoringGuide } = validateSchema(schema);
+  assert.ok(authoringGuide);
+  const project = authoringGuideProjection("ru");
+  const raw = { kind: schema.kind, authoringGuide };
+  const results = Array.from({ length: 8 }, () => project(raw));
+  const first = results[0];
+  assert.deepEqual(first?.authoringGuide, {
+    hints: authoringGuide.locales.ru.hints,
+    avoid: authoringGuide.locales.ru.avoid,
+  });
+  assert.ok(results.some((result) => !Object.hasOwn(result, "authoringGuide")));
+  assert.ok(
+    results
+      .filter((result) => Object.hasOwn(result, "authoringGuide"))
+      .reduce((bytes, result) => bytes + authoringGuideBytes({ authoringGuide: result.authoringGuide }), 0) <= 4096,
+  );
+  assert.deepEqual(project({ kind: "doc.software-system" }), { kind: "doc.software-system" });
 });

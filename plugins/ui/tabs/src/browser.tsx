@@ -57,9 +57,9 @@ function resolveCloseLabel(closeLabel: UiTabsProps["closeLabel"], name: string):
 }
 
 const DEFAULT_LIST =
-  "ui-tabs ui-tabs-list inline-flex max-w-full flex-wrap items-center gap-1 border-b border-line text-secondary";
+  "ui-tabs ui-tabs-list flex max-w-full min-w-0 flex-nowrap items-center gap-0 overflow-x-auto overflow-y-hidden border-b border-line text-secondary [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:gap-1";
 const CHROME_LIST =
-  "ui-tabs ui-tabs-list flex shrink-0 min-h-[38px] items-end gap-1 overflow-x-auto border-b border-line bg-chrome px-3 pt-1.5 wide:px-[27px]";
+  "ui-tabs ui-tabs-list flex shrink-0 min-h-[38px] items-end gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden border-b border-line bg-chrome px-3 pt-1.5 wide:px-[27px]";
 
 function isClosable(raw: UiTabsProps, tab: UiTabItem, count: number): boolean {
   return typeof raw.onClose === "function" && (tab.closable ?? count > 1);
@@ -77,8 +77,8 @@ function makeSelectHandler(
   };
 }
 
-function listClasses(chrome: boolean, extra?: string): string {
-  return cn(chrome ? CHROME_LIST : DEFAULT_LIST, extra);
+function listClasses(chrome: boolean, fullWidth: boolean, extra?: string): string {
+  return cn(chrome ? CHROME_LIST : DEFAULT_LIST, fullWidth && !chrome && "flex w-full", extra);
 }
 
 function rawTabsProps(context: UiComponentContext, props?: UiTabsProps): UiTabsProps {
@@ -116,6 +116,8 @@ export default function TabsComponent({ context, props }: UiReactComponentProps<
   const active = nonEmpty(raw.activeId) ?? local;
   const navRef = useRef<HTMLElement>(null);
   const chrome = raw.variant === "chrome";
+  const fullWidth = raw.fullWidth === true;
+  const testId = raw.testId ?? raw["data-testid"];
   const closeTab = useCloseFocus(navRef, tabs, active, raw.onClose);
   if (chrome && !tabs.length) return null;
   return (
@@ -127,7 +129,8 @@ export default function TabsComponent({ context, props }: UiReactComponentProps<
         moveTabFocus(event, navRef.current);
       }}
       data-active-tab={active || undefined}
-      className={listClasses(chrome, raw.className)}
+      {...(testId === undefined ? {} : { "data-testid": testId })}
+      className={listClasses(chrome, fullWidth, raw.className)}
     >
       {tabs.map((tab) => (
         <TabRow
@@ -136,6 +139,9 @@ export default function TabsComponent({ context, props }: UiReactComponentProps<
           tab={tab}
           selected={tab.id === active}
           chrome={chrome}
+          fullWidth={fullWidth}
+          compact={raw.compact === true}
+          {...(testId === undefined ? {} : { testId: `${testId}-${tab.id}` })}
           closable={isClosable(raw, tab, tabs.length)}
           closeLabel={resolveCloseLabel(raw.closeLabel, tab.label)}
           onSelect={makeSelectHandler(tab, raw.onSelect, setLocal)}

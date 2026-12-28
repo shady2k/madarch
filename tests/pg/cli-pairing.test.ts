@@ -38,6 +38,14 @@ async function pair(
   const prompt = await stream.read();
   const code = new TextDecoder().decode(prompt.value).match(/code: ([\w.-]+)/)?.[1];
   assert.ok(code);
+  const pending = await post(
+    "/api/operations/invoke?name=auth.pairing.pending",
+    {},
+    { cookie: auth, origin, "x-madarch-request": "invoke" },
+  );
+  assert.equal(pending.status, 200);
+  const snapshot = (await pending.json()) as { value: { code: string } };
+  assert.equal(snapshot.value.code, code);
   assert.equal((await post("/api/pairing/approve", { code }, { origin })).status, 403);
   assert.equal((await post("/api/pairing/approve", { code }, { cookie: auth })).status, 403);
   assert.equal(
@@ -47,13 +55,43 @@ async function pair(
   assert.equal((await post("/api/pairing/approve", { code, name: "Test CLI" }, { origin, cookie: auth })).status, 200);
   assert.equal(await pairing.exited, 0);
 }
+function assertEvidenceRefusal(result: unknown) {
+  const refusal = result as { outcome?: string; gaps?: { code: string }[] };
+  assert.equal(refusal.outcome, "rolled_back", JSON.stringify(result));
+  assert.equal(refusal.gaps?.[0]?.code, "unverified_evidence");
+}
+
+async function verifyEvidenceIntake(call: (args: string[]) => Promise<unknown>, env: NodeJS.ProcessEnv) {
+  const name = "service.upsert";
+  const input = { name: "Unsupported service", requestId: "unsupported-cli" };
+  assertEvidenceRefusal(await call(["invoke", name, JSON.stringify(input)]));
+  const write = { operation: name, input: { ...input, evidence: "@local:proof:statement" } };
+  const batchName = "graph.apply-evidence";
+  const batch = { writes: [write] };
+  const expected = {
+    outcome: "rolled_back",
+    failure: { index: 0, operation: name, code: "unresolved_local_reference" },
+  };
+  assert.deepEqual(await call(["invoke", batchName, JSON.stringify(batch)]), expected);
+  await withMcpProcess([binary], env, async (request) => {
+    const invoke = async (name: string, input: object) => {
+      const result = await request("tools/call", { name: "operations.invoke", arguments: { name, input } });
+      return (result as { structuredContent?: unknown }).structuredContent;
+    };
+    assertEvidenceRefusal(await invoke(name, { ...input, requestId: "unsupported-mcp" }));
+    assert.deepEqual(await invoke(batchName, batch), expected);
+  });
+}
 async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: string, env: NodeJS.ProcessEnv) {
-  const descriptions = await call(["list"]);
+  const { operations: descriptions } = (await call(["list", "--prefix", "use-case."])) as { operations: string[] };
   assert.ok(
     Array.isArray(descriptions) &&
       descriptions.includes("use-case.delete") &&
+      descriptions.includes("software-system.list") &&
       !descriptions.includes("workspace.create"),
   );
+  const systems = (await call(["invoke", "software-system.list", "{}"])) as { items: Array<{ id: string }> };
+  assert.ok(systems.items.some(({ id }) => id === ownerId));
   const made = (await call(["invoke", "use-case.create", JSON.stringify({ ...payload, ownerId })])) as {
     value: { entity: { id: string; version: number } };
   };
@@ -154,7 +192,13 @@ async function verifyRevocation(post: Post, auth: string, machine: Record<string
   assert.equal((await fetch(origin + "/api/operations", { headers: machine })).status, 401);
   assert.equal(await auditAgent(post, auth), actorId);
 }
-async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
+async function verifyMissingOwner(env: NodeJS.ProcessEnv) {
+  const invalid = pairCommand(env, ["invoke", "use-case.create", JSON.stringify(payload)]);
+  const diagnostic = await new Response(invalid.stdout).text();
+  assert.equal(await invalid.exited, 1);
+  assert.deepEqual(parse(diagnostic), { error: "Invalid input: ownerId is required" });
+}
+async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post, evidenceOnly: boolean) {
   const command = (args: string[]) => pairCommand(env, args);
   const call = async (args: string[]) => {
     const proc = command(args);
@@ -178,6 +222,8 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const machine = { authorization: `Bearer ${second}`, "x-madarch-request": "invoke" };
   assert.equal((await post("/api/operations/invoke?name=workspace.create", { name: "Denied" }, machine)).status, 404);
   await pairMcp(env, auth, post);
+  if (evidenceOnly) return verifyEvidenceIntake(call, env);
+  await verifyMissingOwner(env);
   await verifyCrud(call, await createSystem(post, auth), env);
   await verifyRevocation(post, auth, machine);
   assert.equal(
@@ -218,7 +264,7 @@ async function ownerLogin(approval: string | undefined, post: Post) {
   );
   return auth;
 }
-async function verifyPairing(approval: string | undefined) {
+async function verifyPairing(approval: string | undefined, evidenceOnly = false) {
   const root = mkdtempSync(join(tmpdir(), "madarch-pairing-"));
   const env = {
     ...process.env,
@@ -243,7 +289,7 @@ async function verifyPairing(approval: string | undefined) {
     });
   try {
     const auth = await ownerLogin(approval, post);
-    if (approval === undefined) await verifyServer(env, auth, post);
+    if (approval === undefined) await verifyServer(env, auth, post, evidenceOnly);
   } finally {
     server.kill();
     await server.exited;
@@ -260,3 +306,7 @@ for (const approval of [undefined, crypto.randomUUID()]) {
     () => verifyPairing(approval),
   );
 }
+
+void test("paired CLI and MCP report evidence and local-reference failures", { skip: !db, timeout: 60_000 }, () =>
+  verifyPairing(undefined, true),
+);

@@ -1,5 +1,8 @@
 import { jsonValueDefinitions, jsonValueRef } from "../packages/plugin-api/src/index.ts";
-import { makeApplySchema } from "../plugins/data/graph-operations/src/graph-operations.operation-schemas.ts";
+import {
+  makeApplySchema,
+  readSchema,
+} from "../plugins/data/graph-operations/src/graph-operations.operation-schemas.ts";
 import { dispatchSchema } from "../plugins/platform/automation-operations/src/automation.operation-schemas.ts";
 import assert from "node:assert/strict";
 import { describe, expect, test } from "bun:test";
@@ -132,7 +135,7 @@ test("compiled assertion rejects values outside JSON without leaking details or 
   for (const patch of [accessor, new Live(), { steps: () => null }, { goal: undefined }, { steps: [{ id: "a" }] }]) {
     expect(() => {
       assertInput({ ...base, patch });
-    }).toThrow(/^Invalid input$/);
+    }).toThrow(/^Invalid input:/);
   }
   expect(getterCalls).toBe(0);
   expect(() => {
@@ -292,5 +295,20 @@ test("standalone declarations enforce the operation-root JSON budget", async () 
     const validate = validators.get(schemaKey(schema));
     expect(validate?.(input(max))).toBe(true);
     expect(validate?.(input(max + 1))).toBe(false);
+  }
+});
+
+test("compiled contract validator accepts graph.read idPrefix and rejects invalid inputs", () => {
+  const assertInput = compile(readSchema);
+  expect(() => {
+    assertInput({ idPrefix: "fill-handoff:run-1:prod:", limit: 200 });
+  }).not.toThrow();
+  expect(() => {
+    assertInput({ idPrefix: "fill-handoff:run-1:prod:", cursor: "abc", limit: 200 });
+  }).not.toThrow();
+  for (const bad of [{ idPrefix: "" }, { idPrefix: 123 }, { idPrefix: "ok", extra: true }]) {
+    expect(() => {
+      assertInput(bad);
+    }).toThrow(/^Invalid input:/);
   }
 });

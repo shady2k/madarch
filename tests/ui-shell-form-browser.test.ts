@@ -173,7 +173,14 @@ async function measureOpenTargetMenu(page: CdpPage, viewportWidth: number): Prom
 async function seedEntities(server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
   await server.invoke("workspace.create", { name: "UI Test", template: "product-management", language: "ru" });
   const ms = { requestId: "ui-ms-1", identifier: "M-UI-1", name: LONG_MILESTONE, status: "active" };
-  const tk = { requestId: "ui-tk-1", id: "tsk-ui-1", title: "Mobile task", status: "todo" };
+  const causeId = (
+    (await server.invoke("requirement.create", {
+      requestId: "task-cause",
+      identifier: "FR-TASK-CAUSE",
+      statement: "Task fixture requirement",
+    })) as { value: { entity: { id: string } } }
+  ).value.entity.id;
+  const tk = { causeId, requestId: "ui-tk-1", id: "tsk-ui-1", title: "Mobile task", status: "todo" };
   const [mRes, tRes] = await Promise.all([server.invoke("milestone.create", ms), server.invoke("task.create", tk)]);
   const pickId = (res: Record<string, unknown>): string => {
     const val = (res.value ?? res) as { entity?: { id?: unknown }; id?: unknown };
