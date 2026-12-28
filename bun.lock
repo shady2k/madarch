@@ -1533,6 +1533,7 @@
     "plugins/storage/workspace": {
       "name": "@madarch/plugin-workspace-storage",
       "dependencies": {
+        "@madarch/contract-storage": "workspace:*",
         "@madarch/contract-workspace-state": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
