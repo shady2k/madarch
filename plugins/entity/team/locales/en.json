@@ -1,0 +1,23 @@
+{
+  "description": "Team of people or agents owning a product or service",
+  "field-name": "Name",
+  "field-purpose": "Purpose",
+  "field-summary": "Summary",
+  "menu": "Teams",
+  "rel-documents:forward": "Documents",
+  "rel-documents:inverse": "Documented by",
+  "rel-hasPart:forward": "Has part",
+  "rel-hasPart:inverse": "Part of",
+  "rel-memberOf:forward": "Member of",
+  "rel-memberOf:inverse": "Has member",
+  "rel-ownedBy:forward": "Owned by",
+  "rel-ownedBy:inverse": "Owns",
+  "rel-owns:forward": "Owns",
+  "rel-owns:inverse": "Owned by",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "rel-relatesTo:forward": "Relates to",
+  "rel-relatesTo:inverse": "Related from",
+  "space": "Entities",
+  "title": "Team"
+}
