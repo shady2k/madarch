@@ -1,9 +1,11 @@
+import { lookupLabel } from "@madarch/contract-i18n";
 import {
   loadCollectionCounts,
   loadQueryHrefs,
   schemaPresentation,
   hashHref,
   record,
+  resolveRelationLabel,
   type UiComponentContext,
 } from "@madarch/contract-ui";
 import { catalogFieldLabel, catalogFieldPurpose } from "./field-labels.ts";
@@ -167,7 +169,10 @@ function schemaDiagramMeta(
     prefix,
     label,
     typeLabels,
-    schema: { ...schema, ...(schema.directedRelations ? { directedRelations } : {}) },
+    schema: {
+      ...schema,
+      ...(schema.directedRelations || directedRelations.inverse.length ? { directedRelations } : {}),
+    },
     fields,
     relations,
   };
@@ -253,6 +258,32 @@ function toEntry(
   };
 }
 
+function translateDiagramLabel(source: Presentation, key: string): string | undefined {
+  return lookupLabel(source.namespace, source.locales, key);
+}
+
+function diagramRelationLabel(
+  id: string,
+  direction: "forward" | "inverse",
+  endpoints: readonly [string, string],
+  sources: ReadonlyMap<string, Presentation | undefined>,
+  preset?: Presentation,
+): string {
+  const owners = direction === "forward" ? endpoints : [endpoints[1], endpoints[0]];
+  for (const owner of owners) {
+    const label = resolveRelationLabel(id, translateDiagramLabel, {
+      direction,
+      endpoints,
+      owner,
+      sources,
+      preset,
+      missing: () => "",
+    });
+    if (label) return label;
+  }
+  return "";
+}
+
 function indexCatalogEndpoints(
   schemas: readonly (Record<string, unknown> | undefined)[],
   sources: ReadonlyMap<string, Presentation | undefined>,
@@ -260,12 +291,8 @@ function indexCatalogEndpoints(
 ) {
   const outgoing = new Map<string, Record<string, unknown>[]>();
   const inverse = new Map<string, Record<string, unknown>[]>();
-  const labels = new Map<string, string>();
   for (const schema of schemas) {
     if (!schema) continue;
-    for (const relation of parseRelations(schema, sources, preset)) {
-      labels.set(`${relation.direction}:${relation.id}`, relation.label);
-    }
     const directed = record(schema.directedRelations);
     if (!directed) continue;
     for (const side of ["outgoing", "inverse"] as const) {
@@ -273,7 +300,23 @@ function indexCatalogEndpoints(
       if (Array.isArray(edges)) indexDirectedEdges(edges as unknown[], outgoing, inverse);
     }
   }
-  return { outgoing, inverse, labels };
+  return { outgoing, inverse, labels: indexDiagramLabels([...outgoing.values()].flat(), sources, preset) };
+}
+
+function indexDiagramLabels(
+  edges: readonly Record<string, unknown>[],
+  sources: ReadonlyMap<string, Presentation | undefined>,
+  preset?: Presentation,
+): ReadonlyMap<string, string> {
+  const labels = new Map<string, string>();
+  for (const { relation, from, to } of edges) {
+    if (typeof relation !== "string" || typeof from !== "string" || typeof to !== "string") continue;
+    for (const direction of ["forward", "inverse"] as const) {
+      const label = diagramRelationLabel(relation, direction, [from, to], sources, preset);
+      if (label) labels.set(JSON.stringify([direction, relation, from, to]), label);
+    }
+  }
+  return labels;
 }
 
 function indexDirectedEdges(
