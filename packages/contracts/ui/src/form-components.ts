@@ -59,6 +59,7 @@ export interface UiFormFieldProps extends UiHtmlProps {
   readonly hint?: string;
   readonly error?: string;
   readonly required?: boolean;
+  readonly layout?: "default" | "compact";
   readonly children?: unknown;
 }
 

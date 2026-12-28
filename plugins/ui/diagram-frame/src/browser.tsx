@@ -225,6 +225,7 @@ function useInitialActualScroll(
 function useRenderError(
   boxRef: RefObject<HTMLDivElement | null>,
   key: string,
+  enabled: boolean,
   onError: (detail: string | undefined) => void,
 ): void {
   const callbackRef = useRef(onError);
@@ -232,7 +233,7 @@ function useRenderError(
     callbackRef.current = onError;
   }, [onError]);
   useEffect(() => {
-    if (!boxRef.current) return undefined;
+    if (!enabled || !boxRef.current) return undefined;
     const inspect = () => {
       const marker = boxRef.current?.querySelector("[data-diagram-error='1']");
       if (!marker) return;
@@ -246,7 +247,7 @@ function useRenderError(
     return () => {
       observer.disconnect();
     };
-  }, [boxRef, key]);
+  }, [boxRef, key, enabled]);
 }
 
 function EngineSegmentedSwitch(p: {
@@ -684,12 +685,12 @@ function FrameBody({
 }): ReactElement {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const s = useFrameState(props);
-  useRenderError(boxRef, s.renderKey, (detail) => {
+  const showZoom = s.mode !== "code" && s.activeError === undefined;
+  useRenderError(boxRef, s.renderKey, showZoom, (detail) => {
     s.setRenderError(detail ?? "");
   });
   useInitialActualScroll(boxRef, s.renderKey, props.defaultZoom, s.mode, s.activeError);
   useErrorToast(context, s.activeError, s.mode, s.renderKey);
-  const showZoom = s.mode !== "code" && s.activeError === undefined;
   const viewport = <FrameViewport {...buildViewportProps(context, props, s)} boxRef={boxRef} fullscreen={fullscreen} />;
   return (
     <div className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">
