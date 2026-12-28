@@ -45,7 +45,9 @@ const ruleOf = (ic: InvokeCtx) => ic.scope?.binding;
 const provenanceFor = (ic: InvokeCtx, binding?: RuleAuthority) => ic.cause ?? binding?.audit?.causedBy;
 const actorFor = (binding: RuleAuthority | undefined, access: HostAccess, via: Via) =>
   binding?.audit?.actor ??
-  (via === "system" ? ({ kind: "system", id: "system", name: "System" } as const) : defaultActor(binding, access));
+  (via === "system" && !access.permissions.includes("workspace.owner")
+    ? ({ kind: "system", id: "system", name: "System" } as const)
+    : defaultActor(binding, access));
 export function auditFor(ic: InvokeCtx, access: HostAccess, denied = false): Audit {
   const binding = ruleOf(ic);
   const via = viaFor(ic, access, binding);

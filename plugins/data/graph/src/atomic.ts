@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Graph, GraphStorage, GraphTransaction, Scope } from "@madarch/contract-graph";
+import type { Graph, GraphStorage, GraphTransaction, Scope, WriteGap } from "@madarch/contract-graph";
 import { validateEvidence } from "./evidence.ts";
 
 type Unit = {
@@ -9,7 +9,11 @@ type Unit = {
   active: boolean;
 };
 type CurrentUnit = (scope: Scope) => Unit | undefined;
-const unconfirmed = new Error("Statement has no verified source");
+class UnconfirmedStatement extends Error {
+  constructor(readonly gaps: readonly WriteGap[]) {
+    super("Statement has no verified source");
+  }
+}
 const rejected = (cause: unknown) =>
   Object.assign(new Error("Atomic graph operation rejected", { cause }), {
     outcome: "rolled_back",
@@ -32,7 +36,8 @@ function currentUnit(current: AsyncLocalStorage<Unit>, scope: Scope) {
 async function checkStatements(unit: Unit) {
   for (const [id, writer] of unit.statements) {
     const rows = await unit.tx.getByIds([id]);
-    if (!(await validateEvidence(unit.tx, writer, rows, false))) throw unconfirmed;
+    const gaps = await validateEvidence(unit.tx, writer, rows, false);
+    if (gaps.length) throw new UnconfirmedStatement(gaps);
   }
 }
 
@@ -57,8 +62,9 @@ function createAtomic(storage: GraphStorage, current: AsyncLocalStorage<Unit>): 
       });
     } catch (error) {
       if (rejection && error === rejection) {
-        return rejection.cause === unconfirmed
-          ? { outcome: "rolled_back", reason: "unconfirmed_statement" }
+        const evidence = rejection.cause;
+        return evidence instanceof UnconfirmedStatement
+          ? { outcome: "rolled_back", reason: "unconfirmed_statement", gaps: evidence.gaps }
           : { outcome: "rolled_back" };
       }
       throw error;

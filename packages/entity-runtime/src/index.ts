@@ -50,6 +50,9 @@ function validateLabels(def: EntitySchema): void {
   }
 }
 
+const declaredSchemas = new WeakMap<object, EntitySchema>();
+export const declaredEntitySchema = (token: object) => declaredSchemas.get(token);
+
 export function defineEntity(
   schema: EntitySchema & { readonly deletable?: true; readonly batching?: false },
   queries: Readonly<Record<string, EntityQuery>> = {},
@@ -62,6 +65,7 @@ export function defineEntity(
     name: `entity.${prefix}`,
     version: "1.0.0",
   };
+  declaredSchemas.set(token, def);
   const create = (o: Options): Plugin => ({
     manifest: {
       version: "0.1.0",
@@ -153,4 +157,4 @@ export function loadDomainPack(artifact: CompiledDomainPackArtifact): LoadedDoma
   return loadDomainPackWith(artifact, defineEntity);
 }
 
-export { describeRelationIndex } from "./schema.ts";
+export { describeDependencies, describeRelationIndex } from "./schema.ts";

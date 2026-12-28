@@ -231,7 +231,7 @@ const buildApplyOp = (rt: OpRuntime, applySchema: ReturnType<typeof makeApplySch
       const parsed = raw as ApplyInput;
       signal.throwIfAborted();
       const changes: readonly Change[] = parsed.changes.map(({ kind, value }) => ({ kind, value }));
-      return rt.backend.apply(scope, parsed.requestId, changes, signal).then(extractOutcome, extractOutcome);
+      return rt.backend.apply(scope, parsed.requestId, changes, signal).catch(extractOutcome);
     },
   });
 type EvidenceBatch = { writes: readonly { operation: string; input: unknown }[] };
@@ -242,13 +242,14 @@ async function runEvidenceWrite(
   signal: AbortSignal,
 ) {
   const owner = operation.split(".", 1)[0];
-  if (!owner || !rt.writeOwners.has(owner)) return "outside_batch";
+  if (!owner || !rt.writeOwners.has(owner)) return { code: "outside_batch" };
   try {
     const result = await invoke(operation, input, signal);
     const { outcome } = extractOutcome(result);
-    return outcome === "committed" ? undefined : outcome;
+    const gaps = (result as ApplyOutcome | undefined)?.gaps;
+    return outcome === "committed" ? undefined : { code: outcome, ...(gaps && { gaps }) };
   } catch (error) {
-    return readOperationErrorCode(error) ?? "operation_failed";
+    return { code: readOperationErrorCode(error) ?? "operation_failed" };
   }
 }
 
@@ -266,12 +267,12 @@ const buildEvidenceBatchOp = (rt: OpRuntime): OperationSpec => ({
     const atomic = rt.backend.atomic?.bind(rt.backend);
     const { invoke, audit } = context;
     if (!atomic || !invoke || audit?.actor.kind !== "agent") throw new Error("Forbidden");
-    let failure: { index: number; operation: string; code: string } | undefined;
+    let failure: { index: number; operation: string; code: string; gaps?: ApplyOutcome["gaps"] } | undefined;
     const result = await atomic(scope, signal, async () => {
       for (const [index, write] of (raw as EvidenceBatch).writes.entries()) {
-        const code = await runEvidenceWrite(rt, invoke, write, signal);
-        if (!code) continue;
-        failure = { index, operation: write.operation, code };
+        const rejected = await runEvidenceWrite(rt, invoke, write, signal);
+        if (!rejected) continue;
+        failure = { index, operation: write.operation, ...rejected };
         throw new Error("Evidence-backed write rejected");
       }
     });
