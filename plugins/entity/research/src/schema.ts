@@ -51,7 +51,7 @@ export const schema = {
   key: ["identifier"],
   statusSnapshot: {
     statusField: "status",
-    requireOn: ["completed"],
+    requireOn: ["completed", "superseded"],
     requiredFields: ["findings", "sources", "researchedAt"],
     immutableIn: ["completed", "superseded"],
     allowTransitions: {

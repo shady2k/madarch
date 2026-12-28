@@ -233,8 +233,29 @@ async function verifySupersedeFlow(env: Env, oldId: string) {
   );
 }
 
+async function rejectIncompleteSupersededResearch(env: Env) {
+  await assert.rejects(() =>
+    createOne(env, "research", {
+      identifier: "RES-SUP-DIRECT",
+      title: "Direct superseded without snapshot",
+      status: "superseded",
+      question: "Should fail without findings/sources/researchedAt",
+    }),
+  );
+  const plannedId = await createOne(env, "research", {
+    identifier: "RES-PLAN-SUP",
+    title: "Planned without snapshot",
+    status: "planned",
+    question: "Should not transition straight to superseded without snapshot",
+  });
+  await assert.rejects(() =>
+    env.call("research.update", { requestId: crypto.randomUUID(), id: plannedId, patch: { status: "superseded" } }),
+  );
+}
+
 async function verifySnapshotImmutability(env: Env) {
   await rejectIncompleteCompletedResearch(env);
+  await rejectIncompleteSupersededResearch(env);
   const oldId = await createOne(env, "research", COMPLETED_SNAPSHOT);
   await rejectCompletedMutations(env, oldId);
   await verifySupersedeFlow(env, oldId);
