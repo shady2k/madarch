@@ -40,7 +40,7 @@ export function AiAgentSection({ context }: { readonly context: UiComponentConte
     <section className={SECTION_CLS} data-testid="ai-agent-settings">
       <Header variant="section" title={t("ai-agent")} description={t("ai-agent-desc")} />
       <AgentEnabled context={context} state={state} />
-      <div className="mt-4 grid gap-5 lg:grid-cols-2">
+      <div className="mt-4 grid gap-5">
         <div className="grid content-start gap-2 border-t pt-3">
           <Header variant="section" title={t("ai-agent-model-group")} />
           <AgentChoices context={context} state={state} />
@@ -127,7 +127,7 @@ function AgentPolicyFields({ context, state }: { context: UiComponentContext; st
   const Field = context.component<UiFormFieldProps>("ui.form-field");
   const Input = context.component<UiInputProps>("ui.input");
   return (
-    <>
+    <div className="grid gap-3 lg:grid-cols-2">
       <Field label={t("ai-timeout")}>
         <Input
           type="number"
@@ -146,7 +146,7 @@ function AgentPolicyFields({ context, state }: { context: UiComponentContext; st
           }}
         />
       </Field>
-    </>
+    </div>
   );
 }
 
