@@ -20,7 +20,7 @@ import { chunkedBehavior } from "../ai-acp-accept-fx.ts";
 import { createMockAcpSpawner } from "../ai-acp-fixture.ts";
 import { PG_URL, withStorage } from "./pg-helpers.ts";
 
-const PREFIXES = ["service", "symbol", "repository", "file"] as const;
+const PREFIXES = ["service", "symbol", "repository", "file", "statement"] as const;
 const ALLOW = [
   "fill.run",
   "graph.schema",
@@ -107,10 +107,7 @@ export function prodKernel(ws: string, docRef: () => string, omitAdapter = false
     ],
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     grants: {
-      postgres: {
-        read: [],
-        provide: [storage, eventLog],
-      },
+      postgres: { read: [], provide: [storage, eventLog] },
       ...ai.grants,
       ...g.grants,
       ...start.grants,

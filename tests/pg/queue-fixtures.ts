@@ -1,9 +1,11 @@
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { platformEvents, queue, type Delivery, type PlatformEvents } from "../../packages/contracts/queue/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
+import { eventLog, eventLogAppended } from "../../packages/contracts/event-log/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { createPgBossQueue } from "../../plugins/queue/pg-boss/src/index.ts";
 import { createEvents } from "../../plugins/platform/events/src/index.ts";
+import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import { PG_URL } from "./pg-helpers.ts";
 import type { Plugin, ServiceToken } from "../../packages/plugin-api/src/index.ts";
 export const publisher: ServiceToken<Pick<PlatformEvents, "emit" | "stage">> = {
@@ -62,14 +64,23 @@ export const kernelFor = (worker: boolean, subscribe?: Parameters<typeof eventPl
       createPostgres({ connectionString: url, max: 1 }),
       ...(worker ? [createPgBossQueue()] : []),
       ...(subscribe
-        ? [createEvents({ eventRegistry: () => holder.kernel?.events() ?? [] }), ...eventPlugins(subscribe)]
+        ? [
+            createEvents({
+              eventRegistry: () => holder.kernel?.events() ?? [],
+              compile: createContractValidator().compile,
+            }),
+            ...eventPlugins(subscribe),
+          ]
         : []),
     ],
     grants: {
       postgres: { read: [], provide: [storage] },
       "queue-listener": { read: [platformEvents] },
       "queue-fixture": { read: [platformEvents], provide: [fixtureEventCapability] },
-      events: { read: [queue], provide: [platformEvents] },
+      events: {
+        read: [queue, eventLog],
+        provide: [{ ...platformEvents, extensions: [eventLogAppended] }],
+      },
       "pg-boss": { read: [storage], provide: [queue] },
     },
   });

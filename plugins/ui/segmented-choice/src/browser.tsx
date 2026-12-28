@@ -33,8 +33,14 @@ export default function SegmentedChoicePlugin({
 }: UiReactComponentProps<UiSegmentedChoiceProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSegmentedChoiceProps;
   const testId = raw.testId ?? raw["data-testid"];
+  const compact = raw.size === "compact";
   return (
-    <div className={cn("dg-seg", raw.className)} {...(testId === undefined ? {} : { "data-testid": testId })}>
+    <div
+      className={cn("dg-seg", raw.className)}
+      data-size={raw.size ?? "default"}
+      data-fit={raw.fit ? "true" : "false"}
+      {...(testId === undefined ? {} : { "data-testid": testId })}
+    >
       <ToggleGroup.Root
         type="single"
         value={raw.value}
@@ -43,7 +49,7 @@ export default function SegmentedChoicePlugin({
           if (next !== "") raw.onChange(next);
         }}
         {...groupProps(raw)}
-        className={GROUP_CLASS}
+        className={cn(GROUP_CLASS, compact && "h-[var(--control-page)]", raw.fit && "w-fit")}
       >
         {raw.options.map((option) => (
           <ToggleGroup.Item
@@ -51,8 +57,15 @@ export default function SegmentedChoicePlugin({
             value={option.value}
             disabled={optionDisabled(raw, option)}
             data-testid={optionTestId(option, testId)}
-            className={ITEM_CLASS}
+            className={cn(ITEM_CLASS, compact && "px-2 text-small")}
           >
+            {option.dot && raw.value === option.value ? (
+              <span
+                aria-hidden="true"
+                data-testid={testId === undefined ? undefined : `${testId}-dot`}
+                className="inline-block size-1.5 shrink-0 rounded-full bg-[var(--facet-code)]"
+              />
+            ) : null}
             {option.label}
           </ToggleGroup.Item>
         ))}

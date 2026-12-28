@@ -1,5 +1,5 @@
 import { t } from "./messages.ts";
-import { countActiveRelations } from "@madarch/entity-runtime";
+import { countActiveRelations, readView } from "@madarch/entity-runtime";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
 import { RELATION_RULES, RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
 import {
@@ -39,6 +39,17 @@ export const COMPONENT_SERVICE_KEY = {
   target: "service",
 } as const;
 export const COMPONENT_TYPE_RULE = Object.freeze({
+  dag: {
+    root: false,
+    dependencies: [
+      {
+        relationType: COMPONENT_SERVICE_KEY.relationType,
+        role: COMPONENT_SERVICE_KEY.role,
+        targets: [COMPONENT_SERVICE_KEY.target],
+        requiredForFillOnly: false,
+      },
+    ],
+  } as const,
   pluginId: "system.entity.component",
   entityType: "component",
   kind: "c4.component",
@@ -101,16 +112,23 @@ export function patchComponent(
     ...(contracts !== undefined ? { contracts } : {}),
   });
 }
-function matchesComponent(c: ComponentEntity, input: ComponentListInput): boolean {
+export function matchesComponent(c: ComponentEntity, input: ComponentListInput): boolean {
   if (input.componentKind !== undefined && c.componentKind !== input.componentKind) return false;
   if (input.status !== undefined && c.status !== input.status) return false;
   return input.tag === undefined || c.tags.includes(input.tag);
+}
+const COMPONENT_VIEW = { summaryField: "summary" } as const;
+export function projectComponent(c: ComponentEntity) {
+  return readView(COMPONENT_VIEW, c);
 }
 export function filterComponents(snapshot: EntitySnapshot<ComponentEntity>, input: ComponentListInput) {
   const matched = [...snapshot.entities.values()]
     .filter((c) => matchesComponent(c, input))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: matched.slice(input.offset, input.offset + input.limit), total: matched.length };
+  return {
+    items: matched.slice(input.offset, input.offset + input.limit).map(projectComponent),
+    total: matched.length,
+  };
 }
 function componentSearchText(c: ComponentEntity): string {
   return [
@@ -130,7 +148,7 @@ export function searchComponents(snapshot: EntitySnapshot<ComponentEntity>, quer
   const matched = [...snapshot.entities.values()]
     .filter((c) => componentSearchText(c).toLowerCase().includes(needle))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: matched.slice(0, limit), total: matched.length };
+  return { items: matched.slice(0, limit).map(projectComponent), total: matched.length };
 }
 export function buildComponentSummary(snapshot: EntitySnapshot<ComponentEntity>) {
   const byKind = initCounts(COMPONENT_KINDS);

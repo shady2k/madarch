@@ -2,13 +2,21 @@ import type { ReactElement, ReactNode } from "react";
 import {
   staticCollection,
   type UiActionBindingProps,
-  type UiButtonProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiRecordTrailProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { entryHref, type CatalogEntry } from "./model.ts";
+
+const CATALOG_FIELD_HEADING = {
+  labelField: "label",
+  keyField: "name",
+  typeField: "kind",
+  rulesField: "rules",
+  purposeField: "purpose",
+  testId: "catalog-fields",
+} as const;
 
 export function FieldsList({
   context,
@@ -19,31 +27,26 @@ export function FieldsList({
 }): ReactElement {
   const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
   const heading = context.hasReactComponent?.("ui.field-heading") === true;
-  const rows = fields.map(({ name, label, kind }) => ({ id: name, name, label, kind }));
-  const base = staticCollection(
-    { entityKind: "page", id: "catalog-fields" },
-    rows,
-    heading
-      ? [{ key: "label", label: t("fields") }]
-      : [
-          { key: "label", label: t("fields") },
-          { key: "kind", label: t("schema-column-format") },
-        ],
-  );
+  const rows = fields.map(({ name, label, kind, rules, purpose }) => ({
+    id: name,
+    name,
+    label,
+    kind,
+    rules: rules?.length ? [...rules] : [],
+    purpose: purpose ?? "",
+  }));
+  const columns = [
+    { key: "label", label: t("schema-column-field") },
+    { key: "kind", label: t("schema-column-format") },
+    { key: "rules", label: t("schema-column-rules") },
+    { key: "purpose", label: t("schema-column-purpose") },
+  ];
+  const base = staticCollection({ entityKind: "page", id: "catalog-fields" }, rows, columns);
+  const headingProps = heading ? { presentation: "fields" as const, fieldHeading: CATALOG_FIELD_HEADING } : {};
   return (
     <Collection
       {...base}
-      {...(heading
-        ? {
-            presentation: "fields" as const,
-            fieldHeading: {
-              labelField: "label",
-              keyField: "name",
-              typeField: "kind",
-              testId: "catalog-fields",
-            },
-          }
-        : {})}
+      {...headingProps}
       empty={{ title: t("no-fields"), ...(heading ? { testId: "catalog-fields-empty" } : {}) }}
     />
   );
@@ -56,24 +59,16 @@ function OpenRecordsAction({
   readonly context: UiComponentContext;
   readonly href: string;
 }): ReactElement {
-  if (context.hasReactComponent?.("ui.action-binding") === true) {
-    const ActionBinding = context.component<UiActionBindingProps>("ui.action-binding");
-    return (
-      <ActionBinding
-        href={href}
-        className="shrink-0"
-        variant="default"
-        size="default"
-        label={t("open-records")}
-        testId="open-records"
-      />
-    );
-  }
-  const Button = context.component<UiButtonProps>("ui.button");
+  const ActionBinding = context.component<UiActionBindingProps>("ui.action-binding");
   return (
-    <Button href={href} className="shrink-0" data-testid="open-records">
-      {t("open-records")}
-    </Button>
+    <ActionBinding
+      href={href}
+      className="shrink-0"
+      variant="default"
+      size="default"
+      label={t("open-records")}
+      testId="open-records"
+    />
   );
 }
 
