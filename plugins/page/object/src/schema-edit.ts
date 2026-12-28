@@ -115,7 +115,7 @@ export function parseEditSchema(rawSchema: unknown, md: Readonly<Record<string, 
 
 function valueToDraft(value: unknown): string {
   if (value === null || value === undefined) return "";
-  if (Array.isArray(value)) return value.map((item) => text(item)).join(", ");
+  if (Array.isArray(value)) return value.map((item) => text(item)).join("\n");
   return text(value);
 }
 
@@ -135,8 +135,8 @@ function coerce(field: EditableField, raw: string, prevValue?: unknown): unknown
   if (field.kind === "number") return Number(trimmed);
   if (field.kind === "boolean") return trimmed === "true";
   if (isList) {
-    return trimmed
-      .split(",")
+    return raw
+      .split(/\r?\n/)
       .map((s) => s.trim())
       .filter(Boolean);
   }

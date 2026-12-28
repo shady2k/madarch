@@ -30,7 +30,7 @@ function TextField(p: {
   const handle = (e: { readonly target: { readonly value: string } }) => {
     p.onChange(e.target.value);
   };
-  if (p.kind === "multiline") {
+  if (p.kind === "multiline" || p.kind === "list") {
     const Textarea = p.context.component<UiTextareaProps>("ui.textarea");
     return <Textarea value={p.value} rows={4} onChange={handle} />;
   }
