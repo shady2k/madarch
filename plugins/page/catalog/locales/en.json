@@ -39,6 +39,8 @@
   "relations-collapse": "Collapse",
   "relations-group-empty": "No relations in this group.",
   "relations-show-all": "Show all ({{count}})",
+  "relations-show-all_one": "Show all ({{count}})",
+  "relations-show-all_other": "Show all ({{count}})",
   "relations-incoming": "Referenced by",
   "relations-required": "Required owner",
   "relations-outgoing": "References",
