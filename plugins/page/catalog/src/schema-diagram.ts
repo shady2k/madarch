@@ -73,7 +73,8 @@ function normalizedTargets(schema: Record<string, unknown>) {
       const target = readDirectedTarget(item, endpoint);
       if (!target) continue;
       const { id, type } = target;
-      const label = directedLabel(directed, side, id, item) ?? "";
+      const label =
+        directedLabel(directed, side, id, item) ?? t(side === "outgoing" ? "relations-outgoing" : "relations-incoming");
       targets.set(JSON.stringify([side, id, type]), { id, target: type, label });
     }
   }
