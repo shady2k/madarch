@@ -20,8 +20,8 @@ export function createAiPlatform(opts: Opts): Plugin {
     manifest: {
       version: "1.0.0",
       id: "platform.ai",
-      requires: [],
-      optional: [...(profiles ? [operationRegistry] : []), aiStore, ...dToks.map((d) => d.token)],
+      requires: profiles ? [operationRegistry, aiStore, ...dToks.map((d) => d.token)] : [],
+      optional: profiles ? [] : [aiStore, ...dToks.map((d) => d.token)],
       provides: cToks.map((c) => c.token),
     },
     setup(ctx) {
@@ -35,8 +35,8 @@ export function createAiPlatform(opts: Opts): Plugin {
       if (registry && profiles && store)
         ctx.effect(() =>
           registry.register(aiSettingsOperations(store, providers, profiles), {
-            owner: "platform.ai",
-            prefix: "ai.settings",
+            owner: "ai-settings",
+            prefix: "ai",
           }),
         );
       const ac = new AbortController();

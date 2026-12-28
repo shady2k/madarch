@@ -42,7 +42,7 @@ export function buildAiWiring(host: Host, pgUrl: string | undefined, env: NodeJS
     plugins: [
       storePlugin,
       ...driverPlugin,
-      createAiPlatform({ host, consumers: CONSUMERS, driverIds, profiles: settingsProfiles }),
+      createAiPlatform({ host, consumers: CONSUMERS, driverIds, ...(isPg ? { profiles: settingsProfiles } : {}) }),
     ],
     grants: {
       ...storeGrant,

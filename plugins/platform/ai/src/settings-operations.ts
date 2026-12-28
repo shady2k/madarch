@@ -21,7 +21,7 @@ export function aiSettingsOperations(
 ): OperationProvider {
   const find = (id: string) => profiles.find((p) => p.id === id);
   const operations = [...policyOperations(store, profiles), ...profileOperations(providers, find)];
-  return { owner: "platform.ai", prefix: "ai.settings", operations };
+  return { owner: "ai-settings", prefix: "ai", operations };
 }
 
 function policyOperations(store: AiStore, profiles: readonly Profile[]): OperationSpec[] {
