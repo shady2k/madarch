@@ -54,6 +54,19 @@ const resolveMaxConcurrency = (value: number | undefined): number =>
   value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : DEFAULT_MAX_CONCURRENCY;
 const pSig = (b: AbortSignal, ms?: number) =>
   ms !== undefined && Number.isSafeInteger(ms) && ms > 0 ? AbortSignal.any([b, AbortSignal.timeout(ms)]) : b;
+const appendDeniedProblem = (res: FP.ExecResult, producerId: string, lastDenied?: string): FP.ExecResult =>
+  !lastDenied
+    ? res
+    : {
+        ...res,
+        report: Object.freeze({
+          ...res.report,
+          problems: Object.freeze([
+            ...res.report.problems,
+            Object.freeze({ producerId, message: `Last denied tool: ${lastDenied}` }),
+          ]),
+        }),
+      };
 const FORB = "AI or required graph read permission unavailable (ai.use / graph.read)";
 const errMsg = (e: unknown) =>
   e instanceof AiError
@@ -265,6 +278,7 @@ function collectAgentBatch(
   p: FP.AnyProducer,
   snapshot: SourceSnapshot | undefined,
   req: string,
+  onToolDenied?: (reason: string) => void,
 ) {
   const agent = { ...s, refToId: new Map<string, string>() };
   return p.run(input, {
@@ -272,7 +286,7 @@ function collectAgentBatch(
     now: rt.now,
     availableKinds: new Set(input.kinds ?? s.catalog.writable.keys()),
     ...(snapshot ? { snapshot } : {}),
-    runAgentSession: (create) => runAgentSession(rt, agent, input, create, req),
+    runAgentSession: (create) => runAgentSession(rt, agent, input, create, { sessionId: req, onToolDenied }),
   });
 }
 function collectSourceBatch(
@@ -338,11 +352,14 @@ async function runProducer(
 ): Promise<FP.ExecResult> {
   const sig = pSig(s.signal, input.budget?.timeoutMs);
   if (sig.aborted) return FP.failProducerResult(p, req, "Cancelled", true);
+  let lastDenied: string | undefined;
   try {
     const st = { ...s, signal: sig, usage: onUsage };
     const isAi = requiresAiProducer(p);
     const batch = await (isAi
-      ? collectAgentBatch(st, rt, withKinds(input, effectiveKinds, req), p, snap, req)
+      ? collectAgentBatch(st, rt, withKinds(input, effectiveKinds, req), p, snap, req, (reason) => {
+          lastDenied = reason;
+        })
       : collectSourceBatch(st, rt, input, p, snap, runId, batchCache));
     st.signal.throwIfAborted();
     const atomic = isAi ? rt.atomic : undefined;
@@ -354,7 +371,7 @@ async function runProducer(
     if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
     return await serializeWrite(() => execBatch(st, runId, req, p, split.batch));
   } catch (err) {
-    return FP.failProducerResult(p, req, errMsg(err), isAbortedErr(err, sig));
+    return appendDeniedProblem(FP.failProducerResult(p, req, errMsg(err), isAbortedErr(err, sig)), p.id, lastDenied);
   }
 }
 function createEmitter(onProgress: ProgressSink | undefined, runId: string, now: () => string) {
@@ -912,6 +929,7 @@ async function executeRun(
         let warned70Live = false;
         let sessionBoundaryReason: F.FillHandoffReason | undefined;
         let sessionNotify: ((message: string) => Promise<void>) | undefined;
+        let sessionLastDenied: string | undefined;
 
         const captureSessionUsage = (snapshot: NonNullable<F.FillRunReport["usage"]>) => {
           usage = FP.addUsage(usage, snapshot);
@@ -965,6 +983,9 @@ async function executeRun(
                 onUsage: captureSessionUsage,
                 onContextWindow: captureContextWindow,
                 onTurn: captureTurn,
+                onToolDenied: (reason) => {
+                  sessionLastDenied = reason;
+                },
                 onNotifyReady: (fn) => {
                   sessionNotify = fn;
                 },
@@ -1029,7 +1050,11 @@ async function executeRun(
           const msg = errMsg(runErr);
           const aborted = isAbortedErr(runErr, s.signal);
           for (const n of remaining) {
-            const res = FP.failProducerResult(p, `${runId}:${n.id}`, msg, aborted);
+            const res = appendDeniedProblem(
+              FP.failProducerResult(p, `${runId}:${n.id}`, msg, aborted),
+              p.id,
+              sessionLastDenied,
+            );
             FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
             finishNodeState(n.id, p, res);
           }

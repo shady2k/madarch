@@ -30,12 +30,11 @@ const errOf = (r: AiRunResult) => ERRS[r.reason ?? ""] ?? (r.outcome === "failed
 const hasStop = (r: AiRunResult) =>
   Boolean(r.usage.overshoot) || r.usage.status === "unknown" || r.outcome !== "completed";
 function checkDone(r: AiRunResult, onStop: (m: string) => void, lastDenied?: string): void {
-  const denied =
-    r.outcome !== "completed" && r.reason !== "token_budget_exceeded" && !ERRS[r.reason ?? ""] ? lastDenied : undefined;
-  const stop = denied ?? (hasStop(r) ? stopText(r) : undefined);
+  const stop = hasStop(r) ? stopText(r) : undefined;
   if (stop) onStop(stop);
+  if (lastDenied && r.outcome !== "completed") onStop(`Last denied tool: ${lastDenied}`);
   if (r.outcome !== "completed" && r.reason !== "token_budget_exceeded")
-    throw new AiError(denied ? "forbidden" : errOf(r), stop ?? "AI failed");
+    throw new AiError(errOf(r), stop ?? "AI failed");
   if (r.usage.status === "unknown") throw new AiError("usage_unknown", stop ?? "Unknown usage", r.usage);
 }
 const readToolsFor = (rt: AgentRt, ops: RunState["ops"], allowedOps: ReadonlySet<string>) => {
@@ -64,6 +63,7 @@ export type AgentSessionOpts = {
   readonly onContextWindow?: ((contextWindow: AiContextWindow) => void) | undefined;
   readonly onTurn?: (() => void) | undefined;
   readonly onNotifyReady?: ((notify: (message: string) => Promise<void>) => void) | undefined;
+  readonly onToolDenied?: ((reason: string) => void) | undefined;
 };
 function committedParentsFor(s: RunState, schemas: F.FillAgentSessionInput["schemas"]) {
   const prefixes = new Set<string>();
@@ -92,13 +92,20 @@ export async function runAgentSession(
   const tools = readToolsFor(rt, s.ops, new Set(rp.allowedOperations));
   const allow = new Set(tools.map((t) => t.name));
   let lastDenied: string | undefined;
+  const recordDenied = (msg: string) => {
+    const trimmed = msg.trim();
+    if (!trimmed) return;
+    lastDenied = trimmed;
+    opts.onToolDenied?.(trimmed);
+  };
   const readTool = (n: string, a: unknown, sg: AbortSignal) => {
     if (!allow.has(n)) {
-      lastDenied = `Graph read unavailable: ${registered.has(n) ? n : "unknown"}`;
-      return Promise.reject(new AiError("forbidden", lastDenied));
+      const msg = `Graph read unavailable: ${registered.has(n) ? n : "unknown"}`;
+      recordDenied(msg);
+      return Promise.reject(new AiError("forbidden", msg));
     }
     return inv(n, a, sg).catch((err: unknown) => {
-      if (err instanceof AiError && err.code === "forbidden" && err.message.trim()) lastDenied = err.message;
+      if (err instanceof AiError && err.code === "forbidden") recordDenied(err.message);
       throw err;
     });
   };
@@ -131,6 +138,7 @@ export async function runAgentSession(
     principal: rp,
     executeTool: (c: { tool: string; args: Readonly<Record<string, unknown>> }, sg: AbortSignal) =>
       readTool(c.tool, c.args, sg),
+    onToolDenied: recordDenied,
     ...(i.budget ? { budget: i.budget } : {}),
   };
   return finish(

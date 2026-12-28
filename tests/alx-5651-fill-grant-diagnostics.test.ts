@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { McpOverAcpCaller } from "../plugins/ai/acp/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/acp.js";
 import { buildRunAuthority } from "../apps/madarch/src/automation.ts";
-import { AiError, type Ai, type AiRunObserver, type AiRunResult } from "../packages/contracts/ai/src/index.ts";
+import { AiError, type Ai, type AiRunObserver } from "../packages/contracts/ai/src/index.ts";
 import type { AutomationRule, AutomationRun } from "../packages/contracts/automation/src/index.ts";
 import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
 import {
@@ -16,6 +17,7 @@ import { groundProposedStatement } from "../plugins/entity/statement/src/intake.
 import { createToolGateway, validatePrincipal } from "../plugins/platform/ai/src/grant.ts";
 import { buildFillProvider } from "../plugins/platform/fill/src/operations.ts";
 import { createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
+import { mkPrincipal, withAcp } from "./ai-acp-helpers.ts";
 import { AGENT_PREFIXES, makeKWithHost, makeMdFixture, type MockRunFn } from "./fill-agent-fixture.ts";
 
 const futureIso = () => new Date(Date.now() + 60_000).toISOString();
@@ -149,38 +151,11 @@ const makeDiagCtx = (ops: Operations, allowedOperations: readonly string[]): Ope
   scopedInvoke: (n, inp, sg) => ops.invoke(n, inp, sg),
 });
 
-const failedAiResult = (runId: string): AiRunResult => ({
-  runId,
-  outcome: "failed",
-  reason: "provider_error",
-  usage: { status: "complete", totalTokens: 1, samples: [] },
-  finalSequence: 1,
-});
-
 const makeDiagOps = (invoke: Operations["invoke"]): Operations => ({
   list: () => ["graph.search", "graph.neighbors"],
   describe: (name) =>
     name === "graph.search" || name === "graph.neighbors" ? { name, owner: "g", description: name } : undefined,
   invoke,
-});
-
-const makeToolDenialAi = (expectedError: string): Ai => ({
-  open: (input) =>
-    Promise.resolve({
-      runId: input.runId,
-      signal: new AbortController().signal,
-      run: async () => {
-        const call = () =>
-          input.executeTool?.(
-            { runId: input.runId, tool: "graph.neighbors", args: {} },
-            new AbortController().signal,
-          ) ?? Promise.resolve(undefined);
-        await assertForbidden(call, expectedError);
-        return failedAiResult(input.runId);
-      },
-      cancel: () => Promise.resolve(),
-      close: () => Promise.resolve(),
-    }),
 });
 
 type FillOut = {
@@ -205,26 +180,103 @@ void test("fill.run preserves specific AiError(forbidden) on open() and falls ba
   assert.equal(fallback.problems[0]?.message, "AI or required graph read permission unavailable (ai.use / graph.read)");
 });
 
-void test("fill.run preserves platform forbidden reason when tool fails after session open", async () => {
-  const opsOk = makeDiagOps(() => Promise.resolve({ items: [] }));
-  const out1 = (await makeFillOp(makeToolDenialAi("Graph read unavailable: graph.neighbors"), opsOk).handler(
-    { source: { kind: "git-repo", path: "." }, producers: ["agent"] },
-    makeDiagCtx(opsOk, ["fill.run", "graph.search"]),
-  )) as FillOut;
-  assert.equal(out1.value.status, "failed");
-  assert.equal(out1.value.problems[0]?.message, "AI forbidden: Graph read unavailable: graph.neighbors");
+const callMcpTool = async (
+  client: Parameters<McpOverAcpCaller["request"]>[0],
+  mcpServerId: string,
+  sessionId: string,
+  name: string,
+): Promise<{ isError?: boolean; content?: { text?: string }[] }> => {
+  const caller = new McpOverAcpCaller({ clientInfo: { name: "mock-agent", version: "1" } });
+  const env = (await caller.request(client, mcpServerId, "tools/call", { name, arguments: {} }, { sessionId })) as {
+    result?: { isError?: boolean; content?: { text?: string }[] };
+    isError?: boolean;
+    content?: { text?: string }[];
+  };
+  return env.result ?? env;
+};
 
-  const opsForbid = makeDiagOps((name) =>
-    name === "graph.neighbors"
-      ? Promise.reject(new AiError("forbidden", "Tool not permitted (graph.neighbors)"))
-      : Promise.resolve({ items: [] }),
+const openPreExecSession = async (ai: Ai, denied: string[], onExec: () => void) => {
+  const sess = await ai.open(
+    {
+      runId: "r-grant-pre-exec",
+      goal: "g",
+      tools: [{ name: "graph.neighbors", description: "n", mode: "read" }],
+      principal: mkPrincipal("r-grant-pre-exec", {
+        allowedOperations: ["graph.search"],
+        writeOperations: [],
+      }),
+      executeTool: () => {
+        onExec();
+        return Promise.resolve({ ok: true });
+      },
+      onToolDenied: (reason) => {
+        denied.push(reason);
+      },
+    },
+    new AbortController().signal,
   );
-  const out2 = (await makeFillOp(makeToolDenialAi("Tool not permitted (graph.neighbors)"), opsForbid).handler(
-    { source: { kind: "git-repo", path: "." }, producers: ["agent"] },
-    makeDiagCtx(opsForbid, ["fill.run", "graph.search", "graph.neighbors"]),
-  )) as FillOut;
-  assert.equal(out2.value.status, "failed");
-  assert.equal(out2.value.problems[0]?.message, "AI forbidden: Tool not permitted (graph.neighbors)");
+  await sess.run({ onEvent: () => undefined }, new AbortController().signal);
+  await sess.close();
+};
+
+void test("real ACP/MCP -> grant denial reports onToolDenied before executor runs", async () => {
+  const denied: string[] = [];
+  let execCalls = 0;
+  let mcpText = "";
+  await withAcp(
+    async ({ client, mcpServerId, sessionId }) => {
+      const res = await callMcpTool(client, mcpServerId, sessionId, "graph.neighbors");
+      assert.equal(res.isError, true);
+      mcpText = res.content?.[0]?.text ?? "";
+      return { stopReason: "end_turn" };
+    },
+    {},
+    (ai) =>
+      openPreExecSession(ai, denied, () => {
+        execCalls += 1;
+      }),
+  );
+  assert.equal(execCalls, 0);
+  assert.equal(mcpText, "Tool not permitted (graph.neighbors)");
+  assert.deepEqual(denied, ["Tool not permitted (graph.neighbors)"]);
+});
+
+void test("real ACP/MCP -> grant -> fill.run preserves terminal reason and reports tool denial separately", async () => {
+  const runCase = async (terminal: "provider_error" | "cancelled") => {
+    let out: FillOut | undefined;
+    await withAcp(
+      async ({ client, mcpServerId, sessionId }) => {
+        const res = await callMcpTool(client, mcpServerId, sessionId, "graph.neighbors");
+        assert.equal(res.isError, true);
+        assert.equal(res.content?.[0]?.text, "Tool not permitted (graph.neighbors)");
+        if (terminal === "provider_error") throw new Error("provider boom");
+        return { stopReason: "cancelled" };
+      },
+      {},
+      async (ai) => {
+        const ops = makeDiagOps((name) =>
+          name === "graph.neighbors"
+            ? Promise.reject(new AiError("forbidden", "Tool not permitted (graph.neighbors)"))
+            : Promise.resolve({ items: [] }),
+        );
+        out = (await makeFillOp(ai, ops).handler(
+          { source: { kind: "git-repo", path: "." }, producers: ["agent"] },
+          makeDiagCtx(ops, ["fill.run", "graph.search", "graph.neighbors"]),
+        )) as FillOut;
+      },
+    );
+    assert.ok(out);
+    return out.value;
+  };
+
+  const failed = await runCase("provider_error");
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.problems[0]?.message, "AI request failed (provider_error)");
+  assert.equal(failed.problems[1]?.message, "Last denied tool: Tool not permitted (graph.neighbors)");
+
+  const cancelled = await runCase("cancelled");
+  assert.equal(cancelled.problems[0]?.message, "AI request failed (cancelled)");
+  assert.equal(cancelled.problems[1]?.message, "Last denied tool: Tool not permitted (graph.neighbors)");
 });
 
 const emitComplete = async (observer: AiRunObserver, runId: string, proposals: readonly unknown[]) => {

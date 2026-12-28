@@ -24,12 +24,37 @@ export function validatePrincipal(i: AiOpenInput, snap: AccessSnapshot): RunPrin
     writeOperations: Object.freeze([...p.writeOperations]),
   });
 }
+const deny = (msg: string, onDenied?: (reason: string) => void): never => {
+  onDenied?.(msg);
+  throw new AiError("forbidden", msg);
+};
+const catchForbidden = (err: unknown, onDenied?: (reason: string) => void): never => {
+  if (err instanceof AiError && err.code === "forbidden" && err.message.trim()) onDenied?.(err.message);
+  throw err;
+};
+const checkToolAccess = (
+  byName: ReadonlyMap<string, AiTool>,
+  allowed: ReadonlySet<string>,
+  writes: ReadonlySet<string>,
+  exec: AiOpenInput["executeTool"],
+  name: string,
+  onDenied?: (reason: string) => void,
+) => {
+  const tool = byName.get(name);
+  if (!tool) return deny("Tool not registered in grant (unknown)", onDenied);
+  if (!allowed.has(name)) return deny(`Tool not permitted (${name})`, onDenied);
+  if ((tool.mode === "write" || writes.has(name)) && !writes.has(name))
+    return deny(`Operation mode denied (${name}: mode=${tool.mode ?? "unknown"})`, onDenied);
+  if (!exec) return deny(`Tool executor unavailable (${name})`, onDenied);
+  return exec;
+};
 export function createToolGateway(
   host: AiHost,
   snap: AccessSnapshot,
   pr: RunPrincipal,
   tools: readonly AiTool[],
   exec: AiOpenInput["executeTool"],
+  onDenied?: (reason: string) => void,
 ): AiToolGateway {
   const byName = new Map(tools.map((t) => [t.name, Object.freeze({ ...t })]));
   const [allowed, writes] = [new Set(pr.allowedOperations), new Set(pr.writeOperations)];
@@ -37,18 +62,12 @@ export function createToolGateway(
   let revoked = false;
   const alive = (sig: AbortSignal) =>
     !revoked && !sig.aborted && Number.isFinite(expMs) && Date.now() < expMs && isAccessValid(host, snap);
-  const checkTool = (name: string) => {
-    const tool = byName.get(name);
-    if (!tool) throw new AiError("forbidden", "Tool not registered in grant (unknown)");
-    if (!allowed.has(name)) throw new AiError("forbidden", `Tool not permitted (${name})`);
-    if ((tool.mode === "write" || writes.has(name)) && !writes.has(name))
-      throw new AiError("forbidden", `Operation mode denied (${name}: mode=${tool.mode ?? "unknown"})`);
-    if (!exec) throw new AiError("forbidden", `Tool executor unavailable (${name})`);
-    return exec;
-  };
   const call: AiToolGateway["call"] = async (name, args, sig) => {
     if (!alive(sig)) throw new AiError("access_revoked", "Tool grant revoked");
-    const output = await checkTool(name)({ runId: pr.runId, tool: name, args: args as Rec }, sig);
+    const run = checkToolAccess(byName, allowed, writes, exec, name, onDenied);
+    const output = await run({ runId: pr.runId, tool: name, args: args as Rec }, sig).catch((e: unknown) =>
+      catchForbidden(e, onDenied),
+    );
     if (!alive(sig)) throw new AiError("access_revoked", "Tool grant revoked");
     return { output };
   };
