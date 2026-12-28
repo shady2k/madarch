@@ -26,6 +26,8 @@ export interface Subscription {
   readonly id: string;
   readonly workspaceId: string;
   readonly topic: string;
+  /** Ephemeral listeners (e.g. live SSE tabs) are best-effort and skip retries if detached before delivery. */
+  readonly ephemeral?: boolean;
 }
 
 export type DeliveryChannel = "events" | "automation";

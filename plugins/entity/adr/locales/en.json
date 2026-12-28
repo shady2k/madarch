@@ -22,6 +22,8 @@
   "rel-depends_on:inverse": "Required by",
   "rel-describes:forward": "Describes",
   "rel-describes:inverse": "Described by",
+  "rel-doc.adr-system:forward": "Belongs to software system",
+  "rel-doc.adr-system:inverse": "Has ADR",
   "rel-implements:forward": "Implements",
   "rel-implements:inverse": "Implemented by",
   "rel-informs:forward": "Informs",

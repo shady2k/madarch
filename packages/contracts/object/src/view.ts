@@ -38,6 +38,7 @@ export interface ViewSpec {
 export interface RowFieldMeta {
   readonly key: string;
   readonly label: string;
+  readonly labels?: Readonly<Record<string, string>>;
   readonly format: string;
   readonly sortable: boolean;
 }
@@ -56,6 +57,8 @@ export interface RowsResult {
   readonly titleField?: string;
   readonly operation?: string;
   readonly badgeColumns?: readonly string[];
+  readonly labelListFields?: readonly string[];
+  readonly systemView?: boolean;
   readonly fields?: readonly RowFieldMeta[];
   readonly view?: ViewSpec;
 }

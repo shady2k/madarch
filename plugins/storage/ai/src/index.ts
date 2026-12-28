@@ -28,6 +28,8 @@ function policyParams(p: AiPolicy): readonly unknown[] {
     p.enabled,
     nullable(optStr(p.profileId)),
     nullable(optStr(p.driverId)),
+    nullable(optStr(p.model)),
+    nullable(optStr(p.thoughtLevel)),
     nullable(optPos(p.maxTurns)),
     nullable(optPos(p.maxTokens)),
     nullable(optPos(p.timeoutMs)),
@@ -36,9 +38,7 @@ function policyParams(p: AiPolicy): readonly unknown[] {
 
 async function syncPolicies(svc: Storage, policies: readonly AiPolicy[], signal: AbortSignal): Promise<void> {
   const res = await svc.transaction(signal, async (tx) => {
-    const rows = policies.map((p) => policyParams(p));
-    for (const params of rows) await tx.query(SQL.UPSERT_POLICY, params);
-    await tx.query(SQL.PRUNE_POLICIES, [rows.map((params) => params[0])]);
+    for (const policy of policies) await tx.query(SQL.SEED_POLICY, policyParams(policy));
   });
   if (res.outcome !== "committed") throw new Error("AI policy sync failed");
 }
@@ -46,17 +46,28 @@ async function syncPolicies(svc: Storage, policies: readonly AiPolicy[], signal:
 function toPolicy(row: Row): AiPolicy {
   if (typeof row.workspace_id !== "string" || typeof row.enabled !== "boolean")
     throw new Error("Invalid AI policy row");
-  const [profileId, driverId] = [optStr(row.profile_id), optStr(row.driver_id)];
   const [maxTurns, maxTokens, timeoutMs] = [optPos(row.max_turns), optPos(row.max_tokens), optPos(row.timeout_ms)];
   return Object.freeze({
     workspaceId: row.workspace_id,
     enabled: row.enabled,
-    ...(profileId ? { profileId } : {}),
-    ...(driverId ? { driverId } : {}),
+    ...policySelection(row),
     ...(maxTurns !== undefined ? { maxTurns } : {}),
     ...(maxTokens !== undefined ? { maxTokens } : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
   });
+}
+
+function policySelection(row: Row): Partial<Pick<AiPolicy, "profileId" | "driverId" | "model" | "thoughtLevel">> {
+  const profileId = optStr(row.profile_id);
+  const driverId = optStr(row.driver_id);
+  const model = optStr(row.model);
+  const thoughtLevel = optStr(row.thought_level);
+  return {
+    ...(profileId ? { profileId } : {}),
+    ...(driverId ? { driverId } : {}),
+    ...(model ? { model } : {}),
+    ...(thoughtLevel ? { thoughtLevel } : {}),
+  };
 }
 
 function parseUsed(row: Row | undefined): number {
@@ -98,6 +109,12 @@ function createPgAiStore(svc: Storage): AiStore {
       if (res.outcome !== "committed") throw new Error("AI policy load failed");
       return res.value;
     },
+    async savePolicy(policy, signal) {
+      const res = await svc.transaction(signal, async (tx) => {
+        await tx.query(SQL.UPSERT_POLICY, policyParams(policy));
+      });
+      if (res.outcome !== "committed") throw new Error("AI policy save failed");
+    },
     reserve: (input, signal) => reservePg(svc, input, signal),
     async settle(input: AiSettleInput, signal): Promise<void> {
       const res = await svc.transaction(signal, async (tx) => {
@@ -123,6 +140,7 @@ export function createPostgresAiStorage(policies: readonly AiPolicy[] = []): Plu
       try {
         await svc.migrate(SQL.MIGRATION_ID, SQL.MIGRATION_CHECKSUM, async (tx) => {
           await tx.query(SQL.CREATE_POLICIES_DDL);
+          await tx.query(SQL.ALTER_POLICIES_DDL);
           await tx.query(SQL.CREATE_RESERVATIONS_DDL);
           await tx.query(SQL.INDEX_RESERVATIONS_DDL);
         });

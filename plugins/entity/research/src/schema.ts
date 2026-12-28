@@ -1,13 +1,14 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "research",
   catalogId: "local.research",
   kind: "doc.research",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "res-",
+  idPrefix: "RES",
   summaryField: "question",
   titleField: "title",
   fields: {
@@ -46,6 +47,15 @@ export const schema = {
     },
   },
   key: ["identifier"],
+  statusSnapshot: {
+    statusField: "status",
+    requireOn: ["completed"],
+    requiredFields: ["findings", "sources", "researchedAt"],
+    immutableIn: ["completed", "superseded"],
+    allowTransitions: {
+      completed: ["superseded"],
+    },
+  },
   relations: {
     out: ["investigates", "supersedes", "identifies", "partOf"],
     in: ["supersedes", "informs", "describes", "documents"],

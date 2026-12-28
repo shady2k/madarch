@@ -1,3 +1,4 @@
+import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 import type { Plugin } from "@madarch/plugin-api";
 import { likec4Renderer } from "@madarch/contract-renderer";
 import type {
@@ -109,4 +110,14 @@ export function createLikeC4(): Plugin {
       ctx.provide(likec4Renderer, service);
     },
   };
+}
+
+export const likec4Ui: UiToken = { name: "ui.renderer.likec4", version: "1.0.0" };
+export function createLikeC4Ui() {
+  return uiPlugin(likec4Ui, {
+    slot: "renderer",
+    version: "1.0.0",
+    entry: new URL("./browser.ts", import.meta.url).pathname,
+    formats: ["likec4"],
+  });
 }

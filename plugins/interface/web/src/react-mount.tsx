@@ -21,8 +21,18 @@ import { UiRuntimeContext } from "./react-registry.tsx";
 
 export function mountReactComponent(render: UiReactComponent, context: UiComponentContext): HTMLElement {
   const host = document.createElement("div");
+  if (context.signal.aborted) return host;
   const Component = render as ComponentType<UiReactComponentProps>;
   const root = createRoot(host);
+  let unmounted = false;
+  const unmount = () => {
+    if (unmounted) return;
+    unmounted = true;
+    queueMicrotask(() => {
+      root.unmount();
+    });
+  };
+  context.signal.addEventListener("abort", unmount, { once: true });
   root.render(
     createElement(
       UiRuntimeContext.Provider,

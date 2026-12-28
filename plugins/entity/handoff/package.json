@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-handoff",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "handoff",
+    "title": "Handoff",
+    "description": "Recorded context handoff between sessions or agents",
+    "locales": {
+      "en": {
+        "title": "Handoff",
+        "description": "Recorded context handoff between sessions or agents"
+      },
+      "ru": {
+        "title": "Передача работы",
+        "description": "Зафиксированная передача контекста между сессиями или агентами"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

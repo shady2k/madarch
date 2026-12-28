@@ -6,13 +6,26 @@ const area = <const Id extends string, const Sections extends Record<string, rea
 ) => ({ id, sections });
 
 export const catalogAreas = [
-  area("tasks", { execution: ["task.list"], planning: ["milestone.list"], coordination: ["open-question.list"] }),
+  area("product", {
+    product: listOps("product goal persona feature"),
+  }),
+  area("tasks", {
+    execution: ["task.list"],
+    planning: ["milestone.list"],
+    coordination: listOps("open-question note handoff"),
+  }),
   area("requirements", {
-    statements: listOps("requirement use-case rule glossary-term statement acceptance-criterion"),
+    statements: listOps("requirement user-story use-case rule glossary-term statement acceptance-criterion"),
     quality: listOps("test-case test-result defect known-issue rule-check"),
   }),
-  area("rnd", { rnd: ["idea.list", "research.list", "adr.list"] }),
-  area("organization", { people: ["person.list", "account.list"] }),
+  area("rnd", { rnd: listOps("idea research adr hypothesis risk technical-debt") }),
+  area("organization", {
+    people: listOps("person account organization team role"),
+    practices: listOps("practice skill"),
+  }),
+  area("design", {
+    design: listOps("screen design-frame ui-component"),
+  }),
   area("architecture", {
     diagrams: listOps("diagram crosscutting-concept"),
     elements: listOps(
@@ -20,7 +33,10 @@ export const catalogAreas = [
     ),
     behavior: listOps("state-machine state transition state-event runtime-scenario scenario-step"),
   }),
-  area("code", { structure: listOps("repository module directory file symbol commit") }),
+  area("code", {
+    structure: listOps("repository module directory file symbol commit"),
+    review: listOps("pull-request review-finding"),
+  }),
   area("data", { storage: ["database.list", "table.list"] }),
   area("infrastructure", {
     runtime: listOps("environment deployment host"),

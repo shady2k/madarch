@@ -1,14 +1,16 @@
-import { readSnapshot, type Edge } from "@madarch/entity-runtime";
+import { readSnapshot, type IdPrefixOverrides } from "@madarch/entity-runtime";
+import type { Edge } from "@madarch/entity-runtime";
 import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
 export const RELATION_RULES = Object.freeze({
-  out: Object.freeze(["decides", "blocks", "depends_on", "partOf", "supersedes", "informs"] as const),
+  out: Object.freeze(["decides", "blocks", "depends_on", "partOf", "supersedes", "informs", "doc.adr-system"] as const),
   in: Object.freeze(["implements", "blocks", "describes", "depends_on", "supersedes"] as const),
   endpoints: Object.freeze({
     partOf: [["adr"], ["milestone"]],
     supersedes: [["adr"], ["adr"]],
     informs: [["adr"], ["research"]],
+    "doc.adr-system": [["adr"], ["software-system"]],
   } as const),
 });
 export const RELATION_TYPES = Object.freeze([...new Set([...RELATION_RULES.out, ...RELATION_RULES.in])]);
@@ -22,6 +24,7 @@ export interface EntityBase {
   readonly tags: readonly string[];
   readonly version: number;
   readonly createdAt: string;
+  readonly createdBy?: string;
   readonly updatedAt: string;
   readonly updatedBy: string;
 }
@@ -46,6 +49,7 @@ export interface EntityRuntime {
   readonly maxPages: number;
   readonly pageSize: number;
   readonly now: () => string;
+  readonly idPrefixes?: IdPrefixOverrides;
 }
 interface MutableSnapshot<T extends EntityBase> {
   readonly nodeIds: Set<string>;
@@ -64,7 +68,7 @@ const isRelationEdge = (v: Record<string, unknown>): v is Record<string, unknown
   (RELATION_TYPES as readonly string[]).includes(v["relationType"]) &&
   typeof v["active"] === "boolean" &&
   typeof v["version"] === "number";
-function isEntity<T extends EntityBase>(
+export function isEntity<T extends EntityBase>(
   val: Record<string, unknown>,
   kind: T["entityType"],
 ): val is Record<string, unknown> & T {
@@ -93,9 +97,9 @@ export function checkedScope(rt: EntityRuntime, context: OperationContext): { sc
   if (!rawScope.graphId || !rawScope.subject || !rawScope.revision) throw new Error("Forbidden");
   return { scope: { graphId: rawScope.graphId, subject: rawScope.subject, revision: rawScope.revision }, signal };
 }
-function snapshotQuery(type: string, filter: boolean | Query, maxPages: number, pageSize: number): Query {
+function snapshotQuery(type: string, filter: boolean | Query, pageSize: number): Query {
   if (filter === false) return { limit: pageSize };
-  return filter === true ? { nodeType: type, limit: maxPages * pageSize } : { ...filter, limit: maxPages * pageSize };
+  return filter === true ? { nodeType: type, limit: pageSize } : { ...filter, limit: pageSize };
 }
 export async function loadSnapshot<T extends EntityBase>(
   rt: EntityRuntime,
@@ -104,15 +108,8 @@ export async function loadSnapshot<T extends EntityBase>(
   filter: boolean | Query = false,
 ): Promise<{ readonly scope: Scope; readonly signal: AbortSignal; readonly snapshot: EntitySnapshot<T> }> {
   const { scope, signal } = checkedScope(rt, context);
-  const query = snapshotQuery(expectedType, filter, rt.maxPages, rt.pageSize);
-  const raw = await readSnapshot(
-    rt.backend,
-    scope,
-    signal,
-    filter === false ? rt.maxPages : 1,
-    query,
-    context.principal.types,
-  );
+  const query = snapshotQuery(expectedType, filter, rt.pageSize);
+  const raw = await readSnapshot(rt.backend, scope, signal, rt.maxPages, query, context.principal.types);
   const state: MutableSnapshot<T> = { nodeIds: raw.nodeIds, entities: new Map(), edges: new Map() };
   for (const n of raw.nodes.values()) if (isEntity<T>(n, expectedType)) state.entities.set(n.id, n);
   for (const e of raw.edges.values()) if (isRelationEdge(e)) state.edges.set(e.id, e);

@@ -152,12 +152,116 @@ async function verifyRndFunnel(env: Env) {
   assert.deepEqual(resView.incoming.map((r) => r.relationType).sort(), ["informs", "supersedes"]);
 }
 
+const COMPLETED_SNAPSHOT = {
+  identifier: "RES-IMM",
+  title: "Immutable snapshot study",
+  status: "completed",
+  question: "Can findings be changed after completion?",
+  scope: "Server guards",
+  method: "Runtime invariant test",
+  findings: "Original frozen findings",
+  sources: ["git:451ba650e2f6c02e393edcba07b729192187ce11"],
+  researchedAt: "2026-12-28T13:00:00.000Z",
+};
+
+async function rejectIncompleteCompletedResearch(env: Env) {
+  const base = { title: "Incomplete", status: "completed", question: "Q" };
+  await assert.rejects(() =>
+    createOne(env, "research", { ...base, identifier: "RES-NO-DATE", findings: "F", sources: ["git:deadbeef"] }),
+  );
+  await assert.rejects(() =>
+    createOne(env, "research", {
+      ...base,
+      identifier: "RES-NO-SRC",
+      findings: "F",
+      sources: [],
+      researchedAt: "2026-12-28T13:00:00.000Z",
+    }),
+  );
+  await assert.rejects(() =>
+    createOne(env, "research", {
+      ...base,
+      identifier: "RES-NO-FINDINGS",
+      findings: "   ",
+      sources: ["git:deadbeef"],
+      researchedAt: "2026-12-28T13:00:00.000Z",
+    }),
+  );
+}
+
+async function rejectCompletedMutations(env: Env, oldId: string) {
+  await assert.rejects(() =>
+    env.call("research.update", { requestId: crypto.randomUUID(), id: oldId, patch: { findings: "Tampered" } }),
+  );
+  await assert.rejects(() =>
+    env.call("research.update", { requestId: crypto.randomUUID(), id: oldId, patch: { status: "in-progress" } }),
+  );
+  await assert.rejects(() =>
+    env.call("research.upsert", { requestId: crypto.randomUUID(), ...COMPLETED_SNAPSHOT, findings: "Tampered" }),
+  );
+  await assert.rejects(() =>
+    env.call("research.upsert-batch", {
+      requestId: crypto.randomUUID(),
+      items: [{ ...COMPLETED_SNAPSHOT, findings: "Tampered" }],
+    }),
+  );
+}
+
+async function verifySupersedeFlow(env: Env, oldId: string) {
+  const same = await env.call<{ outcome: string; value: { unchanged: boolean } }>("research.upsert", {
+    requestId: crypto.randomUUID(),
+    ...COMPLETED_SNAPSHOT,
+  });
+  assert.equal(same.outcome, "committed");
+  assert.equal(same.value.unchanged, true);
+  const nextId = await createOne(env, "research", {
+    identifier: "RES-IMM-2",
+    title: "Follow-up snapshot study",
+    status: "completed",
+    question: "Updated benchmark after scaling change",
+    findings: "New verified findings",
+    sources: ["git:63238ecad"],
+    researchedAt: "2026-12-28T14:00:00.000Z",
+  });
+  await linkOne(env, "research", "supersedes", nextId, oldId);
+  await env.call("research.update", { requestId: crypto.randomUUID(), id: oldId, patch: { status: "superseded" } });
+  await assert.rejects(() =>
+    env.call("research.update", { requestId: crypto.randomUUID(), id: oldId, patch: { status: "completed" } }),
+  );
+  await assert.rejects(() =>
+    env.call("research.update", { requestId: crypto.randomUUID(), id: oldId, patch: { findings: "Still frozen" } }),
+  );
+}
+
+async function verifySnapshotImmutability(env: Env) {
+  await rejectIncompleteCompletedResearch(env);
+  const oldId = await createOne(env, "research", COMPLETED_SNAPSHOT);
+  await rejectCompletedMutations(env, oldId);
+  await verifySupersedeFlow(env, oldId);
+}
+
 void it("supports idea and research R&D funnel entities, statuses, and symmetric relations", async () => {
   const env = await boot();
   try {
     await verifyRndFunnel(env);
     const rndArea = PRODUCT_MANAGEMENT_PRESET.views.catalog.areas.find((a) => a.id === "rnd");
-    assert.deepEqual(rndArea?.sections.rnd, ["idea.list", "research.list", "adr.list"]);
+    assert.deepEqual(rndArea?.sections.rnd, [
+      "idea.list",
+      "research.list",
+      "adr.list",
+      "hypothesis.list",
+      "risk.list",
+      "technical-debt.list",
+    ]);
+  } finally {
+    await env.kernel.stop();
+  }
+});
+
+void it("enforces dated immutable snapshots for completed and superseded research", async () => {
+  const env = await boot();
+  try {
+    await verifySnapshotImmutability(env);
   } finally {
     await env.kernel.stop();
   }
