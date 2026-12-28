@@ -1,8 +1,10 @@
+import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 
 export const schema = {
   dag: "root",
   prefix: "saved-view",
+  sources: [internalEntityCatalogSource],
   catalogId: "local.saved-view",
   kind: "view.saved-view",
   title: t("title"),

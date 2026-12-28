@@ -6,6 +6,7 @@ export const availability = choices("available", "changed", "unavailable", "miss
 export const schema = {
   dag: "root",
   prefix: "statement",
+  sources: ["w3c.prov-o.2013"],
   catalogId: "local.statement",
   kind: "doc.statement",
   title: t("title"),

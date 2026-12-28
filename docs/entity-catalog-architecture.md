@@ -183,7 +183,8 @@ flowchart LR
 
 The source ID `madarch.internal.entity-catalog` identifies this decision, dated
 2026-12-28. It defines the local catalog types `note`, `open-question`, `idea`
-and `research`. Each plugin declares that ID in the top-level `sources` array
+and `research`, as well as `block`, `data-collection`, `data-query`,
+`saved-view`, `handoff` and `rule-check`. Each plugin declares that ID in the top-level `sources` array
 of its schema. The schema operation resolves IDs to the corresponding
 `catalogSources` records, with the publisher, document, version, section, URL
 and attribution kind.
@@ -191,6 +192,5 @@ and attribution kind.
 The top-level declaration describes the type. The `fields.sources` property
 describes evidence supplied for an individual idea or research record.
 
-During migration the DAG gate requires a source declaration for the four local
-types above whenever they are installed in the repository. It checks all
+During migration the DAG gate requires a source declaration for migrated types whenever they are installed in the repository. It checks all
 supplied source IDs for membership and duplicates without accessing the network.

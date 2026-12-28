@@ -20,6 +20,22 @@ export const catalogSources = {
     kind: "defined",
     internal: true,
   },
+  "iso.29148.2018": {
+    publisher: "ISO/IEC/IEEE",
+    document: "Systems and software engineering — Life cycle processes — Requirements engineering",
+    version: "2018 (edition 2)",
+    locator: "Requirements engineering",
+    url: "https://www.iso.org/standard/72089.html",
+    kind: "adapted",
+  },
+  "w3c.prov-o.2013": {
+    publisher: "W3C",
+    document: "PROV-O: The PROV Ontology",
+    version: "2013-04-30",
+    locator: "hadPrimarySource",
+    url: "https://www.w3.org/TR/prov-o/#hadPrimarySource",
+    kind: "adapted",
+  },
 } as const satisfies Readonly<Record<string, CatalogSource>>;
 
 export type CatalogSourceId = keyof typeof catalogSources;
