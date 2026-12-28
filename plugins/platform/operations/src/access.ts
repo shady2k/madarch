@@ -1,4 +1,4 @@
-import { PublicOperationError } from "@madarch/contract-operations";
+import { PublicOperationError, readOperationValidationIssues } from "@madarch/contract-operations";
 import type { Actor, Via } from "@madarch/contract-audit";
 import { awaitWithSignal } from "@madarch/operation-scope";
 import type { OperationScope, Operations, Principal } from "@madarch/contract-operations";
@@ -81,8 +81,13 @@ export async function parseInput(
   try {
     assertInput?.(input);
     return await awaitWithSignal(parse(input), sig);
-  } catch {
+  } catch (error) {
     check();
+    const issues = readOperationValidationIssues(error);
+    if (issues) {
+      const summary = [...new Set(issues.map((issue) => issue.message))].join("; ");
+      throw new PublicOperationError("validation", `Invalid input: ${summary}`, issues);
+    }
     throw new PublicOperationError("validation", ERR_INVALID_INPUT);
   }
 }

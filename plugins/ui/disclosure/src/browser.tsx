@@ -11,7 +11,11 @@ export default function Disclosure({ props }: UiReactComponentProps<UiDisclosure
   if (!props) return null;
   return (
     <details
-      className="ui-disclosure rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 text-ink"
+      className={
+        props.appearance === "plain"
+          ? "ui-disclosure border-b border-line py-2 text-ink"
+          : "ui-disclosure rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 text-ink"
+      }
       open={open}
       onToggle={(event) => {
         setOpen(event.currentTarget.open);

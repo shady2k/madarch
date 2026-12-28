@@ -1,3 +1,4 @@
+import { localization } from "@madarch/contract-i18n";
 import { record } from "@madarch/contract-ui";
 import type { CatalogRelation } from "./presentation.ts";
 
@@ -5,6 +6,8 @@ export interface FieldEntry {
   readonly name: string;
   readonly label: string;
   readonly kind: string;
+  readonly rules?: readonly string[];
+  readonly purpose?: string;
 }
 
 const HEADER = "erDiagram";
@@ -47,23 +50,62 @@ function relationTarget(prefix: string, pair: unknown): string | undefined {
   return to.map(kindName).includes(prefix) ? backwards[0] : undefined;
 }
 
+function relationTargets(
+  prefix: string,
+  schema: Record<string, unknown>,
+  relations: readonly CatalogRelation[],
+): readonly { readonly id: string; readonly target: string; readonly label: string }[] {
+  const endpoints = record(record(schema.relations)?.endpoints) ?? {};
+  const labels = new Map(relations.map((rel) => [rel.id, rel.label]));
+  const ids = new Set([...Object.keys(endpoints), ...labels.keys()]);
+  const out: { id: string; target: string; label: string }[] = [];
+  for (const id of ids) {
+    const target = relationTarget(prefix, endpoints[id]);
+    if (!target) continue;
+    out.push({ id, target, label: labels.get(id) ?? id });
+  }
+  return out;
+}
+
+function relationLabel(labels: ReadonlyMap<string, string>, id: string): string {
+  return quote(labels.get(id) ?? id);
+}
+
+function dagRelationLines(
+  entity: string,
+  schema: Record<string, unknown>,
+  labels: ReadonlyMap<string, string>,
+  included: Set<string>,
+): string[] {
+  const dependencies = record(schema.dag)?.dependencies;
+  if (!Array.isArray(dependencies)) return [];
+  const lines: string[] = [];
+  for (const entry of dependencies) {
+    const dependency = record(entry);
+    if (!dependency || typeof dependency.relationType !== "string") continue;
+    const id = dependency.relationType;
+    included.add(id);
+    const style = dependency.requiredForFillOnly ? "o|..o{" : "||--o{";
+    for (const target of kindsOf(dependency.targets)) {
+      lines.push(`  ${identifier(target, "related")} ${style} ${entity} : "${relationLabel(labels, id)}"`);
+    }
+  }
+  return lines;
+}
+
 function relationLines(
   entity: string,
   prefix: string,
   schema: Record<string, unknown>,
   relations: readonly CatalogRelation[],
 ): readonly string[] {
-  const endpoints = record(record(schema.relations)?.endpoints) ?? {};
-  const labels = new Map(relations.map((rel) => [rel.id, rel.label]));
-  const ids = new Set([...Object.keys(endpoints), ...labels.keys()]);
-  const lines: string[] = [];
-  for (const id of ids) {
-    const target = relationTarget(prefix, endpoints[id]);
-    if (!target) continue;
-    const label = labels.get(id) ?? id;
-    lines.push(`  ${entity} ||--o{ ${identifier(target, "related")} : "${quote(label)}"`);
-  }
-  return lines;
+  const included = new Set<string>();
+  const labels = new Map(relations.map((relation) => [relation.id, relation.label]));
+  const dagLines = dagRelationLines(entity, schema, labels, included);
+  const otherLines = relationTargets(prefix, schema, relations)
+    .filter((link) => !included.has(link.id))
+    .map((link) => `  ${entity} o|..o{ ${identifier(link.target, "related")} : "${quote(link.label)}"`);
+  return [...dagLines, ...otherLines];
 }
 
 export interface DiagramInput {
@@ -71,6 +113,92 @@ export interface DiagramInput {
   readonly schema: Record<string, unknown>;
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
+}
+
+export interface DiagramEngineSource {
+  readonly id: "likec4" | "mermaid" | "archify";
+  readonly label: string;
+  readonly format: "likec4" | "mermaid" | "archify";
+  readonly source: string;
+}
+
+function buildLikeC4Schema(input: DiagramInput): string {
+  const entity = identifier(input.prefix, "entity");
+  const links = relationTargets(input.prefix, input.schema, input.relations);
+  const targets = [...new Set(links.map((link) => identifier(link.target, "related")))];
+  const model = [
+    `  ${entity} = entity "${quote(input.prefix)}"`,
+    ...targets.filter((t) => t !== entity).map((t) => `  ${t} = entity "${quote(t)}"`),
+    ...links
+      .filter((link) => identifier(link.target, "related") !== entity)
+      .map((link) => `  ${entity} -> ${identifier(link.target, "related")} "${quote(link.label)}"`),
+  ];
+  return [
+    "specification {",
+    "  element entity",
+    "}",
+    "",
+    "model {",
+    ...model,
+    "}",
+    "",
+    "views {",
+    "  view index {",
+    `    title "${quote(input.prefix)}"`,
+    "    include *",
+    "  }",
+    "}",
+  ].join("\n");
+}
+
+function archifyRelationship(entity: string, link: { readonly target: string; readonly label: string }) {
+  return {
+    from: entity,
+    to: identifier(link.target, "related"),
+    label: link.label,
+    fromCardinality: "many",
+    toCardinality: "many",
+    fromOptional: true,
+    toOptional: true,
+  };
+}
+
+function buildArchifyErdSchema(input: DiagramInput): string {
+  const entity = identifier(input.prefix, "entity");
+  const types = fieldTypes(input.schema);
+  const links = relationTargets(input.prefix, input.schema, input.relations);
+  const related = [...new Set(links.map((link) => identifier(link.target, "related")))].filter((t) => t !== entity);
+  const entities = [
+    {
+      id: entity,
+      label: input.prefix,
+      row: 0,
+      col: 0,
+      attributes: input.fields.map((field) => ({
+        name: field.name,
+        type: types.get(field.name) ?? "text",
+      })),
+    },
+    ...related.map((id, index) => ({
+      id,
+      label: id,
+      row: index,
+      col: 1,
+      attributes: [],
+    })),
+  ];
+  return JSON.stringify(
+    {
+      schema_version: 1,
+      diagram_type: "erd",
+      meta: { title: input.prefix, locale: localization()?.language() ?? "en", output: "diagram.html" },
+      layout: { mode: "grid" },
+      entities,
+      relationships: links.map((link) => archifyRelationship(entity, link)),
+    },
+    null,
+    2,
+  );
 }
 
 export function buildSchemaDiagram(input: DiagramInput): string {
@@ -83,4 +211,12 @@ export function buildSchemaDiagram(input: DiagramInput): string {
   }
   lines.push("  }", ...relationLines(entity, input.prefix, input.schema, input.relations));
   return lines.join("\n");
+}
+
+export function buildSchemaDiagramEngines(input: DiagramInput): readonly DiagramEngineSource[] {
+  return [
+    { id: "likec4", label: "LikeC4", format: "likec4", source: buildLikeC4Schema(input) },
+    { id: "mermaid", label: "Mermaid", format: "mermaid", source: buildSchemaDiagram(input) },
+    { id: "archify", label: "Archify", format: "archify", source: buildArchifyErdSchema(input) },
+  ];
 }

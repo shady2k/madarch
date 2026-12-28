@@ -10,6 +10,8 @@
   "menu": "Коммиты",
   "rel-authoredBy:forward": "Автор",
   "rel-authoredBy:inverse": "Коммиты",
+  "rel-code.commit-repository:forward": "Коммит в репозитории",
+  "rel-code.commit-repository:inverse": "Содержит коммит",
   "rel-commit:forward": "Затрагивает",
   "rel-commit:inverse": "Коммит",
   "rel-contains:forward": "Содержит",

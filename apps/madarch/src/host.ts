@@ -1,6 +1,4 @@
-import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
-import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
-import { CODE_ENTITY_PERMISSIONS } from "./code-entities.ts";
+import { compositionPermissions } from "./entities.ts";
 
 export interface HostAccess {
   readonly principal: { readonly id: string };
@@ -14,6 +12,7 @@ export interface HostAccess {
 export interface Host {
   current(): HostAccess;
   subscribe(listener: (change?: { readonly workspaceId?: string; readonly principalId?: string }) => void): () => void;
+  setComposition?(resolve: (workspaceId: string) => ReadonlySet<string> | undefined): void;
   setWorkspace(workspaceId: string, notifyIfUnchanged?: boolean): void;
 }
 
@@ -34,15 +33,6 @@ const PLATFORM_PERMISSIONS = [
   "fill.write",
   "translation.write",
 ] as const;
-
-const LOCAL_PERMISSIONS = Object.freeze([
-  ...new Set([
-    ...PLATFORM_PERMISSIONS,
-    ...PRODUCT_MANAGEMENT_PRESET.permissions,
-    ...DEV_WORKSPACE_PRESET.permissions,
-    ...CODE_ENTITY_PERMISSIONS,
-  ]),
-]);
 
 const isNonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -101,7 +91,7 @@ function defaultAccess(interactive: boolean, initialWorkspaceId: string, signal:
     principal: Object.freeze({ id: "local" }),
     workspaceId: initialWorkspaceId,
     revision: "1",
-    permissions: LOCAL_PERMISSIONS,
+    permissions: PLATFORM_PERMISSIONS,
     opaque: undefined,
     signal,
   });
@@ -113,8 +103,20 @@ export function readHost(env: NodeJS.ProcessEnv, interactive = false, initialWor
   const fallback = defaultAccess(interactive, initialWorkspaceId, signal);
   let current = raw ? (parseAccess(raw, signal) ?? defaultAccess(false, "", signal)) : fallback;
   const listeners = new Set<(change?: { readonly workspaceId?: string; readonly principalId?: string }) => void>();
+  let composition: ((workspaceId: string) => ReadonlySet<string> | undefined) | undefined;
   return {
-    current: () => current,
+    setComposition(resolve) {
+      composition = resolve;
+    },
+    current: () =>
+      raw || !interactive
+        ? current
+        : {
+            ...current,
+            permissions: [
+              ...new Set([...PLATFORM_PERMISSIONS, ...compositionPermissions(composition?.(current.workspaceId))]),
+            ],
+          },
     subscribe(listener) {
       listeners.add(listener);
       return () => {

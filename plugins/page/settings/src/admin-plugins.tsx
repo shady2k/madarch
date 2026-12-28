@@ -14,6 +14,7 @@ type Props = {
   readonly context: UiComponentContext;
   readonly plugins: readonly PluginEntry[] | null;
   readonly onSaved: (nextPlugins: readonly PluginEntry[] | null) => void;
+  readonly headingId: string;
 };
 type FilterState = { readonly query: string; readonly facets: Readonly<Record<string, string>> };
 
@@ -91,9 +92,13 @@ function PluginControls({
   );
 }
 
+function PluginsHeader(props: Pick<Props, "context" | "headingId">): ReactElement {
+  const PageHeader = props.context.component<UiPageHeaderProps>("ui.page-header");
+  return <PageHeader id={props.headingId} title={t("plugins")} description={t("plugins-desc")} className="mb-3" />;
+}
+
 export function PluginsSection(props: Props): ReactElement {
   const { context, plugins } = props;
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Directory = context.component<UiPluginDirectoryProps>("ui.plugin-directory");
   const Alert = context.component<UiAlertProps>("ui.alert");
   const [filter, setFilter] = useState<FilterState>({ query: "", facets: {} });
@@ -102,7 +107,7 @@ export function PluginsSection(props: Props): ReactElement {
   const visible = all?.filter((plugin) => matches(plugin, filter)) ?? [];
   return (
     <section className={SECTION_CLS}>
-      <PageHeader variant="section" title={t("plugins")} description={t("plugins-desc")} className="mb-3" />
+      <PluginsHeader context={context} headingId={props.headingId} />
       {update.error ? <Alert variant="problem">{t("plugin-update-failed")}</Alert> : null}
       {all ? (
         <Directory
