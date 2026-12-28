@@ -1,3 +1,4 @@
+import { hasAutomationTopicInterest } from "@madarch/plugin-automation-storage";
 import { storageGrant } from "@madarch/plugin-postgres";
 import { graph, GRAPH_EVENTS, graphStorage } from "@madarch/contract-graph";
 import { platformEvents, queue, type ManifestEvent } from "@madarch/contract-queue";
@@ -48,7 +49,11 @@ function storageWiring(isPg: boolean, isEventRegistered?: (topic: string) => boo
     };
   }
   const receipts = createPostgresOperationReceipts();
-  const graphPlugin = createPostgresGraphStorage(true, isEventRegistered, live);
+  const graphPlugin = createPostgresGraphStorage(true, isEventRegistered, live, (tx, delivery) =>
+    delivery.subscriptionId === "automation.event"
+      ? hasAutomationTopicInterest(tx, delivery.event.workspaceId, delivery.event.topic)
+      : Promise.resolve(true),
+  );
   return {
     plugins: [graphPlugin, receipts],
     grants: {

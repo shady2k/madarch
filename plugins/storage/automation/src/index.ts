@@ -137,3 +137,13 @@ export function createPostgresAutomationStorage(live = false): Plugin {
     },
   };
 }
+
+/** Read active topic interest in the producer's transaction. Rules currently match all entity types. */
+export async function hasAutomationTopicInterest(
+  tx: Parameters<Parameters<Storage["transaction"]>[1]>[0],
+  workspaceId: string,
+  topic: string,
+): Promise<boolean> {
+  const result = await tx.query(SQL.activeTopicInterest, [workspaceId, topic]);
+  return result.rows.length > 0;
+}

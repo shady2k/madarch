@@ -6,6 +6,17 @@ import { stageAutomationEvents } from "./automation-events.ts";
 import { graphCommitted, stageGraphCommit } from "./live-events.ts";
 import * as SQL from "./statements.ts";
 type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
+type Route = (tx: StorageTx, delivery: Parameters<Queue["stage"]>[1][number]) => Promise<boolean>;
+function routedQueue(broker: Queue, tx: StorageTx, route: Route): Queue {
+  return {
+    ...broker,
+    async stage(handle, deliveries) {
+      const selected = [];
+      for (const delivery of deliveries) if (await route(tx, delivery)) selected.push(delivery);
+      if (selected.length) await broker.stage(handle, selected);
+    },
+  };
+}
 type Snapshot = { readonly revision: string; readonly items: readonly Justification[] };
 const MAX_CACHED_GRAPHS = 4;
 const MAX_CACHED_ROWS = 20_000;
@@ -167,6 +178,7 @@ function createPgGraphStorage(
   broker?: Queue,
   isEventRegistered?: (topic: string) => boolean,
   live?: PlatformEvents,
+  route?: Route,
 ): GraphStorage {
   const readTx = async (sig: AbortSignal, sql: string, params: unknown[]) =>
     (await query(svc, sig, sql, params)).map(toJustification);
@@ -174,7 +186,8 @@ function createPgGraphStorage(
     async transaction(scope, signal, work) {
       const res = await svc.transaction(signal, async (tx, handle) => {
         await tx.query(SQL.LOCK_GRAPH, ["madarch_graph", scope.graphId]);
-        await work(makeGraphTx(tx, handle, scope.graphId, svc, broker, isEventRegistered, live));
+        const routing = broker && route ? routedQueue(broker, tx, route) : broker;
+        await work(makeGraphTx(tx, handle, scope.graphId, svc, routing, isEventRegistered, live));
       });
       if (res.outcome === "rolled_back" && isRolledBackError(res.cause)) throw res.cause;
       return { outcome: res.outcome };
@@ -191,10 +204,16 @@ function createPgGraphStorage(
       svc.eventLog ? svc.eventLog.list({ workspaceId: sc.graphId, ...q }, sig) : Promise.resolve({ items: [] }),
   };
 }
+const migrationFailed = (error: unknown) =>
+  error instanceof MigrationChecksumMismatchError
+    ? error
+    : new Error("Graph storage migration failed", { cause: error });
+
 export function createPostgresGraphStorage(
   automationEvents = false,
   isEventRegistered?: (topic: string) => boolean,
   live = false,
+  route?: Route,
 ): Plugin {
   return {
     manifest: {
@@ -215,8 +234,7 @@ export function createPostgresGraphStorage(
         await run(SQL.REVISION_MIGRATION_ID, SQL.REVISION_MIGRATION_CHECKSUM, SQL.REVISION_DDL);
         await run(SQL.LOOKUP_INDEX_MIGRATION_ID, SQL.LOOKUP_INDEX_MIGRATION_CHECKSUM, SQL.LOOKUP_DDL);
       } catch (error) {
-        if (error instanceof MigrationChecksumMismatchError) throw error;
-        throw new Error("Graph storage migration failed", { cause: error });
+        throw migrationFailed(error);
       }
       ctx.provide(
         graphStorage,
@@ -225,6 +243,7 @@ export function createPostgresGraphStorage(
           automationEvents ? ctx.get(queue) : undefined,
           isEventRegistered,
           live ? ctx.get(platformEvents) : undefined,
+          route,
         ),
       );
     },

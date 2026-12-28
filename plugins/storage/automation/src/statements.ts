@@ -66,3 +66,6 @@ export const listProgress = `SELECT record FROM automation_progress
 export const activeTopicIndex = `CREATE INDEX automation_rules_active_topic
   ON automation_rules (workspace_id, (record #>> '{trigger,topic}'), revision)
   WHERE record->>'enabled' = 'true' AND record #>> '{trigger,topic}' IS NOT NULL`;
+
+export const activeTopicInterest = `SELECT revision FROM automation_rules
+  WHERE workspace_id = $1 AND record->>'enabled' = 'true' AND record #>> '{trigger,topic}' = $2 LIMIT 1`;
