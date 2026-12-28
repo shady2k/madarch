@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "dependencies",
   prefix: "feature",
+  sources: ["cucumber.gherkin"],
   catalogId: "local.feature",
   kind: "feature",
   title: t("title"),
