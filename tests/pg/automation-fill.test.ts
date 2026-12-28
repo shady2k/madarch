@@ -120,10 +120,12 @@ async function waitForRuleRuns(ops: Operations, ids: readonly string[]) {
 
 void test("PostgreSQL rules react to committed graph events and cron without a manual start", { timeout: 30000 }, () =>
   withRoot(async () => {
-    const { k } = prodKernel(crypto.randomUUID(), () => "");
+    const ws = crypto.randomUUID();
+    const { k } = prodKernel(ws, () => "", false, ["workspace.read", "workspace.write"]);
     try {
       await k.start();
       await k.use(operations, async (ops) => {
+        await ops.invoke("workspace.create", { name: `Auto Fill ${ws.slice(0, 8)}`, plugins: ["graph", "service"] });
         const ids: string[] = [];
         for (const trigger of [{ topic: "entity.created" }, { cron: "*/2 * * * * *", timeZone: "UTC" }]) {
           const result = (await ops.invoke("automation.rule.create", {
