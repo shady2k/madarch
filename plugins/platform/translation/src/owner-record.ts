@@ -19,6 +19,18 @@ export type Ctx = {
   readonly scopedInvoke?: Invoke;
 };
 export type OwnerBackend = {
+  batchTranslationOffset?: (scope: Scope, requestId: string, signal: AbortSignal) => Promise<number>;
+  checkpointBatchTranslation?: (scope: Scope, requestId: string, offset: number, signal: AbortSignal) => Promise<void>;
+  listBatchTranslationTargets?(
+    scope: Scope,
+    requestId: string,
+    offset: number,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<{
+    readonly items: readonly { id: string; entityType: string; version: number }[];
+    readonly nextOffset?: number;
+  }>;
   read(scope: Scope, query: Query, signal: AbortSignal): Promise<{ readonly items: readonly unknown[] }>;
   apply(
     scope: Scope,
@@ -35,11 +47,19 @@ export type OwnerOpSpec = {
   readonly permission: string;
   readonly entityKind: string;
   readonly mode: "read" | "write";
-  readonly inputSchema: {
-    readonly type: "object";
-    readonly additionalProperties: false;
-    readonly [keyword: string]: unknown;
-  };
+  readonly inputSchema:
+    | {
+        readonly type: "object";
+        readonly additionalProperties: false;
+        readonly [keyword: string]: unknown;
+      }
+    | {
+        readonly anyOf: readonly [
+          { readonly type: "object"; readonly additionalProperties: false; readonly [keyword: string]: unknown },
+          ...{ readonly type: "object"; readonly additionalProperties: false; readonly [keyword: string]: unknown }[],
+        ];
+        readonly [keyword: string]: unknown;
+      };
   readonly validate?: (raw: unknown) => boolean;
   readonly inputDescription: string;
   readonly inputExample: unknown;

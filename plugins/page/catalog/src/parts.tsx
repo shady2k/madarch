@@ -76,14 +76,14 @@ export function AreaMenu(p: MenuProps): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
   const Icon = p.context.component<UiIconProps>("ui.icon");
   return (
-    <div className="min-w-0">
+    <div className="contents min-[1180px]:block min-[1180px]:min-w-0">
       <Button
         variant="outline"
         size="sm"
         aria-expanded={p.open}
         aria-controls="catalog-area-menu"
         data-testid="catalog-area-toggle"
-        className="h-[var(--control-page)] max-w-full min-[1180px]:hidden"
+        className="col-start-1 row-start-1 h-[var(--control-page)] max-w-full justify-self-start min-[1180px]:hidden"
         onClick={p.onToggle}
       >
         <span className="truncate">{p.selectedLabel}</span>
@@ -91,7 +91,7 @@ export function AreaMenu(p: MenuProps): ReactElement {
       </Button>
       <Card
         variant="ruled"
-        className={p.open ? "mt-2 min-[1180px]:mt-0" : "hidden min-[1180px]:block"}
+        className={p.open ? "col-span-full row-start-2 mt-1 min-[1180px]:mt-0" : "hidden min-[1180px]:block"}
         content={<AreaOptions {...p} />}
       />
     </div>

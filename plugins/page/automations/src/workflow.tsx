@@ -192,7 +192,13 @@ export function WorkflowPage(props: ViewProps) {
     <RunDetails key={runId} ctx={ctx} b={b} page={page} id={id} rule={rule} runId={runId} />
   ) : (
     <>
-      <Header title={heading} actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />} />
+      <Header
+        title={heading}
+        {...(mode === "run"
+          ? { titleStyle: "sans", compact: true, actionsFirstOnMobile: true, className: "mb-4" }
+          : {})}
+        actions={<BackAction ctx={ctx} prefix={ctx.route?.[0]} id={id} mode={mode} />}
+      />
       <WorkflowContent props={props} rule={rule} mode={mode} />
     </>
   );
