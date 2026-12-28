@@ -59,14 +59,58 @@ function endpoints(row: Action | J) {
     v = f?.value;
   return f?.kind === "edge" && v && v.active !== false ? [v.fromId, v.toId].filter(text).map((id) => `node:${id}`) : [];
 }
-function batch(cs: Action[], prior: readonly J[], allows: EdgePolicy) {
+type BatchRejection = {
+  readonly outcome: "rolled_back";
+  readonly reason: "revoked_node" | "edge_blocked";
+  readonly gaps: readonly G.WriteGap[];
+};
+const revokedGap = (entityId: string, fix: string): BatchRejection => ({
+  outcome: "rolled_back",
+  reason: "revoked_node",
+  gaps: [{ code: "revoked_node", entityId, fix }],
+});
+const labelOf = (value: unknown) => (text(value) ? value : "unknown");
+const edgeBlockedGap = (entityId: string, rel: unknown, from: unknown, to: unknown): BatchRejection => ({
+  outcome: "rolled_back",
+  reason: "edge_blocked",
+  gaps: [
+    {
+      code: "edge_blocked",
+      entityId,
+      fix: `Relation ${labelOf(rel)} is not allowed between ${labelOf(from)} and ${labelOf(to)}.`,
+    },
+  ],
+});
+function blockedRejection(r: J, state: ReadonlyMap<string, J>, allows: EdgePolicy): BatchRejection | undefined {
+  const endpointIds = r.revokedAt ? [] : endpoints(r);
+  if (!endpointIds.length) return undefined;
+  const nodes = endpointIds.map((id) => state.get(id));
+  const revokedIndex = nodes.findIndex((n) => n?.revokedAt);
+  if (revokedIndex >= 0)
+    return revokedGap(
+      r.id,
+      `Endpoint ${endpointIds[revokedIndex] ?? r.id} is deleted/revoked and cannot be linked. Use a live node ID.`,
+    );
+  const [from, to] = nodes.map((n) => body(n)?.entityType);
+  const rel = body(r)?.relationType;
+  return allows(rel, from, to) ? undefined : edgeBlockedGap(r.id, rel, from, to);
+}
+function batch(cs: Action[], prior: readonly J[], allows: EdgePolicy): { rows: J[] } | BatchRejection {
   const state = new Map(prior.map((r) => [r.id, r]));
   for (const c of cs) {
-    if (c.action === "upsert" && c.id.startsWith("node:") && state.get(c.id)?.revokedAt) return undefined;
+    if (c.action === "upsert" && c.id.startsWith("node:") && state.get(c.id)?.revokedAt)
+      return revokedGap(
+        c.id,
+        `Node ${c.id} was deleted/revoked and cannot be recreated with the same ID. Use a new ID.`,
+      );
     state.set(c.id, transition(c, state.get(c.id)));
   }
   const rows = [...new Set(cs.map((c) => state.get(c.id)))].filter((r) => r !== undefined);
-  return rows.some((r) => blocked(r, state, allows)) ? undefined : rows;
+  for (const r of rows) {
+    const rejection = blockedRejection(r, state, allows);
+    if (rejection) return rejection;
+  }
+  return { rows };
 }
 const explicitApproval = (value: Rec, patch: Rec) => {
   const field = value.entityType === "statement" ? "acceptance" : value.entityType === "adr" ? "status" : undefined;
@@ -101,8 +145,9 @@ async function checkedBatch(
   policy?: NodeWritePolicy,
   approval?: Guard,
 ) {
-  let rows = batch(changes, prior, allows);
-  if (!rows) return { outcome: "rolled_back" } as const;
+  const applied = batch(changes, prior, allows);
+  if (!("rows" in applied)) return applied;
+  let rows = applied.rows;
   if (authorizedOwner(scope)) rows = rows.map((row) => ownerFact(scope, row, approval));
   rows = await markCoverageGaps(tx, rows, policy);
   const gaps = [
@@ -110,11 +155,6 @@ async function checkedBatch(
     ...(await validateEvidence(tx, scope, rows, deferredStatements)),
   ];
   return gaps.length ? ({ outcome: "rolled_back", gaps } as const) : { rows };
-}
-function blocked(r: J, state: ReadonlyMap<string, J>, allows: EdgePolicy) {
-  const nodes = r.revokedAt ? [] : endpoints(r).map((id) => state.get(id));
-  const [from, to] = nodes.map((n) => body(n)?.entityType);
-  return nodes.length > 0 && (nodes.some((n) => n?.revokedAt) || !allows(body(r)?.relationType, from, to));
 }
 function transition(c: Action, row?: J): J {
   if (c.action === "support" && row) throw bad("Support already exists");
