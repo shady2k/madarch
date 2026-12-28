@@ -25,7 +25,7 @@ export interface ConnectionOptions {
   readonly cachePath: (workspace: string, source: string) => string;
   readonly store: {
     list(workspace: string): readonly unknown[];
-    update(workspace: string, change: (items: readonly unknown[]) => readonly unknown[]): void;
+    update(workspace: string, change: (items: readonly unknown[]) => readonly unknown[]): void | Promise<void>;
   };
   readonly enabled: (workspace: string, type: string) => boolean;
   readonly folders?: (path: string | undefined, signal: AbortSignal) => Promise<SourceFolderListing>;
@@ -86,7 +86,7 @@ export function createConnections(options: ConnectionOptions, connectors: Readon
     const connector = connectors.get(source.type);
     if (!connector) throw new Error("Source type unavailable");
     await connector.remove(options.cachePath(workspace, id));
-    options.store.update(workspace, (items) => items.filter((item) => (item as SourceConnection).id !== id));
+    await options.store.update(workspace, (items) => items.filter((item) => (item as SourceConnection).id !== id));
   }
   return {
     provider: providerFor(options, connectors, connectWith(options, connectors, available), remove),
@@ -125,7 +125,7 @@ function connectWith(
       signal.throwIfAborted();
       available(workspace, type);
       const source = { id, type, location, inspection };
-      options.store.update(workspace, (items) => [...items, source]);
+      await options.store.update(workspace, (items) => [...items, source]);
       return { outcome: "committed", value: publicItem(source, connectors) };
     } catch (error) {
       await connector.remove(cache).catch(() => undefined);
