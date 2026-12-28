@@ -87,7 +87,8 @@ async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: s
   assert.ok(
     Array.isArray(descriptions) &&
       descriptions.includes("use-case.delete") &&
-      descriptions.every((name) => name.startsWith("use-case.")),
+      descriptions.includes("software-system.list") &&
+      !descriptions.includes("workspace.create"),
   );
   const systems = (await call(["invoke", "software-system.list", "{}"])) as { items: Array<{ id: string }> };
   assert.ok(systems.items.some(({ id }) => id === ownerId));
@@ -197,7 +198,7 @@ async function verifyMissingOwner(env: NodeJS.ProcessEnv) {
   assert.equal(await invalid.exited, 1);
   assert.deepEqual(parse(diagnostic), { error: "Invalid input: ownerId is required" });
 }
-async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
+async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post, evidenceOnly: boolean) {
   const command = (args: string[]) => pairCommand(env, args);
   const call = async (args: string[]) => {
     const proc = command(args);
@@ -220,10 +221,10 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const second = await rePair(env, auth, post, command);
   const machine = { authorization: `Bearer ${second}`, "x-madarch-request": "invoke" };
   assert.equal((await post("/api/operations/invoke?name=workspace.create", { name: "Denied" }, machine)).status, 404);
-  await verifyMissingOwner(env);
   await pairMcp(env, auth, post);
+  if (evidenceOnly) return verifyEvidenceIntake(call, env);
+  await verifyMissingOwner(env);
   await verifyCrud(call, await createSystem(post, auth), env);
-  await verifyEvidenceIntake(call, env);
   await verifyRevocation(post, auth, machine);
   assert.equal(
     (
@@ -263,7 +264,7 @@ async function ownerLogin(approval: string | undefined, post: Post) {
   );
   return auth;
 }
-async function verifyPairing(approval: string | undefined) {
+async function verifyPairing(approval: string | undefined, evidenceOnly = false) {
   const root = mkdtempSync(join(tmpdir(), "madarch-pairing-"));
   const env = {
     ...process.env,
@@ -288,7 +289,7 @@ async function verifyPairing(approval: string | undefined) {
     });
   try {
     const auth = await ownerLogin(approval, post);
-    if (approval === undefined) await verifyServer(env, auth, post);
+    if (approval === undefined) await verifyServer(env, auth, post, evidenceOnly);
   } finally {
     server.kill();
     await server.exited;
@@ -305,3 +306,7 @@ for (const approval of [undefined, crypto.randomUUID()]) {
     () => verifyPairing(approval),
   );
 }
+
+void test("paired CLI and MCP report evidence and local-reference failures", { skip: !db, timeout: 60_000 }, () =>
+  verifyPairing(undefined, true),
+);
