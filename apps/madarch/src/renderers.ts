@@ -22,6 +22,23 @@ export const rendererGrants = {
   },
 };
 
+function validatePreviewSource(source: string): void {
+  const model = JSON.parse(source) as {
+    meta?: { repository?: unknown };
+    entities?: unknown;
+    components?: unknown;
+  };
+  if (
+    model.meta?.repository ||
+    [model.entities, model.components].some(
+      (nodes) =>
+        Array.isArray(nodes) && nodes.some((node: unknown) => node && typeof node === "object" && "sources" in node),
+    )
+  ) {
+    throw new Error("Repository evidence is not supported by diagram previews");
+  }
+}
+
 function archifyPreview(): Plugin {
   const binding = { owner: "archify-preview", prefix: "archify" };
   return {
@@ -43,21 +60,7 @@ function archifyPreview(): Plugin {
               inputSchema: archifyPreviewInput,
               async handler(input, context) {
                 const source = (input as { source: string }).source;
-                const model = JSON.parse(source) as {
-                  meta?: { repository?: unknown };
-                  entities?: unknown;
-                  components?: unknown;
-                };
-                if (
-                  model.meta?.repository ||
-                  [model.entities, model.components].some(
-                    (nodes) =>
-                      Array.isArray(nodes) &&
-                      nodes.some((node: unknown) => node && typeof node === "object" && "sources" in node),
-                  )
-                ) {
-                  throw new Error("Repository evidence is not supported by diagram previews");
-                }
+                validatePreviewSource(source);
                 const result = await engine.render({ format: "archify", source, timeoutMs: 5000 }, context.signal);
                 if (result.status !== "ok" || !result.html) throw new Error("Archify rendering failed");
                 return { html: result.html };

@@ -84,17 +84,24 @@ async function loadBlocks(
   return { items: parseRawBodyItems(result), statements: Array.isArray(result?.statements) ? result.statements : [] };
 }
 
+function bodyItemFormat(
+  entity: Readonly<Record<string, unknown>>,
+  entry: UiObjectSchema["bodyFields"][number],
+): string {
+  const format = entry.formatField ? entity[entry.formatField] : undefined;
+  return typeof format === "string" && format ? format : entry.format;
+}
+
 function fieldBodyItems(entity: Readonly<Record<string, unknown>>, schema: UiObjectSchema): UiBodyItem[] {
   const out: UiBodyItem[] = [];
   for (const entry of schema.bodyFields) {
     const val = entity[entry.field];
     if (val !== undefined && val !== null && isJsonValue(val)) {
-      const format = entry.formatField ? entity[entry.formatField] : undefined;
       const participants = entry.participantsField ? entity[entry.participantsField] : undefined;
       out.push({
         kind: "value",
         id: entry.field,
-        format: typeof format === "string" && format ? format : entry.format,
+        format: bodyItemFormat(entity, entry),
         value: val,
         ...(participants !== undefined && isJsonValue(participants) ? { sequenceParticipants: participants } : {}),
       });

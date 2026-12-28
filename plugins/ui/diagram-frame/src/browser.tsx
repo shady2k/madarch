@@ -293,6 +293,7 @@ function EngineSwitch(p: {
           value={p.activeEngine.id}
           options={menuOptions}
           onChange={p.onEngineSelect}
+          className="h-7 gap-1 px-1.5"
           testId="diagram-engine-menu"
         />
       </div>
@@ -317,8 +318,12 @@ function EngineAndModeSwitches(p: {
         activeEngine={p.activeEngine}
         onEngineSelect={p.onEngineSelect}
       />
-      {p.engines.length > 1 ? <ToolbarDivider /> : null}
-      <div className="shrink-0 [&_.dg-seg-options]:flex-nowrap [&_.dg-seg-options>button]:px-2 sm:[&_.dg-seg-options>button]:px-2.5">
+      {p.engines.length > 1 ? (
+        <div className="hidden sm:flex">
+          <ToolbarDivider />
+        </div>
+      ) : null}
+      <div className="shrink-0 [&_.dg-seg-options]:flex-nowrap [&_.dg-seg-options>button]:px-1.5 sm:[&_.dg-seg-options>button]:px-2.5">
         <SegmentedSwitch
           context={p.context}
           label={t("mode-label")}
@@ -337,38 +342,24 @@ function EngineAndModeSwitches(p: {
   );
 }
 
-function MobileZoomRow({
-  context,
-  state,
-}: {
-  readonly context: Ui.UiComponentContext;
-  readonly state: FrameState;
-}): ReactElement {
-  const [percent] = ZOOM[state.zoomState.step] ?? ZOOM[NORMAL];
+function MobileZoom({ context, state }: Pick<FrameHeaderProps, "context" | "state">): ReactElement {
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
+  const Icon = context.hasReactComponent?.("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
+  const actual = state.zoomState.mode === "actual";
+  const label = actual ? t("fit") : t("actual-size");
   return (
-    <div
-      className="flex min-w-0 items-center justify-between gap-2 border-t border-line/60 px-2 py-1 sm:hidden"
-      data-testid="diagram-mobile-zoom"
+    <Button
+      variant="ghost"
+      size="sm"
+      className="shrink-0 px-1 sm:hidden"
+      aria-label={label}
+      title={label}
+      onClick={() => {
+        state.setZoomState(actual ? INITIAL : ACTUAL_NORMAL);
+      }}
     >
-      <output className="text-meta tabular-nums text-secondary">
-        {state.zoomState.mode === "actual" ? `${String(percent)}%` : t("fit")}
-      </output>
-      <div className="shrink-0 [&_.dg-seg-options]:flex-nowrap [&_.dg-seg-options>button]:px-2">
-        <SegmentedSwitch
-          context={context}
-          label={t("zoom-in")}
-          value={state.zoomState.mode}
-          options={[
-            { value: "fit", label: t("fit") },
-            { value: "actual", label: t("actual-size-short") },
-          ]}
-          onChange={(next) => {
-            state.setZoomState(next === "actual" ? ACTUAL_NORMAL : INITIAL);
-          }}
-          testId="diagram-mobile-zoom-switch"
-        />
-      </div>
-    </div>
+      {Icon ? <Icon name="search" size={14} /> : <span className="text-meta">{label}</span>}
+    </Button>
   );
 }
 
@@ -382,11 +373,19 @@ interface FrameHeaderProps {
 
 function FrameActions({ context, props, state, showZoom, allowFullscreen }: FrameHeaderProps): ReactElement {
   return (
-    <div className="flex shrink-0 items-center gap-1 sm:min-w-0 sm:flex-wrap sm:gap-1.5">
+    <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
       {showZoom ? (
-        <div className="hidden sm:flex">
-          <ZoomToolbar context={context} state={state.zoomState} setState={state.setZoomState} boxRef={state.boxRef} />
-        </div>
+        <>
+          <MobileZoom context={context} state={state} />
+          <div className="hidden sm:flex">
+            <ZoomToolbar
+              context={context}
+              state={state.zoomState}
+              setState={state.setZoomState}
+              boxRef={state.boxRef}
+            />
+          </div>
+        </>
       ) : null}
       <DiagramExportButton
         context={context}
@@ -405,8 +404,8 @@ function FrameActions({ context, props, state, showZoom, allowFullscreen }: Fram
 function FrameHeader(p: FrameHeaderProps): ReactElement {
   return (
     <div className="min-w-0 border-b border-line bg-[var(--surface-subtle)]" data-testid="diagram-frame-header">
-      <div className="flex min-w-0 flex-nowrap items-center justify-between gap-1.5 px-2 py-1.5 sm:flex-wrap sm:gap-2 sm:px-3 sm:py-2">
-        <div className="flex min-w-0 items-center gap-1.5 sm:flex-wrap sm:gap-2">
+      <div className="flex min-w-0 flex-nowrap items-center justify-between gap-1.5 overflow-x-auto px-2 py-1.5 sm:gap-2 sm:px-3 sm:py-2">
+        <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:shrink sm:gap-2">
           {!p.props.hideTitle ? (
             <span className="hidden truncate text-small font-medium text-ink sm:inline">{p.props.title}</span>
           ) : null}
@@ -423,7 +422,6 @@ function FrameHeader(p: FrameHeaderProps): ReactElement {
         </div>
         <FrameActions {...p} />
       </div>
-      {p.showZoom ? <MobileZoomRow context={p.context} state={p.state} /> : null}
     </div>
   );
 }

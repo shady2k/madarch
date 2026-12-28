@@ -62,7 +62,9 @@ function RenderedBlock({
       block.className = "m-0 whitespace-pre-wrap break-words font-sans text-body text-ink";
     }
     ref.current?.replaceChildren(block);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+    };
   }, [format, source, renderBlock, interactive, invoke]);
 
   return <div ref={ref} className="ui-reading-content reading" data-compact={compact || undefined} />;

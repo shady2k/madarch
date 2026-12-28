@@ -133,9 +133,16 @@ function renderListValue(
   return renderMarkdown(context, "markdown", md ?? source, title);
 }
 
+const EMBEDDED_FORMATS = ["mermaid", "archify", "likec4", "sequence"] as const;
+type EmbeddedFormat = (typeof EMBEDDED_FORMATS)[number];
+
+function isEmbeddedFormat(format: string): format is EmbeddedFormat {
+  return EMBEDDED_FORMATS.some((candidate) => candidate === format);
+}
+
 function renderEmbeddedValue(
   context: UiComponentContext,
-  format: "mermaid" | "archify" | "likec4" | "sequence",
+  format: EmbeddedFormat,
   source: string,
   title: string | undefined,
   strict: boolean | undefined,
@@ -236,7 +243,7 @@ export function FormatValue({
 }): ReactElement {
   if (isRecordList(format, context)) return renderRecordList(context, value, title, columnLabel);
   const source = typeof value === "string" ? value : safeText(value);
-  if (format === "mermaid" || format === "archify" || format === "likec4" || format === "sequence") {
+  if (isEmbeddedFormat(format)) {
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent);
   }
   if (format === "label-list" || format === "step-list") {

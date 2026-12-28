@@ -1,3 +1,4 @@
+import { localization } from "@madarch/contract-i18n";
 import { record } from "@madarch/contract-ui";
 import type { CatalogRelation } from "./presentation.ts";
 
@@ -66,35 +67,45 @@ function relationTargets(
   return out;
 }
 
+function relationLabel(labels: ReadonlyMap<string, string>, id: string): string {
+  return quote(labels.get(id) ?? id);
+}
+
+function dagRelationLines(
+  entity: string,
+  schema: Record<string, unknown>,
+  labels: ReadonlyMap<string, string>,
+  included: Set<string>,
+): string[] {
+  const dependencies = record(schema.dag)?.dependencies;
+  if (!Array.isArray(dependencies)) return [];
+  const lines: string[] = [];
+  for (const entry of dependencies) {
+    const dependency = record(entry);
+    if (!dependency || typeof dependency.relationType !== "string") continue;
+    const id = dependency.relationType;
+    included.add(id);
+    const style = dependency.requiredForFillOnly ? "o|..o{" : "||--o{";
+    for (const target of kindsOf(dependency.targets)) {
+      lines.push(`  ${identifier(target, "related")} ${style} ${entity} : "${relationLabel(labels, id)}"`);
+    }
+  }
+  return lines;
+}
+
 function relationLines(
   entity: string,
   prefix: string,
   schema: Record<string, unknown>,
   relations: readonly CatalogRelation[],
 ): readonly string[] {
-  const endpoints = record(record(schema.relations)?.endpoints) ?? {};
-  const labels = new Map(relations.map((rel) => [rel.id, rel.label]));
-  const ids = new Set([...Object.keys(endpoints), ...labels.keys()]);
-  const lines: string[] = [];
-  const dependencies = record(schema.dag)?.dependencies;
-  if (Array.isArray(dependencies)) {
-    for (const entry of dependencies) {
-      const dep = record(entry);
-      const id = dep?.relationType;
-      if (!dep || typeof id !== "string") continue;
-      ids.delete(id);
-      const style = dep.requiredForFillOnly ? "o|..o{" : "||--o{";
-      for (const target of kindsOf(dep.targets))
-        lines.push(`  ${identifier(target, "related")} ${style} ${entity} : "${quote(labels.get(id) ?? id)}"`);
-    }
-  }
-  for (const id of ids) {
-    const target = relationTarget(prefix, endpoints[id]);
-    if (!target) continue;
-    const label = labels.get(id) ?? id;
-    lines.push(`  ${entity} o|..o{ ${identifier(target, "related")} : "${quote(label)}"`);
-  }
-  return lines;
+  const included = new Set<string>();
+  const labels = new Map(relations.map((relation) => [relation.id, relation.label]));
+  const dagLines = dagRelationLines(entity, schema, labels, included);
+  const otherLines = relationTargets(prefix, schema, relations)
+    .filter((link) => !included.has(link.id))
+    .map((link) => `  ${entity} o|..o{ ${identifier(link.target, "related")} : "${quote(link.label)}"`);
+  return [...dagLines, ...otherLines];
 }
 
 export interface DiagramInput {
@@ -140,6 +151,18 @@ function buildLikeC4Schema(input: DiagramInput): string {
   ].join("\n");
 }
 
+function archifyRelationship(entity: string, link: { readonly target: string; readonly label: string }) {
+  return {
+    from: entity,
+    to: identifier(link.target, "related"),
+    label: link.label,
+    fromCardinality: "many",
+    toCardinality: "many",
+    fromOptional: true,
+    toOptional: true,
+  };
+}
+
 function buildArchifyErdSchema(input: DiagramInput): string {
   const entity = identifier(input.prefix, "entity");
   const types = fieldTypes(input.schema);
@@ -164,23 +187,14 @@ function buildArchifyErdSchema(input: DiagramInput): string {
       attributes: [],
     })),
   ];
-  const relationships = links.map((link) => ({
-    from: entity,
-    to: identifier(link.target, "related"),
-    label: link.label,
-    fromCardinality: "many",
-    toCardinality: "many",
-    fromOptional: true,
-    toOptional: true,
-  }));
   return JSON.stringify(
     {
       schema_version: 1,
       diagram_type: "erd",
-      meta: { title: input.prefix, output: "diagram.html" },
+      meta: { title: input.prefix, locale: localization()?.language() ?? "en", output: "diagram.html" },
       layout: { mode: "grid" },
       entities,
-      relationships,
+      relationships: links.map((link) => archifyRelationship(entity, link)),
     },
     null,
     2,

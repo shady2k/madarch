@@ -135,8 +135,8 @@ export async function startBrowserServer(
     env: serverEnv(port, homeDir, pgUrl, extraEnv),
     stdio: ["ignore", "pipe", "pipe"],
   });
-  proc.stdout?.resume();
-  proc.stderr?.resume();
+  proc.stdout.resume();
+  proc.stderr.resume();
   await waitForHealth(url, Date.now() + 25_000);
   const cookie = ownerSession(url);
   return {
@@ -222,6 +222,17 @@ function createPipeRpc(writer: NodeJS.WritableStream, reader: NodeJS.ReadableStr
     });
 }
 
+function cdpWaitFor(evalJs: CdpPage["evalJs"]): CdpPage["waitFor"] {
+  return async (predicateJs, timeoutMs = 10_000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (await evalJs<boolean>(`Boolean(${predicateJs})`)) return;
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    throw new Error(`waitFor timed out: ${predicateJs}`);
+  };
+}
+
 function buildCdpPage(
   send: (m: string, p?: Record<string, unknown>) => Promise<unknown>,
   close: () => Promise<void>,
@@ -246,14 +257,7 @@ function buildCdpPage(
       fs.writeFileSync(path, Buffer.from(data, "base64"));
     },
     evalJs,
-    waitFor: async (predicateJs, timeoutMs = 10_000) => {
-      const deadline = Date.now() + timeoutMs;
-      while (Date.now() < deadline) {
-        if (await evalJs<boolean>(`Boolean(${predicateJs})`)) return;
-        await new Promise((r) => setTimeout(r, 80));
-      }
-      throw new Error(`waitFor timed out: ${predicateJs}`);
-    },
+    waitFor: cdpWaitFor(evalJs),
     clickPoint: async (x, y) => {
       await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
