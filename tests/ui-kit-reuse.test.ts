@@ -221,3 +221,26 @@ test("page data cannot mount the underlying table or old log viewer directly", (
     }),
   ).toEqual(["ui-arch/page-collection-view", "ui-arch/page-collection-view"]);
 });
+
+test("forbids role=status, role=alert, and aria-live on raw HTML in page and view but allows them in plugins/ui", () => {
+  expect(
+    rules({
+      [HOME]: `<p role="status">Loading</p>;`,
+      "plugins/page/home/src/err.tsx": `<div role="alert">Error</div>;`,
+      "plugins/page/home/src/live.tsx": `<span aria-live="polite">Saved</span>;`,
+      "plugins/view/sample/src/a.tsx": `<p role="status">Empty</p>;`,
+    }),
+  ).toEqual([
+    "ui-arch/no-handrolled-visual",
+    "ui-arch/no-handrolled-visual",
+    "ui-arch/no-handrolled-visual",
+    "ui-arch/no-handrolled-visual",
+  ]);
+  expect(
+    rules({
+      "plugins/ui/alert/src/index.ts": `const a = { slot: "component", componentId: "ui.alert" };`,
+      "plugins/ui/alert/src/browser.tsx": `<div role="alert" aria-live="assertive"><span role="status">ok</span></div>;`,
+      [HOME]: `context.component("ui.alert");`,
+    }),
+  ).toEqual([]);
+});

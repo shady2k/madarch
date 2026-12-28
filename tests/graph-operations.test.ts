@@ -22,6 +22,8 @@ import { createMcp } from "../plugins/interface/mcp/src/index.ts";
 
 interface Hooks {
   loseNextConfirmation?: boolean;
+  onFields?: (fields: readonly string[]) => void;
+  onRead?: (ids?: readonly string[]) => void;
   onBeforeCommit?: () => Promise<void>;
 }
 
@@ -101,6 +103,25 @@ function hostFixture() {
     },
   };
 }
+function fixtureNodeReader(
+  rows: Map<string, Map<string, Justification>>,
+  hooks: Hooks,
+): NonNullable<GraphStorage["readNodes"]> {
+  return (scope, type, signal, fields) => {
+    signal.throwIfAborted();
+    hooks.onFields?.(fields?.map(({ field }) => field) ?? []);
+    return Promise.resolve(
+      [...(rows.get(scope.graphId)?.values() ?? [])].filter(({ fact }) => {
+        const { kind, value } = fact as { kind: string; value: Record<string, unknown> };
+        return (
+          kind === "node" &&
+          (type === undefined || type === value.entityType) &&
+          (fields ?? []).every(({ field, value: expected }) => value[field] === expected)
+        );
+      }),
+    );
+  };
+}
 function createMemoryStorage(hooks: Hooks = {}): GraphStorage {
   const queues = new Map<string, Promise<void>>();
   const [rows, receipts] = [new Map<string, Map<string, Justification>>(), new Map<string, Map<string, string>>()];
@@ -124,7 +145,18 @@ function createMemoryStorage(hooks: Hooks = {}): GraphStorage {
         next.release();
       }
     },
+    getByIds(scope, ids) {
+      hooks.onRead?.(ids);
+      return Promise.resolve(
+        ids.flatMap((id) => {
+          const row = rows.get(scope.graphId)?.get(id);
+          return row ? [row] : [];
+        }),
+      );
+    },
+    readNodes: fixtureNodeReader(rows, hooks),
     read(scope, signal) {
+      hooks.onRead?.();
       signal.throwIfAborted();
       return Promise.resolve([...(rows.get(scope.graphId)?.values() ?? [])]);
     },
@@ -310,3 +342,208 @@ void test("operations.invoke preserves the graph.apply depth limit over MCP HTTP
     await kernel.stop();
   }
 });
+
+const adrNineSeed = [
+  {
+    kind: "support",
+    value: {
+      id: "sup-adr-9",
+      validFrom: T0,
+      fact: {
+        kind: "node",
+        value: {
+          id: "adr-0009",
+          entityType: "adr",
+          identifier: "ADR-0009",
+          title: "Storage",
+          description: "Storage decision",
+          version: 1,
+        },
+      },
+    },
+  },
+];
+
+void test("graph.search returns identifier as key and graph.show/text resolve it (adr)", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      assert.deepEqual(await ops.invoke("graph.apply", { requestId: "seed-adr-9", changes: adrNineSeed }), {
+        outcome: "committed",
+      });
+      const res = (await ops.invoke("graph.search", { type: "adr" })) as {
+        items: Array<{ id: string; key: string | null }>;
+      };
+      assert.deepEqual(
+        res.items.map((item) => ({ id: item.id, key: item.key })),
+        [{ id: "adr-0009", key: "ADR-0009" }],
+      );
+      const shown = (await ops.invoke("graph.show", { id: "ADR-0009" })) as {
+        status: string;
+        id: string;
+        key: string | null;
+      };
+      assert.deepEqual(
+        { status: shown.status, id: shown.id, key: shown.key },
+        { status: "found", id: "adr-0009", key: "ADR-0009" },
+      );
+      const text = (await ops.invoke("graph.text", { id: "ADR-0009" })) as {
+        status: string;
+        id: string;
+        field: string;
+        text: string;
+      };
+      assert.deepEqual(
+        { status: text.status, id: text.id, field: text.field, text: text.text },
+        { status: "found", id: "adr-0009", field: "description", text: "Storage decision" },
+      );
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("graph.text resolves ID and identifier without reading the full graph", async () => {
+  const reads: (readonly string[] | undefined)[] = [];
+  const fields: (readonly string[])[] = [];
+  const kernel = makeStack(hostFixture(), {
+    onRead: (ids) => void reads.push(ids),
+    onFields: (names) => void fields.push(names),
+  });
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      await ops.invoke("graph.apply", {
+        requestId: "seed-text-target",
+        changes: adrNineSeed,
+      });
+      reads.length = 0;
+      for (const id of ["adr-0009", "ADR-0009"]) {
+        const result = (await ops.invoke("graph.text", { id })) as { text?: string };
+        assert.equal(result.text, "Storage decision");
+      }
+      assert.deepEqual(reads, [["node:adr-0009"], ["node:ADR-0009"]]);
+      assert.deepEqual(fields, [["id"], ["id"], ["key"], ["identifier"]]);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("summary-only graph.show reads the canonical node without a graph snapshot", async () => {
+  const reads: (readonly string[] | undefined)[] = [];
+  const kernel = makeStack(hostFixture(), { onRead: (ids) => void reads.push(ids) });
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      await ops.invoke("graph.apply", {
+        requestId: "seed-target",
+        changes: adrNineSeed.map((change) => ({ ...change, value: { ...change.value, id: "node:adr-0009" } })),
+      });
+      reads.length = 0;
+      assert.deepEqual(await ops.invoke("graph.show", { id: "adr-0009", include: [] }), {
+        status: "found",
+        id: "adr-0009",
+        type: "adr",
+        key: "ADR-0009",
+        title: "Storage",
+        freshness: { verifiedAt: null, commitSha: null },
+      });
+      assert.deepEqual(reads, [["node:adr-0009"]]);
+      reads.length = 0;
+      const alias = await ops.invoke("graph.show", { id: "ADR-0009", include: [] });
+      assert.equal((alias as { status: string }).status, "found");
+      assert.deepEqual(reads, [["node:ADR-0009"], undefined]);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+type BatchPage = { items: { id: string; node: unknown }[]; processed: number; total: number; hasMore: boolean };
+
+const batchSeedIds = ["first", "second", "oversized"];
+const batchSeedChanges = batchSeedIds.map((id, index) => ({
+  kind: "support",
+  value: {
+    id: `node:${id}`,
+    validFrom: T0,
+    fact: { kind: "node", value: { id, fields: { text: "я".repeat(index === 2 ? 40_000 : 20_000) } } },
+  },
+}));
+
+void test("graph.batch_get preserves order and bounds UTF-8 response bytes across projected cards", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const changes = batchSeedChanges;
+      assert.deepEqual(await ops.invoke("graph.apply", { requestId: "batch-seed", changes }), { outcome: "committed" });
+      const input = { ids: ["missing", ...batchSeedIds], fields: ["text"] };
+      const result = (await ops.invoke("graph.batch_get", input)) as BatchPage;
+      assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 64 * 1024);
+      assert.equal(result.hasMore, true);
+      assert.equal(result.processed, 2);
+      assert.equal(result.total, 4);
+      assert.deepEqual(
+        result.items.map(({ id }) => id),
+        ["missing", "first"],
+      );
+      assert.equal(result.items[0]?.node, null);
+      const next = (await ops.invoke("graph.batch_get", {
+        ...input,
+        ids: input.ids.slice(result.processed),
+      })) as typeof result;
+      assert.equal(next.hasMore, true);
+      assert.deepEqual(
+        next.items.map(({ id }) => id),
+        ["second"],
+      );
+      const oversized = (await ops.invoke("graph.batch_get", { ...input, ids: ["oversized"] })) as typeof result;
+      assert.equal(oversized.hasMore, false);
+      assert.equal(oversized.processed, 1);
+      assert.deepEqual(oversized.items, [{ status: "too_large", node: null }]);
+      await assert.rejects(
+        () => ops.invoke("graph.batch_get", { ids: Array<string>(101).fill("first") }),
+        /Invalid input/,
+      );
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("graph.schema paginates across GRAPH_DEFAULT_LIMIT and GRAPH_MAX_LIMIT snapshots", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const total = 520;
+      const changes = Array.from({ length: total }, (_, i) => ({
+        kind: "support" as const,
+        value: {
+          id: `node:adr-${String(i)}`,
+          validFrom: T0,
+          fact: { kind: "node", value: { id: `adr-${String(i)}`, entityType: "adr", title: `ADR ${String(i)}` } },
+        },
+      }));
+      assert.deepEqual(await ops.invoke("graph.apply", { requestId: "seed-many", changes }), { outcome: "committed" });
+      const schema = (await ops.invoke("graph.schema", {})) as { types: { type: string; count: number }[] };
+      assert.deepEqual(
+        schema.types.map(({ type, count }) => ({ type, count })),
+        [{ type: "adr", count: total }],
+      );
+      const search = (await ops.invoke("graph.search", { type: "adr", query: "ADR 519" })) as {
+        items: { id: string }[];
+      };
+      assert.deepEqual(
+        search.items.map((item) => item.id),
+        ["adr-519"],
+      );
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
