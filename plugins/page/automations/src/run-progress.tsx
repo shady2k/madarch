@@ -1,11 +1,13 @@
 import { localization } from "@madarch/contract-i18n";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import {
   staticCollection,
   type UiButtonProps,
   type UiCollectionViewProps,
   type UiComponentContext,
+  type UiComponentType,
   type UiDependencyViewProps,
+  type UiDependencyNode,
   type UiProgressBreakdownProps,
   type UiProgressMetric,
   type UiProgressSegment,
@@ -66,7 +68,6 @@ function runMetadata({ run, selectedTypes, sources }: RunProgressSnapshot) {
     ["trigger", t("trigger"), run?.trigger && t(run.trigger === "manual" ? "row-manual" : run.trigger)],
     ["types-group", t("types-group"), selectedTypes?.join(", ")],
     ["run-sources", t("run-sources"), sources?.join(", ")],
-    ["rule-revision", t("rule-revision"), run?.ruleRevision],
   ] as const;
 }
 
@@ -90,20 +91,31 @@ function runFacts(context: UiComponentContext, snapshot: RunProgressSnapshot): U
     value ? [{ id, label, value }] : [],
   );
   if (!run) return facts;
-  const copy = <Button variant="ghost" size="icon-sm" copyValue={run.runId} aria-label={t("copy-run-id")} />;
   return [
-    {
-      id: "run-id",
-      label: t("run-id"),
-      value: (
-        <span className="inline-flex flex-wrap items-center gap-1">
-          {run.runId}
-          {copy}
-        </span>
-      ) as ReactNode,
-    },
+    identifierFact(Button, "run-id", "copy-run-id", run.runId),
     ...facts,
+    ...(run.ruleRevision ? [identifierFact(Button, "rule-revision", "copy-rule-revision", run.ruleRevision)] : []),
   ];
+}
+
+const opaqueId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function identifierFact(
+  Button: UiComponentType<UiButtonProps>,
+  id: "run-id" | "rule-revision",
+  label: "copy-run-id" | "copy-rule-revision",
+  value: string,
+): UiProgressMetric {
+  return {
+    id,
+    label: t(id),
+    value: (
+      <span className="inline-flex flex-wrap items-center gap-1">
+        {opaqueId.test(value) ? null : value}
+        <Button variant="ghost" size="icon-sm" copyValue={value} aria-label={t(label)} />
+      </span>
+    ),
+  };
 }
 
 function RunInspector(props: RunProgressProps): ReactElement {
@@ -158,17 +170,42 @@ function planStatusLabels() {
   };
 }
 
+function explainRunError(error: string, fallback: "run-error" | "run-step-error"): string {
+  return error === "AI or required graph read permission unavailable (ai.use / graph.read)"
+    ? t("permission-error")
+    : t(fallback);
+}
+
+function localizePlanNode(node: UiDependencyNode): UiDependencyNode {
+  const { summary, error, skipReason, ...rest } = node;
+  const presentation =
+    node.reason === "gap" && node.pluginName === "Agent gap fill"
+      ? { title: t("gap-fill-step"), kind: "", unit: "", pluginName: "" }
+      : {};
+  return { ...rest, ...presentation, ...nodeOutcome(summary, error, skipReason) };
+}
+
+function nodeOutcome(summary?: string, error?: string, skipReason?: string) {
+  if (error) return { error: explainRunError(error, "run-step-error") };
+  if (skipReason) {
+    return { skipReason: t(skipReason === "cancelled" ? "step-cancelled" : "step-dependency-unavailable") };
+  }
+  return summary ? { summary } : {};
+}
+
 function RunPlan({ context, snapshot }: RunProgressProps): ReactElement {
   const Card = context.component("ui.card");
-  const nodes = snapshot.nodes ?? [];
+  const nodes = (snapshot.nodes ?? []).map(localizePlanNode);
+  const status = snapshot.run?.status;
+  const title = t(status && status !== "queued" && status !== "running" ? "run-final-plan" : "run-plan");
   if (context.hasReactComponent?.("ui.dependency-view")) {
     const DependencyView = context.component<UiDependencyViewProps>("ui.dependency-view");
-    return <Card title={t("run-plan")} content={<DependencyView nodes={nodes} defaultView="responsive" />} />;
+    return <Card title={title} content={<DependencyView nodes={nodes} defaultView="responsive" />} />;
   }
   const labels = planStatusLabels();
   return (
     <Card
-      title={t("run-plan")}
+      title={title}
       items={nodes.map((node) => ({
         label: node.title,
         meta: node.pluginName,
@@ -213,7 +250,7 @@ export function RunProgress(props: RunProgressProps): ReactElement {
   return (
     <>
       <RunInspector {...props} />
-      {snapshot.run?.error ? <Alert variant="problem">{snapshot.run.error}</Alert> : null}
+      {snapshot.run?.error ? <Alert variant="problem">{explainRunError(snapshot.run.error, "run-error")}</Alert> : null}
       <RunCounters {...props} />
       <RunPlan {...props} />
       <TokenUsage {...props} />
