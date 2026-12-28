@@ -104,6 +104,8 @@ export function createAcpSession(profile: AcpProfile, input: A.AiProviderOpenInp
   st.clean = cleanOf(s, profile, st);
   return {
     cancel: (r?: string) => revokeAndCancel(s, st, r),
+    notify: (message: string) =>
+      st.closed || s.cancelled || !s.sendNotify ? Promise.resolve() : s.sendNotify(message),
     close: async () => {
       await revokeAndCancel(s, st, "closed");
       if (!(await st.clean())) throw new AiError("cleanup_failed", "ACP child did not exit");

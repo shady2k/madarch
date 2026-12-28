@@ -183,3 +183,56 @@ void test("open rejects RunPrincipal runId mismatch and expired principal", asyn
     },
   );
 });
+void test("ACP session notify delivers warning message over session/prompt", async () => {
+  const runId = "acp-notify";
+  const received: string[] = [];
+  let releaseFirstPrompt!: () => void;
+  const firstPromptGate = new Promise<void>((resolve) => {
+    releaseFirstPrompt = resolve;
+  });
+  let promptCalls = 0;
+  await withAcp(
+    async ({ promptText, notify }) => {
+      promptCalls += 1;
+      received.push(promptText);
+      if (promptCalls === 1) {
+        await notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
+        await firstPromptGate;
+      }
+      return { stopReason: "end_turn" };
+    },
+    {},
+    async (ai, mock) => {
+      const session = await ai.open(
+        { runId, goal: "fill", tools: TOOLS, principal: mkPrincipal(runId), executeTool: () => Promise.resolve({}) },
+        sig(),
+      );
+      try {
+        assert.equal(typeof session.notify, "function", "ACP session must expose notify");
+        let sent = false;
+        const runPromise = session.run(
+          {
+            onEvent: (ev) => {
+              if (ev.kind === "message" && !sent) {
+                sent = true;
+                void session.notify!("context_warn_70: flush before 80%").finally(() => {
+                  releaseFirstPrompt();
+                });
+              }
+            },
+          },
+          sig(),
+        );
+        const res = await runPromise;
+        assert.equal(res.outcome, "completed");
+        assert.ok(
+          mock.seenPrompts.some((p) => p.includes("context_warn_70")),
+          "Mock ACP agent must receive context_warn_70 via session/prompt",
+        );
+        assert.ok(received.length >= 2);
+      } finally {
+        await session.close();
+      }
+    },
+  );
+});

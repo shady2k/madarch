@@ -818,7 +818,15 @@ void test("live usage event at >=70% warns and >=80% aborts session cleanly, sav
               contextWindow: { used: 81, size: 100 },
             });
             abortedDuringRun = sig.aborted;
-            if (sig.aborted) throw new Error("aborted at 80%");
+            if (sig.aborted) {
+              return {
+                runId: req.runId,
+                finalSequence: 2,
+                outcome: "cancelled",
+                reason: "context_limit_80",
+                usage: { status: "complete", totalTokens: 40, contextWindow: { used: 81, size: 100 } },
+              };
+            }
           }
           return {
             runId: req.runId,
@@ -1527,11 +1535,13 @@ void test("boundary abort without reported usage keeps reservation charged and d
     produces: ["kind.owner"],
     requiresAi: true,
     run: (_input, ctx) =>
-      ctx.runAgentSession(() => ({
-        task: { instructions: "fill", initialMessage: "go" },
-        handlers: { onText: () => Promise.resolve(), onStop: () => undefined },
-        finish: () => ({ intents: [], completedKinds: [] }),
-      })),
+      ctx.runAgentSession!(() =>
+        Promise.resolve({
+          task: { instructions: "fill", initialMessage: "go" },
+          handlers: { onText: () => Promise.resolve(undefined), onStop: () => undefined },
+          finish: () => ({ producerId: "agent", commitSha: "sha1", intents: [], completedKinds: [] }),
+        }),
+      ),
   };
   const ai: Ai = {
     open: (req) => {
@@ -1582,4 +1592,150 @@ void test("boundary abort without reported usage keeps reservation charged and d
   );
   assert.equal(openedSessions, 1, "Must NOT open a second session with a fresh budget when session 1 usage is unknown");
   assert.equal(rep.status, "failed");
+});
+
+void test("partial streaming usage on boundary abort keeps full reservation charged", async () => {
+  const { ops, opsList } = makeOps({ "kind.owner": {} });
+  let openedSessions = 0;
+  const producer: FillProducer = {
+    id: "agent",
+    name: "agent",
+    coverage: "gaps",
+    produces: ["kind.owner"],
+    requiresAi: true,
+    run: (_input, ctx) =>
+      ctx.runAgentSession!(() =>
+        Promise.resolve({
+          task: { instructions: "fill", initialMessage: "go" },
+          handlers: { onText: () => Promise.resolve(undefined), onStop: () => undefined },
+          finish: () => ({ producerId: "agent", commitSha: "sha1", intents: [], completedKinds: [] }),
+        }),
+      ),
+  };
+  const ai: Ai = {
+    open: (req) => {
+      openedSessions += 1;
+      return Promise.resolve({
+        runId: req.runId,
+        signal: new AbortController().signal,
+        run: async (obs, sig) => {
+          await obs.onEvent({
+            runId: req.runId,
+            sequence: 1,
+            kind: "usage",
+            timestamp: NOW(),
+            usage: { scope: "run", sequence: 1, source: "acp", mode: "cumulative", totalTokens: 30 },
+            contextWindow: { used: 72, size: 100 },
+          });
+          await obs.onEvent({
+            runId: req.runId,
+            sequence: 2,
+            kind: "usage",
+            timestamp: NOW(),
+            contextWindow: { used: 81, size: 100 },
+          });
+          if (sig.aborted) throw new Error("aborted after partial streaming usage");
+          return {
+            runId: req.runId,
+            finalSequence: 2,
+            outcome: "completed",
+            usage: { status: "complete", totalTokens: 30 },
+          };
+        },
+        cancel: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      });
+    },
+  };
+  const svc = createFillService({
+    ai,
+    ops,
+    producers: [producer],
+    lifecycle: new AbortController().signal,
+    readTools: [],
+    now: NOW,
+  });
+  const rep = await svc.runWithPrincipal(
+    {
+      scope: { graphId: "ws-1", subject: "u-1", revision: "1" },
+      source: { kind: "git-repo", path: "." },
+      producers: ["agent"],
+      kinds: ["kind.owner"],
+      budget: { maxTokens: 100, maxTurns: 10 },
+    },
+    new AbortController().signal,
+    makeRunPrincipal(opsList),
+    ops.invoke.bind(ops),
+  );
+  assert.equal(openedSessions, 1, "Partial streaming usage must not release unconfirmed reservation");
+  assert.equal(rep.status, "failed");
+});
+
+void test("loadFrontierHandoff passes explicit limit and follows cursor past 100 records", async () => {
+  const rows = new Map<string, { id: string; fact: unknown }>();
+  const seenLimits: (number | undefined)[] = [];
+  const makeState = () =>
+    ({
+      ops: {
+        invoke: (name: string, input: unknown) => {
+          if (name === "graph.apply") {
+            const { changes } = input as { changes: { kind: string; value: { id: string; fact: unknown } }[] };
+            for (const c of changes) {
+              if (rows.has(c.value.id)) throw new Error(`Duplicate support ID: ${c.value.id}`);
+              rows.set(c.value.id, { id: c.value.id, fact: c.value.fact });
+            }
+            return Promise.resolve({ outcome: "committed" });
+          }
+          if (name === "graph.read") {
+            const { ids, limit, cursor } = input as { ids?: string[]; limit?: number; cursor?: string };
+            seenLimits.push(limit);
+            const matched = (ids ?? []).flatMap((id) => {
+              const row = rows.get(id);
+              return row ? [row] : [];
+            });
+            const pageSize = Math.min(limit ?? 100, 100);
+            const offset = cursor ? Number(cursor) : 0;
+            const slice = matched.slice(offset, offset + pageSize);
+            const nextOffset = offset + slice.length;
+            return Promise.resolve({
+              items: slice,
+              ...(nextOffset < matched.length ? { cursor: String(nextOffset) } : {}),
+            });
+          }
+          return Promise.reject(new Error(`Unexpected op: ${name}`));
+        },
+      },
+      signal: new AbortController().signal,
+      catalog: { names: new Set(["graph.apply", "graph.read"]), writable: new Map() },
+    }) as unknown as Parameters<typeof saveFrontierHandoff>[1];
+
+  const scope = { graphId: "ws-1", subject: "u-1", revision: "1" };
+  const writerCtx = { cache: new Map<string, FillFrontierHandoff>() };
+  for (let sn = 1; sn <= 101; sn++) {
+    const h: FillFrontierHandoff = {
+      runId: "run-paginated",
+      producerId: "agent",
+      sessionNumber: sn,
+      completedKinds: ["kind.a"],
+      remainingKinds: [`kind.step-${String(sn)}`],
+      frontierKinds: [`kind.step-${String(sn)}`],
+      reason: "context_limit_80",
+      notes: `rotation-${String(sn)}`,
+      commitSha: "sha-1",
+      updatedAt: NOW(),
+      totalTokens: sn * 10,
+      turnsUsed: sn,
+    };
+    assert.equal(await saveFrontierHandoff(writerCtx, makeState(), scope, h), true);
+  }
+  assert.equal(rows.size, 101);
+
+  const emptyReaderCtx = { cache: new Map<string, FillFrontierHandoff>() };
+  const loaded = await loadFrontierHandoff(emptyReaderCtx, makeState(), scope, "run-paginated", "agent");
+  assert.ok(
+    seenLimits.every((l) => typeof l === "number" && l >= 200),
+    "graph.read must receive explicit limit >= 200",
+  );
+  assert.equal(loaded?.sessionNumber, 101, "Cursor pagination must reach record 101");
+  assert.equal(loaded?.notes, "rotation-101");
 });

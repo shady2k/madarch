@@ -897,6 +897,7 @@ async function executeRun(
       const sessionTimeoutSig = AbortSignal.timeout(timeoutMs);
       const sessionSig = AbortSignal.any([s.signal, sessionTimeoutSig, sessionAc.signal]);
       let sessionTokens: number | null = null;
+      let sessionUsagePartial = false;
       let sessionTurns = 0;
       let sessionContextWindow: { readonly used: number; readonly size: number } | undefined;
       let warned70Live = false;
@@ -905,6 +906,7 @@ async function executeRun(
 
       const captureSessionUsage = (snapshot: NonNullable<F.FillRunReport["usage"]>) => {
         usage = FP.addUsage(usage, snapshot);
+        if (snapshot.status !== "complete") sessionUsagePartial = true;
         if (snapshot.totalTokens != null) sessionTokens = (sessionTokens ?? 0) + snapshot.totalTokens;
       };
       const captureContextWindow = (cw: { readonly used: number; readonly size: number }) => {
@@ -966,8 +968,10 @@ async function executeRun(
         if (availTokens !== undefined) budgetPool.reservedTokens -= availTokens;
         if (availTurns !== undefined) budgetPool.reservedTurns -= availTurns;
         if (maxTokens !== undefined && availTokens !== undefined) {
-          // Without reported usage, keep the unconfirmed reservation charged so retries cannot exceed maxTokens.
-          budgetPool.spentTokens += Math.max(0, sessionTokens ?? availTokens);
+          // Only a complete usage report can release unused reservation; partial or missing usage stays conservatively charged.
+          const chargedTokens =
+            sessionTokens !== null && !sessionUsagePartial ? sessionTokens : Math.max(availTokens, sessionTokens ?? 0);
+          budgetPool.spentTokens += Math.max(0, chargedTokens);
         }
         if (maxTurns !== undefined) budgetPool.spentTurns += turnsThisSession;
       }

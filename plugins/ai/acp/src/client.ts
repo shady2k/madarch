@@ -33,6 +33,7 @@ export type RunCtx = {
   child?: P.AcpChildProcess;
   mcpClose?: () => Promise<void>;
   sendCancel?: () => Promise<void>;
+  sendNotify?: (message: string) => Promise<void>;
   connClose?: () => void;
   cancelled: boolean;
   cancelReason?: string;
@@ -101,6 +102,18 @@ export async function executeAcpPrompt(
   );
   s.sessionId = created.sessionId;
   s.sendCancel = () => conn.agent.notify(ACP.methods.agent.session.cancel, { sessionId: created.sessionId });
+  s.sendNotify = async (message: string) => {
+    if (s.cancelled) return;
+    const notifyResp = await conn.agent.request<ACP.PromptResponse>(ACP.methods.agent.session.prompt, {
+      sessionId: created.sessionId,
+      prompt: [{ type: "text" as const, text: safePrompt(message, {}) }],
+    });
+    const notifySample = extractUsageSample(notifyResp?._meta);
+    if (notifySample) {
+      s.samples.push(notifySample);
+      await emit(s, { kind: "usage", usage: notifySample });
+    }
+  };
   await emit(s, { kind: "started" });
   const prompt = [{ type: "text" as const, text: safePrompt(s.input.goal, s.input.context) }];
   const resp = await raceAbort(
