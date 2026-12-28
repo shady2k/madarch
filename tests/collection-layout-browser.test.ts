@@ -30,8 +30,16 @@ async function checkAboutView(page: CdpPage, id: string): Promise<void> {
 
 async function seedTasks(server: Awaited<ReturnType<typeof startMemoryWebServer>>): Promise<void> {
   await server.invoke("workspace.create", { name: "Collection Test", template: "product-management", language: "ru" });
+  const causeId = (
+    (await server.invoke("requirement.create", {
+      requestId: "task-cause",
+      identifier: "FR-TASK-CAUSE",
+      statement: "Task fixture requirement",
+    })) as { value: { entity: { id: string } } }
+  ).value.entity.id;
   for (const status of ["todo", "in_progress", "in_review", "blocked", "done"]) {
     await server.invoke("task.create", {
+      causeId,
       requestId: `collection-${status}`,
       title: status === "done" ? "Ship release" : "Improve webhook retries and task interface localization",
       tracker: "local",

@@ -1,12 +1,13 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
+  sources: ["opentelemetry.vcs-attributes"],
   prefix: "repository",
   catalogId: "local.vcs-repository",
   kind: "code.repository",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "repo-",
   summaryField: "url",
   titleField: "name",
   listColumns: ["name", "url", "default_branch", "tree_snapshot"],
@@ -41,6 +42,10 @@ export const schema = {
       "code.directory-repository",
       "code.database-repository",
       "code.contract-repository",
+      "code.ci-workflow-repository",
+      "code.commit-repository",
+      "ops.release-repository",
+      "pr-repository",
       "commit",
     ],
     keyOnly: [
@@ -48,6 +53,10 @@ export const schema = {
       "code.directory-repository",
       "code.database-repository",
       "code.contract-repository",
+      "code.ci-workflow-repository",
+      "code.commit-repository",
+      "ops.release-repository",
+      "pr-repository",
     ],
     endpoints: {
       "code.contains": [
@@ -55,6 +64,10 @@ export const schema = {
         ["directory", "file", "gitlink"],
       ],
       "code.contract-repository": [["contract"], ["repository"]],
+      "code.ci-workflow-repository": [["ci-workflow"], ["repository"]],
+      "code.commit-repository": [["commit"], ["repository"]],
+      "ops.release-repository": [["release"], ["repository"]],
+      "pr-repository": [["pull-request"], ["repository"]],
     },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

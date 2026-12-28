@@ -7,6 +7,7 @@ import { DEV_WORKSPACE_PRESET, createDevWorkspace } from "../plugins/preset/dev-
 import { createEntityAdr, decidesRelation } from "../plugins/entity/adr/src/index.ts";
 import { createEntityComponent, dependsOnRelation } from "../plugins/entity/component/src/index.ts";
 import { createEntityDiagram, describesRelation } from "../plugins/entity/diagram/src/index.ts";
+import { createEntityRequirement } from "../plugins/entity/requirement/src/index.ts";
 import { createEntityService } from "../plugins/entity/service/src/index.ts";
 import { blocksRelation, createEntityTask, implementsRelation } from "../plugins/entity/task/src/index.ts";
 import type { TaskEntity } from "../plugins/entity/task/src/spec.ts";
@@ -42,8 +43,16 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
   revision: ctx.revision,
 });
 
+const seedRelations = {
+  implements: implementsRelation,
+  blocks: blocksRelation,
+  decides: decidesRelation,
+  describes: describesRelation,
+  depends_on: dependsOnRelation,
+};
+
 async function setup(permissions: readonly string[] = DEV_WORKSPACE_PRESET.permissions, pageSize = 2) {
-  const graphHarness = createMemoryGraph();
+  const graphHarness = createMemoryGraph("graph-a");
   const providers = DEV_WORKSPACE_PRESET.providerBindings;
   const host = createTestHost("alice", "graph-a", [...permissions, "service.write"]);
   let tick = 0;
@@ -55,17 +64,12 @@ async function setup(permissions: readonly string[] = DEV_WORKSPACE_PRESET.permi
       createEntityAdr({ resolveScope, pageSize, now }),
       createEntityDiagram({ resolveScope, pageSize, now }),
       createEntityComponent({ resolveScope, pageSize, now }),
+      createEntityRequirement({ resolveScope }),
       createEntityService({ resolveScope, now }),
       createDevWorkspace({
         resolveScope,
         pageSize,
-        relations: {
-          implements: implementsRelation,
-          blocks: blocksRelation,
-          decides: decidesRelation,
-          describes: describesRelation,
-          depends_on: dependsOnRelation,
-        },
+        relations: seedRelations,
       }),
       createOperations({ host, providers, validator: createContractValidator() }),
     ],
@@ -91,6 +95,7 @@ const SAMPLE_CREATES = [
     {
       requestId: "r-t",
       id: "tsk-1",
+      causeId: "fixture-cause",
       title: "Wire preset",
       status: "todo",
       priority: "high",
@@ -157,7 +162,7 @@ async function runCrudCheck(call: Caller): Promise<void> {
 }
 
 async function runRelationCheck(call: Caller, host: ReturnType<typeof createTestHost>): Promise<void> {
-  await call("task.create", { requestId: "e1", id: "t1", title: "Task 1" });
+  await call("task.create", { causeId: "fixture-cause", requestId: "e1", id: "t1", title: "Task 1" });
   const componentId = await createComponentFixture(call, { title: "Core", componentKind: "kernel" });
   await call("task.relation.link", { requestId: "l1", relationType: "implements", fromId: "t1", toId: componentId });
   await assert.rejects(
@@ -176,10 +181,10 @@ async function runRelationCheck(call: Caller, host: ReturnType<typeof createTest
   });
   assert.equal(retracted.value?.relation.active, false);
   const inactive = await call<ListView<EdgeView>>("task.relation.list", { entityId: "t1", includeInactive: true });
-  assert.equal(inactive.total, 1);
+  assert.equal(inactive.total, 2);
   await call("task.relation.link", { requestId: "l2", relationType: "implements", fromId: "t1", toId: componentId });
   const reactivated = await call<EntityView<TaskEntity>>("task.get", { id: "t1" });
-  assert.equal(reactivated.outgoing[0]?.version, 3);
+  assert.equal(reactivated.outgoing.find(({ id }) => id === `implements:t1:${componentId}`)?.version, 3);
   host.set("alice", "graph-b", DEV_WORKSPACE_PRESET.permissions);
   assert.equal((await call<ListView<TaskEntity>>("task.list", {})).total, 0);
 }

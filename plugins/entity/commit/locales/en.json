@@ -1,4 +1,6 @@
 {
+  "rel-deploysCommit:forward": "Deploys commit",
+  "rel-deploysCommit:inverse": "Commit deployed by",
   "description": "Recorded change to repository files with its hash, author and timestamp",
   "field-algorithm": "Algorithm",
   "field-author_date": "Author date",
@@ -10,6 +12,8 @@
   "menu": "Commits",
   "rel-authoredBy:forward": "Authored by",
   "rel-authoredBy:inverse": "Commits",
+  "rel-code.commit-repository:forward": "Commit in repository",
+  "rel-code.commit-repository:inverse": "Has commit",
   "rel-commit:forward": "Touches",
   "rel-commit:inverse": "Commit",
   "rel-contains:forward": "Contains",

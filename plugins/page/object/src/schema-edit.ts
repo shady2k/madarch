@@ -7,6 +7,7 @@ export interface EditableField {
   readonly name: string;
   readonly kind: EditFieldKind;
   readonly immutable: boolean;
+  readonly required?: boolean;
   readonly values?: readonly string[];
 }
 
@@ -28,12 +29,19 @@ export interface ParsedEditSchema {
 const strArr = (v: unknown): readonly string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 
+const FORMAT_KINDS: Readonly<Record<string, EditFieldKind>> = {
+  boolean: "boolean",
+  number: "number",
+  list: "list",
+  markdown: "multiline",
+};
+
 function ruleKind(rule: FieldRule, isMd: boolean): EditFieldKind {
   if (rule.values?.length) return "enum";
-  if (rule.format === "boolean") return "boolean";
-  if (rule.format === "number") return "number";
-  if (rule.format === "list") return "list";
-  return isMd || rule.format === "markdown" ? "multiline" : "text";
+  const mapped = rule.format ? FORMAT_KINDS[rule.format] : undefined;
+  if (mapped) return mapped;
+  if (rule.type === "text-list") return "list";
+  return isMd ? "multiline" : "text";
 }
 
 function parseEndpoints(raw: unknown): RelationEndpointMap {
@@ -108,7 +116,7 @@ export function parseEditSchema(rawSchema: unknown, md: Readonly<Record<string, 
 
 function valueToDraft(value: unknown): string {
   if (value === null || value === undefined) return "";
-  if (Array.isArray(value)) return value.map((item) => text(item)).join(", ");
+  if (Array.isArray(value)) return value.map((item) => text(item)).join("\n");
   return text(value);
 }
 
@@ -128,8 +136,8 @@ function coerce(field: EditableField, raw: string, prevValue?: unknown): unknown
   if (field.kind === "number") return Number(trimmed);
   if (field.kind === "boolean") return trimmed === "true";
   if (isList) {
-    return trimmed
-      .split(",")
+    return raw
+      .split(/\r?\n/)
       .map((s) => s.trim())
       .filter(Boolean);
   }
@@ -151,6 +159,26 @@ export function buildPatch(
     if (coerced !== undefined) patch[field.name] = coerced;
   }
   return patch;
+}
+
+export function parseCreateSchema(rawSchema: unknown, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
+  const schema = parseEditSchema(rawSchema, md);
+  const createFields = record(record(rawSchema)?.createFields) ?? {};
+  const fields = Object.entries(extractFieldRules({ fieldRules: createFields })).map(([name, rule]) => ({
+    name,
+    kind: ruleKind(rule, md[name] === "markdown"),
+    immutable: false,
+    required: record(createFields[name])?.required === true,
+  }));
+  const names = new Set(fields.map(({ name }) => name));
+  return {
+    ...schema,
+    fields: [
+      ...fields.filter(({ required }) => required),
+      ...schema.fields.filter(({ name }) => !names.has(name)),
+      ...fields.filter(({ required }) => !required),
+    ],
+  };
 }
 
 export function buildCreateFields(schema: ParsedEditSchema, draft: Readonly<Record<string, string>>) {
