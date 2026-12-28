@@ -236,6 +236,30 @@ export const catalogSources = {
     url: "https://c4model.com/diagrams/deployment",
     kind: "adapted",
   },
+  "postgresql.documentation": {
+    publisher: "PostgreSQL Global Development Group",
+    document: "PostgreSQL Documentation",
+    version: "Online edition",
+    locator: "Databases and tables",
+    url: "https://www.postgresql.org/docs/",
+    kind: "adapted",
+  },
+  "openapi.3.1.1": {
+    publisher: "OpenAPI Initiative",
+    document: "OpenAPI Specification",
+    version: "3.1.1",
+    locator: "Paths Object and Operation Object",
+    url: "https://spec.openapis.org/oas/v3.1.1.html",
+    kind: "adapted",
+  },
+  "asyncapi.3.0.0": {
+    publisher: "AsyncAPI Initiative",
+    document: "AsyncAPI Specification",
+    version: "3.0.0",
+    locator: "Channels and Operations",
+    url: "https://www.asyncapi.com/docs/reference/specification/v3.0.0",
+    kind: "adapted",
+  },
 } as const satisfies Readonly<Record<string, CatalogSource>>;
 
 export type CatalogSourceId = keyof typeof catalogSources;

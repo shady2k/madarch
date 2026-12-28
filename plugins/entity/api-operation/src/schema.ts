@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "dependencies",
   prefix: "api-operation",
+  sources: ["openapi.3.1.1"],
   catalogId: "local.api-operation",
   kind: "code.operation",
   title: t("title"),
