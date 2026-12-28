@@ -454,12 +454,46 @@ void test(
     let capturedHome = "";
     await assert.rejects(
       () =>
-        startInProcessRunServer(PG_URL, (url) => {
-          capturedUrl = url;
-          capturedHome = process.env.MADARCH_HOME ?? "";
-          return Promise.reject(new Error("owner login failed: 500"));
+        startInProcessRunServer(PG_URL, {
+          createInvoker: (url) => {
+            capturedUrl = url;
+            capturedHome = process.env.MADARCH_HOME ?? "";
+            return Promise.reject(new Error("owner login failed: 500"));
+          },
         }),
       /owner login failed: 500/,
+    );
+    assert.equal(process.env.MADARCH_PG_URL, savedEnv.MADARCH_PG_URL);
+    assert.equal(process.env.MADARCH_WEB_PORT, savedEnv.MADARCH_WEB_PORT);
+    assert.equal(process.env.MADARCH_HOME, savedEnv.MADARCH_HOME);
+    assert.ok(capturedUrl.length > 0 && capturedHome.length > 0);
+    const { existsSync } = await import("node:fs");
+    assert.equal(existsSync(capturedHome), false);
+    await assert.rejects(() => fetch(`${capturedUrl}/health`));
+  },
+);
+
+void test(
+  "startInProcessRunServer cleans up server, env, and home dir when init fails after kernel start",
+  { timeout: 30_000 },
+  async () => {
+    const savedEnv = {
+      MADARCH_PG_URL: process.env.MADARCH_PG_URL,
+      MADARCH_WEB_PORT: process.env.MADARCH_WEB_PORT,
+      MADARCH_HOME: process.env.MADARCH_HOME,
+    };
+    let capturedUrl = "";
+    let capturedHome = "";
+    await assert.rejects(
+      () =>
+        startInProcessRunServer(PG_URL, {
+          afterStart: () => {
+            capturedUrl = `http://127.0.0.1:${process.env.MADARCH_WEB_PORT ?? ""}`;
+            capturedHome = process.env.MADARCH_HOME ?? "";
+            return Promise.reject(new Error("catalog init failed"));
+          },
+        }),
+      /catalog init failed/,
     );
     assert.equal(process.env.MADARCH_PG_URL, savedEnv.MADARCH_PG_URL);
     assert.equal(process.env.MADARCH_WEB_PORT, savedEnv.MADARCH_WEB_PORT);

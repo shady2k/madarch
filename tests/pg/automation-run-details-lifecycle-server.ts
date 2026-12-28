@@ -81,15 +81,26 @@ async function createHttpInvoker(url: string): Promise<InProcessRunServer["invok
   };
 }
 
-async function bootInProcessKernel(pgUrl: string, host: ReturnType<typeof readHost>) {
+export interface StartInProcessRunServerOptions {
+  readonly createInvoker?: (url: string) => Promise<InProcessRunServer["invoke"]>;
+  readonly afterStart?: (kernel: ReturnType<typeof compose>["kernel"]) => Promise<void>;
+}
+
+async function bootInProcessKernel(
+  pgUrl: string,
+  host: ReturnType<typeof readHost>,
+  onKernel: (kernel: ReturnType<typeof compose>["kernel"]) => void,
+  afterStart?: (kernel: ReturnType<typeof compose>["kernel"]) => Promise<void>,
+) {
   const composed = compose(host, pgUrl, true, "postgres");
   const activeKernel = composed.kernel;
+  onKernel(activeKernel);
   await activeKernel.start();
   if (!activeKernel.health().ready) {
-    await activeKernel.stop();
     throw new Error("In-process web host failed to start");
   }
   restoreWorkspace(host, composed.start.workspace);
+  if (afterStart) await afterStart(activeKernel);
   await activeKernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
   await ensureWorkspaceDefaults(activeKernel);
   return activeKernel;
@@ -97,8 +108,9 @@ async function bootInProcessKernel(pgUrl: string, host: ReturnType<typeof readHo
 
 export async function startInProcessRunServer(
   pgUrl: string,
-  createInvoker: (url: string) => Promise<InProcessRunServer["invoke"]> = createHttpInvoker,
+  options: StartInProcessRunServerOptions = {},
 ): Promise<InProcessRunServer> {
+  const { createInvoker = createHttpInvoker, afterStart } = options;
   const port = await getFreePort();
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-sse-lifecycle-"));
   const restoreEnv = applyEnv(pgUrl, port, homeDir);
@@ -113,8 +125,14 @@ export async function startInProcessRunServer(
     }
   };
   try {
-    const activeKernel = await bootInProcessKernel(pgUrl, readHost(process.env, true));
-    kernel = activeKernel;
+    const activeKernel = await bootInProcessKernel(
+      pgUrl,
+      readHost(process.env, true),
+      (created) => {
+        kernel = created;
+      },
+      afterStart,
+    );
     const invoke = await createInvoker(url);
     return {
       url,
