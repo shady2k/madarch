@@ -107,7 +107,7 @@ const postgresPlugins = (pgUrl: string | undefined, live: boolean) =>
   pgUrl
     ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(live), createLocalAuth()]
     : [];
-async function ensureWorkspaceDefaults(kernel: AppKernel): Promise<void> {
+export async function ensureWorkspaceDefaults(kernel: AppKernel): Promise<void> {
   try {
     await kernel.use(operations, async (api) => {
       for (const name of ["data-query.ensure-defaults", "automation.rule.ensure-defaults"]) {
@@ -172,7 +172,7 @@ function buildExtensionInspector(
 const authProviderOption = (enabled: boolean) =>
   enabled ? { authProvider: { token: authOperations, owner: "auth-local", prefix: "auth" } } : {};
 
-function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
+export function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
   const seed = memorySeed(host, graphMode);
@@ -281,5 +281,7 @@ async function runApp(args: readonly string[]): Promise<void> {
   }
   return serveApp(args, pgUrl, graphMode);
 }
-const cliArgs = process.argv.slice(2);
-await (isCollectUi(cliArgs) ? collectPrebuiltUi() : runApp(cliArgs));
+if (import.meta.main) {
+  const cliArgs = process.argv.slice(2);
+  await (isCollectUi(cliArgs) ? collectPrebuiltUi() : runApp(cliArgs));
+}
