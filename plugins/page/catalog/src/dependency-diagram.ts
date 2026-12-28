@@ -107,12 +107,30 @@ function countLayers(nodes: readonly DiagramEntry[], edges: readonly Edge[]): nu
   return Math.max(0, ...depth.values()) + 1;
 }
 
-function toPage(nodes: readonly DiagramEntry[], edges: readonly Edge[]): DependencyGraphPage {
+function safeClickHref(raw: string | undefined): string | undefined {
+  if (!raw || /["\s\\<>`]/u.test(raw)) return undefined;
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (code < 32 || code === 127) return undefined;
+  }
+  return /^(?:#|\/(?!\/))/u.test(raw) ? raw : undefined;
+}
+
+function toPage(
+  nodes: readonly DiagramEntry[],
+  edges: readonly Edge[],
+  resolveHref?: (prefix: string) => string | undefined,
+): DependencyGraphPage {
   const ids = new Map(nodes.map((n, i) => [n.prefix, `n${String(i)}`]));
   const nodeLines = nodes.map((n) => `  ${ids.get(n.prefix) ?? ""}[${quote(n.label)}]`);
   const edgeLines = edges.map((e) => `  ${ids.get(e.from) ?? ""} -->|${quote(e.label)}| ${ids.get(e.to) ?? ""}`);
+  const clickLines = nodes.flatMap((n) => {
+    const id = ids.get(n.prefix);
+    const href = safeClickHref(resolveHref?.(n.prefix));
+    return id && href ? [`  click ${id} href "${href}" ${quote(n.label)} _self`] : [];
+  });
   return {
-    source: ["flowchart LR", ...nodeLines, ...edgeLines].join("\n"),
+    source: ["flowchart LR", ...nodeLines, ...edgeLines, ...clickLines].join("\n"),
     nodeCount: nodes.length,
     edgeCount: edges.length,
     layers: countLayers(nodes, edges),
@@ -122,6 +140,7 @@ function toPage(nodes: readonly DiagramEntry[], edges: readonly Edge[]): Depende
 export function buildDependencyPages(
   visible: readonly DiagramEntry[],
   all: readonly DiagramEntry[],
+  resolveHref?: (prefix: string) => string | undefined,
 ): readonly DependencyGraphPage[] {
   if (!visible.length) return [];
   const byPrefix = new Map(all.map((e) => [e.prefix, e]));
@@ -132,7 +151,7 @@ export function buildDependencyPages(
   let nodes = new Map<string, DiagramEntry>();
   let chunk: Edge[] = [];
   const flush = () => {
-    if (nodes.size) pages.push(toPage([...nodes.values()], chunk));
+    if (nodes.size) pages.push(toPage([...nodes.values()], chunk, resolveHref));
     nodes = new Map();
     chunk = [];
   };
