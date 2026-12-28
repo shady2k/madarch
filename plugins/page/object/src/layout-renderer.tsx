@@ -1,10 +1,11 @@
-import { Component, type ReactElement, type ReactNode } from "react";
+import { Component, useState, type ReactElement, type ReactNode } from "react";
 import {
   validateLayout,
   type LayoutAvailable,
   type LayoutNode,
   type UiAlertProps,
   type UiComponentContext,
+  type UiEntityPageProps,
   type UiLayout,
   type UiObjectBinding,
   type UiObjectCardContext,
@@ -13,6 +14,7 @@ import {
 import type { UiRoleDefinition } from "@madarch/contract-ui";
 import type { ObjectEditActions } from "./edit-actions.tsx";
 import { ListTitleRegion, type ListTitleProps } from "./list-title.tsx";
+import { FragmentInspector, type FragmentAddress } from "./fragment-inspector.tsx";
 import { t } from "./messages.ts";
 import { BodyRegion, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
 import { wrapRoleRegion } from "./role-regions.tsx";
@@ -53,25 +55,105 @@ interface LayoutSharedProps {
   readonly binding: UiObjectBinding;
   readonly actions?: ObjectEditActions;
   readonly role?: UiRoleDefinition | undefined;
+  readonly card?: UiObjectCardContext | undefined;
+  readonly showBlockExtensions?: boolean | undefined;
 }
 
-export function BaseLayoutView({ context, model, binding, actions, role }: LayoutSharedProps): ReactElement {
+function useFragment(model: UiObjectModel) {
+  const [selection, setSelection] = useState<{ owner: string; address: FragmentAddress }>();
+  const owner = JSON.stringify(model.ref);
+  const onFragment = (address: FragmentAddress) => {
+    setSelection({ owner, address });
+  };
+  return {
+    address: selection?.owner === owner ? selection.address : undefined,
+    clear: () => {
+      setSelection(undefined);
+    },
+    body: { onFragment, selectedFragment: selection?.owner === owner ? selection.address : undefined },
+  };
+}
+
+function BaseBlockExtensions({
+  context,
+  model,
+  card,
+}: {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+  readonly card: UiObjectCardContext;
+}): ReactElement | null {
+  if (!context.renderObjectExtension) return null;
+  const opNames = new Set(context.operations.map((o) => o.name));
+  const blocks = (context.objectExtensions ?? [])
+    .filter((entry) => {
+      const ext = entry.extension;
+      if (ext.kind !== "block" || ext.entityKind !== model.ref.entityKind) return false;
+      if (!ext.requiresAll.every((req) => opNames.has(req))) return false;
+      return !context.hasReactComponent || context.hasReactComponent(ext.node.componentId);
+    })
+    .sort((a, b) => (a.extension.order ?? 0) - (b.extension.order ?? 0));
+  if (!blocks.length) return null;
+  return (
+    <>
+      {blocks.map((entry) => {
+        const key = `${model.ref.entityKind}:${model.ref.id}:${entry.extensionId}`;
+        return (
+          <LayoutErrorBoundary key={entry.extensionId} resetKey={key} onError={() => {}} fallback={null}>
+            <div data-extension-id={entry.extensionId}>
+              {context.renderObjectExtension?.(entry.extension.node, card, entry.extension.node.instanceId)}
+            </div>
+          </LayoutErrorBoundary>
+        );
+      })}
+    </>
+  );
+}
+
+function BaseDocumentContent(p: LayoutSharedProps & { readonly body: ReactElement }): ReactElement {
+  const { context, model, card, showBlockExtensions, body } = p;
+  const blocks =
+    showBlockExtensions && card ? <BaseBlockExtensions context={context} model={model} card={card} /> : null;
+  return (
+    <>
+      {blocks}
+      {body}
+    </>
+  );
+}
+
+export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
+  const { context, model, binding, actions, role } = p;
+  const fragment = useFragment(model);
   const extra = actions ? { actions } : {};
-  const wrap = (key: string, label: string, body: ReactElement) => wrapRoleRegion(context, role, key, label, body);
+  const header = <TitleRegion context={context} model={model} binding={binding} {...extra} />;
+  const body = <BodyRegion context={context} model={model} binding={binding} {...fragment.body} />;
+  const document = wrapRoleRegion(context, role, "body", t("body"), <BaseDocumentContent {...p} body={body} />);
+  const properties = <PropertiesRegion context={context} model={model} binding={binding} {...extra} />;
+  const relations = fragment.address ? (
+    <FragmentInspector context={context} model={model} address={fragment.address} onBack={fragment.clear} />
+  ) : (
+    <RelationsRegion context={context} model={model} {...extra} />
+  );
+  const EntityPage = context.component<UiEntityPageProps>("ui.entity-page");
+  const asideJumpLabel = t("jump-to-relations");
   return (
     <div
       className="ui-object-page flex min-w-0 flex-col gap-4"
       data-layout-mode="base"
       data-entity-kind={model.ref.entityKind}
     >
-      <TitleRegion context={context} model={model} binding={binding} {...extra} />
-      {wrap(
-        "properties",
-        t("properties"),
-        <PropertiesRegion context={context} model={model} binding={binding} {...extra} />,
-      )}
-      {wrap("body", t("body"), <BodyRegion context={context} model={model} binding={binding} />)}
-      {wrap("relations", t("relations"), <RelationsRegion context={context} model={model} {...extra} />)}
+      <EntityPage
+        header={header}
+        document={
+          <>
+            {document}
+            {properties}
+          </>
+        }
+        relations={relations}
+        {...(asideJumpLabel ? { asideJumpLabel } : {})}
+      />
     </div>
   );
 }
@@ -112,7 +194,7 @@ function renderExtensionNode(p: CustomNodeProps & { readonly extensionId: string
 
 const REGION_LABELS = {
   properties: "properties",
-  body: "object-body",
+  body: "body",
   relations: "relations",
 } as const;
 

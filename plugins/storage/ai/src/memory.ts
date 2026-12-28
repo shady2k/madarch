@@ -51,6 +51,11 @@ function createMemoryAiStore(policies: readonly AiPolicy[] = []): AiStore {
       s.throwIfAborted();
       return Promise.resolve(policyMap.get(ws));
     },
+    savePolicy: (policy, s) => {
+      s.throwIfAborted();
+      policyMap.set(policy.workspaceId, Object.freeze({ ...policy }));
+      return Promise.resolve();
+    },
     reserve: (i, s) => reserveMem(reservations, usedByRequest, i, s),
     settle: (i, s) => settleMem(reservations, usedByRequest, i, s),
   };

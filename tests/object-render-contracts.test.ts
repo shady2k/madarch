@@ -28,7 +28,7 @@ const SCHEMA: UiObjectSchema = {
 };
 
 const AVAILABLE: LayoutAvailable = {
-  formats: new Set(["text", "markdown", "mermaid"]),
+  formats: new Set(["text", "markdown", "mermaid", "archify", "likec4"]),
   extensions: new Set(["ext.work"]),
 };
 

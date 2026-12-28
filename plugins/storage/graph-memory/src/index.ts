@@ -34,13 +34,17 @@ function outcome(e: EventRecord): NonNullable<EventQuery["outcome"]> {
   return ["committed", "success", "succeeded", "completed"].includes(result) ? "success" : "in-progress";
 }
 const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "read";
+const isSystemReceipt = (e: Parameters<typeof isRead>[0]) =>
+  e.topic === "operation.receipt" && e.audit?.via === "system";
+const isRunEvent = (e: EventRecord) => Boolean(e.audit?.runId ?? eventPayload(e)?.runId);
+const isTechnical = (e: EventRecord) => isRead(e) || isSystemReceipt(e);
+const matchesChanges = (e: EventRecord, latest: ReadonlySet<number>) =>
+  !isRead(e) && (!isSystemReceipt(e) || outcome(e) === "error") && latestOrRegular(e, latest);
 function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
-  const reading = isRead(e);
-  const chunk = e.topic === CHUNK;
   if (category === "errors") return outcome(e) === "error";
-  if (category === "technical") return reading || chunk;
-  if (category !== "changes") return true;
-  return (!reading || outcome(e) === "error") && latestOrRegular(e, latest);
+  if (category === "technical") return isTechnical(e) || e.topic === CHUNK;
+  if (category !== "changes") return category === "runs" ? isRunEvent(e) : true;
+  return matchesChanges(e, latest);
 }
 const latestOrRegular = (e: EventRecord, latest: ReadonlySet<number>) =>
   e.topic !== CHUNK || !e.entityId || latest.has(e.seq);
@@ -153,20 +157,31 @@ function matcher(q: EventQuery, until: number, latest: ReadonlySet<number>) {
     );
   };
 }
+function buildEventPage(items: EventRecord[], lim: number, hasMore: boolean, total: number, before?: bigint) {
+  const cursor = hasMore ? String(items[lim - 1]?.seq) : undefined;
+  return {
+    items,
+    ...(cursor !== undefined ? { cursor } : {}),
+    ...(before === undefined ? { total } : {}),
+  };
+}
 function queryEvents(all: readonly EventRecord[] = [], q: EventQuery) {
   const [lim, before, until] = [normLimit(q.limit), parseCursor(q.cursor), parseSince(q.until) ?? Infinity];
   const index = indexChunks(all, until);
   const matches = matcher(q, until, visibleChunks(index));
   const items: EventRecord[] = [];
+  let hasMore = false;
+  let total = 0;
   for (let i = findStart(all, before); i >= 0; i--) {
     const e = all[i];
     if (!e) continue;
     const item = projectProgress(e, q, index);
     if (!matches(item)) continue;
-    if (items.length === lim) return { items, cursor: String(items[lim - 1]?.seq) };
-    items.push(item);
+    total++;
+    if (items.length < lim) items.push(item);
+    else hasMore = true;
   }
-  return { items };
+  return buildEventPage(items, lim, hasMore, total, before);
 }
 interface MemoryGraphSeed {
   readonly graphId: string;
@@ -211,17 +226,14 @@ function makeTx(
   pendingReceipts: Map<string, string>,
   pendingEvents: EventEntry[],
 ): GraphTransaction {
+  const all = () => [...new Map([...(committedRows ?? []), ...pendingRows]).values()];
   const incident = (id: string, at: string) =>
-    [...(committedRows?.values() ?? [])].filter(
-      (r) => (r.id.startsWith("edge:") || r.id.startsWith("node:")) && liveEdge(r, id, Date.parse(at)),
-    );
+    all().filter((r) => (r.id.startsWith("edge:") || r.id.startsWith("node:")) && liveEdge(r, id, Date.parse(at)));
   return {
+    read: () => Promise.resolve(all()),
     liveEdges: (id, at) => Promise.resolve(incident(id, at)),
     hasLiveEdges: (id, at) => Promise.resolve(incident(id, at).length > 0),
-    orderedEdges: (id, type, inc) =>
-      Promise.resolve(
-        [...new Map([...(committedRows ?? []), ...pendingRows]).values()].filter((r) => orderedEdge(r, id, type, inc)),
-      ),
+    orderedEdges: (id, type, inc) => Promise.resolve(all().filter((r) => orderedEdge(r, id, type, inc))),
     getByIds: (ids) => {
       const found: Justification[] = [];
       for (const id of ids) {
@@ -269,6 +281,17 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
     },
     read: (scope) => Promise.resolve([...(rows.get(scope.graphId)?.values() ?? [])]),
     getByIds: ({ graphId }, ids) => Promise.resolve(ids.flatMap((id) => rows.get(graphId)?.get(id) ?? [])),
+    getByIdPrefix: ({ graphId }, prefix, _signal, page) => {
+      if (!prefix.length) return Promise.resolve([]);
+      const at = page?.at;
+      const items = [...(rows.get(graphId)?.values() ?? [])]
+        .filter((r) => r.id.startsWith(prefix) && (at === undefined || live(r, at)))
+        .sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
+      const afterId = page?.afterId;
+      const after = afterId === undefined ? undefined : Buffer.from(afterId);
+      const filtered = after ? items.filter((r) => Buffer.compare(Buffer.from(r.id), after) > 0) : items;
+      return Promise.resolve(page?.limit !== undefined ? filtered.slice(0, page.limit) : filtered);
+    },
     listEvents: (scope, q) => Promise.resolve(queryEvents(events.get(scope.graphId), q)),
   };
 }
