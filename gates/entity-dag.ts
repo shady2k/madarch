@@ -227,6 +227,10 @@ const SOURCE_REQUIRED_TYPES = new Set([
   "domain",
   "product",
   "bounded-context",
+  "incident",
+  "known-issue",
+  "risk",
+  "technical-debt",
 ]);
 
 function checkSources(item: Declaration, report: (item: Declaration, message: string) => void): void {

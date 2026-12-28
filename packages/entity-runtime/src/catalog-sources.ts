@@ -292,6 +292,22 @@ export const catalogSources = {
     url: "https://www.domainlanguage.com/ddd/reference/",
     kind: "adapted",
   },
+  "google.sre.postmortem": {
+    publisher: "Google",
+    document: "The Site Reliability Workbook",
+    version: "2018",
+    locator: "Postmortem Culture: Learning from Failure",
+    url: "https://sre.google/workbook/postmortem-culture/",
+    kind: "adapted",
+  },
+  "arc42.risks-and-debt": {
+    publisher: "arc42",
+    document: "arc42 Architecture Communication Template",
+    version: "9.1.3",
+    locator: "Risks and Technical Debt",
+    url: "https://docs.arc42.org/section-11/",
+    kind: "adapted",
+  },
 } as const satisfies Readonly<Record<string, CatalogSource>>;
 
 export type CatalogSourceId = keyof typeof catalogSources;
