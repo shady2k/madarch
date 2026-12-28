@@ -49,7 +49,7 @@ export interface UiFormActionsProps extends UiHtmlProps {
 }
 
 export interface UiFormLayoutProps extends UiHtmlProps {
-  readonly variant?: "default" | "field-action";
+  readonly variant?: "default" | "field-action" | "inline";
   readonly children?: unknown;
 }
 

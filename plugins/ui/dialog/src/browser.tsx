@@ -17,8 +17,8 @@ const FULL_CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[calc(100dvh-2rem)] w-[m
 const PICKER_CONTENT_CLASS = `${BASE_CONTENT_CLASS} sf-dialog`;
 const HEADER_CLASS =
   "flex shrink-0 items-center justify-between gap-2 border-b border-line bg-[var(--surface-soft)] py-4 pl-5 pr-3";
-const BODY_CLASS =
-  "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-5 text-small text-secondary";
+const BODY_CLASS = "min-h-0 flex-1 overflow-y-auto overscroll-contain text-small text-secondary";
+const BODY_INNER_CLASS = "flex min-w-0 flex-col gap-3 p-5";
 
 function rootProps(props: UiDialogProps) {
   return {
@@ -84,7 +84,11 @@ export default function Dialog({ context, props }: UiReactComponentProps<UiDialo
           {props.hideHeader ? null : <DialogHeader context={context} props={props} />}
           <div data-slot="dialog-body" className={BODY_CLASS}>
             {props.hideHeader ? <Modal.Title className="sr-only">{props.title}</Modal.Title> : null}
-            {props.children as ReactNode}
+            {props.size === "picker" ? (
+              (props.children as ReactNode)
+            ) : (
+              <div className={BODY_INNER_CLASS}>{props.children as ReactNode}</div>
+            )}
           </div>
         </Modal.Content>
       </Modal.Portal>

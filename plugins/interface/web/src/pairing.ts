@@ -66,7 +66,10 @@ async function decidePairing(
   const body = await readBody(request);
   if (path === "/api/pairing/approve") return approveDecision(store, operator, types, body);
   if (path === "/api/pairing/reject") return rejectDecision(store, operator, body);
-  if (path === "/api/pairing/hint") return json({ name: await store.hint(field(body, "code")) }, 200);
+  if (path === "/api/pairing/hint") {
+    const name = await store.hint(field(body, "code"));
+    return json({ name: name ?? "", pending: name !== undefined }, 200);
+  }
   return revokeDecision(store, body);
 }
 async function clientPairing(
