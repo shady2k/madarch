@@ -39,8 +39,18 @@ export function AiAgentSection({ context }: { readonly context: UiComponentConte
   return (
     <section className={SECTION_CLS} data-testid="ai-agent-settings">
       <Header variant="section" title={t("ai-agent")} description={t("ai-agent-desc")} />
-      <AgentChoices context={context} state={state} />
-      <AgentPolicyFields context={context} state={state} />
+      <AgentEnabled context={context} state={state} />
+      <div className="mt-4 grid gap-5 lg:grid-cols-2">
+        <div className="grid content-start gap-2 border-t pt-3">
+          <Header variant="section" title={t("ai-agent-model-group")} />
+          <AgentChoices context={context} state={state} />
+          <AgentCommand state={state} />
+        </div>
+        <div className="grid content-start gap-2 border-t pt-3">
+          <Header variant="section" title={t("ai-session-limits")} />
+          <AgentPolicyFields context={context} state={state} />
+        </div>
+      </div>
       <AgentActions context={context} state={state} />
     </section>
   );
@@ -116,12 +126,8 @@ const validLimit = (value: string) =>
 function AgentPolicyFields({ context, state }: { context: UiComponentContext; state: SettingsState }): ReactElement {
   const Field = context.component<UiFormFieldProps>("ui.form-field");
   const Input = context.component<UiInputProps>("ui.input");
-  const command = state.profiles.find(({ id }) => id === state.profileId)?.command ?? "";
   return (
     <>
-      <Field label={t("ai-command")}>
-        <Input value={command} readOnly />
-      </Field>
       <Field label={t("ai-timeout")}>
         <Input
           type="number"
@@ -140,25 +146,44 @@ function AgentPolicyFields({ context, state }: { context: UiComponentContext; st
           }}
         />
       </Field>
-      <Field label={t("ai-enabled")}>
-        <Input
-          type="checkbox"
-          checked={state.enabled}
-          onChange={(e) => {
-            state.setEnabled(e.target.checked === true);
-          }}
-        />
-      </Field>
     </>
   );
 }
+
+function AgentCommand({ state }: { state: SettingsState }): ReactElement {
+  const command = state.profiles.find(({ id }) => id === state.profileId)?.command ?? "";
+  return (
+    <p className="text-small text-muted">
+      {t("ai-command")}: {command} · ACP
+    </p>
+  );
+}
+
+function AgentEnabled({ context, state }: { context: UiComponentContext; state: SettingsState }): ReactElement {
+  const Input = context.component<UiInputProps>("ui.input");
+  return (
+    <label className="flex items-center justify-between gap-3">
+      {t("ai-enabled")}
+      <Input
+        type="checkbox"
+        role="switch"
+        checked={state.enabled}
+        onChange={(e) => {
+          state.setEnabled(e.target.checked === true);
+        }}
+      />
+    </label>
+  );
+}
+
+const timeoutMilliseconds = (minutes: string) => Math.round(Number(minutes) * 60000);
 
 function cannotSave(state: SettingsState) {
   return (
     state.busy ||
     state.loading ||
     !state.config ||
-    !validLimit(state.timeout) ||
+    !validLimit(String(timeoutMilliseconds(state.timeout))) ||
     (state.turns !== "" && !validLimit(state.turns))
   );
 }
@@ -167,7 +192,7 @@ function AgentActions({ context, state }: { context: UiComponentContext; state: 
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <>
-      <div className="flex flex-wrap gap-2">
+      <div className="mt-4 flex flex-wrap gap-2">
         <Button
           type="button"
           variant="outline"
@@ -195,7 +220,7 @@ function AgentActions({ context, state }: { context: UiComponentContext; state: 
 }
 
 function usePolicyFields() {
-  const [timeout, setTimeoutValue] = useState("900000");
+  const [timeout, setTimeoutValue] = useState("15");
   const [turns, setTurns] = useState("100");
   const [enabled, setEnabled] = useState(false);
   return { timeout, setTimeoutValue, turns, setTurns, enabled, setEnabled };
@@ -252,7 +277,7 @@ function useAgentSelection(context: UiComponentContext) {
       const savedProfile = next.find(({ id }) => id === p.profileId);
       setProfiles(next);
       setProfileId((savedProfile ?? next[0])?.id ?? "");
-      setTimeoutValue(String(p.timeoutMs ?? 900000));
+      setTimeoutValue(String((p.timeoutMs ?? 900000) / 60000));
       setTurns(p.maxTurns === undefined ? "" : String(p.maxTurns));
       setEnabled(p.enabled === true);
       setModel(p.model ?? "");
@@ -346,7 +371,7 @@ function useAgentSettings(context: UiComponentContext) {
       run("save", {
         profileId,
         enabled: selection.enabled,
-        timeoutMs: Number(selection.timeout),
+        timeoutMs: timeoutMilliseconds(selection.timeout),
         maxTurns: selection.turns === "" ? null : Number(selection.turns),
         model: selectedValue(choices.config?.model, model),
         thoughtLevel: selectedValue(choices.config?.thoughtLevel, thought),
