@@ -44,7 +44,7 @@ export function resolveAutomationHost(host: Host, authority: RuleAuthority): Hos
 }
 
 const FILL_READS = [...progressiveReadToolSchemas().map((tool) => tool.name), "graph.read"];
-function buildRunAuthority(
+export function buildRunAuthority(
   rule: AutomationRule,
   run: Parameters<NonNullable<Parameters<typeof createQueuedAutomation>[0]>>[1],
   entityPrefixes: readonly string[],

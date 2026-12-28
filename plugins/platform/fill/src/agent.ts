@@ -29,11 +29,13 @@ const ERRS: Record<string, AiError["code"]> = { cleanup_failed: "cleanup_failed"
 const errOf = (r: AiRunResult) => ERRS[r.reason ?? ""] ?? (r.outcome === "failed" ? "provider_error" : "cancelled");
 const hasStop = (r: AiRunResult) =>
   Boolean(r.usage.overshoot) || r.usage.status === "unknown" || r.outcome !== "completed";
-function checkDone(r: AiRunResult, onStop: (m: string) => void): void {
-  const stop = hasStop(r) ? stopText(r) : undefined;
+function checkDone(r: AiRunResult, onStop: (m: string) => void, lastDenied?: string): void {
+  const denied =
+    r.outcome !== "completed" && r.reason !== "token_budget_exceeded" && !ERRS[r.reason ?? ""] ? lastDenied : undefined;
+  const stop = denied ?? (hasStop(r) ? stopText(r) : undefined);
   if (stop) onStop(stop);
   if (r.outcome !== "completed" && r.reason !== "token_budget_exceeded")
-    throw new AiError(errOf(r), stop ?? "AI failed");
+    throw new AiError(denied ? "forbidden" : errOf(r), stop ?? "AI failed");
   if (r.usage.status === "unknown") throw new AiError("usage_unknown", stop ?? "Unknown usage", r.usage);
 }
 const readToolsFor = (rt: AgentRt, ops: RunState["ops"], allowedOps: ReadonlySet<string>) => {
@@ -89,10 +91,17 @@ export async function runAgentSession(
   const registered = new Set(s.ops.list());
   const tools = readToolsFor(rt, s.ops, new Set(rp.allowedOperations));
   const allow = new Set(tools.map((t) => t.name));
-  const readTool = (n: string, a: unknown, sg: AbortSignal) =>
-    allow.has(n)
-      ? inv(n, a, sg)
-      : Promise.reject(new AiError("forbidden", `Graph read unavailable: ${registered.has(n) ? n : "unknown"}`));
+  let lastDenied: string | undefined;
+  const readTool = (n: string, a: unknown, sg: AbortSignal) => {
+    if (!allow.has(n)) {
+      lastDenied = `Graph read unavailable: ${registered.has(n) ? n : "unknown"}`;
+      return Promise.reject(new AiError("forbidden", lastDenied));
+    }
+    return inv(n, a, sg).catch((err: unknown) => {
+      if (err instanceof AiError && err.code === "forbidden" && err.message.trim()) lastDenied = err.message;
+      throw err;
+    });
+  };
   const kinds = new Set(i.kinds ?? s.catalog.writable.keys());
   const schemas = await schemasFor(s, kinds, inv);
   const committedParents = committedParentsFor(s, schemas);
@@ -133,6 +142,7 @@ export async function runAgentSession(
     opts.onTurn,
     opts.onNotifyReady,
     opts.commitSignal,
+    () => lastDenied,
   );
 }
 const isBoundaryReason = (reason: string | undefined) => reason === "context_limit_80" || reason === "max_turns";
@@ -145,6 +155,7 @@ async function finish(
   onTurn?: () => void,
   onNotifyReady?: (notify: (message: string) => Promise<void>) => void,
   commitSignal?: AbortSignal,
+  getLastDenied?: () => string | undefined,
 ): Promise<F.FillBatch> {
   if (ai.notify && onNotifyReady) {
     const send = ai.notify.bind(ai);
@@ -215,9 +226,13 @@ async function finish(
     }
   }
   // Apply validated batch only after successful ACP terminal while Automation signal remains alive.
-  checkDone(res, (m) => {
-    sess.handlers.onStop(m);
-  });
+  checkDone(
+    res,
+    (m) => {
+      sess.handlers.onStop(m);
+    },
+    getLastDenied?.(),
+  );
   if (full.trim()) await sess.handlers.onText(full, sig);
   return sess.finish();
 }
