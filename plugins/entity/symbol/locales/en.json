@@ -1,4 +1,6 @@
 {
+  "rel-enforced-by:inverse": "Incoming: Enforced by",
+  "rel-enforced-by:forward": "Enforced by",
   "description": "Functions, classes, and definitions",
   "field-abstract": "Abstract",
   "field-code": "Code",

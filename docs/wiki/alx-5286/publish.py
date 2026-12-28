@@ -648,16 +648,28 @@ def main():
             priority="high",
         ),
     ]
+    cause_id = None
     task_ids: dict[str, str] = {}
     for spec in task_specs:
         got = invoke("task.list", {"externalKey": spec["externalKey"], "tracker": "multica"}).get("value", {})
         items = got.get("items", [])
         if not items:
+            if cause_id is None:
+                key = {"identifier": "FR-KERNEL-V2-DELIVERY"}
+                cause = value_of(invoke("requirement.resolve", key))
+                if cause is None:
+                    cause = value_of(invoke("requirement.create", {
+                        **key,
+                        "requestId": req_id("requirement.create:kernel-v2-delivery"),
+                        "statement": "Поставить ядро v2 на PostgreSQL с авторизацией и проверкой контрактов.",
+                    }))
+                cause_id = cause["entity"]["id"]
             invoke(
                 "task.create",
                 {
                     "requestId": req_id("task.create:" + spec["externalKey"]),
                     "id": spec["id"],
+                    "causeId": cause_id,
                     "title": spec["title"],
                     "summary": spec["summary"],
                     "tags": spec["tags"],

@@ -126,15 +126,21 @@ describe("ALX-5464 fill/repo accounts & commits", () => {
       (i): i is FillEntityIntent => i.intent === "entity" && i.entityKind === KINDS.account,
     );
     const persons = batch.intents.filter((i) => i.intent === "entity" && i.entityKind === personSchema.kind);
-    const commits = batch.intents.filter((i) => i.intent === "entity" && i.entityKind === KINDS.commit);
+    const commits = batch.intents.filter(
+      (i): i is FillEntityIntent => i.intent === "entity" && i.entityKind === KINDS.commit,
+    );
     const authoredBy = batch.intents.filter((i) => i.intent === "relation" && i.relationType === "authoredBy");
-    const commitEdges = batch.intents.filter((i) => i.intent === "relation" && i.relationType === "commit");
+    const commitEdges = batch.intents.filter(
+      (i): i is FillRelationIntent => i.intent === "relation" && i.relationType === "commit",
+    );
 
     expect(persons).toHaveLength(0);
     expect(accounts).toHaveLength(3);
     expect(commits).toHaveLength(3);
     expect(authoredBy).toHaveLength(3);
-    expect(commitEdges.length).toBeGreaterThanOrEqual(6);
+    expect(commits.every((c) => c.ownerRef === "code.repository:madarch")).toBe(true);
+    expect(commitEdges).toHaveLength(3);
+    expect(commitEdges.every((e) => e.toKind === KINDS.file)).toBe(true);
 
     const byName = new Map(accounts.map((a) => [String(a.fields.name), a.fields]));
     expect(byName.get("shady2k")?.kind).toBe("user");
