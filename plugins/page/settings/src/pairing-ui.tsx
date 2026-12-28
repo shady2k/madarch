@@ -150,17 +150,11 @@ function resourceEndpointOf(data: unknown): string | undefined {
   }
 }
 
-async function probeRemoteMcp(metadataUrl: string, signal: AbortSignal): Promise<RemoteMcpState> {
-  if (typeof fetch !== "function") return { status: "unavailable" };
+const PAIRING_METADATA_OPERATION = "pairing.oauth-protected-resource";
+
+async function probeRemoteMcp(invoke: UiComponentContext["invoke"], signal: AbortSignal): Promise<RemoteMcpState> {
   try {
-    const response = await fetch(metadataUrl, {
-      method: "GET",
-      cache: "no-store",
-      headers: { accept: "application/json" },
-      signal,
-    });
-    if (!response.ok) return { status: "unavailable" };
-    const endpoint = resourceEndpointOf(await response.json());
+    const endpoint = resourceEndpointOf(await invoke(PAIRING_METADATA_OPERATION, {}, signal));
     return endpoint ? { status: "available", endpoint } : { status: "unavailable" };
   } catch {
     return { status: "unavailable" };
@@ -187,6 +181,7 @@ function useRemoteMcpState(context: UiComponentContext, origin: string): RemoteM
   const metadataUrl = oauthMetadataUrlOf(origin);
   const workspaceId = context.navigation?.workspaceId;
   const operations = context.operations;
+  const invoke = context.invoke;
   const [state, setState] = useState<RemoteMcpState | undefined>(() =>
     metadataUrl ? { status: "checking" } : undefined,
   );
@@ -202,7 +197,7 @@ function useRemoteMcpState(context: UiComponentContext, origin: string): RemoteM
       const nextController = new AbortController();
       controller = nextController;
       if (resetToChecking) setState({ status: "checking" });
-      void probeRemoteMcp(metadataUrl, nextController.signal).then((next) => {
+      void probeRemoteMcp(invoke, nextController.signal).then((next) => {
         if (active && !nextController.signal.aborted) setState(next);
       });
     };
@@ -215,7 +210,7 @@ function useRemoteMcpState(context: UiComponentContext, origin: string): RemoteM
       unsubscribe();
       controller?.abort();
     };
-  }, [metadataUrl, operations, workspaceId]);
+  }, [invoke, metadataUrl, operations, workspaceId]);
   return metadataUrl ? (state ?? { status: "checking" }) : undefined;
 }
 

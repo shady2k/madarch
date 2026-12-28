@@ -23,6 +23,7 @@ function policyOperations(store: AiStore, profiles: readonly Profile[]): Operati
     {
       name: "ai.settings.profiles",
       description: "List ACP profiles",
+      locales: { en: { title: "List ACP profiles" }, ru: { title: "Список профилей ACP" } },
       permission: "workspace.read",
       scope: "workspace",
       mode: "read",
@@ -32,6 +33,7 @@ function policyOperations(store: AiStore, profiles: readonly Profile[]): Operati
     {
       name: "ai.settings.policy.get",
       description: "Read AI policy",
+      locales: { en: { title: "Read AI policy" }, ru: { title: "Политика ИИ" } },
       permission: "workspace.read",
       scope: "workspace",
       mode: "read",
@@ -48,10 +50,15 @@ function policyOperations(store: AiStore, profiles: readonly Profile[]): Operati
   ];
 }
 
+const POLICY_UPDATE_META = {
+  name: "ai.settings.policy.update",
+  description: "Update AI policy",
+  locales: { en: { title: "Update AI policy" }, ru: { title: "Изменение политики ИИ" } },
+} as const;
+
 function policyUpdate(store: AiStore, profiles: readonly Profile[]): OperationSpec {
   return {
-    name: "ai.settings.policy.update",
-    description: "Update AI policy",
+    ...POLICY_UPDATE_META,
     permission: "workspace.write",
     scope: "workspace",
     mode: "write",
@@ -103,6 +110,7 @@ function profileOperations(
     {
       name: "ai.settings.config-options",
       description: "Read ACP config options",
+      locales: { en: { title: "Read ACP config options" }, ru: { title: "Параметры конфигурации ACP" } },
       permission: "workspace.read",
       scope: "workspace",
       mode: "read",
@@ -112,6 +120,7 @@ function profileOperations(
     {
       name: "ai.settings.check-connection",
       description: "Check ACP connection",
+      locales: { en: { title: "Check ACP connection" }, ru: { title: "Проверка подключения ACP" } },
       permission: "workspace.read",
       scope: "workspace",
       mode: "read",

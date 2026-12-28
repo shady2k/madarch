@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
+import { invoke as webInvoke } from "../plugins/interface/web/src/operations-client.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
@@ -126,6 +127,13 @@ function settingsContext(
   });
 }
 
+function defaultInvoke(name: string, input?: unknown, signal?: AbortSignal): Promise<unknown> {
+  if (name === "pairing.oauth-protected-resource") {
+    return webInvoke(name, input ?? {}, signal ?? new AbortController().signal);
+  }
+  return Promise.resolve(DATA[name] ?? {});
+}
+
 async function mountSettings(
   onTitle: (key: string, title: string) => void,
   invokeOverride?: (name: string) => Promise<unknown>,
@@ -135,7 +143,7 @@ async function mountSettings(
   const slots = loadSlots(
     WIDGETS.map(([id, render], i) => ({ ...react, url: `/c${String(i)}.js`, componentId: id, render })),
   );
-  const invoke = invokeOverride ?? ((name: string) => Promise.resolve(DATA[name] ?? {}));
+  const invoke = invokeOverride ?? defaultInvoke;
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   const renderWith = async (operations: readonly OperationDescriptor[]) => {
@@ -385,7 +393,7 @@ async function assertHttpsMcpCase(
       const view = await mountSettings(() => undefined);
       try {
         const oauth = await openMcpChannel(view.host);
-        assert.deepEqual(requested, [`${origin}/.well-known/oauth-protected-resource`]);
+        assert.deepEqual(requested, ["/.well-known/oauth-protected-resource"]);
         check(oauth);
       } finally {
         await view.dispose();
@@ -426,7 +434,7 @@ void test("remote MCP card checks protected-resource metadata on HTTPS before ex
 
 void test("remote MCP card hides /mcp when workspace configuration changes and MCP becomes unavailable at the same URL", async () => {
   const origin = "https://madarch.example";
-  const metadataUrl = `${origin}/.well-known/oauth-protected-resource`;
+  const metadataUrl = "/.well-known/oauth-protected-resource";
   const requested: string[] = [];
   let available = true;
   location.hash = "#settings?section=pairing";

@@ -309,6 +309,19 @@ function AroundGroupRows({
   ));
 }
 
+function sectionTitle(section: "context" | "implementation" | "backlinks" | "mentions"): string {
+  switch (section) {
+    case "context":
+      return t("relation-section-context");
+    case "implementation":
+      return t("relation-section-implementation");
+    case "backlinks":
+      return t("relation-section-backlinks");
+    case "mentions":
+      return t("relation-section-mentions");
+  }
+}
+
 function AroundDirectionRows({
   context,
   groups,
@@ -320,7 +333,7 @@ function AroundDirectionRows({
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <>
-      <Header variant="section" title={t(`relation-section-${section}`)} />
+      <Header variant="section" title={sectionTitle(section)} />
       {groups.map((group) => {
         const listHref = groupListHref(context, queryHrefs, origin, group);
         return <AroundGroupRow key={group.id} context={context} group={group} {...(listHref ? { listHref } : {})} />;
