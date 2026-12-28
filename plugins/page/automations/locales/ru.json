@@ -149,7 +149,7 @@
   "token-cache-write": "Кэш запись",
   "token-total": "Всего",
   "token-budget": "Лимит токенов: {{value}}",
-  "run-plan": "План и зависимости",
+  "run-plan": "План выполнения и зависимости",
   "run-log": "Журнал запуска",
   "plan-pending": "В очереди",
   "plan-waiting": "Ожидает зависимости",

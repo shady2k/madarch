@@ -149,7 +149,7 @@
   "token-cache-write": "Cache write",
   "token-total": "Total",
   "token-budget": "Token limit: {{value}}",
-  "run-plan": "Plan and dependencies",
+  "run-plan": "Execution plan and dependencies",
   "run-log": "Run log",
   "plan-pending": "Pending",
   "plan-waiting": "Waiting",
