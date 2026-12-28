@@ -1,5 +1,6 @@
 import { storageGrant } from "@madarch/plugin-postgres";
 import { platformEvents, queue } from "@madarch/contract-queue";
+import { eventLog, eventLogAppended } from "@madarch/contract-event-log";
 import { createEvents } from "@madarch/plugin-events";
 import type { ServiceToken } from "@madarch/plugin-api";
 import {
@@ -21,6 +22,7 @@ import type { Host } from "./host.ts";
 import {
   RUN_TTL_MS,
   createTranslationTrigger,
+  translationEligibility,
   failureOutcome,
   statusOf,
   type FillSourceContract,
@@ -172,18 +174,23 @@ function automationGrants(
   live: boolean,
 ) {
   return {
-    ...(live ? { events: { read: [queue], provide: [platformEvents] } } : {}),
-    "automation-storage-postgres": {
-      read: [storageGrant, ...(live ? [platformEvents] : [])],
-      provide: pgStorage.manifest.provides,
+    grants: {
+      events: {
+        read: [queue, ...(live ? [eventLog] : [])],
+        provide: [{ ...platformEvents, extensions: [eventLogAppended] }],
+      },
+      "automation-storage-postgres": {
+        read: [storageGrant, ...(live ? [platformEvents] : [])],
+        provide: pgStorage.manifest.provides,
+      },
+      "automation-operations": { read: [automationStore], provide: [automationOperations] },
+      "pg-boss": { read: [storageGrant], provide: [queue] },
+      "automation-runtime": {
+        read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
+        provide: [automationRuntime],
+      },
+      "automation-run-operations": { read: [operationRegistry, automationStore, automationRuntime], provide: [] },
     },
-    "automation-operations": { read: [automationStore], provide: [automationOperations] },
-    "pg-boss": { read: [storageGrant], provide: [queue] },
-    "automation-runtime": {
-      read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
-      provide: [automationRuntime],
-    },
-    "automation-run-operations": { read: [operationRegistry, automationStore, automationRuntime], provide: [] },
   };
 }
 export function automationWiring(
@@ -197,6 +204,7 @@ export function automationWiring(
   fillSource?: FillSourceContract,
   live?: Parameters<typeof createEvents>[0],
   fillProgress?: Map<string, (event: unknown) => Promise<void>>,
+  translationLanguages?: Parameters<typeof createQueuedAutomation>[4],
 ) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as ServiceToken<unknown>[] };
   const pgStorage = createPostgresAutomationStorage(Boolean(live));
@@ -215,11 +223,13 @@ export function automationWiring(
         worker ? createTranslationTrigger(host, fillPrefixes) : undefined,
         pluginEnabled ? (id) => pluginEnabled(id, "automation-runtime") : undefined,
         eventAvailable,
+        translationLanguages,
+        translationEligibility(host, fillPrefixes),
       ),
       createAutomationRunOperations(),
     ],
     providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],
-    grants: automationGrants(pgStorage, worker, Boolean(live)),
+    grants: automationGrants(pgStorage, worker, Boolean(live)).grants,
     opReads: [automationOperations],
   };
 }

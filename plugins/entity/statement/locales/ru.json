@@ -1,4 +1,6 @@
 {
+  "field-fragmentField": "Ключ поля фрагмента",
+  "field-fragmentStepId": "Идентификатор шага фрагмента",
   "description": "Факты и их основания",
   "field-acceptance": "Приёмка",
   "field-author": "Автор",

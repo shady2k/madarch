@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-practice",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "practice",
+    "title": "Practice",
+    "description": "Working practice for the team or agents, optionally enforced by rules and checks",
+    "locales": {
+      "en": {
+        "title": "Practice",
+        "description": "Working practice for the team or agents, optionally enforced by rules and checks"
+      },
+      "ru": {
+        "title": "Практика",
+        "description": "Рабочая практика команды или агентов, закрепляемая правилами и проверками"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}
