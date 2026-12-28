@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer, type CdpPage } from "../ui-browser-cdp.test.ts";
-import { PG_URL } from "./pg-helpers.ts";
+import { NO_ABORT, PG_URL, withStorage } from "./pg-helpers.ts";
 
 type SseEntry = { readonly event: string; readonly topic?: string; readonly payload?: unknown };
 
@@ -90,9 +90,71 @@ const hasRunTopic = (events: readonly SseEntry[], runId: string, topics: readonl
       (entry.payload as { runId?: unknown } | undefined)?.runId === runId,
   );
 
+const BADGE_SELECTOR = '[data-testid="record-inspector"] .ui-badge';
+
 async function countRunGetRequests(page: CdpPage): Promise<number> {
   return page.evalJs<number>(
     `performance.getEntriesByType("resource").filter(e => e.name.includes("automation.run.get")).length`,
+  );
+}
+
+async function readStatusBadge(page: CdpPage): Promise<string> {
+  return page.evalJs<string>(`document.querySelector(${JSON.stringify(BADGE_SELECTOR)})?.textContent?.trim() ?? ""`);
+}
+
+async function seedQueuedRun(rule: {
+  readonly workspaceId: string;
+  readonly ruleId: string;
+  readonly revision: string;
+  readonly principalId: string;
+}): Promise<string> {
+  const runId = `sse-run-${crypto.randomUUID()}`;
+  const startedAt = new Date().toISOString();
+  const record = {
+    workspaceId: rule.workspaceId,
+    runId,
+    ruleId: rule.ruleId,
+    ruleRevision: rule.revision,
+    principalId: rule.principalId,
+    status: "queued",
+    startedAt,
+    trigger: { kind: "manual" },
+  };
+  await withStorage("madarch_sse_test_seed", 1, async (svc) => {
+    const res = await svc.transaction(NO_ABORT(), async (tx) => {
+      await tx.query(
+        "INSERT INTO automation_runs (workspace_id, run_id, started_at, record) VALUES ($1, $2, $3, $4::jsonb)",
+        [rule.workspaceId, runId, startedAt, JSON.stringify(record)],
+      );
+    });
+    assert.equal(res.outcome, "committed");
+  });
+  return runId;
+}
+
+async function waitForCancelledStatus(
+  page: CdpPage,
+  sseEvents: SseEntry[],
+  runId: string,
+  token: string,
+  beforeRunGetCount: number,
+): Promise<void> {
+  const until = Date.now() + 15_000;
+  while (Date.now() < until) {
+    if (hasRunTopic(sseEvents, runId, ["automation.run.cancelled"])) break;
+    await Bun.sleep(100);
+  }
+  await page.waitFor(
+    `document.querySelector(${JSON.stringify(BADGE_SELECTOR)})?.textContent?.trim() === "Отменено"`,
+    10_000,
+  );
+  assert.equal(hasRunTopic(sseEvents, runId, ["automation.run.cancelled"]), true);
+  assert.equal(await readStatusBadge(page), "Отменено");
+  assert.equal(await page.evalJs<string>("window.__noReloadToken"), token);
+  const afterRunGetCount = await countRunGetRequests(page);
+  assert.ok(
+    afterRunGetCount > beforeRunGetCount,
+    `expected new automation.run.get (${String(beforeRunGetCount)} -> ${String(afterRunGetCount)})`,
   );
 }
 
@@ -102,36 +164,28 @@ async function verifyRunDetailsLive(
   sseEvents: SseEntry[],
 ): Promise<void> {
   const rules = (await server.invoke("automation.rule.list", {})) as {
-    items: readonly { ruleId: string; revision: string }[];
+    items: readonly { workspaceId: string; ruleId: string; revision: string; principalId: string }[];
   };
   const rule = rules.items.find((item) => item.ruleId === "fill-from-sources");
   assert.ok(rule);
-  const started = (await server.invoke("automation.run.start", {
-    id: rule.ruleId,
-    revision: rule.revision,
-    input: { source: {} },
-  })) as { runId?: string; id?: string; value?: { runId?: string } };
-  const runId = started.runId ?? started.id ?? started.value?.runId;
-  assert.ok(runId);
+  const runId = await seedQueuedRun(rule);
+  const initial = (await server.invoke("automation.run.get", { id: runId })) as { run?: { status?: string } };
+  assert.equal(initial.run?.status, "queued");
 
   await page.navigate(`${server.url}/?sse-check=1#automations/fill-from-sources/runs/${runId}`);
-  await page.waitFor(`Boolean(document.body?.innerText?.includes(${JSON.stringify(runId)}))`, 15_000);
+  await page.waitFor(
+    `Boolean(document.body?.innerText?.includes(${JSON.stringify(runId)})) && document.querySelector(${JSON.stringify(BADGE_SELECTOR)})?.textContent?.trim() === "В очереди"`,
+    15_000,
+  );
+  assert.equal(await readStatusBadge(page), "В очереди");
+  const beforeRunGetCount = await countRunGetRequests(page);
+  assert.ok(beforeRunGetCount >= 1);
   const token = `tok-${String(Date.now())}`;
   await page.evalJs(`window.__noReloadToken = ${JSON.stringify(token)}`);
 
-  const until = Date.now() + 15_000;
-  while (Date.now() < until) {
-    if (hasRunTopic(sseEvents, runId, ["automation.run.finished", "automation.run.cancelled"])) break;
-    await Bun.sleep(100);
-  }
-  await page.waitFor(
-    `Boolean(document.body?.innerText && (document.body.innerText.includes("Выполнено") || document.body.innerText.includes("Ошибка") || document.body.innerText.includes("Отменено")))`,
-    10_000,
-  );
-  assert.equal(hasRunTopic(sseEvents, runId, ["automation.run.started"]), true);
-  assert.equal(hasRunTopic(sseEvents, runId, ["automation.run.finished", "automation.run.cancelled"]), true);
-  assert.equal(await page.evalJs<string>("window.__noReloadToken"), token);
-  assert.ok((await countRunGetRequests(page)) >= 1);
+  const cancelled = await server.invoke("automation.run.cancel", { id: runId });
+  assert.equal(Boolean(cancelled), true);
+  await waitForCancelledStatus(page, sseEvents, runId, token, beforeRunGetCount);
 }
 
 void test(
