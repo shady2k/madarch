@@ -1,6 +1,6 @@
 import { graph, type Graph, type Scope } from "@madarch/contract-graph";
 import type { ObjectRef } from "@madarch/contract-object";
-import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
+import { operationActor, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
 import { entityId, readSnapshot, safeApply, type Node } from "@madarch/entity-runtime";
 import { listInput, saveInput } from "./view.operation-schemas.ts";
@@ -128,8 +128,8 @@ function saveViewOp(ctx: PluginContext, resolveScope: ResolveScope, now: () => s
       await verifySourceRead(input.source, context, signal);
       const scope = resolveScope(context);
       return input.id
-        ? updateExistingView(backend, scope, input, now(), context.principal.id, signal)
-        : createView(backend, scope, input, now(), context.principal.id, signal);
+        ? updateExistingView(backend, scope, input, now(), operationActor(context), signal)
+        : createView(backend, scope, input, now(), operationActor(context), signal);
     },
   };
 }

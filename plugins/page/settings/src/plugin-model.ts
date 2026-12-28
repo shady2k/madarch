@@ -176,7 +176,8 @@ export function pluginGroups(
           state: switchState(plugin, canWrite, pending),
           dependenciesToEnable: labels(plugin.enables),
           dependents: { mode: "blocking", plugins: labels(plugin.dependents, plugin.id) },
-          retainsRecords: plugin.category === "entities",
+          retainsRecords: true,
+          retainedMessage: t("plugin-retained-note"),
         }),
       ),
   }));

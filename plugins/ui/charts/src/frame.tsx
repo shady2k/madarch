@@ -3,7 +3,7 @@ import { t } from "./messages.ts";
 
 export function ChartTitle({ title }: { readonly title: string }): ReactElement {
   return (
-    <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
+    <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-sans)]">
       {title}
     </h2>
   );

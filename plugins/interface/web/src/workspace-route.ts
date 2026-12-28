@@ -97,9 +97,9 @@ export function useActiveRoute(
     }
     if (!ops.loaded) return;
     const ctrl = new AbortController();
-    const env = slots.envFor(ops.operations, invoke, ctrl.signal, extra);
+    const env = slots.envFor(ops.operations, invoke, ctrl.signal);
     setPageState((p) => (p.route.join("/") === routeKey && p.entry ? p : { loading: true, route: currentRoute, env }));
-    void slots.resolveRouteEntry(currentRoute, ops.operations, invoke, ctrl.signal, extra).then(
+    void slots.resolveRouteEntry(currentRoute, ops.operations, invoke, ctrl.signal).then(
       (entry) => {
         if (!ctrl.signal.aborted) setPageState((p) => nextRouteState(p, currentRoute, env, entry));
       },
@@ -110,7 +110,7 @@ export function useActiveRoute(
     return () => {
       ctrl.abort();
     };
-  }, [currentRoute, extra, malformed, ops.error, ops.loaded, ops.operations, routeKey, slots]);
+  }, [currentRoute, malformed, ops.error, ops.loaded, ops.operations, routeKey, slots]);
   const env = usePageEnv(pageState, routeKey, activeTab);
-  return visibleRoute(env ? { ...pageState, env } : pageState, slots, ops, currentRoute);
+  return visibleRoute(env ? { ...pageState, env: { ...env, ...extra } } : pageState, slots, ops, currentRoute);
 }

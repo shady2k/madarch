@@ -1,12 +1,13 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "dependencies",
+  sources: ["c4.abstractions"],
   prefix: "symbol",
   catalogId: "local.code-symbol",
   kind: "code.symbol",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "symbol-",
   summaryField: "qualified_name",
   titleField: "name",
   fields: {
@@ -71,8 +72,9 @@ export const schema = {
       "code.writes-table",
       "code.symbol-file",
     ],
-    in: ["partOf", "code.calls", "code.inherits", "code.implements", "code.references"],
+    in: ["enforced-by", "partOf", "code.calls", "code.inherits", "code.implements", "code.references"],
     endpoints: {
+      "enforced-by": [["rule"], ["file", "symbol"]],
       "code.symbol-file": [["symbol"], ["file"]],
       "code.reads-table": [["symbol"], ["table"]],
       "code.writes-table": [["file", "symbol"], ["table"]],

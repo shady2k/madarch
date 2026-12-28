@@ -111,9 +111,22 @@ async function assertHistory(backend: Graph, scope: Parameters<Graph["apply"]>[0
   assert.deepEqual((await backend.read(scope, { asOf: revokedAt }, sig)).items, []);
   assert.equal((await backend.read(scope, { asOf: earlier }, sig)).items.length, 1);
 }
+const revokedGap = (entityId: string, fix: string) => ({
+  ...rolledBack,
+  reason: "revoked_node",
+  gaps: [{ code: "revoked_node", entityId, fix }],
+});
+const revokedNode = revokedGap(
+  "node:target",
+  "Node node:target was deleted/revoked and cannot be recreated with the same ID. Use a new ID.",
+);
+const revokedEndpoint = revokedGap(
+  "edge:edge",
+  "Endpoint node:target is deleted/revoked and cannot be linked. Use a live node ID.",
+);
 function rejection(other: "edge" | "update", deleteFirst: boolean) {
   if (other === "update") return { ...rolledBack, conflict: "version" };
-  return deleteFirst ? rolledBack : { ...rolledBack, conflict: "relations" };
+  return deleteFirst ? revokedEndpoint : { ...rolledBack, conflict: "relations" };
 }
 for (const other of ["edge", "update"] as const) {
   for (const deleteFirst of [true, false]) {
@@ -141,7 +154,7 @@ for (const other of ["edge", "update"] as const) {
         if (!deleteFirst) return;
         assert.deepEqual(await del(), committed);
         assert.deepEqual(await del("delete", 2), rolledBack);
-        assert.deepEqual(await backend.apply(scope, "recreate", node(1), sig), rolledBack);
+        assert.deepEqual(await backend.apply(scope, "recreate", node(1), sig), revokedNode);
         await assertHistory(backend, scope, sig);
       }));
   }

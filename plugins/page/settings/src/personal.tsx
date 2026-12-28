@@ -26,6 +26,7 @@ function choiceLabel(code: string): string {
 function ChoiceRow({
   context,
   label,
+  description,
   value,
   options,
   disabled,
@@ -33,6 +34,7 @@ function ChoiceRow({
 }: {
   readonly context: UiComponentContext;
   readonly label: string;
+  readonly description?: string;
   readonly value: string;
   readonly options: readonly (readonly [string, string])[];
   readonly disabled: boolean;
@@ -50,14 +52,13 @@ function ChoiceRow({
             size="sm"
             disabled={disabled}
             aria-pressed={value === code}
-            onClick={() => {
-              onPick(code);
-            }}
+            onClick={onPick.bind(null, code)}
           >
             {text}
           </Button>
         ))}
       </div>
+      {description ? <p className="col-start-2 m-0 text-small text-secondary">{description}</p> : null}
     </div>
   );
 }
@@ -90,6 +91,7 @@ function LanguageChoice({ context }: { readonly context: UiComponentContext }): 
       <ChoiceRow
         context={context}
         label={t("interface-language")}
+        description={t("interface-language-desc")}
         value={language}
         options={langs.map((code) => [code, choiceLabel(code)] as const)}
         disabled={!runtime}
@@ -126,14 +128,16 @@ function RoleChoice({
 export function PersonalSettings({
   context,
   roles,
+  headingId,
 }: {
   readonly context: UiComponentContext;
   readonly roles?: UiRoleSet;
+  readonly headingId: string;
 }): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <div className="pref-personal max-w-[630px]">
-      <PageHeader variant="section" title={t("interface")} description={t("personal-note")} className="mb-2.5" />
+      <PageHeader id={headingId} title={t("interface")} description={t("personal-note")} className="mb-2.5" />
       <ThemeChoice context={context} />
       <LanguageChoice context={context} />
       <RoleChoice context={context} roles={roles} />
