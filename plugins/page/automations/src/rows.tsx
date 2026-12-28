@@ -1,5 +1,10 @@
 import { localization } from "@madarch/contract-i18n";
-import { record, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import {
+  record,
+  type UiButtonProps,
+  type UiCollectionMessageProps,
+  type UiComponentContext,
+} from "@madarch/contract-ui";
 import { operationTitle } from "./description.ts";
 import { formatTime, parseSimple } from "./schedule-cron.ts";
 import { t, tKey } from "./messages.ts";
@@ -63,18 +68,23 @@ type EmptyProps = {
 };
 export function EmptyState(p: EmptyProps) {
   const Button = p.context.component<UiButtonProps>("ui.button");
+  const Message = p.context.component<UiCollectionMessageProps>("ui.collection-message");
   const title = p.filtered ? t("empty") : p.tab === "rules" ? t("rules-empty-title") : t("runs-empty-title");
   return (
-    <div role="status" className="flex flex-col items-start gap-1.5 py-8">
-      <p className="m-0 text-body font-medium text-ink">{title}</p>
-      {p.filtered ? (
-        <Button variant="outline" size="sm" onClick={p.reset}>
-          {t("reset-filters")}
-        </Button>
-      ) : (
-        <p className="m-0 text-small text-secondary">{p.tab === "rules" ? t("rules-empty") : t("runs-empty")}</p>
-      )}
-    </div>
+    <Message
+      kind={p.filtered ? "filter" : "empty"}
+      title={title}
+      className="py-8"
+      {...(p.filtered
+        ? {
+            action: (
+              <Button variant="outline" size="sm" onClick={p.reset}>
+                {t("reset-filters")}
+              </Button>
+            ),
+          }
+        : { description: p.tab === "rules" ? t("rules-empty") : t("runs-empty") })}
+    />
   );
 }
 export function workflowTitle(row: Row, b: Bindings) {

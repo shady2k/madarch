@@ -76,13 +76,49 @@ function renderStatusBadge(
   return <Badge variant="outline">{status.label}</Badge>;
 }
 
+function nonEmptyStr(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function evidenceProvenance(ground: unknown): Record<string, unknown> | undefined {
+  const evidence = record(record(ground)?.evidence);
+  if (!evidence) return undefined;
+  const source = nonEmptyStr(evidence.path);
+  const commit = nonEmptyStr(evidence.commitSha);
+  const verifiedAt = nonEmptyStr(evidence.verifiedAt);
+  const out = { ...(source ? { source } : {}), ...(commit ? { commit } : {}), ...(verifiedAt ? { verifiedAt } : {}) };
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function statementProvenance(model: UiObjectModel): Record<string, unknown> | undefined {
+  const grounds = (model.fragmentStatements ?? []).flatMap((raw) => {
+    const list = record(raw)?.grounds;
+    return Array.isArray(list) ? (list as readonly unknown[]) : [];
+  });
+  for (const ground of grounds) {
+    const found = evidenceProvenance(ground);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function resolveEntityProvenance(
+  model: UiObjectModel,
+  actions?: ObjectEditActions,
+): Record<string, unknown> | undefined {
+  const entityProv = actions ? provenanceProps(actions.loaded.rawEntity) : undefined;
+  const fallbackProv = statementProvenance(model);
+  if (!entityProv && !fallbackProv) return undefined;
+  return { ...fallbackProv, ...entityProv };
+}
+
 function metadataContent(
   context: UiComponentContext,
   binding: UiObjectBinding,
   model: UiObjectModel,
   actions?: ObjectEditActions,
 ): ReactNode {
-  const prov = actions ? provenanceProps(actions.loaded.rawEntity) : undefined;
+  const prov = resolveEntityProvenance(model, actions);
   const trBadge = renderTranslationBadge(context, actions);
   const statusBadge = actions?.canEditObject ? (
     <StatusControl context={context} actions={actions} fallback={renderStatusBadge(context, model, binding)} />
@@ -318,30 +354,6 @@ function wrapRecordSummary(context: UiComponentContext, content: ReactElement): 
   return <RecordSummary>{content}</RecordSummary>;
 }
 
-function InspectFragmentButton({
-  context,
-  item,
-  onFragment,
-}: {
-  readonly context: UiComponentContext;
-  readonly item: Extract<UiObjectModel["body"][number], { kind: "value" }>;
-  readonly onFragment?: ((address: FragmentAddress) => void) | undefined;
-}): ReactElement | null {
-  if (!onFragment || item.format === "step-list") return null;
-  const Button = context.component<UiButtonProps>("ui.button");
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      icon="info"
-      aria-label={t("inspect-fragment")}
-      onClick={() => {
-        onFragment({ field: item.id });
-      }}
-    />
-  );
-}
-
 function BodyValue({
   context,
   binding,
@@ -366,7 +378,6 @@ function BodyValue({
         activeStep={activeStep}
         onStep={onStep}
         title={fieldLabel(item.id, binding.owner, binding.collection.locales)}
-        titleAction={<InspectFragmentButton context={context} item={item} onFragment={onFragment} />}
         columnLabel={(key) => fieldLabel(key, binding.owner, binding.collection.locales)}
       />
     </div>

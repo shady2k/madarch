@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import {
   showToast,
+  type UiAlertProps,
   type UiButtonProps,
   type UiBadgeProps,
   type UiChoiceMenuProps,
@@ -8,6 +9,7 @@ import {
   type UiFieldLabelProps,
   type UiFormFieldProps,
   type UiPageHeaderProps,
+  type UiPageLoadingProps,
   type UiInputProps,
 } from "@madarch/contract-ui";
 import { SECTION_CLS } from "./layout.ts";
@@ -25,8 +27,9 @@ const write = "ai.settings.policy.update";
 export function AiAgentSection({ context }: { readonly context: UiComponentContext }): ReactElement {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const Badge = context.component<UiBadgeProps>("ui.badge");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   const state = useAgentSettings(context);
-  if (state.initial === "loading") return <p role="status">{t("ai-loading-settings")}</p>;
+  if (state.initial === "loading") return <PageLoading label={t("ai-loading-settings")} />;
   if (state.initial === "error" || state.profiles.length === 0)
     return <AgentUnavailable context={context} state={state} />;
   return (
@@ -208,6 +211,7 @@ function cannotSave(state: SettingsState) {
 
 function AgentActions({ context, state }: { context: UiComponentContext; state: SettingsState }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
+  const Alert = context.component<UiAlertProps>("ui.alert");
   return (
     <>
       <div className="mt-4 flex flex-wrap gap-2">
@@ -231,7 +235,7 @@ function AgentActions({ context, state }: { context: UiComponentContext; state: 
           {t("save")}
         </Button>
       </div>
-      {!state.loading && !state.config && <p role="alert">{t("ai-load-error")}</p>}
+      {!state.loading && !state.config && <Alert variant="problem">{t("ai-load-error")}</Alert>}
     </>
   );
 }
