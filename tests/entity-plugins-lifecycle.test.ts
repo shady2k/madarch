@@ -109,6 +109,19 @@ async function phaseTaskOnly(
   }
 }
 
+async function assertTaskIdCollision(call: Awaited<ReturnType<typeof boot>>["call"]): Promise<void> {
+  await assert.rejects(
+    () =>
+      call("task.create", {
+        causeId: "fixture-cause",
+        requestId: "t-dup",
+        id: "adr-1",
+        title: "Cross-plugin collision",
+      }),
+    /Operation failed/,
+  );
+}
+
 async function phaseAddAdrAndLink(
   graphHarness: ReturnType<typeof createMemoryGraph>,
   tick: { value: number },
@@ -126,16 +139,7 @@ async function phaseAddAdrAndLink(
       decision: "Split into four entity plugins",
       consequences: "Unique decision note",
     });
-    await assert.rejects(
-      () =>
-        env.call("task.create", {
-          causeId: "fixture-cause",
-          requestId: "t-dup",
-          id: "adr-1",
-          title: "Cross-plugin collision",
-        }),
-      /Operation failed/,
-    );
+    await assertTaskIdCollision(env.call);
     await env.call("adr.relation.link", { requestId: "l-1", relationType: "decides", fromId: "adr-1", toId: "tsk-1" });
     const adrView = await env.call<EntityView<AdrEntity>>("adr.get", { id: "adr-1" });
     const taskView = await env.call<EntityView<TaskEntity>>("task.get", { id: "tsk-1" });

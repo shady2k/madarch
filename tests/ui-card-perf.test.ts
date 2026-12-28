@@ -23,6 +23,31 @@ interface NetCounts {
   readonly getCalls: readonly string[];
 }
 
+async function createTaskCause(server: Awaited<ReturnType<typeof startMemoryWebServer>>): Promise<string> {
+  return (
+    (await server.invoke("requirement.create", {
+      requestId: "task-cause",
+      identifier: "FR-TASK-CAUSE",
+      statement: "Task fixture requirement",
+    })) as { value: { entity: { id: string } } }
+  ).value.entity.id;
+}
+
+async function createEmptyCardTask(
+  server: Awaited<ReturnType<typeof startMemoryWebServer>>,
+  causeId: string,
+): Promise<void> {
+  await server.invoke("task.create", {
+    causeId,
+    requestId: "t-card-empty",
+    id: "tsk-empty-tags",
+    title: "Task without tags",
+    status: "todo",
+    priority: "low",
+    tags: [],
+  });
+}
+
 async function seedWorkspace(server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
   await server.invoke("workspace.create", { name: "Card Perf", template: "product-management", language: "ru" });
   const ms = await server.invoke("milestone.create", {
@@ -32,13 +57,7 @@ async function seedWorkspace(server: Awaited<ReturnType<typeof startMemoryWebSer
     status: "active",
   });
   const msId = (ms.value as { entity?: { id?: string } } | undefined)?.entity?.id ?? "";
-  const causeId = (
-    (await server.invoke("requirement.create", {
-      requestId: "task-cause",
-      identifier: "FR-TASK-CAUSE",
-      statement: "Task fixture requirement",
-    })) as { value: { entity: { id: string } } }
-  ).value.entity.id;
+  const causeId = await createTaskCause(server);
   const task = await server.invoke("task.create", {
     causeId,
     requestId: "t-card-1",
@@ -52,15 +71,7 @@ async function seedWorkspace(server: Awaited<ReturnType<typeof startMemoryWebSer
     assignee: "alex",
   });
   const taskId = (task.value as { entity?: { id?: string } } | undefined)?.entity?.id ?? "";
-  await server.invoke("task.create", {
-    causeId,
-    requestId: "t-card-empty",
-    id: "tsk-empty-tags",
-    title: "Task without tags",
-    status: "todo",
-    priority: "low",
-    tags: [],
-  });
+  await createEmptyCardTask(server, causeId);
   await server.invoke("task.relation.link", {
     requestId: "r-card-1",
     fromId: taskId,

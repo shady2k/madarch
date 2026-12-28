@@ -109,7 +109,7 @@ async function verifyTaskCompositeIdentity(call: Caller): Promise<void> {
   assert.equal((await call<ListView<TaskEntity>>("task.list", {})).total, 4);
 }
 
-async function verifyTaskGuardsAndStatuses(call: Caller): Promise<void> {
+async function createDelimiterCollisionFixtures(call: Caller): Promise<void> {
   await call("task.create", {
     causeId: "fixture-cause",
     requestId: "d1",
@@ -126,6 +126,10 @@ async function verifyTaskGuardsAndStatuses(call: Caller): Promise<void> {
     tracker: "a",
     externalKey: "b:c",
   });
+}
+
+async function verifyTaskGuardsAndStatuses(call: Caller): Promise<void> {
+  await createDelimiterCollisionFixtures(call);
   await assert.rejects(
     () =>
       call("task.create", {

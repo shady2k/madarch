@@ -43,6 +43,14 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
   revision: ctx.revision,
 });
 
+const seedRelations = {
+  implements: implementsRelation,
+  blocks: blocksRelation,
+  decides: decidesRelation,
+  describes: describesRelation,
+  depends_on: dependsOnRelation,
+};
+
 async function setup(permissions: readonly string[] = DEV_WORKSPACE_PRESET.permissions, pageSize = 2) {
   const graphHarness = createMemoryGraph("graph-a");
   const providers = DEV_WORKSPACE_PRESET.providerBindings;
@@ -61,13 +69,7 @@ async function setup(permissions: readonly string[] = DEV_WORKSPACE_PRESET.permi
       createDevWorkspace({
         resolveScope,
         pageSize,
-        relations: {
-          implements: implementsRelation,
-          blocks: blocksRelation,
-          decides: decidesRelation,
-          describes: describesRelation,
-          depends_on: dependsOnRelation,
-        },
+        relations: seedRelations,
       }),
       createOperations({ host, providers, validator: createContractValidator() }),
     ],
