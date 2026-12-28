@@ -4,7 +4,7 @@ import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph"
 import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
 export const RELATION_RULES = Object.freeze({
-  out: Object.freeze(["decides", "blocks", "depends_on", "partOf", "supersedes", "doc.adr-system"] as const),
+  out: Object.freeze(["decides", "blocks", "depends_on", "partOf", "supersedes", "informs", "doc.adr-system"] as const),
   in: Object.freeze([
     "verifies",
     "affects",
@@ -41,6 +41,7 @@ export const RELATION_RULES = Object.freeze({
     "resolved-by": [["open-question"], ["adr"]],
     partOf: [["adr"], ["milestone"]],
     supersedes: [["adr"], ["adr"]],
+    informs: [["adr"], ["research"]],
     "doc.adr-system": [["adr"], ["software-system"]],
   } as const),
 });

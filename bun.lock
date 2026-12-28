@@ -109,6 +109,7 @@
         "@madarch/plugin-host": "workspace:*",
         "@madarch/plugin-hypothesis": "workspace:*",
         "@madarch/plugin-i18n": "workspace:*",
+        "@madarch/plugin-idea": "workspace:*",
         "@madarch/plugin-incident": "workspace:*",
         "@madarch/plugin-known-issue": "workspace:*",
         "@madarch/plugin-language-switcher": "workspace:*",
@@ -148,6 +149,7 @@
         "@madarch/plugin-renderer-registry": "workspace:*",
         "@madarch/plugin-repository": "workspace:*",
         "@madarch/plugin-requirement": "workspace:*",
+        "@madarch/plugin-research": "workspace:*",
         "@madarch/plugin-review-finding": "workspace:*",
         "@madarch/plugin-risk": "workspace:*",
         "@madarch/plugin-role": "workspace:*",
@@ -766,6 +768,13 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/idea": {
+      "name": "@madarch/plugin-idea",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/incident": {
       "name": "@madarch/plugin-incident",
       "dependencies": {
@@ -870,6 +879,13 @@
     },
     "plugins/entity/requirement": {
       "name": "@madarch/plugin-requirement",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/research": {
+      "name": "@madarch/plugin-research",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -2779,6 +2795,8 @@
 
     "@madarch/plugin-i18n": ["@madarch/plugin-i18n@workspace:plugins/platform/i18n"],
 
+    "@madarch/plugin-idea": ["@madarch/plugin-idea@workspace:plugins/entity/idea"],
+
     "@madarch/plugin-incident": ["@madarch/plugin-incident@workspace:plugins/entity/incident"],
 
     "@madarch/plugin-known-issue": ["@madarch/plugin-known-issue@workspace:plugins/entity/known-issue"],
@@ -2856,6 +2874,8 @@
     "@madarch/plugin-repository": ["@madarch/plugin-repository@workspace:plugins/entity/repository"],
 
     "@madarch/plugin-requirement": ["@madarch/plugin-requirement@workspace:plugins/entity/requirement"],
+
+    "@madarch/plugin-research": ["@madarch/plugin-research@workspace:plugins/entity/research"],
 
     "@madarch/plugin-review-finding": ["@madarch/plugin-review-finding@workspace:plugins/entity/review-finding"],
 

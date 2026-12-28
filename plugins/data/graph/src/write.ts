@@ -1,6 +1,12 @@
 import type * as G from "@madarch/contract-graph";
 import type { GraphTransaction as Tx, Justification as J } from "@madarch/contract-graph";
-import { authorizedOwner, markCoverageGaps, validateEvidence, validateReferences, type NodeWritePolicy } from "./evidence.ts";
+import {
+  authorizedOwner,
+  markCoverageGaps,
+  validateEvidence,
+  validateReferences,
+  type NodeWritePolicy,
+} from "./evidence.ts";
 import { isVisible, orderedIntent, place } from "./placement.ts";
 export type Fact = { kind?: unknown; value?: Record<string, unknown> } | null;
 type Cond = NonNullable<Parameters<G.Graph["apply"]>[4]>;
@@ -82,9 +88,13 @@ async function checkedBatch(
     rows = rows.map((row) => {
       const value = body(row);
       if (
-        row.id !== `node:${approval.id}` || !value || value.authorKind === "agent" || value.fillMode === "agent" ||
+        row.id !== `node:${approval.id}` ||
+        !value ||
+        value.authorKind === "agent" ||
+        value.fillMode === "agent" ||
         !explicitApproval(value, patch)
-      ) return row;
+      )
+        return row;
       return { ...row, fact: { ...obj(row.fact), ownerApproval: { version: value.version } } };
     });
   }
@@ -107,13 +117,13 @@ function transition(c: Action, row?: J): J {
   return { ...row, revokedAt: c.revokedAt };
 }
 function writeFact(c: Exclude<Action, { action: "revoke" }>): J {
-    const fact = obj(c.fact);
-    if (!Object.hasOwn(fact, "ownerApproval") && !Object.hasOwn(fact, "coverageGap"))
-      return { id: c.id, fact: c.fact, validFrom: c.validFrom };
-    const clean = { ...fact };
-    delete clean.ownerApproval;
-    delete clean.coverageGap;
-    return { id: c.id, fact: clean, validFrom: c.validFrom };
+  const fact = obj(c.fact);
+  if (!Object.hasOwn(fact, "ownerApproval") && !Object.hasOwn(fact, "coverageGap"))
+    return { id: c.id, fact: c.fact, validFrom: c.validFrom };
+  const clean = { ...fact };
+  delete clean.ownerApproval;
+  delete clean.coverageGap;
+  return { id: c.id, fact: clean, validFrom: c.validFrom };
 }
 function topic(k: unknown, r: boolean, e: boolean) {
   if (k === "node") return r ? "entity.deleted" : e ? "entity.updated" : "entity.created";
@@ -146,7 +156,15 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
     const entityId = [v.id, id].find(text) ?? id;
     const name = act === "move" ? "relation.updated" : topic(kind, !!revokedAt || act === "unlink", live.has(id));
     const summary = [v.title, v.name].find(text) ?? entityId;
-    const payload = { id, ownerApproval: obj(row.fact).ownerApproval, coverageGap: obj(row.fact).coverageGap, kind: [kind].find(text), entityType, version: v.version, revokedAt };
+    const payload = {
+      id,
+      ownerApproval: obj(row.fact).ownerApproval,
+      coverageGap: obj(row.fact).coverageGap,
+      kind: [kind].find(text),
+      entityType,
+      version: v.version,
+      revokedAt,
+    };
     const fields = Object.fromEntries(Object.entries(payload).filter(([, x]) => x !== undefined));
     const entry = { ...base, id: `${req}:${String(i)}`, topic: name, entityId, summary, payload: fields };
     if (!entityType) return entry;
@@ -155,10 +173,14 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
 }
 const current = (r: J | undefined, at: number) =>
   r && !r.revokedAt && isVisible(r, at) && (r.fact as Fact)?.kind === "node" ? body(r) : undefined;
+const patchVersionOk = (g: Extract<Guard, { patch: unknown }>, v: Rec | undefined) =>
+  g.expectedVersion === 0
+    ? !v && g.observedVersion === 0
+    : v?.version === g.expectedVersion && g.observedVersion === g.expectedVersion;
 async function guard(tx: Tx, g: Guard, prior: J[], cs: Action[]) {
   const v = current(prior[0], Date.now());
+  if ("patch" in g) return patchVersionOk(g, v) ? undefined : ("version" as const);
   if (!v || v.version !== g.expectedVersion) return "version" as const;
-  if ("patch" in g) return g.observedVersion === g.expectedVersion ? undefined : ("version" as const);
   if (![v.entityType === g.entityType, v.id === g.id].every(Boolean)) return "version" as const;
   return revokeEntity(tx, g, prior, cs);
 }

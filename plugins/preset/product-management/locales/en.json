@@ -40,6 +40,8 @@
   "section-requirement": "Requirements",
   "section-use-case": "Use cases",
   "section-milestone": "Milestones",
+  "section-idea": "Ideas",
+  "section-research": "Research",
   "section-adr": "ADRs",
   "section-open-question": "Open Questions",
   "section-rule": "Architectural Rules",

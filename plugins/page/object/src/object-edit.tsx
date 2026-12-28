@@ -71,6 +71,8 @@ interface EditFieldsProps {
   readonly onCancel: () => void;
 }
 
+const DIALOG_FIELDS_CLASS = "-mx-1 -mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pt-1 pb-3";
+
 export function EditFields(p: EditFieldsProps): ReactElement {
   const [FieldLabel, Button] = [
     p.context.component<UiFieldLabelProps>("ui.field-label"),
@@ -80,7 +82,7 @@ export function EditFields(p: EditFieldsProps): ReactElement {
   const Actions = p.context.component<UiFormActionsProps>("ui.form-actions");
   return (
     <>
-      <Fields {...(p.dialog ? { className: "min-h-0 flex-1 overflow-y-auto overscroll-contain" } : {})}>
+      <Fields {...(p.dialog ? { className: DIALOG_FIELDS_CLASS } : {})}>
         {p.leading}
         {p.fields.map((field) => (
           <FieldLabel key={field.name} stacked small emphasis>
@@ -97,7 +99,7 @@ export function EditFields(p: EditFieldsProps): ReactElement {
           </FieldLabel>
         ))}
       </Fields>
-      <Actions className="shrink-0">
+      <Actions className={p.dialog ? "shrink-0 border-t border-line pt-3" : "shrink-0"}>
         <Button type="submit" variant="default" size="default" disabled={p.busy}>
           {p.busy ? t("saving") : (p.submitLabel ?? t("save-changes"))}
         </Button>
@@ -114,6 +116,7 @@ function EditFormInner(p: {
   readonly loaded: LoadedObjectModel;
   readonly onCancel: () => void;
   readonly onSaved: () => void;
+  readonly dialog?: boolean;
 }): ReactElement {
   const schema = parseEditSchema(p.loaded.rawSchema, p.loaded.binding.collection.fields);
   const editable = schema.fields.filter((f) => !f.immutable);
@@ -123,9 +126,10 @@ function EditFormInner(p: {
     if (!s.busy) s.setDraft((prev) => ({ ...prev, [name]: next }));
   };
   return (
-    <div className="flex flex-col gap-3">
+    <div className={p.dialog ? "flex min-h-0 flex-1 flex-col gap-3" : "flex flex-col gap-3"}>
       {s.error ? <Alert variant="problem">{s.error}</Alert> : null}
       <Form
+        {...(p.dialog ? { dialog: true } : {})}
         onSubmit={(e) => {
           e.preventDefault();
           if (!s.busy) void s.submit();
@@ -134,6 +138,7 @@ function EditFormInner(p: {
         <EditFields
           context={p.context}
           binding={p.loaded.binding}
+          {...(p.dialog ? { dialog: true } : {})}
           fields={editable}
           draft={s.draft}
           busy={s.busy}
@@ -151,8 +156,17 @@ export function ObjectEditForm(p: {
   readonly onCancel: () => void;
   readonly onSaved: () => void;
   readonly plain?: boolean;
+  readonly dialog?: boolean;
 }): ReactElement {
-  const inner = <EditFormInner context={p.context} loaded={p.loaded} onCancel={p.onCancel} onSaved={p.onSaved} />;
+  const inner = (
+    <EditFormInner
+      context={p.context}
+      loaded={p.loaded}
+      onCancel={p.onCancel}
+      onSaved={p.onSaved}
+      {...(p.dialog ? { dialog: true } : {})}
+    />
+  );
   if (p.plain) return inner;
   const Inspector = p.context.component<UiDetailInspectorProps>("ui.detail-inspector");
   return <Inspector title={t("edit-object")} items={[]} form={inner} />;

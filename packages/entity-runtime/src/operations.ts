@@ -117,17 +117,32 @@ function resolve(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access)
   return !ro && s.keyEdge && !s.keyEdge.optional ? Promise.resolve(null) : resolveWithLegacy(rt, a, s, i, ro);
 }
 const observed = (n?: G.Node) => (typeof n?.["version"] === "number" ? n["version"] : undefined);
+function updateCondition(
+  s: S.EntitySchema,
+  id: string,
+  expected: number,
+  cur: G.Node | undefined,
+  patch: G.RecordData,
+) {
+  const observedVersion = observed(cur);
+  if (expected) return { id, expectedVersion: expected, observedVersion, patch };
+  if (s.statusSnapshot && observedVersion !== undefined) {
+    return { id, expectedVersion: observedVersion, observedVersion, patch };
+  }
+  return undefined;
+}
 async function update(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access, c: OperationContext) {
   const [id, requestId, patch] = [S.string(i["id"]), S.string(i["requestId"]), S.record(i["patch"])] as const;
   const expected = S.integer(i["expectedVersion"], 0, 1, Number.MAX_SAFE_INTEGER, "expectedVersion");
   const cur = await readNode(rt, a, s, id);
-  const condition = expected ? { id, expectedVersion: expected, observedVersion: observed(cur), patch } : undefined;
+  const condition = updateCondition(s, id, expected, cur, patch);
   if (condition && condition.observedVersion !== condition.expectedVersion)
     return G.safeApply(rt.graph, a.scope, requestId, [], a.signal, condition);
   if (!cur) throw new Error("Entity not found");
   const { fields, prov } = S.splitProvenance(patch, s);
   const patched = s.legacyKey ? await preparePatch(rt, a, s, cur, fields) : S.validateFields(s, fields, true);
   const next: G.RecordData = { ...cur, ...patched, ...prov };
+  S.checkStatusSnapshot(s, next, cur);
   const meta = { updatedAt: rt.now(), updatedBy: operationActor(c), version: Number(cur["version"]) + 1 };
   const entity = { ...next, ...meta, title: S.string(next[s.titleField]) };
   const changes = [{ kind: "node", value: entity }];

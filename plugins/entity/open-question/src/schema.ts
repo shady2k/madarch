@@ -42,12 +42,14 @@ export const schema = {
   key: ["identifier"],
   relations: {
     out: ["partOf", "resolved-by", "affects", "owned-by", "blocks"],
-    in: ["blocks", "decides", "describes", "documents"],
+    in: ["blocks", "decides", "describes", "documents", "leads-to", "investigates"],
     endpoints: {
       "resolved-by": [["open-question"], ["adr"]],
       "owned-by": [["open-question"], ["person"]],
       affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
       partOf: [["open-question"], ["milestone"]],
+      "leads-to": [["idea"], ["hypothesis", "open-question", "feature"]],
+      investigates: [["research"], ["idea", "hypothesis", "open-question"]],
     },
   },
   presentation: {
