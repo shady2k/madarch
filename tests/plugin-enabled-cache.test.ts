@@ -9,7 +9,7 @@ void test("caches enabled plugin sets per workspace until host state changes", (
     reads += 1;
     return new Set([`${workspaceId}.plugin`]);
   };
-  const enabled = cachedEnabledPlugins(lookup, (listener) => {
+  const { enabled } = cachedEnabledPlugins(lookup, (listener) => {
     invalidate = listener;
     return () => {};
   });
@@ -33,7 +33,7 @@ void test("caches enabled plugin sets per workspace until host state changes", (
 void test("caches missing workspace results until host state changes", () => {
   let reads = 0;
   let invalidate: (() => void) | undefined;
-  const enabled = cachedEnabledPlugins(
+  const { enabled } = cachedEnabledPlugins(
     () => {
       reads += 1;
       return undefined;

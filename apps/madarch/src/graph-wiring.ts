@@ -22,7 +22,6 @@ import { createCompositionResolver, type CompositionResolver } from "./compositi
 import { loadDomainPackArtifacts, resolveConfiguredDomainPacks } from "./domain-packs.ts";
 import type { CompiledDomainPackArtifact, LoadedDomainPack } from "@madarch/entity-runtime";
 import { buildStartWiring } from "./start-flow.ts";
-import { cachedEnabledPlugins } from "./plugin-enabled-cache.ts";
 import { createGraph } from "@madarch/plugin-graph";
 import { createGraphOperations, graphOperations, progressiveReadToolSchemas } from "@madarch/plugin-graph-operations";
 import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage";
@@ -261,10 +260,7 @@ function composeWorkspace(
   const { builtinCatalog, initializeWorkspace } = options;
   const startOpts = { builtinCatalog, initializeWorkspace, policy, postgres: mode === "postgres" };
   const start = buildStartWiring(host, process.env, policy.available, startOpts);
-  const enabledPlugins = cachedEnabledPlugins(
-    (ws) => start.workspace.enabledPlugins(ws),
-    (listener) => host.subscribe(listener),
-  );
+  const { enabledPlugins } = start;
   const composition = createCompositionResolver({
     policy,
     serve,

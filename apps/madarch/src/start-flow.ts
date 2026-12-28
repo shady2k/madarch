@@ -13,6 +13,7 @@ import { presetViews } from "./entities.ts";
 import { createPostgresWorkspaceStorage, createWorkspaceStorage } from "@madarch/plugin-workspace-storage";
 import { storageGrant } from "@madarch/plugin-postgres";
 import type { Host } from "./host.ts";
+import { cachedEnabledPlugins } from "./plugin-enabled-cache.ts";
 
 type BuiltinCatalog = NonNullable<Parameters<typeof createMarketplace>[0]["builtin"]>;
 
@@ -104,6 +105,24 @@ const navigationDefaults = (template: string | undefined) => presetViews(templat
 const createWorkspaceBackend = (postgres?: boolean) =>
   postgres ? createPostgresWorkspaceStorage() : createWorkspaceStorage();
 
+function buildWorkspace(host: Host, stateDir: string, available: ReadonlySet<string>, options: StartOptions) {
+  const { initializeWorkspace, policy } = options;
+  const workspace = createWorkspace({
+    stateFile: path.join(stateDir, "workspaces.json"),
+    available,
+    ...(policy ? { policy } : {}),
+    onActiveChange: workspaceActivation(host, async () => {
+      // Same-workspace activation broadcasts the access change after seeding.
+      // Refresh plugin discovery now without revoking the in-flight update.
+      pluginCache.invalidate();
+      await initializeWorkspace?.();
+    }),
+    navigationDefaults,
+  });
+  const pluginCache = cachedEnabledPlugins(workspace.enabledPlugins, (listener) => host.subscribe(listener));
+  return { workspace, enabledPlugins: pluginCache.enabled };
+}
+
 export function buildStartWiring(
   host: Host,
   env: NodeJS.ProcessEnv,
@@ -118,25 +137,19 @@ export function buildStartWiring(
     ...(builtinCatalog ? { builtin: builtinCatalog } : {}),
     sourcesFile: path.join(stateDir, "marketplace-sources.json"),
   });
-  const workspace = createWorkspace({
-    stateFile: path.join(stateDir, "workspaces.json"),
-    available,
-    ...(policy ? { policy } : {}),
-    onActiveChange: workspaceActivation(host, initializeWorkspace),
-    navigationDefaults,
-  });
+  const workspaceWiring = buildWorkspace(host, stateDir, available, { initializeWorkspace, policy });
   const providers = [
     { token: workspaceOperations, owner: "workspace", prefix: "workspace" },
     { token: marketplaceOperations, owner: "marketplace", prefix: "marketplace" },
   ];
   return {
-    workspace,
+    ...workspaceWiring,
     stateDir,
     plugins: [
       createNetwork(),
       workspaceStorage.plugin,
       marketplaceStorage.plugin,
-      workspace.plugin,
+      workspaceWiring.workspace.plugin,
       marketplace.plugin,
     ],
     providers,
