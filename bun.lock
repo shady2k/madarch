@@ -1428,8 +1428,12 @@
       "name": "@madarch/plugin-likec4",
       "dependencies": {
         "@madarch/contract-renderer": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+        "@likec4/core": "1.59.4",
         "likec4": "1.59.4",
+        "react": "19.3.0",
+        "react-dom": "19.3.0",
       },
     },
     "plugins/renderer/markdown": {

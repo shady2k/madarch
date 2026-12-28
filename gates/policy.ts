@@ -111,7 +111,13 @@ const SPECS: readonly Spec[] = [
   ...E.uiKitPluginSpecs(UI, COB, CO),
   [MARKDOWN, "@madarch/plugin-markdown", "createMarkdown,markdownUi", UI, { dompurify: "3.3.3", marked: "16.4.1" }],
   [RM, "@madarch/plugin-mermaid", "createMermaid,createMermaidUi,mermaidUi", `${API},${CR},${UI}`, RM_NPM],
-  ["plugins/renderer/likec4", "@madarch/plugin-likec4", "createLikeC4", `${API},${CR}`, { likec4: "1.59.4" }],
+  [
+    "plugins/renderer/likec4",
+    "@madarch/plugin-likec4",
+    "createLikeC4,createLikeC4Ui,likec4Ui",
+    `${API},${CR},${UI}`,
+    { "@likec4/core": "1.59.4", likec4: "1.59.4", react: "19.3.0", "react-dom": "19.3.0" },
+  ],
   ["plugins/renderer/archify", "@madarch/plugin-archify", "createArchify", `${API},${CR}`, {}],
   [
     RCH,
