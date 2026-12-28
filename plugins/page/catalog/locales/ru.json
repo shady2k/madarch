@@ -75,6 +75,7 @@
   "type-count_other": "{{count}} типа",
   "update-failed": "Не удалось изменить тип. Обновите каталог и попробуйте снова.",
   "schema-diagram": "Схема типа",
+  "archify-self-relations-notice": "Archify ERD не поддерживает самосвязи, поэтому они не показаны на схеме: {{relations}}. Для просмотра всех связей переключитесь на Mermaid.",
   "dependency-diagram": "Диаграмма зависимостей типов",
   "dependency-summary": "{{kinds}} · {{links}} · {{layers}}",
   "dependency-prev": "Назад",

@@ -67,6 +67,7 @@
   "type-count_other": "{{count}} types",
   "update-failed": "Could not update the type. Refresh the catalog and try again.",
   "schema-diagram": "Type schema",
+  "archify-self-relations-notice": "Archify ERD does not support self-relationships, so they are omitted from the diagram: {{relations}}. Switch to Mermaid to view all relationships.",
   "dependency-diagram": "Type dependency diagram",
   "dependency-summary": "{{kinds}} · {{links}} · {{layers}}",
   "dependency-prev": "Previous",

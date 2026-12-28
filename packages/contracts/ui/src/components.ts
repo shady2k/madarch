@@ -230,6 +230,7 @@ export interface UiDiagramFrameProps {
     readonly format: string;
     readonly source: string;
     readonly disabled?: boolean;
+    readonly notice?: string;
   }[];
   readonly defaultEngine?: string;
   readonly activeEngine?: string;

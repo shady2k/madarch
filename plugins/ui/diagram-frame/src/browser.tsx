@@ -678,6 +678,21 @@ function useErrorToast(
   );
 }
 
+function EngineNotice({
+  context,
+  notice,
+}: {
+  readonly context: Ui.UiComponentContext;
+  readonly notice: string;
+}): ReactElement {
+  const Alert = context.component<Ui.UiAlertProps>("ui.alert");
+  return (
+    <div className="border-b border-line px-3 py-2" data-testid="diagram-engine-notice">
+      <Alert variant="warning">{notice}</Alert>
+    </div>
+  );
+}
+
 function FrameBody({
   context,
   props,
@@ -695,6 +710,7 @@ function FrameBody({
   return (
     <div className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">
       <FrameHeader context={context} props={props} state={s} showZoom={showZoom} allowFullscreen={allowFullscreen} />
+      {s.activeEngine.notice ? <EngineNotice context={context} notice={s.activeEngine.notice} /> : null}
       <FrameViewport {...buildViewportProps(context, props, s)} fullscreen={fullscreen} />
     </div>
   );

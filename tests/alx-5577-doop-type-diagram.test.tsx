@@ -416,7 +416,7 @@ test("buildSchemaDiagramEngines generates real LikeC4, Mermaid, and Archify sour
   expect(archify.entities?.length).toBe(2);
 });
 
-test("buildSchemaDiagramEngines omits self-relationships from Archify ERD output", () => {
+test("buildSchemaDiagramEngines omits self-relationships from Archify ERD output and reports them via notice", () => {
   const result = buildSchemaDiagramEngines({
     prefix: "state",
     schema: {
@@ -436,6 +436,48 @@ test("buildSchemaDiagramEngines omits self-relationships from Archify ERD output
   });
   const archify = JSON.parse(result[2]?.source ?? "{}") as { relationships?: { from: string; to: string }[] };
   expect(archify.relationships).toEqual([expect.objectContaining({ from: "state", to: "entity_rule" })]);
+  expect(result[2]?.notice).toContain("state → state: Supersedes");
+  expect(result[0]?.notice).toBeUndefined();
+  expect(result[1]?.notice).toBeUndefined();
+});
+
+test("DiagramFrame renders active engine notice via ui.alert and hides it for engines without notice", () => {
+  const noticeEngines = [
+    { id: "mermaid", label: "Mermaid", format: "mermaid", source: "erDiagram" },
+    { id: "archify", label: "Archify", format: "archify", source: "{}", notice: "state → state: Supersedes" },
+  ];
+  const registry = diagramRegistry();
+  registry["ui.alert"] = (p) => createElement("div", { "data-alert": asStr(p.variant) }, p.children as ReactNode);
+  const context = makeContext(registry);
+  const archifyHtml = renderToStaticMarkup(
+    createElement(DiagramFrame, {
+      context,
+      props: {
+        title: "Schema",
+        format: "mermaid",
+        source: "erDiagram",
+        engines: noticeEngines,
+        activeEngine: "archify",
+      },
+    }) as ReactElement,
+  );
+  expect(archifyHtml).toContain('data-testid="diagram-engine-notice"');
+  expect(archifyHtml).toContain('data-alert="warning"');
+  expect(archifyHtml).toContain("state → state: Supersedes");
+
+  const mermaidHtml = renderToStaticMarkup(
+    createElement(DiagramFrame, {
+      context,
+      props: {
+        title: "Schema",
+        format: "mermaid",
+        source: "erDiagram",
+        engines: noticeEngines,
+        activeEngine: "mermaid",
+      },
+    }) as ReactElement,
+  );
+  expect(mermaidHtml).not.toContain('data-testid="diagram-engine-notice"');
 });
 
 test("DiagramFrame hides engine switch and divider for single-engine callers", () => {
