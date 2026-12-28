@@ -45,6 +45,12 @@ function relationKinds(operations: UiComponentContext["operations"]) {
   return { kindByType, kindById, accessibleKinds };
 }
 
+export function readableRelationTarget(operations: UiComponentContext["operations"], id: string) {
+  const { kindById, accessibleKinds } = relationKinds(operations);
+  const entityKind = kindById(id);
+  return entityKind && accessibleKinds.has(entityKind) ? { entityKind, id } : undefined;
+}
+
 export function parseRelations(
   response: Readonly<Record<string, unknown>>,
   detail: UiObjectBinding["detail"],

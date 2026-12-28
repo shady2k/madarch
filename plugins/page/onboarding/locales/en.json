@@ -14,6 +14,7 @@
   "onboarding": "Onboarding",
   "open-existing-workspace": "Open existing workspace",
   "open-name": "Open: {{name}}",
+  "owner_id_required": "An owner is required.",
   "template": "Template",
   "translate-into": "Translate into {{language}} (optional)",
   "working": "Working",

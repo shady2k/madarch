@@ -1,4 +1,9 @@
-import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
+import {
+  entityBaseAttributes,
+  operationActor,
+  type OperationContext,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import { deleteEntity } from "./delete.ts";
 import { entityDeleteInput, entityInputs, entityReadInput } from "./entity-inputs.ts";
 import { relationInputs } from "./relation-inputs.ts";
@@ -19,6 +24,7 @@ const OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
   create: ["Create", "Создание"],
   upsert: ["Save", "Сохранение"],
   update: ["Update", "Изменение"],
+  confirm: ["Confirm version", "Подтвердить версию"],
   delete: ["Delete", "Удаление"],
   "upsert-batch": ["Save batch", "Сохранение пакета"],
   "relation.link-batch": ["Link batch", "Добавление пакета связей"],
@@ -42,6 +48,7 @@ const op = (
   locales: opLocales(s.prefix, n),
   permission: `${s.prefix}.${mode}`,
   entityKind: s.kind,
+  entityType: s.prefix,
   inputSchema,
   mode,
   handler: (r, c) => fn(S.record(r), G.checkAccess(rt, c), c),
@@ -61,6 +68,30 @@ const full = (
   op(rt, s, n, "read", inputSchema, async (i, _a, c) =>
     fn(i, (await G.load(rt, c, n === "list" || n === "search" ? s.prefix : undefined)).snapshot),
   );
+export interface ReadViewSpec {
+  readonly idPrefix?: string;
+  readonly summaryField?: string;
+}
+
+function readSummary(s: ReadViewSpec, rec: Readonly<Record<string, unknown>>): unknown {
+  return s.summaryField ? (rec[s.summaryField] ?? null) : (rec["summary"] ?? null);
+}
+
+function readConfirmation(confirmation: unknown, version: unknown): Record<string, unknown> {
+  return G.isRecord(confirmation) && confirmation["version"] === version ? { confirmation } : {};
+}
+
+export function readView(s: ReadViewSpec, node: object) {
+  const rec = node as Readonly<Record<string, unknown>>;
+  const { confirmation, ...fields } = rec;
+  return {
+    ...fields,
+    ...readConfirmation(confirmation, rec["version"]),
+    shortId: s.idPrefix ? (rec["identifier"] ?? null) : null,
+    summary: readSummary(s, rec),
+    createdBy: rec["createdBy"] ?? null,
+  };
+}
 function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
   const [off, lim] = [S.integer(i["offset"], 0, 0, 100000), S.integer(i["limit"], 100, 1, 500)];
   const [filters, h] = [Object.entries(S.record(i["where"] ?? {})), q?.toLowerCase()];
@@ -68,7 +99,7 @@ function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
     .filter((n) => n.entityType === s.prefix && filters.every(([f, v]) => Object.is(n[f], v)))
     .filter((n) => h === undefined || JSON.stringify(n).toLowerCase().includes(h))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: items.slice(off, off + lim), total: items.length };
+  return { items: items.slice(off, off + lim).map((item) => readView(s, item)), total: items.length };
 }
 function resolve(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access) {
   const ro = S.parseOwner(s, i["ownerId"]);
@@ -86,26 +117,167 @@ async function update(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Ac
   const { fields, prov } = S.splitProvenance(patch, s);
   const patched = s.legacyKey ? await preparePatch(rt, a, s, cur, fields) : S.validateFields(s, fields, true);
   const next: G.RecordData = { ...cur, ...patched, ...prov };
-  const meta = { updatedAt: rt.now(), updatedBy: c.principal.id, version: Number(cur["version"]) + 1 };
+  const meta = { updatedAt: rt.now(), updatedBy: operationActor(c), version: Number(cur["version"]) + 1 };
   const entity = { ...next, ...meta, title: S.string(next[s.titleField]) };
   const changes = [{ kind: "node", value: entity }];
   if (condition) return G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
   return G.apply(rt.graph, a, requestId, changes, { entity });
 }
+function permitsEntityType(types: OperationContext["principal"]["types"], prefix: string) {
+  return !types || types.includes("*") || types.includes(prefix);
+}
+function requireConfirmationAccess(c: OperationContext, prefix: string) {
+  if (!permitsEntityType(c.principal.types, prefix)) throw new Error("Forbidden");
+  if (
+    c.runPrincipal ||
+    [c.audit?.actor.kind, c.audit?.causedBy?.actor.kind].some((kind) => kind === "agent" || kind === "automation")
+  )
+    throw new Error("Forbidden");
+}
+async function confirm(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access, c: OperationContext) {
+  const id = S.string(i["id"]);
+  const expectedVersion = S.integer(i["expectedVersion"], 0, 1, Number.MAX_SAFE_INTEGER, "expectedVersion");
+  const requestId = S.string(i["requestId"]);
+  requireConfirmationAccess(c, s.prefix);
+  const current = await readNode(rt, a, s, id);
+  const observedVersion = observed(current);
+  const condition = { id, expectedVersion, observedVersion, patch: { confirm: true } };
+  // Confirmation records a review of this content version without changing its provenance.
+  const confirmation = { version: expectedVersion, by: c.principal.id, at: rt.now() };
+  const changes =
+    current && observedVersion === expectedVersion ? [{ kind: "node", value: { ...current, confirmation } }] : [];
+  const { outcome, conflict } = await G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
+  return conflict ? { outcome, conflict } : { outcome };
+}
+function endpointLabel(node: G.Node): string | undefined {
+  const title = ["commitSubject", "title", "name", "label", "path"]
+    .map((k) => node[k])
+    .find(
+      (v): v is string =>
+        typeof v === "string" && v.trim().length > 0 && v.trim() !== node.id && v.trim() !== node.hash,
+    );
+  const code = ["shortId", "identifier"]
+    .map((k) => node[k])
+    .find((v): v is string => typeof v === "string" && v.trim().length > 0);
+  if (title) {
+    const clean = title.trim();
+    const cleanCode = code?.trim();
+    return cleanCode && cleanCode !== clean ? `${clean} (${cleanCode})` : clean;
+  }
+  return code?.trim() ?? (typeof node.hash === "string" ? node.hash.slice(0, 12) : undefined);
+}
+function enrichEdge(edge: G.Edge, nodes: ReadonlyMap<string, G.Node>, side: "toId" | "fromId"): G.Edge {
+  const target = nodes.get(edge[side]);
+  if (!target) return edge;
+  const label = endpointLabel(target);
+  const shortId = ["shortId", "identifier"]
+    .map((k) => target[k])
+    .find((v): v is string => typeof v === "string" && v.trim().length > 0)
+    ?.trim();
+  return {
+    ...edge,
+    targetType: target.entityType,
+    ...(label ? { label } : {}),
+    ...(shortId ? { shortId } : {}),
+  };
+}
+export async function describeRelationEndpoints(
+  graph: G.Runtime["graph"],
+  scope: G.Access["scope"],
+  signal: AbortSignal,
+  outgoing: readonly G.Edge[],
+  incoming: readonly G.Edge[],
+  allowedTypes?: readonly string[],
+) {
+  const endpointIds = [
+    ...outgoing.map((edge) => `node:${edge.toId}`),
+    ...incoming.map((edge) => `node:${edge.fromId}`),
+  ];
+  const { nodes } = endpointIds.length
+    ? await G.readByIds(graph, scope, endpointIds, signal)
+    : { nodes: new Map<string, G.Node>() };
+
+  const readable =
+    allowedTypes && !allowedTypes.includes("*")
+      ? new Map([...nodes].filter(([, node]) => allowedTypes.includes(node.entityType)))
+      : nodes;
+  return {
+    outgoing: outgoing.map((edge) => enrichEdge(edge, readable, "toId")),
+    incoming: incoming.map((edge) => enrichEdge(edge, readable, "fromId")),
+    nodes,
+  };
+}
+function findMissingDependencies(
+  s: S.EntitySchema,
+  outgoing: readonly G.Edge[],
+  incoming: readonly G.Edge[],
+  nodes: ReadonlyMap<string, G.Node>,
+): string[] {
+  const checks = S.describeDependencies(s)
+    .dependencies.filter((dep) => !dep.requiredForFillOnly)
+    .map((dep) => {
+      const inverse = s.keyEdge?.relationType === dep.relationType && s.keyEdge.side === "to";
+      const ids = (inverse ? incoming : outgoing)
+        .filter((edge) => edge.relationType === dep.relationType)
+        .map((edge) => (inverse ? edge.fromId : edge.toId));
+      return { dep, ids, count: s.relations.required?.[dep.relationType]?.count ?? 1 };
+    });
+  return checks
+    .filter(
+      ({ dep, ids, count }) =>
+        new Set(
+          ids.filter((id) => {
+            const target = nodes.get(id);
+            return target && dep.targets.includes(target.entityType);
+          }),
+        ).size < count,
+    )
+    .map(({ dep }) => dep.relationType);
+}
 async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationContext, id: string) {
   const entity = await readNode(rt, a, s, id);
   if (!entity) return null;
   const { snapshot } = await G.load(rt, c, { edgeEndpointId: id });
-  return { entity, outgoing: touching(snapshot, id, "fromId"), incoming: touching(snapshot, id, "toId") };
+  const rawOutgoing = touching(snapshot, id, "fromId");
+  const rawIncoming = touching(snapshot, id, "toId");
+  const { outgoing, incoming, nodes } = await describeRelationEndpoints(
+    rt.graph,
+    a.scope,
+    a.signal,
+    rawOutgoing,
+    rawIncoming,
+  );
+  const missingDependencies = findMissingDependencies(s, rawOutgoing, rawIncoming, nodes);
+  return {
+    entity: readView(s, entity),
+    outgoing,
+    incoming,
+    ...(missingDependencies.length ? { missingDependency: missingDependencies[0], missingDependencies } : {}),
+  };
 }
 const top = { idField: "id", inputField: "id", entityField: "entity", titleField: "title" };
-function defaultListColumns({ fields, titleField, summaryField }: S.EntitySchema): readonly string[] {
-  const primary = new Set(summaryField ? [titleField, summaryField] : [titleField]);
-  const extra = Object.entries(fields)
-    .filter(([name, field]) => !primary.has(name) && !field.technical)
-    .slice(0, 3)
-    .map(([name]) => name);
-  return [...primary, ...extra];
+function individualColumns(s: S.EntitySchema) {
+  return Object.keys(s.fields).filter(
+    (name) => name !== s.titleField && name !== s.summaryField && !(s.idPrefix && name === "identifier"),
+  );
+}
+function defaultListColumns(s: S.EntitySchema): readonly string[] {
+  const individual = new Set(individualColumns(s));
+  const extra = (s.listColumns ?? []).filter((name) => individual.has(name) && !s.fields[name]?.technical);
+  return [...(s.idPrefix ? ["shortId"] : []), "title", "summary", ...extra.slice(0, 2), "updatedAt"];
+}
+function collectionLocales(s: S.EntitySchema) {
+  return Object.fromEntries(
+    (["en", "ru"] as const).map((lang) => [
+      lang,
+      {
+        ...s.locales?.[lang],
+        ...Object.fromEntries(
+          Object.entries(entityBaseAttributes).map(([name, labels]) => [`field-${name}`, labels[lang]]),
+        ),
+      },
+    ]),
+  );
 }
 function keyFieldOf(s: S.EntitySchema): { readonly keyField?: string } {
   const [key] = s.key;
@@ -115,7 +287,9 @@ const collection = (s: S.EntitySchema) => ({
   space: s.locales?.en?.space ?? "Entities",
   label: s.menu,
   idPrefix: s.idPrefix,
-  columns: s.listColumns ?? defaultListColumns(s),
+  columns: defaultListColumns(s),
+  fieldKeys: [...Object.keys(entityBaseAttributes), ...individualColumns(s)],
+  ...(s.labelListFields ? { labelListFields: s.labelListFields } : {}),
   enumFields: Object.keys(s.fields).filter((name) => s.fields[name]?.values !== undefined),
   ...keyFieldOf(s),
   schemaOperation: `${s.prefix}.schema`,
@@ -123,7 +297,7 @@ const collection = (s: S.EntitySchema) => ({
   titleField: s.titleField,
   summaryField: s.summaryField,
   detail: { ...top, operation: `${s.prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
-  locales: s.locales,
+  locales: collectionLocales(s),
 });
 type Queries = Readonly<Record<string, EntityQuery>>;
 export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true, batching = true) {
@@ -135,7 +309,11 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
       relationOpHandler(rt, s, on)(i, c),
     );
   return [
-    { ...op(rt, s, "schema", "read", inputs.schema, describe), description: `Describe ${s.prefix}`, handler: describe },
+    {
+      ...op(rt, s, "schema", "read", inputs.schema, describe),
+      description: `Describe fields accepted when creating ${s.prefix} records`,
+      handler: describe,
+    },
     op(rt, s, "resolve", "read", inputs.resolve, (i, a) => resolve(rt, s, i, a)),
     op(rt, s, "get", "read", inputs.get, (i, a, c) => get(rt, s, a, c, S.string(i["id"]))),
     { ...full(rt, s, "list", inputs.list, (i, sn) => list(sn, s, i)), collection: collection(s) },
@@ -143,6 +321,7 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
     op(rt, s, "create", "write", inputs.create, writeHandler(rt, s, false)),
     op(rt, s, "upsert", "write", inputs.upsert, writeHandler(rt, s, true)),
     op(rt, s, "update", "write", inputs.update, (i, a, c) => update(rt, s, i, a, c)),
+    op(rt, s, "confirm", "write", entityDeleteInput, (i, a, c) => confirm(rt, s, i, a, c)),
     ...(deletable ? [createDeleteOp(rt, s)] : []),
     rel(true),
     rel(false),

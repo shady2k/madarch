@@ -1,15 +1,21 @@
 import { automationRuntime, automationStore, type AutomationRuntime } from "@madarch/contract-automation";
 import { queue } from "@madarch/contract-queue";
-import { scopedOperations } from "@madarch/contract-operations";
+import { scopedOperations, type ScopedOperations } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
 import { startWorker, type Execute, type TranslateEvent } from "./worker.ts";
 import { enqueueRun, type Broker } from "./triggers.ts";
+
+type EligibilityFactory = (scoped: ScopedOperations) => NonNullable<Broker["translationEligible"]>;
+const setupEligibility = (scoped?: ScopedOperations, factory?: EligibilityFactory) =>
+  scoped ? factory?.(scoped) : undefined;
 
 export function createQueuedAutomation(
   execute?: Execute,
   translate?: TranslateEvent,
   workspaceEnabled?: (id: string) => boolean,
   eventAvailable?: (topic: string, workspaceId?: string) => boolean,
+  translationLanguages?: Broker["translationLanguages"],
+  eligible?: EligibilityFactory,
 ): Plugin {
   const needsWorker = Boolean(execute || translate);
   return {
@@ -29,6 +35,8 @@ export function createQueuedAutomation(
         translations: Boolean(translate),
         workspaceEnabled,
         eventAvailable,
+        translationLanguages,
+        translationEligible: setupEligibility(scoped, eligible),
         safeFor: scoped?.safeArgsFor?.bind(scoped),
       };
 

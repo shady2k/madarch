@@ -126,14 +126,16 @@ function RoleChoice({
 export function PersonalSettings({
   context,
   roles,
+  headingId,
 }: {
   readonly context: UiComponentContext;
   readonly roles?: UiRoleSet;
+  readonly headingId: string;
 }): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <div className="pref-personal max-w-[630px]">
-      <PageHeader variant="section" title={t("interface")} description={t("personal-note")} className="mb-2.5" />
+      <PageHeader id={headingId} title={t("interface")} description={t("personal-note")} className="mb-2.5" />
       <ThemeChoice context={context} />
       <LanguageChoice context={context} />
       <RoleChoice context={context} roles={roles} />

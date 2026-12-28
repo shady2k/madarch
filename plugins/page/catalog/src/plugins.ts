@@ -14,10 +14,16 @@ interface DependentContract {
   readonly contracts: readonly { readonly name: string; readonly version: string }[];
 }
 
+interface PluginLocaleText {
+  readonly title?: string;
+  readonly description?: string;
+}
+
 interface PluginInfo {
   readonly id: string;
   readonly title: string;
   readonly description: string;
+  readonly locales?: Readonly<Record<string, PluginLocaleText>>;
   readonly entity: boolean;
   readonly catalogService: boolean;
   readonly enabled: boolean;
@@ -57,16 +63,49 @@ function dependentContracts(value: unknown): readonly DependentContract[] {
   });
 }
 
+function activeLanguage(): string {
+  return localization()?.language().split("-")[0] ?? "en";
+}
+
 function localReason(raw: unknown): unknown {
   const reason = record(raw);
-  const language = localization()?.language().split("-")[0] ?? "en";
+  const language = activeLanguage();
   return reason?.[language] ?? reason?.en;
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function readLocaleEntry(raw: unknown): PluginLocaleText | undefined {
+  const entry = record(raw);
+  if (!entry) return undefined;
+  const title = nonEmptyString(entry.title);
+  const description = nonEmptyString(entry.description);
+  if (!title && !description) return undefined;
+  return { ...(title ? { title } : {}), ...(description ? { description } : {}) };
+}
+
+function readLocales(raw: unknown): Readonly<Record<string, PluginLocaleText>> | undefined {
+  const obj = record(raw);
+  if (!obj) return undefined;
+  const entries = Object.entries(obj).flatMap(([lang, value]) => {
+    const entry = readLocaleEntry(value);
+    return entry ? [[lang, entry] as const] : [];
+  });
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+function localPluginText(plugin: PluginInfo, field: "title" | "description"): string {
+  const language = activeLanguage();
+  return plugin.locales?.[language]?.[field] ?? plugin.locales?.en?.[field] ?? plugin[field];
 }
 
 interface WorkspacePluginText {
   readonly category?: unknown;
   readonly title?: unknown;
   readonly description?: unknown;
+  readonly locales?: unknown;
 }
 
 function readPlugin(raw: unknown): PluginInfo | undefined {
@@ -74,10 +113,12 @@ function readPlugin(raw: unknown): PluginInfo | undefined {
   if (!row || typeof row.id !== "string" || typeof row.title !== "string" || typeof row.description !== "string")
     return undefined;
   const requiredReason = localReason(row.requiredReason);
+  const locales = readLocales(row.locales);
   return {
     id: row.id,
     title: row.title,
     description: row.description,
+    ...(locales ? { locales } : {}),
     entity: row.category === "entities",
     catalogService: row.catalogService === true,
     enabled: row.enabled === true,
@@ -110,8 +151,8 @@ export function availableEntries(
         pluginId: plugin.id,
         listOp,
         prefix: plugin.id,
-        label: plugin.title,
-        about: plugin.description,
+        label: localPluginText(plugin, "title"),
+        about: localPluginText(plugin, "description"),
         ...placement({ name: listOp }, config),
         openLabel: t("open-records"),
         enabled: false,

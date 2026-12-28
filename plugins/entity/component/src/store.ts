@@ -56,7 +56,7 @@ export interface EntityRuntime {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function isEntity<T extends EntityBase>(
+export function isEntity<T extends EntityBase>(
   value: Record<string, unknown>,
   expectedType: T["entityType"],
 ): value is Record<string, unknown> & T {
@@ -79,18 +79,11 @@ export async function loadSnapshot<T extends EntityBase>(
   const { scope, signal } = checkedScope(rt, context);
   const query =
     filter === true
-      ? { nodeType: expectedType, limit: rt.maxPages * rt.pageSize }
+      ? { nodeType: expectedType, limit: rt.pageSize }
       : filter === false
         ? rt.pageSize
-        : { ...filter, limit: rt.maxPages * rt.pageSize };
-  const raw = await readSnapshot(
-    rt.backend,
-    scope,
-    signal,
-    filter === false ? rt.maxPages : 1,
-    query,
-    context.principal.types,
-  );
+        : { ...filter, limit: rt.pageSize };
+  const raw = await readSnapshot(rt.backend, scope, signal, rt.maxPages, query, context.principal.types);
   const entities = new Map<string, T>();
   for (const node of raw.nodes.values()) {
     if (isEntity<T>(node, expectedType)) entities.set(node.id, node);

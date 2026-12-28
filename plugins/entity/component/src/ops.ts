@@ -1,8 +1,14 @@
-import { withPage } from "@madarch/entity-runtime";
+import { isEntity } from "./store.ts";
+import { readOrderedList, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import { componentId, createOp } from "./fill-ops.ts";
-import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import {
+  operationActor,
+  type OperationContext,
+  type OperationProvider,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import {
   emptySchema,
   idSchema,
@@ -12,11 +18,11 @@ import {
   listComponentsSchema,
 } from "./input.operation-schemas.ts";
 import {
-  COMPONENT_ID_PREFIX,
   COMPONENT_TYPE_RULE,
   buildComponentSummary,
-  filterComponents,
+  matchesComponent,
   patchComponent,
+  projectComponent,
   searchComponents,
   type ComponentEntity,
   type ComponentListInput,
@@ -76,11 +82,27 @@ function getOp(rt: EntityRuntime): OperationSpec {
     if (!entity) return null;
     const { snapshot } = await loadSnapshot<ComponentEntity>(rt, ctx, "component", { edgeEndpointId: id });
     return {
-      entity,
+      entity: projectComponent(entity),
       outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
       incoming: filterRelations(snapshot, { entityId: id, direction: "in", includeInactive: false }),
     };
   });
+}
+async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
+  const input = withPage(raw as Partial<ComponentListInput>);
+  const access = checkedScope(rt, ctx);
+  const types = ctx.principal.types;
+  if (types && !types.includes("*") && !types.includes("component")) return { items: [], total: 0 };
+  const result = await readOrderedList(
+    rt.backend,
+    access,
+    { nodeType: "component", limit: rt.pageSize },
+    rt.maxPages,
+    input,
+    (node) => (isEntity<ComponentEntity>(node, "component") && matchesComponent(node, input) ? node : undefined),
+  );
+  rt.assertActive();
+  return result;
 }
 function listOp(rt: EntityRuntime): OperationSpec {
   return {
@@ -94,7 +116,6 @@ function listOp(rt: EntityRuntime): OperationSpec {
       enumFields: ["status", "componentKind"],
       schemaOperation: "component.schema",
       titleField: "title",
-      idPrefix: COMPONENT_ID_PREFIX,
       summaryField: "summary",
       locales,
       space: t("space"),
@@ -110,11 +131,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
         incomingField: "incoming",
       },
     },
-    handler: async (raw, ctx) =>
-      filterComponents(
-        (await loadSnapshot<ComponentEntity>(rt, ctx, "component", true)).snapshot,
-        withPage(raw as Partial<ComponentListInput>),
-      ),
+    handler: (raw, ctx) => listEntities(rt, raw, ctx),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
@@ -160,7 +177,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
       if (condition?.observedVersion !== expectedVersion)
         return safeApply(rt.backend, scope, requestId, [], signal, condition);
       if (!existing) throw new Error(`Component not found: ${id}`);
-      const entity = patchComponent(existing, patch, ctx.principal.id, rt.now());
+      const entity = patchComponent(existing, patch, operationActor(ctx), rt.now());
       const res = await safeApply(rt.backend, scope, requestId, [{ kind: "node", value: entity }], signal, condition);
       return condition ? res : settle(res.outcome, { entity });
     },
