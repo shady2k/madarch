@@ -1,4 +1,5 @@
-import { lookupLabel } from "@madarch/contract-i18n";
+import { localizeAuthoringGuide, type AuthoringGuideText } from "@madarch/contract-operations";
+import { localization, lookupLabel } from "@madarch/contract-i18n";
 import {
   loadCollectionCounts,
   loadQueryHrefs,
@@ -47,6 +48,7 @@ export interface CatalogEntry {
   readonly openLabel: string;
   readonly section: string;
   readonly about: string;
+  readonly authoringGuide?: AuthoringGuideText;
   readonly count?: number;
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
@@ -179,10 +181,12 @@ async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<Rec
 
 function passportMeta(schema: Record<string, unknown> | undefined) {
   if (!schema) return {};
+  const authoringGuide = localizeAuthoringGuide(schema.authoringGuide, localization()?.language() ?? "en");
   const keyFields = stringItems(schema.key);
   const idPrefix = typeof schema.idPrefix === "string" ? schema.idPrefix : undefined;
   return {
     catalogSources: readCatalogSources(schema.catalogSources),
+    ...(authoringGuide ? { authoringGuide } : {}),
     ...(keyFields.length > 0 ? { keyFields } : {}),
     ...(idPrefix ? { idPrefix } : {}),
   };
