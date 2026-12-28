@@ -311,24 +311,24 @@ function notifyBatchFailure(batch: BatchState, rows: readonly Row[] | null | und
 }
 
 const STICKY_RUN_ACTIONS_CLASS =
-  "fixed inset-x-2 bottom-0 z-20 border-t border-line bg-page px-5 py-3 sm:static sm:inset-auto sm:z-auto sm:bg-transparent sm:px-0";
+  "fixed inset-x-2 bottom-0 z-20 border-t border-line bg-page px-5 py-3 sm:sticky sm:inset-x-auto sm:px-0";
 
 function WorkflowActions({
   ctx,
   label,
   ready,
-  stickyMobile,
+  stickyRunActions,
 }: {
   ctx: UiComponentContext;
   label: string;
   ready: boolean;
-  stickyMobile?: boolean;
+  stickyRunActions?: boolean;
 }) {
   const Actions = ctx.component<UiFormActionsProps>("ui.form-actions");
   const Button = ctx.component<UiButtonProps>("ui.button");
   return (
-    <Actions {...(stickyMobile ? { className: STICKY_RUN_ACTIONS_CLASS } : {})}>
-      <Button type="submit" disabled={!ready} {...(stickyMobile ? { className: "w-full sm:w-auto" } : {})}>
+    <Actions {...(stickyRunActions ? { className: STICKY_RUN_ACTIONS_CLASS } : {})}>
+      <Button type="submit" disabled={!ready} {...(stickyRunActions ? { className: "w-full sm:w-auto" } : {})}>
         {label}
       </Button>
     </Actions>
@@ -419,7 +419,7 @@ function WorkflowFormBody(view: WorkflowView & { onDone?: (() => void) | undefin
           disabled={disabled}
           availabilityNotice={<DispatchAvailability ctx={ctx} schema={source.schema} result={view.availability} />}
         />
-        <WorkflowActions ctx={ctx} label={label} ready={ready} stickyMobile={!settings} />
+        <WorkflowActions ctx={ctx} label={label} ready={ready} stickyRunActions={!settings} />
       </Layout>
     </Form>
   );

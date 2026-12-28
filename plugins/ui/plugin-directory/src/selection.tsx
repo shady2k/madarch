@@ -56,7 +56,7 @@ function AreaFilter({
       <div className="lg:hidden">
         <Choice label={t("areas")} value={activeArea} options={areas} onChange={onChange} className="w-auto" />
       </div>
-      <div className="hidden max-h-60 content-start gap-1 overflow-y-auto lg:grid" role="group" aria-label={t("areas")}>
+      <div className="hidden content-start gap-1 lg:grid" role="group" aria-label={t("areas")}>
         {areas.map(({ value, label, count }) => (
           <Button
             key={value}
