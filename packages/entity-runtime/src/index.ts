@@ -126,6 +126,7 @@ export { buildNodeListQuery, closedListSchema, listQueryProps } from "./list-que
 
 export {
   catalogSources,
+  describeCatalogSources,
   internalEntityCatalogSource,
   type CatalogSource,
   type CatalogSourceId,

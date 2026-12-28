@@ -1,6 +1,6 @@
 import { effectiveIdPrefix, nextIdentifier, unpackCreate, withIdentifierLock } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
-import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
+import { createRelationOps, describeCatalogSources, filterRelations } from "@madarch/entity-runtime";
 import {
   operationActor,
   type OperationContext,
@@ -28,7 +28,8 @@ function schemaOp(): OperationSpec {
     permission: "task.read",
     inputSchema: emptySchema,
     mode: "read",
-    handler: () => Promise.resolve(TASK_TYPE_RULE),
+    handler: () =>
+      Promise.resolve({ ...TASK_TYPE_RULE, catalogSources: describeCatalogSources(TASK_TYPE_RULE.sources) }),
   };
 }
 function getOp(rt: EntityRuntime): OperationSpec {
