@@ -180,3 +180,25 @@ test("requires en and ru titles on every inline slot event declaration", () => {
   expect(scan(valid.replace(', ru: { title: "Изменено" }', ""), {}, "storage")).toContain("i18n/missing-event-locales");
   expect(scan(valid.replace("Изменено", "   "), {}, "storage")).toContain("i18n/missing-event-locales");
 });
+
+test("rejects single-brace interpolation placeholders and accepts double-brace placeholders", () => {
+  const valid = {
+    en: { title: "Title", range: "Lines {{from}}–{{to}} of {{total}}" },
+    ru: { title: "Заголовок", range: "Строки {{from}}–{{to}} из {{total}}" },
+  };
+  expect(scan('t("range", { from: 1, to: 10, total: 20 })', valid)).toEqual([]);
+
+  const invalid = {
+    en: { title: "Title", range: "Lines {from}–{to} of {total}" },
+    ru: { title: "Заголовок", range: "Строки {from}–{to} из {total}" },
+  };
+  expect(scan('t("range", { from: 1, to: 10, total: 20 })', invalid)).toEqual([
+    "i18n/single-brace-placeholder",
+    "i18n/single-brace-placeholder",
+  ]);
+  const mixed = {
+    en: { title: "Title", note: "Original size: {{size}} ({unit})" },
+    ru: { title: "Заголовок", note: "Исходный размер: {{size}} ({{unit}})" },
+  };
+  expect(scan('t("note", { size: 1, unit: "KB" })', mixed)).toEqual(["i18n/single-brace-placeholder"]);
+});
