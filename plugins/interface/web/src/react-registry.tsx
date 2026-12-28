@@ -95,21 +95,17 @@ class HotReloadBoundary extends Component<BProps, BState> {
 }
 
 export function deferReactComponent(id: string, load: () => Promise<unknown>): ReactRenderFn {
-  const Deferred = lazy(async () => {
-    const render = await load();
-    if (typeof render !== "function") throw new Error("Invalid UI module export");
-    return { default: render as ReactRenderFn };
-  });
+  const unavailable = () => ({ default: () => <UnavailableComponent componentId={id} /> });
+  const Deferred = lazy<ReactRenderFn>(() =>
+    load().then(
+      (render) => (typeof render === "function" ? { default: render as ReactRenderFn } : unavailable()),
+      unavailable,
+    ),
+  );
   return (props) => (
-    <HotReloadBoundary
-      version={0}
-      id={id}
-      inner={() => (
-        <Suspense fallback={null}>
-          <Deferred {...props} />
-        </Suspense>
-      )}
-    />
+    <Suspense fallback={null}>
+      <Deferred {...props} />
+    </Suspense>
   );
 }
 

@@ -40,7 +40,7 @@ function trackOne(
   seen: Map<string, pre.TrackedSlot>,
   invalidated: Set<string>,
   store: BundleStore,
-  prebuilt?: pre.PrebuiltUiAssets,
+  prebuilt: pre.PrebuiltUiAssets | undefined,
   warmed: ReadonlySet<UiModule> | undefined,
   immutable: boolean,
 ): EntryItem {

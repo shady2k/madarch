@@ -296,9 +296,15 @@ function read(
   if (url.pathname === localizationAssetPath && !hasLocalization()) return error("Not found", 404);
   if (url.pathname === "/api/locales") return localeOverlay(host.localeOverlay, headers);
   if (url.pathname === "/api/ui") return uiList(ui);
-  return readStatic(url, host, ops, file);
+  return readStatic(url, host, ops, file, ui);
 }
-function readStatic(url: URL, host: WebHost, ops: Operations, file: (path: string) => Blob | undefined): Response {
+function readStatic(
+  url: URL,
+  host: WebHost,
+  ops: Operations,
+  file: (path: string) => Blob | undefined,
+  ui: ReturnType<typeof uiAssets>,
+): Response | Promise<Response> {
   switch (url.pathname) {
     case "/health": {
       const state = host.health();
@@ -311,10 +317,21 @@ function readStatic(url: URL, host: WebHost, ops: Operations, file: (path: strin
     case "/api/operations/describe":
       return describe(url, ops);
     default: {
-      const asset = file(url.pathname);
-      return asset ? new Response(asset, { headers: mutableHeaders }) : error("Not found", 404);
+      return staticAssetResponse(url.pathname, file, host, ui);
     }
   }
+}
+function staticAssetResponse(
+  path: string,
+  file: (path: string) => Blob | undefined,
+  host: WebHost,
+  ui: ReturnType<typeof uiAssets>,
+) {
+  const asset = file(path);
+  return path === "/" && isPrebuiltHost(host) ? themedShell(asset, ui) : staticAsset(asset);
+}
+function staticAsset(asset: Blob | undefined): Response {
+  return asset ? new Response(asset, { headers: mutableHeaders }) : error("Not found", 404);
 }
 function describeAll(ops: Operations): Response {
   if (ops.describeAll) return json(ops.describeAll());
@@ -340,6 +357,13 @@ const immutableHeaders = {
   ...headers,
   "cache-control": IMMUTABLE_CACHE,
 };
+async function themedShell(html: Blob | undefined, ui: ReturnType<typeof uiAssets>): Promise<Response> {
+  if (!html) return error("Not found", 404);
+  const theme = ui.list().find((item) => item.slot === "theme");
+  if (!theme?.url) return staticAsset(html);
+  const source = (await html.text()).replace('href="/web.css"', `href="${theme.url}"`);
+  return new Response(source, { headers: { ...mutableHeaders, "content-type": html.type } });
+}
 const cssVersions = new WeakMap<Blob, Promise<string>>();
 async function themeAsset(ui: ReturnType<typeof uiAssets>, url: URL, prebuilt: boolean): Promise<Response> {
   try {
