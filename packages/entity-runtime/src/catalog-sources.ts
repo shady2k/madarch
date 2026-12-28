@@ -188,6 +188,30 @@ export const catalogSources = {
     url: "https://c4model.com/abstractions",
     kind: "adapted",
   },
+  "arc42.runtime-view": {
+    publisher: "arc42",
+    document: "arc42 Architecture Communication Template",
+    version: "9.1.3",
+    locator: "Runtime View",
+    url: "https://docs.arc42.org/section-6/",
+    kind: "adapted",
+  },
+  "arc42.crosscutting-concepts": {
+    publisher: "arc42",
+    document: "arc42 Architecture Communication Template",
+    version: "9.1.3",
+    locator: "Crosscutting Concepts",
+    url: "https://docs.arc42.org/section-8/",
+    kind: "adapted",
+  },
+  "c4.deployment-node": {
+    publisher: "C4 model",
+    document: "The C4 model for visualising software architecture",
+    version: "Online edition",
+    locator: "Deployment diagram / Deployment node",
+    url: "https://c4model.com/diagrams/deployment",
+    kind: "adapted",
+  },
 } as const satisfies Readonly<Record<string, CatalogSource>>;
 
 export type CatalogSourceId = keyof typeof catalogSources;

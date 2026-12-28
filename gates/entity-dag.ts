@@ -205,6 +205,13 @@ const SOURCE_REQUIRED_TYPES = new Set([
   "module",
   "service",
   "symbol",
+  "runtime-scenario",
+  "scenario-step",
+  "crosscutting-concept",
+  "component",
+  "external-system",
+  "software-system",
+  "host",
 ]);
 
 function checkSources(item: Declaration, report: (item: Declaration, message: string) => void): void {
