@@ -341,6 +341,7 @@ function composeAutomation(
       ? { eventRegistry: options.eventRegistry, compile: createContractValidator().compile }
       : undefined,
     graph.fillProgress as Map<string, (event: unknown) => Promise<void>> | undefined,
+    (id) => Promise.resolve(composed.start.workspace.translationLanguages(id)),
   );
 }
 

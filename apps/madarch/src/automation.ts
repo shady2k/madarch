@@ -22,6 +22,7 @@ import type { Host } from "./host.ts";
 import {
   RUN_TTL_MS,
   createTranslationTrigger,
+  translationEligibility,
   failureOutcome,
   statusOf,
   type FillSourceContract,
@@ -203,6 +204,7 @@ export function automationWiring(
   fillSource?: FillSourceContract,
   live?: Parameters<typeof createEvents>[0],
   fillProgress?: Map<string, (event: unknown) => Promise<void>>,
+  translationLanguages?: Parameters<typeof createQueuedAutomation>[4],
 ) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as ServiceToken<unknown>[] };
   const pgStorage = createPostgresAutomationStorage(Boolean(live));
@@ -221,6 +223,8 @@ export function automationWiring(
         worker ? createTranslationTrigger(host, fillPrefixes) : undefined,
         pluginEnabled ? (id) => pluginEnabled(id, "automation-runtime") : undefined,
         eventAvailable,
+        translationLanguages,
+        translationEligibility(host, fillPrefixes),
       ),
       createAutomationRunOperations(),
     ],
