@@ -1,7 +1,19 @@
-import { unpackCreate, withPage } from "@madarch/entity-runtime";
+import {
+  effectiveIdPrefix,
+  nextIdentifier,
+  readOrderedList,
+  unpackCreate,
+  withIdentifierLock,
+  withPage,
+} from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
-import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import {
+  operationActor,
+  type OperationContext,
+  type OperationProvider,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import { preservesDet } from "./meta.ts";
 import {
   createSchema,
@@ -15,13 +27,13 @@ import {
   ADR_TYPE_RULE,
   buildAdrSummary,
   createAdr,
-  filterAdrs,
+  matchesAdr,
   patchAdr,
   searchAdrs,
   type AdrEntity,
   type AdrListInput,
 } from "./spec.ts";
-import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+import { isEntity, checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 import { upsertOp } from "./upsert.ts";
 import { relationId } from "./relation-id.ts";
 const schemaOp = (): OperationSpec => ({
@@ -52,6 +64,22 @@ const getOp = (rt: EntityRuntime): OperationSpec => ({
     };
   },
 });
+async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
+  const input = withPage(raw as Partial<AdrListInput>);
+  const access = checkedScope(rt, ctx);
+  const types = ctx.principal.types;
+  if (types && !types.includes("*") && !types.includes("adr")) return { items: [], total: 0 };
+  const result = await readOrderedList(
+    rt.backend,
+    access,
+    { nodeType: "adr", limit: rt.pageSize },
+    rt.maxPages,
+    input,
+    (node) => (isEntity<AdrEntity>(node, "adr") && matchesAdr(node, input) ? node : undefined),
+  );
+  rt.assertActive();
+  return result;
+}
 const listOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.list",
   description: "List adrs filtered by type-specific fields or tag",
@@ -70,7 +98,7 @@ const listOp = (rt: EntityRuntime): OperationSpec => ({
     label: t("label"),
     keyField: "identifier",
     badgeColumns: ["status"],
-    columns: ["identifier", "title", "status", "date"],
+    columns: ["identifier", "title", "status", "date", "updatedAt"],
     detail: {
       operation: "adr.get",
       idField: "id",
@@ -82,8 +110,7 @@ const listOp = (rt: EntityRuntime): OperationSpec => ({
     },
     fields: { context: "markdown", decision: "markdown", consequences: "markdown" },
   },
-  handler: async (raw, ctx) =>
-    filterAdrs((await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot, withPage(raw as Partial<AdrListInput>)),
+  handler: (raw, ctx) => listEntities(rt, raw, ctx),
 });
 const searchOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.search",
@@ -119,13 +146,27 @@ function createOp(rt: EntityRuntime): OperationSpec {
     handler: async (raw, ctx) => {
       const i = unpackCreate(raw);
       checkedScope(rt, ctx);
-      const entity = createAdr(i.data, i.id, ctx.principal.id, rt.now());
-      const { scope, signal, snapshot } = await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${entity.id}`]);
-      if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
-      return settle(
-        (await safeApply(rt.backend, scope, i.requestId, [{ kind: "node", value: entity }], signal)).outcome,
-        { entity },
-      );
+      const run = async () => {
+        let data = i.data;
+        if (typeof data["identifier"] !== "string" || !data["identifier"].trim()) {
+          const prefix = effectiveIdPrefix(ADR_TYPE_RULE.createIdPrefix, "adr", ctx, rt.idPrefixes);
+          const all = (await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot;
+          const identifier = nextIdentifier(
+            prefix ?? ADR_TYPE_RULE.createIdPrefix,
+            [...all.entities.values()].map((a) => a.identifier),
+          );
+          data = { ...data, identifier };
+        }
+        const entity = createAdr(data, i.id, operationActor(ctx), rt.now());
+        const { scope, signal, snapshot } = await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${entity.id}`]);
+        if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
+        return settle(
+          (await safeApply(rt.backend, scope, i.requestId, [{ kind: "node", value: entity }], signal)).outcome,
+          { entity },
+        );
+      };
+      const needsId = typeof i.data["identifier"] !== "string" || !i.data["identifier"].trim();
+      return needsId ? withIdentifierLock(rt.backend, ctx, "adr", run) : run();
     },
   };
 }
@@ -156,7 +197,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
         return condition
           ? safeApply(rt.backend, scope, requestId, [], signal, condition)
           : settle("committed", { entity: ex, unchanged: true });
-      const entity = patchAdr(ex, patch, ctx.principal.id, rt.now());
+      const entity = patchAdr(ex, patch, operationActor(ctx), rt.now());
       return safeApply(rt.backend, scope, requestId, [{ kind: "node", value: entity }], signal, condition).then(
         (res) => (condition ? res : settle(res.outcome, { entity })),
       );

@@ -139,10 +139,10 @@ void test(
       MADARCH_FILL_DISABLED: "markdown",
       MADARCH_FILL_SOURCE_ROOT: process.cwd(),
     };
-    const listed = await runApp(["list"], env);
+    const listed = await runApp(["list", "--prefix", "fill."], env);
     assert.equal(listed.status, 0);
     for (const name of ["fill.producers", "fill.plan", "fill.run", "fill.status"])
-      assert.ok((listed.output as string[]).includes(name), `expected ${name}`);
+      assert.ok((listed.output as { operations: string[] }).operations.includes(name), `expected ${name}`);
     const producers = await runApp(["invoke", "fill.producers", "{}"], env);
     assert.equal(producers.status, 0);
     const items = (producers.output as { items: Array<{ id: string; produces: string[] | "*" }> }).items;
@@ -168,17 +168,19 @@ serveTest("apps/madarch hides fill operations without fill.read permission", asy
   });
   assert.deepEqual(await runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: noFill }), {
     status: 0,
-    output: [
-      "graph.read",
-      "graph.counts",
-      "graph.nodes",
-      "graph.schema",
-      "graph.search",
-      "graph.show",
-      "graph.text",
-      "events.list",
-      "events.catalog",
-    ],
+    output: {
+      operations: [
+        "graph.read",
+        "graph.counts",
+        "graph.nodes",
+        "graph.schema",
+        "graph.search",
+        "graph.show",
+        "graph.text",
+        "events.list",
+        "events.catalog",
+      ].sort(),
+    },
   });
 });
 

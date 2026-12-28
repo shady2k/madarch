@@ -1,13 +1,13 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "ci-job",
   catalogId: "otel.cicd-task",
   kind: "code.ci-job",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "cijob-",
   titleField: "name",
   summaryField: "working_directory",
   fields: {
@@ -40,5 +40,13 @@ export const schema = {
     endpoints: {
       "code.ci-job-workflow": [["ci-job"], ["ci-workflow"]],
     },
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [
+      { field: "steps", format: "plain" },
+      { field: "uses", format: "plain" },
+    ],
   },
 } as const;

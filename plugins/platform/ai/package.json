@@ -12,6 +12,7 @@
   "dependencies": {
     "@madarch/ai-run-support": "workspace:*",
     "@madarch/contract-ai": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
     "@madarch/plugin-api": "workspace:*"
   }
 }
