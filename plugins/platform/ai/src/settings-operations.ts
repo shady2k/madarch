@@ -1,16 +1,10 @@
+import { input, profileInput, policyInput } from "./settings.operation-schemas.ts";
 import type { AiProfile, AiStore } from "@madarch/contract-ai";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import type { AiProvider } from "@madarch/contract-ai";
 
 export type Profile = AiProfile & { readonly driverId: string };
-const input = { type: "object", additionalProperties: false } as const;
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
-const profileProperties = { profileId: { type: "string", minLength: 1 } } as const;
-const profileInput = { ...input, properties: profileProperties, required: ["profileId"] };
-const policyInput = {
-  ...profileInput,
-  properties: { ...profileProperties, model: { type: "string" }, thoughtLevel: { type: "string" } },
-} as const;
 const workspace = (ctx: OperationContext) => ctx.workspaceId;
 const profileList = (profiles: readonly Profile[]): readonly AiProfile[] =>
   profiles.map(({ id, label, command }) => ({ id, label, command }));
