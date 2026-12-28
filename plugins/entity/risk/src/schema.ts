@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
   prefix: "risk",
+  sources: ["arc42.risks-and-debt"],
   catalogId: "local.risk",
   kind: "doc.risk",
   title: t("title"),

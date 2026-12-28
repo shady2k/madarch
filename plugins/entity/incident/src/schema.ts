@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
   prefix: "incident",
+  sources: ["google.sre.postmortem"],
   catalogId: "sre.incident",
   kind: "ops.incident",
   title: t("title"),
