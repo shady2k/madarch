@@ -35,6 +35,7 @@ export const schema = {
     out: ["refines", "verifies", "satisfies", "partOf"],
     in: ["verifies", "affects", "satisfies", "refines", "documents", "implements"],
     endpoints: {
+      affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
       implements: [["task", "feature"], ["requirement"]],
       partOf: [["requirement"], ["feature"]],
     },

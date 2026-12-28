@@ -60,6 +60,7 @@ export const schema = {
     out: ["pr-repository", "implements", "contains", "documents"],
     in: ["targets", "documents", "partOf"],
     endpoints: {
+      targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
       "pr-repository": [["pull-request"], ["repository"]],
       implements: [["pull-request"], ["task"]],
       contains: [["pull-request"], ["commit"]],

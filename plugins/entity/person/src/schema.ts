@@ -61,6 +61,7 @@ export const schema = {
       "maintainedBy",
     ],
     endpoints: {
+      "owned-by": [["open-question"], ["person"]],
       belongsTo: [["account"], ["person"]],
       maintainedBy: [["account"], ["person"]],
       authoredBy: [["deployment", "document"], ["person"]],

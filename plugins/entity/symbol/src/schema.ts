@@ -74,6 +74,7 @@ export const schema = {
     ],
     in: ["enforced-by", "partOf", "code.calls", "code.inherits", "code.implements", "code.references"],
     endpoints: {
+      "enforced-by": [["rule"], ["file", "symbol"]],
       "code.symbol-file": [["symbol"], ["file"]],
       "code.reads-table": [["symbol"], ["table"]],
       "code.writes-table": [["file", "symbol"], ["table"]],

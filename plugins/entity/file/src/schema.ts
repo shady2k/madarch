@@ -91,6 +91,9 @@ export const schema = {
     ],
     keyOnly: ["code.symbol-file", "code.test-case-file"],
     endpoints: {
+      realises: [["ui-component"], ["file", "module"]],
+      "enforced-by": [["rule"], ["file", "symbol"]],
+      targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
       "code.contains": [
         ["repository", "directory"],
         ["directory", "file", "gitlink"],

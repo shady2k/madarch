@@ -53,6 +53,7 @@ export const schema = {
       "work.depends-on",
     ],
     endpoints: {
+      affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
       inMilestone: [["feature"], ["milestone"]],
     },
   },
