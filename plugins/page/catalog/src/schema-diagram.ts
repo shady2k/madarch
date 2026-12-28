@@ -45,6 +45,42 @@ function relationTarget(prefix: string, pair: unknown): string | undefined {
   return to.map(kindName).includes(prefix) ? backwards[0] : undefined;
 }
 
+function readDirectedTarget(item: unknown, endpoint: "from" | "to") {
+  const edge = record(item);
+  const id = edge?.relation;
+  const type = edge?.[endpoint];
+  return typeof id === "string" && typeof type === "string" ? { id, type } : undefined;
+}
+
+function directedLabel(directed: Record<string, unknown>, side: "outgoing" | "inverse", id: string, edge: unknown) {
+  const direction = side === "outgoing" ? "forward" : "inverse";
+  const endpoints = record(edge);
+  const label = record(directed.labels)?.[JSON.stringify([direction, id, endpoints?.from, endpoints?.to])];
+  return typeof label === "string" ? label : undefined;
+}
+
+function normalizedTargets(schema: Record<string, unknown>) {
+  const directed = record(schema.directedRelations);
+  if (!directed) return undefined;
+  const targets = new Map<string, { id: string; target: string; label: string }>();
+  for (const [side, endpoint] of [
+    ["outgoing", "to"],
+    ["inverse", "from"],
+  ] as const) {
+    const edges: unknown = directed[side];
+    if (!Array.isArray(edges)) continue;
+    for (const item of edges as unknown[]) {
+      const target = readDirectedTarget(item, endpoint);
+      if (!target) continue;
+      const { id, type } = target;
+      const label =
+        directedLabel(directed, side, id, item) ?? t(side === "outgoing" ? "relations-outgoing" : "relations-incoming");
+      targets.set(JSON.stringify([side, id, type]), { id, target: type, label });
+    }
+  }
+  return [...targets.values()];
+}
+
 function relationTargets(
   prefix: string,
   schema: Record<string, unknown>,
@@ -52,6 +88,8 @@ function relationTargets(
 ): readonly { readonly id: string; readonly target: string; readonly label: string }[] {
   const endpoints = record(record(schema.relations)?.endpoints) ?? {};
   const labels = new Map(relations.map((rel) => [rel.id, rel.label]));
+  const normalized = normalizedTargets(schema);
+  if (normalized) return normalized;
   const ids = new Set([...Object.keys(endpoints), ...labels.keys()]);
   const out: { id: string; target: string; label: string }[] = [];
   for (const id of ids) {

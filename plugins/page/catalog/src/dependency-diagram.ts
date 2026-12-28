@@ -1,5 +1,4 @@
 import { record } from "@madarch/contract-ui";
-import type { CatalogEntry } from "./model.ts";
 import type { CatalogRelation } from "./presentation.ts";
 
 export interface CatalogDependencyEndpoint {
@@ -8,6 +7,11 @@ export interface CatalogDependencyEndpoint {
   readonly direction?: "forward" | "inverse";
   readonly from: readonly string[];
   readonly to: readonly string[];
+}
+interface DiagramEntry {
+  readonly prefix: string;
+  readonly label: string;
+  readonly endpoints?: readonly CatalogDependencyEndpoint[];
 }
 export interface DependencyGraphPage {
   readonly source: string;
@@ -64,7 +68,7 @@ export function parseEndpoints(
   });
 }
 
-const edgesOf = (ep: CatalogDependencyEndpoint, known: ReadonlyMap<string, CatalogEntry>): Edge[] =>
+const edgesOf = (ep: CatalogDependencyEndpoint, known: ReadonlyMap<string, DiagramEntry>): Edge[] =>
   ep.from
     .filter((from) => known.has(from))
     .flatMap((from) =>
@@ -73,7 +77,7 @@ const edgesOf = (ep: CatalogDependencyEndpoint, known: ReadonlyMap<string, Catal
         .map((to) => ({ id: ep.id, from, to, label: ep.label, direction: ep.direction ?? "forward" })),
     );
 
-function collectEdges(all: readonly CatalogEntry[], known: ReadonlyMap<string, CatalogEntry>): Edge[] {
+function collectEdges(all: readonly DiagramEntry[], known: ReadonlyMap<string, DiagramEntry>): Edge[] {
   const seen = new Map<string, Edge>();
   for (const e of all.flatMap((entry) => (entry.endpoints ?? []).flatMap((ep) => edgesOf(ep, known)))) {
     const key = `${e.from}\0${e.to}\0${e.id}`;
@@ -87,7 +91,7 @@ function collectEdges(all: readonly CatalogEntry[], known: ReadonlyMap<string, C
   );
 }
 
-function countLayers(nodes: readonly CatalogEntry[], edges: readonly Edge[]): number {
+function countLayers(nodes: readonly DiagramEntry[], edges: readonly Edge[]): number {
   const depth = new Map(nodes.map((n) => [n.prefix, 0]));
   for (let i = 0; i < nodes.length; i += 1) {
     let changed = false;
@@ -103,7 +107,7 @@ function countLayers(nodes: readonly CatalogEntry[], edges: readonly Edge[]): nu
   return Math.max(0, ...depth.values()) + 1;
 }
 
-function toPage(nodes: readonly CatalogEntry[], edges: readonly Edge[]): DependencyGraphPage {
+function toPage(nodes: readonly DiagramEntry[], edges: readonly Edge[]): DependencyGraphPage {
   const ids = new Map(nodes.map((n, i) => [n.prefix, `n${String(i)}`]));
   const nodeLines = nodes.map((n) => `  ${ids.get(n.prefix) ?? ""}[${quote(n.label)}]`);
   const edgeLines = edges.map((e) => `  ${ids.get(e.from) ?? ""} -->|${quote(e.label)}| ${ids.get(e.to) ?? ""}`);
@@ -116,8 +120,8 @@ function toPage(nodes: readonly CatalogEntry[], edges: readonly Edge[]): Depende
 }
 
 export function buildDependencyPages(
-  visible: readonly CatalogEntry[],
-  all: readonly CatalogEntry[],
+  visible: readonly DiagramEntry[],
+  all: readonly DiagramEntry[],
 ): readonly DependencyGraphPage[] {
   if (!visible.length) return [];
   const byPrefix = new Map(all.map((e) => [e.prefix, e]));
@@ -125,7 +129,7 @@ export function buildDependencyPages(
   const edges = collectEdges(all, byPrefix).filter((e) => visibleSet.has(e.from) || visibleSet.has(e.to));
   if (!edges.length) return [];
   const pages: DependencyGraphPage[] = [];
-  let nodes = new Map<string, CatalogEntry>();
+  let nodes = new Map<string, DiagramEntry>();
   let chunk: Edge[] = [];
   const flush = () => {
     if (nodes.size) pages.push(toPage([...nodes.values()], chunk));
