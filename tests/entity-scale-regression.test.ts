@@ -207,15 +207,22 @@ async function verifyWrites(call: Call, store: Store): Promise<void> {
 }
 
 async function verifyGuardsAndReads(call: Call, store: Store): Promise<void> {
+  const causeId = (
+    await call<{ value: { entity: { id: string } } }>("requirement.create", {
+      requestId: "task-cause",
+      identifier: "FR-TASK-CAUSE",
+      statement: "Task fixture requirement",
+    })
+  ).value.entity.id;
   await timed("task.create(ext)", store, () =>
-    call("task.create", { requestId: "tk-ext", id: "tsk-ext", title: "GH", tracker: "gh", externalKey: "1" }),
+    call("task.create", { causeId, requestId: "tk-ext", id: "tsk-ext", title: "GH", tracker: "gh", externalKey: "1" }),
   );
   store.resetStats();
   await assert.rejects(() =>
     call("adr.create", { requestId: "dup", id: "file-0", title: "X", context: "C", decision: "D" }),
   );
   await assert.rejects(() =>
-    call("task.create", { requestId: "tk-dup", title: "GH2", tracker: "gh", externalKey: "1" }),
+    call("task.create", { causeId, requestId: "tk-dup", title: "GH2", tracker: "gh", externalKey: "1" }),
   );
   assert.equal(store.stats.fullScans, 0);
   for (const op of ["adr.get", "task.get", "diagram.get", "component.get", "milestone.get"]) {

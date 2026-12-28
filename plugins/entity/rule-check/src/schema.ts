@@ -1,13 +1,15 @@
+import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "rule-check",
+  sources: [internalEntityCatalogSource],
   catalogId: "local.rule-check",
   kind: "arch.rule-check",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "rcheck-",
   titleField: "checkedAt",
   summaryField: "outcome",
   fields: {

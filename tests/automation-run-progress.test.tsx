@@ -100,7 +100,7 @@ test("shows terminal counters, restart and configured budget", () => {
     counters: { created: 2, updated: 1, deleted: 0, fresh: 4, skipped: 0, failed: 1 },
   } satisfies RunProgressSnapshot;
   const html = renderProgress({ context: context, snapshot: snapshot, runsHref: "#/runs", onRestart: noop });
-  for (const value of ["Run again", "Dependency failed", "500", "Created", "Up to date", "grid-cols-2"]) {
+  for (const value of ["Run again", "The run could not finish.", "500", "Created", "lg:grid-cols-5", "grid-cols-2"]) {
     expect(html).toContain(value);
   }
   expect(html).not.toContain(">Stop<");
@@ -119,4 +119,37 @@ test("passes unchanged dependency data to the registered UI Kit component", () =
     },
   };
   renderProgress({ context: dependencyContext, snapshot: plan, runsHref: "#/runs" });
+});
+
+test("shows five queued counters before the plan and keeps an empty journal without token usage", () => {
+  const snapshot = { ...plan, run: { ...running.run, status: "queued" } } satisfies RunProgressSnapshot;
+  const html = renderProgress({ context, snapshot, runsHref: "#/runs", onStop: noop });
+  expect(html.match(/data-variant="tile"/g)).toHaveLength(5);
+  expect(html.indexOf("Created")).toBeLessThan(html.indexOf("Check missing links"));
+  expect(html.indexOf("Check missing links")).toBeLessThan(html.indexOf("Run log"));
+  expect(html).not.toContain("Token usage");
+});
+
+test("keeps opaque run IDs out of visible facts and explains missing permissions", () => {
+  const uuid = "a6b09cef-97b1-4514-99f5-02d818ab7290";
+  const error = "AI or required graph read permission unavailable (ai.use / graph.read)";
+  const snapshot = {
+    ...running,
+    run: { ...running.run, runId: `run-${uuid}`, ruleRevision: uuid, status: "partial", error },
+    nodes: plan.nodes.map((node) => ({
+      ...node,
+      title: `Agent gap fill · code.service · ${uuid}`,
+      pluginName: "Agent gap fill",
+      unit: uuid,
+      summary: error,
+      error,
+    })),
+  } satisfies RunProgressSnapshot;
+  const html = renderProgress({ context, snapshot, runsHref: "#/runs" });
+  expect(html).not.toContain(`>${uuid}<`);
+  expect(html).not.toContain(`>run-${uuid}<`);
+  expect(html).not.toContain(error);
+  expect(html).not.toContain("code.service");
+  expect(html).toContain("Fill missing data");
+  expect(html).toContain("This step needs access to AI and to workspace data");
 });

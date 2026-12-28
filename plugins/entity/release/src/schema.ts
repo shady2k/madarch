@@ -1,13 +1,14 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "release",
+  sources: ["dora.delivery-metrics"],
   catalogId: "local.release",
   kind: "ops.release",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "release-",
   titleField: "name",
   summaryField: "notes",
   fields: {
@@ -28,8 +29,25 @@ export const schema = {
     },
   },
   key: ["name"],
+  keyEdge: {
+    role: "repository",
+    relationType: "ops.release-repository",
+    side: "from",
+    target: "repository",
+    optional: true,
+    requiredForFill: true,
+  },
   relations: {
-    out: ["contains", "hasDistributionArtifact"],
-    in: ["contains"],
+    out: ["contains", "hasDistributionArtifact", "ops.release-repository"],
+    in: ["deploysRelease", "contains"],
+    endpoints: {
+      deploysRelease: [["deployment"], ["release"]],
+      "ops.release-repository": [["release"], ["repository"]],
+    },
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "notes", format: "markdown" }],
   },
 } as const;
