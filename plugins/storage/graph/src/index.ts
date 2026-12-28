@@ -134,11 +134,7 @@ function transactionReads(
 function receiptAccess(tx: StorageTx, graphId: string): Pick<GraphTransaction, "updateReceipt" | "receipt"> {
   return {
     async updateReceipt(requestId, payload) {
-      await tx.query("UPDATE madarch_graph_receipts SET payload = $3 WHERE graph_id = $1 AND request_id = $2", [
-        graphId,
-        requestId,
-        payload,
-      ]);
+      await tx.query(SQL.UPDATE_RECEIPT, [graphId, requestId, payload]);
     },
     async receipt(requestId) {
       const payload = (await tx.query(SQL.SELECT_RECEIPT, [graphId, requestId])).rows[0]?.payload;

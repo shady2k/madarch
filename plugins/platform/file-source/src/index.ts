@@ -106,12 +106,15 @@ function numberOrNull(value: unknown): number | null {
   return null;
 }
 
-async function readRepoRevision(ops: Operations, repoId: string, signal: AbortSignal) {
-  const repo = (await ops.invoke("repository.get", { id: repoId }, signal)) as RepoDetail | null;
-  if (!repo?.entity) throw new Error("Forbidden");
-  const revision = stringOrNull(repo.entity.tree_snapshot);
+async function readRepoRevision(ops: Operations, repositoryId: string, signal: AbortSignal) {
+  const repository = (await ops.invoke("repository.get", { id: repositoryId }, signal)) as RepoDetail | null;
+  if (!repository?.entity) throw new Error("Forbidden");
+  const revision = stringOrNull(repository.entity.tree_snapshot);
   if (!revision || !REVISION_RE.test(revision)) return null;
-  return { revision, repository: { name: stringOrNull(repo.entity.name), url: stringOrNull(repo.entity.url) } };
+  return {
+    revision,
+    repository: { name: stringOrNull(repository.entity.name), url: stringOrNull(repository.entity.url) },
+  };
 }
 
 async function resolveCard(ops: Operations, id: string, signal: AbortSignal) {
@@ -122,16 +125,16 @@ async function resolveCard(ops: Operations, id: string, signal: AbortSignal) {
   const path = file.entity.path;
   const repoEdge = file.outgoing?.find((edge) => !edge.redacted && edge.relationType === "code.file-repository");
   if (!repoEdge?.toId) return { status: "missing" as const, id, path, reason: "repository_missing" as const };
-  const repo = await readRepoRevision(ops, repoEdge.toId, signal);
-  if (!repo) return { status: "missing" as const, id, path, reason: "revision_missing" as const };
+  const repository = await readRepoRevision(ops, repoEdge.toId, signal);
+  if (!repository) return { status: "missing" as const, id, path, reason: "revision_missing" as const };
   return {
     status: "ok" as const,
     path,
-    revision: repo.revision,
+    revision: repository.revision,
     form: stringOrNull(file.entity.form),
     bytes: numberOrNull(file.entity.bytes),
     language: stringOrNull(file.entity.language),
-    repository: repo.repository,
+    repository: repository.repository,
   };
 }
 
