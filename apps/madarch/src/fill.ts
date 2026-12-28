@@ -8,6 +8,7 @@ import { createFillAgent, fillAgent } from "@madarch/plugin-fill-agent";
 import { createFillDbSchema, fillDbSchema } from "@madarch/plugin-fill-db-schema";
 import { createFillMarkdown, fillMarkdown } from "@madarch/plugin-fill-markdown";
 import { createFillRepo, fillRepo } from "@madarch/plugin-fill-repo";
+import { createFileSource } from "@madarch/plugin-file-source";
 import { createSourceExcerpt } from "@madarch/plugin-source-excerpt";
 import { createGitSource, localSourceFolders, localSourcePolicy } from "@madarch/plugin-source-git";
 import { createWorktreeSource } from "@madarch/plugin-source-worktree";
@@ -76,6 +77,7 @@ function buildFillGrants(active: readonly ActiveExtractor[], useAgent: boolean, 
     ...Object.fromEntries(active.map((entry) => [entry.plugin.manifest.id, { read: [], provide: [entry.token] }])),
     [gitSource.name]: { read: [], provide: [gitSource] },
     [worktreeSource.name]: { read: [], provide: [worktreeSource] },
+    "file-source": { read: [gitSource, operations, operationRegistry], provide: [] },
     "source-excerpt": { read: [gitSource, operations, operationRegistry], provide: [] },
     ...(useAgent ? { "fill.agent": { read: [], provide: [fillAgent] } } : {}),
     "platform.fill": {
@@ -101,6 +103,83 @@ function producerGate(enabled?: (workspace: string, id: string) => boolean) {
     : {};
 }
 type ConnectionOptions = NonNullable<NonNullable<Parameters<typeof createFill>[0]>["connections"]>;
+
+function normalizeRepoUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = URL.parse(trimmed);
+  if (!parsed || !["https:", "http:", "ssh:", "git:"].includes(parsed.protocol)) return null;
+  parsed.username = "";
+  parsed.password = "";
+  parsed.search = "";
+  parsed.hash = "";
+  const normalizedPath = parsed.pathname.replace(/\/+$/, "").replace(/\.git$/i, "");
+  return `${parsed.protocol}//${parsed.host.toLowerCase()}${normalizedPath}`;
+}
+
+export function matchConnection(
+  items: readonly import("@madarch/contract-source").SourceConnection[],
+  workspaceId: string,
+  enabled: ConnectionOptions["enabled"],
+  repo: { name: string | null; url: string | null },
+) {
+  if (!enabled(workspaceId, gitSource.name)) return undefined;
+  const rawUrl = repo.url?.trim() ?? "";
+  if (rawUrl) {
+    const targetUrl = normalizeRepoUrl(rawUrl);
+    if (!targetUrl) return undefined;
+    const matches = items.filter(
+      (item) => item.type === gitSource.name && normalizeRepoUrl(item.inspection.url) === targetUrl,
+    );
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+  const matches = items.filter(
+    (item) => item.type === gitSource.name && Boolean(repo.name && item.inspection.title === repo.name),
+  );
+  return matches.length === 1 ? matches[0] : undefined;
+}
+function captureConnector(gitPlugin: Plugin) {
+  let connector: import("@madarch/contract-source").SourceConnector | undefined;
+  void gitPlugin.setup({
+    manifest: { id: "capture", version: "0.0.0", requires: [], provides: [] },
+    provide: (_tok: unknown, value: unknown) => {
+      connector = value as import("@madarch/contract-source").SourceConnector;
+    },
+    get: () => undefined,
+    effect: () => undefined,
+  } as never);
+  return connector;
+}
+export function repositoryResolver(
+  gitPlugin: Plugin,
+  store: ConnectionOptions["store"],
+  enabled: ConnectionOptions["enabled"],
+  cachePath: ConnectionOptions["cachePath"],
+) {
+  return async (
+    workspaceId: string,
+    repo: { name: string | null; url: string | null },
+    selection: import("@madarch/contract-source").SourceSelection,
+    signal: AbortSignal,
+  ) => {
+    const items = store.list(workspaceId) as readonly import("@madarch/contract-source").SourceConnection[];
+    const match = matchConnection(items, workspaceId, enabled, repo);
+    const connector = match ? captureConnector(gitPlugin) : undefined;
+    if (!match || !connector) return null;
+    const result = await connector.snapshotAt(
+      match.location,
+      cachePath(workspaceId, match.id),
+      { ...selection, cachedOnly: true },
+      signal,
+    );
+    signal.throwIfAborted();
+    const afterItems = store.list(workspaceId) as readonly import("@madarch/contract-source").SourceConnection[];
+    const afterMatch = matchConnection(afterItems, workspaceId, enabled, repo);
+    if (!afterMatch || afterMatch.id !== match.id) throw new Error("Forbidden");
+    return result;
+  };
+}
 function sourceWiring(
   env: NodeJS.ProcessEnv,
   stateDir: string,
@@ -128,14 +207,75 @@ function sourceWiring(
     enabled,
     folders,
   };
+  const gitPlugin = createGitSource(sourceRoot, { localPath, hosts, transport });
+  const resolveRepository = repositoryResolver(gitPlugin, store, enabled, connections.cachePath);
   return {
     sourceRoot,
     connections,
     plugins: [
-      createGitSource(sourceRoot, { localPath, hosts, transport }),
+      gitPlugin,
       createWorktreeSource(undefined, localPath),
       createSourceExcerpt({ entityKind: REPO_KINDS.file }),
+      createFileSource({ entityKind: REPO_KINDS.file, resolveRepository }),
     ],
+  };
+}
+function fillPluginOptions(args: {
+  active: readonly ActiveExtractor[];
+  connections: ConnectionOptions;
+  live: boolean;
+  pluginEnabled: ((workspaceId: string, id: string) => boolean) | undefined;
+  progressSink: Map<string, (event: FillPlanEvent) => Promise<void>> | undefined;
+  readTools: readonly AiTool[];
+  resolveContentLanguage: ((workspaceId: string) => string | undefined) | undefined;
+  sourceRoot: string | undefined;
+  useAgent: boolean;
+}): Parameters<typeof createFill>[0] {
+  const {
+    active,
+    connections,
+    live,
+    pluginEnabled,
+    progressSink,
+    readTools,
+    resolveContentLanguage,
+    sourceRoot,
+    useAgent,
+  } = args;
+  return {
+    live,
+    ...(progressSink
+      ? { onProgress: (runId: string, ev: FillPlanEvent) => progressSink.get(runId)?.(ev) ?? Promise.resolve() }
+      : {}),
+    producerTokens: active.map((entry) => entry.token),
+    ...(sourceRoot ? { sourceRoot } : {}),
+    connections,
+    readTools,
+    ...producerGate(pluginEnabled),
+    ...(useAgent ? { agentToken: fillAgent, ground: groundProposedStatement } : {}),
+    ...(resolveContentLanguage ? { resolveContentLanguage } : {}),
+  };
+}
+function fillWiringResult(
+  active: readonly ActiveExtractor[],
+  plugins: readonly Plugin[],
+  fillPlugin: Plugin,
+  useAgent: boolean,
+  sourceRoot: string | undefined,
+  live: boolean,
+  progressSink: Map<string, (event: FillPlanEvent) => Promise<void>> | undefined,
+) {
+  return {
+    plugins: [...active.map((entry) => entry.plugin), ...(useAgent ? [createFillAgent()] : []), ...plugins, fillPlugin],
+    producerIds: [
+      ...active.map(({ plugin }) => plugin.manifest.id.slice("fill.".length)),
+      ...(useAgent ? ["fill.agent"] : []),
+    ],
+    fillSource: { connected: true, sourceRootConfigured: Boolean(sourceRoot) },
+    progressSink,
+    providers: [],
+    grants: buildFillGrants(active, useAgent, fillPlugin, live),
+    opReads: [] as ServiceToken<unknown>[],
   };
 }
 export function buildFillWiring(
@@ -155,31 +295,20 @@ export function buildFillWiring(
     token,
     plugin: create(),
   }));
-  const fillPlugin = createFill({
-    live,
-    ...(progressSink
-      ? { onProgress: (runId: string, ev: FillPlanEvent) => progressSink.get(runId)?.(ev) ?? Promise.resolve() }
-      : {}),
-    producerTokens: active.map((entry) => entry.token),
-    ...(sourceRoot ? { sourceRoot } : {}),
-    connections,
-    readTools,
-    ...producerGate(pluginEnabled),
-    ...(useAgent ? { agentToken: fillAgent, ground: groundProposedStatement } : {}),
-    ...(resolveContentLanguage ? { resolveContentLanguage } : {}),
-  });
-  return {
-    plugins: [...active.map((entry) => entry.plugin), ...(useAgent ? [createFillAgent()] : []), ...plugins, fillPlugin],
-    producerIds: [
-      ...active.map(({ plugin }) => plugin.manifest.id.slice("fill.".length)),
-      ...(useAgent ? ["fill.agent"] : []),
-    ],
-    fillSource: { connected: true, sourceRootConfigured: Boolean(sourceRoot) },
-    progressSink,
-    providers: [],
-    grants: buildFillGrants(active, useAgent, fillPlugin, live),
-    opReads: [] as ServiceToken<unknown>[],
-  };
+  const fillPlugin = createFill(
+    fillPluginOptions({
+      active,
+      connections,
+      live,
+      pluginEnabled,
+      progressSink,
+      readTools,
+      resolveContentLanguage,
+      sourceRoot,
+      useAgent,
+    }),
+  );
+  return fillWiringResult(active, plugins, fillPlugin, useAgent, sourceRoot, live, progressSink);
 }
 
 const split = (raw?: string) =>

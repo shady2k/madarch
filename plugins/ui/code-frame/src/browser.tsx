@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import { useMemo, type ReactElement, type ReactNode } from "react";
 import {
   cn,
   type UiButtonProps,
@@ -7,9 +7,9 @@ import {
   type UiCodeFrameProps,
   type UiComponentContext,
   type UiReactComponentProps,
-  type UiSyntaxTokenKind,
   type UiSyntaxTokenProps,
 } from "@madarch/contract-ui";
+import { highlightLines, type HighlightToken } from "./highlight.ts";
 import { t } from "./messages.ts";
 
 type NormalizedLine = {
@@ -47,37 +47,20 @@ function lineValue(line: NormalizedLine): ReactNode {
   return (line.content as ReactNode) ?? line.text ?? "";
 }
 
-type TokenPart = { readonly kind: UiSyntaxTokenKind; readonly text: string };
-const JSON_TOKEN = /("(?:\\.|[^"\\])*")|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g;
-
-function jsonParts(line: string): readonly TokenPart[] {
-  const parts: TokenPart[] = [];
-  let cursor = 0;
-  JSON_TOKEN.lastIndex = 0;
-  for (let match = JSON_TOKEN.exec(line); match; match = JSON_TOKEN.exec(line)) {
-    if (match.index > cursor) parts.push({ kind: "plain", text: line.slice(cursor, match.index) });
-    const text = match[0];
-    const kind: UiSyntaxTokenKind = match[1]
-      ? /^\s*:/.test(line.slice(match.index + text.length))
-        ? "keyword"
-        : "string"
-      : match[2]
-        ? "number"
-        : "keyword";
-    parts.push({ kind, text });
-    cursor = match.index + text.length;
-    if (match.index === JSON_TOKEN.lastIndex) JSON_TOKEN.lastIndex++;
-  }
-  if (cursor < line.length) parts.push({ kind: "plain", text: line.slice(cursor) });
-  return parts;
-}
-
-function lineToken(context: UiComponentContext, value: ReactNode, language: string | undefined): ReactNode {
+function renderTokens(
+  context: UiComponentContext,
+  value: ReactNode,
+  parts: readonly HighlightToken[] | null,
+): ReactNode {
   if (!context.hasReactComponent?.("ui.syntax-token")) return value;
   const SyntaxToken = context.component<UiSyntaxTokenProps>("ui.syntax-token");
-  if (typeof value === "string" && (language === "json" || language?.includes("json"))) {
-    return jsonParts(value).map((part, index) => (
-      <SyntaxToken key={`${String(index)}-${part.kind}`} kind={part.kind}>
+  if (parts) {
+    return parts.map((part, index) => (
+      <SyntaxToken
+        key={`${String(index)}-${part.kind}`}
+        kind={part.kind}
+        {...(part.fontStyle ? { fontStyle: part.fontStyle } : {})}
+      >
         {part.text}
       </SyntaxToken>
     ));
@@ -89,7 +72,7 @@ function LineNumber({ number }: { readonly number: number }): ReactElement {
   return (
     <span
       aria-hidden="true"
-      className="ui-code-frame-number mr-3 inline-block w-8 shrink-0 select-none text-right tabular-nums text-muted"
+      className="ui-code-frame-number mr-3 inline-block min-w-8 shrink-0 select-none text-right tabular-nums text-muted"
     >
       {number}
     </span>
@@ -107,20 +90,39 @@ type LineRowsProps = {
 function LineRows({ context, lines, lineNumbers, language, wrap }: LineRowsProps): ReactElement {
   const widthClass = wrap ? "w-full min-w-0" : "w-max min-w-full";
   const contentClass = wrap ? "min-w-0 whitespace-pre-wrap break-all pr-1" : "shrink-0 whitespace-pre pr-3";
+  const hasTokens = context.hasReactComponent?.("ui.syntax-token") === true;
+  const textKey = lines
+    .map((line) => {
+      const value = lineValue(line);
+      return typeof value === "string" ? `1:${value}` : "0:";
+    })
+    .join("\0");
+  const tokenized = useMemo(
+    () =>
+      hasTokens
+        ? highlightLines(
+            textKey ? textKey.split("\0").map((entry) => (entry.startsWith("1:") ? entry.slice(2) : undefined)) : [],
+            language,
+          )
+        : [],
+    [hasTokens, language, textKey],
+  );
   return (
     <code className={cn("block", widthClass)}>
-      {lines.map((line, index) => (
-        <span
-          key={`${String(line.number)}-${String(index)}`}
-          className={cn("ui-code-frame-line flex min-h-[1.4em] items-baseline", widthClass)}
-          data-tone={line.tone ?? "plain"}
-        >
-          {lineNumbers ? <LineNumber number={line.number} /> : null}
-          <span className={cn("ui-code-frame-content", contentClass)}>
-            {lineToken(context, lineValue(line), language)}
+      {lines.map((line, index) => {
+        const value = lineValue(line);
+        const parts = typeof value === "string" ? (tokenized[index] ?? null) : null;
+        return (
+          <span
+            key={`${String(line.number)}-${String(index)}`}
+            className={cn("ui-code-frame-line flex min-h-[1.4em] items-baseline", widthClass)}
+            data-tone={line.tone ?? "plain"}
+          >
+            {lineNumbers ? <LineNumber number={line.number} /> : null}
+            <span className={cn("ui-code-frame-content", contentClass)}>{renderTokens(context, value, parts)}</span>
           </span>
-        </span>
-      ))}
+        );
+      })}
     </code>
   );
 }

@@ -207,6 +207,7 @@ function operationPluginIds(providers: readonly { owner: string }[], graph: bool
   if (graph) {
     ids.set("events-operations", "graph");
     ids.set("fill", "fill");
+    ids.set("file-source", "file-source");
     ids.set("source", "source-excerpt");
     ids.set("translation", "translation");
   }

@@ -73,7 +73,18 @@ const isSchemaDepKey = (node: ts.Node, value: string): boolean =>
   ) &&
   isInsideNamedScope(node, "describeDependencies");
 
+const isListFilterLeafOp = (node: ts.Node, value: string): boolean => {
+  if (value !== "contains" || !ts.isStringLiteral(node)) return false;
+  const arr = node.parent;
+  if (!ts.isArrayLiteralExpression(arr)) return false;
+  const asConst = arr.parent;
+  if (!ts.isAsExpression(asConst) || !ts.isVariableDeclaration(asConst.parent)) return false;
+  return ts.isIdentifier(asConst.parent.name) && asConst.parent.name.text === "LEAF_OPS";
+};
+
 const GENERIC_RUNTIME_KEYS: Readonly<Record<string, (node: ts.Node, value: string) => boolean>> = {
+  // "contains" in LEAF_OPS is a NodeListFilter operator, not a graph relation term.
+  "packages/entity-runtime/src/list-query.ts": isListFilterLeafOp,
   "packages/entity-runtime/src/relation-inputs.ts": isRelationInputsNote,
   "packages/entity-runtime/src/relations.ts": isRelationsNoteAccess,
   "packages/entity-runtime/src/schema.ts": isSchemaDepKey,

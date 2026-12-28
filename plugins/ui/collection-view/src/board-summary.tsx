@@ -49,7 +49,7 @@ export function BoardSummaryPanel(p: BoardSummaryProps): ReactElement {
       data-testid="board-summary-panel"
     >
       <div className="flex items-center justify-between gap-2 pb-3">
-        <h2 className="m-0 text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-serif)]">
+        <h2 className="m-0 text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-sans)]">
           {t("board-summary-title")}
         </h2>
         <Button type="button" variant="ghost" size="sm" data-testid="board-summary-close" onClick={p.onClose}>

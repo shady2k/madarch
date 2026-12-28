@@ -123,7 +123,7 @@ export interface UiCriteriaListProps extends UiHtmlProps {
 export interface UiRecordHeaderProps extends UiHtmlProps {
   readonly title: string;
   readonly variant?: "default" | "entity" | "section";
-  readonly titleStyle?: "serif" | "sans";
+  readonly titleStyle?: "sans";
   readonly hideTitle?: boolean;
   readonly compact?: boolean;
   readonly badgePosition?: "above" | "inline";
@@ -230,6 +230,7 @@ export interface UiDiagramFrameProps {
     readonly format: string;
     readonly source: string;
     readonly disabled?: boolean;
+    readonly notice?: string;
   }[];
   readonly defaultEngine?: string;
   readonly activeEngine?: string;
@@ -346,7 +347,7 @@ export interface UiPageHeaderProps extends UiHtmlProps {
   readonly badgePosition?: "above" | "inline";
   readonly hideTitle?: boolean;
   readonly compact?: boolean;
-  readonly titleStyle?: "serif" | "sans";
+  readonly titleStyle?: "sans";
   readonly inlineActions?: boolean;
   readonly titleControl?: unknown;
   readonly titleControlBefore?: boolean;

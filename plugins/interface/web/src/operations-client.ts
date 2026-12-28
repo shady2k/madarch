@@ -33,8 +33,17 @@ const PAIRING_ROUTES: Readonly<Record<string, string>> = {
   "pairing.hint": "/api/pairing/hint",
 };
 const PAIRING_LISTS = new Set(["pairing.clients", "auth.tokens.list"]);
+const PAIRING_METADATA_OPERATION = "pairing.oauth-protected-resource";
 
 export async function invoke(operation: string, input: unknown, signal: AbortSignal): Promise<unknown> {
+  if (operation === PAIRING_METADATA_OPERATION) {
+    return json<unknown>("/.well-known/oauth-protected-resource", {
+      method: "GET",
+      cache: "no-store",
+      headers: { accept: "application/json" },
+      signal,
+    });
+  }
   if (PAIRING_LISTS.has(operation)) {
     return json<unknown>("/api/pairing/clients", { signal });
   }

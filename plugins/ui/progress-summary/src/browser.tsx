@@ -89,7 +89,7 @@ function SummaryHeader({
 }
 
 function SummaryValue({ value }: { readonly value: unknown }): ReactElement {
-  return <p className="m-0 font-serif text-title text-ink">{value as ReactNode}</p>;
+  return <p className="m-0 font-sans text-title text-ink">{value as ReactNode}</p>;
 }
 
 function SummaryExtras({

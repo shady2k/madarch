@@ -41,7 +41,7 @@ const WRITES = [
   ...PREFIXES.flatMap((p) => [`${p}.upsert`, `${p}.upsert-batch`, `${p}.relation.link`, `${p}.relation.link-batch`]),
 ];
 export const SECRET = "sk-pgsecret1234567890abcdef";
-const hostFor = (ws: string, actor = "pg-auto-actor") =>
+const hostFor = (ws: string, actor = "pg-auto-actor", extraPermissions: readonly string[] = []) =>
   readHost({
     MADARCH_HOST_ACCESS: JSON.stringify({
       workspaceId: ws,
@@ -55,6 +55,7 @@ const hostFor = (ws: string, actor = "pg-auto-actor") =>
         "fill.write",
         "graph.read",
         ...PREFIXES.flatMap((p) => [`${p}.read`, `${p}.write`]),
+        ...extraPermissions,
       ],
     }),
   });
@@ -88,8 +89,13 @@ function wireAi(ws: string, host: ReturnType<typeof hostFor>, docRef: () => stri
   );
   return { plugins: aiPlugins, grants: ai.grants };
 }
-export function prodKernel(ws: string, docRef: () => string, omitAdapter = false) {
-  const host = hostFor(ws);
+export function prodKernel(
+  ws: string,
+  docRef: () => string,
+  omitAdapter = false,
+  extraPermissions: readonly string[] = [],
+) {
+  const host = hostFor(ws, "pg-auto-actor", extraPermissions);
   const registry: { kernel?: ReturnType<typeof createKernel> } = {};
   const { g, start, ops } = buildRuntimeWiring(host, "postgres", false, {
     worker: true,

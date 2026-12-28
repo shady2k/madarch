@@ -1,5 +1,6 @@
 import { localization } from "@madarch/contract-i18n";
 import { record } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
 import type { CatalogRelation } from "./presentation.ts";
 
 export interface FieldEntry {
@@ -124,6 +125,7 @@ export interface DiagramEngineSource {
   readonly label: string;
   readonly format: "likec4" | "mermaid" | "archify";
   readonly source: string;
+  readonly notice?: string;
 }
 
 function targetLabel(input: DiagramInput, target: string): string {
@@ -183,13 +185,22 @@ function isSelfRelation(prefix: string, entity: string, target: string): boolean
   return kindName(target) === prefix || identifier(target, "related") === entity;
 }
 
-function buildArchifyErdSchema(input: DiagramInput): string {
-  const entity = identifier(input.prefix, "entity");
-  const links = relationTargets(input.prefix, input.schema, input.relations).filter(
-    (link) => !isSelfRelation(input.prefix, entity, link.target),
-  );
-  const related = [...new Set(links.map((link) => link.target))];
-  const entities = [
+function selfRelationNotice(
+  label: string,
+  selfLinks: readonly { readonly label: string }[],
+): string | undefined {
+  if (selfLinks.length === 0) return undefined;
+  return t("archify-self-relations-notice", {
+    relations: selfLinks.map((link) => `${label} → ${label}: ${link.label}`).join(", "),
+  });
+}
+
+function archifyErdEntities(
+  input: DiagramInput,
+  entity: string,
+  related: readonly string[],
+): readonly Record<string, unknown>[] {
+  return [
     {
       id: entity,
       label: input.label,
@@ -208,18 +219,28 @@ function buildArchifyErdSchema(input: DiagramInput): string {
       attributes: [],
     })),
   ];
-  return JSON.stringify(
+}
+
+function archifyErdEngine(input: DiagramInput): DiagramEngineSource {
+  const entity = identifier(input.prefix, "entity");
+  const allLinks = relationTargets(input.prefix, input.schema, input.relations);
+  const selfLinks = allLinks.filter((link) => isSelfRelation(input.prefix, entity, link.target));
+  const links = allLinks.filter((link) => !isSelfRelation(input.prefix, entity, link.target));
+  const related = [...new Set(links.map((link) => link.target))];
+  const source = JSON.stringify(
     {
       schema_version: 1,
       diagram_type: "erd",
       meta: { title: input.label, locale: localization()?.language() ?? "en", output: "diagram.html" },
       layout: { mode: "grid" },
-      entities,
+      entities: archifyErdEntities(input, entity, related),
       relationships: links.map((link) => archifyRelationship(entity, link)),
     },
     null,
     2,
   );
+  const notice = selfRelationNotice(input.label, selfLinks);
+  return { id: "archify", label: "Archify", format: "archify", source, ...(notice ? { notice } : {}) };
 }
 
 export function buildSchemaDiagram(input: DiagramInput): string {
@@ -243,6 +264,6 @@ export function buildSchemaDiagramEngines(input: DiagramInput): readonly Diagram
   return [
     { id: "likec4", label: "LikeC4", format: "likec4", source: buildLikeC4Schema(input) },
     { id: "mermaid", label: "Mermaid", format: "mermaid", source: buildSchemaDiagram(input) },
-    { id: "archify", label: "Archify", format: "archify", source: buildArchifyErdSchema(input) },
+    archifyErdEngine(input),
   ];
 }

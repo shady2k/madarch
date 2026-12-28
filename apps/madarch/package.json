@@ -186,6 +186,7 @@
     "@madarch/plugin-network": "workspace:*",
     "@madarch/plugin-translation": "workspace:*",
     "@madarch/plugin-webhooks": "workspace:*",
+    "@madarch/plugin-file-source": "workspace:*",
     "@madarch/plugin-source-excerpt": "workspace:*",
     "@madarch/plugin-source-git": "workspace:*",
     "@madarch/plugin-source-worktree": "workspace:*",

@@ -8,7 +8,7 @@ const TOKENS_PATH = "plugins/ui/theme-default/src/styles/tokens.css";
 const MANIFEST_PATH = "design/doop-manifest.json";
 const SNAPSHOT_PATH = "design/doop-snapshot.json";
 const PLUGINS_DIR = "plugins/ui";
-const EXPECTED_MATCHED_TOKENS = 143;
+const EXPECTED_MATCHED_TOKENS = 142;
 const EXPECTED_CODE_ONLY_TOKENS = [
   "--fs-code-line",
   "--fs-h1",
