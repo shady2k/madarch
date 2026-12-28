@@ -344,7 +344,7 @@ function TypeSources({ context, entry }: { readonly context: UiComponentContext;
         {entry.catalogSources.map((source) => (
           <li key={source.id} className="min-w-0 break-words">
             {source.href ? (
-              <Button href={source.href} variant="ghost">
+              <Button href={source.href} variant="link" size="content" target="_blank" rel="noopener noreferrer">
                 {source.document}
               </Button>
             ) : (
