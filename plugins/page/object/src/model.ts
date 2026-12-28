@@ -87,7 +87,13 @@ function fieldBodyItems(entity: Readonly<Record<string, unknown>>, schema: UiObj
   for (const entry of schema.bodyFields) {
     const val = entity[entry.field];
     if (val !== undefined && val !== null && isJsonValue(val)) {
-      out.push({ kind: "value", id: entry.field, format: entry.format, value: val });
+      const format = entry.formatField ? entity[entry.formatField] : undefined;
+      out.push({
+        kind: "value",
+        id: entry.field,
+        format: typeof format === "string" && format ? format : entry.format,
+        value: val,
+      });
     }
   }
   return out;

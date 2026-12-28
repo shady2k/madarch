@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { launchCdpPage, startBrowserServer } from "../ui-browser-cdp.test.ts";
+import { buildErdDocument } from "../../plugins/renderer/archify/src/document.ts";
+import { PG_URL } from "./pg-helpers.ts";
+
+void test("Archify preview renders an ERD in the diagram page", { timeout: 60_000 }, async () => {
+  const server = await startBrowserServer(PG_URL);
+  try {
+    await server.invoke("workspace.create", {
+      name: "Archify Preview",
+      template: "product-management",
+      contentLanguage: "ru",
+    });
+    const source = JSON.stringify(
+      buildErdDocument(
+        {
+          title: "Заказы",
+          entities: ["orders", "customers"].map((id) => ({
+            id,
+            label: id,
+            attributes: [{ name: "id", type: "bigint" }],
+          })),
+          relationships: [
+            { from: "orders", to: "customers", label: "fk", fromCardinality: "many", toCardinality: "one" },
+          ],
+        },
+        "ru",
+      ),
+    );
+    const preview = await server.invoke("archify.preview", { source });
+    assert.match(String(preview.html), /<svg[\s>]/);
+    await server.invoke("diagram.create", {
+      requestId: "r-archify",
+      id: "dgm-archify",
+      title: "Заказы",
+      format: "archify",
+      content: source,
+    });
+    const page = await launchCdpPage();
+    try {
+      await page.navigate(server.url);
+      await page.waitFor(`location.origin === ${JSON.stringify(server.url)}`);
+      assert.equal(
+        await page.evalJs<number>(
+          `fetch('/api/auth/local', {method:'POST', headers:{'content-type':'application/json'}, body:'{}'}).then(r=>r.status)`,
+        ),
+        204,
+      );
+      await page.navigate(`${server.url}/?ui=ru#collection/diagram.list/dgm-archify`);
+      for (const [width, height] of [
+        [1440, 900],
+        [390, 844],
+      ] as const) {
+        await page.setViewport(width, height);
+        await page.evalJs(`document.documentElement.dataset.theme = 'dark'`);
+        await page.waitFor(`document.querySelector('iframe[title="Archify"]')?.srcdoc.includes('<svg')`);
+      }
+    } finally {
+      await page.close();
+    }
+  } finally {
+    await server.stop();
+  }
+});

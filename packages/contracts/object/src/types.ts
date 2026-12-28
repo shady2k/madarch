@@ -53,6 +53,7 @@ export interface BlockRef {
 }
 
 export interface ObjectBodyField {
+  readonly formatField?: string;
   readonly field: string;
   readonly format: string;
 }

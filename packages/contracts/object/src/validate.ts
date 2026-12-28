@@ -3,7 +3,7 @@ import type { BlockRef, JsonValue, ObjectBodyField, ObjectLayout, ObjectPresenta
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const OBJECT_REF_KEYS = new Set(["entityKind", "id"]);
 const BLOCK_REF_KEYS = new Set(["source", "view"]);
-const BODY_FIELD_KEYS = new Set(["field", "format"]);
+const BODY_FIELD_KEYS = new Set(["field", "format", "formatField"]);
 const PRESENTATION_KEYS = new Set([
   "version",
   "bodyFields",
@@ -62,7 +62,9 @@ function parseBodyField(raw: unknown): ObjectBodyField | undefined {
   if (!isPlainRecord(raw) || !hasOnlyKeys(raw, BODY_FIELD_KEYS)) return undefined;
   const field = nonEmptyString(raw.field);
   const format = nonEmptyString(raw.format);
-  return field && format ? Object.freeze({ field, format }) : undefined;
+  const formatField = nonEmptyString(raw.formatField);
+  if (raw.formatField !== undefined && !formatField) return undefined;
+  return field && format ? Object.freeze({ field, format, ...(formatField ? { formatField } : {}) }) : undefined;
 }
 
 function parseBodyFields(raw: unknown): readonly ObjectBodyField[] | undefined {

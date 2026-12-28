@@ -42,7 +42,7 @@ export const DIAGRAM_TYPE_RULE = Object.freeze({
   relations: RELATION_RULES,
   presentation: Object.freeze({
     version: "1.0.0" as const,
-    bodyFields: Object.freeze([{ field: "content", format: "mermaid" }]),
+    bodyFields: Object.freeze([{ field: "content", format: "mermaid", formatField: "format" }]),
     acceptsBlocks: true,
   }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
