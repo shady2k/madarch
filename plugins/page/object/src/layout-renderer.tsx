@@ -55,6 +55,8 @@ interface LayoutSharedProps {
   readonly binding: UiObjectBinding;
   readonly actions?: ObjectEditActions;
   readonly role?: UiRoleDefinition | undefined;
+  readonly card?: UiObjectCardContext | undefined;
+  readonly showBlockExtensions?: boolean | undefined;
 }
 
 function useFragment(model: UiObjectModel) {
@@ -72,16 +74,61 @@ function useFragment(model: UiObjectModel) {
   };
 }
 
-export function BaseLayoutView({ context, model, binding, actions, role }: LayoutSharedProps): ReactElement {
+function BaseBlockExtensions({
+  context,
+  model,
+  card,
+}: {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+  readonly card: UiObjectCardContext;
+}): ReactElement | null {
+  if (!context.renderObjectExtension) return null;
+  const opNames = new Set(context.operations.map((o) => o.name));
+  const blocks = (context.objectExtensions ?? [])
+    .filter((entry) => {
+      const ext = entry.extension;
+      if (ext.kind !== "block" || ext.entityKind !== model.ref.entityKind) return false;
+      if (!ext.requiresAll.every((req) => opNames.has(req))) return false;
+      return !context.hasReactComponent || context.hasReactComponent(ext.node.componentId);
+    })
+    .sort((a, b) => (a.extension.order ?? 0) - (b.extension.order ?? 0));
+  if (!blocks.length) return null;
+  return (
+    <>
+      {blocks.map((entry) => {
+        const key = `${model.ref.entityKind}:${model.ref.id}:${entry.extensionId}`;
+        return (
+          <LayoutErrorBoundary key={entry.extensionId} resetKey={key} onError={() => {}} fallback={null}>
+            <div data-extension-id={entry.extensionId}>
+              {context.renderObjectExtension?.(entry.extension.node, card, entry.extension.node.instanceId)}
+            </div>
+          </LayoutErrorBoundary>
+        );
+      })}
+    </>
+  );
+}
+
+function BaseDocumentContent(p: LayoutSharedProps & { readonly body: ReactElement }): ReactElement {
+  const { context, model, card, showBlockExtensions, body } = p;
+  const blocks =
+    showBlockExtensions && card ? <BaseBlockExtensions context={context} model={model} card={card} /> : null;
+  return (
+    <>
+      {blocks}
+      {body}
+    </>
+  );
+}
+
+export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
+  const { context, model, binding, actions, role } = p;
   const fragment = useFragment(model);
   const extra = actions ? { actions } : {};
-  const wrap = (key: string, label: string, body: ReactElement) => wrapRoleRegion(context, role, key, label, body);
   const header = <TitleRegion context={context} model={model} binding={binding} {...extra} />;
-  const document = wrap(
-    "body",
-    t("body"),
-    <BodyRegion context={context} model={model} binding={binding} {...fragment.body} />,
-  );
+  const body = <BodyRegion context={context} model={model} binding={binding} {...fragment.body} />;
+  const document = wrapRoleRegion(context, role, "body", t("body"), <BaseDocumentContent {...p} body={body} />);
   const properties = <PropertiesRegion context={context} model={model} binding={binding} {...extra} />;
   const relations = fragment.address ? (
     <FragmentInspector context={context} model={model} address={fragment.address} onBack={fragment.clear} />

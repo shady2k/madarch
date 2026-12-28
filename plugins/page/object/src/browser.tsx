@@ -49,9 +49,8 @@ function LayoutSwitch(p: {
 }): ReactElement {
   const { context, loaded, available, layoutKey, failedKey, card, actions, role, onFallback } = p;
   const selection = useMemo(() => selectLayout(loaded.model.schema, available), [loaded.model.schema, available]);
-  const baseView = (
-    <BaseLayoutView context={context} model={loaded.model} binding={loaded.binding} actions={actions} role={role} />
-  );
+  const baseProps = { context, model: loaded.model, binding: loaded.binding, actions, role, card };
+  const baseView = <BaseLayoutView {...baseProps} showBlockExtensions={selection.kind !== "custom"} />;
   if (selection.kind !== "custom" || failedKey === layoutKey) return baseView;
   return (
     <LayoutErrorBoundary resetKey={layoutKey} onError={onFallback} fallback={baseView}>

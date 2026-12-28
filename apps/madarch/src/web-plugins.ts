@@ -9,6 +9,7 @@ import { createSequenceView, sequenceViewUi } from "@madarch/plugin-ui-sequence-
 import { createCatalog, catalogUi } from "@madarch/plugin-page-catalog";
 import { createSettings, settingsUi } from "@madarch/plugin-page-settings";
 import { createMilestoneUi, milestoneUi } from "@madarch/plugin-milestone";
+import { createFileUi, fileUi } from "@madarch/plugin-file";
 import { createPersonUi, personUi } from "@madarch/plugin-person";
 import { createTaskUi, taskUi } from "@madarch/plugin-task";
 import { createSources, sourcesUi } from "@madarch/plugin-page-sources";
@@ -166,6 +167,7 @@ const UI_ENTRIES = [
   [settingsUi, createSettings],
   [milestoneUi, () => createMilestoneUi(MILESTONE_WORK_CONFIG)],
   [taskUi, createTaskUi],
+  [fileUi, createFileUi],
   [personUi, createPersonUi],
   [spaceSwitcherUi, createSpaceSwitcher],
   [searchUi, createSearch],
@@ -290,6 +292,7 @@ const UI_SLOTS = UI_ENTRIES.map(([slot]) => slot);
 const UI_IDS = new Map<string, string>([
   [milestoneUi.name, "milestone"],
   [taskUi.name, "task"],
+  [fileUi.name, "file"],
   [personUi.name, "person"],
   [markdownUi.name, "renderer-markdown"],
   [chartsRendererUi.name, "renderer-charts"],
@@ -383,7 +386,7 @@ const DOTTED_UI_IDS = new Set(
   ].map(({ name }) => name),
 );
 export const uiPluginIds = new Map(UI_SLOTS.map((slot) => [slot.name, uiCatalogId(slot)]));
-export const entityUiSlots: ReadonlySet<string> = new Set([milestoneUi.name, taskUi.name, personUi.name]);
+export const entityUiSlots: ReadonlySet<string> = new Set([fileUi.name, milestoneUi.name, taskUi.name, personUi.name]);
 export const essentialUiIds = [
   settingsUi,
   shellUi,
