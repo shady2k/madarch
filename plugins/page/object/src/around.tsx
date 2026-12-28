@@ -194,12 +194,12 @@ function RelationRows({ context, items, badge, list }: RelationRowsProps) {
             >
               {badge ?? t("open-list")}
             </Button>
-          ) : badge ? (
+          ) : idx === 0 && badge ? (
             <Badge variant="outline">{badge}</Badge>
           ) : null}
           <a
             href={targetHref({ kind: "object", ref: rel.target })}
-            className="min-w-0 flex-1 break-words text-ink underline underline-offset-2"
+            className="min-w-0 flex-1 text-ink underline underline-offset-2 [overflow-wrap:anywhere]"
           >
             {rel.label}
           </a>

@@ -150,9 +150,12 @@ async function confirm(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.A
   return conflict ? { outcome, conflict } : { outcome };
 }
 function endpointLabel(node: G.Node): string | undefined {
-  const title = ["title", "name", "label"]
+  const title = ["commitSubject", "title", "name", "label", "path"]
     .map((k) => node[k])
-    .find((v): v is string => typeof v === "string" && v.trim().length > 0);
+    .find(
+      (v): v is string =>
+        typeof v === "string" && v.trim().length > 0 && v.trim() !== node.id && v.trim() !== node.hash,
+    );
   const code = ["shortId", "identifier"]
     .map((k) => node[k])
     .find((v): v is string => typeof v === "string" && v.trim().length > 0);
@@ -161,7 +164,7 @@ function endpointLabel(node: G.Node): string | undefined {
     const cleanCode = code?.trim();
     return cleanCode && cleanCode !== clean ? `${clean} (${cleanCode})` : clean;
   }
-  return code?.trim();
+  return code?.trim() ?? (typeof node.hash === "string" ? node.hash.slice(0, 12) : undefined);
 }
 function enrichEdge(edge: G.Edge, nodes: ReadonlyMap<string, G.Node>, side: "toId" | "fromId"): G.Edge {
   const target = nodes.get(edge[side]);

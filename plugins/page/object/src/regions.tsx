@@ -247,14 +247,17 @@ function summaryItems(items: readonly PropertyItem[]): readonly UiRecordSummaryI
 export function PropertiesRegion(p: PropertiesProps): ReactElement {
   const { context } = p;
   const { primary, technical } = propertyItems(p);
+  if (!primary.length && !technical.length) return <></>;
   if (context.hasReactComponent?.("ui.record-summary") === true) {
     const RecordSummary = context.component<UiRecordSummaryProps>("ui.record-summary");
     return (
       <section data-region="properties" className="flex flex-col gap-2">
         <RecordSummary
+          title={t("properties")}
           items={summaryItems(primary)}
           technicalItems={summaryItems(technical)}
           technicalLabel={t("technical-properties")}
+          technicalDefaultOpen
         />
       </section>
     );
@@ -272,21 +275,12 @@ export function PropertiesRegion(p: PropertiesProps): ReactElement {
       ) : null}
       {technical.length ? (
         <div data-region="technical-properties">
-          <Disclosure label={t("technical-properties")}>
+          <Disclosure label={t("technical-properties")} defaultOpen>
             <DefinitionList items={technical} />
           </Disclosure>
         </div>
       ) : null}
     </section>
-  );
-}
-
-export function CollapsedProperties(props: PropertiesProps): ReactElement {
-  const Disclosure = props.context.component<UiDisclosureProps>("ui.disclosure");
-  return (
-    <Disclosure appearance="plain" label={t("properties")}>
-      <PropertiesRegion {...props} />
-    </Disclosure>
   );
 }
 
