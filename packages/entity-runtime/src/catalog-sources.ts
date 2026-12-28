@@ -308,6 +308,38 @@ export const catalogSources = {
     url: "https://docs.arc42.org/section-11/",
     kind: "adapted",
   },
+  "omg.bmm": {
+    publisher: "OMG",
+    document: "Business Motivation Model",
+    version: "1.3",
+    locator: "Goals",
+    url: "https://www.omg.org/spec/BMM/",
+    kind: "adapted",
+  },
+  "github.milestones": {
+    publisher: "GitHub",
+    document: "GitHub Docs",
+    version: "Online edition",
+    locator: "About milestones",
+    url: "https://docs.github.com/en/issues/using-labels-and-milestones-to-track-work/about-milestones",
+    kind: "adapted",
+  },
+  "github.pull-request-reviews": {
+    publisher: "GitHub",
+    document: "GitHub Docs",
+    version: "Online edition",
+    locator: "About pull request reviews",
+    url: "https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/reviewing-changes-in-pull-requests/about-pull-request-reviews",
+    kind: "adapted",
+  },
+  "agilealliance.retrospective": {
+    publisher: "Agile Alliance",
+    document: "Agile Glossary",
+    version: "Online edition",
+    locator: "Retrospective",
+    url: "https://www.agilealliance.org/glossary/retrospective/",
+    kind: "adapted",
+  },
 } as const satisfies Readonly<Record<string, CatalogSource>>;
 
 export type CatalogSourceId = keyof typeof catalogSources;

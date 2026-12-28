@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "dependencies",
   prefix: "goal",
+  sources: ["omg.bmm"],
   catalogId: "local.goal",
   kind: "goal",
   title: t("title"),
