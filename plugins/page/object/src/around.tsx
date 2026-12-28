@@ -169,17 +169,14 @@ function AroundGroupItems({
   );
 }
 
-function RelationRows({
-  context,
-  items,
-  badge,
-  list,
-}: {
+interface RelationRowsProps {
   readonly context: UiComponentContext;
   readonly items: readonly UiObjectRelation[];
   readonly badge: string | undefined;
   readonly list?: GroupListLink | undefined;
-}) {
+}
+
+function RelationRows({ context, items, badge, list }: RelationRowsProps) {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
