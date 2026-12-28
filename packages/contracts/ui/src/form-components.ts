@@ -59,6 +59,7 @@ export interface UiFormFieldProps extends UiHtmlProps {
   readonly hint?: string;
   readonly error?: string;
   readonly required?: boolean;
+  readonly layout?: "default" | "compact";
   readonly children?: unknown;
 }
 
@@ -99,6 +100,7 @@ export interface UiTabsProps extends UiHtmlProps {
   readonly label?: string;
   readonly variant?: "default" | "chrome";
   readonly fullWidth?: boolean;
+  readonly compact?: boolean;
   readonly testId?: string;
   readonly closeLabel?: string | ((label: string) => string);
   readonly onSelect?: (id: string) => void;

@@ -175,8 +175,8 @@ function alignVertical(box: HTMLElement, rect: DOMRect, view: DOMRect): void {
   box.scrollTop = clampScroll(nodeTop + rect.height / 2 - box.clientHeight / 2, maxTop);
 }
 
-function scrollInitialNodeIntoView(box: HTMLElement): boolean {
-  if (!box.querySelector("svg") || box.clientWidth <= 0 || box.clientHeight <= 0) return false;
+function scrollInitialNodeIntoView(box: HTMLElement | null): boolean {
+  if (!box || !box.querySelector("svg") || box.clientWidth <= 0 || box.clientHeight <= 0) return false;
   const node = pickInitialNode(box);
   if (!node) return false;
   const view = box.getBoundingClientRect();
@@ -197,13 +197,12 @@ function useInitialActualScroll(
   const appliedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!enabled || appliedRef.current === key) return undefined;
-    const node = boxRef.current;
-    if (!node) return undefined;
+    if (!boxRef.current) return undefined;
     let observer: MutationObserver | undefined;
     let raf = 0;
     const apply = () => {
       if (appliedRef.current === key) return;
-      if (!scrollInitialNodeIntoView(node)) return;
+      if (!scrollInitialNodeIntoView(boxRef.current)) return;
       appliedRef.current = key;
       observer?.disconnect();
     };
@@ -214,7 +213,7 @@ function useInitialActualScroll(
     }
     if (typeof MutationObserver !== "undefined") {
       observer = new MutationObserver(apply);
-      observer.observe(node, { childList: true, subtree: true });
+      observer.observe(boxRef.current, { childList: true, subtree: true });
     }
     return () => {
       if (raf) cancelAnimationFrame(raf);
@@ -226,6 +225,7 @@ function useInitialActualScroll(
 function useRenderError(
   boxRef: RefObject<HTMLDivElement | null>,
   key: string,
+  enabled: boolean,
   onError: (detail: string | undefined) => void,
 ): void {
   const callbackRef = useRef(onError);
@@ -233,10 +233,9 @@ function useRenderError(
     callbackRef.current = onError;
   }, [onError]);
   useEffect(() => {
-    const node = boxRef.current;
-    if (!node) return undefined;
+    if (!enabled || !boxRef.current) return undefined;
     const inspect = () => {
-      const marker = node.querySelector("[data-diagram-error='1']");
+      const marker = boxRef.current?.querySelector("[data-diagram-error='1']");
       if (!marker) return;
       const detail = marker.getAttribute("data-diagram-error-detail") ?? "";
       callbackRef.current(detail || undefined);
@@ -244,11 +243,11 @@ function useRenderError(
     inspect();
     if (typeof MutationObserver === "undefined") return undefined;
     const observer = new MutationObserver(inspect);
-    observer.observe(node, { childList: true, subtree: true });
+    observer.observe(boxRef.current, { childList: true, subtree: true });
     return () => {
       observer.disconnect();
     };
-  }, [boxRef, key]);
+  }, [boxRef, key, enabled]);
 }
 
 function EngineSegmentedSwitch(p: {
@@ -397,23 +396,19 @@ interface FrameHeaderProps {
   readonly context: Ui.UiComponentContext;
   readonly props: Ui.UiDiagramFrameProps;
   readonly state: FrameState;
+  readonly boxRef: RefObject<HTMLDivElement | null>;
   readonly showZoom: boolean;
   readonly allowFullscreen: boolean;
 }
 
-function FrameActions({ context, props, state, showZoom, allowFullscreen }: FrameHeaderProps): ReactElement {
+function FrameActions({ context, props, state, boxRef, showZoom, allowFullscreen }: FrameHeaderProps): ReactElement {
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-1 sm:gap-1.5">
       {showZoom ? (
         <>
           <MobileZoom context={context} state={state} />
           <div className="hidden sm:flex">
-            <ZoomToolbar
-              context={context}
-              state={state.zoomState}
-              setState={state.setZoomState}
-              boxRef={state.boxRef}
-            />
+            <ZoomToolbar context={context} state={state.zoomState} setState={state.setZoomState} boxRef={boxRef} />
           </div>
         </>
       ) : null}
@@ -423,7 +418,7 @@ function FrameActions({ context, props, state, showZoom, allowFullscreen }: Fram
         source={state.activeEngine.source}
         canExportSvg={state.mode !== "code" && state.activeError === undefined}
         onExportSvg={() => {
-          downloadDiagramSvg(state.boxRef.current, props.title);
+          downloadDiagramSvg(boxRef.current?.querySelector<SVGSVGElement>("svg") ?? null, props.title);
         }}
       />
       {allowFullscreen ? <FullscreenTrigger context={context} props={props} state={state} /> : null}
@@ -431,7 +426,7 @@ function FrameActions({ context, props, state, showZoom, allowFullscreen }: Fram
   );
 }
 
-function FrameHeader(p: FrameHeaderProps): ReactElement {
+function FrameHeader({ boxRef, ...p }: FrameHeaderProps): ReactElement {
   return (
     <div className="min-w-0 border-b border-line bg-[var(--surface-subtle)]" data-testid="diagram-frame-header">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-2 py-1.5 sm:px-3 sm:py-2">
@@ -452,7 +447,7 @@ function FrameHeader(p: FrameHeaderProps): ReactElement {
             />
           </div>
         </div>
-        <FrameActions {...p} />
+        <FrameActions {...p} boxRef={boxRef} />
       </div>
     </div>
   );
@@ -511,18 +506,8 @@ function FrameViewport(p: ViewportProps): ReactElement {
   }
   const ReadingContent = p.context.component<Ui.UiReadingContentProps>("ui.reading-content");
   return (
-    <div
-      key={p.renderKey}
-      ref={p.boxRef}
-      className={cn(
-        "dg-zoom-box overflow-auto p-3 [&_.diagram-mermaid-browser>details]:hidden",
-        p.fullscreen ? "max-h-[calc(100dvh-10rem)]" : "max-h-[72vh]",
-      )}
-      data-diagram-mode={p.zoomState.mode}
-    >
-      <div className={zoomContentClass(p.zoomState.mode, p.zoomState.step, p.fullscreen)}>
-        <ReadingContent format={p.activeEngine.format} source={p.activeEngine.source} onActivate={p.onActivate} />
-      </div>
+    <div className={zoomContentClass(p.zoomState.mode, p.zoomState.step, p.fullscreen)}>
+      <ReadingContent format={p.activeEngine.format} source={p.activeEngine.source} onActivate={p.onActivate} />
     </div>
   );
 }
@@ -611,17 +596,12 @@ function useFrameState(props: Ui.UiDiagramFrameProps) {
   const [renderError, setRenderError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [zoomState, setZoomState] = useState<ZoomState>(props.defaultZoom === "actual" ? ACTUAL_NORMAL : INITIAL);
-  const boxRef = useRef<HTMLDivElement | null>(null);
   const activeEngine = resolveActiveEngine(engines, props.activeEngine ?? selectedEngine, fallback);
   const mode = props.mode ?? localMode;
   const activeError = props.error ?? (renderError === null ? undefined : renderError);
   const renderKey = `${activeEngine.id}:${activeEngine.format}:${String(attempt)}:${sourceFingerprint(activeEngine.source)}`;
-  useRenderError(boxRef, renderKey, (detail) => {
-    setRenderError(detail ?? "");
-  });
-  useInitialActualScroll(boxRef, renderKey, props.defaultZoom, mode, activeError);
   const handlers = useFrameHandlers(props, setSelectedEngine, setLocalMode, setRenderError, setAttempt);
-  return { engines, activeEngine, mode, activeError, renderKey, zoomState, setZoomState, boxRef, ...handlers };
+  return { engines, activeEngine, mode, activeError, renderKey, zoomState, setZoomState, setRenderError, ...handlers };
 }
 
 type FrameState = ReturnType<typeof useFrameState>;
@@ -630,7 +610,7 @@ function buildViewportProps(
   context: Ui.UiComponentContext,
   props: Ui.UiDiagramFrameProps,
   s: ReturnType<typeof useFrameState>,
-): ViewportProps {
+): Omit<ViewportProps, "boxRef"> {
   const altEngine = s.engines.find((item) => item.id !== s.activeEngine.id && item.disabled !== true);
   return {
     context,
@@ -639,7 +619,6 @@ function buildViewportProps(
     mode: s.mode,
     renderKey: s.renderKey,
     zoomState: s.zoomState,
-    boxRef: s.boxRef,
     onRetry: s.onRetry,
     onOpenCode: () => {
       s.onModeSelect("code");
@@ -674,7 +653,7 @@ function useErrorToast(
     lastToastRef.current = toastKey;
     const toastId = `diagram-frame-error:${toastKey}`;
     toastIdRef.current = toastId;
-    showToast({ id: toastId, variant: "alert", message: t("error-toast") });
+    showToast({ id: toastId, variant: "alert", message: t("error-toast"), placement: "top-end" });
   }, [hasToast, mode, activeError, renderKey]);
   useEffect(
     () => () => {
@@ -713,14 +692,38 @@ function FrameBody({
   readonly allowFullscreen: boolean;
   readonly fullscreen?: boolean;
 }): ReactElement {
+  const boxRef = useRef<HTMLDivElement | null>(null);
   const s = useFrameState(props);
-  useErrorToast(context, s.activeError, s.mode, s.renderKey);
   const showZoom = s.mode !== "code" && s.activeError === undefined;
+  useRenderError(boxRef, s.renderKey, showZoom, (detail) => {
+    s.setRenderError(detail ?? "");
+  });
+  useInitialActualScroll(boxRef, s.renderKey, props.defaultZoom, s.mode, s.activeError);
+  useErrorToast(context, s.activeError, s.mode, s.renderKey);
+  const viewport = <FrameViewport {...buildViewportProps(context, props, s)} boxRef={boxRef} fullscreen={fullscreen} />;
   return (
     <div className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">
-      <FrameHeader context={context} props={props} state={s} showZoom={showZoom} allowFullscreen={allowFullscreen} />
+      <FrameHeader
+        context={context}
+        props={props}
+        state={s}
+        boxRef={boxRef}
+        showZoom={showZoom}
+        allowFullscreen={allowFullscreen}
+      />
       {s.activeEngine.notice ? <EngineNotice context={context} notice={s.activeEngine.notice} /> : null}
-      <FrameViewport {...buildViewportProps(context, props, s)} fullscreen={fullscreen} />
+      {showZoom ? (
+        <div
+          key={s.renderKey}
+          ref={boxRef}
+          className={cn("dg-zoom-box overflow-auto p-3", fullscreen ? "max-h-[calc(100dvh-10rem)]" : "max-h-[72vh]")}
+          data-diagram-mode={s.zoomState.mode}
+        >
+          {viewport}
+        </div>
+      ) : (
+        viewport
+      )}
     </div>
   );
 }

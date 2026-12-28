@@ -24,6 +24,7 @@ export interface UiHtmlProps {
   readonly "aria-haspopup"?: boolean | "dialog" | "menu" | "listbox" | "tree" | "grid" | "true" | "false";
   readonly "aria-current"?: boolean | "page" | "step" | "location" | "date" | "time" | "true" | "false";
   readonly "aria-invalid"?: UiAriaBool | "grammar" | "spelling";
+  readonly "aria-required"?: UiAriaBool;
   readonly "aria-keyshortcuts"?: string;
   readonly "data-testid"?: string;
   readonly "data-state"?: string;
