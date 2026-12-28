@@ -1026,6 +1026,17 @@ main th {
   vertical-align: bottom;
 }
 
+.ui-table-layout :is(th, td) {
+  border: 0;
+  padding: 6px 8px;
+  vertical-align: middle;
+}
+.ui-table-layout th {
+  background: var(--bg-page);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 /* Code in a cell stays on one line: a wrapped identifier made a row three lines tall (ALX-3062). */
 main td :not(pre) > code,
 main th :not(pre) > code {
