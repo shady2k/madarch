@@ -477,12 +477,45 @@ type ResponseCardProps = {
   issues: readonly ReceiptValidationIssue[];
 };
 
+function ReceiptResponseContent({
+  context,
+  event,
+  alert,
+  response,
+  issues,
+}: Pick<ResponseCardProps, "context" | "event" | "response" | "issues"> & {
+  alert: { readonly variant: "default" | "warning" | "problem"; readonly title: string };
+}) {
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  const Code = context.component<UiCodeFrameProps>("ui.code-frame");
+  if (receiptResponseMeta(event)) {
+    return (
+      <>
+        {issues.length ? (
+          <Alert variant={alert.variant} title={alert.title}>
+            <EventValidationIssues context={context} issues={issues} />
+          </Alert>
+        ) : null}
+        <ResponseCard context={context} event={event} embedded />
+      </>
+    );
+  }
+  return (
+    <>
+      <Alert variant={alert.variant} title={alert.title}>
+        <div className="flex min-w-0 flex-col gap-2">
+          {issues.length ? <EventValidationIssues context={context} issues={issues} /> : null}
+          <p className="m-0 text-small text-secondary">{t("response-note")}</p>
+        </div>
+      </Alert>
+      <Code title="json · response" language="json" code={response} copy={response} wrap />
+    </>
+  );
+}
+
 function ReceiptResponseCard({ context, event, outcome, kind, resultDigest, response, issues }: ResponseCardProps) {
   const Card = context.component("ui.card");
-  const Alert = context.component<UiAlertProps>("ui.alert");
   const List = context.component<UiDefinitionListProps>("ui.definition-list");
-  const Code = context.component<UiCodeFrameProps>("ui.code-frame");
-  const meta = receiptResponseMeta(event);
   const httpStatus = responseHttpStatus(kind);
   const alert = responseAlertProps(event, outcome, kind, issues);
   const rows = responseMetaRows(context, outcome, kind, resultDigest, httpStatus);
@@ -493,26 +526,7 @@ function ReceiptResponseCard({ context, event, outcome, kind, resultDigest, resp
       badges={[{ label: responseBadgeLabel(outcome, httpStatus), variant: badgeVariant }]}
       content={
         <div className="flex min-w-0 flex-col gap-3">
-          {meta ? (
-            <>
-              {issues.length ? (
-                <Alert variant={alert.variant} title={alert.title}>
-                  <EventValidationIssues context={context} issues={issues} />
-                </Alert>
-              ) : null}
-              <ResponseCard context={context} event={event} embedded />
-            </>
-          ) : (
-            <>
-              <Alert variant={alert.variant} title={alert.title}>
-                <div className="flex min-w-0 flex-col gap-2">
-                  {issues.length ? <EventValidationIssues context={context} issues={issues} /> : null}
-                  <p className="m-0 text-small text-secondary">{t("response-note")}</p>
-                </div>
-              </Alert>
-              <Code title="json · response" language="json" code={response} copy={response} wrap />
-            </>
-          )}
+          <ReceiptResponseContent context={context} event={event} alert={alert} response={response} issues={issues} />
           {rows.length ? <List variant="rows" items={rows} /> : null}
         </div>
       }
