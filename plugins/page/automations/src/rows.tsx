@@ -9,6 +9,7 @@ import { operationTitle } from "./description.ts";
 import { formatTime, parseSimple } from "./schedule-cron.ts";
 import { t, tKey } from "./messages.ts";
 
+export type EventOption = { readonly value: string; readonly label: string };
 export type Row = Record<string, unknown>;
 export type Bindings = NonNullable<NonNullable<UiComponentContext["props"]>["automations"]>;
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -43,18 +44,21 @@ function scheduleLabel(cron: string, zone: string) {
     simple?.days.length === 7 ? t("trigger-daily", { time: formatTime(simple.hour, simple.minute) }) : t("schedule");
   return [label, zone].filter(Boolean).join(" · ");
 }
-export function ruleTrigger(row: Row, b: Bindings): string {
+export function ruleTrigger(row: Row, b: Bindings, events: readonly EventOption[]): string {
   const trigger = b.ruleFields ? record(row[b.ruleFields.trigger]) : undefined;
   const cron = fText(trigger, b.triggerFields?.cron);
   const zone = fText(trigger, b.triggerFields?.timeZone);
   if (cron) return scheduleLabel(cron, zone);
-  return fText(trigger, b.triggerFields?.topic) ? t("trigger-event") : t("row-manual");
+  const topic = fText(trigger, b.triggerFields?.topic);
+  if (!topic) return t("row-manual");
+  const { label } = events.find((event) => event.value === topic) ?? { label: t("trigger-event") };
+  return label;
 }
 export const ruleAction = (row: Row, b: Bindings, ctx: UiComponentContext) =>
   operationTitle(ctx, fText(row, b.ruleFields?.operation));
-export function ruleSearch(row: Row, b: Bindings, ctx: UiComponentContext): string {
+export function ruleSearch(row: Row, b: Bindings, ctx: UiComponentContext, events: readonly EventOption[]): string {
   const trigger = b.ruleFields ? record(row[b.ruleFields.trigger]) : undefined;
-  return [ruleTrigger(row, b), ruleAction(row, b, ctx), fText(trigger, b.triggerFields?.topic)].join(" ");
+  return [ruleTrigger(row, b, events), ruleAction(row, b, ctx), fText(trigger, b.triggerFields?.topic)].join(" ");
 }
 type EmptyProps = {
   readonly context: UiComponentContext;

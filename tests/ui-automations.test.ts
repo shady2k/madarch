@@ -18,6 +18,7 @@ import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
+import CollectionMessage from "../plugins/ui/collection-message/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import Dialog from "../plugins/ui/dialog/src/browser.tsx";
 import DefinitionList from "../plugins/ui/definition-list/src/browser.tsx";
@@ -40,6 +41,7 @@ const COMPONENTS = {
   "ui.badge": Badge,
   "ui.button": Button,
   "ui.card": Card,
+  "ui.collection-message": CollectionMessage,
   "ui.collection-view": CollectionView,
   "ui.dialog": Dialog,
   "ui.definition-list": DefinitionList,
@@ -93,7 +95,7 @@ void test("automation tabs render persisted records, hide unauthorized actions, 
     assert.ok(!root.innerHTML.includes("opacity-75"));
     assert.ok(root.innerHTML.includes("text-secondary") && root.innerHTML.includes("tabular-nums"));
     assert.match(root.textContent, /Repository fill/);
-    assert.match(root.textContent, /When the source changes/);
+    assert.match(root.textContent, /On event/);
     assert.match(root.textContent, /1 (of|из) 1/);
     assert.doesNotMatch(root.textContent, /Create|Создать/);
     const runs = root.querySelectorAll<HTMLElement>('[role="tab"]')[1];
@@ -103,7 +105,7 @@ void test("automation tabs render persisted records, hide unauthorized actions, 
       await Promise.resolve();
     });
     assert.match(root.textContent, /Completed|Выполнено/);
-    assert.doesNotMatch(root.textContent, /When the source changes/);
+    assert.doesNotMatch(root.textContent, /On event/);
   } finally {
     root.remove();
   }
