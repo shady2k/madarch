@@ -23,7 +23,7 @@ function quote(raw: string): string {
 }
 
 function attributeText(raw: string): string {
-  return raw.replace(/[\`\r\n]+/g, "’");
+  return raw.replace(/[`\r\n]+/g, "’");
 }
 
 function kindName(kind: string): string {
