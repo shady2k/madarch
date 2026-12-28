@@ -124,13 +124,6 @@ function compactTrigger(
     </Button>
   );
 }
-function triggerA11yProps(raw: UiChoiceMenuProps): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  if (raw.id !== undefined) out.id = raw.id;
-  if (raw["aria-describedby"] !== undefined) out["aria-describedby"] = raw["aria-describedby"];
-  if (raw["aria-invalid"] !== undefined) out["aria-invalid"] = raw["aria-invalid"];
-  return out;
-}
 
 function renderTrigger(
   context: UiComponentContext,
@@ -153,7 +146,9 @@ function renderTrigger(
       )}
       aria-label={triggerLabel}
       title={raw.title ?? triggerLabel}
-      {...triggerA11yProps(raw)}
+      {...(raw.id !== undefined ? { id: raw.id } : {})}
+      {...(raw["aria-describedby"] !== undefined ? { "aria-describedby": raw["aria-describedby"] } : {})}
+      {...(raw["aria-invalid"] !== undefined ? { "aria-invalid": raw["aria-invalid"] } : {})}
       {...meta.testAttr}
     >
       <span className="min-w-0 flex-1 truncate text-left">{raw.loadingLabel ?? meta.triggerText}</span>

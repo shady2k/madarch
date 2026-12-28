@@ -3,7 +3,12 @@ import type { AiProfile, AiStore } from "@madarch/contract-ai";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import type { AiProvider } from "@madarch/contract-ai";
 
-export type Profile = AiProfile & { readonly driverId: string };
+export type Profile = {
+  readonly id: string;
+  readonly label: string;
+  readonly command: string;
+  readonly driverId: string;
+};
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 const workspace = (ctx: OperationContext) => ctx.workspaceId;
 const profileList = (profiles: readonly Profile[]): readonly AiProfile[] =>

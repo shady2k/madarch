@@ -298,22 +298,31 @@ async function migrateAuth(db: Storage) {
   }
 }
 export function createPostgresAuthStorage(live = false): Plugin {
-  const provides = live
-    ? { ...authStore, extensions: [pairingRequested, pairingResolved, tokensChanged, tokenRejected, requestRejected] }
-    : authStore;
+  const setup: Plugin["setup"] = async (ctx) => {
+    const db = ctx.get(storage);
+    if (!db) throw new Error("Auth storage unavailable");
+    await migrateAuth(db);
+    await migratePairSnapshot(db);
+    ctx.provide(authStore, store(db, live ? ctx.get(platformEvents) : undefined));
+  };
+  if (live) {
+    return {
+      manifest: {
+        version: "0.1.0",
+        id: "auth-storage-postgres",
+        requires: [storage, platformEvents],
+        provides: [
+          {
+            ...authStore,
+            extensions: [pairingRequested, pairingResolved, tokensChanged, tokenRejected, requestRejected],
+          },
+        ],
+      },
+      setup,
+    };
+  }
   return {
-    manifest: {
-      version: "0.1.0",
-      id: "auth-storage-postgres",
-      requires: live ? [storage, platformEvents] : [storage],
-      provides: [provides],
-    },
-    async setup(ctx) {
-      const db = ctx.get(storage);
-      if (!db) throw new Error("Auth storage unavailable");
-      await migrateAuth(db);
-      await migratePairSnapshot(db);
-      ctx.provide(authStore, store(db, live ? ctx.get(platformEvents) : undefined));
-    },
+    manifest: { version: "0.1.0", id: "auth-storage-postgres", requires: [storage], provides: [authStore] },
+    setup,
   };
 }

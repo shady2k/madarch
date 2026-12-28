@@ -88,30 +88,33 @@ function webOptional(tokens: readonly UiToken[], localization: boolean, mcp: boo
 
 export function createWeb(host: WebHost, slots: readonly UiToken[] = [], localization = false, mcp = false): Plugin {
   const tokens = [...slots];
+  const baseOptional = webOptional(tokens, localization, mcp, Boolean(host.auditAuthLog));
+  const setup: Plugin["setup"] = (ctx) => setupWeb(ctx, host, tokens, localization, mcp);
+  if (host.eventSubscriptions?.length) {
+    return {
+      manifest: {
+        version: "0.1.0",
+        id: "web",
+        requires: [operations],
+        optional: [
+          ...baseOptional,
+          {
+            ...platformEvents,
+            extensions: [
+              ...host.eventSubscriptions.map(({ extension }) => extension),
+              { slot: "event.subscription", id: pairingResolved.id, eventVersion: pairingResolved.eventVersion },
+            ],
+          },
+        ],
+        provides: [],
+      },
+      setup,
+    };
+  }
   return {
-    manifest: {
-      version: "0.1.0",
-      id: "web",
-      requires: [operations],
-      optional: [...webOptional(tokens, localization, mcp, Boolean(host.auditAuthLog)), ...eventsCapability(host)],
-      provides: [],
-    },
-    setup: (ctx) => setupWeb(ctx, host, tokens, localization, mcp),
+    manifest: { version: "0.1.0", id: "web", requires: [operations], optional: baseOptional, provides: [] },
+    setup,
   };
-}
-
-function eventsCapability(host: WebHost) {
-  return host.eventSubscriptions?.length
-    ? [
-        {
-          ...platformEvents,
-          extensions: [
-            ...host.eventSubscriptions.map(({ extension }) => extension),
-            { slot: "event.subscription", id: pairingResolved.id, eventVersion: pairingResolved.eventVersion },
-          ],
-        },
-      ]
-    : [];
 }
 
 const webHostname = (host: WebHost) => host.hostname ?? "127.0.0.1";

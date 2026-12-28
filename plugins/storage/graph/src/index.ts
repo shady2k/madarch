@@ -295,38 +295,46 @@ export function createPostgresGraphStorage(
   live = false,
   route?: Route,
 ): Plugin {
+  const setup: Plugin["setup"] = async (ctx) => {
+    const svc = ctx.get(storage);
+    if (!svc) throw new Error("Storage service unavailable");
+    const run = (id: string, sum: string, ddls: readonly string[]) =>
+      svc.migrate(id, sum, async (tx) => {
+        for (const d of ddls) await tx.query(d);
+      });
+    try {
+      await run(SQL.MIGRATION_ID, SQL.MIGRATION_CHECKSUM, [SQL.CREATE_JUSTIFICATIONS_DDL, SQL.CREATE_RECEIPTS_DDL]);
+      await run(SQL.REVISION_MIGRATION_ID, SQL.REVISION_MIGRATION_CHECKSUM, SQL.REVISION_DDL);
+      await run(SQL.LOOKUP_INDEX_MIGRATION_ID, SQL.LOOKUP_INDEX_MIGRATION_CHECKSUM, SQL.LOOKUP_DDL);
+      await run(SQL.ID_PREFIX_INDEX_MIGRATION_ID, SQL.ID_PREFIX_INDEX_MIGRATION_CHECKSUM, SQL.ID_PREFIX_INDEX_DDL);
+    } catch (error) {
+      throw migrationFailed(error);
+    }
+    ctx.provide(
+      graphStorage,
+      createPgGraphStorage(
+        svc,
+        automationEvents ? ctx.get(queue) : undefined,
+        isEventRegistered,
+        live ? ctx.get(platformEvents) : undefined,
+        route,
+      ),
+    );
+  };
+  const requires = [storage, ...(automationEvents ? [queue] : []), ...(live ? [platformEvents] : [])];
+  if (live) {
+    return {
+      manifest: {
+        version: "0.1.0",
+        id: "graph-storage-postgres",
+        requires,
+        provides: [{ ...graphStorage, extensions: [graphCommitted] }],
+      },
+      setup,
+    };
+  }
   return {
-    manifest: {
-      version: "0.1.0",
-      id: "graph-storage-postgres",
-      requires: [storage, ...(automationEvents ? [queue] : []), ...(live ? [platformEvents] : [])],
-      provides: [live ? { ...graphStorage, extensions: [graphCommitted] } : graphStorage],
-    },
-    async setup(ctx) {
-      const svc = ctx.get(storage);
-      if (!svc) throw new Error("Storage service unavailable");
-      const run = (id: string, sum: string, ddls: readonly string[]) =>
-        svc.migrate(id, sum, async (tx) => {
-          for (const d of ddls) await tx.query(d);
-        });
-      try {
-        await run(SQL.MIGRATION_ID, SQL.MIGRATION_CHECKSUM, [SQL.CREATE_JUSTIFICATIONS_DDL, SQL.CREATE_RECEIPTS_DDL]);
-        await run(SQL.REVISION_MIGRATION_ID, SQL.REVISION_MIGRATION_CHECKSUM, SQL.REVISION_DDL);
-        await run(SQL.LOOKUP_INDEX_MIGRATION_ID, SQL.LOOKUP_INDEX_MIGRATION_CHECKSUM, SQL.LOOKUP_DDL);
-        await run(SQL.ID_PREFIX_INDEX_MIGRATION_ID, SQL.ID_PREFIX_INDEX_MIGRATION_CHECKSUM, SQL.ID_PREFIX_INDEX_DDL);
-      } catch (error) {
-        throw migrationFailed(error);
-      }
-      ctx.provide(
-        graphStorage,
-        createPgGraphStorage(
-          svc,
-          automationEvents ? ctx.get(queue) : undefined,
-          isEventRegistered,
-          live ? ctx.get(platformEvents) : undefined,
-          route,
-        ),
-      );
-    },
+    manifest: { version: "0.1.0", id: "graph-storage-postgres", requires, provides: [graphStorage] },
+    setup,
   };
 }

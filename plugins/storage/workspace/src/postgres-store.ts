@@ -49,12 +49,26 @@ function rowsToState(rows: readonly SettingsRow[]): WorkspaceDiskState {
 
 const cloneState = (state: WorkspaceDiskState): WorkspaceDiskState => structuredClone(state);
 
+function isSettingsRow(row: unknown): row is SettingsRow {
+  return (
+    typeof row === "object" &&
+    row !== null &&
+    typeof (row as { workspace_id?: unknown }).workspace_id === "string" &&
+    typeof (row as { record?: unknown }).record === "object" &&
+    (row as { record?: unknown }).record !== null
+  );
+}
+
 async function readAllRows(tx: StorageTransaction, lock: boolean): Promise<SettingsRow[]> {
   const suffix = lock ? " FOR UPDATE" : "";
   const { rows } = await tx.query(
     `SELECT workspace_id, record, sources, last_opened_at FROM madarch_workspace_settings ORDER BY workspace_id${suffix}`,
   );
-  return rows as unknown as SettingsRow[];
+  const out: SettingsRow[] = [];
+  for (const row of rows) {
+    if (isSettingsRow(row)) out.push(row);
+  }
+  return out;
 }
 
 function sourcesOf(state: WorkspaceDiskState, workspaceId: string): readonly unknown[] | null {

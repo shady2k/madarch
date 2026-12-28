@@ -157,13 +157,19 @@ export type AdrListItem = Omit<AdrEntity, "context" | "decision" | "consequences
   readonly summary: string | null;
   readonly createdBy: string | null;
 };
-const ADR_LIST_OMIT = new Set(["context", "decision", "consequences"]);
 const ADR_READ_VIEW = { idPrefix: ADR_TYPE_RULE.createIdPrefix, summaryField: "summary" } as const;
 function toAdrListItem(adr: AdrEntity): AdrListItem {
+  const { context: _c, decision: _d, consequences: _q, ...rest } = adr;
+  void _c;
+  void _d;
+  void _q;
   const view = readView(ADR_READ_VIEW, { ...adr });
-  return Object.freeze(
-    Object.fromEntries(Object.entries(view).filter(([k]) => !ADR_LIST_OMIT.has(k))) as unknown as AdrListItem,
-  );
+  return Object.freeze({
+    ...rest,
+    shortId: typeof view["shortId"] === "string" ? view["shortId"] : null,
+    summary: typeof view["summary"] === "string" ? view["summary"] : null,
+    createdBy: typeof view["createdBy"] === "string" ? view["createdBy"] : null,
+  });
 }
 export function filterAdrs(snapshot: EntitySnapshot<AdrEntity>, input: AdrListInput) {
   const matched = [...snapshot.entities.values()]

@@ -160,7 +160,7 @@ function allowedIdsByRelations(
   return allowed;
 }
 
-const unwrap = (item: J): unknown => (/^(node|edge|overlay):/.test(item.id) ? item.fact : item);
+const unwrap = (item: Pick<J, "id" | "fact">): unknown => (/^(node|edge|overlay):/.test(item.id) ? item.fact : item);
 
 function fallbackQueryNodes(rows: readonly J[], q: NodeListQuery, at: number): NodeListPage {
   const relIds = q.relations?.length ? allowedIdsByRelations(rows, at, q.relations) : undefined;
@@ -224,7 +224,9 @@ export async function queryNodePage(
     return {
       items: structuredClone(
         page.items.map((row) =>
-          isRec(row) && typeof row["id"] === "string" && "fact" in row ? unwrap(row as unknown as J) : row,
+          isRec(row) && typeof row["id"] === "string" && "fact" in row
+            ? unwrap({ id: row["id"], fact: row["fact"] })
+            : row,
         ),
       ),
       total: page.total,

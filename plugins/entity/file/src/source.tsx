@@ -28,7 +28,7 @@ function asFileSourceResponse(value: unknown): FileSourceResponse {
   if (!data) return { status: "missing" };
   const status = data.status;
   if (status === "found" || status === "binary" || status === "too_large" || status === "missing") {
-    return data as unknown as FileSourceResponse;
+    return { ...data, status };
   }
   return { status: "missing" };
 }
@@ -126,12 +126,14 @@ function SourceLoading({ context }: { readonly context: UiComponentContext }): R
   const Stack = context.component<UiStackProps>("ui.stack");
   const Text = context.component<UiTextProps>("ui.text");
   return (
-    <Stack gap={2} data-source-state="loading">
-      <Text size="meta" tone="muted">
-        {t("source-loading")}
-      </Text>
-      <Skeleton label={t("source-loading")} />
-    </Stack>
+    <div data-source-state="loading">
+      <Stack gap={2}>
+        <Text size="meta" tone="muted">
+          {t("source-loading")}
+        </Text>
+        <Skeleton label={t("source-loading")} />
+      </Stack>
+    </div>
   );
 }
 
@@ -146,14 +148,16 @@ function SourceError({
   const Button = context.component<UiButtonProps>("ui.button");
   const Stack = context.component<UiStackProps>("ui.stack");
   return (
-    <Stack gap={2} data-source-state="error">
-      <Alert variant="problem">{t("source-error")}</Alert>
-      <div>
-        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-          {t("source-retry")}
-        </Button>
-      </div>
-    </Stack>
+    <div data-source-state="error">
+      <Stack gap={2}>
+        <Alert variant="problem">{t("source-error")}</Alert>
+        <div>
+          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            {t("source-retry")}
+          </Button>
+        </div>
+      </Stack>
+    </div>
   );
 }
 
@@ -252,14 +256,16 @@ function SourceFooter({
   const Button = context.component<UiButtonProps>("ui.button");
   const Stack = context.component<UiStackProps>("ui.stack");
   return (
-    <Stack row wrap align="center" justify="between" gap={2} data-source-footer="">
-      <FooterMeta context={context} state={state} />
-      {showButton ? (
-        <Button type="button" variant="outline" size="sm" disabled={state.loadingMore} onClick={onLoadMore}>
-          {loadButtonLabel(state)}
-        </Button>
-      ) : null}
-    </Stack>
+    <div data-source-footer="">
+      <Stack row wrap align="center" justify="between" gap={2}>
+        <FooterMeta context={context} state={state} />
+        {showButton ? (
+          <Button type="button" variant="outline" size="sm" disabled={state.loadingMore} onClick={onLoadMore}>
+            {loadButtonLabel(state)}
+          </Button>
+        ) : null}
+      </Stack>
+    </div>
   );
 }
 

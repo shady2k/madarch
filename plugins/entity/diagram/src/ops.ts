@@ -68,7 +68,7 @@ async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationConte
     const extraFilter =
       input.format !== undefined ? { op: "eq" as const, field: "format", value: input.format } : undefined;
     const query = buildNodeListQuery("diagram", input, extraFilter);
-    const result = await readNodePage(rt.backend, access, query, (node) => node as unknown as DiagramEntity);
+    const result = await readNodePage<DiagramEntity>(rt.backend, access, query);
     rt.assertActive();
     return result;
   }
