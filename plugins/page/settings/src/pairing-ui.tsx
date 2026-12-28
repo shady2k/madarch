@@ -155,6 +155,7 @@ async function probeRemoteMcp(metadataUrl: string, signal: AbortSignal): Promise
   try {
     const response = await fetch(metadataUrl, {
       method: "GET",
+      cache: "no-store",
       headers: { accept: "application/json" },
       signal,
     });
@@ -166,8 +167,26 @@ async function probeRemoteMcp(metadataUrl: string, signal: AbortSignal): Promise
   }
 }
 
-function useRemoteMcpState(origin: string): RemoteMcpState | undefined {
+function subscribeVisibilityReprobe(onReprobe: () => void): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  const onFocus = () => {
+    onReprobe();
+  };
+  const onVisibility = () => {
+    if (typeof document === "undefined" || document.visibilityState === "visible") onReprobe();
+  };
+  window.addEventListener("focus", onFocus);
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisibility);
+  return () => {
+    window.removeEventListener("focus", onFocus);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+  };
+}
+
+function useRemoteMcpState(context: UiComponentContext, origin: string): RemoteMcpState | undefined {
   const metadataUrl = oauthMetadataUrlOf(origin);
+  const workspaceId = context.navigation?.workspaceId;
+  const operations = context.operations;
   const [state, setState] = useState<RemoteMcpState | undefined>(() =>
     metadataUrl ? { status: "checking" } : undefined,
   );
@@ -176,17 +195,27 @@ function useRemoteMcpState(origin: string): RemoteMcpState | undefined {
       setState(undefined);
       return undefined;
     }
-    const controller = new AbortController();
     let active = true;
-    setState({ status: "checking" });
-    void probeRemoteMcp(metadataUrl, controller.signal).then((next) => {
-      if (active && !controller.signal.aborted) setState(next);
+    let controller: AbortController | undefined;
+    const runProbe = (resetToChecking: boolean) => {
+      controller?.abort();
+      const nextController = new AbortController();
+      controller = nextController;
+      if (resetToChecking) setState({ status: "checking" });
+      void probeRemoteMcp(metadataUrl, nextController.signal).then((next) => {
+        if (active && !nextController.signal.aborted) setState(next);
+      });
+    };
+    runProbe(true);
+    const unsubscribe = subscribeVisibilityReprobe(() => {
+      runProbe(false);
     });
     return () => {
       active = false;
-      controller.abort();
+      unsubscribe();
+      controller?.abort();
     };
-  }, [metadataUrl]);
+  }, [metadataUrl, operations, workspaceId]);
   return metadataUrl ? (state ?? { status: "checking" }) : undefined;
 }
 
@@ -279,7 +308,7 @@ function McpOAuthCard({
 }): ReactElement {
   const Card = context.component("ui.card");
   const Badge = context.component<UiBadgeProps>("ui.badge");
-  const state = useRemoteMcpState(origin);
+  const state = useRemoteMcpState(context, origin);
   const badge = oauthBadge(state);
   return (
     <Card

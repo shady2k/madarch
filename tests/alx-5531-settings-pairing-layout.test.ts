@@ -112,6 +112,20 @@ async function flush() {
   }
 }
 
+function settingsContext(
+  slots: ReturnType<typeof loadSlots>,
+  operations: readonly OperationDescriptor[],
+  invoke: (name: string) => Promise<unknown>,
+  onTitle: (key: string, title: string) => void,
+) {
+  return buildRootContext(slots, "page.settings", { operations, signal: new AbortController().signal }, invoke, {
+    route: ["settings"],
+    pages: [],
+    reload: () => undefined,
+    setPageTitle: onTitle,
+  });
+}
+
 async function mountSettings(
   onTitle: (key: string, title: string) => void,
   invokeOverride?: (name: string) => Promise<unknown>,
@@ -122,27 +136,25 @@ async function mountSettings(
     WIDGETS.map(([id, render], i) => ({ ...react, url: `/c${String(i)}.js`, componentId: id, render })),
   );
   const invoke = invokeOverride ?? ((name: string) => Promise.resolve(DATA[name] ?? {}));
-  const ctx = buildRootContext(
-    slots,
-    "page.settings",
-    { operations: ADMIN_OPS, signal: new AbortController().signal },
-    invoke,
-    { route: ["settings"], pages: [], reload: () => undefined, setPageTitle: onTitle },
-  );
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const view = SharedReact.createElement(
-    UiRuntimeContext.Provider,
-    { value: ctx },
-    SharedReact.createElement(slots.component("page.settings"), { context: ctx }),
-  );
-  await SharedReact.act(() => {
-    root.render(view);
-  });
-  await flush();
+  const renderWith = async (operations: readonly OperationDescriptor[]) => {
+    const ctx = settingsContext(slots, operations, invoke, onTitle);
+    const view = SharedReact.createElement(
+      UiRuntimeContext.Provider,
+      { value: ctx },
+      SharedReact.createElement(slots.component("page.settings"), { context: ctx }),
+    );
+    await SharedReact.act(() => {
+      root.render(view);
+    });
+    await flush();
+  };
+  await renderWith(ADMIN_OPS);
   return {
     host,
     text: () => host.textContent,
+    rerenderOperations: renderWith,
     dispose: async () => {
       await SharedReact.act(() => {
         root.unmount();
@@ -384,6 +396,44 @@ void test("remote MCP card checks protected-resource metadata on HTTPS before ex
       assert.ok(endpoint);
       assert.ok(endpoint.textContent.includes(`${origin}/mcp`));
       assert.equal(oauth.querySelector('[data-testid="pairing-mcp-oauth-unavailable-note"]'), null);
+    },
+  );
+});
+
+void test("remote MCP card hides /mcp when workspace configuration changes and MCP becomes unavailable at the same URL", async () => {
+  const origin = "https://madarch.example";
+  const metadataUrl = `${origin}/.well-known/oauth-protected-resource`;
+  const requested: string[] = [];
+  let available = true;
+  location.hash = "#settings?section=pairing";
+  await withHttpsRemoteMcp(
+    origin,
+    (url) => {
+      requested.push(url);
+      return available
+        ? Response.json({
+            resource: `${origin}/mcp`,
+            authorization_servers: [origin],
+            bearer_methods_supported: ["header"],
+            scopes_supported: ["read"],
+          })
+        : new Response(JSON.stringify({ error: "invalid_request" }), { status: 404 });
+    },
+    async () => {
+      const view = await mountSettings(() => undefined);
+      try {
+        const oauth = await openMcpChannel(view.host);
+        assert.deepEqual(requested, [metadataUrl]);
+        assert.ok(oauth.querySelector('[data-testid="pairing-mcp-oauth-endpoint"]'));
+        available = false;
+        await view.rerenderOperations([...ADMIN_OPS]);
+        assert.deepEqual(requested, [metadataUrl, metadataUrl]);
+        assert.equal(oauth.querySelector('[data-testid="pairing-mcp-oauth-endpoint"]'), null);
+        assert.ok(oauth.querySelector('[data-testid="pairing-mcp-oauth-unavailable-note"]'));
+        assert.ok(oauth.textContent.includes("Недоступно"));
+      } finally {
+        await view.dispose();
+      }
     },
   );
 });
