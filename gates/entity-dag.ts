@@ -50,6 +50,11 @@ const REQUIRED_BRIDGES: readonly RequiredBridge[] = [
   { from: "ui-component", relation: "realises", to: "file" },
   { from: "ui-component", relation: "realises", to: "module" },
   { from: "review-finding", relation: "targets", to: "file" },
+  { from: "feature", relation: "inMilestone", to: "milestone" },
+  { from: "pull-request", relation: "implements", to: "task" },
+  { from: "pull-request", relation: "contains", to: "commit" },
+  { from: "deployment", relation: "deploysRelease", to: "release" },
+  { from: "deployment", relation: "deploysCommit", to: "commit" },
 ];
 
 function checkDuplicateRelations(item: Declaration, report: (item: Declaration, message: string) => void): void {

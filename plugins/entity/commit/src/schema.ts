@@ -55,6 +55,7 @@ export const schema = {
     out: ["contains", "authoredBy", "commit", "code.commit-repository"],
     in: ["deploysCommit", "contains", "partOf"],
     endpoints: {
+      deploysCommit: [["deployment"], ["commit"]],
       authoredBy: [["commit"], ["account"]],
       "code.commit-repository": [["commit"], ["repository"]],
     },
