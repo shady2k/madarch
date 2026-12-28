@@ -60,6 +60,14 @@ export const catalogSources = {
     url: "https://www.nngroup.com/articles/usability-testing-101/",
     kind: "adapted",
   },
+  "atlassian.jira-epic": {
+    publisher: "Atlassian",
+    document: "What is an epic?",
+    version: "Online edition",
+    locator: "Jira Cloud documentation",
+    url: "https://support.atlassian.com/jira-software-cloud/docs/what-is-an-epic/",
+    kind: "adapted",
+  },
   "cucumber.gherkin": {
     publisher: "Cucumber",
     document: "Gherkin Reference",
