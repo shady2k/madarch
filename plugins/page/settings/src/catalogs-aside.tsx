@@ -68,7 +68,7 @@ export function CatalogsAside({
   ];
   return (
     <aside className="pref-side min-w-0 [overflow-wrap:anywhere]">
-      <PageHeader id={headingId} title={t("catalogs")} />
+      <PageHeader id={headingId} title={t("catalogs")} description={t("section-catalogs-desc")} />
       {failed ? <CatalogsError context={context} {...(onRetry ? { onRetry } : {})} /> : null}
       <Collection
         {...staticCollection({ entityKind: "page", id: "settings-catalogs" }, rows, [

@@ -2,12 +2,14 @@ import { useRef, useState, type ReactElement } from "react";
 import {
   invokeFormWrite,
   type UiAlertProps,
+  type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiPluginDirectoryProps,
 } from "@madarch/contract-ui";
 import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
+import { sectionHref } from "./sections.ts";
 import { pluginGroups, readWorkspacePlugins, pluginWriteOperation, type PluginEntry } from "./plugin-model.ts";
 
 type Props = {
@@ -94,7 +96,20 @@ function PluginControls({
 
 function PluginsHeader(props: Pick<Props, "context" | "headingId">): ReactElement {
   const PageHeader = props.context.component<UiPageHeaderProps>("ui.page-header");
-  return <PageHeader id={props.headingId} title={t("plugins")} description={t("plugins-desc")} className="mb-3" />;
+  const Button = props.context.component<UiButtonProps>("ui.button");
+  return (
+    <PageHeader
+      id={props.headingId}
+      title={t("plugins")}
+      description={t("plugins-desc")}
+      className="mb-3"
+      actions={
+        <Button href={sectionHref("catalogs")} variant="outline" size="sm">
+          {t("plugin-catalog-link")}
+        </Button>
+      }
+    />
+  );
 }
 
 export function PluginsSection(props: Props): ReactElement {
