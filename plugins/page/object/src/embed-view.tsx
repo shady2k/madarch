@@ -40,7 +40,7 @@ function EmbedFallbackLink(p: {
     <div data-embed-id={p.item.id}>
       <Card
         content={
-          <a href={href} className="text-small text-ink underline underline-offset-2">
+          <a href={href} className="text-small text-ink hover:underline underline-offset-2">
             {p.item.ref.source.id}
           </a>
         }

@@ -199,7 +199,7 @@ function RelationRows({ context, items, badge, list }: RelationRowsProps) {
           ) : null}
           <a
             href={targetHref({ kind: "object", ref: rel.target })}
-            className="min-w-0 flex-1 text-ink underline underline-offset-2 [overflow-wrap:anywhere]"
+            className="min-w-0 flex-1 text-ink hover:underline underline-offset-2 [overflow-wrap:anywhere]"
           >
             {rel.label}
           </a>

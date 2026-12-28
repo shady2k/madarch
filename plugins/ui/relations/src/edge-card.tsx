@@ -74,7 +74,7 @@ function TargetDisplay(p: {
 }): ReactElement {
   if (p.link) {
     return (
-      <a href={p.link.href} className="break-words text-ink underline underline-offset-2">
+      <a href={p.link.href} className="break-words text-ink hover:underline underline-offset-2">
         {p.link.title}
       </a>
     );

@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from "react";
 import type {
   JsonValue,
   UiButtonProps,
+  UiCodeFrameProps,
   UiComponentContext,
   UiInlineContentProps,
   UiDefinitionListProps,
@@ -272,10 +273,28 @@ interface FormatValueProps {
   readonly onMissingComponent?: (reason: string) => void;
 }
 
+function renderCodeValue(
+  context: UiComponentContext,
+  source: string,
+  title: string | undefined,
+  strict: boolean | undefined,
+  onMissingComponent?: (reason: string) => void,
+): ReactElement {
+  if (
+    !checkComponent(context, "ui.code-frame", strict, onMissingComponent) ||
+    context.hasReactComponent?.("ui.code-frame") === false
+  ) {
+    return <pre className="m-0 overflow-x-auto font-mono text-code text-ink">{source}</pre>;
+  }
+  const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
+  return <CodeFrame code={source} title={title ?? t("body")} copy={source} lineNumbers />;
+}
+
 export function FormatValue(p: FormatValueProps): ReactElement {
   const { context, format, value, title, titleAction, strict, onMissingComponent, columnLabel } = p;
   if (isRecordList(format, value, context)) return renderRecordList(context, value, title, columnLabel, titleAction);
   const source = typeof value === "string" ? value : safeText(value, columnLabel);
+  if (format === "code") return renderCodeValue(context, source, title, strict, onMissingComponent);
   if (isEmbeddedFormat(format)) {
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent, titleAction);
   }
