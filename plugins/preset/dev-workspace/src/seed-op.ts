@@ -74,11 +74,30 @@ async function resolveOwner(seed: Seed) {
   const found = await seed.invoke("service.resolve", input);
   return readCreatedId(found ?? (await write(seed, "service.create", ownerName, input)));
 }
-async function seedNode(seed: Seed, { id, entityType, ...fields }: WorkspaceEntity, ownerId: string | undefined) {
+async function resolveCause(seed: Seed) {
+  const key = { identifier: "FR-DEV-WORKSPACE" };
+  const found = await seed.invoke("requirement.resolve", key);
+  return readCreatedId(
+    found ??
+      (await write(seed, "requirement.create", key.identifier, {
+        ...key,
+        statement: "Ship a developer workspace with task tracking and architecture records.",
+      })),
+  );
+}
+async function seedNode(
+  seed: Seed,
+  { id, entityType, ...fields }: WorkspaceEntity,
+  ownerId: string | undefined,
+  causeId: string | undefined,
+) {
   if (seed.ids.node.has(id)) return { id, created: false };
   const op = `${entityType}.create`;
   if (entityType !== "component")
-    return { id: readCreatedId(await write(seed, op, id, { ...fields, id })), created: true };
+    return {
+      id: readCreatedId(await write(seed, op, id, { ...fields, id, ...(entityType === "task" ? { causeId } : {}) })),
+      created: true,
+    };
   const key = { name: fields.title, ownerId };
   const found = await seed.invoke("component.resolve", key);
   return found
@@ -104,11 +123,13 @@ async function seedDataset(seed: Seed) {
   const { entities, edges } = buildSeedDataset(seed.relations);
   const needsOwner = entities.some(({ id, entityType }) => entityType === "component" && !seed.ids.node.has(id));
   const ownerId = needsOwner ? await resolveOwner(seed) : undefined;
+  const needsCause = entities.some(({ id, entityType }) => entityType === "task" && !seed.ids.node.has(id));
+  const causeId = needsCause ? await resolveCause(seed) : undefined;
   const ids = new Map<string, string>();
   let createdNodes = 0;
   let createdEdges = 0;
   for (const row of entities) {
-    const result = await seedNode(seed, row, ownerId);
+    const result = await seedNode(seed, row, ownerId, causeId);
     ids.set(row.id, result.id);
     createdNodes += Number(result.created);
   }

@@ -44,7 +44,7 @@ async function withEntityKernel(
   const kernel = createKernel({
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     plugins: [
-      createMemoryGraph().plugin,
+      createMemoryGraph("presentation").plugin,
       plugin,
       createOperations({ host, providers: [{ prefix, owner: prefix, token }], validator: createContractValidator() }),
     ],
@@ -181,6 +181,7 @@ async function checkDiagramAlignment(): Promise<void> {
 async function checkTaskAlignment(): Promise<void> {
   await withEntityKernel("task", entityTask, createEntityTask({ resolveScope }), async (invoke) => {
     const res = (await invoke("task.create", {
+      causeId: "fixture-cause",
       requestId: "task-create-1",
       title: "Align projections",
       status: "todo",

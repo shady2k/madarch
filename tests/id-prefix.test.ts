@@ -165,14 +165,18 @@ void it("serializes parallel open-question and task creates without identifier",
     assert.deepEqual(oqs.map((item) => item.identifier).sort(), ["OQ-001", "OQ-002", "OQ-003"]);
     assert.equal(new Set(oqs.map((item) => item.id)).size, 3);
 
+    const cause = await env.call<WriteResult>("defect.create", { requestId: "task-cause", name: "Parallel tasks" });
+    const causeId = cause.value.entity.id;
     const tasks = await Promise.all([
       env.call<WriteResult>("task.create", {
+        causeId,
         requestId: crypto.randomUUID(),
         title: "Parallel Task 1",
         status: "todo",
         priority: "medium",
       }),
       env.call<WriteResult>("task.create", {
+        causeId,
         requestId: crypto.randomUUID(),
         title: "Parallel Task 2",
         status: "todo",

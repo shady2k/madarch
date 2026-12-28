@@ -123,6 +123,8 @@ const buildTask = (
     ...(identifier !== undefined ? { identifier } : {}),
     ...ext,
   });
+export const TASK_CAUSE_TYPES = ["requirement", "feature", "defect", "incident", "technical-debt", "research"] as const;
+
 export function createTask(data: JsonRecord, explicitId: string | undefined, actor: string, now: string): TaskEntity {
   assertAllowedKeys(stripProv(data), [...FIELDS, "id", "requestId"], "task");
   const id = checkEntityId(explicitId ?? `tsk-${crypto.randomUUID()}`);

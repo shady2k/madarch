@@ -15,11 +15,18 @@ void test("workspace recipes isolate operations and retain task identity and vie
     await call("glossary-term.list", {});
     await assert.rejects(() => call("file.list", {}), /404/);
     await assert.rejects(() => call("task.list", {}), /404/);
-    await call("workspace.create", { name: "Tracker", plugins: ["milestone", "task"] });
+    await call("workspace.create", { name: "Tracker", plugins: ["milestone", "task", "requirement"] });
     await call("milestone.list", {});
     await assert.rejects(() => call("document.list", {}), /404/);
+    const causeId = (
+      (await call("requirement.create", {
+        requestId: "task-cause",
+        identifier: "FR-TASK-CAUSE",
+        statement: "Task fixture requirement",
+      })) as { value: { entity: { id: string } } }
+    ).value.entity.id;
     const id = "tsk-recipe-retained";
-    await call("task.create", { requestId: "recipe-retained", id, title: "Kept after re-enable" });
+    await call("task.create", { causeId, requestId: "recipe-retained", id, title: "Kept after re-enable" });
     const view = { pages: ["catalog"], views: [{ operation: "task.list", view: "board" }] };
     await call("workspace.update-navigation", view);
     await call("workspace.update-plugins", { disable: ["milestone", "task"] });

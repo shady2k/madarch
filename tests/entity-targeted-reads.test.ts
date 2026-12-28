@@ -1,3 +1,4 @@
+import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -28,6 +29,7 @@ const sc = (c: { workspaceId: string; principal: { id: string }; revision: strin
   revision: c.revision,
 });
 const ENT = [
+  ["requirement", entityRequirement, () => createEntityRequirement({ resolveScope: sc })],
   ["adr", entityAdr, () => createEntityAdr({ resolveScope: sc })],
   ["task", entityTask, () => createEntityTask({ resolveScope: sc })],
   ["diagram", entityDiagram, () => createEntityDiagram({ resolveScope: sc })],
@@ -147,7 +149,21 @@ async function seedGraph(call: Call) {
       toId: t,
     });
   await call("adr.create", { requestId: "a1", id: "adr-1", title: "A", context: "C", decision: "D" });
-  await call("task.create", { requestId: "t1", id: "tsk-1", title: "T", tracker: "GitHub", externalKey: "100" });
+  const causeId = (
+    await call<{ value: { entity: { id: string } } }>("requirement.create", {
+      requestId: "task-cause",
+      identifier: "FR-TASK-CAUSE",
+      statement: "Task fixture requirement",
+    })
+  ).value.entity.id;
+  await call("task.create", {
+    causeId,
+    requestId: "t1",
+    id: "tsk-1",
+    title: "T",
+    tracker: "GitHub",
+    externalKey: "100",
+  });
   await call("diagram.create", { requestId: "d1", id: "dgm-1", title: "D", format: "mermaid", content: "graph TD;A" });
   await ln("adr", "decides", "adr-1", "tsk-1");
   await ln("task", "implements", "tsk-1", cmp);
@@ -210,16 +226,29 @@ async function testDuplicateAndImport(): Promise<void> {
     env.st.reset();
     await assert.rejects(() => env.call("task.update", { requestId: "du", id: "dup-a", patch: { title: "New" } }));
     assert.deepEqual([env.st.stats.fullScans, env.st.stats.byFields], [0, 1]);
-    await env.call("task.create", { requestId: "tu", id: "u1", title: "U", tracker: "gh", externalKey: "u1" });
+    const causeId = (
+      await env.call<{ value: { entity: { id: string } } }>("requirement.create", {
+        requestId: "task-cause",
+        identifier: "FR-TASK-CAUSE",
+        statement: "Task fixture requirement",
+      })
+    ).value.entity.id;
+    await env.call("task.create", { causeId, requestId: "tu", id: "u1", title: "U", tracker: "gh", externalKey: "u1" });
     await env.call("task.update", { requestId: "tu2", id: "u1", patch: { title: "U2" } });
     env.st.reset();
     for (let i = 0; i < 30; i++) {
       const k = String(i);
-      await env.call("task.create", { requestId: `imp-${k}`, title: `T${k}`, tracker: "gh", externalKey: `k-${k}` });
+      await env.call("task.create", {
+        causeId,
+        requestId: `imp-${k}`,
+        title: `T${k}`,
+        tracker: "gh",
+        externalKey: `k-${k}`,
+      });
     }
     assert.deepEqual([env.st.stats.fullScans, env.st.stats.byFields, env.st.stats.rowsRead], [0, 30, 0]);
     await assert.rejects(() =>
-      env.call("task.create", { requestId: "d", title: "D", tracker: " GH ", externalKey: " k-10 " }),
+      env.call("task.create", { causeId, requestId: "d", title: "D", tracker: " GH ", externalKey: " k-10 " }),
     );
   } finally {
     await env.kernel.stop();

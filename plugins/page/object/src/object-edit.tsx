@@ -87,6 +87,7 @@ export function EditFields(p: EditFieldsProps): ReactElement {
         {p.fields.map((field) => (
           <FieldLabel key={field.name} stacked small emphasis>
             {fieldLabel(field.name, p.binding.owner, p.binding.collection.locales)}
+            {field.required ? <span aria-hidden="true"> *</span> : null}
             <FieldInput
               context={p.context}
               field={field}

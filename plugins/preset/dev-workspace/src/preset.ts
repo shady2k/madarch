@@ -12,7 +12,7 @@ interface PresetProviderBinding {
 export const devWorkspace: ServiceToken<OperationProvider> = { name: "dev.workspace", version: "1.0.0" };
 
 const ENTITY_PLUGIN_PRESET = Object.freeze(
-  (["task", "adr", "diagram", "component", "service"] as const).map((kind) =>
+  (["task", "requirement", "adr", "diagram", "component", "service"] as const).map((kind) =>
     Object.freeze({
       id: `system.entity.${kind}`,
       entityType: kind,

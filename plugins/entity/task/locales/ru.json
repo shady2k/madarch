@@ -7,6 +7,7 @@
   "close": "Закрыть",
   "description": "Что нужно сделать и кто отвечает",
   "field-assignee": "Исполнитель",
+  "field-causeId": "Идентификатор причины",
   "field-body": "Текст",
   "field-externalKey": "Внешний ключ",
   "field-identifier": "Идентификатор",

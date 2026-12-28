@@ -7,6 +7,7 @@
   "close": "Close",
   "description": "Work to be done and who owns it",
   "field-assignee": "Assignee",
+  "field-causeId": "Cause entity ID",
   "field-body": "Body",
   "field-externalKey": "External key",
   "field-identifier": "Identifier",

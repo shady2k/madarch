@@ -7,6 +7,7 @@ export interface EditableField {
   readonly name: string;
   readonly kind: EditFieldKind;
   readonly immutable: boolean;
+  readonly required?: boolean;
   readonly values?: readonly string[];
 }
 
@@ -158,6 +159,26 @@ export function buildPatch(
     if (coerced !== undefined) patch[field.name] = coerced;
   }
   return patch;
+}
+
+export function parseCreateSchema(rawSchema: unknown, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
+  const schema = parseEditSchema(rawSchema, md);
+  const createFields = record(record(rawSchema)?.createFields) ?? {};
+  const fields = Object.entries(extractFieldRules({ fieldRules: createFields })).map(([name, rule]) => ({
+    name,
+    kind: ruleKind(rule, md[name] === "markdown"),
+    immutable: false,
+    required: record(createFields[name])?.required === true,
+  }));
+  const names = new Set(fields.map(({ name }) => name));
+  return {
+    ...schema,
+    fields: [
+      ...fields.filter(({ required }) => required),
+      ...schema.fields.filter(({ name }) => !names.has(name)),
+      ...fields.filter(({ required }) => !required),
+    ],
+  };
 }
 
 export function buildCreateFields(schema: ParsedEditSchema, draft: Readonly<Record<string, string>>) {
