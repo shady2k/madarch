@@ -88,6 +88,7 @@ interface TabRowProps {
   readonly selected: boolean;
   readonly chrome: boolean;
   readonly fullWidth?: boolean;
+  readonly compact?: boolean;
   readonly testId?: string;
   readonly closable: boolean;
   readonly closeLabel: string;
@@ -95,11 +96,12 @@ interface TabRowProps {
   readonly onClose: () => void;
 }
 
-function triggerClass(chrome: boolean, selected: boolean, fullWidth: boolean): string {
+function triggerClass(chrome: boolean, selected: boolean, fullWidth: boolean, compact: boolean): string {
   if (chrome) return cn(CHROME_TRIGGER, selected ? "font-semibold text-ink" : "text-secondary hover:text-ink");
   return cn(
     DEFAULT_TRIGGER,
     fullWidth && "flex-1",
+    compact && "min-h-0 py-1",
     selected
       ? "border-ink font-semibold text-ink"
       : "border-transparent hover:bg-[var(--surface-hover)] hover:text-ink",
@@ -120,6 +122,7 @@ function TabAnchor({
   selected,
   chrome,
   fullWidth = false,
+  compact = false,
   testId,
   closable,
   onSelect,
@@ -143,7 +146,7 @@ function TabAnchor({
       aria-current={selected ? "page" : undefined}
       onClick={onSelect}
       onAuxClick={closable ? onAuxClick : undefined}
-      className={triggerClass(chrome, selected, fullWidth)}
+      className={triggerClass(chrome, selected, fullWidth, compact)}
     >
       {chrome ? <span className="truncate">{tab.label}</span> : tab.label}
     </a>

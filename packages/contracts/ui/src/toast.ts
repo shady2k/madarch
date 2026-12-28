@@ -2,6 +2,7 @@ export interface UiToast {
   readonly id?: string;
   readonly message: string;
   readonly variant?: "status" | "alert";
+  readonly placement?: "bottom-end" | "top-end";
 }
 
 const notifications = new EventTarget();

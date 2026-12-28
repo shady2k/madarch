@@ -26,7 +26,7 @@ export default function ToastPlugin({ context }: UiReactComponentProps): ReactEl
   }, []);
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <div className="ui-toast-viewport" data-testid="ui-toast">
+    <div className="ui-toast-viewport" data-testid="ui-toast" data-toast-placement={toast?.placement}>
       <div className={toast ? "ui-toast" : undefined}>
         <div className="min-w-0 flex-1">
           <div role="status">{toast?.variant !== "alert" && toast?.message}</div>

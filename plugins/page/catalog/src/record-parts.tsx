@@ -63,7 +63,7 @@ function OpenRecordsAction({
   return (
     <ActionBinding
       href={href}
-      className="shrink-0"
+      className="shrink-0 min-h-0 px-2 py-0.5 text-[11px] leading-tight min-[741px]:px-2.5 min-[741px]:text-meta"
       variant="default"
       size="default"
       label={t("open-records")}

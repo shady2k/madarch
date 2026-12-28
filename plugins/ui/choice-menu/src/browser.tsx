@@ -124,12 +124,14 @@ function compactTrigger(
     </Button>
   );
 }
-function triggerA11yProps(raw: UiChoiceMenuProps): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  if (raw.id !== undefined) out.id = raw.id;
-  if (raw["aria-describedby"] !== undefined) out["aria-describedby"] = raw["aria-describedby"];
-  if (raw["aria-invalid"] !== undefined) out["aria-invalid"] = raw["aria-invalid"];
-  return out;
+type TriggerA11yProps = Pick<UiButtonProps, "id" | "aria-describedby" | "aria-invalid" | "aria-required">;
+function triggerA11yProps(raw: UiChoiceMenuProps): TriggerA11yProps {
+  return {
+    ...(raw.id !== undefined ? { id: raw.id } : {}),
+    ...(raw["aria-describedby"] !== undefined ? { "aria-describedby": raw["aria-describedby"] } : {}),
+    ...(raw["aria-invalid"] !== undefined ? { "aria-invalid": raw["aria-invalid"] } : {}),
+    ...(raw["aria-required"] !== undefined ? { "aria-required": raw["aria-required"] } : {}),
+  };
 }
 
 function renderTrigger(
