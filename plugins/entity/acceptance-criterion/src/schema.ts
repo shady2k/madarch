@@ -18,6 +18,7 @@ const verifiableTargets = [
 export const schema = {
   dag: "dependencies",
   prefix: "acceptance-criterion",
+  sources: ["istqb.glossary.acceptance-criteria"],
   catalogId: "istqb.acceptance-criterion",
   kind: "istqb.acceptance-criterion",
   title: t("title"),

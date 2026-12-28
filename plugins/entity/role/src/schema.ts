@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
   prefix: "role",
+  sources: ["w3c.org.2014"],
   catalogId: "local.role",
   kind: "org.role",
   title: t("title"),
