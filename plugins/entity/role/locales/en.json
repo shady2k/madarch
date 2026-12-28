@@ -1,4 +1,6 @@
 {
+  "rel-primaryActor:forward": "Has primary actor",
+  "rel-primaryActor:inverse": "Primary actor for",
   "description": "Organizational or system role",
   "field-name": "Name",
   "field-responsibilities": "Responsibilities",

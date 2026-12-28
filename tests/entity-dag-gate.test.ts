@@ -10,11 +10,16 @@ const child = {
   relations: ["parent"],
   parents: [{ relation: "parent", targets: ["a"] }],
 };
-void test("entity dependency gate checks all plugins", () => assert.deepEqual(checkEntityDag(process.cwd()), []));
+void test("entity dependency gate checks all plugins", () => {
+  assert.deepEqual(checkEntityDag(process.cwd()), []);
+});
 void test("entity dependency gate rejects cycles, missing declarations and broken references", () => {
   assert.deepEqual(validateEntityDag([root, child]), []);
   assert.match(validateEntityDag([{ ...child, kind: "a" }])[0]?.message ?? "", /Dependency cycle/);
   assert.match(validateEntityDag([{ ...root, mode: undefined }])[0]?.message ?? "", /Declare root/);
+});
+
+void test("entity dependency gate rejects unknown targets and undeclared dependencies", () => {
   assert.match(validateEntityDag([child])[0]?.message ?? "", /Unknown target/);
   assert.match(validateEntityDag([root, { ...child, relations: [] }])[0]?.message ?? "", /Undeclared relation/);
 });
@@ -79,7 +84,10 @@ void test("entity dependency gate rejects breaking feature -> requirement / use-
       .join("\n"),
     /Broken bridge: requirement\.relations\.in missing implements for feature -> requirement/,
   );
+});
 
+void test("entity dependency gate rejects incompatible feature bridge endpoints", () => {
+  const real = loadEntityDagDeclarations(process.cwd());
   const withoutFeatureEndpoint = real.map((d) =>
     d.kind === "requirement"
       ? { ...d, endpoints: { ...d.endpoints, implements: { from: ["task"], to: ["requirement"] } } }
@@ -91,7 +99,10 @@ void test("entity dependency gate rejects breaking feature -> requirement / use-
       .join("\n"),
     /Incompatible bridge endpoints on requirement for implements: expected feature -> requirement/,
   );
+});
 
+void test("entity dependency gate requires both sides of the ADR bridge", () => {
+  const real = loadEntityDagDeclarations(process.cwd());
   const withoutSysAdrIn = real.map((d) =>
     d.kind === "software-system" ? { ...d, in: (d.in ?? []).filter((r) => r !== "doc.adr-system") } : d,
   );
@@ -112,3 +123,35 @@ void test("entity dependency gate rejects breaking feature -> requirement / use-
     /Broken bridge: adr\.relations\.out missing doc\.adr-system for adr -> software-system/,
   );
 });
+
+void test("requires registered and unique sources for migrated catalog types", () => {
+  for (const kind of ["note", "open-question", "idea", "research"]) {
+    assert.match(validateEntityDag([{ ...root, kind }])[0]?.message ?? "", /Declare at least one catalog source/);
+  }
+});
+
+void test("rejects empty, duplicate and unknown source references", () => {
+  const id = "madarch.internal.entity-catalog";
+  const note = { ...root, kind: "note" };
+  assert.match(validateEntityDag([{ ...note, sources: [] }])[0]?.message ?? "", /Declare at least one catalog source/);
+  assert.match(validateEntityDag([{ ...note, sources: [id, id] }])[0]?.message ?? "", /Duplicate catalog source/);
+  assert.match(
+    validateEntityDag([{ ...root, sources: ["unregistered"] }])[0]?.message ?? "",
+    /Unknown catalog source: unregistered/,
+  );
+  assert.deepEqual(validateEntityDag([{ ...note, sources: [id] }]), []);
+});
+
+for (const [from, relation, to] of [
+  ["user-story", "forPersona", "persona"],
+  ["test-case", "checks", "acceptance-criterion"],
+] as const) {
+  void test(`requires both declarations for ${relation}`, () => {
+    const source = { ...root, kind: from, out: [relation] };
+    const target = { ...root, kind: to, in: [relation] };
+
+    assert.deepEqual(validateEntityDag([source, target]), []);
+    assert.match(validateEntityDag([{ ...source, out: [] }, target])[0]?.message ?? "", /relations\.out missing/);
+    assert.match(validateEntityDag([source, { ...target, in: [] }])[0]?.message ?? "", /relations\.in missing/);
+  });
+}

@@ -52,7 +52,7 @@ export const schema = {
   },
   relations: {
     out: ["contains", "authoredBy", "commit", "code.commit-repository"],
-    in: ["partOf"],
+    in: ["deploysCommit", "contains", "partOf"],
     endpoints: {
       authoredBy: [["commit"], ["account"]],
       "code.commit-repository": [["commit"], ["repository"]],

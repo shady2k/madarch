@@ -1,4 +1,6 @@
 {
+  "rel-inMilestone:forward": "In milestone",
+  "rel-inMilestone:inverse": "Contains feature",
   "all-tasks": "All tasks",
   "criteria": "Completion criteria",
   "description": "Goals, target dates, and acceptance criteria",

@@ -19,6 +19,8 @@
   "rel-partOf:inverse": "Содержит часть",
   "rel-test-result-test:forward": "Результат теста",
   "rel-test-result-test:inverse": "Имеет результат теста",
+  "rel-checks:forward": "Проверяет критерий",
+  "rel-checks:inverse": "Проверяется тестом",
   "rel-verifies:forward": "Проверяет",
   "rel-verifies:inverse": "Проверяется",
   "space": "Сущности",

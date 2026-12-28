@@ -1,3 +1,4 @@
+import { catalogSources, type CatalogSourceId } from "./catalog-sources.ts";
 import { entityBaseAttributes, type EntityDependencies, type EntityDependency } from "@madarch/contract-operations";
 import { resolvePresentation } from "./body-fields.ts";
 import { isRecord, type RecordData } from "./graph.ts";
@@ -45,6 +46,7 @@ type Collection = NonNullable<import("@madarch/contract-operations").OperationDe
 export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix" | "labelListFields"> {
   readonly prefix: string;
   readonly catalogId: string;
+  readonly sources?: readonly CatalogSourceId[];
   readonly kind: string;
   readonly title: string;
   readonly menu: string;
@@ -260,6 +262,7 @@ export function describeDependencies(s: Pick<EntitySchema, "keyEdge" | "relation
 export const schemaView = (s: EntitySchema) =>
   Object.freeze({
     ...structuredClone(s),
+    catalogSources: (s.sources ?? []).map((id) => ({ id, ...catalogSources[id] })),
     dag: describeDependencies(s),
     baseAttributes: entityBaseAttributes,
     individualAttributes: Object.keys(s.fields).filter(
