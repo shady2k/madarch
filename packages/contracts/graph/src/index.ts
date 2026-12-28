@@ -159,7 +159,7 @@ export interface GraphStorage {
     scope: Scope,
     prefix: string,
     signal: AbortSignal,
-    page?: { readonly limit: number; readonly afterId?: string },
+    page?: { readonly limit: number; readonly afterId?: string; readonly at?: number },
   ): Promise<readonly Justification[]>;
   listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
 }

@@ -283,8 +283,9 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
     getByIds: ({ graphId }, ids) => Promise.resolve(ids.flatMap((id) => rows.get(graphId)?.get(id) ?? [])),
     getByIdPrefix: ({ graphId }, prefix, _signal, page) => {
       if (!prefix.length) return Promise.resolve([]);
+      const at = page?.at;
       const items = [...(rows.get(graphId)?.values() ?? [])]
-        .filter((r) => r.id.startsWith(prefix))
+        .filter((r) => r.id.startsWith(prefix) && (at === undefined || live(r, at)))
         .sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
       const afterId = page?.afterId;
       const after = afterId === undefined ? undefined : Buffer.from(afterId);

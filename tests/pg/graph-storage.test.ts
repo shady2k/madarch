@@ -382,6 +382,86 @@ void test("an agent relationship cannot use a deterministic endpoint with a malf
   });
 });
 
+void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a long revoked range", async () => {
+  const sc = scope(`prefix_revoked_${crypto.randomUUID()}`);
+  const prefix = "revoked-tail:";
+  await withStorage("madarch_id_prefix_revoked_seed", 1, async (store) => {
+    const seeded = await store.transaction(NO_ABORT(), async (tx) => {
+      await tx.query(
+        `INSERT INTO madarch_graph_justifications (graph_id, id, fact, valid_from, revoked_at)
+        SELECT $1, $2 || lpad(i::text, 6, '0'),
+          jsonb_build_object('kind', 'node', 'value', jsonb_build_object('entityType', 'noise', 'id', i)),
+          '2026-01-01T00:00:00Z',
+          CASE WHEN i = 1 THEN NULL ELSE '2026-05-01T00:00:00Z' END
+        FROM generate_series(1, 50000) AS i`,
+        [sc.graphId, prefix],
+      );
+      await tx.query("ANALYZE madarch_graph_justifications");
+    });
+    assert.equal(seeded.outcome, "committed");
+  });
+
+  let queryCount = 0;
+  const innerPg = createPostgres({ connectionString: PG_URL, max: 2, applicationName: "madarch_prefix_count" });
+  const countingPg = {
+    ...innerPg,
+    async setup(ctx: Parameters<typeof innerPg.setup>[0]) {
+      await innerPg.setup({
+        ...ctx,
+        provide(token, value) {
+          if (token === storage) {
+            const pgStorage = value as ReturnType<typeof ctx.get<typeof storage>>;
+            if (pgStorage) {
+              ctx.provide(token, {
+                ...pgStorage,
+                transaction(sig, work) {
+                  return pgStorage.transaction(sig, (tx, handle) =>
+                    work(
+                      {
+                        ...tx,
+                        query(sql, params) {
+                          queryCount++;
+                          return tx.query(sql, params);
+                        },
+                      },
+                      handle,
+                    ),
+                  );
+                },
+              } as typeof value);
+              return;
+            }
+          }
+          ctx.provide(token, value);
+        },
+      });
+    },
+  };
+  const kernel = createKernel({
+    plugins: [countingPg, createPostgresGraphStorage(), createGraph()],
+    grants: GRANTS,
+  });
+  await kernel.start();
+  try {
+    await kernel.use(graph, async (g) => {
+      queryCount = 0;
+      const page = await g.read(
+        sc,
+        { idPrefix: prefix, limit: 1, asOf: "2026-06-01T00:00:00Z", includeJustifications: true },
+        NO_ABORT(),
+      );
+      assert.deepEqual(
+        page.items.map((item) => (item as { id: string }).id),
+        [`${prefix}000001`],
+      );
+      assert.equal(page.cursor, undefined);
+      assert.equal(queryCount, 1, `Expected 1 SQL query for filtered idPrefix page, got ${queryCount}`);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
 void test("postgres idPrefix lookup uses the C-collated B-tree range index under a generic plan", async () => {
   const sc = scope(`prefix_${crypto.randomUUID()}`);
   const missingPrefix = "fill-handoff:missing:producer:";

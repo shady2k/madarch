@@ -72,12 +72,21 @@ async function readPrefixPage(
   at: number,
   afterId?: string,
 ) {
-  if (q.ids !== undefined || q.idPrefix === undefined || !st.getByIdPrefix) return undefined;
+  if (
+    q.ids !== undefined ||
+    q.idPrefix === undefined ||
+    q.nodeType !== undefined ||
+    q.edgeEndpointId !== undefined ||
+    q.nodeFields !== undefined ||
+    !st.getByIdPrefix
+  )
+    return undefined;
   const rows: J[] = [];
   while (rows.length <= limit) {
     const wanted = limit + 1 - rows.length;
     const batch = await st.getByIdPrefix(sc, q.idPrefix, sig, {
       limit: wanted,
+      at,
       ...continuation(afterId),
     });
     if (batch.length > wanted || batch.some((item) => item.id === afterId)) return undefined;

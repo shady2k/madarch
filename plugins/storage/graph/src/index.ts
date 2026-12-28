@@ -228,14 +228,13 @@ function createPgGraphStorage(
       const upper = prefixUpperBound(prefix);
       const limit = page?.limit ?? null;
       const afterId = page?.afterId;
-      if (upper === null) {
-        return afterId === undefined
-          ? readTx(signal, SQL.SELECT_BY_ID_PREFIX_OPEN, [scope.graphId, prefix, limit])
-          : readTx(signal, SQL.SELECT_BY_ID_PREFIX_OPEN_AFTER, [scope.graphId, prefix, afterId, limit]);
-      }
-      return afterId === undefined
-        ? readTx(signal, SQL.SELECT_BY_ID_PREFIX, [scope.graphId, prefix, upper, limit])
-        : readTx(signal, SQL.SELECT_BY_ID_PREFIX_AFTER, [scope.graphId, prefix, afterId, upper, limit]);
+      const at = page?.at;
+      const params: unknown[] = [scope.graphId, prefix];
+      if (afterId !== undefined) params.push(afterId);
+      if (upper !== null) params.push(upper);
+      params.push(limit);
+      if (at !== undefined) params.push(new Date(at).toISOString(), SQL_DATE);
+      return readTx(signal, SQL.selectByIdPrefix(upper === null, afterId !== undefined, at !== undefined), params);
     },
     listEvents: (sc, q, sig) =>
       svc.eventLog ? svc.eventLog.list({ workspaceId: sc.graphId, ...q }, sig) : Promise.resolve({ items: [] }),

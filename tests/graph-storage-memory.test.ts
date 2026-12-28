@@ -127,3 +127,72 @@ void test("graph-storage-memory paginates idPrefix with cursor and preserves asO
     await kernel.stop();
   }
 });
+
+void test("graph-storage-memory filters idPrefix visibility before limit in a single storage call", async () => {
+  const items = Array.from({ length: 100 }, (_, i) => {
+    const n = String(i + 1).padStart(4, "0");
+    return {
+      id: `revoked:${n}`,
+      fact: { kind: "node", value: { id: n } },
+      validFrom: "2026-01-01T00:00:00Z",
+      ...(i === 0 ? {} : { revokedAt: "2026-05-01T00:00:00Z" }),
+    };
+  });
+  let calls = 0;
+  const innerPlugin = createMemoryGraphStorage({ graphId: "mem-revoked", items });
+  const countingPlugin = {
+    ...innerPlugin,
+    setup(ctx: Parameters<typeof innerPlugin.setup>[0]) {
+      return innerPlugin.setup({
+        ...ctx,
+        provide(token, value) {
+          if (token === graphStorage) {
+            const store = value as {
+              getByIdPrefix?: (
+                sc: Parameters<typeof value.read>[0],
+                prefix: string,
+                sig: AbortSignal,
+                page?: { readonly limit: number; readonly afterId?: string; readonly at?: number },
+              ) => ReturnType<typeof value.read>;
+            };
+            const getPrefix = store.getByIdPrefix;
+            if (getPrefix) {
+              ctx.provide(token, {
+                ...value,
+                getByIdPrefix: (sc, prefix, sig, page) => {
+                  calls++;
+                  return getPrefix(sc, prefix, sig, page);
+                },
+              } as typeof value);
+              return;
+            }
+          }
+          ctx.provide(token, value);
+        },
+      });
+    },
+  };
+  const kernel = createKernel({
+    plugins: [countingPlugin, createGraph()],
+    grants: MEMORY_GRANTS,
+  });
+  await kernel.start();
+  try {
+    await kernel.use(graph, async (svc) => {
+      const sc = { graphId: "mem-revoked", subject: "alice", revision: "1" };
+      const page = await svc.read(
+        sc,
+        { idPrefix: "revoked:", limit: 1, asOf: "2026-06-01T00:00:00Z", includeJustifications: true },
+        new AbortController().signal,
+      );
+      assert.deepEqual(
+        page.items.map((item) => (item as { id: string }).id),
+        ["revoked:0001"],
+      );
+      assert.equal(page.cursor, undefined);
+      assert.equal(calls, 1, `Expected 1 getByIdPrefix call, got ${calls}`);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
