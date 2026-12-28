@@ -10,16 +10,11 @@ export async function migrateWorkspaceSettings(storage: Storage): Promise<void> 
   });
 }
 
-export async function importWorkspaceSettings(
-  tx: StorageTransaction,
-  records: readonly RawWorkspaceRecord[],
-): Promise<void> {
-  for (const record of records) {
-    await tx.query(
-      "INSERT INTO madarch_workspace_settings (workspace_id, record) VALUES ($1, $2::jsonb) ON CONFLICT DO NOTHING",
-      [record.id, JSON.stringify(record)],
-    );
-  }
+export async function createWorkspaceSettings(tx: StorageTransaction, record: RawWorkspaceRecord): Promise<void> {
+  await tx.query("INSERT INTO madarch_workspace_settings (workspace_id, record) VALUES ($1, $2::jsonb)", [
+    record.id,
+    JSON.stringify(record),
+  ]);
 }
 
 export async function readWorkspaceSettings(
