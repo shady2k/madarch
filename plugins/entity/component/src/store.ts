@@ -45,7 +45,7 @@ export const RELATION_RULES = Object.freeze({
       Object.freeze(["service"] as const),
       Object.freeze(["component"] as const),
     ] as const),
-  }),
+  } as const),
 });
 export const RELATION_TYPES = Object.freeze([...new Set([...RELATION_RULES.out, ...RELATION_RULES.in])]);
 export interface EntityBase {

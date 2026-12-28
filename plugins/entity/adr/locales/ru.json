@@ -34,6 +34,8 @@
   "rel-doc.adr-system:inverse": "Содержит ADR",
   "rel-implements:forward": "Реализует",
   "rel-implements:inverse": "Реализуется",
+  "rel-informs:forward": "Информирует",
+  "rel-informs:inverse": "Информировано",
   "rel-partOf:forward": "Является частью",
   "rel-partOf:forward:adr:milestone": "Часть вехи",
   "rel-partOf:inverse": "Содержит часть",

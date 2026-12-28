@@ -43,11 +43,19 @@ function EditDialogBody({
     onCloseEdit();
     onChanged();
   };
+  const singleObjectEdit = actions.canEditObject && !actions.canWriteTranslation;
   const lang = loaded.translation.targetLang ?? "";
   const form = (
-    <div className="flex flex-col gap-4">
+    <div className={singleObjectEdit ? "flex min-h-0 flex-1 flex-col gap-4" : "flex flex-col gap-4"}>
       {actions.canEditObject ? (
-        <ObjectEditForm context={context} loaded={loaded} onCancel={onCloseEdit} onSaved={finish} plain />
+        <ObjectEditForm
+          context={context}
+          loaded={loaded}
+          onCancel={onCloseEdit}
+          onSaved={finish}
+          plain
+          dialog={singleObjectEdit}
+        />
       ) : null}
       {actions.canWriteTranslation ? (
         <>
@@ -57,7 +65,7 @@ function EditDialogBody({
       ) : null}
     </div>
   );
-  return <Inspector items={[]} form={form} />;
+  return <Inspector items={[]} form={form} {...(singleObjectEdit ? { className: "min-h-0 flex-1" } : {})} />;
 }
 
 function EditDialog({

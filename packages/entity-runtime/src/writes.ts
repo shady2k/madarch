@@ -3,6 +3,7 @@ import {
   apply,
   readByIds,
   readSnapshot,
+  safeApply,
   type Access,
   type Node,
   type RecordData,
@@ -120,6 +121,14 @@ function deactivateLegacyEdges(p: PW, snap: Snapshot, meta: Meta) {
     ];
   });
 }
+const isUnchanged = (
+  s: S.EntitySchema,
+  p: PW,
+  cur: Node | undefined,
+  cand: RecordData,
+  edgeOk: boolean,
+  hasExtraChanges: boolean,
+): cur is Node => edgeOk && !hasExtraChanges && sameNode(s, p, cur, cand);
 function prepare(
   s: S.EntitySchema,
   p: PW,
@@ -132,15 +141,16 @@ function prepare(
 ): Prepared {
   const owner = checkedOwner(s, p, snap, cur);
   const kept = retained(upsert, cur, p.prov["fillMode"]);
+  if (kept) return { changes: [], item: { id, changed: false }, value: { entity: kept, unchanged: true } };
   const required = requiredChanges(plan, snap, id, owner, meta, p.prov);
   const legacyDeactivations = owner ? deactivateLegacyEdges(p, snap, meta) : [];
-  if (kept) return { changes: [], item: { id, changed: false }, value: { entity: kept, unchanged: true } };
   const [links, cand] = [ownerLink(s, p, owner, meta), { ...p.fields, ...p.prov }];
   const ok = sameEdge(allowsUnchanged(s, upsert), snap, links[0], p.prov);
-  if (ok && !required.length && !legacyDeactivations.length && sameNode(s, p, cur, cand))
+  if (isUnchanged(s, p, cur, cand, ok, required.length > 0 || legacyDeactivations.length > 0))
     return { changes: [], item: { id, changed: false }, value: { entity: cur, unchanged: true } };
   checkCur(s, cur, id, upsert);
   const entity = mkNode(s, p, id, cand, meta, cur);
+  S.checkStatusSnapshot(s, entity, cur);
   const changes = [{ kind: "node", value: entity }, ...(ok ? [] : links), ...legacyDeactivations, ...required];
   return { changes, item: { id, changed: true }, value: { entity, unchanged: false } };
 }
@@ -199,6 +209,35 @@ async function ensureWriteIdentifier(
   const identifier = currentIdentifier(p, hit, snap) ?? (await nextIdentifierFor(rt, a, s, prefix));
   return { ...p, fields: { ...p.fields, identifier } };
 }
+const snapshotVersion = (node: Node | undefined) => (typeof node?.["version"] === "number" ? node["version"] : null);
+function snapshotWriteCondition(
+  s: S.EntitySchema,
+  p: PW,
+  hit: WriteHit | undefined,
+  snap: Snapshot,
+  changes: readonly unknown[],
+) {
+  if (!s.statusSnapshot || changes.length !== 1) return undefined;
+  const targetId = hit ? hit.id : p.id;
+  const version = snapshotVersion(hit?.cur ?? snap.nodes.get(targetId)) ?? 0;
+  return { id: targetId, expectedVersion: version, observedVersion: version, patch: p.fields };
+}
+function applyPreparedWrite(
+  rt: Runtime,
+  a: Access,
+  s: S.EntitySchema,
+  req: string,
+  p: PW,
+  hit: WriteHit | undefined,
+  snap: Snapshot,
+  prepared: Prepared,
+) {
+  const { changes, value } = prepared;
+  if (!changes.length) return Promise.resolve({ outcome: "committed" as const, value });
+  const condition = snapshotWriteCondition(s, p, hit, snap, changes);
+  if (condition) return safeApply(rt.graph, a.scope, req, changes, a.signal, condition);
+  return apply(rt.graph, a, req, changes, value);
+}
 export const writeHandler =
   (rt: Runtime, s: S.EntitySchema, upsert: boolean) => async (i: RecordData, a: Access, c: OperationContext) => {
     const { requestId, ...rawRow } = i;
@@ -211,8 +250,16 @@ export const writeHandler =
       const plan = await relationPlan(rt, a, s, p, hit?.id);
       const snap = await readByIds(rt.graph, a.scope, writeIds(p, plan), a.signal);
       p = await ensureWriteIdentifier(rt, a, s, p, prefix, hit, snap);
-      const { changes, value } = prepare(s, p, snap, writeMeta(rt, c), upsert, hit?.id, hit?.cur, plan);
-      return changes.length ? apply(rt.graph, a, req, changes, value) : { outcome: "committed" as const, value };
+      return applyPreparedWrite(
+        rt,
+        a,
+        s,
+        req,
+        p,
+        hit,
+        snap,
+        prepare(s, p, snap, writeMeta(rt, c), upsert, hit?.id, hit?.cur, plan),
+      );
     };
     return prefix !== undefined && missingIdentifier(rawRow) ? withIdentifierLock(rt.graph, c, s.prefix, run) : run();
   };

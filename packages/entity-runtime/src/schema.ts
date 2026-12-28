@@ -44,6 +44,18 @@ export interface RelationRules {
   readonly endpointValues?: Readonly<Record<string, RelationEndpointValueRule>>;
 }
 type Collection = NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>;
+export interface StatusSnapshotRule {
+  /** Field holding the lifecycle status value. */
+  readonly statusField: string;
+  /** Status values that require the snapshot fields to be present and non-empty. */
+  readonly requireOn: readonly string[];
+  /** Fields that must be present and non-empty when status is in `requireOn`. */
+  readonly requiredFields: readonly string[];
+  /** Status values in which all non-status entity fields are immutable. */
+  readonly immutableIn: readonly string[];
+  /** Allowed status transitions from an immutable status. */
+  readonly allowTransitions?: Readonly<Record<string, readonly string[]>>;
+}
 export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix" | "labelListFields"> {
   readonly prefix: string;
   readonly catalogId: string;
@@ -60,6 +72,7 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly idempotentCreate?: true;
   readonly legacyKey?: readonly string[];
   readonly dag?: "root" | "dependencies";
+  readonly statusSnapshot?: StatusSnapshotRule;
   readonly keyEdge?: KeyEdge;
   readonly pathProjection?: { readonly path: string; readonly measures?: readonly string[] };
   readonly relations: RelationRules;
@@ -228,6 +241,64 @@ function checkIdPrefix(s: EntitySchema): void {
   if (!/^[A-Z][A-Z0-9]*$/.test(s.idPrefix)) throw new Error(`Invalid idPrefix: ${s.idPrefix}`);
   if (s.fields.identifier?.type !== "text") throw new Error("idPrefix requires a text identifier field");
 }
+const hasSnapshotValue = (value: unknown): boolean => {
+  if (value === null || value === undefined) return false;
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0 && value.every((item) => typeof item === "string" && item.trim());
+  return true;
+};
+function assertSnapshotTransition(prefix: string, rule: StatusSnapshotRule, from: string, to: unknown): void {
+  if (to === from) return;
+  const allowed = rule.allowTransitions?.[from] ?? [];
+  if (typeof to !== "string" || !allowed.includes(to)) {
+    throw new Error(`Immutable ${prefix} snapshot in status "${from}" cannot transition to "${String(to)}"`);
+  }
+}
+function assertSnapshotFieldsUnchanged(s: EntitySchema, statusField: string, cur: RecordData, next: RecordData): void {
+  const from = String(cur[statusField]);
+  for (const field of Object.keys(s.fields)) {
+    if (field !== statusField && JSON.stringify(norm(cur[field])) !== JSON.stringify(norm(next[field]))) {
+      throw new Error(`Immutable ${s.prefix} snapshot in status "${from}" cannot modify field "${field}"`);
+    }
+  }
+}
+function assertSnapshotRequired(rule: StatusSnapshotRule, status: unknown, next: RecordData): void {
+  if (typeof status !== "string" || !rule.requireOn.includes(status)) return;
+  for (const field of rule.requiredFields) {
+    if (!hasSnapshotValue(next[field])) throw new Error(`Status "${status}" requires non-empty field "${field}"`);
+  }
+}
+export function checkStatusSnapshot(s: EntitySchema, next: RecordData, cur?: RecordData): void {
+  const rule = s.statusSnapshot;
+  if (!rule) return;
+  const curStatus = cur?.[rule.statusField];
+  if (cur && typeof curStatus === "string" && rule.immutableIn.includes(curStatus)) {
+    assertSnapshotTransition(s.prefix, rule, curStatus, next[rule.statusField]);
+    assertSnapshotFieldsUnchanged(s, rule.statusField, cur, next);
+  }
+  assertSnapshotRequired(rule, next[rule.statusField], next);
+}
+function checkTransitions(allowed: ReadonlySet<string>, transitions: StatusSnapshotRule["allowTransitions"]): void {
+  for (const [from, tos] of Object.entries(transitions ?? {})) {
+    if (!allowed.has(from) || !tos.every((to) => allowed.has(to))) {
+      throw new Error(`Invalid statusSnapshot transition from: ${from}`);
+    }
+  }
+}
+function checkStatusSnapshotRule(s: EntitySchema): void {
+  const rule = s.statusSnapshot;
+  if (!rule) return;
+  const values = s.fields[rule.statusField]?.values;
+  if (!values?.length) throw new Error(`Invalid statusSnapshot statusField: ${rule.statusField}`);
+  const allowed = new Set(values);
+  if (![...rule.requireOn, ...rule.immutableIn].every((v) => allowed.has(v))) {
+    throw new Error("Invalid statusSnapshot status value");
+  }
+  for (const field of rule.requiredFields) {
+    if (!Object.hasOwn(s.fields, field)) throw new Error(`Invalid statusSnapshot requiredField: ${field}`);
+  }
+  checkTransitions(allowed, rule.allowTransitions);
+}
 export function validateSchema(s: EntitySchema): EntitySchema {
   if (![s.key.length, /^[a-z][a-z0-9-]*$/.test(s.prefix), new Set(s.key).size === s.key.length].every(Boolean))
     throw new Error("Invalid entity");
@@ -237,6 +308,7 @@ export function validateSchema(s: EntitySchema): EntitySchema {
   for (const f of [...keys, s.titleField, s.summaryField ?? s.titleField, ...(s.listColumns ?? [])])
     if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
   for (const [n, f] of Object.entries(s.fields)) checkField(n, f, keys);
+  checkStatusSnapshotRule(s);
   checkRelations(s.relations);
   checkRequired(s);
   return s;

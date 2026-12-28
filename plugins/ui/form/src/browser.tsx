@@ -105,6 +105,7 @@ function Form({ focusInvalid, dialog, stacked, embedded, className, children, ..
   return (
     <form
       ref={form}
+      {...(dialog ? { "data-dialog": "true" } : {})}
       onSubmitCapture={focusInvalid ? focusFirstInvalid : undefined}
       className={cn("ui-form", bodyLayout, className)}
       {...(rest as FormHTMLAttributes<HTMLFormElement>)}

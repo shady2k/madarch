@@ -1,5 +1,7 @@
 import { declaredEntitySchema, describeDependencies } from "@madarch/entity-runtime";
 import { ADR_TYPE_RULE, createEntityAdr, decidesRelation, entityAdr } from "@madarch/plugin-adr";
+import { createEntityIdea, entityIdea } from "@madarch/plugin-idea";
+import { createEntityResearch, entityResearch } from "@madarch/plugin-research";
 import { createEntityOpenQuestion, entityOpenQuestion } from "@madarch/plugin-open-question";
 import { createEntityRule, entityRule } from "@madarch/plugin-rule";
 import { createEntityRuleCheck, entityRuleCheck } from "@madarch/plugin-rule-check";
@@ -76,6 +78,8 @@ const ENTITY_REGISTRY = {
   requirement: { token: entityRequirement, create: createEntityRequirement },
   "use-case": { token: entityUseCase, create: createEntityUseCase },
   milestone: { token: entityMilestone, create: createEntityMilestone },
+  idea: { token: entityIdea, create: createEntityIdea },
+  research: { token: entityResearch, create: createEntityResearch },
   adr: { token: entityAdr, create: createEntityAdr },
   "open-question": { token: entityOpenQuestion, create: createEntityOpenQuestion },
   rule: { token: entityRule, create: createEntityRule },
