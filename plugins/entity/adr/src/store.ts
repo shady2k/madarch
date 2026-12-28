@@ -6,6 +6,7 @@ export { safeApply } from "@madarch/entity-runtime";
 export const RELATION_RULES = Object.freeze({
   out: Object.freeze(["decides", "blocks", "depends_on", "partOf", "supersedes", "doc.adr-system"] as const),
   in: Object.freeze([
+    "verifies",
     "affects",
     "resolved-by",
     "based-on",

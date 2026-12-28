@@ -36,7 +36,7 @@ export const schema = {
   stampsRelationEvidence: true,
   relations: {
     out: ["grounded-in", "about"],
-    in: ["grounded-in", "has-statement"],
+    in: ["verifies", "grounded-in", "has-statement"],
   },
   presentation: {
     version: "1.0.0",

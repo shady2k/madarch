@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
   "rel-supports:forward": "Поддерживает",
   "rel-supports:inverse": "Поддерживается",
   "rel-primaryActor:forward": "Основной актёр",

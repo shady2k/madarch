@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
   "rel-realises:forward": "Realises",
   "rel-realises:inverse": "Realised by",
   "description": "Responsibility boundaries in code",

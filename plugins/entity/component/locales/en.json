@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
   "rel-affects:inverse": "Incoming: Affects",
   "rel-affects:forward": "Affects",
   "description": "System parts and their responsibilities",

@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
   "rel-supports:forward": "Supports",
   "rel-supports:inverse": "Supported by",
   "rel-primaryActor:forward": "Has primary actor",

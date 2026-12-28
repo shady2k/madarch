@@ -6,6 +6,7 @@ export const IMPLEMENTED_BY = "component.implemented-by";
 export const RELATION_RULES = Object.freeze({
   out: Object.freeze(["depends_on", "blocks", IMPLEMENTED_BY] as const),
   in: Object.freeze([
+    "verifies",
     "affects",
     "container.contains-component",
     "decides",
