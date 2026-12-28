@@ -56,6 +56,7 @@ export const schema = {
       [useCasePrimaryActor.relation]: [["use-case"], useCasePrimaryActor.targets],
       "doc.use-case-system": [["use-case"], ["software-system"]],
       implements: [["feature"], ["use-case"]],
+      supports: [["screen"], ["use-case"]],
     },
     out: ["primaryActor", "hasPart", "refines", "partOf", "doc.use-case-system"],
     in: ["supports", "realises", "documents", "refines", "implements"],
