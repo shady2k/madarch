@@ -122,5 +122,8 @@ export function recordTitle(plugin: string, title: unknown, id?: unknown): strin
 
 export function catalogTitle(topic: string, entry: unknown, viewer: string): string {
   const owner = object(entry) && typeof entry.owner === "string" ? entry.owner : viewer;
-  return metadataTitle(owner, topic, object(entry) ? entry.locales : undefined);
+  const namespace = `${owner}:${topic}`;
+  const overlay = { [namespace]: object(entry) ? entry.locales : undefined };
+  const label = isLocaleOverlay(overlay) ? lookupLabel(namespace, overlay[namespace], "title") : undefined;
+  return label ?? missingLabel(owner, topic, "title");
 }

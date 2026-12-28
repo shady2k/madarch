@@ -1,5 +1,7 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
@@ -273,5 +275,120 @@ void test("EventsView links automation run events to the run details screen", as
     assert.match(link.textContent, /Fill from sources/);
   } finally {
     el.remove();
+  }
+});
+
+const loadEntityOp = (name: string) => {
+  const dir = join(import.meta.dir, "..", "plugins", "entity", name, "locales");
+  return {
+    name: `${name}.list`,
+    owner: name,
+    description: name,
+    collection: {
+      space: "Entities",
+      label: name,
+      columns: ["id"],
+      locales: {
+        en: JSON.parse(readFileSync(join(dir, "en.json"), "utf8")) as Record<string, string>,
+        ru: JSON.parse(readFileSync(join(dir, "ru.json"), "utf8")) as Record<string, string>,
+      },
+    },
+  };
+};
+
+const REL_FALLBACK_ITEMS = [
+  {
+    seq: 10,
+    id: "rel-1",
+    topic: "relation.created",
+    entityId: "grounded-in:stmt-1:file-1",
+    summary: "grounded-in:stmt-1:file-1",
+    occurredAt: "2026-12-28T10:00:00Z",
+  },
+  {
+    seq: 11,
+    id: "rel-2",
+    topic: "relation.updated",
+    entityId: "partOf:task-1:ms-1",
+    summary: "partOf:task-1:ms-1",
+    occurredAt: "2026-12-28T10:01:00Z",
+  },
+  {
+    seq: 12,
+    id: "rel-3",
+    topic: "relation.deleted",
+    entityId: "doc.use-case-system:uc-1:sys-1",
+    summary: "doc.use-case-system:uc-1:sys-1",
+    occurredAt: "2026-12-28T10:02:00Z",
+  },
+  {
+    seq: 13,
+    id: "rel-4",
+    topic: "relation.created",
+    entityId: "primaryActor:uc-1:actor-1",
+    summary: "primaryActor:uc-1:actor-1",
+    occurredAt: "2026-12-28T10:03:00Z",
+  },
+  {
+    seq: 14,
+    id: "rel-5",
+    topic: "relation.created",
+    entityId: "01a2beb7-93cf-7cb9-a5d5-c954f130246c",
+    summary: "01a2beb7-93cf-7cb9-a5d5-c954f130246c",
+    occurredAt: "2026-12-28T10:04:00Z",
+    payload: { kind: "edge", relationType: "grounded-in" },
+  },
+];
+
+async function mountRelationEvents(operations: UiComponentContext["operations"]): Promise<HTMLElement> {
+  let el: HTMLElement | undefined;
+  await SharedReact.act(async () => {
+    el = mountReactComponent(EventsView, {
+      instanceId: "ev-rel-ru",
+      componentId: "page.events",
+      operations,
+      invoke: (name) => {
+        if (name === "events.list") return Promise.resolve({ items: REL_FALLBACK_ITEMS });
+        if (name === "events.catalog") return Promise.resolve({ items: CATALOG });
+        if (name === "graph.show") return Promise.resolve({ status: "unknown" });
+        return Promise.resolve({ items: [] });
+      },
+      signal: new AbortController().signal,
+      renderBlock: () => document.createElement("div"),
+      renderComponent: () => Promise.resolve(document.createElement("div")),
+      component: lookup,
+    });
+    await flush();
+  });
+  assert.ok(el);
+  document.body.appendChild(el);
+  return el;
+}
+
+void test("EventsView formats relation events using canonical relation and catalog labels instead of unavailable placeholder", async () => {
+  const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
+  const relOps = [...OPS, ...["statement", "use-case", "software-system", "task", "milestone"].map(loadEntityOp)];
+  try {
+    localStorage.setItem("madarch.language", "ru");
+    await bootLocalization({});
+    const el = await mountRelationEvents(relOps);
+    const titles = [...el.querySelectorAll('[data-testid="event-row"] td:nth-child(2) > div > div > :first-child')].map(
+      (n) => n.textContent,
+    );
+    assert.deepEqual(titles, [
+      "Основано на",
+      "Является частью",
+      "Принадлежит программной системе",
+      "Связь добавлена",
+      "Основано на",
+    ]);
+    assert.doesNotMatch(el.textContent, /Название недоступно/);
+    el.remove();
+  } finally {
+    document.body.innerHTML = "";
+    installLocalization(prior);
+    document.documentElement.lang = lang;
+    if (pref === null) localStorage.removeItem("madarch.language");
+    else localStorage.setItem("madarch.language", pref);
   }
 });
