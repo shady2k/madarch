@@ -4,12 +4,20 @@ import { graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
 import type { ExtensionDeclaration, Plugin, ServiceToken } from "@madarch/plugin-api";
 import { operationsFor, type EntityQuery } from "./operations.ts";
-export { readView, type ReadViewSpec } from "./operations.ts";
+export { describeRelationEndpoints, readView, type ReadViewSpec } from "./operations.ts";
 import type { IdPrefixOverrides } from "./id-prefix.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
-export { readListRows, rowSetHints } from "./list-rows.ts";
+export { rowSetHints } from "./list-rows.ts";
 export { entityId, keyRelation } from "./identity.ts";
-export { readOrderedList, readSnapshot, safeApply, type Edge, type Node, type Snapshot } from "./graph.ts";
+export {
+  readNodePage,
+  readOrderedList,
+  readSnapshot,
+  safeApply,
+  type Edge,
+  type Node,
+  type Snapshot,
+} from "./graph.ts";
 export { countActiveRelations, createRelationOps, filterRelations } from "./relation-ops.ts";
 interface Options {
   readonly resolveScope: (c: OperationContext) => Scope;
@@ -108,4 +116,5 @@ export {
   type IdPrefixOverrides,
 } from "./id-prefix.ts";
 
-export { readRelatedIds, relationScopeInput } from "./relation-scope.ts";
+export { readRelatedIds, relationScopeInput, verifyParentAccess } from "./relation-scope.ts";
+export { buildNodeListQuery, closedListSchema, listQueryProps } from "./list-query.ts";

@@ -4,8 +4,32 @@ import { platformEvents, queue, type PlatformEvents, type Queue } from "@madarch
 import type { Plugin } from "@madarch/plugin-api";
 import { stageAutomationEvents } from "./automation-events.ts";
 import { graphCommitted, stageGraphCommit } from "./live-events.ts";
+import { runNodePageQuery } from "./node-page.ts";
 import * as SQL from "./statements.ts";
 type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
+type Route = (tx: StorageTx, delivery: Parameters<Queue["stage"]>[1][number]) => Promise<boolean>;
+function routedQueue(broker: Queue, tx: StorageTx, route: Route): Queue {
+  const decisions = new Map<string, Promise<boolean>>();
+  return {
+    ...broker,
+    async stage(handle, deliveries) {
+      const selected = [];
+      for (const delivery of deliveries) {
+        const key =
+          delivery.subscriptionId === "translation.event"
+            ? `${delivery.subscriptionId}\0${delivery.event.workspaceId}`
+            : `${delivery.subscriptionId}\0${delivery.event.workspaceId}\0${delivery.event.topic}`;
+        let decision = decisions.get(key);
+        if (!decision) {
+          decision = route(tx, delivery);
+          decisions.set(key, decision);
+        }
+        if (await decision) selected.push(delivery);
+      }
+      if (selected.length) await broker.stage(handle, selected);
+    },
+  };
+}
 type Snapshot = { readonly revision: string; readonly items: readonly Justification[] };
 const MAX_CACHED_GRAPHS = 4;
 const MAX_CACHED_ROWS = 20_000;
@@ -107,6 +131,21 @@ function transactionReads(
     getByIds: async (ids) => (await tx.query(SQL.SELECT_BY_IDS, [graphId, [...ids]])).rows.map(toJustification),
   };
 }
+function receiptAccess(tx: StorageTx, graphId: string): Pick<GraphTransaction, "updateReceipt" | "receipt"> {
+  return {
+    async updateReceipt(requestId, payload) {
+      await tx.query("UPDATE madarch_graph_receipts SET payload = $3 WHERE graph_id = $1 AND request_id = $2", [
+        graphId,
+        requestId,
+        payload,
+      ]);
+    },
+    async receipt(requestId) {
+      const payload = (await tx.query(SQL.SELECT_RECEIPT, [graphId, requestId])).rows[0]?.payload;
+      return typeof payload === "string" ? payload : undefined;
+    },
+  };
+}
 function makeGraphTx(
   tx: StorageTx,
   handle: symbol,
@@ -132,16 +171,13 @@ function makeGraphTx(
         items.map((i) => i.revokedAt ?? null),
       ]);
     },
-    async receipt(requestId) {
-      const payload = (await tx.query(SQL.SELECT_RECEIPT, [graphId, requestId])).rows[0]?.payload;
-      return typeof payload === "string" ? payload : undefined;
-    },
-    async record(requestId, payload, events) {
+    ...receiptAccess(tx, graphId),
+    async record(requestId, payload, events, dispatch = events) {
       await tx.query(SQL.INSERT_RECEIPT, [graphId, requestId, payload]);
       if (!events?.length) return;
       await svc.eventLog?.append(handle, events);
       if (live) await stageGraphCommit(live, handle, graphId, requestId);
-      if (broker) await stageAutomationEvents(broker, handle, events, isEventRegistered);
+      if (broker) await stageAutomationEvents(broker, handle, dispatch ?? [], isEventRegistered);
     },
   };
 }
@@ -205,6 +241,7 @@ function createPgGraphStorage(
   broker?: Queue,
   isEventRegistered?: (topic: string) => boolean,
   live?: PlatformEvents,
+  route?: Route,
 ): GraphStorage {
   const readTx = async (sig: AbortSignal, sql: string, params: readonly unknown[]) =>
     (await query(svc, sig, sql, params)).map(toJustification);
@@ -212,7 +249,8 @@ function createPgGraphStorage(
     async transaction(scope, signal, work) {
       const res = await svc.transaction(signal, async (tx, handle) => {
         await tx.query(SQL.LOCK_GRAPH, ["madarch_graph", scope.graphId]);
-        await work(makeGraphTx(tx, handle, scope.graphId, svc, broker, isEventRegistered, live));
+        const routing = broker && route ? routedQueue(broker, tx, route) : broker;
+        await work(makeGraphTx(tx, handle, scope.graphId, svc, routing, isEventRegistered, live));
       });
       if (res.outcome === "rolled_back" && isRolledBackError(res.cause)) throw res.cause;
       return { outcome: res.outcome };
@@ -220,6 +258,16 @@ function createPgGraphStorage(
     read: createSnapshotReader(svc),
     ...countMethods(svc),
     readNodes: nodeReader(svc, readTx),
+    readNodePage: (scope, q, at, signal) =>
+      runNodePageQuery(
+        (sig, sql, params) => query(svc, sig, sql, params),
+        toJustification,
+        scope.graphId,
+        q,
+        at,
+        SQL_DATE,
+        signal,
+      ),
     readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
     getByIds: (scope, ids, signal) =>
       ids.length ? readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]) : Promise.resolve([]),
@@ -240,10 +288,16 @@ function createPgGraphStorage(
       svc.eventLog ? svc.eventLog.list({ workspaceId: sc.graphId, ...q }, sig) : Promise.resolve({ items: [] }),
   };
 }
+const migrationFailed = (error: unknown) =>
+  error instanceof MigrationChecksumMismatchError
+    ? error
+    : new Error("Graph storage migration failed", { cause: error });
+
 export function createPostgresGraphStorage(
   automationEvents = false,
   isEventRegistered?: (topic: string) => boolean,
   live = false,
+  route?: Route,
 ): Plugin {
   return {
     manifest: {
@@ -265,8 +319,7 @@ export function createPostgresGraphStorage(
         await run(SQL.LOOKUP_INDEX_MIGRATION_ID, SQL.LOOKUP_INDEX_MIGRATION_CHECKSUM, SQL.LOOKUP_DDL);
         await run(SQL.ID_PREFIX_INDEX_MIGRATION_ID, SQL.ID_PREFIX_INDEX_MIGRATION_CHECKSUM, SQL.ID_PREFIX_INDEX_DDL);
       } catch (error) {
-        if (error instanceof MigrationChecksumMismatchError) throw error;
-        throw new Error("Graph storage migration failed", { cause: error });
+        throw migrationFailed(error);
       }
       ctx.provide(
         graphStorage,
@@ -275,6 +328,7 @@ export function createPostgresGraphStorage(
           automationEvents ? ctx.get(queue) : undefined,
           isEventRegistered,
           live ? ctx.get(platformEvents) : undefined,
+          route,
         ),
       );
     },

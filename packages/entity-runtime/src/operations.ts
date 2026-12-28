@@ -6,6 +6,7 @@ import {
 } from "@madarch/contract-operations";
 import { deleteEntity } from "./delete.ts";
 import { entityDeleteInput, entityInputs, entityReadInput } from "./entity-inputs.ts";
+import { buildNodeListQuery } from "./list-query.ts";
 import { relationInputs } from "./relation-inputs.ts";
 import * as G from "./graph.ts";
 import { preparePatch, readNode, resolveWithLegacy } from "./legacy-key.ts";
@@ -93,13 +94,23 @@ export function readView(s: ReadViewSpec, node: object) {
   };
 }
 function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
-  const [off, lim] = [S.integer(i["offset"], 0, 0, 100000), S.integer(i["limit"], 100, 1, 500)];
+  const [off, lim] = [S.integer(i["offset"], 0, 0, Number.MAX_SAFE_INTEGER), S.integer(i["limit"], 100, 1, 500)];
   const [filters, h] = [Object.entries(S.record(i["where"] ?? {})), q?.toLowerCase()];
   const items = [...sn.nodes.values()]
     .filter((n) => n.entityType === s.prefix && filters.every(([f, v]) => Object.is(n[f], v)))
     .filter((n) => h === undefined || JSON.stringify(n).toLowerCase().includes(h))
     .sort((a, b) => a.id.localeCompare(b.id));
   return { items: items.slice(off, off + lim).map((item) => readView(s, item)), total: items.length };
+}
+async function listPaged(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access, c: OperationContext) {
+  if (!permitsEntityType(c.principal.types, s.prefix)) return { items: [], total: 0 };
+  if (rt.graph.queryNodes) {
+    const query = buildNodeListQuery(s.prefix, i);
+    const { items, total } = await G.readNodePage(rt.graph, a, query, (node) => readView(s, node));
+    return { items, total };
+  }
+  const { snapshot } = await G.load(rt, c, s.prefix);
+  return list(snapshot, s, i);
 }
 function resolve(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access) {
   const ro = S.parseOwner(s, i["ownerId"]);
@@ -150,9 +161,12 @@ async function confirm(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.A
   return conflict ? { outcome, conflict } : { outcome };
 }
 function endpointLabel(node: G.Node): string | undefined {
-  const title = ["title", "name", "label"]
+  const title = ["commitSubject", "title", "name", "label", "path"]
     .map((k) => node[k])
-    .find((v): v is string => typeof v === "string" && v.trim().length > 0);
+    .find(
+      (v): v is string =>
+        typeof v === "string" && v.trim().length > 0 && v.trim() !== node.id && v.trim() !== node.hash,
+    );
   const code = ["shortId", "identifier"]
     .map((k) => node[k])
     .find((v): v is string => typeof v === "string" && v.trim().length > 0);
@@ -161,7 +175,7 @@ function endpointLabel(node: G.Node): string | undefined {
     const cleanCode = code?.trim();
     return cleanCode && cleanCode !== clean ? `${clean} (${cleanCode})` : clean;
   }
-  return code?.trim();
+  return code?.trim() ?? (typeof node.hash === "string" ? node.hash.slice(0, 12) : undefined);
 }
 function enrichEdge(edge: G.Edge, nodes: ReadonlyMap<string, G.Node>, side: "toId" | "fromId"): G.Edge {
   const target = nodes.get(edge[side]);
@@ -176,6 +190,32 @@ function enrichEdge(edge: G.Edge, nodes: ReadonlyMap<string, G.Node>, side: "toI
     targetType: target.entityType,
     ...(label ? { label } : {}),
     ...(shortId ? { shortId } : {}),
+  };
+}
+export async function describeRelationEndpoints(
+  graph: G.Runtime["graph"],
+  scope: G.Access["scope"],
+  signal: AbortSignal,
+  outgoing: readonly G.Edge[],
+  incoming: readonly G.Edge[],
+  allowedTypes?: readonly string[],
+) {
+  const endpointIds = [
+    ...outgoing.map((edge) => `node:${edge.toId}`),
+    ...incoming.map((edge) => `node:${edge.fromId}`),
+  ];
+  const { nodes } = endpointIds.length
+    ? await G.readByIds(graph, scope, endpointIds, signal)
+    : { nodes: new Map<string, G.Node>() };
+
+  const readable =
+    allowedTypes && !allowedTypes.includes("*")
+      ? new Map([...nodes].filter(([, node]) => allowedTypes.includes(node.entityType)))
+      : nodes;
+  return {
+    outgoing: outgoing.map((edge) => enrichEdge(edge, readable, "toId")),
+    incoming: incoming.map((edge) => enrichEdge(edge, readable, "fromId")),
+    nodes,
   };
 }
 function findMissingDependencies(
@@ -211,15 +251,13 @@ async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationCo
   const { snapshot } = await G.load(rt, c, { edgeEndpointId: id });
   const rawOutgoing = touching(snapshot, id, "fromId");
   const rawIncoming = touching(snapshot, id, "toId");
-  const endpointIds = [
-    ...rawOutgoing.map((edge) => `node:${edge.toId}`),
-    ...rawIncoming.map((edge) => `node:${edge.fromId}`),
-  ];
-  const { nodes } = endpointIds.length
-    ? await G.readByIds(rt.graph, a.scope, endpointIds, a.signal)
-    : { nodes: new Map<string, G.Node>() };
-  const outgoing = rawOutgoing.map((edge) => enrichEdge(edge, nodes, "toId"));
-  const incoming = rawIncoming.map((edge) => enrichEdge(edge, nodes, "fromId"));
+  const { outgoing, incoming, nodes } = await describeRelationEndpoints(
+    rt.graph,
+    a.scope,
+    a.signal,
+    rawOutgoing,
+    rawIncoming,
+  );
   const missingDependencies = findMissingDependencies(s, rawOutgoing, rawIncoming, nodes);
   return {
     entity: readView(s, entity),
@@ -289,7 +327,10 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
     },
     op(rt, s, "resolve", "read", inputs.resolve, (i, a) => resolve(rt, s, i, a)),
     op(rt, s, "get", "read", inputs.get, (i, a, c) => get(rt, s, a, c, S.string(i["id"]))),
-    { ...full(rt, s, "list", inputs.list, (i, sn) => list(sn, s, i)), collection: collection(s) },
+    {
+      ...op(rt, s, "list", "read", inputs.list, (i, a, c) => listPaged(rt, s, i, a, c)),
+      collection: collection(s),
+    },
     full(rt, s, "search", inputs.search, (i, sn) => list(sn, s, i, S.string(i["query"]))),
     op(rt, s, "create", "write", inputs.create, writeHandler(rt, s, false)),
     op(rt, s, "upsert", "write", inputs.upsert, writeHandler(rt, s, true)),

@@ -179,10 +179,16 @@ function archifyRelationship(entity: string, link: { readonly target: string; re
   };
 }
 
+function isSelfRelation(prefix: string, entity: string, target: string): boolean {
+  return kindName(target) === prefix || identifier(target, "related") === entity;
+}
+
 function buildArchifyErdSchema(input: DiagramInput): string {
   const entity = identifier(input.prefix, "entity");
-  const links = relationTargets(input.prefix, input.schema, input.relations);
-  const related = [...new Set(links.map((link) => link.target))].filter((t) => identifier(t, "related") !== entity);
+  const links = relationTargets(input.prefix, input.schema, input.relations).filter(
+    (link) => !isSelfRelation(input.prefix, entity, link.target),
+  );
+  const related = [...new Set(links.map((link) => link.target))];
   const entities = [
     {
       id: entity,

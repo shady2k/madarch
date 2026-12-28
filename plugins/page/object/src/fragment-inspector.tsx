@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
   record,
   targetHref,
@@ -61,7 +61,7 @@ function describeSource(raw: unknown, row: unknown, label: string): FragmentSour
   return { label, targetId, excerpt: { path, commitSha, sourceId: targetId, statementId } };
 }
 
-export function fragmentSources(rows: readonly unknown[], address?: FragmentAddress): FragmentSource[] {
+function fragmentSources(rows: readonly unknown[], address?: FragmentAddress): FragmentSource[] {
   const sources = new Map<string, FragmentSource>();
   for (const row of rows) {
     if (!matches(row, address)) continue;
@@ -125,16 +125,18 @@ function SourceLink({ context, source }: { readonly context: UiComponentContext;
   );
 }
 
-export function FragmentEvidence({
+function FragmentEvidence({
   context,
   sources,
+  label = t("fragment-evidence"),
 }: {
   readonly context: UiComponentContext;
   readonly sources: readonly FragmentSource[];
+  readonly label?: string;
 }): ReactElement {
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   return (
-    <Disclosure appearance="plain" label={t("fragment-evidence")} defaultOpen>
+    <Disclosure appearance="plain" label={label} defaultOpen>
       {sources.length ? (
         <ul>
           {sources.map((source) => (
@@ -148,6 +150,17 @@ export function FragmentEvidence({
       )}
     </Disclosure>
   );
+}
+
+export function CardEvidence({
+  context,
+  model,
+}: {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+}): ReactElement | null {
+  const sources = fragmentSources(model.fragmentStatements ?? []);
+  return sources.length ? <FragmentEvidence context={context} sources={sources} label={t("card-sources")} /> : null;
 }
 
 function parseReference(raw: unknown) {
@@ -226,9 +239,16 @@ export function FragmentInspector({
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const backButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (window.matchMedia("(width < 741px)").matches) {
+      backButton.current?.focus({ preventScroll: true });
+      backButton.current?.scrollIntoView({ block: "start" });
+    }
+  }, [address]);
   return (
-    <section data-region="fragment-inspector">
-      <Button variant="ghost" onClick={onBack}>
+    <section data-region="fragment-inspector" className="flex flex-col gap-3">
+      <Button ref={backButton} variant="ghost" onClick={onBack}>
         ← {t("all-card-relations")}
       </Button>
       {address.order ? (

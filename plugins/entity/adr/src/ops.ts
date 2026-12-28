@@ -1,6 +1,9 @@
 import {
+  buildNodeListQuery,
+  describeRelationEndpoints,
   effectiveIdPrefix,
   nextIdentifier,
+  readNodePage,
   readOrderedList,
   unpackCreate,
   withIdentifierLock,
@@ -56,19 +59,34 @@ const getOp = (rt: EntityRuntime): OperationSpec => ({
     const id = (raw as { id: string }).id;
     const entity = (await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${id}`])).snapshot.entities.get(id);
     if (!entity) return null;
-    const { snapshot: sn } = await loadSnapshot<AdrEntity>(rt, ctx, "adr", { edgeEndpointId: id });
-    return {
-      entity,
-      outgoing: filterRelations(sn, { entityId: id, direction: "out", includeInactive: false }),
-      incoming: filterRelations(sn, { entityId: id, direction: "in", includeInactive: false }),
-    };
+    const { snapshot, scope, signal } = await loadSnapshot<AdrEntity>(rt, ctx, "adr", { edgeEndpointId: id });
+    const { outgoing, incoming } = await describeRelationEndpoints(
+      rt.backend,
+      scope,
+      signal,
+      filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
+      filterRelations(snapshot, { entityId: id, direction: "in", includeInactive: false }),
+      ctx.principal.types,
+    );
+    return { entity, outgoing, incoming };
   },
 });
 async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
-  const input = withPage(raw as Partial<AdrListInput>);
+  const input = withPage(raw as Partial<AdrListInput> & Record<string, unknown>);
   const access = checkedScope(rt, ctx);
   const types = ctx.principal.types;
   if (types && !types.includes("*") && !types.includes("adr")) return { items: [], total: 0 };
+  if (rt.backend.queryNodes && input.tag === undefined) {
+    const items = [
+      ...(input.status !== undefined ? [{ op: "eq" as const, field: "status", value: input.status }] : []),
+      ...(input.identifier !== undefined ? [{ op: "eq" as const, field: "identifier", value: input.identifier }] : []),
+    ];
+    const extraFilter = items.length ? { op: "and" as const, items } : undefined;
+    const query = buildNodeListQuery("adr", input, extraFilter);
+    const result = await readNodePage(rt.backend, access, query, (node) => node as unknown as AdrEntity);
+    rt.assertActive();
+    return result;
+  }
   const result = await readOrderedList(
     rt.backend,
     access,

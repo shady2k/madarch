@@ -148,7 +148,11 @@ async function acceptsTranslation(
   fields: readonly string[] | undefined,
   signal: AbortSignal,
 ) {
-  return fields === undefined || (await b.translationEligible?.(event, fields, signal)) !== false;
+  return (
+    event.topic === "graph.batch.committed" ||
+    fields === undefined ||
+    (await b.translationEligible?.(event, fields, signal)) !== false
+  );
 }
 
 async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {

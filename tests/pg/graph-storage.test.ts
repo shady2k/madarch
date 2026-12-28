@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { graph, graphStorage, type Graph, type Scope, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
-import { storage } from "../../packages/contracts/storage/src/index.ts";
+import { storage, type Storage } from "../../packages/contracts/storage/src/index.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
@@ -439,33 +439,31 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
     async setup(ctx: Parameters<typeof innerPg.setup>[0]) {
       await innerPg.setup({
         ...ctx,
-        provide(token, value) {
+        provide(token, value, forConsumer) {
           if (token === storage) {
-            const pgStorage = value as ReturnType<typeof ctx.get<typeof storage>>;
-            if (pgStorage) {
-              ctx.provide(token, {
-                ...pgStorage,
-                transaction(sig, work) {
-                  return pgStorage.transaction(sig, (tx, handle) =>
-                    work(
-                      {
-                        ...tx,
-                        async query(sql, params) {
-                          queryCount++;
-                          const res = await tx.query(sql, params);
-                          returnedRows += res.rows.length;
-                          return res;
-                        },
+            const pgStorage = value as Storage;
+            const wrapped: Storage = {
+              ...pgStorage,
+              transaction(sig, work) {
+                return pgStorage.transaction(sig, (tx, handle) =>
+                  work(
+                    {
+                      ...tx,
+                      async query(sql, params) {
+                        queryCount++;
+                        const res = await tx.query(sql, params);
+                        returnedRows += res.rows.length;
+                        return res;
                       },
-                      handle,
-                    ),
-                  );
-                },
-              } as typeof value);
-              return;
-            }
+                    },
+                    handle,
+                  ),
+                );
+              },
+            };
+            return ctx.provide(token, wrapped as typeof value, forConsumer);
           }
-          ctx.provide(token, value);
+          return ctx.provide(token, value, forConsumer);
         },
       });
     },

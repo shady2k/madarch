@@ -8,7 +8,7 @@ export const LOCK_GRAPH = "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($
 export const SELECT_BY_IDS =
   "SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND id = ANY($2::text[])";
 const TEXT_DATE_RE = "^[A-Za-z]{3,9}[[:space:]]+[0-9]{1,2},?[[:space:]]+[0-9]{4}$";
-const sqlTimeCond = (col: string, dateIdx: number, op: string, atIdx: number) => {
+export const sqlTimeCond = (col: string, dateIdx: number, op: string, atIdx: number) => {
   // Keep a ±1 day UTC bound around text dates so every IANA/DST/historical offset
   // (including multi-hour fallbacks like Antarctica/Casey) stays in the SQL superset
   // and JS Date.parse / isVisible remains the single authority matching read-by-ids.

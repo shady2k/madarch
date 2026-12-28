@@ -56,7 +56,9 @@ function buildSchema(
 
 function extractTitle(entity: Readonly<Record<string, unknown>>, titleField: string, fallback: string): string {
   const hit = [titleField, "title", "name"].map((k) => entity[k]).find((v) => typeof v === "string" && v.trim());
-  return recordTitle("page.object", hit, fallback);
+  // Imported Markdown headings may escape ASCII punctuation.
+  const title = typeof hit === "string" ? hit.replace(/\\([!-/:-@[-`{-~])/g, "$1") : hit;
+  return recordTitle("page.object", title, fallback);
 }
 
 function extractProperties(

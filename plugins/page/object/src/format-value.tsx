@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type {
   JsonValue,
   UiButtonProps,
@@ -34,21 +34,30 @@ function renderMarkdown(
   format: string,
   source: string,
   title: string | undefined,
+  titleAction?: ReactNode,
 ): ReactElement {
-  const reading = renderReading(context, format, source);
+  return withSectionTitle(context, renderReading(context, format, source), title, titleAction);
+}
+
+function withSectionTitle(
+  context: UiComponentContext,
+  reading: ReactElement,
+  title: string | undefined,
+  titleAction?: ReactNode,
+): ReactElement {
   if (!title || (context.hasReactComponent && !context.hasReactComponent("ui.page-header"))) return reading;
   const PageHeader = context.component("ui.page-header");
   const Stack = context.hasReactComponent?.("ui.stack") ? context.component<UiStackProps>("ui.stack") : undefined;
   if (Stack)
     return (
       <Stack gap={1.5}>
-        <PageHeader variant="section" title={title} />
+        <PageHeader variant="section" title={title} actions={titleAction} />
         {reading}
       </Stack>
     );
   return (
     <section className="flex flex-col gap-1.5">
-      <PageHeader variant="section" title={title} />
+      <PageHeader variant="section" title={title} actions={titleAction} />
       {reading}
     </section>
   );
@@ -124,13 +133,20 @@ function renderListValue(
   title: string | undefined,
   onStep?: (id: string, order: number) => void,
   activeStep?: string,
+  titleAction?: ReactNode,
 ): ReactElement {
   if (format === "step-list" && onStep) {
     const rows = parseJsonArray(source);
-    if (rows?.length) return <SelectableSteps context={context} rows={rows} onStep={onStep} activeStep={activeStep} />;
+    if (rows?.length) {
+      return withSectionTitle(
+        context,
+        <SelectableSteps context={context} rows={rows} onStep={onStep} activeStep={activeStep} />,
+        title,
+      );
+    }
   }
   const md = format === "label-list" ? formatLabelListMarkdown(source) : formatStepListMarkdown(source);
-  return renderMarkdown(context, "markdown", md ?? source, title);
+  return renderMarkdown(context, "markdown", md ?? source, title, titleAction);
 }
 
 const EMBEDDED_FORMATS = ["mermaid", "archify", "likec4", "sequence"] as const;
@@ -223,6 +239,7 @@ export function FormatValue({
   format,
   value,
   title,
+  titleAction,
   strict,
   onMissingComponent,
   onStep,
@@ -234,6 +251,7 @@ export function FormatValue({
   readonly format: string;
   readonly value: JsonValue;
   readonly title?: string;
+  readonly titleAction?: ReactNode;
   readonly strict?: boolean;
   readonly onStep?: ((id: string, order: number) => void) | undefined;
   readonly activeStep?: string | undefined;
@@ -247,16 +265,10 @@ export function FormatValue({
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent);
   }
   if (format === "label-list" || format === "step-list") {
-    const list = renderListValue(context, format, source, title, onStep, activeStep);
+    const list = renderListValue(context, format, source, title, onStep, activeStep, titleAction);
     return sequenceList(context, list, sequenceParticipants, source);
   }
-  return renderProse(context, format, source, title);
-}
-
-function renderProse(context: UiComponentContext, format: string, source: string, title?: string) {
-  return format === "markdown"
-    ? renderMarkdown(context, format, source, title)
-    : renderReading(context, format, source);
+  return renderMarkdown(context, format, source, title, titleAction);
 }
 
 function stepText(row: Record<string, unknown>): string {

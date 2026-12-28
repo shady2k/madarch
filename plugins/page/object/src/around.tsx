@@ -169,23 +169,20 @@ function AroundGroupItems({
   );
 }
 
-function RelationRows({
-  context,
-  items,
-  badge,
-  list,
-}: {
+interface RelationRowsProps {
   readonly context: UiComponentContext;
   readonly items: readonly UiObjectRelation[];
   readonly badge: string | undefined;
   readonly list?: GroupListLink | undefined;
-}) {
+}
+
+function RelationRows({ context, items, badge, list }: RelationRowsProps) {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <ul className="m-0 list-none space-y-1 p-0">
       {items.map((rel, idx) => (
-        <li key={`${rel.target.id}:${String(idx)}`} className="flex min-w-0 flex-wrap items-baseline gap-2 text-small">
+        <li key={`${rel.target.id}:${String(idx)}`} className="flex min-w-0 items-baseline gap-2 text-small">
           {idx === 0 && list ? (
             <Button
               variant="outline"
@@ -197,10 +194,13 @@ function RelationRows({
             >
               {badge ?? t("open-list")}
             </Button>
-          ) : badge ? (
+          ) : idx === 0 && badge ? (
             <Badge variant="outline">{badge}</Badge>
           ) : null}
-          <a href={targetHref({ kind: "object", ref: rel.target })} className="text-ink underline underline-offset-2">
+          <a
+            href={targetHref({ kind: "object", ref: rel.target })}
+            className="min-w-0 flex-1 text-ink underline underline-offset-2 [overflow-wrap:anywhere]"
+          >
             {rel.label}
           </a>
         </li>
@@ -359,7 +359,6 @@ interface AroundPanelProps {
 
 function AroundPanel({ context, model, groups, queryHrefs, linkAction }: AroundPanelProps) {
   const [graphOpen, setGraphOpen] = useState(false);
-  if (!groups.length && !linkAction) return null;
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const canDiagram = groups.length > 0 && context.hasReactComponent?.("ui.diagram-frame") === true;
   const toggle = () => {
@@ -379,6 +378,7 @@ function AroundPanel({ context, model, groups, queryHrefs, linkAction }: AroundP
         }
       />
       {canDiagram && graphOpen ? <AroundDiagram context={context} title={model.title} groups={groups} /> : null}
+      {!groups.length ? <p className="m-0 text-small text-muted">{t("no-relations")}</p> : null}
       <AroundGroupRows
         sections={model.schema.relationSections}
         context={context}

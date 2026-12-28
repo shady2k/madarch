@@ -9,8 +9,9 @@ import {
   type GraphStorage,
 } from "@madarch/contract-graph";
 import type { Justification as J, Query, Scope } from "@madarch/contract-graph";
-import { checkScope, write, type Fact } from "./write.ts";
+import { batchTranslationProgress, checkScope, listBatchTranslationTargets, write, type Fact } from "./write.ts";
 import { atomicGraphStorage } from "./atomic.ts";
+import { queryNodePage } from "./node-page.ts";
 import { isVisible } from "./placement.ts";
 type CursorEntry = {
   readonly scopeKey: string;
@@ -227,10 +228,13 @@ function createBackend(storage: GraphStorage, allows: Parameters<typeof write>[1
   return {
     atomic,
     read: (sc, q, sig) => readPage(st, cs, sc, q, sig),
+    queryNodes: (sc, q, sig) => queryNodePage(st, sc, q, sig),
     countNodes: (sc, types, at, sig) => runScoped(sc, sig, () => Promise.resolve(st.countNodes?.(sc, types, at, sig))),
     countNodesWithRevision: (sc, types, at, sig) =>
       runScoped(sc, sig, () => Promise.resolve(st.countNodesWithRevision?.(sc, types, at, sig))),
     listEvents: (sc, q, sig) => runScoped(sc, sig, async () => (await st.listEvents?.(sc, q, sig)) ?? { items: [] }),
+    ...batchTranslationProgress(storage),
+    listBatchTranslationTargets: listBatchTranslationTargets(storage),
     apply: write(st, allows, inAtomic),
   };
 }
