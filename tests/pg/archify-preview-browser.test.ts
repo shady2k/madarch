@@ -49,7 +49,12 @@ void test("Archify preview renders an ERD in the diagram page", { timeout: 110_0
         ),
         204,
       );
-      await page.navigate(`${server.url}/?ui=ru#collection/diagram.list/dgm-archify`);
+      await page.evalJs(`localStorage.setItem("madarch.language", "ru")`);
+      await page.navigate(`${server.url}/?ui=ru#catalog?type=requirement.list`);
+      const engine = `[...document.querySelectorAll('[data-testid="diagram-engine-switch"] button')].find(button => button.textContent.trim() === 'Archify')`;
+      await page.setViewport(1440, 900);
+      await page.waitFor(engine, 75_000);
+      await page.waitFor(`(() => { const button = ${engine}; if (!button) return false; button.click(); return true; })()`);
       for (const [width, height] of [
         [1440, 900],
         [390, 844],
@@ -57,7 +62,7 @@ void test("Archify preview renders an ERD in the diagram page", { timeout: 110_0
         await page.setViewport(width, height);
         await page.evalJs(`document.documentElement.dataset.theme = 'dark'`);
         await page
-          .waitFor(`document.querySelector('iframe[title="Archify"]')?.srcdoc.includes('<svg')`, 75_000)
+          .waitFor(`document.querySelector('[data-testid="type-schema-diagram"] iframe[title="Archify"]')?.srcdoc.includes('<svg')`, 75_000)
           .catch(async (cause: unknown) => {
             const visible = await page.evalJs<string>(`document.body.innerText.slice(0, 500)`);
             throw new Error(`Archify iframe did not appear. Page: ${visible}`, { cause });
