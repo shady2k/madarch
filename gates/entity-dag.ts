@@ -235,6 +235,17 @@ const SOURCE_REQUIRED_TYPES = new Set([
   "milestone",
   "review-finding",
   "practice",
+  "design-frame",
+  "ui-component",
+  "document",
+  "technology",
+  "skill",
+  "hypothesis",
+  "account",
+  "adr",
+  "diagram",
+  "glossary-term",
+  "rule",
 ]);
 
 function checkSources(item: Declaration, report: (item: Declaration, message: string) => void): void {

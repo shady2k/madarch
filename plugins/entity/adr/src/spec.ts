@@ -1,3 +1,4 @@
+import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { t } from "./messages.ts";
 import { countActiveRelations, readView } from "@madarch/entity-runtime";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
@@ -96,6 +97,7 @@ export const ADR_TYPE_RULE = Object.freeze({
   kind: "doc.adr",
   title: t("title"),
   owner: "adr",
+  sources: [internalEntityCatalogSource] as const,
   prefix: "adr",
   createIdPrefix: "ADR",
   idPrefix: "ADR",
