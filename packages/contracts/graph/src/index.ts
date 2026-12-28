@@ -155,7 +155,12 @@ export interface GraphStorage {
   ): Promise<readonly Justification[]>;
   readEdges?(scope: Scope, endpointId: string, signal: AbortSignal): Promise<readonly Justification[]>;
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;
-  getByIdPrefix?(scope: Scope, prefix: string, signal: AbortSignal): Promise<readonly Justification[]>;
+  getByIdPrefix?(
+    scope: Scope,
+    prefix: string,
+    signal: AbortSignal,
+    page?: { readonly limit: number; readonly afterId?: string },
+  ): Promise<readonly Justification[]>;
   listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
 }
 /** Owner prepares a batch from current facts under the graph's write lock. */

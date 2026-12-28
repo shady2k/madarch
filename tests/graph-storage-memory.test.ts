@@ -53,3 +53,77 @@ void test("graph-storage-memory exposes seeded items scoped by graphId", async (
     await kernel.stop();
   }
 });
+
+void test("graph-storage-memory paginates idPrefix with cursor and preserves asOf filtering", async () => {
+  const kernel = createKernel({
+    plugins: [
+      createMemoryGraphStorage({
+        graphId: "mem-prefix",
+        items: [
+          { id: "node:03", fact: { kind: "node", value: { id: "03" } }, validFrom: "2026-01-01T00:00:00Z" },
+          {
+            id: "node:01",
+            fact: { kind: "node", value: { id: "01" } },
+            validFrom: "2026-01-01T00:00:00Z",
+            revokedAt: "2026-05-01T00:00:00Z",
+          },
+          { id: "node:04", fact: { kind: "node", value: { id: "04" } }, validFrom: "2026-01-01T00:00:00Z" },
+          { id: "node:02", fact: { kind: "node", value: { id: "02" } }, validFrom: "2026-01-01T00:00:00Z" },
+          { id: "other:01", fact: { kind: "node", value: { id: "o1" } }, validFrom: "2026-01-01T00:00:00Z" },
+        ],
+      }),
+      createGraph(),
+    ],
+    grants: MEMORY_GRANTS,
+  });
+  await kernel.start();
+  try {
+    await kernel.use(graph, async (svc) => {
+      const sc = { graphId: "mem-prefix", subject: "alice", revision: "1" };
+      const p1 = await svc.read(
+        sc,
+        { idPrefix: "node:", limit: 1, asOf: "2026-06-01T00:00:00Z", includeJustifications: true },
+        new AbortController().signal,
+      );
+      assert.deepEqual(
+        p1.items.map((item) => (item as { id: string }).id),
+        ["node:02"],
+      );
+      assert.ok(p1.cursor);
+
+      const p2 = await svc.read(
+        sc,
+        { idPrefix: "node:", limit: 1, cursor: p1.cursor, asOf: "2026-06-01T00:00:00Z", includeJustifications: true },
+        new AbortController().signal,
+      );
+      assert.deepEqual(
+        p2.items.map((item) => (item as { id: string }).id),
+        ["node:03"],
+      );
+      assert.ok(p2.cursor);
+
+      const p3 = await svc.read(
+        sc,
+        { idPrefix: "node:", limit: 1, cursor: p2.cursor, asOf: "2026-06-01T00:00:00Z", includeJustifications: true },
+        new AbortController().signal,
+      );
+      assert.deepEqual(
+        p3.items.map((item) => (item as { id: string }).id),
+        ["node:04"],
+      );
+      assert.equal(p3.cursor, undefined);
+
+      const beforeRevoke = await svc.read(
+        sc,
+        { idPrefix: "node:", limit: 1, asOf: "2026-02-01T00:00:00Z", includeJustifications: true },
+        new AbortController().signal,
+      );
+      assert.deepEqual(
+        beforeRevoke.items.map((item) => (item as { id: string }).id),
+        ["node:01"],
+      );
+    });
+  } finally {
+    await kernel.stop();
+  }
+});

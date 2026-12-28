@@ -223,12 +223,19 @@ function createPgGraphStorage(
     readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
     getByIds: (scope, ids, signal) =>
       ids.length ? readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]) : Promise.resolve([]),
-    getByIdPrefix: (scope, prefix, signal) => {
+    getByIdPrefix: (scope, prefix, signal, page) => {
       if (!prefix.length) return Promise.resolve([]);
       const upper = prefixUpperBound(prefix);
-      return upper === null
-        ? readTx(signal, SQL.SELECT_BY_ID_PREFIX_OPEN, [scope.graphId, prefix])
-        : readTx(signal, SQL.SELECT_BY_ID_PREFIX, [scope.graphId, prefix, upper]);
+      const limit = page?.limit ?? null;
+      const afterId = page?.afterId;
+      if (upper === null) {
+        return afterId === undefined
+          ? readTx(signal, SQL.SELECT_BY_ID_PREFIX_OPEN, [scope.graphId, prefix, limit])
+          : readTx(signal, SQL.SELECT_BY_ID_PREFIX_OPEN_AFTER, [scope.graphId, prefix, afterId, limit]);
+      }
+      return afterId === undefined
+        ? readTx(signal, SQL.SELECT_BY_ID_PREFIX, [scope.graphId, prefix, upper, limit])
+        : readTx(signal, SQL.SELECT_BY_ID_PREFIX_AFTER, [scope.graphId, prefix, afterId, upper, limit]);
     },
     listEvents: (sc, q, sig) =>
       svc.eventLog ? svc.eventLog.list({ workspaceId: sc.graphId, ...q }, sig) : Promise.resolve({ items: [] }),

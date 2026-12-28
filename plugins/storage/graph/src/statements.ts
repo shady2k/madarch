@@ -8,9 +8,13 @@ export const LOCK_GRAPH = "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($
 export const SELECT_BY_IDS =
   "SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND id = ANY($2::text[])";
 export const SELECT_BY_ID_PREFIX =
-  'SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND id COLLATE "C" >= $2 AND id COLLATE "C" < $3 ORDER BY id COLLATE "C"';
+  'SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND id COLLATE "C" >= $2 AND id COLLATE "C" < $3 ORDER BY id COLLATE "C" LIMIT $4';
+export const SELECT_BY_ID_PREFIX_AFTER =
+  'SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND id COLLATE "C" >= $2 AND id COLLATE "C" > $3 AND id COLLATE "C" < $4 ORDER BY id COLLATE "C" LIMIT $5';
 export const SELECT_BY_ID_PREFIX_OPEN =
-  'SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND id COLLATE "C" >= $2 ORDER BY id COLLATE "C"';
+  'SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND id COLLATE "C" >= $2 ORDER BY id COLLATE "C" LIMIT $3';
+export const SELECT_BY_ID_PREFIX_OPEN_AFTER =
+  'SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND id COLLATE "C" >= $2 AND id COLLATE "C" > $3 ORDER BY id COLLATE "C" LIMIT $4';
 export const UPSERT_BATCH =
   "INSERT INTO madarch_graph_justifications (graph_id, id, fact, valid_from, revoked_at) SELECT $1, t.id, t.fact::jsonb, t.valid_from, t.revoked_at FROM unnest($2::text[], $3::text[], $4::text[], $5::text[]) AS t(id, fact, valid_from, revoked_at) ON CONFLICT (graph_id, id) DO UPDATE SET fact = EXCLUDED.fact, valid_from = EXCLUDED.valid_from, revoked_at = EXCLUDED.revoked_at";
 export const SELECT_RECEIPT = "SELECT payload FROM madarch_graph_receipts WHERE graph_id = $1 AND request_id = $2";

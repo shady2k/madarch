@@ -281,8 +281,16 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
     },
     read: (scope) => Promise.resolve([...(rows.get(scope.graphId)?.values() ?? [])]),
     getByIds: ({ graphId }, ids) => Promise.resolve(ids.flatMap((id) => rows.get(graphId)?.get(id) ?? [])),
-    getByIdPrefix: ({ graphId }, prefix) =>
-      Promise.resolve([...(rows.get(graphId)?.values() ?? [])].filter((r) => r.id.startsWith(prefix))),
+    getByIdPrefix: ({ graphId }, prefix, _signal, page) => {
+      if (!prefix.length) return Promise.resolve([]);
+      const items = [...(rows.get(graphId)?.values() ?? [])]
+        .filter((r) => r.id.startsWith(prefix))
+        .sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
+      const afterId = page?.afterId;
+      const after = afterId === undefined ? undefined : Buffer.from(afterId);
+      const filtered = after ? items.filter((r) => Buffer.compare(Buffer.from(r.id), after) > 0) : items;
+      return Promise.resolve(page?.limit !== undefined ? filtered.slice(0, page.limit) : filtered);
+    },
     listEvents: (scope, q) => Promise.resolve(queryEvents(events.get(scope.graphId), q)),
   };
 }

@@ -425,13 +425,13 @@ void test("postgres idPrefix lookup uses the C-collated B-tree range index under
       const res = await store.transaction(NO_ABORT(), async (tx) => {
         await tx.query("SET LOCAL plan_cache_mode = force_generic_plan");
         await tx.query(
-          `PREPARE p_id_prefix (text, text, text) AS
+          `PREPARE p_id_prefix (text, text, text, int) AS
           SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
           WHERE graph_id = $1 AND id COLLATE "C" >= $2 AND id COLLATE "C" < $3
-          ORDER BY id COLLATE "C"`,
+          ORDER BY id COLLATE "C" LIMIT $4`,
         );
         const { rows } = await tx.query(
-          `EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) EXECUTE p_id_prefix('${sc.graphId}', '${missingPrefix}', '${missingUpper}')`,
+          `EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) EXECUTE p_id_prefix('${sc.graphId}', '${missingPrefix}', '${missingUpper}', 2)`,
         );
         await tx.query("DEALLOCATE p_id_prefix");
         return rows.map((row) => String(row["QUERY PLAN"])).join("\n");
@@ -446,6 +446,116 @@ void test("postgres idPrefix lookup uses the C-collated B-tree range index under
       assert.ok(!plan.includes("Seq Scan"), `Unexpected Seq Scan:\n${plan}`);
       assert.ok(!plan.includes("Rows Removed by Filter"), `Unexpected full-graph filter:\n${plan}`);
       assert.ok(plan.includes("rows=0 loops=1"), `Expected 0 rows for missing prefix:\n${plan}`);
+    });
+
+    // Wide existing prefix ("node:" with 50,000 matching rows): keyset pagination + asOf + generic plans.
+    const wideP1 = await g.read(sc, { idPrefix: "node:", limit: 1, includeJustifications: true }, NO_ABORT());
+    assert.deepEqual(
+      wideP1.items.map((item) => (item as { id: string }).id),
+      ["node:000001"],
+    );
+    assert.ok(wideP1.cursor, "Expected cursor after page 1 on wide prefix");
+    const wideP2 = await g.read(
+      sc,
+      { idPrefix: "node:", limit: 1, cursor: wideP1.cursor, includeJustifications: true },
+      NO_ABORT(),
+    );
+    assert.deepEqual(
+      wideP2.items.map((item) => (item as { id: string }).id),
+      ["node:000002"],
+    );
+    assert.ok(wideP2.cursor, "Expected cursor after page 2 on wide prefix");
+
+    await g.apply(
+      sc,
+      "revoke-first-two",
+      [
+        { kind: "revoke", value: { id: "node:000001", revokedAt: "2026-06-01T00:00:00Z" } },
+        { kind: "revoke", value: { id: "node:000002", revokedAt: "2026-06-01T00:00:00Z" } },
+      ],
+      NO_ABORT(),
+    );
+    const asOfAfterP1 = await g.read(
+      sc,
+      { idPrefix: "node:", limit: 1, asOf: "2026-06-01T00:00:00Z", includeJustifications: true },
+      NO_ABORT(),
+    );
+    assert.deepEqual(
+      asOfAfterP1.items.map((item) => (item as { id: string }).id),
+      ["node:000003"],
+    );
+    assert.ok(asOfAfterP1.cursor);
+    const asOfAfterP2 = await g.read(
+      sc,
+      {
+        idPrefix: "node:",
+        limit: 1,
+        cursor: asOfAfterP1.cursor,
+        asOf: "2026-06-01T00:00:00Z",
+        includeJustifications: true,
+      },
+      NO_ABORT(),
+    );
+    assert.deepEqual(
+      asOfAfterP2.items.map((item) => (item as { id: string }).id),
+      ["node:000004"],
+    );
+    const asOfBeforeP1 = await g.read(
+      sc,
+      { idPrefix: "node:", limit: 1, asOf: "2026-02-01T00:00:00Z", includeJustifications: true },
+      NO_ABORT(),
+    );
+    assert.deepEqual(
+      asOfBeforeP1.items.map((item) => (item as { id: string }).id),
+      ["node:000001"],
+    );
+
+    await withStorage("madarch_id_prefix_wide_explain", 1, async (store) => {
+      const res = await store.transaction(NO_ABORT(), async (tx) => {
+        await tx.query("SET LOCAL plan_cache_mode = force_generic_plan");
+        await tx.query(
+          `PREPARE p_wide_first (text, text, text, int) AS
+          SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
+          WHERE graph_id = $1 AND id COLLATE "C" >= $2 AND id COLLATE "C" < $3
+          ORDER BY id COLLATE "C" LIMIT $4`,
+        );
+        const firstRows = (
+          await tx.query(
+            `EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) EXECUTE p_wide_first('${sc.graphId}', 'node:', 'node;', 2)`,
+          )
+        ).rows
+          .map((row) => String(row["QUERY PLAN"]))
+          .join("\n");
+        await tx.query("DEALLOCATE p_wide_first");
+
+        await tx.query(
+          `PREPARE p_wide_next (text, text, text, text, int) AS
+          SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
+          WHERE graph_id = $1 AND id COLLATE "C" >= $2 AND id COLLATE "C" > $3 AND id COLLATE "C" < $4
+          ORDER BY id COLLATE "C" LIMIT $5`,
+        );
+        const nextRows = (
+          await tx.query(
+            `EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT) EXECUTE p_wide_next('${sc.graphId}', 'node:', 'node:000001', 'node;', 2)`,
+          )
+        ).rows
+          .map((row) => String(row["QUERY PLAN"]))
+          .join("\n");
+        await tx.query("DEALLOCATE p_wide_next");
+        return { firstRows, nextRows };
+      });
+      assert.equal(res.outcome, "committed");
+      for (const [label, plan] of [
+        ["wide_first", res.value.firstRows],
+        ["wide_next", res.value.nextRows],
+      ] as const) {
+        console.info(`[${label}]\n${plan}`);
+        assert.ok(plan.includes("Limit"), `Expected Limit in ${label}:\n${plan}`);
+        assert.ok(plan.includes("madarch_graph_id_prefix_c"), `Expected index scan in ${label}:\n${plan}`);
+        assert.ok(!plan.includes("Seq Scan"), `Unexpected Seq Scan in ${label}:\n${plan}`);
+        assert.ok(!plan.includes("Rows Removed by Filter"), `Unexpected filter scan in ${label}:\n${plan}`);
+        assert.ok(plan.includes("rows=2 loops=1"), `Expected bounded 2 rows in ${label}:\n${plan}`);
+      }
     });
   });
 });

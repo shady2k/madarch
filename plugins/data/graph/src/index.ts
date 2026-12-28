@@ -63,6 +63,44 @@ const pageReader = (st: GraphStorage, q: Query) =>
     ? undefined
     : st.readNodes?.bind(st);
 
+async function readPrefixPage(
+  st: GraphStorage,
+  sc: Scope,
+  q: Query,
+  sig: AbortSignal,
+  limit: number,
+  at: number,
+  afterId?: string,
+) {
+  if (q.ids !== undefined || q.idPrefix === undefined || !st.getByIdPrefix) return undefined;
+  const rows: J[] = [];
+  while (rows.length <= limit) {
+    const wanted = limit + 1 - rows.length;
+    const batch = await st.getByIdPrefix(sc, q.idPrefix, sig, {
+      limit: wanted,
+      ...continuation(afterId),
+    });
+    if (batch.length > wanted || batch.some((item) => item.id === afterId)) return undefined;
+    rows.push(...batch.filter((item) => matchesRead(item, q, at)));
+    if (batch.length < wanted) break;
+    afterId = batch.at(-1)?.id;
+  }
+  return rows;
+}
+async function readKeysetPage(
+  st: GraphStorage,
+  sc: Scope,
+  q: Query,
+  sig: AbortSignal,
+  limit: number,
+  at: number,
+  afterId?: string,
+) {
+  if (q.ids === undefined && q.idPrefix !== undefined && st.getByIdPrefix) {
+    return readPrefixPage(st, sc, q, sig, limit, at, afterId);
+  }
+  return readNodePage(st, sc, q, sig, limit, at, afterId);
+}
 async function readNodePage(
   st: GraphStorage,
   sc: Scope,
@@ -153,13 +191,13 @@ function finishPage(cs: Cursors, q: Query, rows: J[], position: CursorEntry, lim
 async function readPage(st: GraphStorage, cs: Cursors, sc: Scope, q: Query, sig: AbortSignal) {
   checkQuery(q);
   const { limit, key, at, start, afterId } = pagePosition(cs, sc, q);
-  const nodes = await runScoped(sc, sig, () => readNodePage(st, sc, q, sig, limit, at, afterId));
+  const keyset = await runScoped(sc, sig, () => readKeysetPage(st, sc, q, sig, limit, at, afterId));
   const rows =
-    nodes ??
+    keyset ??
     (await runScoped(sc, sig, () => readRows(st, sc, q, sig)))
       .filter((item) => matchesRead(item, q, at))
       .slice(start, start + limit + 1);
-  return finishPage(cs, q, rows, { scopeKey: key, at, offset: start + limit }, limit, nodes !== undefined);
+  return finishPage(cs, q, rows, { scopeKey: key, at, offset: start + limit }, limit, keyset !== undefined);
 }
 
 function createBackend(storage: GraphStorage, allows: Parameters<typeof write>[1]): Graph {
