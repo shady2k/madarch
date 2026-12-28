@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "dependencies",
   prefix: "release",
+  sources: ["dora.delivery-metrics"],
   catalogId: "local.release",
   kind: "ops.release",
   title: t("title"),
@@ -40,6 +41,7 @@ export const schema = {
     out: ["contains", "hasDistributionArtifact", "ops.release-repository"],
     in: ["deploysRelease", "contains"],
     endpoints: {
+      deploysRelease: [["deployment"], ["release"]],
       "ops.release-repository": [["release"], ["repository"]],
     },
   },

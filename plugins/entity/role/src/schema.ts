@@ -1,8 +1,9 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "role",
+  sources: ["w3c.org.2014"],
   catalogId: "local.role",
   kind: "org.role",
   title: t("title"),
@@ -30,7 +31,12 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    required: { partOf: { target: ["product", "software-system", "organization"], count: 1 } },
     endpoints: {
+      partOf: [
+        ["role", "persona"],
+        ["product", "software-system", "organization"],
+      ],
       primaryActor: [["use-case"], ["role", "persona"]],
     },
     out: ["partOf", "relatesTo"],

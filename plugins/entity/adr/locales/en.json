@@ -1,4 +1,12 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
+  "rel-affects:inverse": "Incoming: Affects",
+  "rel-affects:forward": "Affects",
+  "rel-resolved-by:inverse": "Incoming: Resolved by",
+  "rel-resolved-by:forward": "Resolved by",
+  "rel-based-on:inverse": "Incoming: Based on",
+  "rel-based-on:forward": "Based on",
   "description": "Decision choices and their rationale",
   "field-body": "Body",
   "field-consequences": "Consequences",

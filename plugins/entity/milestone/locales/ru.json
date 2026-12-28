@@ -1,4 +1,8 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
+  "rel-affects:inverse": "Входящая: Влияет на",
+  "rel-affects:forward": "Влияет на",
   "rel-inMilestone:forward": "В вехе",
   "rel-inMilestone:inverse": "Включает фичу",
   "all-tasks": "Все задачи",

@@ -333,6 +333,39 @@ function TypeAboutText({
   return <p className="m-0 max-w-[var(--prose)] text-body leading-snug text-secondary">{aboutText}</p>;
 }
 
+function TypeSources({ context, entry }: { readonly context: UiComponentContext; readonly entry: CatalogEntry }) {
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const Button = context.component<UiButtonProps>("ui.button");
+  if (!entry.catalogSources?.length) return null;
+  return (
+    <section className={TYPE_SECTION_CLASS} data-testid="catalog-type-sources">
+      <Header variant="section" titleStyle="sans" title={t("type-sources")} className="!mb-0" />
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {entry.catalogSources.map((source) => (
+          <li key={source.id} className="min-w-0 break-words">
+            {source.href ? (
+              <Button href={source.href} variant="link" size="content" target="_blank" rel="noopener noreferrer">
+                {source.document}
+              </Button>
+            ) : (
+              source.document
+            )}
+            <p className="m-0 text-meta text-muted">
+              {[
+                source.details,
+                t(source.kind === "defined" ? "source-defined" : "source-adapted"),
+                source.internal ? t("source-internal") : undefined,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function CatalogTypePage({
   context,
   entry,
@@ -356,6 +389,7 @@ export function CatalogTypePage({
         <Header variant="section" titleStyle="sans" title={t("fields")} className="!mb-0" />
         <FieldsList context={context} fields={entry.fields} />
       </section>
+      <TypeSources context={context} entry={entry} />
       {entry.schemaDiagram ? <SchemaDiagram context={context} entry={entry} /> : null}
     </section>
   );

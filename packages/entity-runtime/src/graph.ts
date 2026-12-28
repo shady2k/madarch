@@ -142,8 +142,9 @@ function singleReceipt(value: ApplyOutcome["value"], update: boolean): Receipt {
   const v = { entity: value.entity, ...(value.unchanged === true && { unchanged: true as const }) };
   return Object.freeze({ outcome, value: Object.freeze(v) });
 }
-function receipt({ outcome, conflict: c, value }: ApplyOutcome, update: boolean, chunk: boolean): Receipt {
-  if (outcome === "rolled_back") return Object.freeze({ outcome, ...(/^[vr]/.test(c as string) && { conflict: c }) });
+function receipt({ outcome, conflict: c, value, gaps }: ApplyOutcome, update: boolean, chunk: boolean): Receipt {
+  if (outcome === "rolled_back")
+    return Object.freeze({ outcome, ...(/^[vr]/.test(c as string) && { conflict: c }), ...(gaps && { gaps }) });
   if (outcome !== "committed") return unknown;
   return chunk ? chunkReceipt(value?.entity) : singleReceipt(value, update);
 }
@@ -153,6 +154,6 @@ export const safeApply = (g: Graph, ...a: Parameters<Graph["apply"]>): Promise<R
     .then((r) => receipt(r, Boolean(a[4] && "patch" in a[4]), Boolean(a[5])))
     .catch(() => unknown);
 export async function apply(g: Graph, a: Access, req: string, cs: readonly Change[], v: unknown) {
-  const { outcome } = (a.signal.throwIfAborted(), await safeApply(g, a.scope, req, cs, a.signal));
-  return outcome === "committed" ? { outcome, value: v } : { outcome };
+  const result = (a.signal.throwIfAborted(), await safeApply(g, a.scope, req, cs, a.signal));
+  return result.outcome === "committed" ? { outcome: result.outcome, value: v } : result;
 }

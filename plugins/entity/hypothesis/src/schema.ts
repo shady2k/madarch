@@ -2,6 +2,7 @@ import { locales, t } from "./messages.ts";
 
 export const schema = {
   dag: "root",
+  sources: ["scrum.guide.2020"],
   prefix: "hypothesis",
   catalogId: "local.hypothesis",
   kind: "doc.hypothesis",
@@ -37,6 +38,9 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
+    endpoints: {
+      verifies: [["requirement", "test-case"], ["hypothesis"]],
+    },
     out: ["refines", "appliesTo", "dependsOn"],
     in: ["verifies", "documents", "refines"],
   },

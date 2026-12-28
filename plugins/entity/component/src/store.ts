@@ -6,6 +6,8 @@ export const IMPLEMENTED_BY = "component.implemented-by";
 export const RELATION_RULES = Object.freeze({
   out: Object.freeze(["depends_on", "blocks", IMPLEMENTED_BY] as const),
   in: Object.freeze([
+    "verifies",
+    "affects",
     "container.contains-component",
     "decides",
     "describes",
@@ -15,6 +17,26 @@ export const RELATION_RULES = Object.freeze({
   ] as const),
   keyOnly: Object.freeze(["container.contains-component"] as const),
   endpoints: Object.freeze({
+    verifies: [
+      ["acceptance-criterion", "requirement", "test-case"],
+      [
+        "requirement",
+        "use-case",
+        "rule",
+        "statement",
+        "adr",
+        "task",
+        "milestone",
+        "component",
+        "contract",
+        "api-operation",
+        "service",
+        "module",
+        "user-story",
+        "hypothesis",
+      ],
+    ],
+    affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
     [IMPLEMENTED_BY]: Object.freeze([
       Object.freeze(["component"] as const),
       Object.freeze(["module"] as const),
@@ -23,7 +45,7 @@ export const RELATION_RULES = Object.freeze({
       Object.freeze(["service"] as const),
       Object.freeze(["component"] as const),
     ] as const),
-  }),
+  } as const),
 });
 export const RELATION_TYPES = Object.freeze([...new Set([...RELATION_RULES.out, ...RELATION_RULES.in])]);
 export interface EntityBase {

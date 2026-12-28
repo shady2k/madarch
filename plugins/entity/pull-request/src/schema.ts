@@ -2,6 +2,7 @@ import { locales, t } from "./messages.ts";
 
 export const schema = {
   dag: "dependencies",
+  sources: ["opentelemetry.vcs-attributes"],
   prefix: "pull-request",
   catalogId: "local.pull-request",
   kind: "code.pull-request",
@@ -59,6 +60,7 @@ export const schema = {
     out: ["pr-repository", "implements", "contains", "documents"],
     in: ["targets", "documents", "partOf"],
     endpoints: {
+      targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
       "pr-repository": [["pull-request"], ["repository"]],
       implements: [["pull-request"], ["task"]],
       contains: [["pull-request"], ["commit"]],

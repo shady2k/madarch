@@ -2,6 +2,7 @@ import { locales, t } from "./messages.ts";
 
 export const schema = {
   dag: "dependencies",
+  sources: ["opentelemetry.vcs-attributes"],
   prefix: "commit",
   catalogId: "local.commit",
   kind: "code.commit",
@@ -54,6 +55,7 @@ export const schema = {
     out: ["contains", "authoredBy", "commit", "code.commit-repository"],
     in: ["deploysCommit", "contains", "partOf"],
     endpoints: {
+      deploysCommit: [["deployment"], ["commit"]],
       authoredBy: [["commit"], ["account"]],
       "code.commit-repository": [["commit"], ["repository"]],
     },

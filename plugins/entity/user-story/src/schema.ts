@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
   prefix: "user-story",
+  sources: ["istqb.glossary.user-story"],
   catalogId: "local.user-story",
   kind: "doc.user-story",
   title: t("title"),
@@ -48,6 +49,7 @@ export const schema = {
     out: ["partOf", "refines", "forPersona"],
     in: ["verifies", "documents", "implements", "refines"],
     endpoints: {
+      verifies: [["requirement", "test-case"], ["user-story"]],
       forPersona: [["user-story"], ["persona"]],
     },
   },

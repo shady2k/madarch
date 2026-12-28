@@ -2,6 +2,7 @@ import { locales, t } from "./messages.ts";
 
 export const schema = {
   dag: "root",
+  sources: ["agents.md"],
   prefix: "skill",
   catalogId: "local.skill",
   kind: "doc.skill",

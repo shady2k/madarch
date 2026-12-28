@@ -2,6 +2,7 @@ import { locales, t } from "./messages.ts";
 
 export const schema = {
   dag: "dependencies",
+  sources: ["nngroup.design-systems"],
   prefix: "design-frame",
   catalogId: "local.design-frame",
   kind: "design.frame",
@@ -46,6 +47,7 @@ export const schema = {
     out: ["design.frame-screen", "usesComponent", "documents"],
     in: ["targets", "documents", "refines"],
     endpoints: {
+      targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
       "design.frame-screen": [["design-frame"], ["screen"]],
       usesComponent: [["design-frame"], ["ui-component"]],
     },

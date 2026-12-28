@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "dependencies",
   prefix: "contract",
+  sources: ["openapi.3.1.1", "asyncapi.3.0.0"],
   catalogId: "local.interface-contract",
   kind: "code.contract",
   title: t("title"),
@@ -26,9 +27,28 @@ export const schema = {
   },
   relations: {
     out: ["contains", "hasDocumentation", "partOf", "code.contract-repository"],
-    in: ["documents", "partOf", "providesApi", "consumesApi", "code.operation-contract"],
+    in: ["verifies", "documents", "partOf", "providesApi", "consumesApi", "code.operation-contract"],
     keyOnly: ["code.operation-contract"],
     endpoints: {
+      verifies: [
+        ["acceptance-criterion", "requirement", "test-case"],
+        [
+          "requirement",
+          "use-case",
+          "rule",
+          "statement",
+          "adr",
+          "task",
+          "milestone",
+          "component",
+          "contract",
+          "api-operation",
+          "service",
+          "module",
+          "user-story",
+          "hypothesis",
+        ],
+      ],
       "code.contract-repository": [["contract"], ["repository"]],
       "code.operation-contract": [["api-operation"], ["contract"]],
     },

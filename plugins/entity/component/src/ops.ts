@@ -1,7 +1,7 @@
 import { isEntity } from "./store.ts";
 import { buildNodeListQuery, readNodePage, readOrderedList, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
-import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
+import { createRelationOps, describeCatalogSources, filterRelations } from "@madarch/entity-runtime";
 import { componentId, createOp } from "./fill-ops.ts";
 import {
   operationActor,
@@ -62,7 +62,7 @@ function componentRead(
 }
 function schemaOp(): OperationSpec {
   return componentRead("schema", "Return the component entity type descriptor", emptySchema, () =>
-    Promise.resolve(COMPONENT_TYPE_RULE),
+    Promise.resolve({ ...COMPONENT_TYPE_RULE, catalogSources: describeCatalogSources(COMPONENT_TYPE_RULE.sources) }),
   );
 }
 function resolveOp(rt: EntityRuntime): OperationSpec {
@@ -88,20 +88,22 @@ function getOp(rt: EntityRuntime): OperationSpec {
     };
   });
 }
+function componentListFilter(input: Partial<ComponentListInput>) {
+  const items = [
+    ...(input.componentKind !== undefined
+      ? [{ op: "eq" as const, field: "componentKind", value: input.componentKind }]
+      : []),
+    ...(input.status !== undefined ? [{ op: "eq" as const, field: "status", value: input.status }] : []),
+  ];
+  return items.length ? { op: "and" as const, items } : undefined;
+}
 async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
   const input = withPage(raw as Partial<ComponentListInput> & Record<string, unknown>);
   const access = checkedScope(rt, ctx);
   const types = ctx.principal.types;
   if (types && !types.includes("*") && !types.includes("component")) return { items: [], total: 0 };
   if (rt.backend.queryNodes && input.tag === undefined) {
-    const items = [
-      ...(input.componentKind !== undefined
-        ? [{ op: "eq" as const, field: "componentKind", value: input.componentKind }]
-        : []),
-      ...(input.status !== undefined ? [{ op: "eq" as const, field: "status", value: input.status }] : []),
-    ];
-    const extraFilter = items.length ? { op: "and" as const, items } : undefined;
-    const query = buildNodeListQuery("component", input, extraFilter);
+    const query = buildNodeListQuery("component", input, componentListFilter(input));
     const result = await readNodePage<ComponentEntity>(rt.backend, access, query);
     rt.assertActive();
     return result;

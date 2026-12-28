@@ -2,6 +2,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
   prefix: "person",
+  sources: ["backstage.catalog.membership"],
   catalogId: "org.person",
   kind: "org.person",
   title: t("title"),
@@ -46,6 +47,7 @@ export const schema = {
   relations: {
     out: ["owns", "authored", "executes", "assigns", "approves", "holds", "memberOf", "decides"],
     in: [
+      "owned-by",
       "ownedBy",
       "authoredBy",
       "executedBy",
@@ -59,6 +61,7 @@ export const schema = {
       "maintainedBy",
     ],
     endpoints: {
+      "owned-by": [["open-question"], ["person"]],
       belongsTo: [["account"], ["person"]],
       maintainedBy: [["account"], ["person"]],
       authoredBy: [["deployment", "document"], ["person"]],

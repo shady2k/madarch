@@ -1,6 +1,7 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
+  sources: ["c4.abstractions"],
   prefix: "service",
   catalogId: "c4.container",
   kind: "code.service",
@@ -47,9 +48,28 @@ export const schema = {
       "code.service.contains",
       "container.contains-component",
     ],
-    in: ["partOf", "code.service.contains"],
+    in: ["verifies", "partOf", "code.service.contains"],
     keyOnly: ["container.contains-component"],
     endpoints: {
+      verifies: [
+        ["acceptance-criterion", "requirement", "test-case"],
+        [
+          "requirement",
+          "use-case",
+          "rule",
+          "statement",
+          "adr",
+          "task",
+          "milestone",
+          "component",
+          "contract",
+          "api-operation",
+          "service",
+          "module",
+          "user-story",
+          "hypothesis",
+        ],
+      ],
       "container.contains-component": [["service"], ["component"]],
     },
   },

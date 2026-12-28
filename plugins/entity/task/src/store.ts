@@ -4,7 +4,29 @@ import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
 export const RELATION_RULES = Object.freeze({
   out: Object.freeze(["implements", "blocks", "depends_on", "partOf"] as const),
-  in: Object.freeze(["blocks", "decides", "describes", "depends_on"] as const),
+  in: Object.freeze(["verifies", "affects", "blocks", "decides", "describes", "depends_on", "implements"] as const),
+  endpoints: {
+    verifies: [
+      ["acceptance-criterion", "requirement", "test-case"],
+      [
+        "requirement",
+        "use-case",
+        "rule",
+        "statement",
+        "adr",
+        "task",
+        "milestone",
+        "component",
+        "contract",
+        "api-operation",
+        "service",
+        "module",
+        "user-story",
+        "hypothesis",
+      ],
+    ],
+    affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
+  } as const,
 });
 export const RELATION_TYPES = Object.freeze([...new Set([...RELATION_RULES.out, ...RELATION_RULES.in])]);
 type RelationType = (typeof RELATION_RULES.out)[number] | (typeof RELATION_RULES.in)[number];

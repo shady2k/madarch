@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
   prefix: "screen",
+  sources: ["nngroup.usability-testing"],
   catalogId: "local.screen",
   kind: "design.screen",
   title: t("title"),
@@ -41,6 +42,8 @@ export const schema = {
     out: ["supports", "usesComponent", "partOf", "documents"],
     in: ["hasPart", "documents", "refines", "targets", "design.frame-screen"],
     endpoints: {
+      targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
+      "design.frame-screen": [["design-frame"], ["screen"]],
       supports: [["screen"], ["use-case"]],
       usesComponent: [["screen"], ["ui-component"]],
     },

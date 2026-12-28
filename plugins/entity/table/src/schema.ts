@@ -2,6 +2,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "dependencies",
   prefix: "table",
+  sources: ["postgresql.documentation"],
   catalogId: "local.table",
   kind: "code.table",
   title: t("title"),

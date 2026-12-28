@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
   prefix: "review-finding",
+  sources: ["github.pull-request-reviews"],
   catalogId: "local.review-finding",
   kind: "code.review-finding",
   title: t("title"),

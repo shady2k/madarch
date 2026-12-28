@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "dependencies",
   prefix: "software-system",
+  sources: ["c4.abstractions"],
   catalogId: "c4.software-system",
   kind: "c4.software-system",
   title: t("title"),
@@ -28,6 +29,7 @@ export const schema = {
   relations: {
     out: ["hasPart", "partOf", "software-system.contains", "architecture.serves-domain"],
     in: [
+      "partOf",
       "hasPart",
       "software-system.contains",
       "describes",

@@ -10,6 +10,7 @@ export const useCasePrimaryActor = {
 export const schema = {
   dag: "dependencies",
   prefix: "use-case",
+  sources: ["omg.uml.2.5.1"],
   catalogId: "local.use-case",
   kind: "doc.use-case",
   title: t("title"),
@@ -52,12 +53,32 @@ export const schema = {
   },
   relations: {
     endpoints: {
+      verifies: [
+        ["acceptance-criterion", "requirement", "test-case"],
+        [
+          "requirement",
+          "use-case",
+          "rule",
+          "statement",
+          "adr",
+          "task",
+          "milestone",
+          "component",
+          "contract",
+          "api-operation",
+          "service",
+          "module",
+          "user-story",
+          "hypothesis",
+        ],
+      ],
       [useCasePrimaryActor.relation]: [["use-case"], useCasePrimaryActor.targets],
       "doc.use-case-system": [["use-case"], ["software-system"]],
       implements: [["feature"], ["use-case"]],
+      supports: [["screen"], ["use-case"]],
     },
     out: ["primaryActor", "hasPart", "refines", "partOf", "doc.use-case-system"],
-    in: ["supports", "realises", "documents", "refines", "implements"],
+    in: ["verifies", "supports", "realises", "documents", "refines", "implements"],
     legacyIds: ["implements"],
   },
   presentation: {

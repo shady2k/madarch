@@ -478,12 +478,48 @@ async function verifyConcurrentUpsertRace(env: Env, barrier: RaceBarrier) {
   assert.equal(after.entity.findings, "Committed snapshot");
 }
 
+async function verifyConcurrentCreateUpsertRace(env: Env, barrier: RaceBarrier) {
+  barrier.reset();
+  const [first, second] = await Promise.all([
+    env.call<{ outcome: string; value?: { entity: { id: string } } }>("research.upsert", {
+      requestId: crypto.randomUUID(),
+      identifier: "RES-RACE-CREATE",
+      title: "Concurrent create upsert test",
+      status: "completed",
+      question: "Can a concurrent planned upsert overwrite the first completed snapshot?",
+      findings: "First committed snapshot",
+      sources: ["https://example.com/first?range=1,2"],
+      researchedAt: "2026-12-28T18:10:00.000Z",
+    }),
+    env.call<{ outcome: string; conflict?: string }>("research.upsert", {
+      requestId: crypto.randomUUID(),
+      identifier: "RES-RACE-CREATE",
+      title: "Concurrent create upsert test",
+      status: "planned",
+      question: "Can a concurrent planned upsert overwrite the first completed snapshot?",
+      findings: "Stale planned overwrite",
+    }),
+  ]);
+  assert.equal(first.outcome, "committed");
+  assert.equal(second.outcome, "rolled_back");
+  assert.equal(second.conflict, "version");
+  const id = first.value?.entity.id;
+  assert.ok(id);
+  const after = await env.call<{ entity: { status: string; findings: string; sources: string[] } }>("research.get", {
+    id,
+  });
+  assert.equal(after.entity.status, "completed");
+  assert.equal(after.entity.findings, "First committed snapshot");
+  assert.deepEqual(after.entity.sources, ["https://example.com/first?range=1,2"]);
+}
+
 void it("rejects stale concurrent update and upsert after research snapshot completes", async () => {
   const barrier = createOrderedRaceBarrier();
   const env = await boot(barrier.wrap);
   try {
     await verifyConcurrentUpdateRace(env, barrier);
     await verifyConcurrentUpsertRace(env, barrier);
+    await verifyConcurrentCreateUpsertRace(env, barrier);
   } finally {
     await env.kernel.stop();
   }

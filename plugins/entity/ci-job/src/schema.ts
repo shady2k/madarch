@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "dependencies",
   prefix: "ci-job",
+  sources: ["otel.cicd-attributes"],
   catalogId: "otel.cicd-task",
   kind: "code.ci-job",
   title: t("title"),

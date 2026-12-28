@@ -127,7 +127,14 @@ interface GraphEventPage {
 }
 /** Machine-readable result of Graph.apply: rolled_back before COMMIT, committed after confirmation,
  * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */
+export interface WriteGap {
+  readonly code: "unverified_evidence" | "invalid_target_ref" | "missing_relation";
+  readonly entityId: string;
+  readonly field?: string;
+  readonly fix: string;
+}
 export interface ApplyOutcome {
+  readonly gaps?: readonly WriteGap[];
   readonly outcome: "rolled_back" | "committed" | "unknown";
   readonly reason?: "unconfirmed_statement";
   readonly conflict?: "version" | "relations" | "placement" | "source" | "overlay";

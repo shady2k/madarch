@@ -63,6 +63,7 @@ export const TASK_TYPE_RULE = Object.freeze({
   title: t("title"),
   owner: "task",
   prefix: "task",
+  sources: ["scrum.guide.2020", "atlassian.jira-work-item"] as const,
   idField: "id",
   createIdPrefix: "TASK",
   idPrefix: "TASK",

@@ -6,6 +6,7 @@ export const availability = choices("available", "changed", "unavailable", "miss
 export const schema = {
   dag: "root",
   prefix: "statement",
+  sources: ["w3c.prov-o.2013"],
   catalogId: "local.statement",
   kind: "doc.statement",
   title: t("title"),
@@ -34,8 +35,29 @@ export const schema = {
   deletable: true,
   stampsRelationEvidence: true,
   relations: {
+    endpoints: {
+      verifies: [
+        ["acceptance-criterion", "requirement", "test-case"],
+        [
+          "requirement",
+          "use-case",
+          "rule",
+          "statement",
+          "adr",
+          "task",
+          "milestone",
+          "component",
+          "contract",
+          "api-operation",
+          "service",
+          "module",
+          "user-story",
+          "hypothesis",
+        ],
+      ],
+    },
     out: ["grounded-in", "about"],
-    in: ["grounded-in", "has-statement"],
+    in: ["verifies", "grounded-in", "has-statement"],
   },
   presentation: {
     version: "1.0.0",

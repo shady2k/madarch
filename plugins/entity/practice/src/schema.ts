@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
   prefix: "practice",
+  sources: ["agilealliance.retrospective"],
   catalogId: "local.practice",
   kind: "doc.practice",
   title: t("title"),

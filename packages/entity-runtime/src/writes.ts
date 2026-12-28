@@ -219,10 +219,8 @@ function snapshotWriteCondition(
 ) {
   if (!s.statusSnapshot || changes.length !== 1) return undefined;
   const targetId = hit ? hit.id : p.id;
-  const version = snapshotVersion(hit?.cur ?? snap.nodes.get(targetId));
-  return version === null
-    ? undefined
-    : { id: targetId, expectedVersion: version, observedVersion: version, patch: p.fields };
+  const version = snapshotVersion(hit?.cur ?? snap.nodes.get(targetId)) ?? 0;
+  return { id: targetId, expectedVersion: version, observedVersion: version, patch: p.fields };
 }
 function applyPreparedWrite(
   rt: Runtime,

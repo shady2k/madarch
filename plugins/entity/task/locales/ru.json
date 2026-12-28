@@ -1,4 +1,8 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
+  "rel-affects:inverse": "Входящая: Влияет на",
+  "rel-affects:forward": "Влияет на",
   "choose-stage": "Выберите целевой этап",
   "close": "Закрыть",
   "description": "Что нужно сделать и кто отвечает",

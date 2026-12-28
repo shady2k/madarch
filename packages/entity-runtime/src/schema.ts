@@ -1,5 +1,5 @@
 import { normalizeEntityRelations } from "./entity-relations.ts";
-import { catalogSources, type CatalogSourceId } from "./catalog-sources.ts";
+import { describeCatalogSources, type CatalogSourceId } from "./catalog-sources.ts";
 import { entityBaseAttributes, type EntityDependencies, type EntityDependency } from "@madarch/contract-operations";
 import { resolvePresentation } from "./body-fields.ts";
 import { isRecord, type RecordData } from "./graph.ts";
@@ -358,7 +358,7 @@ export const schemaView = (s: EntitySchema) => {
   const { outgoing, inverse } = describeRelationIndex([s]);
   return Object.freeze({
     ...structuredClone(s),
-    catalogSources: (s.sources ?? []).map((id) => ({ id, ...catalogSources[id] })),
+    catalogSources: describeCatalogSources(s.sources),
     dag,
     directedRelations: { outgoing: outgoing.get(s.prefix) ?? [], inverse: inverse.get(s.prefix) ?? [] },
     baseAttributes: entityBaseAttributes,

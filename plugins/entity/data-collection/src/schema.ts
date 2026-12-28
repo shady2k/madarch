@@ -1,9 +1,11 @@
+import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { OBJECT_LIST_LAYOUT } from "@madarch/contract-object";
 import { locales, t } from "./messages.ts";
 
 export const schema = {
   dag: "root",
   prefix: "data-collection",
+  sources: [internalEntityCatalogSource],
   catalogId: "local.collection",
   kind: "view.collection",
   title: t("title"),
