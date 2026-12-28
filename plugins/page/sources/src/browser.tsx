@@ -174,11 +174,5 @@ function CatalogSources({ context, props }: UiReactComponentProps): ReactElement
 export default function Sources(props: UiReactComponentProps): ReactElement {
   const { context } = props;
   if (!context.operations.some(({ name }) => name === "connections.list")) return <CatalogSources {...props} />;
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  return (
-    <section className="grid gap-3">
-      <PageHeader title={t("title")} />
-      <Connections context={context} />
-    </section>
-  );
+  return <Connections context={context} />;
 }

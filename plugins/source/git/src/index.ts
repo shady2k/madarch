@@ -153,7 +153,7 @@ export function createGitSource(directory?: string, options: GitConnectionOption
       const provider: SourceConnector = {
         type: {
           title: { en: "Git repository", ru: "Git-репозиторий" },
-          field: { en: "Repository path or HTTPS/SSH URL", ru: "Путь к репозиторию или HTTPS/SSH URL" },
+          field: { en: "Repository path or HTTPS/SSH URL", ru: "Путь к репозиторию или HTTPS-/SSH-адрес" },
         },
         supportsRevision: true,
         snapshot(selection, signal) {

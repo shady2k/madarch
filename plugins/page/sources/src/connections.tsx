@@ -14,6 +14,7 @@ import {
   type UiFormLayoutProps,
   type UiFormProps,
   type UiInputProps,
+  type UiPageHeaderProps,
   type UiRowAction,
 } from "@madarch/contract-ui";
 import { readOperationErrorCode } from "@madarch/contract-operations";
@@ -122,25 +123,33 @@ export function Connections({ context }: { context: UiComponentContext }) {
   const connect = (type: string, location: string) => {
     void state.write(actions.connect, { type, location });
   };
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const canConnect = has(context, actions.connect);
+  if (canConnect && open) {
+    return (
+      <section className="grid gap-3">
+        <PageHeader title={t("connect")} />
+        <ConnectForm context={context} state={state} cancel={close} connect={connect} />
+      </section>
+    );
+  }
   return (
-    <>
-      {has(context, actions.connect) &&
-        (open ? (
-          <ConnectForm context={context} state={state} cancel={close} connect={connect} />
-        ) : (
-          <Button
-            type="button"
-            onClick={() => {
-              state.setFieldError(undefined);
-              setOpen(true);
-            }}
-          >
-            {t("connect")}
-          </Button>
-        ))}
+    <section className="grid gap-3">
+      <PageHeader title={t("title")} />
+      {canConnect && (
+        <Button
+          type="button"
+          onClick={() => {
+            state.setFieldError(undefined);
+            setOpen(true);
+          }}
+        >
+          {t("connect")}
+        </Button>
+      )}
       {state.rows?.length === 0 && <Alert>{t("empty")}</Alert>}
       {state.rows?.length ? <SourceCollection context={context} state={state} rows={state.rows} /> : null}
-    </>
+    </section>
   );
 }
 
@@ -283,7 +292,6 @@ function SourceTypeField({
     <Field label={t("type")}>
       <Choice
         label={t("type")}
-        labelled
         className="sm:w-auto"
         value={id}
         options={types.map((item) => ({ value: text(item.id), label: translated(item.displayNames) }))}
