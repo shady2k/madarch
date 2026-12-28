@@ -1,8 +1,9 @@
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { graph } from "../packages/contracts/graph/src/index.ts";
+import { graph, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityDeployment, entityDeployment } from "../plugins/entity/deployment/src/index.ts";
 import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
@@ -30,17 +31,19 @@ async function boot() {
     entities.flatMap(({ prefix }) => [`${prefix}.read`, `${prefix}.write`]),
   );
   const providers = entities.map(({ prefix, token }) => ({ token, owner: prefix, prefix }));
+  const plugins = entities.map(({ create }) => create({ resolveScope }));
   const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     plugins: [
       createMemoryGraph().plugin,
-      ...entities.map(({ create }) => create({ resolveScope })),
+      ...plugins,
       createOperations({ validator: createContractValidator(), host, providers }),
     ],
     grants: {
-      "memory-graph": { read: [], provide: [graph] },
+      "memory-graph": { read: [], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
       operations: { read: providers.map(({ token }) => token), provide: [operations] },
       ...Object.fromEntries(
-        providers.map(({ prefix, token }) => [`system.entity.${prefix}`, { read: [graph], provide: [token] }]),
+        plugins.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
       ),
     },
   });

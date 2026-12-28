@@ -66,40 +66,74 @@ async function bootSymbolFile() {
   return { kernel, call };
 }
 
+async function seedSymbolFile(call: <T>(name: string, input: unknown) => Promise<T>) {
+  const repo = await call<{ value: { entity: { id: string } } }>("repository.create", {
+    name: "madarch",
+    requestId: "r-repo",
+  });
+  const file = await call<{ value: { entity: { id: string } } }>("file.create", {
+    path: "src/source-step.ts",
+    ownerId: repo.value.entity.id,
+    requestId: "r-file",
+  });
+  const sym = await call<{ value: { entity: { id: string } } }>("symbol.create", {
+    name: "SourceStep",
+    ownerId: file.value.entity.id,
+    requestId: "r-sym",
+  });
+  return { fileId: file.value.entity.id, symId: sym.value.entity.id };
+}
+
+async function getSymbolAs(
+  kernel: ReturnType<typeof createKernel>,
+  symId: string,
+  types: readonly string[],
+): Promise<Detail> {
+  return (await kernel.use(entitySymbol, async (provider) => {
+    const getOp = provider.operations.find((op) => op.name === "symbol.get");
+    assert.ok(getOp);
+    const ctx = {
+      principal: { id: "alice", types },
+      workspaceId: "rel-labels",
+      revision: "r1",
+      opaque: undefined,
+      signal: new AbortController().signal,
+    };
+    return getOp.handler({ id: symId }, ctx);
+  })) as Detail;
+}
+
 void it("entity-runtime get enriches outgoing and incoming edges with peer titles and respects principal types", async () => {
   const { kernel, call } = await bootSymbolFile();
   try {
-    const repo = await call<{ value: { entity: { id: string } } }>("repository.create", {
-      name: "madarch",
-      requestId: "r-repo",
-    });
-    const file = await call<{ value: { entity: { id: string } } }>("file.create", {
-      path: "src/source-step.ts",
-      ownerId: repo.value.entity.id,
-      requestId: "r-file",
-    });
-    const sym = await call<{ value: { entity: { id: string } } }>("symbol.create", {
-      name: "SourceStep",
-      ownerId: file.value.entity.id,
-      requestId: "r-sym",
-    });
-    const [fileId, symId] = [file.value.entity.id, sym.value.entity.id];
+    const { fileId, symId } = await seedSymbolFile(call);
     assert.equal((await call<Detail>("symbol.get", { id: symId })).outgoing[0]?.label, "src/source-step.ts");
     assert.equal((await call<Detail>("file.get", { id: fileId })).incoming[0]?.label, "SourceStep");
+    assert.deepEqual((await getSymbolAs(kernel, symId, ["symbol"])).outgoing, []);
+  } finally {
+    await kernel.stop();
+  }
+});
 
-    const restricted = (await kernel.use(entitySymbol, async (provider) => {
-      const getOp = provider.operations.find((op) => op.name === "symbol.get");
-      assert.ok(getOp);
-      const ctx = {
-        principal: { id: "alice", types: ["symbol"] },
-        workspaceId: "rel-labels",
-        revision: "r1",
-        opaque: undefined,
-        signal: new AbortController().signal,
+void it("entity-runtime get reuses nodes loaded by principal type filtering instead of re-reading peers", async () => {
+  const { kernel, call } = await bootSymbolFile();
+  try {
+    const { fileId, symId } = await seedSymbolFile(call);
+    const { detail, peerReads } = await kernel.use(graph, async (g) => {
+      const origRead = g.read.bind(g);
+      let count = 0;
+      g.read = async (scope, query, signal) => {
+        if (query.ids?.includes(`node:${fileId}`)) count++;
+        return origRead(scope, query, signal);
       };
-      return getOp.handler({ id: symId }, ctx);
-    })) as Detail;
-    assert.deepEqual(restricted.outgoing, []);
+      try {
+        return { detail: await getSymbolAs(kernel, symId, ["symbol", "file"]), peerReads: count };
+      } finally {
+        g.read = origRead;
+      }
+    });
+    assert.equal(detail.outgoing[0]?.label, "src/source-step.ts");
+    assert.equal(peerReads, 1);
   } finally {
     await kernel.stop();
   }
