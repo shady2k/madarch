@@ -458,12 +458,16 @@ function FrameHeader(p: FrameHeaderProps): ReactElement {
   );
 }
 
+// Keep fit-mode arbitrary classes as static literals so Tailwind v4 emits them.
+const FIT_CLASS =
+  "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(calc(72vh_-_2.5rem),var(--diagram-nat-h,calc(72vh_-_2.5rem)))]";
+const FIT_FULLSCREEN_CLASS =
+  "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(calc(100dvh_-_11rem),var(--diagram-nat-h,calc(100dvh_-_11rem)))]";
+
 function zoomContentClass(mode: ZoomState["mode"], step: number, fullscreen = false): string {
   const [, zoomClass] = ZOOM[step] ?? ZOOM[NORMAL];
-  const maxH = fullscreen ? "calc(100dvh_-_11rem)" : "calc(72vh_-_2.5rem)";
-  return mode === "fit"
-    ? `w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(${maxH},var(--diagram-nat-h,${maxH}))]`
-    : cn(zoomClass, "w-max! min-w-full [--diagram-svg-max-width:none] [--diagram-svg-max-height:none]");
+  if (mode === "fit") return fullscreen ? FIT_FULLSCREEN_CLASS : FIT_CLASS;
+  return cn(zoomClass, "w-max! min-w-full [--diagram-svg-max-width:none] [--diagram-svg-max-height:none]");
 }
 
 interface ViewportProps {
