@@ -172,27 +172,16 @@ function edgeEndpointsTitle(edge: { fromId: string; toId: string }, names?: Name
   });
 }
 
-function edgeEndpointCount(edge: { fromId: string; toId: string }, names?: Names): number {
-  return Number(Boolean(nonEmpty(names?.get(edge.fromId)))) + Number(Boolean(nonEmpty(names?.get(edge.toId))));
-}
-
-function edgeFallbackTitle(
-  edge: { fromId: string; toId: string } | undefined,
-  count: number,
-  names: Names | undefined,
-  item: EventItem,
-  catalog?: EventCatalog,
-): string {
-  return edge && count > 0 ? edgeEndpointsTitle(edge, names) : topicTitle(item.topic, catalog);
+function hasBothEndpoints(edge: { fromId: string; toId: string }, names?: Names): boolean {
+  return Boolean(nonEmpty(names?.get(edge.fromId)) && nonEmpty(names?.get(edge.toId)));
 }
 
 function edgeTitle(ctx: UiComponentContext, i: EventItem, names?: Names, catalog?: EventCatalog) {
   if (!isRelation(i.topic)) return undefined;
   const edge = edgeOf(i);
-  const count = edge ? edgeEndpointCount(edge, names) : 0;
-  if (edge && count === 2) return edgeEndpointsTitle(edge, names);
+  if (edge && hasBothEndpoints(edge, names)) return edgeEndpointsTitle(edge, names);
   const rel = edge ? edge.rel : nonEmpty(record(i.payload)?.relationType);
-  return relationLabel(ctx, rel) ?? edgeFallbackTitle(edge, count, names, i, catalog);
+  return relationLabel(ctx, rel) ?? topicTitle(i.topic, catalog);
 }
 function eventRecordTitle(id: string, raw: string | undefined, names?: Names) {
   const summary = nonEmpty(raw);

@@ -336,7 +336,8 @@ void test("Event rows use compact time, rounded durations and outcome-specific r
 void test("EventsView retries name lookup after the page is reloaded", async () => {
   const [failRef, calls] = [{ fail: true }, [] as Array<[string, unknown]>];
   const el = await mountEvents(makeInvoke(calls, failRef));
-  assert.match(el.textContent, /Label unavailable → Graph Core/);
+  assert.doesNotMatch(el.textContent, /Label unavailable|Название недоступно/);
+  assert.match(el.textContent, /Relation added|Связь добавлена/);
   el.remove();
   failRef.fail = false;
   const reloaded = await mountEvents(makeInvoke(calls, failRef));
@@ -492,8 +493,8 @@ const REL_FALLBACK_ITEMS = [
     seq: 14,
     id: "rel-5",
     topic: "relation.created",
-    entityId: "01a2beb7-93cf-7cb9-a5d5-c954f130246c",
-    summary: "01a2beb7-93cf-7cb9-a5d5-c954f130246c",
+    entityId: "00000000-0000-4000-8000-000000000005",
+    summary: "00000000-0000-4000-8000-000000000005",
     occurredAt: "2026-12-28T10:04:00Z",
     payload: { kind: "edge", relationType: "grounded-in" },
   },
@@ -504,6 +505,15 @@ const REL_FALLBACK_ITEMS = [
     entityId: "partOf:task-known:ms-deleted",
     summary: "partOf:task-known:ms-deleted",
     occurredAt: "2026-12-28T10:05:00Z",
+    labels: { "task-known": "Задача 1" },
+  },
+  {
+    seq: 16,
+    id: "rel-7",
+    topic: "relation.created",
+    entityId: "unknown_rel:task-known:ms-deleted",
+    summary: "unknown_rel:task-known:ms-deleted",
+    occurredAt: "2026-12-28T10:06:00Z",
     labels: { "task-known": "Задача 1" },
   },
 ];
@@ -544,6 +554,7 @@ void test("EventsView formats relation events using canonical relation and catal
       (n) => n.textContent,
     );
     assert.deepEqual(titles, [
+      "Связь добавлена",
       "Является частью",
       "Основано на",
       "Основной актёр",
