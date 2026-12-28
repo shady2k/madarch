@@ -1,5 +1,5 @@
 {
-  "description": "Pull Request в репозитории, связывающий задачи, коммиты и замечания ревью",
+  "description": "Запрос на слияние в репозитории, связывающий задачи, коммиты и замечания ревью",
   "field-draft": "Черновик",
   "field-identifier": "Код",
   "field-number": "Номер",
@@ -9,9 +9,9 @@
   "field-targetBranch": "Целевая ветка",
   "field-title": "Название",
   "field-url": "Ссылка",
-  "menu": "Pull Request",
+  "menu": "Запрос на слияние",
   "rel-contains:forward": "Содержит коммит",
-  "rel-contains:inverse": "Входит в Pull Request",
+  "rel-contains:inverse": "Входит в запрос на слияние",
   "rel-documents:forward": "Документирует",
   "rel-documents:inverse": "Документируется",
   "rel-implements:forward": "Реализует",
@@ -19,9 +19,9 @@
   "rel-partOf:forward": "Является частью",
   "rel-partOf:inverse": "Содержит часть",
   "rel-pr-repository:forward": "Принадлежит репозиторию",
-  "rel-pr-repository:inverse": "Содержит Pull Request",
+  "rel-pr-repository:inverse": "Содержит запрос на слияние",
   "rel-targets:forward": "Относится к",
   "rel-targets:inverse": "Имеет замечание",
   "space": "Сущности",
-  "title": "Pull Request"
+  "title": "Запрос на слияние"
 }

@@ -1,3 +1,4 @@
+import pullRequestRu from "../plugins/entity/pull-request/locales/ru.json";
 import { expect, test } from "bun:test";
 import { createElement, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -639,4 +640,28 @@ test("Schema diagram resolves disabled target plugin labels across Archify, Merm
     entities: { id: string; label: string }[];
   };
   expect(archify.entities.find((e) => e.id === "feature")?.label).toBe("Фича");
+});
+
+test("repository schema shows only public targets with Russian labels across engines", () => {
+  const diagrams = buildSchemaDiagramEngines({
+    prefix: "repository",
+    label: "Репозитории",
+    typeLabels: new Map([["pull-request", pullRequestRu.menu]]),
+    schema: {
+      directedRelations: {
+        outgoing: [{ relation: "code.contains", from: "repository", to: "gitlink" }],
+        inverse: [{ relation: "pr-repository", from: "pull-request", to: "repository" }],
+        labels: {
+          '["inverse","pr-repository","pull-request","repository"]': pullRequestRu["rel-pr-repository:inverse"],
+        },
+      },
+    },
+    fields: [],
+    relations: [],
+  });
+  for (const diagram of diagrams) {
+    expect(diagram.source).toContain("Запрос на слияние");
+    expect(diagram.source).toContain("Содержит запрос на слияние");
+    expect(diagram.source).not.toMatch(/gitlink|Pull Request/);
+  }
 });
