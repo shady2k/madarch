@@ -60,7 +60,7 @@ const HANDLERS: Handlers = {
   code: (state, action) =>
     clearErrors(state, { code: action.value, ...(state.phase === "error" ? { phase: "default" } : {}) }),
   name: (state, action) => clearErrors(state, { name: action.value }),
-  "code-error": (state, action) => ({ ...state, codeError: action.message }),
+  "code-error": (state, action) => ({ ...state, phase: "error", codeError: action.message }),
   "name-error": (state, action) => ({ ...state, nameError: action.message }),
   open: (state, action) => {
     const suggestedName = (action.suggestedName ?? "").trim();

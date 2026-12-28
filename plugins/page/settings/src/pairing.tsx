@@ -12,11 +12,12 @@ import { originOf, revokePairing, type PairingChannel, type PairingClient } from
 import {
   PairingApproved,
   PairingChannelSwitch,
+  PairingCliCommand,
   PairingClients,
   PairingCodeForm,
-  PairingCommands,
   PairingConsentModal,
   PairingMcpGroups,
+  PairingOrigin,
   PairingSectionHeader,
   PairingStepCards,
 } from "./pairing-ui.tsx";
@@ -41,7 +42,7 @@ function pairingRows(
     {
       id: "address",
       label: t("pairing-workspace-address"),
-      value: <PairingCommands context={context} channel={channel} origin={origin} />,
+      value: <PairingOrigin context={context} origin={origin} />,
     },
     {
       id: "channel",
@@ -60,7 +61,10 @@ function PairingBody({ context, channel, flow, clients, onChannel, onRevoke }: P
     <Stack gap={5} className="mt-4" data-testid="pairing-steps">
       <List variant="ruled" items={pairingRows(context, channel, origin, onChannel)} />
       {channel === "cli" ? (
-        <PairingStepCards context={context} />
+        <div className="flex min-w-0 flex-col gap-3">
+          <PairingCliCommand context={context} origin={origin} />
+          <PairingStepCards context={context} />
+        </div>
       ) : (
         <PairingMcpGroups context={context} origin={origin} />
       )}

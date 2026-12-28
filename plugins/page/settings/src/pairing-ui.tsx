@@ -342,22 +342,30 @@ export function PairingMcpGroups({
   );
 }
 
-export function PairingCommands({
+export function PairingOrigin({
   context,
-  channel,
   origin,
 }: {
   readonly context: UiComponentContext;
-  readonly channel: PairingChannel;
+  readonly origin: string;
+}): ReactElement {
+  return <OriginRow context={context} origin={origin} />;
+}
+
+export function PairingCliCommand({
+  context,
+  origin,
+}: {
+  readonly context: UiComponentContext;
   readonly origin: string;
 }): ReactElement {
   const suffix = origin ? ` --api-url ${origin}` : "";
   return (
-    <div className="flex min-w-0 flex-col gap-2" data-testid="pairing-command-row" data-channel={channel}>
-      <OriginRow context={context} origin={origin} />
-      {channel === "cli" ? (
-        <CopyCommand context={context} command={`madarch connect${suffix}`} testId="pairing-command-cli-0" />
-      ) : null}
+    <div className="flex min-w-0 flex-col gap-1.5" data-testid="pairing-command-row" data-channel="cli">
+      <CopyCommand context={context} command={`madarch connect${suffix}`} testId="pairing-command-cli-0" />
+      <p className="m-0 text-small text-muted" data-testid="pairing-cli-name-hint">
+        {t("pairing-cli-name-hint")}
+      </p>
     </div>
   );
 }

@@ -212,10 +212,14 @@ function assertPairingRows(container: HTMLElement): void {
   assert.equal(addressRow.querySelector("dt")?.textContent.trim(), "Адрес сервера");
   assert.ok(addressRow.querySelector('[data-testid="pairing-origin"]'));
   assert.ok(addressRow.querySelector('[data-testid="pairing-origin-copy"]'));
-  assert.ok(addressRow.querySelector('[data-testid^="pairing-command-"]'));
+  assert.equal(addressRow.querySelector('[data-testid^="pairing-command-"]'), null);
   assert.equal(channelRow.getAttribute("data-align"), "center");
   assert.equal(channelRow.querySelector("dt")?.textContent.trim(), "Способ подключения");
   assert.ok(channelRow.querySelector("dd")?.textContent.includes("CLI"));
+  const cliCommand = container.querySelector<HTMLElement>('[data-testid="pairing-command-cli-0"]');
+  const nameHint = container.querySelector<HTMLElement>('[data-testid="pairing-cli-name-hint"]');
+  assert.ok(cliCommand && nameHint);
+  assert.ok(nameHint.textContent.includes("--name"));
 }
 
 function assertPairingForm(section: HTMLElement): void {
@@ -242,10 +246,20 @@ function assertPairingForm(section: HTMLElement): void {
 
 function assertPairingOrder(container: HTMLElement): void {
   const list = container.querySelector<HTMLElement>('dl.ui-definition-list-ruled[data-variant="ruled"]');
+  const command = container.querySelector<HTMLElement>('[data-testid="pairing-command-cli-0"]');
+  const hint = container.querySelector<HTMLElement>('[data-testid="pairing-cli-name-hint"]');
   const cards = container.querySelector<HTMLElement>('[data-testid="pairing-step-cards"]');
-  assert.ok(list && cards);
+  assert.ok(list && command && hint && cards);
   assert.equal(
-    list.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING,
+    list.compareDocumentPosition(command) & Node.DOCUMENT_POSITION_FOLLOWING,
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  assert.equal(
+    command.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING,
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  assert.equal(
+    hint.compareDocumentPosition(cards) & Node.DOCUMENT_POSITION_FOLLOWING,
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
 }
@@ -451,6 +465,50 @@ void test("pairing settings omit the common heading, promote the section title, 
     assertPairingSetup(section, firstStep);
     assert.ok(view.text().includes("Подключённые клиенты"));
     await assertMcpGroups(view.host);
+  } finally {
+    await view.dispose();
+  }
+});
+
+async function submitPairingCode(host: HTMLElement, code: string): Promise<void> {
+  const input = host.querySelector<HTMLInputElement>('[data-testid="pairing-confirm-section"] input');
+  const submit = host.querySelector<HTMLButtonElement>('[data-testid="pairing-confirm-section"] button[type="submit"]');
+  assert.ok(input && submit);
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+  await SharedReact.act(() => {
+    input.focus();
+    descriptor?.set?.call(input, code);
+    const propsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
+    if (propsKey) {
+      const props = (input as unknown as Record<string, { onChange?: (event: unknown) => void }>)[propsKey];
+      props?.onChange?.({ target: input, currentTarget: input });
+    } else {
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+  await flush();
+  await SharedReact.act(() => {
+    submit.click();
+  });
+  await flush();
+}
+
+void test("missing or expired pairing code shows inline error without opening the consent modal", async () => {
+  location.hash = "#settings?section=pairing";
+  const view = await mountSettings(
+    () => undefined,
+    (name) =>
+      name === "auth.pairing.hint" ? Promise.resolve({ name: "", pending: false }) : Promise.resolve(DATA[name] ?? {}),
+  );
+  try {
+    await view.rerenderOperations([...ADMIN_OPS, op("auth.pairing.hint", "auth")]);
+    await submitPairingCode(view.host, "ABCD-1234");
+    const section = view.host.querySelector<HTMLElement>('[data-settings-section="pairing"] section');
+    assert.ok(section);
+    assert.equal(section.getAttribute("data-state"), "error");
+    assert.equal(document.querySelector('[role="dialog"]'), null);
+    assert.ok(view.text().includes("Код истёк или не найден."));
+    assert.ok(view.text().includes("Запустите команду подключения заново"));
   } finally {
     await view.dispose();
   }
