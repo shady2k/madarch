@@ -239,16 +239,16 @@ export function FragmentInspector({
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const panel = useRef<HTMLElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (window.matchMedia("(width < 741px)").matches) {
-      panel.current?.focus({ preventScroll: true });
-      panel.current?.scrollIntoView({ block: "start" });
+      backButton.current?.focus({ preventScroll: true });
+      backButton.current?.scrollIntoView({ block: "start" });
     }
   }, [address]);
   return (
-    <section ref={panel} tabIndex={-1} data-region="fragment-inspector" className="flex flex-col gap-3">
-      <Button variant="ghost" onClick={onBack}>
+    <section data-region="fragment-inspector" className="flex flex-col gap-3">
+      <Button ref={backButton} variant="ghost" onClick={onBack}>
         ← {t("all-card-relations")}
       </Button>
       {address.order ? (
