@@ -1,4 +1,3 @@
-import { isIPv4 } from "node:net";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -57,9 +56,14 @@ export function serverOrigin(raw: string) {
 
 const hasExtra = (url: URL) => url.username || url.password || url.pathname !== "/" || url.search || url.hash;
 
+function isIpv4Address(hostname: string): boolean {
+  const parts = hostname.split(".");
+  return parts.length === 4 && parts.every((part) => /^(?:0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255);
+}
+
 export function isLocalHostname(hostname: string) {
   if (["localhost", "[::1]", "::1"].includes(hostname)) return true;
-  if (!isIPv4(hostname)) return false;
+  if (!isIpv4Address(hostname)) return false;
   const [first, second] = hostname.split(".");
   switch (first) {
     case "127":
