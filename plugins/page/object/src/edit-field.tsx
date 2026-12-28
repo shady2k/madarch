@@ -24,18 +24,21 @@ function ChoiceField(p: {
 function TextField(p: {
   readonly context: UiComponentContext;
   readonly kind: EditableField["kind"];
+  readonly required: boolean;
   readonly value: string;
   readonly onChange: (next: string) => void;
 }): ReactElement {
   const handle = (e: { readonly target: { readonly value: string } }) => {
     p.onChange(e.target.value);
   };
-  if (p.kind === "multiline") {
+  if (p.kind === "multiline" || p.kind === "list") {
     const Textarea = p.context.component<UiTextareaProps>("ui.textarea");
-    return <Textarea value={p.value} rows={4} onChange={handle} />;
+    return <Textarea value={p.value} rows={4} required={p.required} onChange={handle} />;
   }
   const Input = p.context.component<UiInputProps>("ui.input");
-  return <Input type={p.kind === "number" ? "number" : "text"} value={p.value} onChange={handle} />;
+  return (
+    <Input type={p.kind === "number" ? "number" : "text"} required={p.required} value={p.value} onChange={handle} />
+  );
 }
 
 export function FieldInput(p: {
@@ -64,5 +67,13 @@ export function FieldInput(p: {
       <ChoiceField context={context} label={label} value={value || "false"} options={options} onChange={onChange} />
     );
   }
-  return <TextField context={context} kind={field.kind} value={value} onChange={onChange} />;
+  return (
+    <TextField
+      context={context}
+      kind={field.kind}
+      required={field.required === true}
+      value={value}
+      onChange={onChange}
+    />
+  );
 }

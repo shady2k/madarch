@@ -27,6 +27,7 @@ import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import WorkspaceSettingsPlugin from "../plugins/ui/workspace-settings/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -57,6 +58,7 @@ const WIDGETS = Object.entries({
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
   "ui.textarea": TextareaPlugin,
+  "ui.workspace-settings": WorkspaceSettingsPlugin,
   "page.settings": SettingsView,
 });
 const REPLIES: Readonly<Record<string, unknown>> = {

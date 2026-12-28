@@ -2,9 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogTitle } from "@madarch/contract-i18n";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { useRunEvents } from "./run-events.ts";
-import { available, type Bindings, type Row } from "./rows.tsx";
+import { available, type Bindings, type EventOption, type Row } from "./rows.tsx";
 
-export type EventOption = { readonly value: string; readonly label: string };
 const parseCatalog = (raw: unknown): EventOption[] => {
   const items = record(raw)?.items;
   if (!Array.isArray(items)) return [];
@@ -26,11 +25,11 @@ function useReadScope(context: UiComponentContext, operation: string) {
   const enabled = available(context, operation);
   return useMemo(() => ({ invoke, signal, enabled }), [invoke, signal, enabled]);
 }
-export function useEventCatalog(context: UiComponentContext): readonly EventOption[] {
+export function useEventCatalog(context: UiComponentContext, enabled = true): readonly EventOption[] {
   const scope = useReadScope(context, "events.catalog");
   const [result, set] = useState<{ scope: typeof scope; options: readonly EventOption[] }>();
   useEffect(() => {
-    if (!scope.enabled) return;
+    if (!enabled || !scope.enabled) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([scope.signal, controller.signal]);
     void scope.invoke("events.catalog", {}, signal).then(
@@ -42,8 +41,8 @@ export function useEventCatalog(context: UiComponentContext): readonly EventOpti
     return () => {
       controller.abort();
     };
-  }, [scope]);
-  return result?.scope === scope ? result.options : [];
+  }, [enabled, scope]);
+  return enabled && result?.scope === scope ? result.options : [];
 }
 
 type Tab = "rules" | "runs";
@@ -281,7 +280,8 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
     lists.invalidate,
   );
   const filters = usePageFilters();
+  const eventOptions = useEventCatalog(context, !!bindings && !context.route?.[1] && filters.tab === "rules");
   const [editor, edit] = useState<Row>();
-  return { ...lists, ...filters, editor, edit, ...useWriter(context, bindings, lists) };
+  return { ...lists, ...filters, eventOptions, editor, edit, ...useWriter(context, bindings, lists) };
 }
 export type Page = ReturnType<typeof usePage>;

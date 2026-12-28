@@ -1,5 +1,6 @@
 import { storageGrant } from "@madarch/plugin-postgres";
 import { platformEvents, queue } from "@madarch/contract-queue";
+import { eventLog, eventLogAppended } from "@madarch/contract-event-log";
 import { createEvents } from "@madarch/plugin-events";
 import type { ServiceToken } from "@madarch/plugin-api";
 import {
@@ -16,11 +17,13 @@ import {
 } from "@madarch/plugin-automation-operations";
 import { createQueuedAutomation } from "@madarch/plugin-automation-runtime";
 import { createPostgresAutomationStorage } from "@madarch/plugin-automation-storage";
+import { progressiveReadToolSchemas } from "@madarch/plugin-graph-operations";
 import { createPgBossQueue } from "@madarch/plugin-pg-boss";
 import type { Host } from "./host.ts";
 import {
   RUN_TTL_MS,
   createTranslationTrigger,
+  translationEligibility,
   failureOutcome,
   statusOf,
   type FillSourceContract,
@@ -40,8 +43,8 @@ export function resolveAutomationHost(host: Host, authority: RuleAuthority): Hos
   return undefined;
 }
 
-const FILL_READS = ["graph.schema", "graph.search", "graph.show", "graph.text"];
-function buildRunAuthority(
+const FILL_READS = [...progressiveReadToolSchemas().map((tool) => tool.name), "graph.read"];
+export function buildRunAuthority(
   rule: AutomationRule,
   run: Parameters<NonNullable<Parameters<typeof createQueuedAutomation>[0]>>[1],
   entityPrefixes: readonly string[],
@@ -50,12 +53,15 @@ function buildRunAuthority(
   const { runId } = run;
   const isFill = rule.operation === "fill.run";
   const fillReads = [...FILL_READS, ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.resolve`])];
-  const fillWrites = entityPrefixes.flatMap((prefix) => [
-    `${prefix}.upsert`,
-    `${prefix}.upsert-batch`,
-    `${prefix}.relation.link`,
-    `${prefix}.relation.link-batch`,
-  ]);
+  const fillWrites = [
+    "graph.apply",
+    ...entityPrefixes.flatMap((prefix) => [
+      `${prefix}.upsert`,
+      `${prefix}.upsert-batch`,
+      `${prefix}.relation.link`,
+      `${prefix}.relation.link-batch`,
+    ]),
+  ];
   const writeOperations = [rule.operation, ...(isFill ? fillWrites : [])];
   const runPrincipal = {
     runId,
@@ -172,18 +178,23 @@ function automationGrants(
   live: boolean,
 ) {
   return {
-    ...(live ? { events: { read: [queue], provide: [platformEvents] } } : {}),
-    "automation-storage-postgres": {
-      read: [storageGrant, ...(live ? [platformEvents] : [])],
-      provide: pgStorage.manifest.provides,
+    grants: {
+      events: {
+        read: [queue, ...(live ? [eventLog] : [])],
+        provide: [{ ...platformEvents, extensions: [eventLogAppended] }],
+      },
+      "automation-storage-postgres": {
+        read: [storageGrant, ...(live ? [platformEvents] : [])],
+        provide: pgStorage.manifest.provides,
+      },
+      "automation-operations": { read: [automationStore], provide: [automationOperations] },
+      "pg-boss": { read: [storageGrant], provide: [queue] },
+      "automation-runtime": {
+        read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
+        provide: [automationRuntime],
+      },
+      "automation-run-operations": { read: [operationRegistry, automationStore, automationRuntime], provide: [] },
     },
-    "automation-operations": { read: [automationStore], provide: [automationOperations] },
-    "pg-boss": { read: [storageGrant], provide: [queue] },
-    "automation-runtime": {
-      read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
-      provide: [automationRuntime],
-    },
-    "automation-run-operations": { read: [operationRegistry, automationStore, automationRuntime], provide: [] },
   };
 }
 export function automationWiring(
@@ -197,6 +208,7 @@ export function automationWiring(
   fillSource?: FillSourceContract,
   live?: Parameters<typeof createEvents>[0],
   fillProgress?: Map<string, (event: unknown) => Promise<void>>,
+  translationLanguages?: Parameters<typeof createQueuedAutomation>[4],
 ) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as ServiceToken<unknown>[] };
   const pgStorage = createPostgresAutomationStorage(Boolean(live));
@@ -215,11 +227,13 @@ export function automationWiring(
         worker ? createTranslationTrigger(host, fillPrefixes) : undefined,
         pluginEnabled ? (id) => pluginEnabled(id, "automation-runtime") : undefined,
         eventAvailable,
+        translationLanguages,
+        translationEligibility(host, fillPrefixes),
       ),
       createAutomationRunOperations(),
     ],
     providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],
-    grants: automationGrants(pgStorage, worker, Boolean(live)),
+    grants: automationGrants(pgStorage, worker, Boolean(live)).grants,
     opReads: [automationOperations],
   };
 }

@@ -1,4 +1,4 @@
-import { relationInputs } from "@madarch/entity-runtime";
+import { closedListSchema, relationInputs } from "@madarch/entity-runtime";
 import {
   choices,
   closed,
@@ -28,7 +28,7 @@ export const createSchema = createInput(
   ["title", "componentKind", "ownerId"],
 );
 export const updateSchema = updateInput(fields);
-export const listComponentsSchema = closed({
+export const listComponentsSchema = closedListSchema({
   ...pageInput,
   componentKind: fields.componentKind,
   status: fields.status,
