@@ -105,9 +105,15 @@ function renderHeaderMetadata(
   binding: UiObjectBinding,
   model: UiObjectModel,
   actions?: ObjectEditActions,
+  trailing?: ReactNode,
 ): ReactNode {
-  const content = metadataContent(context, binding, model, actions);
-  if (!content || !context.hasReactComponent?.("ui.metadata-line")) return content;
+  const content = (
+    <>
+      {metadataContent(context, binding, model, actions)}
+      {trailing}
+    </>
+  );
+  if (!context.hasReactComponent?.("ui.metadata-line")) return content;
   const MetadataLine = context.component<UiMetadataLineProps>("ui.metadata-line");
   return <MetadataLine>{content}</MetadataLine>;
 }
@@ -156,8 +162,15 @@ function useCollectionListHref(
   return loaded?.ops === operations && loaded.op === op ? loaded.href : undefined;
 }
 
-export function TitleRegion({ context, model, binding, actions, queryHrefs }: RegionBaseProps): ReactElement {
-  const metadata = renderHeaderMetadata(context, binding, model, actions);
+export function TitleRegion({
+  context,
+  model,
+  binding,
+  actions,
+  queryHrefs,
+  trailing,
+}: RegionBaseProps & { readonly trailing?: ReactNode }): ReactElement {
+  const metadata = renderHeaderMetadata(context, binding, model, actions, trailing);
   const titleControl = HeaderKeyControl({ context, model, binding });
   const listHref = useCollectionListHref(context, binding, queryHrefs);
   const props: UiPageHeaderProps = {

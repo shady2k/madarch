@@ -70,6 +70,23 @@ test("EntityPage separates header, document, properties, relations and tabs", ()
   expect(html).toContain('data-slot="aside"');
 });
 
+test("EntityPage offers both relations navigation controls for an empty card", () => {
+  const html = renderWith(EntityPage, {
+    document: "Text",
+    relations: "No links",
+    asideJumpLabel: "To relations (0)",
+    asideDisclosure: {
+      label: "Relations (0)",
+      returnLabel: "Return to reading",
+      renderHeader: (control: import("react").ReactNode) => createElement("div", { "data-metadata": "1" }, control),
+    },
+  });
+  expect(html).toContain('data-metadata="1"');
+  expect(html).toContain(">Relations (0)<");
+  expect(html).toContain("To relations (0) ↓");
+  expect(html).toContain("Return to reading");
+});
+
 test("EntityWorkspace switches records and definition tabs", () => {
   const base = {
     title: "Tasks",

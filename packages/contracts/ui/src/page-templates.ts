@@ -28,6 +28,11 @@ export interface UiEntityPageProps extends UiHtmlProps {
   readonly relations?: unknown;
   readonly aside?: unknown;
   readonly asideJumpLabel?: string;
+  readonly asideDisclosure?: {
+    readonly label: string;
+    readonly returnLabel: string;
+    readonly renderHeader: (control: import("react").ReactNode) => import("react").ReactNode;
+  };
   readonly footer?: unknown;
   readonly children?: unknown;
   readonly testId?: string;

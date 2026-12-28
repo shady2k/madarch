@@ -373,7 +373,7 @@ interface AroundPanelProps {
 function AroundPanel({ context, model, groups, queryHrefs, linkAction }: AroundPanelProps) {
   const [graphOpen, setGraphOpen] = useState(false);
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const canDiagram = groups.length > 0 && context.hasReactComponent?.("ui.diagram-frame") === true;
+  const canDiagram = context.hasReactComponent?.("ui.diagram-frame") === true;
   const toggle = () => {
     setGraphOpen((open) => !open);
   };
