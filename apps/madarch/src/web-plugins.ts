@@ -123,6 +123,7 @@ import { createRelations, relationsUi } from "@madarch/plugin-ui-relations";
 import { createOnboarding, onboardingUi } from "@madarch/plugin-page-onboarding";
 import { createMarkdown, markdownUi } from "@madarch/plugin-markdown";
 import { createMermaidUi, mermaidUi } from "@madarch/plugin-mermaid";
+import { createLikeC4Ui, likec4Ui } from "@madarch/plugin-likec4";
 import { createArchifyUi, archifyUi } from "@madarch/plugin-archify";
 
 import type { Plugin } from "@madarch/plugin-api";
@@ -251,6 +252,7 @@ const UI_ENTRIES = [
   [onboardingUi, createOnboarding],
   [markdownUi, createMarkdown],
   [mermaidUi, createMermaidUi],
+  [likec4Ui, createLikeC4Ui],
   [archifyUi, createArchifyUi],
   [sourcesUi, createSources],
   [logsUi, createLogs],
@@ -296,6 +298,7 @@ const UI_IDS = new Map<string, string>([
   [personUi.name, "person"],
   [markdownUi.name, "renderer-markdown"],
   [chartsRendererUi.name, "renderer-charts"],
+  [likec4Ui.name, "likec4"],
   [mermaidUi.name, "mermaid"],
   ...[
     buttonUi,
