@@ -1,7 +1,7 @@
-import { useReducer } from "react";
+import { useReducer, useRef } from "react";
 import { showToast, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { loadPairingHint } from "./pairing-hint.ts";
+import { loadPairingHint, lookupPairingHint } from "./pairing-hint.ts";
 import { approvePairing, pairingErrorMessage, rejectPairing } from "./pairing-model.ts";
 import { INITIAL, pairingReducer, type FlowAction, type PairingFlowState } from "./pairing-reducer.ts";
 
@@ -97,23 +97,44 @@ function liveActions(context: UiComponentContext, dispatch: (action: FlowAction)
     },
   };
 }
+function checkAndOpen(
+  context: UiComponentContext,
+  dispatch: (action: FlowAction) => void,
+  code: string,
+  isCurrent: () => boolean,
+) {
+  void lookupPairingHint(context, code).then((result) => {
+    if (!isCurrent()) return;
+    if (result.status !== "found") {
+      const message = result.status === "missing" ? t("pairing-error-expired") : t("pairing-error-unavailable");
+      dispatch({ type: "code-error", message });
+      return;
+    }
+    const details = result.name ? { suggestedName: result.name } : undefined;
+    dispatch(openAction(code, details));
+  });
+}
+
 export function usePairingFlow(context: UiComponentContext, onChanged: () => void) {
   const [flow, dispatch] = useReducer(pairingReducer, INITIAL);
+  const checkSeq = useRef(0);
   const open = () => {
     const trimmed = flow.code.trim();
     if (!trimmed) {
       dispatch({ type: "code-error", message: t("pairing-code-required") });
       return;
     }
-    openAndHint(context, dispatch, trimmed);
+    const seq = ++checkSeq.current;
+    checkAndOpen(context, dispatch, trimmed, () => seq === checkSeq.current);
+  };
+  const setCode = (value: string) => {
+    checkSeq.current += 1;
+    fieldSetter(dispatch, "code")(value);
   };
   const approve = () => {
     const name = flow.name.trim();
-    if (!name) {
-      dispatch({ type: "name-error", message: t("pairing-name-required") });
-      return;
-    }
-    void runApprove(context, flow.code.trim(), name, dispatch, onChanged);
+    if (!name) dispatch({ type: "name-error", message: t("pairing-name-required") });
+    else void runApprove(context, flow.code.trim(), name, dispatch, onChanged);
   };
   const reject = () => {
     void runReject(context, flow.code.trim(), dispatch, onChanged);
@@ -128,7 +149,7 @@ export function usePairingFlow(context: UiComponentContext, onChanged: () => voi
     approve,
     reject,
     close,
-    setCode: fieldSetter(dispatch, "code"),
+    setCode,
     setName: fieldSetter(dispatch, "name"),
   };
 }

@@ -122,6 +122,7 @@ import { createRelations, relationsUi } from "@madarch/plugin-ui-relations";
 import { createOnboarding, onboardingUi } from "@madarch/plugin-page-onboarding";
 import { createMarkdown, markdownUi } from "@madarch/plugin-markdown";
 import { createMermaidUi, mermaidUi } from "@madarch/plugin-mermaid";
+import { createArchifyUi, archifyUi } from "@madarch/plugin-archify";
 
 import type { Plugin } from "@madarch/plugin-api";
 type Slot = (typeof UI_SLOTS)[number];
@@ -248,6 +249,7 @@ const UI_ENTRIES = [
   [onboardingUi, createOnboarding],
   [markdownUi, createMarkdown],
   [mermaidUi, createMermaidUi],
+  [archifyUi, createArchifyUi],
   [sourcesUi, createSources],
   [logsUi, createLogs],
   [automationsUi, createAutomationsView],

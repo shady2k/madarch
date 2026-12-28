@@ -1,3 +1,4 @@
+import { AiAgentSection } from "./ai-agent.tsx";
 import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from "react";
 import {
   hashHref,
@@ -439,6 +440,7 @@ function SectionContent({
       <PersonalSettings context={context} headingId={headingId} {...(context.roles ? { roles: context.roles } : {})} />
     );
   if (section === "pairing") return <PairingForm context={context} headingId={headingId} />;
+  if (section === "ai-agent") return <AiAgentSection context={context} />;
   if (section === "space")
     return <SpaceSectionView context={context} space={slices.space} onSaved={onSaved} headingId={headingId} />;
   if (section === "navigation")

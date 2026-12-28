@@ -579,6 +579,21 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
 
       queryCount = 0;
       returnedRows = 0;
+      const rightAfterTextRevoke = await g.read(
+        sc,
+        { idPrefix: textPrefix, limit: 1, asOf: "2026-05-01T12:00:00Z", includeJustifications: true },
+        NO_ABORT(),
+      );
+      assert.deepEqual(
+        rightAfterTextRevoke.items.map((item) => (item as { id: string }).id),
+        [`${textPrefix}000001`],
+      );
+      assert.equal(rightAfterTextRevoke.cursor, undefined);
+      assert.equal(queryCount, 1, `Expected 1 SQL query right after non-ISO revocation, got ${queryCount}`);
+      assert.equal(returnedRows, 1, `Expected 1 row from storage right after non-ISO revocation, got ${returnedRows}`);
+
+      queryCount = 0;
+      returnedRows = 0;
       const beforeTextRevoke = await g.read(
         sc,
         { idPrefix: textPrefix, limit: 1, asOf: "2026-04-30T23:59:59Z", includeJustifications: true },

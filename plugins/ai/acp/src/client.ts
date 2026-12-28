@@ -8,7 +8,7 @@ import * as P from "./process.ts";
 const safePrompt = (goal: string, ctx: Readonly<Record<string, unknown>>) =>
   JSON.stringify(redactValue({ goal, context: ctx }));
 const deny = () => Promise.reject(ACP.RequestError.methodNotFound("denied"));
-const raceAbort = <T>(work: Promise<T>, sig: AbortSignal): Promise<T> => {
+export const raceAbort = <T>(work: Promise<T>, sig: AbortSignal): Promise<T> => {
   if (sig.aborted) return Promise.reject(new AiError("cancelled", "ACP session cancelled"));
   const ab = Promise.withResolvers<T>();
   const on = () => {
@@ -86,6 +86,38 @@ const openConn = (s: RunCtx, mcp: ACP.McpOverAcpProvider, ac: AbortController, s
   };
   return conn;
 };
+async function applyConfig(
+  conn: ReturnType<typeof openConn>,
+  input: RunCtx["input"],
+  created: ACP.NewSessionResponse,
+  sig: AbortSignal,
+): Promise<void> {
+  const config = [
+    ["model", input.model],
+    ["thought_level", input.thoughtLevel],
+  ] as const;
+  for (const [key, value] of config) {
+    if (!value) continue;
+    const option = created.configOptions?.find(
+      (candidate) => candidate.type === "select" && candidate.category === key,
+    );
+    if (option) {
+      await raceAbort(
+        conn.agent.request(ACP.methods.agent.session.setConfigOption, {
+          sessionId: created.sessionId,
+          configId: option.id,
+          value,
+        }),
+        sig,
+      );
+    } else if (key === "model") {
+      await raceAbort(conn.agent.request("session/set_model", { sessionId: created.sessionId, modelId: value }), sig);
+    } else {
+      throw new AiError("provider_error", "ACP reasoning option unavailable");
+    }
+  }
+}
+
 export async function executeAcpPrompt(
   s: RunCtx,
   ac: AbortController,
@@ -106,6 +138,7 @@ export async function executeAcpPrompt(
     sig,
   );
   s.sessionId = created.sessionId;
+  await applyConfig(conn, s.input, created, sig);
   s.sendCancel = () => conn.agent.notify(ACP.methods.agent.session.cancel, { sessionId: created.sessionId });
   const sendBoundaryNotify = async (message: string) => {
     if (s.cancelled || sig.aborted) return;

@@ -219,6 +219,7 @@ export interface UiReadingContentProps {
   readonly children?: unknown;
 }
 export interface UiDiagramFrameProps {
+  readonly hideTitle?: boolean;
   readonly title: string;
   readonly format: string;
   readonly source: string;

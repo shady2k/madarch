@@ -15,6 +15,7 @@ const LAYOUTS: Record<NonNullable<UiStackProps["layout"]>, string> = {
   contents: "contents",
   navigation: "flex min-h-0 h-full w-full flex-col px-[14px] wide:px-[18px]",
   steps: "ui-stack-steps",
+  stepCards: "m-0 flex list-none flex-col gap-3 p-0 min-[760px]:flex-row",
   shell: "shell flex h-dvh flex-col overflow-hidden bg-chrome text-ink [font-family:var(--font-sans)] text-body",
 };
 const ALIGN = { start: "items-start", center: "items-center", end: "items-end", baseline: "items-baseline" } as const;
@@ -141,15 +142,36 @@ function stepItem(child: ReactNode, index: number): ReactElement {
   );
 }
 
+function stepCardItem(child: ReactNode, index: number): ReactElement {
+  return (
+    <li key={index} className="min-w-0 flex-1">
+      {child}
+    </li>
+  );
+}
+
+function renderOrdered(
+  raw: UiStackProps,
+  rest: ReturnType<typeof domProps>,
+  classes: string,
+  children: ReactNode,
+): ReactElement | undefined {
+  if (raw.layout !== "steps" && raw.layout !== "stepCards") return undefined;
+  const wrapItem = raw.layout === "steps" ? stepItem : stepCardItem;
+  return createElement(
+    "ol",
+    { ...rest, className: classes === "" ? undefined : classes },
+    Children.toArray(children).map(wrapItem),
+  );
+}
+
 export default function StackComponent({ context, props }: UiReactComponentProps<UiStackProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiStackProps;
   const children = raw.children as ReactNode;
   const rest = domProps(raw);
   if (raw.unstyled) return createElement("div", rest, children);
   const classes = stackClassName(raw);
-  if (raw.layout === "steps") {
-    const items = Children.toArray(children).map((child, index) => stepItem(child, index));
-    return createElement("ol", { ...rest, className: classes === "" ? undefined : classes }, items);
-  }
+  const ordered = renderOrdered(raw, rest, classes, children);
+  if (ordered) return ordered;
   return createElement("div", { ...rest, className: classes === "" ? undefined : classes }, children);
 }
