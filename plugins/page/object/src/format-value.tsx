@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import type {
   JsonValue,
+  UiButtonProps,
   UiComponentContext,
   UiInlineContentProps,
   UiDefinitionListProps,
@@ -144,7 +145,11 @@ function renderListValue(
   if (format === "step-list" && onStep) {
     const rows = parseJsonArray(source);
     if (rows?.length) {
-      return withSectionTitle(context, <SelectableSteps rows={rows} onStep={onStep} activeStep={activeStep} />, title);
+      return withSectionTitle(
+        context,
+        <SelectableSteps context={context} rows={rows} onStep={onStep} activeStep={activeStep} />,
+        title,
+      );
     }
   }
   const md = format === "label-list" ? formatLabelListMarkdown(source) : formatStepListMarkdown(source);
@@ -312,6 +317,7 @@ function hasTextSelection(): boolean {
 }
 
 interface StepRowProps {
+  readonly context: UiComponentContext;
   readonly id: string;
   readonly order: number;
   readonly text: string;
@@ -319,7 +325,7 @@ interface StepRowProps {
   readonly onStep: (id: string, order: number) => void;
 }
 
-function StepRow({ id, order, text, active, onStep }: StepRowProps): ReactElement {
+function StepRow({ context, id, order, text, active, onStep }: StepRowProps): ReactElement {
   const inner = (
     <>
       <span className="record-step-number" aria-hidden="true">
@@ -334,36 +340,32 @@ function StepRow({ id, order, text, active, onStep }: StepRowProps): ReactElemen
         <div className="record-step-row">{inner}</div>
       </li>
     );
-  const onClick = () => {
-    if (!hasTextSelection()) onStep(id, order);
-  };
-  const onKeyDown = (event: { key: string; preventDefault: () => void }) => {
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      onStep(id, order);
-    }
-  };
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
     <li data-current={active ? "step" : undefined}>
-      <div
-        role="button"
-        tabIndex={0}
+      <Button
+        variant="ghost"
+        size="content"
+        selectable
         className="record-step-row"
-        aria-current={active ? "step" : undefined}
-        onClick={onClick}
-        onKeyDown={onKeyDown}
+        {...(active ? { "aria-current": "step" as const } : {})}
+        onClick={() => {
+          if (!hasTextSelection()) onStep(id, order);
+        }}
       >
         {inner}
-      </div>
+      </Button>
     </li>
   );
 }
 
 function SelectableSteps({
+  context,
   rows,
   onStep,
   activeStep,
 }: {
+  readonly context: UiComponentContext;
   readonly rows: readonly Record<string, unknown>[];
   readonly onStep: (id: string, order: number) => void;
   readonly activeStep?: string | undefined;
@@ -376,6 +378,7 @@ function SelectableSteps({
         return (
           <StepRow
             key={id || index}
+            context={context}
             id={id}
             order={index + 1}
             text={stepText(row)}
