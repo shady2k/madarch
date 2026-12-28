@@ -6,6 +6,25 @@ export const RELATION_RULES = Object.freeze({
   out: Object.freeze(["implements", "blocks", "depends_on", "partOf"] as const),
   in: Object.freeze(["verifies", "affects", "blocks", "decides", "describes", "depends_on", "implements"] as const),
   endpoints: {
+    verifies: [
+      ["acceptance-criterion", "requirement", "test-case"],
+      [
+        "requirement",
+        "use-case",
+        "rule",
+        "statement",
+        "adr",
+        "task",
+        "milestone",
+        "component",
+        "contract",
+        "api-operation",
+        "service",
+        "module",
+        "user-story",
+        "hypothesis",
+      ],
+    ],
     affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
   } as const,
 });

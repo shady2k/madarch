@@ -17,6 +17,25 @@ export const RELATION_RULES = Object.freeze({
   ] as const),
   keyOnly: Object.freeze(["container.contains-component"] as const),
   endpoints: Object.freeze({
+    verifies: [
+      ["acceptance-criterion", "requirement", "test-case"],
+      [
+        "requirement",
+        "use-case",
+        "rule",
+        "statement",
+        "adr",
+        "task",
+        "milestone",
+        "component",
+        "contract",
+        "api-operation",
+        "service",
+        "module",
+        "user-story",
+        "hypothesis",
+      ],
+    ],
     affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
     [IMPLEMENTED_BY]: Object.freeze([
       Object.freeze(["component"] as const),

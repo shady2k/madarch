@@ -53,6 +53,25 @@ export const schema = {
   },
   relations: {
     endpoints: {
+      verifies: [
+        ["acceptance-criterion", "requirement", "test-case"],
+        [
+          "requirement",
+          "use-case",
+          "rule",
+          "statement",
+          "adr",
+          "task",
+          "milestone",
+          "component",
+          "contract",
+          "api-operation",
+          "service",
+          "module",
+          "user-story",
+          "hypothesis",
+        ],
+      ],
       [useCasePrimaryActor.relation]: [["use-case"], useCasePrimaryActor.targets],
       "doc.use-case-system": [["use-case"], ["software-system"]],
       implements: [["feature"], ["use-case"]],
