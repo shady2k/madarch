@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
@@ -145,29 +145,29 @@ void test("graph-storage-memory filters idPrefix visibility before limit in a si
     setup(ctx: Parameters<typeof innerPlugin.setup>[0]) {
       return innerPlugin.setup({
         ...ctx,
-        provide(token, value) {
+        provide(token, value, forConsumer) {
           if (token === graphStorage) {
-            const store = value as {
+            const store = value as GraphStorage & {
               getByIdPrefix?: (
-                sc: Parameters<typeof value.read>[0],
+                sc: Parameters<GraphStorage["read"]>[0],
                 prefix: string,
                 sig: AbortSignal,
                 page?: { readonly limit: number; readonly afterId?: string; readonly at?: number },
-              ) => ReturnType<typeof value.read>;
+              ) => ReturnType<GraphStorage["read"]>;
             };
             const getPrefix = store.getByIdPrefix;
             if (getPrefix) {
-              ctx.provide(token, {
-                ...value,
+              const wrapped: typeof store = {
+                ...store,
                 getByIdPrefix: (sc, prefix, sig, page) => {
                   calls++;
                   return getPrefix(sc, prefix, sig, page);
                 },
-              } as typeof value);
-              return;
+              };
+              return ctx.provide(token, wrapped as typeof value, forConsumer);
             }
           }
-          ctx.provide(token, value);
+          return ctx.provide(token, value, forConsumer);
         },
       });
     },

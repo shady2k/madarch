@@ -115,11 +115,14 @@ function createWorkspace(
   const create = async (selection: { enable?: readonly string[] }) => {
     ctx.signal.throwIfAborted();
     const navigation = navigationDefaults?.(request.template);
-    const record = store.create({
-      ...request,
-      plugins: selection.enable ?? [],
-      ...(navigation ? { navigation } : {}),
-    });
+    const record = await store.createAsync(
+      {
+        ...request,
+        plugins: selection.enable ?? [],
+        ...(navigation ? { navigation } : {}),
+      },
+      ctx.signal,
+    );
     await onActiveChange?.(record);
     return { outcome: "committed" as const, value: record };
   };
@@ -178,7 +181,7 @@ function openOp({ store, onActiveChange }: WorkspaceOptions, catalog: CatalogLoo
     inputExample: { workspaceId: "my-space" },
     handler: (input, ctx) =>
       readCatalog(catalog, ctx.signal, async () => {
-        const record = store.open(parseOpen(input).workspaceId);
+        const record = await store.openAsync(parseOpen(input).workspaceId, ctx.signal);
         await onActiveChange?.(record);
         return { outcome: "committed" as const, value: record };
       }),
@@ -203,12 +206,15 @@ function updatePluginsOp(
     },
     handler: (input, ctx) =>
       readCatalog(catalog, ctx.signal, async (snapshot) => {
-        const record = store.updatePlugins(ctx.workspaceId, (current) =>
-          resolveComposition(
-            { catalog: snapshot, available, policy },
-            { ...current, plugins: selectedPlugins(current, () => snapshot.templates.filter((item) => item.builtin)) },
-            parseUpdatePlugins(input),
-          ),
+        const record = await store.updatePluginsAsync(
+          ctx.workspaceId,
+          (current) =>
+            resolveComposition(
+              { catalog: snapshot, available, policy },
+              { ...current, plugins: selectedPlugins(current, () => snapshot.templates.filter((item) => item.builtin)) },
+              parseUpdatePlugins(input),
+            ),
+          ctx.signal,
         );
         await onActiveChange?.(record);
         return { outcome: "committed" as const, value: record };
@@ -240,7 +246,7 @@ function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): Operatio
     },
     async handler(input, ctx) {
       ctx.signal.throwIfAborted();
-      const record = store.updateSettings(ctx.workspaceId, parseUpdateSettings(input));
+      const record = await store.updateSettingsAsync(ctx.workspaceId, parseUpdateSettings(input), ctx.signal);
       await onActiveChange?.(record);
       return { outcome: "committed" as const, value: record };
     },
