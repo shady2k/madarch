@@ -40,13 +40,16 @@ async function listWithRefresh(
   doRefresh: boolean,
 ): Promise<readonly AiProfile[]> {
   signal.throwIfAborted();
-  if (!doRefresh) return st.refresh().profiles;
-  st.overrides.clear();
+  if (doRefresh) st.overrides.clear();
   const current = st.refresh();
   return await Promise.all(
     current.profiles.map(async (entry) => {
       const rt = current.runtime.get(entry.id);
-      if (!rt || entry.status === "not_installed") return entry;
+      if (!rt || entry.status === "not_installed") {
+        st.overrides.delete(entry.id);
+        return entry;
+      }
+      if (!doRefresh && st.overrides.has(entry.id)) return entry;
       return { ...entry, status: await probeStatus(st, rt, signal) };
     }),
   );

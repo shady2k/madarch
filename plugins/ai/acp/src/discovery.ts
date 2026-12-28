@@ -31,7 +31,8 @@ function resolveStatus(
   found: boolean,
   overrides?: ReadonlyMap<string, AiProviderStatus>,
 ): AiProviderStatus {
-  return overrides?.get(id) ?? (found ? "connected" : "not_installed");
+  if (!found) return "not_installed";
+  return overrides?.get(id) ?? "unavailable";
 }
 
 function findCandidate(entry: KnownProvider, resolve: AcpBinaryResolver) {

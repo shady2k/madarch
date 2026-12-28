@@ -47,6 +47,8 @@ export const timeoutMilliseconds = (minutes: string) => Math.round(Number(minute
 export const selectedValue = (choices: Options["model"] = [], selected: string) =>
   (choices.find(({ value }) => value === selected) ?? choices[0])?.value ?? "";
 export const isSelectable = (p: Profile) => p.status !== "not_installed";
+export const isPresetSelectable = (profiles: readonly Profile[], preset: Preset) =>
+  profiles.some((p) => p.id === preset.profileId && isSelectable(p));
 const hasOp = (context: UiComponentContext, name: string) => context.operations.some((o) => o.name === name);
 
 function usePolicyFields() {
@@ -311,8 +313,9 @@ function applyPreset(sel: ReturnType<typeof useSelectionState>, preset: Preset |
     sel.setPresetId("");
     return;
   }
+  if (!isPresetSelectable(sel.profiles, preset)) return;
   sel.setPresetId(preset.id);
-  if (sel.profiles.some((p) => p.id === preset.profileId && isSelectable(p))) sel.setProfileId(preset.profileId);
+  sel.setProfileId(preset.profileId);
   sel.setModel(preset.model ?? "");
   sel.setThought(preset.thoughtLevel ?? "");
   sel.setTimeoutValue(String(preset.timeoutMs / 60000));
@@ -326,6 +329,10 @@ async function runPolicySave(
   setBusy: (v: boolean) => void,
   preset?: Preset,
 ) {
+  if (preset && !isPresetSelectable(sel.profiles, preset)) {
+    showToast({ variant: "alert", message: t("ai-preset-apply-error") });
+    return;
+  }
   setBusy(true);
   try {
     await context.invoke(OPS.write, buildPolicyPayload(sel, config, preset), context.signal);

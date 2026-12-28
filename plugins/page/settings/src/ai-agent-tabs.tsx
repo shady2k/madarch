@@ -12,6 +12,7 @@ import type {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import {
+  isPresetSelectable,
   isSelectable,
   timeoutMilliseconds,
   validLimit,
@@ -37,7 +38,13 @@ type BtnArgs = {
 function SmallBtn({ context, label, onClick, disabled, variant = "outline" }: BtnArgs) {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <Button type="button" variant={variant} size="sm" disabled={disabled} onClick={onClick}>
+    <Button
+      type="button"
+      variant={variant}
+      size="sm"
+      {...(disabled !== undefined ? { disabled } : {})}
+      onClick={onClick}
+    >
       {label}
     </Button>
   );
@@ -161,13 +168,14 @@ function PresetRowBtns({
   const del = () => {
     void state.deletePreset(preset.id);
   };
+  const selectable = isPresetSelectable(state.profiles, preset);
   return (
     <div className="flex flex-wrap gap-2 shrink-0">
       <SmallBtn
         context={context}
         label={t("ai-preset-select")}
         variant={active ? "outline" : "default"}
-        disabled={state.busy}
+        disabled={state.busy || !selectable}
         onClick={pick}
       />
       <SmallBtn context={context} label={t("ai-preset-edit")} disabled={state.busy} onClick={edit} />

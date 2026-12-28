@@ -149,9 +149,14 @@ type PolicyBody = {
   maxTurns: number | null;
 };
 
+async function requireSelectableProfile(list: ListFn, id: string, signal: AbortSignal): Promise<Profile> {
+  const profile = (await list(signal, false)).find((entry) => entry.id === id);
+  if (!profile || profile.status === "not_installed") throw new Error("ACP profile unavailable");
+  return profile;
+}
+
 async function commitPolicy(store: AiStore, list: ListFn, v: PolicyBody, c: OperationContext) {
-  const profile = (await list(c.signal, false)).find(({ id }) => id === v.profileId);
-  if (!profile) throw new Error("ACP profile unavailable");
+  const profile = await requireSelectableProfile(list, v.profileId, c.signal);
   const {
     maxTurns: prevTurns,
     presetId: prevPreset,
@@ -194,7 +199,8 @@ function profileOperations(providers: ReadonlyMap<string, AiProvider>, list: Lis
     const id = text((raw as Record<string, unknown>).profileId);
     const profile = (await list(ctx.signal, false)).find((p) => p.id === id);
     const provider = profile && providers.get(profile.driverId);
-    if (!profile || !provider?.getConfigOptions) throw new Error("ACP profile unavailable");
+    if (!profile || profile.status === "not_installed" || !provider?.getConfigOptions)
+      throw new Error("ACP profile unavailable");
     return await provider.getConfigOptions(profile.id, ctx.signal);
   };
   return [

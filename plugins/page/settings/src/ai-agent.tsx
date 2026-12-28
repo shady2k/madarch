@@ -14,7 +14,13 @@ import type {
 } from "@madarch/contract-ui";
 import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
-import { timeoutMilliseconds, useAgentSettings, validLimit, type SettingsState } from "./ai-agent-state.ts";
+import {
+  isPresetSelectable,
+  timeoutMilliseconds,
+  useAgentSettings,
+  validLimit,
+  type SettingsState,
+} from "./ai-agent-state.ts";
 import { PresetsTab, ProvidersTab, statusBadge } from "./ai-agent-tabs.tsx";
 
 type AgentTabId = "general" | "providers" | "presets";
@@ -228,10 +234,11 @@ function PresetSelectGroup({
 }): ReactElement | null {
   const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
   const Field = context.component<UiFormFieldProps>("ui.form-field");
-  if (state.presets.length === 0) return null;
+  const selectablePresets = state.presets.filter((p) => isPresetSelectable(state.profiles, p));
+  if (selectablePresets.length === 0) return null;
   const options = [
     { value: "", label: t("ai-preset-none") },
-    ...state.presets.map((p) => ({ value: p.id, label: p.name })),
+    ...selectablePresets.map((p) => ({ value: p.id, label: p.name })),
   ];
   return (
     <div className="grid content-start gap-2 border-t pt-3">
