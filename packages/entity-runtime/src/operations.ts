@@ -209,7 +209,8 @@ function endpointLabel(node: G.Node): string | undefined {
 function enrichEdge(edge: G.Edge, nodes: ReadonlyMap<string, G.Node>, side: "toId" | "fromId"): G.Edge {
   const target = nodes.get(edge[side]);
   if (!target) return edge;
-  const label = endpointLabel(target);
+  const hasLabel = typeof edge.label === "string" && edge.label.trim().length > 0;
+  const label = hasLabel ? undefined : endpointLabel(target);
   const shortId = ["shortId", "identifier"]
     .map((k) => target[k])
     .find((v): v is string => typeof v === "string" && v.trim().length > 0)
@@ -228,14 +229,25 @@ export async function describeRelationEndpoints(
   outgoing: readonly G.Edge[],
   incoming: readonly G.Edge[],
   allowedTypes?: readonly string[],
+  knownNodes?: ReadonlyMap<string, G.Node>,
 ) {
-  const endpointIds = [
-    ...outgoing.map((edge) => `node:${edge.toId}`),
-    ...incoming.map((edge) => `node:${edge.fromId}`),
-  ];
-  const { nodes } = endpointIds.length
-    ? await G.readByIds(graph, scope, endpointIds, signal)
-    : { nodes: new Map<string, G.Node>() };
+  const uniqueIds = [...new Set([...outgoing.map((edge) => edge.toId), ...incoming.map((edge) => edge.fromId)])];
+  const missingIds = knownNodes ? uniqueIds.filter((id) => !knownNodes.has(id)) : uniqueIds;
+  const fetched = missingIds.length
+    ? (
+        await G.readByIds(
+          graph,
+          scope,
+          missingIds.map((id) => `node:${id}`),
+          signal,
+        )
+      ).nodes
+    : new Map<string, G.Node>();
+  const nodes = new Map<string, G.Node>();
+  if (knownNodes) {
+    for (const [id, node] of knownNodes) nodes.set(id, node);
+  }
+  for (const [id, node] of fetched) nodes.set(id, node);
 
   const readable =
     allowedTypes && !allowedTypes.includes("*")
@@ -286,6 +298,8 @@ async function get(rt: G.Runtime, s: S.EntitySchema, a: G.Access, c: OperationCo
     a.signal,
     rawOutgoing,
     rawIncoming,
+    c.principal.types,
+    snapshot.nodes,
   );
   const missingDependencies = findMissingDependencies(s, rawOutgoing, rawIncoming, nodes);
   return {

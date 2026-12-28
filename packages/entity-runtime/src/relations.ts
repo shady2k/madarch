@@ -20,6 +20,19 @@ const edgeOrder = (e: Edge) => (typeof e["order"] === "number" ? e["order"] : Nu
 export const compareRelationOrder = (a: Edge, b: Edge) => edgeOrder(a) - edgeOrder(b);
 export const touching = (sn: Snapshot, id: string, side: "fromId" | "toId") =>
   [...sn.edges.values()].filter((e) => e.active && e[side] === id).sort(compareRelationOrder);
+const nodeLabel = (node?: RecordData): string | undefined => {
+  for (const key of ["title", "name"] as const) {
+    const val = node?.[key];
+    if (typeof val === "string" && val.trim()) return val;
+  }
+  return undefined;
+};
+export const enrichEdgeLabel = (edge: Edge, peer?: RecordData): Edge => {
+  const existing = edge["label"];
+  if (typeof existing === "string" && existing.trim()) return edge;
+  const label = nodeLabel(peer);
+  return label ? { ...edge, label } : edge;
+};
 const hasOwner = (r: RelationRule, type: string, fk: string, tk: string) =>
   (fk === r.prefix && r.relations.out.includes(type)) || (tk === r.prefix && r.relations.in.includes(type));
 const checkEndpoints = (ep: RelationRules["endpoints"], type: string, fk: string, tk: string) => {

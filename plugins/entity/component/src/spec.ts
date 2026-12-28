@@ -57,6 +57,34 @@ export const COMPONENT_TYPE_RULE = Object.freeze({
   owner: "component",
   prefix: "component",
   fields: [...FIELDS, "name"] as const,
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          name: "Name a coherent technical building block within its container.",
+          description: "Say what the component owns, which interfaces it exposes, and which dependencies it needs.",
+          contracts: "List the contracts that callers actually use.",
+        },
+        avoid: ["Do not model every file or class as a component.", "Do not substitute a path for the responsibility."],
+        example:
+          "My Meetings API: the Meetings module owns meeting scheduling and attendance; callers send commands and queries through its module interface.",
+      },
+      ru: {
+        hints: {
+          name: "Назовите часть контейнера с одной связной технической ответственностью.",
+          description: "Укажите ответственность компонента, его интерфейсы и необходимые зависимости.",
+          contracts: "Перечислите контракты, которыми действительно пользуются вызывающие компоненты.",
+        },
+        avoid: [
+          "Не моделируйте каждый файл или класс как компонент.",
+          "Не подменяйте ответственность путём в репозитории.",
+        ],
+        example:
+          "My Meetings API: модуль Meetings отвечает за планирование встреч и участие в них; вызывающий код передаёт команды и запросы через интерфейс модуля.",
+      },
+    },
+  } as const,
   sources: ["c4.abstractions"] as const,
   catalogId: "c4.component",
   key: ["name"],

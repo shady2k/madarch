@@ -27,7 +27,12 @@ function resolveHash(
   prebuilt?: pre.PrebuiltUiAssets,
   invalidated?: ReadonlySet<string>,
 ): string {
+  if (!entryPath && item.module.slot === "page") return pre.EMPTY_PAGE_HASH;
   return (entryPath ? store.hashOf(entryPath) : undefined) ?? prebuiltHash(item, prebuilt, invalidated);
+}
+
+function moduleUrl(path: string, tracked: pre.TrackedSlot, prebuiltHash: string): string {
+  return `${path}?v=${prebuiltHash && prebuiltHash === tracked.hash ? prebuiltHash : `revalidate-${tracked.fp}`}`;
 }
 
 function trackOne(
@@ -35,8 +40,9 @@ function trackOne(
   seen: Map<string, pre.TrackedSlot>,
   invalidated: Set<string>,
   store: BundleStore,
-  prebuilt?: pre.PrebuiltUiAssets,
-  warmed?: ReadonlySet<UiModule>,
+  prebuilt: pre.PrebuiltUiAssets | undefined,
+  warmed: ReadonlySet<UiModule> | undefined,
+  immutable: boolean,
 ): EntryItem {
   const prev = seen.get(item.key);
   const entryPath = item.module.entry;
@@ -46,8 +52,7 @@ function trackOne(
   if (invalidateBundle) invalidated.add(item.key);
   seen.set(item.key, next);
   const basePath = `/ui/${pre.slotPathId(item)}.js`;
-  // Move browsers off URLs previously served with a year-long immutable lifetime.
-  const url = `${basePath}?v=revalidate-${next.fp}`;
+  const url = moduleUrl(basePath, next, immutable ? hash : "");
   return { ...item, fp: next.fp, hash: next.hash, basePath, url, css: next.css };
 }
 
@@ -79,11 +84,16 @@ async function warmSnapshot(
   }
 }
 
-export function createTracker(read: ModuleSource, store: BundleStore, prebuilt?: pre.PrebuiltUiAssets) {
+export function createTracker(
+  read: ModuleSource,
+  store: BundleStore,
+  prebuilt?: pre.PrebuiltUiAssets,
+  development = false,
+) {
   const seen = new Map<string, pre.TrackedSlot>();
   const invalidated = new Set<string>();
   const track = (snap: readonly pre.IdentifiedUiModule[], warmed?: ReadonlySet<UiModule>) =>
-    snap.map((i) => trackOne(i, seen, invalidated, store, prebuilt, warmed));
+    snap.map((i) => trackOne(i, seen, invalidated, store, prebuilt, warmed, Boolean(prebuilt) && !development));
   const shouldWarm = (i: pre.IdentifiedUiModule, e: string, warmed: Set<UiModule>) => {
     const prev = seen.get(i.key);
     const replaced = prev !== undefined && prev.mod !== i.module;
