@@ -13,6 +13,7 @@ interface OpenTab {
   readonly scope: string;
   readonly href: string;
   readonly fallbackTitle: string;
+  readonly pageId?: string;
 }
 
 function tabScope(key: string): string {
@@ -52,11 +53,21 @@ function resolveOpenTab(
     return { key: activeTab.key, scope: tabScope(activeTab.key), href: activeTab.href, fallbackTitle };
   }
   if (!activePage || hashHref(...activePage.route) !== routeKey) return undefined;
-  return { key: routeKey, scope: "", href: routeKey, fallbackTitle: routeFallbackTitle(activePage) };
+  return {
+    key: routeKey,
+    scope: "",
+    href: routeKey,
+    fallbackTitle: routeFallbackTitle(activePage),
+    pageId: activePage.pageId,
+  };
 }
 
 function upsertTab(previous: readonly OpenTab[], next: OpenTab): readonly OpenTab[] {
-  const scoped = previous.filter((item) => item.scope === next.scope);
+  const scoped = previous.filter(
+    (item) =>
+      item.scope === next.scope &&
+      !(next.key !== hashHref() && item.key === hashHref() && next.pageId && item.pageId === next.pageId),
+  );
   const existing = scoped.find((item) => item.key === next.key);
   if (!existing) return [...scoped, next];
   return existing.fallbackTitle === next.fallbackTitle && existing.href === next.href
@@ -102,8 +113,8 @@ export function OpenPageTabs(p: OpenPageTabsProps): ReactElement {
   const { context, route, activeTab, activePage, pageTitles, onSelectTab, onCloseTab } = p;
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   const routeKey = hashHref(...route);
-  const activeKey = activeTab?.key ?? routeKey;
   const active = resolveOpenTab(activeTab, routeKey, activePage);
+  const activeKey = active?.key ?? routeKey;
   const { visibleTabs, setTabs } = useScopedTabs(active, context.discoveryCurrent !== false);
   const handleSelect = (id: string) => {
     const found = visibleTabs.find((item) => item.key === id);
