@@ -282,6 +282,7 @@ test("DiagramFrame renders code pane and error recovery pane", () => {
   );
   expect(codeHtml).toContain('data-testid="diagram-code-pane"');
   expect(codeHtml).toContain('data-code-frame="likec4"');
+  expect(codeHtml).toContain("model { a = component }");
   const errorHtml = renderToStaticMarkup(
     createElement(DiagramFrame, {
       context,

@@ -39,6 +39,7 @@
     "@madarch/plugin-graph-operations": "workspace:*",
     "@madarch/plugin-mermaid": "workspace:*",
     "@madarch/plugin-likec4": "workspace:*",
+    "@madarch/plugin-likec4-preview": "workspace:*",
     "@madarch/plugin-archify": "workspace:*",
     "@madarch/plugin-renderer-registry": "workspace:*",
     "@madarch/plugin-web": "workspace:*",

@@ -3,17 +3,26 @@ import { operationRegistry } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
 import { archifyRenderer, likec4Renderer, mermaidRenderer, renderer } from "@madarch/contract-renderer";
 import { createArchify } from "@madarch/plugin-archify";
+import { createLikeC4Preview } from "@madarch/plugin-likec4-preview";
 import { createLikeC4 } from "@madarch/plugin-likec4";
 import { createMermaid } from "@madarch/plugin-mermaid";
 import { createRendererRegistryPlugin } from "@madarch/plugin-renderer-registry";
 
 export function rendererPlugins(): readonly Plugin[] {
-  return [createMermaid(), createLikeC4(), createArchify(), createRendererRegistryPlugin(), archifyPreview()];
+  return [
+    createMermaid(),
+    createLikeC4(),
+    createLikeC4Preview(),
+    createArchify(),
+    createRendererRegistryPlugin(),
+    archifyPreview(),
+  ];
 }
 
 export const rendererGrants = {
   "archify-preview": { read: [operationRegistry, archifyRenderer], provide: [] },
   mermaid: { read: [], provide: [mermaidRenderer] },
+  "likec4-preview": { read: [operationRegistry, likec4Renderer], provide: [] },
   likec4: { read: [], provide: [likec4Renderer] },
   archify: { read: [], provide: [archifyRenderer] },
   "renderer-registry": {

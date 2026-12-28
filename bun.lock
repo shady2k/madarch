@@ -112,6 +112,7 @@
         "@madarch/plugin-known-issue": "workspace:*",
         "@madarch/plugin-language-switcher": "workspace:*",
         "@madarch/plugin-likec4": "workspace:*",
+        "@madarch/plugin-likec4-preview": "workspace:*",
         "@madarch/plugin-markdown": "workspace:*",
         "@madarch/plugin-marketplace": "workspace:*",
         "@madarch/plugin-marketplace-storage": "workspace:*",
@@ -1413,12 +1414,23 @@
         "d3-shape": "3.2.1",
       },
     },
+    "plugins/platform/likec4-preview": {
+      "name": "@madarch/plugin-likec4-preview",
+      "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
+        "@madarch/contract-renderer": "workspace:*",
+        "@madarch/plugin-api": "workspace:*",
+      },
+    },
     "plugins/renderer/likec4": {
       "name": "@madarch/plugin-likec4",
       "dependencies": {
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "likec4": "1.59.4",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+        "react-dom": "19.3.0",
       },
     },
     "plugins/renderer/markdown": {
@@ -2766,6 +2778,8 @@
     "@madarch/plugin-known-issue": ["@madarch/plugin-known-issue@workspace:plugins/entity/known-issue"],
 
     "@madarch/plugin-language-switcher": ["@madarch/plugin-language-switcher@workspace:plugins/ui/language-switcher"],
+
+    "@madarch/plugin-likec4-preview": ["@madarch/plugin-likec4-preview@workspace:plugins/platform/likec4-preview"],
 
     "@madarch/plugin-likec4": ["@madarch/plugin-likec4@workspace:plugins/renderer/likec4"],
 
