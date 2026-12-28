@@ -6,7 +6,7 @@ const configDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".co
 type Profile = { origin: string; token: string; expiresAt: string };
 
 const INVALID_PROFILE = "Invalid CLI profile. Run madarch connect again.";
-async function readJson(file: ReturnType<typeof Bun.file>): Promise<Partial<Profile> | null> {
+async function readJson(file: { json(): Promise<unknown> }): Promise<Partial<Profile> | null> {
   try {
     return (await file.json()) as Partial<Profile> | null;
   } catch {

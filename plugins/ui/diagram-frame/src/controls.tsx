@@ -308,6 +308,37 @@ function RecoveryActions({
   );
 }
 
+function ErrorDetails({
+  context,
+  detail,
+}: {
+  readonly context: Ui.UiComponentContext;
+  readonly detail: string;
+}): ReactElement {
+  const [open, setOpen] = useState(false);
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
+  return (
+    <div className="flex w-full flex-col items-center text-left" data-testid="diagram-error-details">
+      <Button
+        variant="ghost"
+        size="sm"
+        aria-expanded={open}
+        className="text-meta text-muted"
+        onClick={() => {
+          setOpen((current) => !current);
+        }}
+      >
+        {t("error-details")}
+      </Button>
+      {open ? (
+        <pre className="mt-2 m-0 w-full max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-line bg-[var(--surface-code)] p-2 font-mono text-meta text-[var(--code-ink)]">
+          {detail}
+        </pre>
+      ) : null}
+    </div>
+  );
+}
+
 function RecoveryCard({
   context,
   message,
@@ -333,16 +364,7 @@ function RecoveryCard({
         onOpenCode={onOpenCode}
         onSwitchEngine={onSwitchEngine}
       />
-      {detail ? (
-        <details className="w-full text-left" data-testid="diagram-error-details">
-          <summary className="cursor-pointer select-none text-center text-meta text-muted">
-            {t("error-details")}
-          </summary>
-          <pre className="mt-2 m-0 max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-line bg-[var(--surface-code)] p-2 font-mono text-meta text-[var(--code-ink)]">
-            {detail}
-          </pre>
-        </details>
-      ) : null}
+      {detail ? <ErrorDetails context={context} detail={detail} /> : null}
     </div>
   );
 }
