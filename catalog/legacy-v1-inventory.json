@@ -1,11 +1,8 @@
 {
   "manifestVersion": "1.0.0",
-  "sourceRef": "d5ee731e7",
+  "sourceRef": "d5ee731e790324101f395715d9b68c715ae868cb",
   "sourceGlob": "catalog/**/*.yaml",
-  "excludedPaths": [
-    "catalog/catalog.yaml",
-    "catalog/templates/**"
-  ],
+  "excludedPaths": ["catalog/catalog.yaml", "catalog/templates/**"],
   "totalEntries": 509,
   "entries": [
     {
@@ -18,9 +15,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.omg.org/spec/UML/"
-      ]
+      "sources": ["https://www.omg.org/spec/UML/"]
     },
     {
       "legacyId": "uml.activity",
@@ -32,9 +27,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.omg.org/spec/UML/"
-      ]
+      "sources": ["https://www.omg.org/spec/UML/"]
     },
     {
       "legacyId": "bpmn.event",
@@ -46,9 +39,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.omg.org/spec/BPMN/"
-      ]
+      "sources": ["https://www.omg.org/spec/BPMN/"]
     },
     {
       "legacyId": "bpmn.gateway",
@@ -60,9 +51,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.omg.org/spec/BPMN/"
-      ]
+      "sources": ["https://www.omg.org/spec/BPMN/"]
     },
     {
       "legacyId": "uml.event",
@@ -74,9 +63,7 @@
       "decision": "keep",
       "targetId": "state-event",
       "activeDeclaration": "plugins/entity/state-event/src/schema.ts",
-      "sources": [
-        "https://www.omg.org/spec/UML/"
-      ]
+      "sources": ["https://www.omg.org/spec/UML/"]
     },
     {
       "legacyId": "uml.state-machine",
@@ -88,9 +75,7 @@
       "decision": "keep",
       "targetId": "state-machine",
       "activeDeclaration": "plugins/entity/state-machine/src/schema.ts",
-      "sources": [
-        "https://www.omg.org/spec/UML/"
-      ]
+      "sources": ["https://www.omg.org/spec/UML/"]
     },
     {
       "legacyId": "uml.state",
@@ -102,9 +87,7 @@
       "decision": "keep",
       "targetId": "state",
       "activeDeclaration": "plugins/entity/state/src/schema.ts",
-      "sources": [
-        "https://www.omg.org/spec/UML/"
-      ]
+      "sources": ["https://www.omg.org/spec/UML/"]
     },
     {
       "legacyId": "uml.transition",
@@ -116,9 +99,7 @@
       "decision": "keep",
       "targetId": "transition",
       "activeDeclaration": "plugins/entity/transition/src/schema.ts",
-      "sources": [
-        "https://www.omg.org/spec/UML/"
-      ]
+      "sources": ["https://www.omg.org/spec/UML/"]
     },
     {
       "legacyId": "local.deployment-environment",
@@ -130,9 +111,7 @@
       "decision": "keep",
       "targetId": "environment",
       "activeDeclaration": "plugins/entity/environment/src/schema.ts",
-      "sources": [
-        "https://c4model.com/diagrams/deployment"
-      ]
+      "sources": ["https://c4model.com/diagrams/deployment"]
     },
     {
       "legacyId": "c4.deployment-node",
@@ -140,13 +119,11 @@
       "legacyGroup": "architecture",
       "entryKind": "type",
       "domainPack": "product-engineering",
-      "wave": "wave-3",
-      "decision": "defer",
-      "targetId": null,
-      "activeDeclaration": null,
-      "sources": [
-        "https://c4model.com/diagrams/deployment"
-      ]
+      "wave": "wave-0",
+      "decision": "keep",
+      "targetId": "host",
+      "activeDeclaration": "plugins/entity/host/src/schema.ts",
+      "sources": ["https://c4model.com/diagrams/deployment"]
     },
     {
       "legacyId": "c4.infrastructure-node",
@@ -158,9 +135,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://c4model.com/diagrams/deployment"
-      ]
+      "sources": ["https://c4model.com/diagrams/deployment"]
     },
     {
       "legacyId": "iso42010.architecture-description",
@@ -172,9 +147,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.iso.org/standard/74393.html"
-      ]
+      "sources": ["https://www.iso.org/standard/74393.html"]
     },
     {
       "legacyId": "iso42010.view",
@@ -186,9 +159,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.iso.org/standard/74393.html"
-      ]
+      "sources": ["https://www.iso.org/standard/74393.html"]
     },
     {
       "legacyId": "arc42.building-block-view",
@@ -200,9 +171,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "uml.class-diagram",
@@ -214,9 +183,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.omg.org/spec/UML/"
-      ]
+      "sources": ["https://www.omg.org/spec/UML/"]
     },
     {
       "legacyId": "arc42.crosscutting-concept",
@@ -228,9 +195,7 @@
       "decision": "keep",
       "targetId": "crosscutting-concept",
       "activeDeclaration": "plugins/entity/crosscutting-concept/src/schema.ts",
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "arc42.deployment-view",
@@ -242,9 +207,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "arc42.runtime-scenario",
@@ -256,9 +219,7 @@
       "decision": "keep",
       "targetId": "runtime-scenario",
       "activeDeclaration": "plugins/entity/runtime-scenario/src/schema.ts",
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "arc42.scenario-step",
@@ -270,9 +231,7 @@
       "decision": "keep",
       "targetId": "scenario-step",
       "activeDeclaration": "plugins/entity/scenario-step/src/schema.ts",
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "arc42.solution-strategy",
@@ -284,9 +243,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "ddd.aggregate",
@@ -298,9 +255,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.domainlanguage.com/ddd/reference/"
-      ]
+      "sources": ["https://www.domainlanguage.com/ddd/reference/"]
     },
     {
       "legacyId": "ddd.bounded-context",
@@ -312,9 +267,7 @@
       "decision": "keep",
       "targetId": "bounded-context",
       "activeDeclaration": "plugins/entity/bounded-context/src/schema.ts",
-      "sources": [
-        "https://www.domainlanguage.com/ddd/reference/"
-      ]
+      "sources": ["https://www.domainlanguage.com/ddd/reference/"]
     },
     {
       "legacyId": "ddd.context-map-relationship",
@@ -326,9 +279,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.domainlanguage.com/ddd/reference/"
-      ]
+      "sources": ["https://www.domainlanguage.com/ddd/reference/"]
     },
     {
       "legacyId": "ddd.context-map",
@@ -340,9 +291,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.domainlanguage.com/ddd/reference/"
-      ]
+      "sources": ["https://www.domainlanguage.com/ddd/reference/"]
     },
     {
       "legacyId": "ddd.entity",
@@ -354,9 +303,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.domainlanguage.com/ddd/reference/"
-      ]
+      "sources": ["https://www.domainlanguage.com/ddd/reference/"]
     },
     {
       "legacyId": "ddd.domain-event",
@@ -368,9 +315,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.domainlanguage.com/ddd/reference/"
-      ]
+      "sources": ["https://www.domainlanguage.com/ddd/reference/"]
     },
     {
       "legacyId": "ddd.repository",
@@ -382,9 +327,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.domainlanguage.com/ddd/reference/"
-      ]
+      "sources": ["https://www.domainlanguage.com/ddd/reference/"]
     },
     {
       "legacyId": "ddd.domain-service",
@@ -396,9 +339,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.domainlanguage.com/ddd/reference/"
-      ]
+      "sources": ["https://www.domainlanguage.com/ddd/reference/"]
     },
     {
       "legacyId": "ddd.factory",
@@ -410,9 +351,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.domainlanguage.com/ddd/reference/"
-      ]
+      "sources": ["https://www.domainlanguage.com/ddd/reference/"]
     },
     {
       "legacyId": "ddd.value-object",
@@ -424,9 +363,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.domainlanguage.com/ddd/reference/"
-      ]
+      "sources": ["https://www.domainlanguage.com/ddd/reference/"]
     },
     {
       "legacyId": "c4.component",
@@ -438,9 +375,7 @@
       "decision": "keep",
       "targetId": "component",
       "activeDeclaration": "plugins/entity/component/src/spec.ts",
-      "sources": [
-        "https://c4model.com/abstractions/components"
-      ]
+      "sources": ["https://c4model.com/abstractions/components"]
     },
     {
       "legacyId": "c4.software-system",
@@ -452,9 +387,7 @@
       "decision": "keep",
       "targetId": "software-system",
       "activeDeclaration": "plugins/entity/software-system/src/schema.ts",
-      "sources": [
-        "https://c4model.com/abstractions"
-      ]
+      "sources": ["https://c4model.com/abstractions"]
     },
     {
       "legacyId": "local.external-interface",
@@ -466,9 +399,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "c4.external-system",
@@ -480,9 +411,7 @@
       "decision": "keep",
       "targetId": "external-system",
       "activeDeclaration": "plugins/entity/external-system/src/schema.ts",
-      "sources": [
-        "https://c4model.com/abstractions"
-      ]
+      "sources": ["https://c4model.com/abstractions"]
     },
     {
       "legacyId": "local.integration",
@@ -494,9 +423,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://c4model.com/abstractions"
-      ]
+      "sources": ["https://c4model.com/abstractions"]
     },
     {
       "legacyId": "local.paas-service",
@@ -508,9 +435,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://c4model.com/abstractions"
-      ]
+      "sources": ["https://c4model.com/abstractions"]
     },
     {
       "legacyId": "local.saas-service",
@@ -522,9 +447,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://c4model.com/abstractions"
-      ]
+      "sources": ["https://c4model.com/abstractions"]
     },
     {
       "legacyId": "local.technology",
@@ -536,9 +459,7 @@
       "decision": "keep",
       "targetId": "technology",
       "activeDeclaration": "plugins/entity/technology/src/schema.ts",
-      "sources": [
-        "https://endoflife.date/"
-      ]
+      "sources": ["https://endoflife.date/"]
     },
     {
       "legacyId": "bpmn.process",
@@ -550,9 +471,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.omg.org/spec/BPMN/"
-      ]
+      "sources": ["https://www.omg.org/spec/BPMN/"]
     },
     {
       "legacyId": "local.process-step",
@@ -564,9 +483,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.omg.org/spec/BPMN/"
-      ]
+      "sources": ["https://www.omg.org/spec/BPMN/"]
     },
     {
       "legacyId": "local.dependency-cycle",
@@ -578,9 +495,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://spdx.github.io/spdx-spec/v3.0.1/model/Core/Vocabularies/RelationshipType/"
-      ]
+      "sources": ["https://spdx.github.io/spdx-spec/v3.0.1/model/Core/Vocabularies/RelationshipType/"]
     },
     {
       "legacyId": "local.debt-marker",
@@ -592,9 +507,7 @@
       "decision": "merge",
       "targetId": "technical-debt",
       "activeDeclaration": "plugins/entity/technical-debt/src/schema.ts",
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "local.code-input",
@@ -606,9 +519,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"]
     },
     {
       "legacyId": "local.sql-build",
@@ -620,9 +531,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"]
     },
     {
       "legacyId": "local.sql-sink",
@@ -634,9 +543,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"]
     },
     {
       "legacyId": "local.channel",
@@ -648,9 +555,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.asyncapi.com/docs/reference/specification/v3.0.0"
-      ]
+      "sources": ["https://www.asyncapi.com/docs/reference/specification/v3.0.0"]
     },
     {
       "legacyId": "local.interface-contract",
@@ -677,9 +582,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.asyncapi.com/docs/reference/specification/v3.0.0"
-      ]
+      "sources": ["https://www.asyncapi.com/docs/reference/specification/v3.0.0"]
     },
     {
       "legacyId": "local.api-operation",
@@ -691,9 +594,7 @@
       "decision": "keep",
       "targetId": "api-operation",
       "activeDeclaration": "plugins/entity/api-operation/src/schema.ts",
-      "sources": [
-        "https://spec.openapis.org/oas/v3.1.1.html"
-      ]
+      "sources": ["https://spec.openapis.org/oas/v3.1.1.html"]
     },
     {
       "legacyId": "local.http-route",
@@ -705,9 +606,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://c4model.com/abstractions"
-      ]
+      "sources": ["https://c4model.com/abstractions"]
     },
     {
       "legacyId": "graphql.operation",
@@ -719,9 +618,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://spec.graphql.org/"
-      ]
+      "sources": ["https://spec.graphql.org/"]
     },
     {
       "legacyId": "graphql.schema-type",
@@ -733,9 +630,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://spec.graphql.org/"
-      ]
+      "sources": ["https://spec.graphql.org/"]
     },
     {
       "legacyId": "protobuf.rpc",
@@ -747,9 +642,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://protobuf.dev/reference/protobuf/proto3-spec/"
-      ]
+      "sources": ["https://protobuf.dev/reference/protobuf/proto3-spec/"]
     },
     {
       "legacyId": "protobuf.service",
@@ -761,9 +654,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://protobuf.dev/reference/protobuf/proto3-spec/"
-      ]
+      "sources": ["https://protobuf.dev/reference/protobuf/proto3-spec/"]
     },
     {
       "legacyId": "json-schema.schema",
@@ -775,9 +666,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://json-schema.org/specification"
-      ]
+      "sources": ["https://json-schema.org/specification"]
     },
     {
       "legacyId": "local.sse-stream",
@@ -789,9 +678,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://html.spec.whatwg.org/multipage/server-sent-events.html"
-      ]
+      "sources": ["https://html.spec.whatwg.org/multipage/server-sent-events.html"]
     },
     {
       "legacyId": "openapi.webhook",
@@ -803,9 +690,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://spec.openapis.org/oas/v3.1.1.html"
-      ]
+      "sources": ["https://spec.openapis.org/oas/v3.1.1.html"]
     },
     {
       "legacyId": "local.websocket-endpoint",
@@ -817,9 +702,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc6455.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc6455.html"]
     },
     {
       "legacyId": "local.immutable-content",
@@ -831,9 +714,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc6234"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc6234"]
     },
     {
       "legacyId": "local.directory",
@@ -845,9 +726,7 @@
       "decision": "keep",
       "targetId": "directory",
       "activeDeclaration": "plugins/entity/directory/src/schema.ts",
-      "sources": [
-        "https://spdx.github.io/spdx-spec/v3.0.1/model/"
-      ]
+      "sources": ["https://spdx.github.io/spdx-spec/v3.0.1/model/"]
     },
     {
       "legacyId": "local.entry-point",
@@ -859,9 +738,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://c4model.com/abstractions"
-      ]
+      "sources": ["https://c4model.com/abstractions"]
     },
     {
       "legacyId": "local.field",
@@ -873,9 +750,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://c4model.com/abstractions"
-      ]
+      "sources": ["https://c4model.com/abstractions"]
     },
     {
       "legacyId": "spdx.file",
@@ -887,9 +762,7 @@
       "decision": "keep",
       "targetId": "file",
       "activeDeclaration": "plugins/entity/file/src/schema.ts",
-      "sources": [
-        "https://spdx.github.io/spdx-spec/v3.0.1/model/Software/Classes/File/"
-      ]
+      "sources": ["https://spdx.github.io/spdx-spec/v3.0.1/model/Software/Classes/File/"]
     },
     {
       "legacyId": "local.gitlink",
@@ -901,9 +774,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://git-scm.com/docs/gitmodules"
-      ]
+      "sources": ["https://git-scm.com/docs/gitmodules"]
     },
     {
       "legacyId": "local.module",
@@ -915,9 +786,7 @@
       "decision": "keep",
       "targetId": "module",
       "activeDeclaration": "plugins/entity/module/src/schema.ts",
-      "sources": [
-        "https://c4model.com/abstractions"
-      ]
+      "sources": ["https://c4model.com/abstractions"]
     },
     {
       "legacyId": "spdx.package",
@@ -929,9 +798,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://spdx.github.io/spdx-spec/v3.0.1/model/Software/Classes/Package/"
-      ]
+      "sources": ["https://spdx.github.io/spdx-spec/v3.0.1/model/Software/Classes/Package/"]
     },
     {
       "legacyId": "local.vcs-repository",
@@ -943,9 +810,7 @@
       "decision": "keep",
       "targetId": "repository",
       "activeDeclaration": "plugins/entity/repository/src/schema.ts",
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"]
     },
     {
       "legacyId": "c4.container",
@@ -957,9 +822,7 @@
       "decision": "merge",
       "targetId": "service",
       "activeDeclaration": "plugins/entity/service/src/schema.ts",
-      "sources": [
-        "https://c4model.com/abstractions"
-      ]
+      "sources": ["https://c4model.com/abstractions"]
     },
     {
       "legacyId": "local.code-symbol",
@@ -971,9 +834,7 @@
       "decision": "keep",
       "targetId": "symbol",
       "activeDeclaration": "plugins/entity/symbol/src/schema.ts",
-      "sources": [
-        "https://c4model.com/abstractions"
-      ]
+      "sources": ["https://c4model.com/abstractions"]
     },
     {
       "legacyId": "local.git-remote",
@@ -985,9 +846,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://git-scm.com/docs/git-remote"
-      ]
+      "sources": ["https://git-scm.com/docs/git-remote"]
     },
     {
       "legacyId": "local.approval-package",
@@ -1061,10 +920,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://hal.inria.fr/inria-00555588/document",
-        "https://martinfowler.com/eaaDev/EventSourcing.html"
-      ]
+      "sources": ["https://hal.inria.fr/inria-00555588/document", "https://martinfowler.com/eaaDev/EventSourcing.html"]
     },
     {
       "legacyId": "local.request",
@@ -1091,10 +947,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/209/final",
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/209/final", "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "manifest.accounting",
@@ -1182,9 +1035,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/prov-o/"
-      ]
+      "sources": ["https://www.w3.org/TR/prov-o/"]
     },
     {
       "legacyId": "manifest.responsibility",
@@ -1256,9 +1107,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://focus.finops.org/"
-      ]
+      "sources": ["https://focus.finops.org/"]
     },
     {
       "legacyId": "focus.allocation",
@@ -1270,9 +1119,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://focus.finops.org/"
-      ]
+      "sources": ["https://focus.finops.org/"]
     },
     {
       "legacyId": "focus.anomaly",
@@ -1284,9 +1131,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://focus.finops.org/"
-      ]
+      "sources": ["https://focus.finops.org/"]
     },
     {
       "legacyId": "focus.cost-record",
@@ -1298,9 +1143,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://focus.finops.org/"
-      ]
+      "sources": ["https://focus.finops.org/"]
     },
     {
       "legacyId": "focus.license-cost",
@@ -1312,9 +1155,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://focus.finops.org/"
-      ]
+      "sources": ["https://focus.finops.org/"]
     },
     {
       "legacyId": "local.llm-usage",
@@ -1326,9 +1167,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/gen-ai/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/gen-ai/"]
     },
     {
       "legacyId": "local.budget",
@@ -1340,9 +1179,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://focus.finops.org/"
-      ]
+      "sources": ["https://focus.finops.org/"]
     },
     {
       "legacyId": "local.forecast",
@@ -1354,9 +1191,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://focus.finops.org/"
-      ]
+      "sources": ["https://focus.finops.org/"]
     },
     {
       "legacyId": "local.savings-plan",
@@ -1368,9 +1203,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://focus.finops.org/"
-      ]
+      "sources": ["https://focus.finops.org/"]
     },
     {
       "legacyId": "local.data-check",
@@ -1382,9 +1215,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/vocab-dqv/"
-      ]
+      "sources": ["https://www.w3.org/TR/vocab-dqv/"]
     },
     {
       "legacyId": "openlineage.run",
@@ -1396,9 +1227,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://openlineage.io/docs/spec/object-model"
-      ]
+      "sources": ["https://openlineage.io/docs/spec/object-model"]
     },
     {
       "legacyId": "openlineage.job",
@@ -1410,9 +1239,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://openlineage.io/docs/spec/object-model"
-      ]
+      "sources": ["https://openlineage.io/docs/spec/object-model"]
     },
     {
       "legacyId": "dqv.measurement",
@@ -1424,9 +1251,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/vocab-dqv/"
-      ]
+      "sources": ["https://www.w3.org/TR/vocab-dqv/"]
     },
     {
       "legacyId": "dcat.catalog-record",
@@ -1438,9 +1263,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/vocab-dcat-3/"
-      ]
+      "sources": ["https://www.w3.org/TR/vocab-dcat-3/"]
     },
     {
       "legacyId": "dcat.catalog",
@@ -1452,9 +1275,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/vocab-dcat-3/"
-      ]
+      "sources": ["https://www.w3.org/TR/vocab-dcat-3/"]
     },
     {
       "legacyId": "local.data-contract",
@@ -1466,9 +1287,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://openlineage.io/docs/spec/object-model"
-      ]
+      "sources": ["https://openlineage.io/docs/spec/object-model"]
     },
     {
       "legacyId": "dcat.distribution",
@@ -1480,9 +1299,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/vocab-dcat-3/"
-      ]
+      "sources": ["https://www.w3.org/TR/vocab-dcat-3/"]
     },
     {
       "legacyId": "local.data-entity",
@@ -1494,9 +1311,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.domainlanguage.com/ddd/reference/"
-      ]
+      "sources": ["https://www.domainlanguage.com/ddd/reference/"]
     },
     {
       "legacyId": "dcat.data-service",
@@ -1508,9 +1323,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/vocab-dcat-3/"
-      ]
+      "sources": ["https://www.w3.org/TR/vocab-dcat-3/"]
     },
     {
       "legacyId": "openlineage.dataset",
@@ -1522,9 +1335,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://openlineage.io/docs/spec/object-model"
-      ]
+      "sources": ["https://openlineage.io/docs/spec/object-model"]
     },
     {
       "legacyId": "local.logical-data-model",
@@ -1536,9 +1347,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.postgresql.org/docs/"
-      ]
+      "sources": ["https://www.postgresql.org/docs/"]
     },
     {
       "legacyId": "local.column",
@@ -1550,9 +1359,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.postgresql.org/docs/"
-      ]
+      "sources": ["https://www.postgresql.org/docs/"]
     },
     {
       "legacyId": "local.database",
@@ -1564,9 +1371,7 @@
       "decision": "keep",
       "targetId": "database",
       "activeDeclaration": "plugins/entity/database/src/schema.ts",
-      "sources": [
-        "https://www.postgresql.org/docs/"
-      ]
+      "sources": ["https://www.postgresql.org/docs/"]
     },
     {
       "legacyId": "local.database-index",
@@ -1578,9 +1383,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.postgresql.org/docs/"
-      ]
+      "sources": ["https://www.postgresql.org/docs/"]
     },
     {
       "legacyId": "local.migration",
@@ -1592,9 +1395,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.postgresql.org/docs/"
-      ]
+      "sources": ["https://www.postgresql.org/docs/"]
     },
     {
       "legacyId": "local.table",
@@ -1606,9 +1407,7 @@
       "decision": "keep",
       "targetId": "table",
       "activeDeclaration": "plugins/entity/table/src/schema.ts",
-      "sources": [
-        "https://www.postgresql.org/docs/"
-      ]
+      "sources": ["https://www.postgresql.org/docs/"]
     },
     {
       "legacyId": "local.database-trigger",
@@ -1620,9 +1419,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.postgresql.org/docs/current/sql-createtrigger.html"
-      ]
+      "sources": ["https://www.postgresql.org/docs/current/sql-createtrigger.html"]
     },
     {
       "legacyId": "nist800-88.destruction",
@@ -1634,9 +1431,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/88/r1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/88/r1/final"]
     },
     {
       "legacyId": "local.decommission-plan",
@@ -1648,9 +1443,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/88/r1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/88/r1/final"]
     },
     {
       "legacyId": "local.deprecation",
@@ -1662,9 +1455,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc8594.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc8594.html"]
     },
     {
       "legacyId": "local.retirement-record",
@@ -1676,9 +1467,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/88/r1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/88/r1/final"]
     },
     {
       "legacyId": "slsa.subject",
@@ -1690,9 +1479,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://slsa.dev/spec/v1.0/provenance"
-      ]
+      "sources": ["https://slsa.dev/spec/v1.0/provenance"]
     },
     {
       "legacyId": "slsa.builder",
@@ -1704,9 +1491,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://slsa.dev/spec/v1.0/provenance"
-      ]
+      "sources": ["https://slsa.dev/spec/v1.0/provenance"]
     },
     {
       "legacyId": "slsa.build",
@@ -1718,9 +1503,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://slsa.dev/spec/v1.0/provenance"
-      ]
+      "sources": ["https://slsa.dev/spec/v1.0/provenance"]
     },
     {
       "legacyId": "slsa.builder-identity",
@@ -1732,9 +1515,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://slsa.dev/spec/v1.0/provenance"
-      ]
+      "sources": ["https://slsa.dev/spec/v1.0/provenance"]
     },
     {
       "legacyId": "slsa.byproduct",
@@ -1746,9 +1527,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://slsa.dev/spec/v1.0/provenance"
-      ]
+      "sources": ["https://slsa.dev/spec/v1.0/provenance"]
     },
     {
       "legacyId": "local.compose-service",
@@ -1760,9 +1539,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.docker.com/compose/"
-      ]
+      "sources": ["https://docs.docker.com/compose/"]
     },
     {
       "legacyId": "local.dockerfile",
@@ -1774,9 +1551,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://github.com/opencontainers/image-spec"
-      ]
+      "sources": ["https://github.com/opencontainers/image-spec"]
     },
     {
       "legacyId": "local.container-image",
@@ -1788,9 +1563,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://github.com/opencontainers/image-spec"
-      ]
+      "sources": ["https://github.com/opencontainers/image-spec"]
     },
     {
       "legacyId": "openfeature.flag",
@@ -1802,9 +1575,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://openfeature.dev/specification/glossary"
-      ]
+      "sources": ["https://openfeature.dev/specification/glossary"]
     },
     {
       "legacyId": "openfeature.evaluation-context",
@@ -1816,9 +1587,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://openfeature.dev/specification/glossary"
-      ]
+      "sources": ["https://openfeature.dev/specification/glossary"]
     },
     {
       "legacyId": "openfeature.provider",
@@ -1830,9 +1599,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://openfeature.dev/specification/glossary"
-      ]
+      "sources": ["https://openfeature.dev/specification/glossary"]
     },
     {
       "legacyId": "openfeature.targeting-rule",
@@ -1844,9 +1611,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://openfeature.dev/specification/glossary"
-      ]
+      "sources": ["https://openfeature.dev/specification/glossary"]
     },
     {
       "legacyId": "openfeature.flag-set",
@@ -1858,9 +1623,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://openfeature.dev/specification/glossary"
-      ]
+      "sources": ["https://openfeature.dev/specification/glossary"]
     },
     {
       "legacyId": "openfeature.variant",
@@ -1872,9 +1635,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://openfeature.dev/specification/glossary"
-      ]
+      "sources": ["https://openfeature.dev/specification/glossary"]
     },
     {
       "legacyId": "opengitops.application",
@@ -1886,9 +1647,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opengitops.dev/"
-      ]
+      "sources": ["https://opengitops.dev/"]
     },
     {
       "legacyId": "opengitops.reconciliation",
@@ -1900,9 +1659,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opengitops.dev/"
-      ]
+      "sources": ["https://opengitops.dev/"]
     },
     {
       "legacyId": "opengitops.source",
@@ -1914,9 +1671,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opengitops.dev/"
-      ]
+      "sources": ["https://opengitops.dev/"]
     },
     {
       "legacyId": "otel.cicd-task",
@@ -1928,9 +1683,7 @@
       "decision": "keep",
       "targetId": "ci-job",
       "activeDeclaration": "plugins/entity/ci-job/src/schema.ts",
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/registry/attributes/cicd/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/registry/attributes/cicd/"]
     },
     {
       "legacyId": "otel.cicd-pipeline",
@@ -1938,13 +1691,11 @@
       "legacyGroup": "delivery",
       "entryKind": "type",
       "domainPack": "delivery-ci",
-      "wave": "wave-3",
-      "decision": "defer",
-      "targetId": null,
-      "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/registry/attributes/cicd/"
-      ]
+      "wave": "wave-0",
+      "decision": "keep",
+      "targetId": "ci-workflow",
+      "activeDeclaration": "plugins/entity/ci-workflow/src/schema.ts",
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/registry/attributes/cicd/"]
     },
     {
       "legacyId": "local.make-target",
@@ -1956,9 +1707,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.gnu.org/software/make/manual/make.html"
-      ]
+      "sources": ["https://www.gnu.org/software/make/manual/make.html"]
     },
     {
       "legacyId": "otel.cicd-pipeline-run",
@@ -1970,9 +1719,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/registry/attributes/cicd/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/registry/attributes/cicd/"]
     },
     {
       "legacyId": "otel.cicd-worker",
@@ -1984,9 +1731,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/registry/attributes/cicd/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/registry/attributes/cicd/"]
     },
     {
       "legacyId": "otel.vcs-change",
@@ -2013,9 +1758,7 @@
       "decision": "keep",
       "targetId": "deployment",
       "activeDeclaration": "plugins/entity/deployment/src/schema.ts",
-      "sources": [
-        "https://dora.dev/guides/dora-metrics/"
-      ]
+      "sources": ["https://dora.dev/guides/dora-metrics/"]
     },
     {
       "legacyId": "local.desired-deployment",
@@ -2042,9 +1785,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://helm.sh/docs/topics/charts/"
-      ]
+      "sources": ["https://helm.sh/docs/topics/charts/"]
     },
     {
       "legacyId": "local.observed-deployment",
@@ -2056,9 +1797,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/concepts/architecture/controller/"
-      ]
+      "sources": ["https://kubernetes.io/docs/concepts/architecture/controller/"]
     },
     {
       "legacyId": "local.release-gate",
@@ -2070,9 +1809,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://dora.dev/guides/dora-metrics/"
-      ]
+      "sources": ["https://dora.dev/guides/dora-metrics/"]
     },
     {
       "legacyId": "local.release",
@@ -2084,10 +1821,7 @@
       "decision": "keep",
       "targetId": "release",
       "activeDeclaration": "plugins/entity/release/src/schema.ts",
-      "sources": [
-        "https://helm.sh/docs/topics/charts/",
-        "https://dora.dev/guides/dora-metrics/"
-      ]
+      "sources": ["https://helm.sh/docs/topics/charts/", "https://dora.dev/guides/dora-metrics/"]
     },
     {
       "legacyId": "local.rollout",
@@ -2099,9 +1833,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/"
-      ]
+      "sources": ["https://kubernetes.io/docs/concepts/workloads/controllers/deployment/"]
     },
     {
       "legacyId": "local.tag",
@@ -2113,9 +1845,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"]
     },
     {
       "legacyId": "in-toto.attestation",
@@ -2127,9 +1857,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://github.com/in-toto/attestation/blob/main/spec/README.md"
-      ]
+      "sources": ["https://github.com/in-toto/attestation/blob/main/spec/README.md"]
     },
     {
       "legacyId": "in-toto.statement",
@@ -2141,9 +1869,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://github.com/in-toto/attestation/blob/main/spec/README.md"
-      ]
+      "sources": ["https://github.com/in-toto/attestation/blob/main/spec/README.md"]
     },
     {
       "legacyId": "slsa.provenance",
@@ -2155,9 +1881,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://slsa.dev/spec/v1.0/provenance"
-      ]
+      "sources": ["https://slsa.dev/spec/v1.0/provenance"]
     },
     {
       "legacyId": "local.accessibility-conformance-report",
@@ -2169,9 +1893,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/WCAG22/"
-      ]
+      "sources": ["https://www.w3.org/TR/WCAG22/"]
     },
     {
       "legacyId": "earl.evaluation",
@@ -2183,9 +1905,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/EARL10-Schema/"
-      ]
+      "sources": ["https://www.w3.org/TR/EARL10-Schema/"]
     },
     {
       "legacyId": "act.rule",
@@ -2197,9 +1917,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/act-rules-format/"
-      ]
+      "sources": ["https://www.w3.org/TR/act-rules-format/"]
     },
     {
       "legacyId": "wcag.success-criterion",
@@ -2211,9 +1929,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/WCAG22/"
-      ]
+      "sources": ["https://www.w3.org/TR/WCAG22/"]
     },
     {
       "legacyId": "cldr.locale",
@@ -2225,9 +1941,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://unicode.org/reports/tr35/"
-      ]
+      "sources": ["https://unicode.org/reports/tr35/"]
     },
     {
       "legacyId": "unicode-mf2.message",
@@ -2239,9 +1953,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://messageformat.unicode.org/"
-      ]
+      "sources": ["https://messageformat.unicode.org/"]
     },
     {
       "legacyId": "xliff.document",
@@ -2253,9 +1965,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/xliff/xliff-core/v2.1/os/xliff-core-v2.1-os.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/xliff/xliff-core/v2.1/os/xliff-core-v2.1-os.html"]
     },
     {
       "legacyId": "local.asset",
@@ -2267,9 +1977,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/Graphics/SVG/"
-      ]
+      "sources": ["https://www.w3.org/Graphics/SVG/"]
     },
     {
       "legacyId": "local.frontend-route",
@@ -2281,9 +1989,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://c4model.com/abstractions"
-      ]
+      "sources": ["https://c4model.com/abstractions"]
     },
     {
       "legacyId": "local.screen",
@@ -2295,9 +2001,7 @@
       "decision": "keep",
       "targetId": "screen",
       "activeDeclaration": "plugins/entity/screen/src/schema.ts",
-      "sources": [
-        "https://www.nngroup.com/articles/usability-testing-101/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/usability-testing-101/"]
     },
     {
       "legacyId": "local.style",
@@ -2309,9 +2013,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/CSS22/"
-      ]
+      "sources": ["https://www.w3.org/TR/CSS22/"]
     },
     {
       "legacyId": "local.design-frame",
@@ -2323,9 +2025,7 @@
       "decision": "keep",
       "targetId": "design-frame",
       "activeDeclaration": "plugins/entity/design-frame/src/schema.ts",
-      "sources": [
-        "https://www.nngroup.com/articles/design-systems-101/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/design-systems-101/"]
     },
     {
       "legacyId": "local.design-system",
@@ -2337,9 +2037,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nngroup.com/articles/design-systems-101/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/design-systems-101/"]
     },
     {
       "legacyId": "storybook.story",
@@ -2351,9 +2049,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://storybook.js.org/docs/api/csf"
-      ]
+      "sources": ["https://storybook.js.org/docs/api/csf"]
     },
     {
       "legacyId": "storybook.component",
@@ -2365,9 +2061,7 @@
       "decision": "keep",
       "targetId": "ui-component",
       "activeDeclaration": "plugins/entity/ui-component/src/schema.ts",
-      "sources": [
-        "https://storybook.js.org/docs/api/csf"
-      ]
+      "sources": ["https://storybook.js.org/docs/api/csf"]
     },
     {
       "legacyId": "dtcg.design-token",
@@ -2379,9 +2073,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.designtokens.org/TR/2025.10/format/"
-      ]
+      "sources": ["https://www.designtokens.org/TR/2025.10/format/"]
     },
     {
       "legacyId": "dtcg.token-group",
@@ -2393,9 +2085,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.designtokens.org/TR/2025.10/format/"
-      ]
+      "sources": ["https://www.designtokens.org/TR/2025.10/format/"]
     },
     {
       "legacyId": "dtcg.token-set",
@@ -2407,9 +2097,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.designtokens.org/TR/2025.10/resolver/"
-      ]
+      "sources": ["https://www.designtokens.org/TR/2025.10/resolver/"]
     },
     {
       "legacyId": "local.usability-finding",
@@ -2421,9 +2109,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nngroup.com/articles/usability-testing-101/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/usability-testing-101/"]
     },
     {
       "legacyId": "local.usability-test",
@@ -2435,9 +2121,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nngroup.com/articles/usability-testing-101/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/usability-testing-101/"]
     },
     {
       "legacyId": "local.touchpoint",
@@ -2449,9 +2133,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nngroup.com/articles/journey-mapping-101/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/journey-mapping-101/"]
     },
     {
       "legacyId": "local.user-flow",
@@ -2463,9 +2145,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nngroup.com/articles/journey-mapping-101/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/journey-mapping-101/"]
     },
     {
       "legacyId": "local.user-journey",
@@ -2477,9 +2157,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nngroup.com/articles/journey-mapping-101/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/journey-mapping-101/"]
     },
     {
       "legacyId": "local.interview",
@@ -2491,9 +2169,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nngroup.com/articles/user-interviews/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/user-interviews/"]
     },
     {
       "legacyId": "local.observation",
@@ -2505,9 +2181,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nngroup.com/articles/contextual-inquiry/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/contextual-inquiry/"]
     },
     {
       "legacyId": "local.research-finding",
@@ -2519,9 +2193,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nngroup.com/articles/ux-research-cheat-sheet/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/ux-research-cheat-sheet/"]
     },
     {
       "legacyId": "local.research-question",
@@ -2533,9 +2205,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nngroup.com/articles/ux-research-cheat-sheet/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/ux-research-cheat-sheet/"]
     },
     {
       "legacyId": "local.survey",
@@ -2547,9 +2217,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nngroup.com/articles/which-ux-research-methods/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/which-ux-research-methods/"]
     },
     {
       "legacyId": "local.api-reference",
@@ -2561,9 +2229,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://spec.openapis.org/oas/v3.1.1.html"
-      ]
+      "sources": ["https://spec.openapis.org/oas/v3.1.1.html"]
     },
     {
       "legacyId": "arc42.section",
@@ -2575,9 +2241,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "local.changelog",
@@ -2589,9 +2253,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://keepachangelog.com/"
-      ]
+      "sources": ["https://keepachangelog.com/"]
     },
     {
       "legacyId": "local.document-section",
@@ -2603,9 +2265,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://spdx.github.io/spdx-spec/v3.0.1/model/"
-      ]
+      "sources": ["https://spdx.github.io/spdx-spec/v3.0.1/model/"]
     },
     {
       "legacyId": "local.document",
@@ -2617,9 +2277,7 @@
       "decision": "keep",
       "targetId": "document",
       "activeDeclaration": "plugins/entity/document/src/schema.ts",
-      "sources": [
-        "https://diataxis.fr/"
-      ]
+      "sources": ["https://diataxis.fr/"]
     },
     {
       "legacyId": "local.guide",
@@ -2631,9 +2289,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://diataxis.fr/"
-      ]
+      "sources": ["https://diataxis.fr/"]
     },
     {
       "legacyId": "local.how-to",
@@ -2645,9 +2301,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://diataxis.fr/"
-      ]
+      "sources": ["https://diataxis.fr/"]
     },
     {
       "legacyId": "local.page-template",
@@ -2659,9 +2313,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://github.com/shady2k/madarch/blob/main/docs/decisions/0036-one-page-mechanism-over-graphql.md"
-      ]
+      "sources": ["https://github.com/shady2k/madarch/blob/main/docs/decisions/0036-one-page-mechanism-over-graphql.md"]
     },
     {
       "legacyId": "local.release-notes",
@@ -2673,9 +2325,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://keepachangelog.com/"
-      ]
+      "sources": ["https://keepachangelog.com/"]
     },
     {
       "legacyId": "local.tutorial",
@@ -2687,9 +2337,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://diataxis.fr/"
-      ]
+      "sources": ["https://diataxis.fr/"]
     },
     {
       "legacyId": "local.correction",
@@ -2701,9 +2349,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "local.setup-command",
@@ -2715,9 +2361,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://diataxis.fr/"
-      ]
+      "sources": ["https://diataxis.fr/"]
     },
     {
       "legacyId": "local.faq",
@@ -2729,9 +2373,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://diataxis.fr/"
-      ]
+      "sources": ["https://diataxis.fr/"]
     },
     {
       "legacyId": "local.known-issue",
@@ -2743,9 +2385,7 @@
       "decision": "keep",
       "targetId": "known-issue",
       "activeDeclaration": "plugins/entity/known-issue/src/schema.ts",
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/defect"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/defect"]
     },
     {
       "legacyId": "local.support-answer",
@@ -2757,9 +2397,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.atlassian.com/software/jira/service-management"
-      ]
+      "sources": ["https://www.atlassian.com/software/jira/service-management"]
     },
     {
       "legacyId": "local.support-request",
@@ -2771,9 +2409,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.atlassian.com/software/jira/service-management"
-      ]
+      "sources": ["https://www.atlassian.com/software/jira/service-management"]
     },
     {
       "legacyId": "local.troubleshooting-guide",
@@ -2785,9 +2421,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://diataxis.fr/"
-      ]
+      "sources": ["https://diataxis.fr/"]
     },
     {
       "legacyId": "otel.vcs-ref",
@@ -2799,9 +2433,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"]
     },
     {
       "legacyId": "local.commit-author",
@@ -2813,9 +2445,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"]
     },
     {
       "legacyId": "local.commit",
@@ -2827,9 +2457,7 @@
       "decision": "keep",
       "targetId": "commit",
       "activeDeclaration": "plugins/entity/commit/src/schema.ts",
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"]
     },
     {
       "legacyId": "local.repository-landmark",
@@ -2841,9 +2469,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"]
     },
     {
       "legacyId": "otel.vcs-change-request",
@@ -2855,9 +2481,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"]
     },
     {
       "legacyId": "local.communications-secrecy",
@@ -2869,9 +2493,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://gdpr-info.eu/"
-      ]
+      "sources": ["https://gdpr-info.eu/"]
     },
     {
       "legacyId": "local.information-category",
@@ -2883,9 +2505,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://cyclonedx.org/docs/1.6/json/"
-      ]
+      "sources": ["https://cyclonedx.org/docs/1.6/json/"]
     },
     {
       "legacyId": "local.information-classification",
@@ -2897,9 +2517,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://cyclonedx.org/docs/1.6/json/"
-      ]
+      "sources": ["https://cyclonedx.org/docs/1.6/json/"]
     },
     {
       "legacyId": "gdpr.personal-data",
@@ -2911,9 +2529,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://gdpr-info.eu/art-4-gdpr/"
-      ]
+      "sources": ["https://gdpr-info.eu/art-4-gdpr/"]
     },
     {
       "legacyId": "gdpr.special-category-data",
@@ -2925,9 +2541,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://gdpr-info.eu/art-9-gdpr/"
-      ]
+      "sources": ["https://gdpr-info.eu/art-9-gdpr/"]
     },
     {
       "legacyId": "local.trade-secret",
@@ -2939,9 +2553,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.wipo.int/en/web/trade-secrets"
-      ]
+      "sources": ["https://www.wipo.int/en/web/trade-secrets"]
     },
     {
       "legacyId": "local.information-flow",
@@ -2953,9 +2565,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://cyclonedx.org/docs/1.6/json/"
-      ]
+      "sources": ["https://cyclonedx.org/docs/1.6/json/"]
     },
     {
       "legacyId": "local.information-item",
@@ -2967,9 +2577,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://cyclonedx.org/docs/1.6/json/"
-      ]
+      "sources": ["https://cyclonedx.org/docs/1.6/json/"]
     },
     {
       "legacyId": "local.cloud-resource",
@@ -2981,9 +2589,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/resource/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/resource/"]
     },
     {
       "legacyId": "local.runtime-process",
@@ -2995,9 +2601,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/resource/process/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/resource/process/"]
     },
     {
       "legacyId": "kubernetes.cluster",
@@ -3009,9 +2613,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "kubernetes.node",
@@ -3023,9 +2625,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "kubernetes.node-pool",
@@ -3037,9 +2637,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "local.server",
@@ -3051,9 +2649,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/resource/host/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/resource/host/"]
     },
     {
       "legacyId": "terraform.variable",
@@ -3065,9 +2661,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://developer.hashicorp.com/terraform/language/values/variables"
-      ]
+      "sources": ["https://developer.hashicorp.com/terraform/language/values/variables"]
     },
     {
       "legacyId": "terraform.module",
@@ -3079,9 +2673,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://developer.hashicorp.com/terraform/language/modules"
-      ]
+      "sources": ["https://developer.hashicorp.com/terraform/language/modules"]
     },
     {
       "legacyId": "terraform.provider",
@@ -3093,9 +2685,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://developer.hashicorp.com/terraform/language/providers"
-      ]
+      "sources": ["https://developer.hashicorp.com/terraform/language/providers"]
     },
     {
       "legacyId": "terraform.resource",
@@ -3107,9 +2697,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://developer.hashicorp.com/terraform/language/resources"
-      ]
+      "sources": ["https://developer.hashicorp.com/terraform/language/resources"]
     },
     {
       "legacyId": "terraform.state",
@@ -3121,9 +2709,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://developer.hashicorp.com/terraform/language/state"
-      ]
+      "sources": ["https://developer.hashicorp.com/terraform/language/state"]
     },
     {
       "legacyId": "x509.certificate",
@@ -3135,9 +2721,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc5280.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc5280.html"]
     },
     {
       "legacyId": "local.network-port",
@@ -3149,9 +2733,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc6335.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc6335.html"]
     },
     {
       "legacyId": "local.dns-record",
@@ -3163,9 +2745,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc1035.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc1035.html"]
     },
     {
       "legacyId": "local.domain-name",
@@ -3177,9 +2757,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc1035.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc1035.html"]
     },
     {
       "legacyId": "local.ip-range",
@@ -3191,9 +2769,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc4632.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc4632.html"]
     },
     {
       "legacyId": "local.protocol",
@@ -3205,9 +2781,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc791.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc791.html"]
     },
     {
       "legacyId": "local.firewall-rule",
@@ -3219,9 +2793,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc4949.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc4949.html"]
     },
     {
       "legacyId": "local.load-balancer",
@@ -3233,9 +2805,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc7230.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc7230.html"]
     },
     {
       "legacyId": "local.network-zone",
@@ -3247,9 +2817,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://cyclonedx.org/docs/1.6/json/"
-      ]
+      "sources": ["https://cyclonedx.org/docs/1.6/json/"]
     },
     {
       "legacyId": "local.proxy",
@@ -3261,9 +2829,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc9110.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc9110.html"]
     },
     {
       "legacyId": "local.security-group",
@@ -3275,9 +2841,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc4949.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc4949.html"]
     },
     {
       "legacyId": "local.waf",
@@ -3289,9 +2853,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://owasp.org/www-project-modsecurity-core-rule-set/"
-      ]
+      "sources": ["https://owasp.org/www-project-modsecurity-core-rule-set/"]
     },
     {
       "legacyId": "kubernetes.deployment",
@@ -3303,9 +2865,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "kubernetes.service",
@@ -3317,9 +2877,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "kubernetes.horizontal-pod-autoscaler",
@@ -3331,9 +2889,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "kubernetes.configmap",
@@ -3345,9 +2901,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "kubernetes.cronjob",
@@ -3359,9 +2913,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "kubernetes.daemonset",
@@ -3373,9 +2925,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "kubernetes.ingress",
@@ -3387,9 +2937,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "kubernetes.job",
@@ -3401,9 +2949,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "kubernetes.namespace",
@@ -3415,9 +2961,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "kubernetes.pod",
@@ -3429,9 +2973,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "kubernetes.secret",
@@ -3443,9 +2985,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "kubernetes.statefulset",
@@ -3457,9 +2997,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "local.cache-key",
@@ -3471,9 +3009,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc9111.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc9111.html"]
     },
     {
       "legacyId": "local.cache-policy",
@@ -3485,9 +3021,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc9111.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc9111.html"]
     },
     {
       "legacyId": "local.cache",
@@ -3499,9 +3033,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc9111.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc9111.html"]
     },
     {
       "legacyId": "local.broker",
@@ -3513,9 +3045,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.asyncapi.com/docs/reference/specification/v3.0.0"
-      ]
+      "sources": ["https://www.asyncapi.com/docs/reference/specification/v3.0.0"]
     },
     {
       "legacyId": "local.subscription",
@@ -3527,9 +3057,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.asyncapi.com/docs/reference/specification/v3.0.0"
-      ]
+      "sources": ["https://www.asyncapi.com/docs/reference/specification/v3.0.0"]
     },
     {
       "legacyId": "local.email-message",
@@ -3541,9 +3069,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc5322.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc5322.html"]
     },
     {
       "legacyId": "local.notification-template",
@@ -3555,9 +3081,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc5322.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc5322.html"]
     },
     {
       "legacyId": "local.push-message",
@@ -3569,9 +3093,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc8030.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc8030.html"]
     },
     {
       "legacyId": "local.sms-message",
@@ -3583,9 +3105,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://smpp.org/SMPP_v3_4_Issue1_2.pdf"
-      ]
+      "sources": ["https://smpp.org/SMPP_v3_4_Issue1_2.pdf"]
     },
     {
       "legacyId": "local.block-volume",
@@ -3597,9 +3117,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/concepts/storage/persistent-volumes/"
-      ]
+      "sources": ["https://kubernetes.io/docs/concepts/storage/persistent-volumes/"]
     },
     {
       "legacyId": "local.bucket",
@@ -3611,9 +3129,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.aws.amazon.com/AmazonS3/latest/API/Welcome.html"
-      ]
+      "sources": ["https://docs.aws.amazon.com/AmazonS3/latest/API/Welcome.html"]
     },
     {
       "legacyId": "local.file-share",
@@ -3625,9 +3141,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc7530.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc7530.html"]
     },
     {
       "legacyId": "local.object-store",
@@ -3639,9 +3153,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.aws.amazon.com/AmazonS3/latest/API/Welcome.html"
-      ]
+      "sources": ["https://docs.aws.amazon.com/AmazonS3/latest/API/Welcome.html"]
     },
     {
       "legacyId": "local.sftp-endpoint",
@@ -3653,9 +3165,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc4253.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc4253.html"]
     },
     {
       "legacyId": "local.evaluation-result",
@@ -3697,10 +3207,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://cyclonedx.org/docs/1.6/json/",
-        "https://spdx.github.io/spdx-spec/v3.0.1/model/AI/"
-      ]
+      "sources": ["https://cyclonedx.org/docs/1.6/json/", "https://spdx.github.io/spdx-spec/v3.0.1/model/AI/"]
     },
     {
       "legacyId": "local.model-card",
@@ -3712,9 +3219,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nist.gov/itl/ai-risk-management-framework"
-      ]
+      "sources": ["https://www.nist.gov/itl/ai-risk-management-framework"]
     },
     {
       "legacyId": "local.training-dataset",
@@ -3726,9 +3231,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://spdx.github.io/spdx-spec/v3.0.1/model/Dataset/"
-      ]
+      "sources": ["https://spdx.github.io/spdx-spec/v3.0.1/model/Dataset/"]
     },
     {
       "legacyId": "mlmd.execution",
@@ -3755,9 +3258,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nist.gov/itl/ai-risk-management-framework"
-      ]
+      "sources": ["https://www.nist.gov/itl/ai-risk-management-framework"]
     },
     {
       "legacyId": "local.ai-incident",
@@ -3769,9 +3270,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nist.gov/itl/ai-risk-management-framework"
-      ]
+      "sources": ["https://www.nist.gov/itl/ai-risk-management-framework"]
     },
     {
       "legacyId": "nist-ai-rmf.risk",
@@ -3783,9 +3282,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nist.gov/itl/ai-risk-management-framework"
-      ]
+      "sources": ["https://www.nist.gov/itl/ai-risk-management-framework"]
     },
     {
       "legacyId": "nist-ai-rmf.ai-system",
@@ -3797,9 +3294,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nist.gov/itl/ai-risk-management-framework"
-      ]
+      "sources": ["https://www.nist.gov/itl/ai-risk-management-framework"]
     },
     {
       "legacyId": "alertmanager.alert-group",
@@ -3811,9 +3306,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://prometheus.io/docs/alerting/latest/configuration/"
-      ]
+      "sources": ["https://prometheus.io/docs/alerting/latest/configuration/"]
     },
     {
       "legacyId": "alertmanager.receiver",
@@ -3825,9 +3318,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://prometheus.io/docs/alerting/latest/configuration/"
-      ]
+      "sources": ["https://prometheus.io/docs/alerting/latest/configuration/"]
     },
     {
       "legacyId": "alertmanager.route",
@@ -3839,9 +3330,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://prometheus.io/docs/alerting/latest/configuration/"
-      ]
+      "sources": ["https://prometheus.io/docs/alerting/latest/configuration/"]
     },
     {
       "legacyId": "prometheus.alert-rule",
@@ -3853,9 +3342,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/"
-      ]
+      "sources": ["https://prometheus.io/docs/prometheus/latest/configuration/alerting_rules/"]
     },
     {
       "legacyId": "local.escalation-policy",
@@ -3867,9 +3354,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://sre.google/workbook/on-call/"
-      ]
+      "sources": ["https://sre.google/workbook/on-call/"]
     },
     {
       "legacyId": "local.on-call-schedule",
@@ -3881,9 +3366,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://sre.google/workbook/on-call/"
-      ]
+      "sources": ["https://sre.google/workbook/on-call/"]
     },
     {
       "legacyId": "local.change-record",
@@ -3895,9 +3378,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://dora.dev/guides/dora-metrics/"
-      ]
+      "sources": ["https://dora.dev/guides/dora-metrics/"]
     },
     {
       "legacyId": "local.database-change",
@@ -3909,9 +3390,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/concepts/workloads/controllers/job/"
-      ]
+      "sources": ["https://kubernetes.io/docs/concepts/workloads/controllers/job/"]
     },
     {
       "legacyId": "local.maintenance-window",
@@ -3923,9 +3402,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc8594.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc8594.html"]
     },
     {
       "legacyId": "local.upgrade",
@@ -3937,9 +3414,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://endoflife.date/"
-      ]
+      "sources": ["https://endoflife.date/"]
     },
     {
       "legacyId": "local.env-definition",
@@ -3951,9 +3426,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/resource/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/resource/"]
     },
     {
       "legacyId": "local.env-var",
@@ -3965,9 +3438,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/resource/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/resource/"]
     },
     {
       "legacyId": "local.lockfile",
@@ -3979,9 +3450,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://spdx.github.io/spdx-spec/v3.0.1/model/"
-      ]
+      "sources": ["https://spdx.github.io/spdx-spec/v3.0.1/model/"]
     },
     {
       "legacyId": "local.package-manifest",
@@ -3993,9 +3462,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://spdx.github.io/spdx-spec/v3.0.1/model/"
-      ]
+      "sources": ["https://spdx.github.io/spdx-spec/v3.0.1/model/"]
     },
     {
       "legacyId": "sre.action-item",
@@ -4007,9 +3474,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://sre.google/workbook/postmortem-culture/"
-      ]
+      "sources": ["https://sre.google/workbook/postmortem-culture/"]
     },
     {
       "legacyId": "sre.incident",
@@ -4021,9 +3486,7 @@
       "decision": "keep",
       "targetId": "incident",
       "activeDeclaration": "plugins/entity/incident/src/schema.ts",
-      "sources": [
-        "https://sre.google/workbook/postmortem-culture/"
-      ]
+      "sources": ["https://sre.google/workbook/postmortem-culture/"]
     },
     {
       "legacyId": "sre.postmortem",
@@ -4035,9 +3498,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://sre.google/workbook/postmortem-culture/"
-      ]
+      "sources": ["https://sre.google/workbook/postmortem-culture/"]
     },
     {
       "legacyId": "local.response-record",
@@ -4049,9 +3510,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://sre.google/workbook/incident-response/"
-      ]
+      "sources": ["https://sre.google/workbook/incident-response/"]
     },
     {
       "legacyId": "local.job-run",
@@ -4063,9 +3522,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/"
-      ]
+      "sources": ["https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/"]
     },
     {
       "legacyId": "local.scheduled-job",
@@ -4077,9 +3534,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/"
-      ]
+      "sources": ["https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/"]
     },
     {
       "legacyId": "local.logger",
@@ -4091,9 +3546,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/concepts/signals/logs/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/concepts/signals/logs/"]
     },
     {
       "legacyId": "otel.metric-instrument",
@@ -4105,9 +3558,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/concepts/signals/metrics/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/concepts/signals/metrics/"]
     },
     {
       "legacyId": "local.dashboard-panel",
@@ -4119,9 +3570,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://grafana.com/docs/grafana/latest/dashboards/"
-      ]
+      "sources": ["https://grafana.com/docs/grafana/latest/dashboards/"]
     },
     {
       "legacyId": "local.dashboard",
@@ -4133,9 +3582,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://grafana.com/docs/grafana/latest/dashboards/"
-      ]
+      "sources": ["https://grafana.com/docs/grafana/latest/dashboards/"]
     },
     {
       "legacyId": "otel.log-record",
@@ -4147,9 +3594,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/concepts/signals/logs/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/concepts/signals/logs/"]
     },
     {
       "legacyId": "otel.span",
@@ -4161,9 +3606,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/concepts/signals/traces/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/concepts/signals/traces/"]
     },
     {
       "legacyId": "otel.pipeline",
@@ -4175,9 +3618,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/concepts/signals/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/concepts/signals/"]
     },
     {
       "legacyId": "local.health-endpoint",
@@ -4189,9 +3630,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "local.metrics-endpoint",
@@ -4203,9 +3642,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/concepts/signals/metrics/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/concepts/signals/metrics/"]
     },
     {
       "legacyId": "local.container-health-check",
@@ -4232,9 +3669,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://sre.google/workbook/implementing-slos/"
-      ]
+      "sources": ["https://sre.google/workbook/implementing-slos/"]
     },
     {
       "legacyId": "sre.sla",
@@ -4246,9 +3681,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://sre.google/sre-book/service-level-objectives/"
-      ]
+      "sources": ["https://sre.google/sre-book/service-level-objectives/"]
     },
     {
       "legacyId": "sre.sli",
@@ -4260,9 +3693,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://sre.google/sre-book/service-level-objectives/"
-      ]
+      "sources": ["https://sre.google/sre-book/service-level-objectives/"]
     },
     {
       "legacyId": "sre.slo",
@@ -4274,9 +3705,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://sre.google/sre-book/service-level-objectives/"
-      ]
+      "sources": ["https://sre.google/sre-book/service-level-objectives/"]
     },
     {
       "legacyId": "scrum.accountability",
@@ -4288,9 +3717,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://scrumguides.org/scrum-guide.html"
-      ]
+      "sources": ["https://scrumguides.org/scrum-guide.html"]
     },
     {
       "legacyId": "org.membership",
@@ -4302,9 +3729,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/vocab-org/"
-      ]
+      "sources": ["https://www.w3.org/TR/vocab-org/"]
     },
     {
       "legacyId": "org.permission",
@@ -4316,9 +3741,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/projects/role-based-access-control"
-      ]
+      "sources": ["https://csrc.nist.gov/projects/role-based-access-control"]
     },
     {
       "legacyId": "org.person",
@@ -4330,9 +3753,7 @@
       "decision": "keep",
       "targetId": "person",
       "activeDeclaration": "plugins/entity/person/src/schema.ts",
-      "sources": [
-        "https://backstage.io/docs/features/software-catalog/well-known-relations"
-      ]
+      "sources": ["https://backstage.io/docs/features/software-catalog/well-known-relations"]
     },
     {
       "legacyId": "org.role",
@@ -4344,9 +3765,7 @@
       "decision": "keep",
       "targetId": "role",
       "activeDeclaration": "plugins/entity/role/src/schema.ts",
-      "sources": [
-        "https://www.w3.org/TR/vocab-org/"
-      ]
+      "sources": ["https://www.w3.org/TR/vocab-org/"]
     },
     {
       "legacyId": "local.assignment",
@@ -4358,9 +3777,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://scrumguides.org/scrum-guide.html"
-      ]
+      "sources": ["https://scrumguides.org/scrum-guide.html"]
     },
     {
       "legacyId": "org.organizational-unit",
@@ -4372,9 +3789,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.w3.org/TR/vocab-org/"
-      ]
+      "sources": ["https://www.w3.org/TR/vocab-org/"]
     },
     {
       "legacyId": "org.organization",
@@ -4386,9 +3801,7 @@
       "decision": "keep",
       "targetId": "organization",
       "activeDeclaration": "plugins/entity/organization/src/schema.ts",
-      "sources": [
-        "https://www.w3.org/TR/vocab-org/"
-      ]
+      "sources": ["https://www.w3.org/TR/vocab-org/"]
     },
     {
       "legacyId": "local.team",
@@ -4400,9 +3813,7 @@
       "decision": "keep",
       "targetId": "team",
       "activeDeclaration": "plugins/entity/team/src/schema.ts",
-      "sources": [
-        "https://www.w3.org/TR/vocab-org/"
-      ]
+      "sources": ["https://www.w3.org/TR/vocab-org/"]
     },
     {
       "legacyId": "policy:graph-verdicts",
@@ -4438,9 +3849,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pages.nist.gov/OSCAL/learn/concepts/layer/"
-      ]
+      "sources": ["https://pages.nist.gov/OSCAL/learn/concepts/layer/"]
     },
     {
       "legacyId": "oscal.assessment-result",
@@ -4452,9 +3861,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pages.nist.gov/OSCAL/learn/concepts/layer/"
-      ]
+      "sources": ["https://pages.nist.gov/OSCAL/learn/concepts/layer/"]
     },
     {
       "legacyId": "oscal.component-definition",
@@ -4466,9 +3873,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pages.nist.gov/OSCAL/learn/concepts/layer/"
-      ]
+      "sources": ["https://pages.nist.gov/OSCAL/learn/concepts/layer/"]
     },
     {
       "legacyId": "oscal.catalog",
@@ -4480,9 +3885,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pages.nist.gov/OSCAL/learn/concepts/layer/"
-      ]
+      "sources": ["https://pages.nist.gov/OSCAL/learn/concepts/layer/"]
     },
     {
       "legacyId": "oscal.control",
@@ -4494,9 +3897,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pages.nist.gov/OSCAL/learn/concepts/layer/"
-      ]
+      "sources": ["https://pages.nist.gov/OSCAL/learn/concepts/layer/"]
     },
     {
       "legacyId": "oscal.poam",
@@ -4508,9 +3909,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pages.nist.gov/OSCAL/learn/concepts/layer/"
-      ]
+      "sources": ["https://pages.nist.gov/OSCAL/learn/concepts/layer/"]
     },
     {
       "legacyId": "oscal.policy",
@@ -4522,9 +3921,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pages.nist.gov/OSCAL/learn/concepts/layer/"
-      ]
+      "sources": ["https://pages.nist.gov/OSCAL/learn/concepts/layer/"]
     },
     {
       "legacyId": "oscal.profile",
@@ -4536,9 +3933,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pages.nist.gov/OSCAL/learn/concepts/layer/"
-      ]
+      "sources": ["https://pages.nist.gov/OSCAL/learn/concepts/layer/"]
     },
     {
       "legacyId": "oscal.system-security-plan",
@@ -4550,9 +3945,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pages.nist.gov/OSCAL/learn/concepts/layer/"
-      ]
+      "sources": ["https://pages.nist.gov/OSCAL/learn/concepts/layer/"]
     },
     {
       "legacyId": "gdpr.consent",
@@ -4564,9 +3957,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://gdpr-info.eu/art-7-gdpr/"
-      ]
+      "sources": ["https://gdpr-info.eu/art-7-gdpr/"]
     },
     {
       "legacyId": "gdpr.data-subject-category",
@@ -4578,9 +3969,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://gdpr-info.eu/art-30-gdpr/"
-      ]
+      "sources": ["https://gdpr-info.eu/art-30-gdpr/"]
     },
     {
       "legacyId": "gdpr.personal-data-category",
@@ -4592,10 +3981,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://gdpr-info.eu/art-30-gdpr/",
-        "https://w3c.github.io/dpv/2.0/dpv/"
-      ]
+      "sources": ["https://gdpr-info.eu/art-30-gdpr/", "https://w3c.github.io/dpv/2.0/dpv/"]
     },
     {
       "legacyId": "gdpr.processing-activity",
@@ -4607,9 +3993,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://gdpr-info.eu/art-30-gdpr/"
-      ]
+      "sources": ["https://gdpr-info.eu/art-30-gdpr/"]
     },
     {
       "legacyId": "gdpr.purpose",
@@ -4621,9 +4005,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://gdpr-info.eu/art-5-gdpr/"
-      ]
+      "sources": ["https://gdpr-info.eu/art-5-gdpr/"]
     },
     {
       "legacyId": "gdpr.recipient",
@@ -4635,9 +4017,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://gdpr-info.eu/art-30-gdpr/"
-      ]
+      "sources": ["https://gdpr-info.eu/art-30-gdpr/"]
     },
     {
       "legacyId": "gdpr.transfer",
@@ -4649,9 +4029,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://gdpr-info.eu/art-30-gdpr/"
-      ]
+      "sources": ["https://gdpr-info.eu/art-30-gdpr/"]
     },
     {
       "legacyId": "madr.considered-option",
@@ -4663,14 +4041,8 @@
       "decision": "attribute",
       "targetId": "adr",
       "activeDeclaration": "plugins/entity/adr/src/spec.ts",
-      "targetFields": [
-        "decision",
-        "consequences",
-        "decision_reason"
-      ],
-      "sources": [
-        "https://adr.github.io/madr/"
-      ]
+      "targetFields": ["decision", "consequences", "decision_reason"],
+      "sources": ["https://adr.github.io/madr/"]
     },
     {
       "legacyId": "madr.decision-driver",
@@ -4682,13 +4054,8 @@
       "decision": "attribute",
       "targetId": "adr",
       "activeDeclaration": "plugins/entity/adr/src/spec.ts",
-      "targetFields": [
-        "context",
-        "consequences"
-      ],
-      "sources": [
-        "https://adr.github.io/madr/"
-      ]
+      "targetFields": ["context", "consequences"],
+      "sources": ["https://adr.github.io/madr/"]
     },
     {
       "legacyId": "local.decision-log",
@@ -4700,9 +4067,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://adr.github.io/"
-      ]
+      "sources": ["https://adr.github.io/"]
     },
     {
       "legacyId": "local.decision",
@@ -4714,9 +4079,7 @@
       "decision": "keep",
       "targetId": "adr",
       "activeDeclaration": "plugins/entity/adr/src/spec.ts",
-      "sources": [
-        "https://adr.github.io/madr/"
-      ]
+      "sources": ["https://adr.github.io/madr/"]
     },
     {
       "legacyId": "local.ab-test",
@@ -4728,9 +4091,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://openfeature.dev/specification/glossary"
-      ]
+      "sources": ["https://openfeature.dev/specification/glossary"]
     },
     {
       "legacyId": "local.experiment",
@@ -4742,9 +4103,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://openfeature.dev/specification/glossary"
-      ]
+      "sources": ["https://openfeature.dev/specification/glossary"]
     },
     {
       "legacyId": "local.hypothesis",
@@ -4756,10 +4115,7 @@
       "decision": "keep",
       "targetId": "hypothesis",
       "activeDeclaration": "plugins/entity/hypothesis/src/schema.ts",
-      "sources": [
-        "https://en.wikipedia.org/wiki/Hypothesis",
-        "https://scrumguides.org/scrum-guide.html"
-      ]
+      "sources": ["https://en.wikipedia.org/wiki/Hypothesis", "https://scrumguides.org/scrum-guide.html"]
     },
     {
       "legacyId": "local.prototype",
@@ -4771,9 +4127,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.nngroup.com/articles/paper-prototyping/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/paper-prototyping/"]
     },
     {
       "legacyId": "local.spike",
@@ -4785,9 +4139,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://en.wikipedia.org/wiki/Spike_(software_development)"
-      ]
+      "sources": ["https://en.wikipedia.org/wiki/Spike_(software_development)"]
     },
     {
       "legacyId": "arc42.risk",
@@ -4799,9 +4151,7 @@
       "decision": "keep",
       "targetId": "risk",
       "activeDeclaration": "plugins/entity/risk/src/schema.ts",
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "local.technical-debt",
@@ -4813,9 +4163,7 @@
       "decision": "keep",
       "targetId": "technical-debt",
       "activeDeclaration": "plugins/entity/technical-debt/src/schema.ts",
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "local.change-request",
@@ -4827,9 +4175,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/change-request"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/change-request"]
     },
     {
       "legacyId": "local.impact-analysis",
@@ -4841,9 +4187,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/impact-analysis"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/impact-analysis"]
     },
     {
       "legacyId": "local.requirement-baseline",
@@ -4855,9 +4199,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.omg.org/spec/SACM/"
-      ]
+      "sources": ["https://www.omg.org/spec/SACM/"]
     },
     {
       "legacyId": "local.requirement-change",
@@ -4869,9 +4211,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.omg.org/spec/SACM/"
-      ]
+      "sources": ["https://www.omg.org/spec/SACM/"]
     },
     {
       "legacyId": "iso29148.information-item",
@@ -4883,9 +4223,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://standards.ieee.org/ieee/29148/6937/"
-      ]
+      "sources": ["https://standards.ieee.org/ieee/29148/6937/"]
     },
     {
       "legacyId": "local.asr",
@@ -4897,9 +4235,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://adr.github.io/"
-      ]
+      "sources": ["https://adr.github.io/"]
     },
     {
       "legacyId": "sacm.argument",
@@ -4911,9 +4247,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.omg.org/spec/SACM/"
-      ]
+      "sources": ["https://www.omg.org/spec/SACM/"]
     },
     {
       "legacyId": "sacm.assurance-case",
@@ -4925,9 +4259,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.omg.org/spec/SACM/"
-      ]
+      "sources": ["https://www.omg.org/spec/SACM/"]
     },
     {
       "legacyId": "sacm.claim",
@@ -4939,9 +4271,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.omg.org/spec/SACM/"
-      ]
+      "sources": ["https://www.omg.org/spec/SACM/"]
     },
     {
       "legacyId": "iso25010.quality-characteristic",
@@ -4953,9 +4283,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://committee.iso.org/standard/78176.html"
-      ]
+      "sources": ["https://committee.iso.org/standard/78176.html"]
     },
     {
       "legacyId": "arc42.quality-scenario",
@@ -4967,9 +4295,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "istqb.acceptance-criterion",
@@ -4981,9 +4307,7 @@
       "decision": "keep",
       "targetId": "acceptance-criterion",
       "activeDeclaration": "plugins/entity/acceptance-criterion/src/schema.ts",
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/acceptance-criteria"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/acceptance-criteria"]
     },
     {
       "legacyId": "iso29148.requirement",
@@ -4995,9 +4319,7 @@
       "decision": "keep",
       "targetId": "requirement",
       "activeDeclaration": "plugins/entity/requirement/src/schema.ts",
-      "sources": [
-        "https://standards.ieee.org/ieee/29148/6937/"
-      ]
+      "sources": ["https://standards.ieee.org/ieee/29148/6937/"]
     },
     {
       "legacyId": "local.business-rule",
@@ -5009,9 +4331,7 @@
       "decision": "keep",
       "targetId": "rule",
       "activeDeclaration": "plugins/entity/rule/src/schema.ts",
-      "sources": [
-        "https://cucumber.io/docs/gherkin/reference/"
-      ]
+      "sources": ["https://cucumber.io/docs/gherkin/reference/"]
     },
     {
       "legacyId": "local.glossary-term",
@@ -5023,10 +4343,7 @@
       "decision": "keep",
       "targetId": "glossary-term",
       "activeDeclaration": "plugins/entity/glossary-term/src/schema.ts",
-      "sources": [
-        "https://www.w3.org/TR/skos-reference/",
-        "https://www.iso.org/standard/79077.html"
-      ]
+      "sources": ["https://www.w3.org/TR/skos-reference/", "https://www.iso.org/standard/79077.html"]
     },
     {
       "legacyId": "local.use-case",
@@ -5038,9 +4355,7 @@
       "decision": "keep",
       "targetId": "use-case",
       "activeDeclaration": "plugins/entity/use-case/src/schema.ts",
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "local.use-case-step",
@@ -5052,12 +4367,8 @@
       "decision": "attribute",
       "targetId": "use-case",
       "activeDeclaration": "plugins/entity/use-case/src/schema.ts",
-      "targetFields": [
-        "steps"
-      ],
-      "sources": [
-        "https://www.omg.org/spec/UML/"
-      ]
+      "targetFields": ["steps"],
+      "sources": ["https://www.omg.org/spec/UML/"]
     },
     {
       "legacyId": "local.user-story",
@@ -5069,9 +4380,7 @@
       "decision": "keep",
       "targetId": "user-story",
       "activeDeclaration": "plugins/entity/user-story/src/schema.ts",
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/user-story"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/user-story"]
     },
     {
       "legacyId": "nist800-34.exercise",
@@ -5083,9 +4392,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.exercise-scenario",
@@ -5097,9 +4404,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.business-impact-analysis",
@@ -5111,9 +4416,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.impact-scenario",
@@ -5125,9 +4428,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.recovery-objective",
@@ -5139,9 +4440,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.business-continuity-plan",
@@ -5153,9 +4452,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.contingency-plan",
@@ -5167,9 +4464,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.disaster-recovery-plan",
@@ -5181,9 +4476,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.recovery-plan",
@@ -5195,9 +4488,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.backup-policy",
@@ -5209,9 +4500,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.backup",
@@ -5223,9 +4512,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.failover",
@@ -5237,9 +4524,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.geo-redundancy",
@@ -5251,9 +4536,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.recovery-point",
@@ -5265,9 +4548,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.replication",
@@ -5279,9 +4560,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "nist800-34.restore-test",
@@ -5293,9 +4572,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final"]
     },
     {
       "legacyId": "codeowners.owner",
@@ -5321,9 +4598,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"
-      ]
+      "sources": ["https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/"]
     },
     {
       "legacyId": "local.review-checklist",
@@ -5335,9 +4610,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.github.com/en/pull-requests/collaborating-with-pull-requests"
-      ]
+      "sources": ["https://docs.github.com/en/pull-requests/collaborating-with-pull-requests"]
     },
     {
       "legacyId": "local.access-review",
@@ -5349,9 +4622,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/207/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/207/final"]
     },
     {
       "legacyId": "local.iam-account",
@@ -5363,9 +4634,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/207/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/207/final"]
     },
     {
       "legacyId": "local.iam-grant",
@@ -5377,9 +4646,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/207/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/207/final"]
     },
     {
       "legacyId": "local.iam-policy",
@@ -5391,9 +4658,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/207/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/207/final"]
     },
     {
       "legacyId": "local.iam-role",
@@ -5405,9 +4670,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/207/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/207/final"]
     },
     {
       "legacyId": "scim.directory",
@@ -5419,9 +4682,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc7644.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc7644.html"]
     },
     {
       "legacyId": "kubernetes.service-account",
@@ -5433,9 +4694,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "local.sso-configuration",
@@ -5447,9 +4706,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/security/saml/v2.0/"
-      ]
+      "sources": ["https://docs.oasis-open.org/security/saml/v2.0/"]
     },
     {
       "legacyId": "local.assessment-finding",
@@ -5461,9 +4718,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"]
     },
     {
       "legacyId": "local.bug-bounty-program",
@@ -5475,9 +4730,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.hackerone.com/"
-      ]
+      "sources": ["https://www.hackerone.com/"]
     },
     {
       "legacyId": "local.dast-scan",
@@ -5489,9 +4742,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"]
     },
     {
       "legacyId": "local.penetration-test",
@@ -5503,9 +4754,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://owasp.org/www-project-web-security-testing-guide/"
-      ]
+      "sources": ["https://owasp.org/www-project-web-security-testing-guide/"]
     },
     {
       "legacyId": "local.sast-scan",
@@ -5517,9 +4766,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"]
     },
     {
       "legacyId": "local.secret-scan",
@@ -5531,9 +4778,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"]
     },
     {
       "legacyId": "local.vulnerability-scan",
@@ -5545,9 +4790,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"]
     },
     {
       "legacyId": "local.audit-finding",
@@ -5559,9 +4802,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/53/a/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/53/a/final"]
     },
     {
       "legacyId": "local.audit",
@@ -5573,9 +4814,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/53/a/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/53/a/final"]
     },
     {
       "legacyId": "local.security-exception",
@@ -5587,9 +4826,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/53/a/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/53/a/final"]
     },
     {
       "legacyId": "iso15408.protection-profile",
@@ -5601,9 +4838,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.iso.org/standard/72891.html"
-      ]
+      "sources": ["https://www.iso.org/standard/72891.html"]
     },
     {
       "legacyId": "nist800-218.practice",
@@ -5615,9 +4850,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/projects/ssdf"
-      ]
+      "sources": ["https://csrc.nist.gov/projects/ssdf"]
     },
     {
       "legacyId": "asvs.requirement",
@@ -5629,9 +4862,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://github.com/OWASP/ASVS/tree/master/5.0/en"
-      ]
+      "sources": ["https://github.com/OWASP/ASVS/tree/master/5.0/en"]
     },
     {
       "legacyId": "iso15408.security-target",
@@ -5643,9 +4874,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.iso.org/standard/72891.html"
-      ]
+      "sources": ["https://www.iso.org/standard/72891.html"]
     },
     {
       "legacyId": "local.crypto-algorithm",
@@ -5657,9 +4886,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/projects/cryptographic-standards-and-guidelines"
-      ]
+      "sources": ["https://csrc.nist.gov/projects/cryptographic-standards-and-guidelines"]
     },
     {
       "legacyId": "cyclonedx.crypto-asset",
@@ -5671,9 +4898,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://cyclonedx.org/docs/1.6/json/"
-      ]
+      "sources": ["https://cyclonedx.org/docs/1.6/json/"]
     },
     {
       "legacyId": "local.key-material",
@@ -5685,9 +4910,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc5280.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc5280.html"]
     },
     {
       "legacyId": "local.disclosure-policy",
@@ -5699,9 +4922,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc9116.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc9116.html"]
     },
     {
       "legacyId": "local.disclosure-report",
@@ -5713,9 +4934,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/216/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/216/final"]
     },
     {
       "legacyId": "local.security-advisory",
@@ -5727,9 +4946,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc9116.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc9116.html"]
     },
     {
       "legacyId": "stix.indicator",
@@ -5741,9 +4958,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html"]
     },
     {
       "legacyId": "stix.threat-intelligence",
@@ -5755,9 +4970,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/cti/stix/v2.1/stix-v2.1.html"]
     },
     {
       "legacyId": "local.secret-reference",
@@ -5769,9 +4982,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"]
     },
     {
       "legacyId": "local.secret",
@@ -5783,9 +4994,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://kubernetes.io/docs/reference/kubernetes-api/"
-      ]
+      "sources": ["https://kubernetes.io/docs/reference/kubernetes-api/"]
     },
     {
       "legacyId": "spdx.license",
@@ -5797,9 +5006,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://spdx.github.io/spdx-spec/v3.0.1/model/Licensing/"
-      ]
+      "sources": ["https://spdx.github.io/spdx-spec/v3.0.1/model/Licensing/"]
     },
     {
       "legacyId": "cyclonedx.component",
@@ -5811,9 +5018,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://cyclonedx.org/docs/1.6/json/"
-      ]
+      "sources": ["https://cyclonedx.org/docs/1.6/json/"]
     },
     {
       "legacyId": "cyclonedx.bom",
@@ -5825,10 +5030,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://cyclonedx.org/docs/1.6/json/",
-        "https://spdx.github.io/spdx-spec/v3.0.1/"
-      ]
+      "sources": ["https://cyclonedx.org/docs/1.6/json/", "https://spdx.github.io/spdx-spec/v3.0.1/"]
     },
     {
       "legacyId": "openssf.scorecard-check",
@@ -5840,9 +5042,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://github.com/ossf/scorecard/blob/main/docs/checks.md"
-      ]
+      "sources": ["https://github.com/ossf/scorecard/blob/main/docs/checks.md"]
     },
     {
       "legacyId": "owasp.mitigation",
@@ -5854,9 +5054,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://community.owasp.org/Threat_Modeling"
-      ]
+      "sources": ["https://community.owasp.org/Threat_Modeling"]
     },
     {
       "legacyId": "local.threat-actor",
@@ -5868,9 +5066,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.rfc-editor.org/rfc/rfc9121.html"
-      ]
+      "sources": ["https://www.rfc-editor.org/rfc/rfc9121.html"]
     },
     {
       "legacyId": "owasp.threat-model",
@@ -5882,9 +5078,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://community.owasp.org/Threat_Modeling"
-      ]
+      "sources": ["https://community.owasp.org/Threat_Modeling"]
     },
     {
       "legacyId": "stride.threat",
@@ -5896,9 +5090,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://community.owasp.org/Threat_Modeling"
-      ]
+      "sources": ["https://community.owasp.org/Threat_Modeling"]
     },
     {
       "legacyId": "local.trust-boundary",
@@ -5910,9 +5102,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://cyclonedx.org/docs/1.6/json/"
-      ]
+      "sources": ["https://cyclonedx.org/docs/1.6/json/"]
     },
     {
       "legacyId": "local.trust-zone",
@@ -5924,9 +5114,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://cyclonedx.org/docs/1.6/json/"
-      ]
+      "sources": ["https://cyclonedx.org/docs/1.6/json/"]
     },
     {
       "legacyId": "sarif.result",
@@ -5938,9 +5126,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"]
     },
     {
       "legacyId": "sarif.suppression",
@@ -5952,9 +5138,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"
-      ]
+      "sources": ["https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html"]
     },
     {
       "legacyId": "openvex.statement",
@@ -5966,9 +5150,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://github.com/openvex/spec/blob/main/OPENVEX-SPEC.md"
-      ]
+      "sources": ["https://github.com/openvex/spec/blob/main/OPENVEX-SPEC.md"]
     },
     {
       "legacyId": "osv.vulnerability",
@@ -5995,9 +5177,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://cwe.mitre.org/about/new_to_cwe.html"
-      ]
+      "sources": ["https://cwe.mitre.org/about/new_to_cwe.html"]
     },
     {
       "legacyId": "archimate.capability",
@@ -6009,9 +5189,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pubs.opengroup.org/architecture/archimate32-doc/"
-      ]
+      "sources": ["https://pubs.opengroup.org/architecture/archimate32-doc/"]
     },
     {
       "legacyId": "archimate.course-of-action",
@@ -6023,9 +5201,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pubs.opengroup.org/architecture/archimate32-doc/"
-      ]
+      "sources": ["https://pubs.opengroup.org/architecture/archimate32-doc/"]
     },
     {
       "legacyId": "archimate.value-stream-stage",
@@ -6037,9 +5213,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pubs.opengroup.org/architecture/archimate32-doc/"
-      ]
+      "sources": ["https://pubs.opengroup.org/architecture/archimate32-doc/"]
     },
     {
       "legacyId": "archimate.value-stream",
@@ -6051,9 +5225,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pubs.opengroup.org/architecture/archimate32-doc/"
-      ]
+      "sources": ["https://pubs.opengroup.org/architecture/archimate32-doc/"]
     },
     {
       "legacyId": "archimate.assessment",
@@ -6065,9 +5237,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pubs.opengroup.org/architecture/archimate32-doc/"
-      ]
+      "sources": ["https://pubs.opengroup.org/architecture/archimate32-doc/"]
     },
     {
       "legacyId": "archimate.constraint",
@@ -6079,10 +5249,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://arc42.org/overview",
-        "https://pubs.opengroup.org/architecture/archimate32-doc/"
-      ]
+      "sources": ["https://arc42.org/overview", "https://pubs.opengroup.org/architecture/archimate32-doc/"]
     },
     {
       "legacyId": "archimate.driver",
@@ -6094,9 +5261,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pubs.opengroup.org/architecture/archimate32-doc/"
-      ]
+      "sources": ["https://pubs.opengroup.org/architecture/archimate32-doc/"]
     },
     {
       "legacyId": "archimate.goal",
@@ -6108,10 +5273,7 @@
       "decision": "keep",
       "targetId": "goal",
       "activeDeclaration": "plugins/entity/goal/src/schema.ts",
-      "sources": [
-        "https://pubs.opengroup.org/architecture/archimate32-doc/",
-        "https://www.omg.org/spec/BMM/"
-      ]
+      "sources": ["https://pubs.opengroup.org/architecture/archimate32-doc/", "https://www.omg.org/spec/BMM/"]
     },
     {
       "legacyId": "local.idea",
@@ -6123,9 +5285,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.omg.org/spec/BMM/"
-      ]
+      "sources": ["https://www.omg.org/spec/BMM/"]
     },
     {
       "legacyId": "local.key-result",
@@ -6137,9 +5297,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.whatmatters.com/faqs/okr-meaning-definition-example"
-      ]
+      "sources": ["https://www.whatmatters.com/faqs/okr-meaning-definition-example"]
     },
     {
       "legacyId": "local.objective",
@@ -6151,9 +5309,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.whatmatters.com/faqs/okr-meaning-definition-example"
-      ]
+      "sources": ["https://www.whatmatters.com/faqs/okr-meaning-definition-example"]
     },
     {
       "legacyId": "archimate.outcome",
@@ -6165,9 +5321,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pubs.opengroup.org/architecture/archimate32-doc/"
-      ]
+      "sources": ["https://pubs.opengroup.org/architecture/archimate32-doc/"]
     },
     {
       "legacyId": "archimate.principle",
@@ -6179,9 +5333,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pubs.opengroup.org/architecture/archimate32-doc/"
-      ]
+      "sources": ["https://pubs.opengroup.org/architecture/archimate32-doc/"]
     },
     {
       "legacyId": "scrum.product-goal",
@@ -6193,9 +5345,7 @@
       "decision": "merge",
       "targetId": "goal",
       "activeDeclaration": "plugins/entity/goal/src/schema.ts",
-      "sources": [
-        "https://scrumguides.org/scrum-guide.html"
-      ]
+      "sources": ["https://scrumguides.org/scrum-guide.html"]
     },
     {
       "legacyId": "archimate.stakeholder",
@@ -6207,9 +5357,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://pubs.opengroup.org/architecture/archimate32-doc/"
-      ]
+      "sources": ["https://pubs.opengroup.org/architecture/archimate32-doc/"]
     },
     {
       "legacyId": "local.vision",
@@ -6221,10 +5369,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://scrumguides.org/scrum-guide.html",
-        "https://www.omg.org/spec/BMM/"
-      ]
+      "sources": ["https://scrumguides.org/scrum-guide.html", "https://www.omg.org/spec/BMM/"]
     },
     {
       "legacyId": "scrum.definition-of-done",
@@ -6236,9 +5381,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://scrumguides.org/scrum-guide.html"
-      ]
+      "sources": ["https://scrumguides.org/scrum-guide.html"]
     },
     {
       "legacyId": "scrum.increment",
@@ -6250,9 +5393,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://scrumguides.org/scrum-guide.html"
-      ]
+      "sources": ["https://scrumguides.org/scrum-guide.html"]
     },
     {
       "legacyId": "local.job-to-be-done",
@@ -6264,9 +5405,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://en.wikipedia.org/wiki/Jobs_to_be_done"
-      ]
+      "sources": ["https://en.wikipedia.org/wiki/Jobs_to_be_done"]
     },
     {
       "legacyId": "local.release-plan",
@@ -6278,9 +5417,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.atlassian.com/agile/product-management/product-roadmaps"
-      ]
+      "sources": ["https://www.atlassian.com/agile/product-management/product-roadmaps"]
     },
     {
       "legacyId": "local.roadmap-item",
@@ -6292,9 +5429,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.atlassian.com/agile/product-management/product-roadmaps"
-      ]
+      "sources": ["https://www.atlassian.com/agile/product-management/product-roadmaps"]
     },
     {
       "legacyId": "scrum.sprint",
@@ -6306,9 +5441,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://scrumguides.org/scrum-guide.html"
-      ]
+      "sources": ["https://scrumguides.org/scrum-guide.html"]
     },
     {
       "legacyId": "backstage.domain",
@@ -6320,9 +5453,7 @@
       "decision": "keep",
       "targetId": "domain",
       "activeDeclaration": "plugins/entity/domain/src/schema.ts",
-      "sources": [
-        "https://backstage.io/docs/features/software-catalog/system-model"
-      ]
+      "sources": ["https://backstage.io/docs/features/software-catalog/system-model"]
     },
     {
       "legacyId": "local.persona",
@@ -6334,9 +5465,7 @@
       "decision": "keep",
       "targetId": "persona",
       "activeDeclaration": "plugins/entity/persona/src/schema.ts",
-      "sources": [
-        "https://www.nngroup.com/articles/persona/"
-      ]
+      "sources": ["https://www.nngroup.com/articles/persona/"]
     },
     {
       "legacyId": "local.product-profile",
@@ -6363,10 +5492,7 @@
       "decision": "keep",
       "targetId": "product",
       "activeDeclaration": "plugins/entity/product/src/schema.ts",
-      "sources": [
-        "https://arc42.org/overview",
-        "https://backstage.io/docs/features/software-catalog/system-model"
-      ]
+      "sources": ["https://arc42.org/overview", "https://backstage.io/docs/features/software-catalog/system-model"]
     },
     {
       "legacyId": "local.license-agreement",
@@ -6378,9 +5504,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://spdx.github.io/spdx-spec/v3.0.1/model/Licensing/"
-      ]
+      "sources": ["https://spdx.github.io/spdx-spec/v3.0.1/model/Licensing/"]
     },
     {
       "legacyId": "local.supplier-agreement",
@@ -6392,9 +5516,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/161/r1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/161/r1/final"]
     },
     {
       "legacyId": "local.subcontractor",
@@ -6406,9 +5528,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/161/r1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/161/r1/final"]
     },
     {
       "legacyId": "local.supplier-assessment",
@@ -6420,9 +5540,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/161/r1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/161/r1/final"]
     },
     {
       "legacyId": "local.supplier",
@@ -6434,9 +5552,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/161/r1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/161/r1/final"]
     },
     {
       "legacyId": "local.supply-chain-risk",
@@ -6448,9 +5564,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://csrc.nist.gov/pubs/sp/800/161/r1/final"
-      ]
+      "sources": ["https://csrc.nist.gov/pubs/sp/800/161/r1/final"]
     },
     {
       "legacyId": "istqb.test-case",
@@ -6462,9 +5576,7 @@
       "decision": "keep",
       "targetId": "test-case",
       "activeDeclaration": "plugins/entity/test-case/src/schema.ts",
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-case"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-case"]
     },
     {
       "legacyId": "local.test-quarantine",
@@ -6491,9 +5603,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/coverage"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/coverage"]
     },
     {
       "legacyId": "istqb.test-basis",
@@ -6505,9 +5615,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-basis"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-basis"]
     },
     {
       "legacyId": "istqb.test-condition",
@@ -6519,9 +5627,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-condition"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-condition"]
     },
     {
       "legacyId": "istqb.test-data",
@@ -6533,9 +5639,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-data"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-data"]
     },
     {
       "legacyId": "istqb.test-double",
@@ -6547,9 +5651,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-double"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-double"]
     },
     {
       "legacyId": "istqb.test-oracle",
@@ -6561,9 +5663,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-oracle"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-oracle"]
     },
     {
       "legacyId": "istqb.test-procedure",
@@ -6575,9 +5675,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-procedure"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-procedure"]
     },
     {
       "legacyId": "istqb.test-suite",
@@ -6589,9 +5687,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-suite"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-suite"]
     },
     {
       "legacyId": "istqb.defect",
@@ -6603,9 +5699,7 @@
       "decision": "keep",
       "targetId": "defect",
       "activeDeclaration": "plugins/entity/defect/src/schema.ts",
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/defect"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/defect"]
     },
     {
       "legacyId": "istqb.failure",
@@ -6617,9 +5711,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/failure"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/failure"]
     },
     {
       "legacyId": "istqb.test-charter",
@@ -6631,9 +5723,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-charter"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-charter"]
     },
     {
       "legacyId": "istqb.test-environment",
@@ -6645,9 +5735,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-environment"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-environment"]
     },
     {
       "legacyId": "istqb.test-objective",
@@ -6659,9 +5747,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-objective"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-objective"]
     },
     {
       "legacyId": "istqb.test-plan",
@@ -6673,9 +5759,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-plan"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-plan"]
     },
     {
       "legacyId": "istqb.test-session",
@@ -6687,9 +5771,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/exploratory-testing"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/exploratory-testing"]
     },
     {
       "legacyId": "local.flaky-test",
@@ -6701,9 +5783,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://testing.googleblog.com/2016/05/flaky-tests-at-google-and-how-we.html"
-      ]
+      "sources": ["https://testing.googleblog.com/2016/05/flaky-tests-at-google-and-how-we.html"]
     },
     {
       "legacyId": "local.mutant",
@@ -6715,9 +5795,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://stryker-mutator.io/docs/"
-      ]
+      "sources": ["https://stryker-mutator.io/docs/"]
     },
     {
       "legacyId": "local.mutation-report",
@@ -6729,9 +5807,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://stryker-mutator.io/docs/"
-      ]
+      "sources": ["https://stryker-mutator.io/docs/"]
     },
     {
       "legacyId": "istqb.test-log",
@@ -6743,9 +5819,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-log"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-log"]
     },
     {
       "legacyId": "istqb.test-report",
@@ -6757,9 +5831,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-report"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-report"]
     },
     {
       "legacyId": "istqb.test-result",
@@ -6771,9 +5843,7 @@
       "decision": "keep",
       "targetId": "test-result",
       "activeDeclaration": "plugins/entity/test-result/src/schema.ts",
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-result"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-result"]
     },
     {
       "legacyId": "istqb.test-run",
@@ -6785,9 +5855,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/test-run"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/test-run"]
     },
     {
       "legacyId": "local.benchmark",
@@ -6799,9 +5867,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://web.dev/articles/vitals"
-      ]
+      "sources": ["https://web.dev/articles/vitals"]
     },
     {
       "legacyId": "local.capacity-test",
@@ -6813,9 +5879,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/capacity-testing"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/capacity-testing"]
     },
     {
       "legacyId": "local.chaos-experiment",
@@ -6827,9 +5891,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://principlesofchaos.org/"
-      ]
+      "sources": ["https://principlesofchaos.org/"]
     },
     {
       "legacyId": "pact.consumer-contract",
@@ -6841,9 +5903,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.pact.io/"
-      ]
+      "sources": ["https://docs.pact.io/"]
     },
     {
       "legacyId": "pact.contract-test",
@@ -6855,9 +5915,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.pact.io/"
-      ]
+      "sources": ["https://docs.pact.io/"]
     },
     {
       "legacyId": "local.load-test",
@@ -6869,9 +5927,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/load-testing"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/load-testing"]
     },
     {
       "legacyId": "local.performance-budget",
@@ -6883,9 +5939,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://web.dev/articles/performance-budgets-101"
-      ]
+      "sources": ["https://web.dev/articles/performance-budgets-101"]
     },
     {
       "legacyId": "istqb.performance-test",
@@ -6897,9 +5951,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://glossary.istqb.org/en_US/term/performance-testing"
-      ]
+      "sources": ["https://glossary.istqb.org/en_US/term/performance-testing"]
     },
     {
       "legacyId": "pact.provider-verification",
@@ -6911,9 +5963,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://docs.pact.io/"
-      ]
+      "sources": ["https://docs.pact.io/"]
     },
     {
       "legacyId": "local.handoff",
@@ -6940,9 +5990,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://arc42.org/overview"
-      ]
+      "sources": ["https://arc42.org/overview"]
     },
     {
       "legacyId": "local.question",
@@ -6969,9 +6017,7 @@
       "decision": "merge",
       "targetId": "task",
       "activeDeclaration": "plugins/entity/task/src/spec.ts",
-      "sources": [
-        "https://support.atlassian.com/jira-software-cloud/docs/create-a-work-item-and-a-subtask/"
-      ]
+      "sources": ["https://support.atlassian.com/jira-software-cloud/docs/create-a-work-item-and-a-subtask/"]
     },
     {
       "legacyId": "local.product-task",
@@ -6998,9 +6044,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.postgresql.org/docs/current/explicit-locking.html"
-      ]
+      "sources": ["https://www.postgresql.org/docs/current/explicit-locking.html"]
     },
     {
       "legacyId": "local.work-reservation",
@@ -7012,9 +6056,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://www.postgresql.org/docs/current/explicit-locking.html"
-      ]
+      "sources": ["https://www.postgresql.org/docs/current/explicit-locking.html"]
     },
     {
       "legacyId": "local.work-span",
@@ -7146,10 +6188,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://google.github.io/styleguide/",
-        "https://github.com/shady2k/madarch/blob/main/docs/vision.md"
-      ]
+      "sources": ["https://google.github.io/styleguide/", "https://github.com/shady2k/madarch/blob/main/docs/vision.md"]
     },
     {
       "legacyId": "local.constitution",
@@ -7161,10 +6200,7 @@
       "decision": "defer",
       "targetId": null,
       "activeDeclaration": null,
-      "sources": [
-        "https://github.com/shady2k/madarch/blob/main/docs/vision.md",
-        "https://agents.md/"
-      ]
+      "sources": ["https://github.com/shady2k/madarch/blob/main/docs/vision.md", "https://agents.md/"]
     },
     {
       "legacyId": "local.working-practice",
@@ -7191,10 +6227,7 @@
       "decision": "keep",
       "targetId": "skill",
       "activeDeclaration": "plugins/entity/skill/src/schema.ts",
-      "sources": [
-        "https://agents.md/",
-        "https://github.com/shady2k/madarch/blob/main/docs/vision.md"
-      ]
+      "sources": ["https://agents.md/", "https://github.com/shady2k/madarch/blob/main/docs/vision.md"]
     }
   ]
 }

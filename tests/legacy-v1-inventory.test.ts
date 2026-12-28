@@ -22,14 +22,14 @@ function withMutatedManifest(
 }
 
 describe("legacy/v1 catalog inventory manifest", () => {
-  it("accounts for all 509 legacy/v1 YAML entries, matches pinned snapshot d5ee731e7, and validates attribute fields", () => {
+  it("accounts for all 509 legacy/v1 YAML entries, matches pinned snapshot d5ee731e7, and validates attribute fields via AST", () => {
     const result = checkLegacyInventory(ROOT);
     expect(result.errors).toEqual([]);
     expect(result.totalEntries).toBe(509);
-    expect(result.activeChecked).toBe(68);
+    expect(result.activeChecked).toBe(70);
   });
 
-  it("rejects tampered legacyId, tampered sources, and missing/invalid attribute targetFields", () => {
+  it("rejects tampered legacyId, tampered sources, and missing/nested attribute targetFields", () => {
     const badId = withMutatedManifest((m) => ({
       ...m,
       entries: m.entries.map((e, i) => (i === 0 ? { ...e, legacyId: "tampered.id" } : e)),
@@ -51,5 +51,42 @@ describe("legacy/v1 catalog inventory manifest", () => {
       ),
     }));
     expect(missingTargetField.errors.some((e) => e.includes("does not declare field"))).toBe(true);
+
+    const nestedObjectKey = withMutatedManifest((m) => ({
+      ...m,
+      entries: m.entries.map((e) => (e.legacyId === "local.use-case-step" ? { ...e, targetFields: ["type"] } : e)),
+    }));
+    expect(nestedObjectKey.errors.some((e) => e.includes('does not declare field "type"'))).toBe(true);
+  });
+});
+
+describe("legacy/v1 catalog inventory bidirectional and snapshot pinning", () => {
+  it("rejects deferred entries that already have active declarations", () => {
+    const deferredActive = withMutatedManifest((m) => ({
+      ...m,
+      entries: m.entries.map((e) =>
+        e.legacyId === "c4.deployment-node"
+          ? { ...e, decision: "defer" as const, targetId: null, activeDeclaration: null }
+          : e,
+      ),
+    }));
+    expect(deferredActive.errors.some((e) => e.includes('c4.deployment-node: marked "defer"'))).toBe(true);
+  });
+
+  it("rejects tampered snapshot metadata and extra excludedPaths", () => {
+    const excludedEntry = withMutatedManifest((m) => ({
+      ...m,
+      excludedPaths: [...m.excludedPaths, "catalog/architecture/deployment/deployment-node.yaml"],
+      totalEntries: m.entries.length - 1,
+      entries: m.entries.filter((e) => e.legacyId !== "c4.deployment-node"),
+    }));
+    expect(excludedEntry.errors.some((e) => e.includes("excludedPaths"))).toBe(true);
+    expect(excludedEntry.errors.some((e) => e.includes("Snapshot entry missing from manifest"))).toBe(true);
+
+    const tamperedRef = withMutatedManifest((m) => ({
+      ...m,
+      sourceRef: "0000000000000000000000000000000000000000",
+    }));
+    expect(tamperedRef.errors.some((e) => e.includes("sourceRef"))).toBe(true);
   });
 });
