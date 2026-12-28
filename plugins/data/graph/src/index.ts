@@ -49,6 +49,10 @@ function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
     return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
   return st.read(sc, sig);
 }
+const continuation = (afterId?: string) => (afterId === undefined ? {} : { afterId });
+const pageReader = (st: GraphStorage, q: Query) =>
+  q.ids || q.edgeEndpointId || q.nodeType === undefined ? undefined : st.readNodes?.bind(st);
+
 async function readNodePage(
   st: GraphStorage,
   sc: Scope,
@@ -58,21 +62,19 @@ async function readNodePage(
   at: number,
   afterId?: string,
 ) {
-  if (q.ids || q.edgeEndpointId || q.nodeType === undefined || !st.readNodes) return undefined;
+  const read = pageReader(st, q);
+  if (!read) return undefined;
   const rows: J[] = [];
   while (rows.length <= limit) {
     const wanted = limit + 1 - rows.length;
-    const batch = await st.readNodes(sc, q.nodeType, sig, q.nodeFields, {
+    const batch = await read(sc, q.nodeType, sig, q.nodeFields, {
       limit: wanted,
-      ...(afterId === undefined ? {} : { afterId }),
+      ...continuation(afterId),
     });
     if (batch.length > wanted || batch.some((item) => item.id === afterId)) return undefined;
-    for (const item of batch) {
-      if (isVisible(item, at) && matchAll(unwrap(item) as Fact, q)) rows.push(item);
-    }
+    rows.push(...batch.filter((item) => matchesRead(item, q, at)));
     if (batch.length < wanted) break;
     const next = batch.at(-1)?.id;
-    if (next === undefined || next === afterId) return undefined;
     afterId = next;
   }
   return rows;
@@ -86,47 +88,71 @@ function runScoped<T>(sc: Scope, sig: AbortSignal, fn: () => Promise<T>): Promis
   sig.throwIfAborted();
   return fn().then((out) => (sig.throwIfAborted(), out));
 }
+const matchesRead = (item: J, q: Query, at: number) =>
+  isVisible(item, at) && (matchOverlay(item, q) || matchAll(unwrap(item) as Fact, q));
+
+type Cursors = Map<string, CursorEntry>;
+const cursorKey = (sc: Scope, q: Query) =>
+  JSON.stringify([
+    sc.graphId,
+    sc.subject,
+    sc.revision,
+    q.ids,
+    q.nodeType,
+    q.edgeEndpointId,
+    q.nodeFields,
+    q.asOf,
+    q.includeJustifications,
+  ]);
+const readTime = (asOf?: string) => (asOf === undefined ? Date.now() : Date.parse(asOf));
+function cursorPosition(cs: Cursors, cursor: string | undefined, key: string) {
+  if (cursor === undefined) return undefined;
+  const saved = cs.get(cursor);
+  if (saved?.scopeKey !== key) throw new Error("Invalid cursor");
+  return saved;
+}
+function pageLimit(limit?: number) {
+  if (limit !== undefined && (!Number.isInteger(limit) || limit <= 0)) throw new Error("Invalid limit");
+  return Math.min(limit ?? GRAPH_DEFAULT_LIMIT, GRAPH_MAX_LIMIT);
+}
+function pagePosition(cs: Cursors, sc: Scope, q: Query) {
+  const limit = pageLimit(q.limit);
+  const key = cursorKey(sc, q);
+  const saved = cursorPosition(cs, q.cursor, key);
+  const at = saved?.at ?? readTime(q.asOf);
+  const start = saved?.offset ?? 0;
+  return { limit, key, at, start, afterId: saved?.afterId };
+}
+
+function finishPage(cs: Cursors, q: Query, rows: J[], position: CursorEntry, limit: number, keyset: boolean) {
+  if (q.cursor) cs.delete(q.cursor);
+  const page = rows.slice(0, limit);
+  const items = structuredClone(q.includeJustifications ? page : page.map(unwrap));
+  const last = page.at(-1);
+  if (rows.length <= limit || !last) return { items };
+  const cursor = crypto.randomUUID();
+  cs.set(cursor, { ...position, ...(keyset ? { afterId: last.id } : {}) });
+  return { items, cursor };
+}
+
+async function readPage(st: GraphStorage, cs: Cursors, sc: Scope, q: Query, sig: AbortSignal) {
+  checkQuery(q);
+  const { limit, key, at, start, afterId } = pagePosition(cs, sc, q);
+  const nodes = await runScoped(sc, sig, () => readNodePage(st, sc, q, sig, limit, at, afterId));
+  const rows =
+    nodes ??
+    (await runScoped(sc, sig, () => readRows(st, sc, q, sig)))
+      .filter((item) => matchesRead(item, q, at))
+      .slice(start, start + limit + 1);
+  return finishPage(cs, q, rows, { scopeKey: key, at, offset: start + limit }, limit, nodes !== undefined);
+}
+
 function createBackend(storage: GraphStorage, allows: Parameters<typeof write>[1]): Graph {
   const cs = new Map<string, CursorEntry>();
   const { atomic, storage: st, inAtomic } = atomicGraphStorage(storage);
   return {
     atomic,
-    async read(sc, q, sig) {
-      checkQuery(q);
-      checkScope(sc);
-      if (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit <= 0)) throw new Error("Invalid limit");
-      const limit = Math.min(q.limit ?? GRAPH_DEFAULT_LIMIT, GRAPH_MAX_LIMIT);
-      const key = JSON.stringify([
-        sc.graphId,
-        sc.subject,
-        sc.revision,
-        q.ids,
-        q.nodeType,
-        q.edgeEndpointId,
-        q.nodeFields,
-        q.asOf,
-        q.includeJustifications,
-      ]);
-      const saved = q.cursor === undefined ? undefined : cs.get(q.cursor);
-      if (q.cursor !== undefined && saved?.scopeKey !== key) throw new Error("Invalid cursor");
-      const at = saved?.at ?? (q.asOf === undefined ? Date.now() : Date.parse(q.asOf));
-      const start = saved?.offset ?? 0;
-      const nodes = await runScoped(sc, sig, () => readNodePage(st, sc, q, sig, limit, at, saved?.afterId));
-      const rows =
-        nodes ??
-        (await runScoped(sc, sig, () => readRows(st, sc, q, sig)))
-          .filter((i) => isVisible(i, at) && (matchOverlay(i, q) || matchAll(unwrap(i) as Fact, q)))
-          .slice(start, start + limit + 1);
-      if (q.cursor) cs.delete(q.cursor);
-      const more = rows.length > limit;
-      if (more) rows.pop();
-      const items = structuredClone(q.includeJustifications ? rows : rows.map(unwrap));
-      const last = rows.at(-1);
-      if (!more || !last) return { items };
-      const cursor = crypto.randomUUID();
-      cs.set(cursor, { scopeKey: key, at, offset: start + limit, ...(nodes ? { afterId: last.id } : {}) });
-      return { items, cursor };
-    },
+    read: (sc, q, sig) => readPage(st, cs, sc, q, sig),
     countNodes: (sc, types, at, sig) => runScoped(sc, sig, () => Promise.resolve(st.countNodes?.(sc, types, at, sig))),
     countNodesWithRevision: (sc, types, at, sig) =>
       runScoped(sc, sig, () => Promise.resolve(st.countNodesWithRevision?.(sc, types, at, sig))),

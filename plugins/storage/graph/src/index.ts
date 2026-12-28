@@ -71,26 +71,30 @@ async function readGraphRows(tx: StorageTx, graphId: string) {
   const { rows } = await tx.query(SQL.READ_SNAPSHOT, [graphId, null]);
   return rows[0]?.id === null ? [] : rows.map(toJustification);
 }
+function normalizedFields(nodeFields: Parameters<NonNullable<GraphStorage["readNodes"]>>[3]) {
+  return nodeFields?.map((p) => ({
+    f: p.field,
+    v: p.ignoreCase ? p.value.trim().toLowerCase() : p.value.trim(),
+    ic: Boolean(p.ignoreCase),
+  }));
+}
+const pageParams = (page?: Parameters<NonNullable<GraphStorage["readNodes"]>>[4]) => [
+  page?.limit ?? null,
+  page?.afterId ?? null,
+];
 function nodeLookup(
   graphId: string,
   nodeType: string,
   nodeFields?: Parameters<NonNullable<GraphStorage["readNodes"]>>[3],
   page?: Parameters<NonNullable<GraphStorage["readNodes"]>>[4],
 ) {
-  const nf = nodeFields?.map((p) => ({
-    f: p.field,
-    v: p.ignoreCase ? p.value.trim().toLowerCase() : p.value.trim(),
-    ic: Boolean(p.ignoreCase),
-  }));
+  const nf = normalizedFields(nodeFields);
   const indexed = Boolean(nf?.length && nf.every((p) => p.v.length <= 256));
   const params =
     indexed && nf
       ? [graphId, nodeType, nf.map((p) => p.f), nf.map((p) => p.v), nf.map((p) => p.ic)]
       : [graphId, nodeType];
-  return [
-    indexed ? SQL.SELECT_NODES_BY_FIELDS : SQL.SELECT_NODES,
-    [...params, page?.limit ?? null, page?.afterId ?? null],
-  ] as const;
+  return [indexed ? SQL.SELECT_NODES_BY_FIELDS : SQL.SELECT_NODES, [...params, ...pageParams(page)]] as const;
 }
 function transactionReads(
   tx: StorageTx,
