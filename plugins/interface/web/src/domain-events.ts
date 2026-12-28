@@ -54,21 +54,24 @@ async function readCounts(ops: Operations, operation: string, signal: AbortSigna
   return { revision, counts: Object.fromEntries(values.flatMap((value) => Object.entries(value.counts))) };
 }
 
+const isAborted = (signal: AbortSignal) => signal.aborted;
+
 function projectCounts(
   ops: Operations,
   operation: string,
   check: (payload: unknown) => void,
   publish: (payload: unknown) => void,
   close: () => void,
+  authorize: () => Promise<boolean>,
 ) {
   const abort = new AbortController();
   const state = { pending: false };
   let running = false;
   let revision: unknown;
   async function read() {
+    if (!(await authorize()) || isAborted(abort.signal)) return;
     const result = await readCounts(ops, operation, abort.signal, check);
     if (!result || state.pending || abort.signal.aborted || revision === result.revision) return;
-    check(result);
     revision = result.revision;
     publish(result);
   }
@@ -83,9 +86,8 @@ function projectCounts(
       }
     } catch {
       if (!abort.signal.aborted) close();
-    } finally {
-      running = false;
     }
+    running = false;
   }
   return {
     refresh,
@@ -95,37 +97,67 @@ function projectCounts(
   };
 }
 
-export function subscribeDomain(host: DomainHost, ops: Operations): DomainSubscribe | undefined {
+function monitorAccess(
+  verify: (() => Promise<boolean>) | undefined,
+  close: () => void,
+  cleanups: (() => void)[],
+  host: DomainHost,
+) {
+  addAccessSubscription(host, close, cleanups);
+  const authorize = async () => {
+    if (!verify || (await verify())) return true;
+    close();
+    return false;
+  };
+  if (verify) {
+    const timer = setInterval(() => {
+      void authorize().catch(close);
+    }, 15_000).unref();
+    cleanups.push(() => {
+      clearInterval(timer);
+    });
+  }
+  return authorize;
+}
+
+function subscriptionCleanup() {
+  const cleanups: (() => void)[] = [];
+  const stop = () => {
+    for (const off of cleanups.splice(0)) off();
+  };
+  return { cleanups, stop };
+}
+
+function addAccessSubscription(host: DomainHost, close: () => void, cleanups: (() => void)[]) {
+  if (host.subscribeAccess) cleanups.push(host.subscribeAccess(close));
+}
+
+export function subscribeDomain(
+  host: DomainHost,
+  ops: Operations,
+  verify?: () => Promise<boolean>,
+): DomainSubscribe | undefined {
   const workspace = host.eventWorkspace?.();
   const bus = host.eventSource?.();
-  if (!bus) return undefined;
+  if (!bus || !workspace) return undefined;
   const allowed = ({ owner, extension }: Declaration): boolean =>
     host.eventWorkspace?.() === workspace &&
     host.isUiSlotEnabled?.(owner) !== false &&
     Boolean(extension.accessOperation && ops.describe(extension.accessOperation));
   return (send, close) => {
-    const cleanups: (() => void)[] = [];
-    const stop = () => {
-      for (const off of cleanups.splice(0)) off();
-    };
-    if (host.subscribeAccess) cleanups.push(host.subscribeAccess(close));
-    if (!workspace) return stop;
+    const { cleanups, stop } = subscriptionCleanup();
     try {
+      const authorize = monitorAccess(verify, close, cleanups, host);
       for (const [topic, { version, declaration }] of subscriptions(bus, host.eventSubscriptions ?? [], allowed)) {
-        cleanups.push(
-          subscribeTopic(
-            bus,
-            ops,
-            workspace,
-            topic,
-            version,
-            declaration,
-            () => allowed(declaration),
-            send,
-            close,
-            host.compileEventPayload,
-          ),
+        const sub = subscribeTopic(
+          { host, bus, ops, workspaceId: workspace, topic, version, declaration },
+          () => allowed(declaration),
+          send,
+          close,
+          host.compileEventPayload,
+          authorize,
         );
+        cleanups.push(sub);
       }
     } catch (error) {
       stop();
@@ -135,17 +167,60 @@ export function subscribeDomain(host: DomainHost, ops: Operations): DomainSubscr
   };
 }
 
-function subscribeTopic(
+type FanoutListener = (event: Parameters<Parameters<PlatformEvents["subscribe"]>[1]>[0]) => Promise<void>;
+type FanoutChannel = { readonly listeners: Set<FanoutListener>; readonly off: () => void };
+const sharedChannels = new WeakMap<DomainHost, Map<string, FanoutChannel>>();
+
+function subscribeShared(
+  host: DomainHost,
   bus: PlatformEvents,
-  ops: Operations,
   workspaceId: string,
   topic: string,
-  version: string,
-  { extension }: Declaration,
+  listener: FanoutListener,
+): () => void {
+  let byKey = sharedChannels.get(host);
+  if (!byKey) {
+    byKey = new Map();
+    sharedChannels.set(host, byKey);
+  }
+  const channelKey = JSON.stringify([workspaceId, topic]);
+  let channel = byKey.get(channelKey);
+  if (!channel) {
+    const listeners = new Set<FanoutListener>();
+    const off = bus.subscribe({ id: `sse:${topic}`, workspaceId, topic, ephemeral: true }, async (event) => {
+      await Promise.allSettled([...listeners].map((fn) => fn(event)));
+    });
+    channel = { listeners, off };
+    byKey.set(channelKey, channel);
+  }
+  const active = channel;
+  active.listeners.add(listener);
+  return () => {
+    active.listeners.delete(listener);
+    if (active.listeners.size === 0 && byKey.get(channelKey) === active) {
+      byKey.delete(channelKey);
+      active.off();
+    }
+  };
+}
+
+type TopicTarget = {
+  readonly host: DomainHost;
+  readonly bus: PlatformEvents;
+  readonly ops: Operations;
+  readonly workspaceId: string;
+  readonly topic: string;
+  readonly version: string;
+  readonly declaration: Declaration;
+};
+
+function subscribeTopic(
+  { host, bus, ops, workspaceId, topic, version, declaration: { extension } }: TopicTarget,
   allowed: () => boolean,
   send: Parameters<DomainSubscribe>[0],
   close: () => void,
-  compile?: Compile,
+  compile: Compile | undefined,
+  authorize: () => Promise<boolean>,
 ) {
   const { countProjection, accessOperation } = extension;
   const checkEvent = eventCheck(bus, topic, compile);
@@ -159,16 +234,16 @@ function subscribeTopic(
             if (allowed()) send({ topic: countProjection, version, payload, snapshot: true });
           },
           close,
+          authorize,
         )
       : undefined;
-  const off = bus.subscribe({ id: crypto.randomUUID(), workspaceId, topic }, (event) => {
-    if (event.version !== version || !allowed()) return Promise.resolve();
+  const off = subscribeShared(host, bus, workspaceId, topic, async (event) => {
+    if (event.version !== version || !allowed()) return;
     checkEvent(event.payload);
     if (counts) return counts.refresh();
     send({ topic, version, payload: event.payload });
-    return Promise.resolve();
   });
-  if (counts) void counts.refresh();
+  void counts?.refresh();
   return () => {
     counts?.stop();
     off();

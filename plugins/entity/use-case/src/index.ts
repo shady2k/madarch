@@ -2,13 +2,18 @@ import { defineEntity } from "@madarch/entity-runtime";
 import { validateDiagramFields } from "./diagram-fields.ts";
 import { schema } from "./schema.ts";
 
-const { token: entityUseCase, create } = defineEntity({ ...schema, deletable: true, batching: false });
+const { token: entityUseCase, create } = defineEntity({
+  ...schema,
+  labelListFields: ["participants"],
+  deletable: true,
+  batching: false,
+});
 export { entityUseCase };
 
 type Provider = NonNullable<typeof entityUseCase.type>;
 
 const DIAGRAM_INPUT =
-  "Participants and optional steps are JSON arrays encoded as text. The first participant is the primary actor. Participants have id, label and optional targetRef. Steps have id, order, from, to, label and optional targetRef and note.";
+  "Participants and optional steps are JSON arrays encoded as text. The first participant is the primary actor. Participants have id, label and optional targetRef. Steps have id, order and label, with optional targetRef and note. Provide both from and to only for steps shown in the sequence diagram.";
 
 function withDiagramValidation(operation: Provider["operations"][number]): Provider["operations"][number] {
   const { name } = operation;

@@ -7,7 +7,8 @@
   },
   "dependencies": {
     "@madarch/plugin-api": "workspace:*",
-    "@madarch/contract-queue": "workspace:*"
+    "@madarch/contract-queue": "workspace:*",
+    "@madarch/contract-event-log": "workspace:*"
   },
   "madarch": {
     "id": "events"

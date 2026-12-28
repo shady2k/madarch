@@ -1,0 +1,51 @@
+import { locales, t } from "./messages.ts";
+
+export const schema = {
+  dag: "root",
+  prefix: "handoff",
+  catalogId: "local.handoff",
+  kind: "doc.handoff",
+  title: t("title"),
+  locales,
+  menu: t("menu"),
+  titleField: "title",
+  summaryField: "summary",
+  fields: {
+    title: {
+      type: "text",
+    },
+    summary: {
+      type: "text",
+      nullable: true,
+    },
+    fromSession: {
+      type: "text",
+      nullable: true,
+    },
+    toSession: {
+      type: "text",
+      nullable: true,
+    },
+    nextAction: {
+      type: "text",
+      nullable: true,
+    },
+    status: {
+      type: "value-set-value",
+      nullable: true,
+    },
+  },
+  key: ["title"],
+  relations: {
+    out: ["references", "partOf", "dependsOn"],
+    in: ["documents", "references"],
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "summary", format: "markdown" },
+      { field: "nextAction", format: "markdown" },
+    ],
+  },
+} as const;

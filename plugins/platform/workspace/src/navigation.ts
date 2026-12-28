@@ -50,12 +50,12 @@ function writeNavigation({ store }: NavigationOptions): OperationSpec {
     },
     inputDescription: "Object with ordered pages (page IDs) and views (operation and view key pairs)",
     inputExample: { pages: ["catalog"], views: [{ operation: "task.list", view: "board" }] },
-    handler(input, ctx) {
+    async handler(input, ctx) {
       ctx.signal.throwIfAborted();
       const inputNav = input as WorkspaceNavigation;
-      const updated = store.updateSettings(ctx.workspaceId, { navigation: inputNav });
+      const updated = await store.updateSettingsAsync(ctx.workspaceId, { navigation: inputNav }, ctx.signal);
       const navigation = updated.navigation ?? parseNavigation(inputNav);
-      return Promise.resolve({ outcome: "committed" as const, value: navigation });
+      return { outcome: "committed" as const, value: navigation };
     },
   };
 }

@@ -9,8 +9,9 @@ import { createMarketplace, marketplaceOperations } from "@madarch/plugin-market
 import { createMarketplaceStorage } from "@madarch/plugin-marketplace-storage";
 import { createNetwork } from "@madarch/plugin-network";
 import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
-import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
-import { createWorkspaceStorage } from "@madarch/plugin-workspace-storage";
+import { presetViews } from "./entities.ts";
+import { createPostgresWorkspaceStorage, createWorkspaceStorage } from "@madarch/plugin-workspace-storage";
+import { storageGrant } from "@madarch/plugin-postgres";
 import type { Host } from "./host.ts";
 
 type BuiltinCatalog = NonNullable<Parameters<typeof createMarketplace>[0]["builtin"]>;
@@ -71,10 +72,10 @@ function resolveStateDir(env: NodeJS.ProcessEnv): string {
   return custom || path.join(os.homedir(), ".madarch");
 }
 
-function startGrants() {
+function startGrants(postgres = false) {
   return {
     network: { read: [], provide: [network] },
-    "workspace-storage": { read: [], provide: [workspaceState] },
+    "workspace-storage": { read: postgres ? [storageGrant] : [], provide: [workspaceState] },
     "marketplace-storage": { read: [], provide: [marketplaceFiles] },
     workspace: { read: [marketplaceCatalog, workspaceState], provide: [workspaceOperations] },
     marketplace: {
@@ -96,9 +97,12 @@ type StartOptions = {
   builtinCatalog?: BuiltinCatalog | undefined;
   initializeWorkspace?: (() => Promise<void>) | undefined;
   policy?: Parameters<typeof createWorkspace>[0]["policy"];
+  postgres?: boolean | undefined;
 };
-const navigationDefaults = (template: string | undefined) =>
-  template === PRODUCT_MANAGEMENT_PRESET.id ? PRODUCT_MANAGEMENT_PRESET.views.navigation : undefined;
+const navigationDefaults = (template: string | undefined) => presetViews(template)?.navigation;
+
+const createWorkspaceBackend = (postgres?: boolean) =>
+  postgres ? createPostgresWorkspaceStorage() : createWorkspaceStorage();
 
 export function buildStartWiring(
   host: Host,
@@ -106,9 +110,9 @@ export function buildStartWiring(
   available: ReadonlySet<string>,
   options?: StartOptions,
 ) {
-  const { builtinCatalog, initializeWorkspace, policy } = options ?? {};
+  const { builtinCatalog, initializeWorkspace, policy, postgres } = options ?? {};
   const stateDir = resolveStateDir(env);
-  const [workspaceStorage, marketplaceStorage] = [createWorkspaceStorage(), createMarketplaceStorage()];
+  const [workspaceStorage, marketplaceStorage] = [createWorkspaceBackend(postgres), createMarketplaceStorage()];
   const marketplace = createMarketplace({
     pluginsRoot: path.resolve(import.meta.dirname, "../../../plugins"),
     ...(builtinCatalog ? { builtin: builtinCatalog } : {}),
@@ -136,7 +140,7 @@ export function buildStartWiring(
       marketplace.plugin,
     ],
     providers,
-    grants: startGrants(),
+    grants: startGrants(Boolean(postgres)),
     opReads: [workspaceOperations, marketplaceOperations],
   };
 }

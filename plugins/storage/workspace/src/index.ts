@@ -119,6 +119,15 @@ const store = (staleMs: number): WorkspaceStateStore => ({
     ),
 });
 
+export { createPostgresWorkspaceStorage } from "./postgres-store.ts";
+export {
+  createWorkspaceSettings,
+  migrateWorkspaceSettings,
+  readOptionalWorkspaceSettings,
+  readWorkspaceSettings,
+  updateWorkspaceSettings,
+} from "./postgres-settings.ts";
+
 export function createWorkspaceStorage(staleMs = DEFAULT_STALE_LOCK_MS) {
   const storage = store(staleMs);
   const plugin: Plugin = {
