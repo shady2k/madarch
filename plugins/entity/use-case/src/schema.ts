@@ -59,7 +59,7 @@ export const schema = {
       supports: [["screen"], ["use-case"]],
     },
     out: ["primaryActor", "hasPart", "refines", "partOf", "doc.use-case-system"],
-    in: ["supports", "realises", "documents", "refines", "implements"],
+    in: ["verifies", "supports", "realises", "documents", "refines", "implements"],
     legacyIds: ["implements"],
   },
   presentation: {

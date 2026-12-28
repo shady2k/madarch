@@ -40,6 +40,7 @@ export const schema = {
   relations: {
     out: ["work-executor", "parent", "blocks", "hasPart", "work.depends-on"],
     in: [
+      "verifies",
       "affects",
       "inMilestone",
       "appliesTo",

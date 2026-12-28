@@ -28,7 +28,7 @@ export const schema = {
   },
   relations: {
     out: ["partOf", "hasInput", "hasOutput", "providesApi", "code.operation-contract"],
-    in: ["implements", "documents", "contains"],
+    in: ["verifies", "implements", "documents", "contains"],
     endpoints: {
       "code.operation-contract": [["api-operation"], ["contract"]],
     },

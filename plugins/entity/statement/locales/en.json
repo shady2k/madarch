@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
   "field-fragmentField": "Fragment field key",
   "field-fragmentStepId": "Fragment step ID",
   "description": "Facts and their supporting evidence",

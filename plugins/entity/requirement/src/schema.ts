@@ -33,7 +33,7 @@ export const schema = {
   key: ["identifier"],
   relations: {
     out: ["refines", "verifies", "satisfies"],
-    in: ["affects", "satisfies", "refines", "documents", "implements"],
+    in: ["verifies", "affects", "satisfies", "refines", "documents", "implements"],
     endpoints: { implements: [["task", "feature"], ["requirement"]] },
     legacyIds: ["implements"],
   },

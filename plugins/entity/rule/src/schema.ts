@@ -30,7 +30,7 @@ export const schema = {
   key: ["identifier"],
   relations: {
     out: ["based-on", "enforced-by", "partOf", "appliesTo"],
-    in: ["decides", "describes", "documents", "rule-check-rule"],
+    in: ["verifies", "decides", "describes", "documents", "rule-check-rule"],
     keyOnly: ["rule-check-rule"],
     endpoints: {
       "based-on": [["rule"], ["adr"]],

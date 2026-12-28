@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
   "rel-realises:forward": "Реализует",
   "rel-realises:inverse": "Реализуется",
   "description": "Границы ответственности в коде",
