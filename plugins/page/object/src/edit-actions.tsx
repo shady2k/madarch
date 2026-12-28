@@ -1,6 +1,8 @@
 import type { ReactElement } from "react";
 import {
   catalogTypeLocation,
+  targetHref,
+  type UiDropdownMenuProps,
   type UiActionBindingProps,
   type UiButtonProps,
   type UiComponentContext,
@@ -117,13 +119,43 @@ function AboutTypeAction({
   );
 }
 
-export function BackToListAction({ context }: { readonly context: UiComponentContext }): ReactElement {
-  const href = returnHref(context);
+export function BackToListAction({
+  context,
+  listHref,
+}: {
+  readonly context: UiComponentContext;
+  readonly listHref?: string | undefined;
+}): ReactElement {
+  const href = returnHref(context, listHref);
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <Button href={href} variant="link" size="content" fit>
+    <Button href={href} variant="link" size="content" icon="arrow-left" fit>
       {t("back-to-list")}
     </Button>
+  );
+}
+
+function MoreActions({
+  context,
+  actions,
+}: {
+  readonly context: UiComponentContext;
+  readonly actions: ObjectEditActions;
+}): ReactElement | null {
+  if (!context.hasReactComponent?.("ui.dropdown-menu")) return null;
+  const Menu = context.component<UiDropdownMenuProps>("ui.dropdown-menu");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const label = t("more-actions");
+  return (
+    <Menu
+      label={label}
+      align="end"
+      items={[{ id: "open-record", label: t("open-record-in-new-tab") }]}
+      trigger={<Button variant="outline" size="icon-sm" icon="more-horizontal" aria-label={label} />}
+      onSelect={() => {
+        window.open(targetHref({ kind: "object", ref: actions.loaded.model.ref }), "_blank", "noopener,noreferrer");
+      }}
+    />
   );
 }
 
@@ -139,6 +171,7 @@ export function TitleActions({
     <div className="flex flex-wrap items-center gap-2">
       {actions?.canEdit ? <EditDialog context={context} actions={actions} /> : null}
       {actions && catalog ? <AboutTypeAction context={context} href={catalog.typeHref} /> : null}
+      {actions ? <MoreActions context={context} actions={actions} /> : null}
     </div>
   );
 }

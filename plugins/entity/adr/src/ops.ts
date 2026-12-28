@@ -1,4 +1,5 @@
 import {
+  describeRelationEndpoints,
   effectiveIdPrefix,
   nextIdentifier,
   readOrderedList,
@@ -56,12 +57,16 @@ const getOp = (rt: EntityRuntime): OperationSpec => ({
     const id = (raw as { id: string }).id;
     const entity = (await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${id}`])).snapshot.entities.get(id);
     if (!entity) return null;
-    const { snapshot: sn } = await loadSnapshot<AdrEntity>(rt, ctx, "adr", { edgeEndpointId: id });
-    return {
-      entity,
-      outgoing: filterRelations(sn, { entityId: id, direction: "out", includeInactive: false }),
-      incoming: filterRelations(sn, { entityId: id, direction: "in", includeInactive: false }),
-    };
+    const { snapshot, scope, signal } = await loadSnapshot<AdrEntity>(rt, ctx, "adr", { edgeEndpointId: id });
+    const { outgoing, incoming } = await describeRelationEndpoints(
+      rt.backend,
+      scope,
+      signal,
+      filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
+      filterRelations(snapshot, { entityId: id, direction: "in", includeInactive: false }),
+      ctx.principal.types,
+    );
+    return { entity, outgoing, incoming };
   },
 });
 async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {

@@ -65,6 +65,10 @@ export function auditFor(ic: InvokeCtx, access: HostAccess, denied = false): Aud
 }
 export const safeFor = (e: CompiledOperation | undefined, input: unknown) =>
   e ? safeArgsFrom(e.schema, e.descriptor.dispatch, input) : null;
+// The live journal re-reads this list on append. Do not let that read append back into the journal.
+const isLiveJournalRead = (operation: string, mode: OperationReceipt["mode"], outcome: OperationReceipt["outcome"]) =>
+  operation === "events.list" && mode === "read" && outcome === "committed";
+
 export function append(
   ic: InvokeCtx,
   context: JournalContext,
@@ -78,6 +82,7 @@ export function append(
 ) {
   const { receiptSink, log } = ic.state;
   if (!receiptSink || !context.workspaceId) return;
+  if (isLiveJournalRead(operation, mode, outcome)) return;
   const { audit, eventId: id, workspaceId } = context;
   const binding = ic.scope?.binding;
   return recordReceipt(

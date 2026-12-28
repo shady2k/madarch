@@ -73,7 +73,7 @@ const PLUGINS = [
   `file-source-boundary|plugins/platform/file-source|${API}|${C("(operations|source)")}`,
   `source-excerpt-boundary|plugins/platform/source-excerpt|${API}|${C("(operations|source)")}`,
   `plugin-fill-boundary|plugins/platform/fill|${API}|${C("(fill|operations|ai|source)")}|${P("fill-plan")}`,
-  `plugin-workspace-storage-boundary|plugins/storage/workspace|${API}|${C("workspace-state")}|(?:node:)?(fs|path)$`,
+  `plugin-workspace-storage-boundary|plugins/storage/workspace|${API}|${C("(workspace-state|storage)")}|(?:node:)?(fs|path)$`,
   `plugin-marketplace-storage-boundary|plugins/storage/marketplace|${API}|${C("marketplace-files")}|(?:node:)?(fs|path|url)$`,
   `plugin-workspace-boundary|plugins/platform/workspace|${API}|${OP}|${C("(marketplace|workspace-state)")}`,
   `plugin-marketplace-boundary|plugins/platform/marketplace|${API}|${OP}|${C("(marketplace|marketplace-files|network)")}`,

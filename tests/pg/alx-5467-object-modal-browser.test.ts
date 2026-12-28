@@ -74,7 +74,7 @@ async function editStatement(page: CdpPage): Promise<void> {
 }
 
 async function assertAboutTypePage(page: CdpPage): Promise<void> {
-  await clickCenter(page, buttonByText("About type"));
+  await clickCenter(page, buttonByText("About type and relations"));
   await page.waitFor(`Boolean(document.querySelector('[data-testid="catalog-type-page"]'))`);
   assert.equal(await page.evalJs(`Boolean(document.querySelector("[role='dialog']"))`), false);
   assert.equal(await page.evalJs(`location.hash.includes("type=requirement.list")`), true);

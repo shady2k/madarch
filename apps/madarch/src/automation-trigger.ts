@@ -37,6 +37,11 @@ function translationAuthority(
   };
 }
 
+function translationInput(event: TranslateEvent) {
+  if (event.sourceTopic !== "graph.batch.committed") return event.payload;
+  return { batchRequestId: asRecord(event.payload)?.["requestId"] };
+}
+
 function schemaKind(payload: TranslateEvent["payload"], prefixes: readonly string[]) {
   if (!payload || typeof payload !== "object" || !("entityType" in payload)) return undefined;
   const kind = payload.entityType;
@@ -97,7 +102,7 @@ export function createTranslationTrigger(host: Host, entityPrefixes: readonly st
         authority,
         access.permissions,
         "translation.run",
-        event.payload,
+        translationInput(event),
         combined,
         () => {
           revoked.abort();

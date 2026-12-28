@@ -124,8 +124,14 @@ export interface GraphTransaction {
   readEdges?(endpointId: string): Promise<readonly Justification[]>;
   getByIds(ids: readonly string[]): Promise<readonly Justification[]>;
   upsert(items: readonly Justification[]): Promise<void>;
+  updateReceipt?(requestId: string, payload: string): Promise<void>;
   receipt(requestId: string): Promise<string | undefined>;
-  record(requestId: string, payload: string, events?: readonly GraphEventEntry[]): Promise<void>;
+  record(
+    requestId: string,
+    payload: string,
+    events?: readonly GraphEventEntry[],
+    dispatch?: readonly GraphEventEntry[],
+  ): Promise<void>;
 }
 /** Implementations serialize per graph and commit changed justifications and one receipt atomically.
  * Cancellation before commit rolls back; loss of commit confirmation returns unknown.
@@ -180,6 +186,12 @@ interface OverlayCondition {
   readonly entityType: string;
   readonly overlay: { readonly l: string; readonly s: number; readonly r: number; readonly f: Record<string, unknown> };
 }
+export interface BatchTranslationTarget {
+  readonly id: string;
+  readonly entityType: string;
+  readonly version: number;
+}
+
 export interface Graph {
   /** Execute graph operations as one unit. A rejected callback rolls back all enclosed writes. */
   atomic?(scope: Scope, signal: AbortSignal, work: () => Promise<void>): Promise<ApplyOutcome>;
@@ -203,6 +215,16 @@ export interface Graph {
         )),
     batch?: GraphBatch,
   ): Promise<ApplyOutcome>;
+  /** Immutable targets of a committed batch in this graph. The offset is stable across retries. */
+  batchTranslationOffset?(scope: Scope, requestId: string, signal: AbortSignal): Promise<number>;
+  checkpointBatchTranslation?(scope: Scope, requestId: string, offset: number, signal: AbortSignal): Promise<void>;
+  listBatchTranslationTargets?(
+    scope: Scope,
+    requestId: string,
+    offset: number,
+    limit: number,
+    signal: AbortSignal,
+  ): Promise<{ readonly items: readonly BatchTranslationTarget[]; readonly nextOffset?: number }>;
   /** An aborted read must not return an unfinished result. */
   read(scope: Scope, query: Query, signal: AbortSignal): Promise<Page>;
   countNodesWithRevision?(

@@ -4,7 +4,6 @@ import { act, createElement, type ReactElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type {
-  UiBreadcrumbItem,
   UiBreadcrumbProps,
   UiComponentContext,
   UiObjectBinding,
@@ -121,19 +120,16 @@ const tableBinding = {
   collection: { label: "Таблицы", locales: { en: {}, ru: {} } },
 } as unknown as UiObjectBinding;
 
-test("TitleRegion renders ui.breadcrumb trail linking to collection records list via ui.record-header", () => {
+test("TitleRegion links back to the collection records list via ui.record-header", () => {
   const ctx = makeContext(headerComponents());
   const queryHrefs = new Map([["table.list", "#object/query/tables"]]);
   const html = renderToStaticMarkup(
     createElement(TitleRegion, { context: ctx, model: tableModel, binding: tableBinding, queryHrefs }),
   );
-  expect(html).toContain('data-testid="trail"');
   expect(html).toContain('href="#object/query/tables"');
   expect(html).not.toContain("type=table.list");
-  expect(html).toContain(">Таблицы</a>");
-  expect(html).toContain('aria-current="page"');
+  expect(html).toContain(">Back to list</a>");
   expect(html).toContain("auth_oauth_codes");
-  expect(html).not.toContain("К списку");
 });
 
 function queryListContext(): UiComponentContext {
@@ -177,8 +173,8 @@ test("TitleRegion loads collection list href via loadQueryHrefs when no dedicate
       root.render(createElement(TitleRegion, { context: ctx, model: tableModel, binding: tableBinding }));
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    const link = host.querySelector("nav a");
-    expect(link?.textContent).toBe("Таблицы");
+    const link = host.querySelector("header a");
+    expect(link?.textContent).toBe("Back to list");
     expect(link?.getAttribute("href")).toBe("#object/query/tables");
     expect(host.innerHTML).not.toContain("type=table.list");
     expect(host.innerHTML).not.toContain("К списку");
@@ -190,7 +186,7 @@ test("TitleRegion loads collection list href via loadQueryHrefs when no dedicate
   }
 });
 
-test("TitleRegion links breadcrumb to dedicated collection pageId when declared in catalog", () => {
+test("TitleRegion links back to the dedicated collection page when declared in catalog", () => {
   const ctx = makeContext(
     headerComponents(),
     [],
@@ -222,26 +218,19 @@ test("TitleRegion links breadcrumb to dedicated collection pageId when declared 
     createElement(TitleRegion, { context: ctx, model: tableModel, binding: tableBinding }),
   );
   expect(html).toContain('href="#page/tables"');
-  expect(html).toContain(">Таблицы</a>");
-  expect(html).not.toContain("К списку");
+  expect(html).toContain(">Back to list</a>");
 });
 
-test("TitleRegion fallback renders ui.breadcrumb trail without duplicate BackToListAction", () => {
+test("TitleRegion fallback also provides a single back link", () => {
   const stubs = headerComponents();
   delete stubs["ui.record-header"];
-  const captured: UiBreadcrumbItem[] = [];
-  stubs["ui.breadcrumb"] = (p) => {
-    captured.push(...((p.items as UiBreadcrumbItem[] | undefined) ?? []));
-    return createElement(Breadcrumb, { context: baseHeaderCtx, props: p as unknown as UiBreadcrumbProps });
-  };
   const ctx = makeContext(stubs);
   const queryHrefs = new Map([["table.list", "#object/query/tables"]]);
   const html = renderToStaticMarkup(
     createElement(TitleRegion, { context: ctx, model: tableModel, binding: tableBinding, queryHrefs }),
   );
-  expect(captured).toEqual([{ label: "Таблицы", href: "#object/query/tables" }, { label: "auth_oauth_codes" }]);
-  expect(html).toContain('data-testid="trail"');
-  expect(html).not.toContain("К списку");
+  expect(html.match(/Back to list/g)).toHaveLength(1);
+  expect(html).toContain('href="#object/query/tables"');
 });
 
 const relationOps: UiComponentContext["operations"] = [
