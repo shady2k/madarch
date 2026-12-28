@@ -90,3 +90,46 @@ describe("legacy/v1 catalog inventory bidirectional and snapshot pinning", () =>
     expect(tamperedRef.errors.some((e) => e.includes("sourceRef"))).toBe(true);
   });
 });
+
+function withHostUnregisteredRoot(fn: (dir: string) => void): void {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-inv-reg-"));
+  try {
+    const appSrc = path.join(dir, "apps/madarch/src");
+    fs.mkdirSync(appSrc, { recursive: true });
+    for (const entry of [".git", "plugins", "catalog"]) {
+      fs.symlinkSync(path.join(ROOT, entry), path.join(dir, entry));
+    }
+    fs.symlinkSync(path.join(ROOT, "apps/madarch/src/code-entities.ts"), path.join(appSrc, "code-entities.ts"));
+    const entitiesSrc = fs.readFileSync(path.join(ROOT, "apps/madarch/src/entities.ts"), "utf8");
+    const withoutHost = entitiesSrc.replace(
+      /\n\s*host:\s*\{\s*token:\s*entityHost,\s*create:\s*createEntityHost\s*\},/,
+      "",
+    );
+    expect(withoutHost).not.toBe(entitiesSrc);
+    fs.writeFileSync(path.join(appSrc, "entities.ts"), withoutHost, "utf8");
+    fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("legacy/v1 catalog inventory registry binding", () => {
+  it("rejects keep entries and ignores reverse lookup when targetId is removed from entities.ts", () => {
+    withHostUnregisteredRoot((dir) => {
+      const keepUnregistered = checkLegacyInventory(dir, MANIFEST_PATH);
+      expect(
+        keepUnregistered.errors.some((e) => e.includes("c4.deployment-node") && e.includes("not registered")),
+      ).toBe(true);
+
+      const original = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf8")) as LegacyInventoryManifest;
+      const deferredManifest = path.join(dir, "deferred-manifest.json");
+      const entries = original.entries.map((e) =>
+        e.legacyId === "c4.deployment-node"
+          ? { ...e, decision: "defer" as const, targetId: null, activeDeclaration: null }
+          : e,
+      );
+      fs.writeFileSync(deferredManifest, JSON.stringify({ ...original, entries }, null, 2), "utf8");
+      expect(checkLegacyInventory(dir, deferredManifest).errors).toEqual([]);
+    });
+  });
+});

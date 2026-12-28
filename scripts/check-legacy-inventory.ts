@@ -207,14 +207,84 @@ function checkMigratedEntrySources(entry: InventoryEntry, errors: string[]): voi
   }
 }
 
+function findTopLevelConstInitializer(filePath: string, constName: string): ts.Expression | null {
+  const sourceFile = ts.createSourceFile(
+    filePath,
+    fs.readFileSync(filePath, "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  for (const stmt of sourceFile.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    for (const decl of stmt.declarationList.declarations) {
+      if (ts.isIdentifier(decl.name) && decl.name.text === constName && decl.initializer) {
+        return unwrapExpression(decl.initializer);
+      }
+    }
+  }
+  return null;
+}
+
+function readObjectConstKeys(filePath: string, constName: string): Set<string> | null {
+  const init = findTopLevelConstInitializer(filePath, constName);
+  return init && ts.isObjectLiteralExpression(init) ? collectObjectFieldKeys(init) : null;
+}
+
+function readTupleElementKey(el: ts.Expression): string | null {
+  const tuple = unwrapExpression(el);
+  if (!ts.isArrayLiteralExpression(tuple) || tuple.elements.length === 0) return null;
+  const first = tuple.elements[0];
+  return first ? getStringLiteral(first) : null;
+}
+
+function readTupleFirstKeys(filePath: string, constName: string): Set<string> | null {
+  const init = findTopLevelConstInitializer(filePath, constName);
+  if (!init || !ts.isArrayLiteralExpression(init)) return null;
+  const keys = new Set<string>();
+  for (const el of init.elements) {
+    const key = readTupleElementKey(el);
+    if (key !== null) keys.add(key);
+  }
+  return keys;
+}
+
+export function readRegisteredEntityIds(root: string, errors: string[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const entitiesFile = path.join(root, "apps/madarch/src/entities.ts");
+  if (!fs.existsSync(entitiesFile)) {
+    errors.push(`Entity registry not found: apps/madarch/src/entities.ts`);
+  } else {
+    const registryKeys = readObjectConstKeys(entitiesFile, "ENTITY_REGISTRY");
+    if (!registryKeys) errors.push(`Could not parse ENTITY_REGISTRY in apps/madarch/src/entities.ts`);
+    else for (const key of registryKeys) ids.add(key);
+  }
+  const codeEntitiesFile = path.join(root, "apps/madarch/src/code-entities.ts");
+  if (!fs.existsSync(codeEntitiesFile)) {
+    errors.push(`Code entity registry not found: apps/madarch/src/code-entities.ts`);
+  } else {
+    const codeKeys = readTupleFirstKeys(codeEntitiesFile, "codeEntities");
+    if (!codeKeys) errors.push(`Could not parse codeEntities in apps/madarch/src/code-entities.ts`);
+    else for (const key of codeKeys) ids.add(key);
+  }
+  return ids;
+}
+
 function checkMigratedEntry(
   root: string,
   entry: InventoryEntry,
+  registeredIds: ReadonlySet<string>,
   declCache: Map<string, DeclarationInfo | null>,
   errors: string[],
 ): void {
   if (!entry.targetId || !entry.activeDeclaration) {
     errors.push(`${entry.legacyId}: decision "${entry.decision}" requires targetId and activeDeclaration`);
+    return;
+  }
+  if (!registeredIds.has(entry.targetId)) {
+    errors.push(
+      `${entry.legacyId}: targetId "${entry.targetId}" (${entry.activeDeclaration}) is not registered in apps/madarch/src/entities.ts`,
+    );
     return;
   }
   const absPath = path.join(root, entry.activeDeclaration);
@@ -252,6 +322,7 @@ function validateActiveEntryMatch(entry: InventoryEntry, rel: string, decl: Decl
 function checkActiveDeclarationMapping(
   root: string,
   rel: string,
+  registeredIds: ReadonlySet<string>,
   entriesByLegacyId: ReadonlyMap<string, InventoryEntry>,
   declCache: Map<string, DeclarationInfo | null>,
   errors: string[],
@@ -259,13 +330,14 @@ function checkActiveDeclarationMapping(
   const absPath = path.join(root, rel);
   if (!fs.existsSync(absPath)) return;
   const decl = readDeclarationCached(absPath, declCache);
-  if (!decl?.catalogId || !decl.prefix) return;
+  if (!decl?.catalogId || !decl.prefix || !registeredIds.has(decl.prefix)) return;
   const entry = entriesByLegacyId.get(decl.catalogId);
   if (entry) validateActiveEntryMatch(entry, rel, decl, errors);
 }
 
 function checkActiveCatalogIds(
   root: string,
+  registeredIds: ReadonlySet<string>,
   entriesByLegacyId: ReadonlyMap<string, InventoryEntry>,
   declCache: Map<string, DeclarationInfo | null>,
   errors: string[],
@@ -273,8 +345,22 @@ function checkActiveCatalogIds(
   const entitiesDir = path.join(root, "plugins/entity");
   if (!fs.existsSync(entitiesDir)) return;
   for (const dir of fs.readdirSync(entitiesDir).sort()) {
-    checkActiveDeclarationMapping(root, `plugins/entity/${dir}/src/schema.ts`, entriesByLegacyId, declCache, errors);
-    checkActiveDeclarationMapping(root, `plugins/entity/${dir}/src/spec.ts`, entriesByLegacyId, declCache, errors);
+    checkActiveDeclarationMapping(
+      root,
+      `plugins/entity/${dir}/src/schema.ts`,
+      registeredIds,
+      entriesByLegacyId,
+      declCache,
+      errors,
+    );
+    checkActiveDeclarationMapping(
+      root,
+      `plugins/entity/${dir}/src/spec.ts`,
+      registeredIds,
+      entriesByLegacyId,
+      declCache,
+      errors,
+    );
   }
 }
 
@@ -428,6 +514,7 @@ export function checkLegacyInventory(
       `totalEntries (${String(manifest.totalEntries)}) !== entries.length (${String(manifest.entries.length)})`,
     );
   }
+  const registeredIds = readRegisteredEntityIds(root, errors);
   const seenIds = new Set<string>();
   const seenPaths = new Set<string>();
   const entriesByLegacyId = new Map<string, InventoryEntry>();
@@ -440,10 +527,10 @@ export function checkLegacyInventory(
     if (entry.decision === "defer") checkDeferredEntry(entry, errors);
     else {
       activeChecked += 1;
-      checkMigratedEntry(root, entry, declCache, errors);
+      checkMigratedEntry(root, entry, registeredIds, declCache, errors);
     }
   }
-  checkActiveCatalogIds(root, entriesByLegacyId, declCache, errors);
+  checkActiveCatalogIds(root, registeredIds, entriesByLegacyId, declCache, errors);
   checkAgainstSnapshot(root, manifest, errors);
   return { totalEntries: manifest.entries.length, activeChecked, errors };
 }
