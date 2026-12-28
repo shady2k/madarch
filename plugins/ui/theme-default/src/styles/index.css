@@ -5043,6 +5043,13 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   min-width: 0;
 }
 
+@media (max-width: 900px) {
+  .ui-form-field[data-field-layout="compact"] {
+    grid-template-columns: minmax(0, 1fr) 92px;
+    align-items: center;
+  }
+}
+
 .ui-form.space-y-4 > .ui-button + .ui-button {
   margin-block-start: 0;
 }

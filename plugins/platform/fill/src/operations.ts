@@ -86,7 +86,7 @@ const dispatch: O.OperationDispatch = {
     forward: [["producers"], ["kinds"], ["assignments"]],
     problemPath: ["blockedByAi"],
     hint: "ai-unavailable-hint",
-    action: { label: "ai-unavailable-action", href: "#settings?section=plugins" },
+    action: { label: "ai-unavailable-action", href: "#settings?section=ai-agent" },
   },
   fields: [
     { path: ["source", "revision"], label: "source", type: "string" },

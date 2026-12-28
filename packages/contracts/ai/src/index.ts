@@ -115,20 +115,44 @@ export interface Ai {
   isAvailable?(workspaceId: string, signal: AbortSignal): Promise<boolean>;
 }
 export type AiProviderOpenInput = RunBase & { readonly profileId: string; readonly context: Rec } & Opt<{
+    model: string;
+    thoughtLevel: string;
     budget: AiBudget;
     mcpGrant: AiToolGateway;
   }>;
 export interface AiProvider {
   readonly driverId: string;
+  getConfigOptions?(profileId: string, signal: AbortSignal): Promise<AiConfigOptions>;
   open(input: AiProviderOpenInput, signal: AbortSignal): Promise<AiProviderSession>;
 }
 export type AiPolicy = { readonly workspaceId: string; readonly enabled: boolean } & Opt<{
   profileId: string;
   driverId: string;
+  model: string;
+  thoughtLevel: string;
   maxTurns: number;
   maxTokens: number;
   timeoutMs: number;
 }>;
+export type AiConfigOption = Readonly<{ readonly value: string; readonly label?: string }>;
+export type AiConfigOptions = Readonly<{
+  readonly profileId: string;
+  readonly model: readonly AiConfigOption[];
+  readonly thoughtLevel: readonly AiConfigOption[];
+}>;
+export interface AiProfile {
+  readonly id: string;
+  readonly label: string;
+  /** Diagnostic command only; never includes environment variables or secrets. */
+  readonly command: string;
+}
+export interface AiSettingsService {
+  listProfiles(signal: AbortSignal): Promise<readonly AiProfile[]>;
+  getConfigOptions(profileId: string, signal: AbortSignal): Promise<AiConfigOptions>;
+  checkConnection(profileId: string, signal: AbortSignal): Promise<boolean>;
+  loadPolicy(workspaceId: string, signal: AbortSignal): Promise<AiPolicy | undefined>;
+  savePolicy(policy: AiPolicy, signal: AbortSignal): Promise<void>;
+}
 export type AiReserveInput = {
   readonly workspaceId: string;
   readonly consumerId: string;
@@ -141,6 +165,7 @@ export type AiReserveResult = { readonly outcome: "reserved" | "exceeded"; reado
 export type AiSettleInput = { readonly workspaceId: string; readonly reservationId: string; readonly usage: AiUsage };
 export interface AiStore {
   loadPolicy(ws: string, s: AbortSignal): Promise<AiPolicy | undefined>;
+  savePolicy?(policy: AiPolicy, s: AbortSignal): Promise<void>;
   reserve(i: AiReserveInput, s: AbortSignal): Promise<AiReserveResult>;
   settle(i: AiSettleInput, s: AbortSignal): Promise<void>;
 }

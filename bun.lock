@@ -1252,6 +1252,7 @@
       "dependencies": {
         "@madarch/ai-run-support": "workspace:*",
         "@madarch/contract-ai": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1432,6 +1433,7 @@
       "name": "@madarch/plugin-mermaid",
       "dependencies": {
         "@happy-dom/global-registrator": "20.14.5",
+        "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "@madarch/plugin-api": "workspace:*",

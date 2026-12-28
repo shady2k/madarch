@@ -407,7 +407,9 @@ function FrameHeader(p: FrameHeaderProps): ReactElement {
     <div className="min-w-0 border-b border-line bg-[var(--surface-subtle)]" data-testid="diagram-frame-header">
       <div className="flex min-w-0 flex-nowrap items-center justify-between gap-1.5 px-2 py-1.5 sm:flex-wrap sm:gap-2 sm:px-3 sm:py-2">
         <div className="flex min-w-0 items-center gap-1.5 sm:flex-wrap sm:gap-2">
-          {!p.props.hideTitle ? <span className="hidden truncate text-small font-medium text-ink sm:inline">{p.props.title}</span> : null}
+          {!p.props.hideTitle ? (
+            <span className="hidden truncate text-small font-medium text-ink sm:inline">{p.props.title}</span>
+          ) : null}
           <div className="inline-flex min-w-0 items-center gap-1.5 sm:gap-2">
             <EngineAndModeSwitches
               context={p.context}
