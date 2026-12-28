@@ -148,7 +148,7 @@ for (const [from, relation, to] of [
   ["test-case", "checks", "acceptance-criterion"],
 ] as const) {
   void test(`requires both declarations for ${relation}`, () => {
-    const source = { ...root, kind: from, out: [relation], sources: ["istqb.glossary.user-story"] };
+    const source = { ...root, kind: from, out: [relation], sources: [`istqb.glossary.${from}`] };
     const target = { ...root, kind: to, in: [relation], sources: ["istqb.glossary.acceptance-criteria"] };
 
     assert.deepEqual(validateEntityDag([source, target]), []);
