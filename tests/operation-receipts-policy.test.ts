@@ -379,3 +379,23 @@ void test("receipt response truncates oversized bodies with valid UTF-8 preview"
   assert.ok(new TextEncoder().encode(response.body as string).byteLength <= 128);
   assert.doesNotMatch(response.body as string, /\uFFFD$/);
 });
+
+void test("receipt response escapes U+0000 in strings, keys, and nested JSON for PostgreSQL jsonb", () => {
+  const res = redactResponseValue(
+    {
+      text: "before\0after",
+      "bad\0key": "val\0",
+      nestedJson: '{\n  "msg": "x\\u0000y"\n}',
+      literalEscape: "already\\u0000escaped",
+    },
+    "workspace.current",
+  );
+  assert.deepEqual(res.body, {
+    text: "before\\u0000after",
+    "bad\\u0000key": "val\\u0000",
+    nestedJson: '{\n  "msg": "x\\\\u0000y"\n}',
+    literalEscape: "already\\u0000escaped",
+  });
+  assert.doesNotMatch(JSON.stringify(res.body), /(?<!\\)(?:\\\\)*\\u0000/i);
+  assert.equal((res.body as Record<string, string>).text?.includes("\0"), false);
+});

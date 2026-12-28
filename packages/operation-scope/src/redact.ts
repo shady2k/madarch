@@ -19,9 +19,15 @@ const responseKeyMatcher =
   (isAuthOp: boolean): KeyMatcher =>
   (k) =>
     RESPONSE_SECRET_KEY.test(k) || (isAuthOp && AUTH_CODE_KEY.test(k));
+const sanitizeNullChar = (v: string, ctx: RedactCtx): string => {
+  if (!ctx.exactResponse || !v.includes("\0")) return v;
+  ctx.changed = true;
+  return v.replaceAll("\0", "\\u0000");
+};
 function redactPlainString(v: string, ctx: RedactCtx): string {
-  const out = v.replace(SV, "[REDACTED]").replace(ctx.exactResponse ? RESPONSE_KV : KV, "$1[REDACTED]");
-  if (out !== v) ctx.changed = true;
+  const safe = sanitizeNullChar(v, ctx);
+  const out = safe.replace(SV, "[REDACTED]").replace(ctx.exactResponse ? RESPONSE_KV : KV, "$1[REDACTED]");
+  if (out !== safe) ctx.changed = true;
   return out;
 }
 function detectJsonIndent(v: string): number | undefined {
@@ -58,11 +64,12 @@ const safeObj = (v: object, ctx: RedactCtx): SafeJson => {
     const out: Record<string, SafeJson> = {};
     for (const [k, i] of Object.entries(v as Record<string, unknown>)) {
       if (i === undefined) continue;
+      const key = sanitizeNullChar(k, ctx);
       if (ctx.matchKey(k)) {
-        out[k] = "[REDACTED]";
+        out[key] = "[REDACTED]";
         ctx.changed = true;
       } else {
-        out[k] = toSafeJson(i, ctx);
+        out[key] = toSafeJson(i, ctx);
       }
     }
     return out;

@@ -10,6 +10,7 @@ import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/inde
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../../plugins/data/graph-operations/src/index.ts";
 import { createOperations } from "../../plugins/platform/operations/src/index.ts";
+import { buildReceipt } from "../../packages/operation-scope/src/index.ts";
 import { PG_URL, withStorage } from "./pg-helpers.ts";
 
 const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
@@ -363,4 +364,45 @@ void test("a completed fill receipt carries progress and replaces its chunk row 
   } finally {
     await kernel.stop();
   }
+});
+
+void test("operation receipt with U+0000 in response body persists cleanly to PostgreSQL jsonb", async () => {
+  const workspaceId = `event-nul-${crypto.randomUUID()}`;
+  const built = await buildReceipt(
+    {
+      id: "receipt-nul",
+      workspaceId,
+      operation: "workspace.current",
+      mode: "read",
+      outcome: "committed",
+      safeArgs: null,
+      response: { kind: "object" },
+    },
+    { text: "a\0b", "k\0": "v\0", nestedJson: '{"x":"p\\u0000q"}' },
+  );
+  await withStorage("event-nul-test", 2, async (svc) => {
+    await svc.eventLog?.append(undefined, [
+      {
+        id: built.id,
+        workspaceId,
+        topic: "operation.receipt",
+        occurredAt: "2026-01-02T01:02:00Z",
+        payload: {
+          operation: built.operation,
+          mode: built.mode,
+          outcome: built.outcome,
+          response: built.response,
+          resultDigest: built.resultDigest,
+        },
+      },
+    ]);
+    const list = await svc.eventLog?.list({ workspaceId, id: built.id, limit: 1 });
+    assert.equal(list?.items.length, 1);
+    const payload = list.items[0]?.payload as { response?: { body?: Record<string, unknown> } };
+    assert.deepEqual(payload.response?.body, {
+      text: "a\\u0000b",
+      "k\\u0000": "v\\u0000",
+      nestedJson: '{"x":"p\\\\u0000q"}',
+    });
+  });
 });
