@@ -602,3 +602,41 @@ for (const [label, target, relation, field, kind] of [
     expect(diagrams.find(({ id }) => id === "mermaid")?.source).toContain("decision o|..o{ entity_milestone");
   });
 }
+
+test("DiagramFrame fit mode emits static max-height class for Tailwind v4", () => {
+  const html = renderToStaticMarkup(
+    createElement(DiagramFrame, {
+      context: makeContext(diagramRegistry()),
+      props: {
+        title: "Dependencies",
+        format: "mermaid",
+        source: "flowchart LR\nA-->B",
+        defaultZoom: "fit",
+        hideTitle: true,
+      },
+    }) as ReactElement,
+  );
+  expect(html).toContain(
+    "[--diagram-svg-max-height:min(calc(72vh_-_2.5rem),var(--diagram-nat-h,calc(72vh_-_2.5rem)))]",
+  );
+});
+
+test("Schema diagram resolves disabled target plugin labels across Archify, Mermaid, and LikeC4", () => {
+  const diagrams = buildSchemaDiagramEngines({
+    prefix: "use-case",
+    label: "Сценарии использования",
+    typeLabels: new Map([["feature", "Фича"]]),
+    schema: { relations: { endpoints: { implements: [["feature"], ["use-case"]] } } },
+    fields: [{ name: "name", label: "Название", kind: "Текст" }],
+    relations: [{ id: "implements", label: "Реализуется", direction: "inverse" }],
+  });
+  for (const diagram of diagrams) {
+    expect(diagram.source).toContain("Фича");
+    expect(diagram.source).toContain("Сценарии использования");
+    expect(diagram.source).toContain("Реализуется");
+  }
+  const archify = JSON.parse(diagrams.find(({ id }) => id === "archify")?.source ?? "{}") as {
+    entities: { id: string; label: string }[];
+  };
+  expect(archify.entities.find((e) => e.id === "feature")?.label).toBe("Фича");
+});

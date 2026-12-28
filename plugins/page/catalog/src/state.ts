@@ -4,7 +4,7 @@ import { t } from "./messages.ts";
 import type { CatalogBindings } from "./bindings.ts";
 import { groupAreas, loadCatalogEntries, matchesQuery, type CatalogEntry } from "./model.ts";
 
-import { availableEntries, canManagePlugins, loadPlugins, updatePlugin } from "./plugins.ts";
+import { availableEntries, canManagePlugins, loadPlugins, pluginTypeLabels, updatePlugin } from "./plugins.ts";
 
 const STORAGE_KEY = "madarch.catalog.state";
 
@@ -51,15 +51,22 @@ export function useCatalogData(context: UiComponentContext, config?: CatalogBind
   const liveTick = useLiveRefreshTick(context.subscribeEvent, context.signal);
   useEffect(() => {
     let active = true;
-    void Promise.all([loadCatalogEntries(context, config), loadPlugins(context)]).then(
-      ([entries, plugins]) => {
-        if (active && !context.signal.aborted)
-          setData({ context, entries: [...entries, ...availableEntries(plugins, config ?? {})], plugins });
-      },
-      () => {
-        if (active && !context.signal.aborted) setData({ context });
-      },
-    );
+    void loadPlugins(context)
+      .then(
+        async (plugins) => {
+          const entries = await loadCatalogEntries(context, config, pluginTypeLabels(plugins));
+          return { entries: [...entries, ...availableEntries(plugins, config ?? {})], plugins };
+        },
+        async () => ({ entries: await loadCatalogEntries(context, config) }),
+      )
+      .then(
+        (result) => {
+          if (active && !context.signal.aborted) setData({ context, ...result });
+        },
+        () => {
+          if (active && !context.signal.aborted) setData({ context });
+        },
+      );
     return () => {
       active = false;
     };
