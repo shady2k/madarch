@@ -81,23 +81,16 @@ async function readPrefixPage(
     !st.getByIdPrefix
   )
     return undefined;
-  const rows: J[] = [];
-  let fetchLimit = limit + 1;
-  const maxBatch = Math.max(limit + 1, GRAPH_MAX_LIMIT);
-  while (rows.length <= limit) {
-    const wanted = Math.max(limit + 1 - rows.length, fetchLimit);
-    const batch = await st.getByIdPrefix(sc, q.idPrefix, sig, {
-      limit: wanted,
-      at,
-      ...continuation(afterId),
-    });
-    if (batch.length > wanted || batch.some((item) => item.id === afterId)) return undefined;
-    rows.push(...batch.filter((item) => matchesRead(item, q, at)));
-    if (batch.length < wanted) break;
-    afterId = batch.at(-1)?.id;
-    fetchLimit = Math.min(wanted * 2, maxBatch);
-  }
-  return rows;
+  const wanted = limit + 1;
+  const batch = await st.getByIdPrefix(sc, q.idPrefix, sig, {
+    limit: wanted,
+    at,
+    ...continuation(afterId),
+  });
+  if (batch.length > wanted || batch.some((item) => item.id === afterId)) return undefined;
+  const kept = batch.filter((item) => matchesRead(item, q, at));
+  if (batch.length === wanted && kept.length < batch.length) return undefined;
+  return kept;
 }
 async function readKeysetPage(
   st: GraphStorage,

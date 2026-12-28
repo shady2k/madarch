@@ -413,7 +413,7 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
           jsonb_build_object('kind', 'node', 'value', jsonb_build_object('entityType', 'noise', 'id', i)),
           '2026-01-01T00:00:00Z',
           CASE WHEN i = 1 THEN NULL ELSE 'May 1, 2026' END
-        FROM generate_series(1, 2000) AS i`,
+        FROM generate_series(1, 50000) AS i`,
         [sc.graphId, textPrefix],
       );
       await tx.query("ANALYZE madarch_graph_justifications");
@@ -514,7 +514,20 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
         [`${textPrefix}000001`],
       );
       assert.equal(textPage.cursor, undefined);
-      assert.ok(queryCount <= 15, `Expected bounded batch-grown queries for non-ISO dates, got ${queryCount}`);
+      assert.equal(queryCount, 2, `Expected 2 SQL queries (fallback) for non-ISO dates on 50k rows, got ${queryCount}`);
+
+      queryCount = 0;
+      const beforeTextRevoke = await g.read(
+        sc,
+        { idPrefix: textPrefix, limit: 1, asOf: "2026-04-30T23:59:59Z", includeJustifications: true },
+        NO_ABORT(),
+      );
+      assert.deepEqual(
+        beforeTextRevoke.items.map((item) => (item as { id: string }).id),
+        [`${textPrefix}000001`],
+      );
+      assert.ok(beforeTextRevoke.cursor, "Expected cursor before non-ISO revocation");
+      assert.equal(queryCount, 1, `Expected 1 SQL query before non-ISO revocation, got ${queryCount}`);
     });
   } finally {
     await kernel.stop();
