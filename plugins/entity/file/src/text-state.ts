@@ -43,6 +43,7 @@ export interface FileTextState {
   readonly path?: string | undefined;
   readonly language?: string | undefined;
   readonly commitSha?: string | undefined;
+  readonly revisionChanged?: boolean | undefined;
   readonly bytes?: number | undefined;
   readonly limitBytes?: number | undefined;
 }
@@ -70,8 +71,9 @@ export function parseFileSourceRequest(
     : base;
 }
 
-function splitChunkLines(text: string): string[] {
-  return text.length === 0 ? [] : text.split("\n");
+function splitChunkLines(text: string, hasLineRange: boolean): string[] {
+  if (text.length === 0) return hasLineRange ? [""] : [];
+  return text.split("\n");
 }
 
 function totalCharCount(lines: readonly CodeLine[]): number {
@@ -80,19 +82,47 @@ function totalCharCount(lines: readonly CodeLine[]): number {
   return chars;
 }
 
-function nonFoundState(current: FileTextState, response: FileSourceResponse): FileTextState {
-  if (current.lines.length > 0) return { ...current, loadingMore: false, truncated: false, continuation: undefined };
-  const nextStatus = response.status === "binary" ? "binary" : response.status === "too_large" ? "too_large" : "empty";
+function revisionMismatch(current: FileTextState, response: FileSourceResponse): boolean {
+  return Boolean(
+    current.lines.length > 0 &&
+    current.commitSha &&
+    typeof response.commitSha === "string" &&
+    response.commitSha.length > 0 &&
+    current.commitSha.toLowerCase() !== response.commitSha.toLowerCase(),
+  );
+}
+
+function resetForRevision(current: FileTextState, commitSha: string | undefined): FileTextState {
   return {
-    ...current,
-    status: nextStatus,
-    loadingMore: false,
-    truncated: false,
-    continuation: undefined,
+    ...createLoadingState(current.requestKey),
+    revisionChanged: true,
+    ...(commitSha ? { commitSha } : {}),
+  };
+}
+
+function nonFoundMeta(response: FileSourceResponse) {
+  return {
     ...(response.path ? { path: response.path } : {}),
     ...(typeof response.commitSha === "string" ? { commitSha: response.commitSha } : {}),
     ...(typeof response.bytes === "number" ? { bytes: response.bytes } : {}),
     ...(typeof response.limitBytes === "number" ? { limitBytes: response.limitBytes } : {}),
+  };
+}
+
+function nonFoundStatus(status: FileSourceResponse["status"]): "binary" | "too_large" | "empty" {
+  return status === "binary" || status === "too_large" ? status : "empty";
+}
+
+function nonFoundState(current: FileTextState, response: FileSourceResponse): FileTextState {
+  if (revisionMismatch(current, response)) return resetForRevision(current, response.commitSha);
+  if (current.lines.length > 0) return { ...current, loadingMore: false, truncated: false, continuation: undefined };
+  return {
+    ...current,
+    status: nonFoundStatus(response.status),
+    loadingMore: false,
+    truncated: false,
+    continuation: undefined,
+    ...nonFoundMeta(response),
   };
 }
 
@@ -147,26 +177,36 @@ function pageBase(current: FileTextState, response: FileSourceResponse) {
   };
 }
 
-export function mergeFileSourcePage(
+function mergeFoundChunk(
   current: FileTextState,
   response: FileSourceResponse,
   requested: GraphTextContinuation | undefined,
 ): FileTextState {
-  if (response.status !== "found") return nonFoundState(current, response);
   const chunkText = typeof response.text === "string" ? response.text : "";
   const base = pageBase(current, response);
   if (response.lineEnd === null && chunkText.length === 0) {
     return { ...base, status: current.lines.length > 0 ? "ready" : "empty" };
   }
   const start = startLineFor(current, response, requested);
+  const hasLineRange = typeof response.lineEnd === "number" && response.lineEnd >= start;
   const nextLines = appendChunkLines(
     current.lines,
-    splitChunkLines(chunkText),
+    splitChunkLines(chunkText, hasLineRange),
     start,
     isMidLineContinuation(requested),
   );
   if (!nextLines.length && !base.truncated) return { ...base, status: "empty" };
-  return { ...base, status: "ready", lines: nextLines, capped: isCapped(nextLines) };
+  return { ...base, status: "ready", lines: nextLines, capped: isCapped(nextLines), revisionChanged: false };
+}
+
+export function mergeFileSourcePage(
+  current: FileTextState,
+  response: FileSourceResponse,
+  requested: GraphTextContinuation | undefined,
+): FileTextState {
+  if (response.status !== "found") return nonFoundState(current, response);
+  if (revisionMismatch(current, response)) return resetForRevision(current, response.commitSha);
+  return mergeFoundChunk(current, response, requested);
 }
 
 export function loadedRange(lines: readonly CodeLine[]): { readonly from: number; readonly to: number } | null {

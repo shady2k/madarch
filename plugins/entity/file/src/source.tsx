@@ -43,13 +43,19 @@ function fetchTextPage(
   signal: AbortSignal,
   setState: SetState,
   isMore: boolean,
+  onRevisionChanged?: () => void,
 ) {
   void context.invoke("file-source.read", parseFileSourceRequest(id, next), signal).then(
     (res) => {
       if (signal.aborted) return;
-      setState((prev) =>
-        prev.requestKey !== reqKey ? prev : mergeFileSourcePage(prev, asFileSourceResponse(res), next),
-      );
+      const rev = { changed: false };
+      setState((prev) => {
+        if (prev.requestKey !== reqKey) return prev;
+        const merged = mergeFileSourcePage(prev, asFileSourceResponse(res), next);
+        rev.changed = Boolean(merged.revisionChanged);
+        return merged;
+      });
+      if (rev.changed) onRevisionChanged?.();
     },
     () => {
       if (signal.aborted) return;
@@ -71,6 +77,7 @@ function useLoadMoreAction(
   state: FileTextState,
   loadMoreRef: { current: AbortController | null },
   setState: SetState,
+  onRevisionChanged: () => void,
 ) {
   return useCallback(() => {
     if (!id || state.requestKey !== reqKey || !state.continuation || state.loadingMore || state.capped) return;
@@ -79,8 +86,8 @@ function useLoadMoreAction(
     loadMoreRef.current = ctrl;
     const signal = AbortSignal.any([context.signal, ctrl.signal]);
     setState((prev) => (prev.requestKey !== reqKey ? prev : { ...prev, loadingMore: true, loadMoreError: false }));
-    fetchTextPage(context, id, reqKey, state.continuation, signal, setState, true);
-  }, [context.invoke, context.signal, id, reqKey, state, loadMoreRef, setState]);
+    fetchTextPage(context, id, reqKey, state.continuation, signal, setState, true, onRevisionChanged);
+  }, [context.invoke, context.signal, id, reqKey, state, loadMoreRef, setState, onRevisionChanged]);
 }
 
 function useFileText(context: UiComponentContext, id: string | undefined) {
@@ -107,10 +114,10 @@ function useFileText(context: UiComponentContext, id: string | undefined) {
     };
   }, [context.invoke, context.signal, id, reqKey, retryTick]);
 
-  const loadMore = useLoadMoreAction(context, id, reqKey, state, loadMoreRef, setState);
   const retry = useCallback(() => {
     setRetryTick((n) => n + 1);
   }, []);
+  const loadMore = useLoadMoreAction(context, id, reqKey, state, loadMoreRef, setState, retry);
   return { state: state.requestKey === reqKey ? state : createLoadingState(reqKey), loadMore, retry };
 }
 

@@ -104,18 +104,33 @@ function producerGate(enabled?: (workspace: string, id: string) => boolean) {
 }
 type ConnectionOptions = NonNullable<NonNullable<Parameters<typeof createFill>[0]>["connections"]>;
 
-function matchConnection(
+function normalizeRepoUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = URL.parse(trimmed);
+  if (!parsed || !["https:", "http:", "ssh:", "git:"].includes(parsed.protocol)) return null;
+  parsed.username = "";
+  parsed.password = "";
+  parsed.search = "";
+  parsed.hash = "";
+  const normalizedPath = parsed.pathname.replace(/\/+$/, "").replace(/\.git$/i, "");
+  return `${parsed.protocol}//${parsed.host.toLowerCase()}${normalizedPath}`;
+}
+
+export function matchConnection(
   items: readonly import("@madarch/contract-source").SourceConnection[],
   workspaceId: string,
   enabled: ConnectionOptions["enabled"],
   repo: { name: string | null; url: string | null },
 ) {
-  const matches = items.filter(
-    (item) =>
-      item.type === gitSource.name &&
-      enabled(workspaceId, item.type) &&
-      ((repo.url && item.inspection.url === repo.url) || (repo.name && item.inspection.title === repo.name)),
-  );
+  if (!enabled(workspaceId, gitSource.name)) return undefined;
+  const targetUrl = normalizeRepoUrl(repo.url);
+  const matches = items.filter((item) => {
+    if (item.type !== gitSource.name) return false;
+    if (targetUrl) return normalizeRepoUrl(item.inspection.url) === targetUrl;
+    return Boolean(repo.name && item.inspection.title === repo.name);
+  });
   return matches.length === 1 ? matches[0] : undefined;
 }
 function captureConnector(gitPlugin: Plugin) {
@@ -130,7 +145,7 @@ function captureConnector(gitPlugin: Plugin) {
   } as never);
   return connector;
 }
-function repositoryResolver(
+export function repositoryResolver(
   gitPlugin: Plugin,
   store: ConnectionOptions["store"],
   enabled: ConnectionOptions["enabled"],
@@ -146,7 +161,17 @@ function repositoryResolver(
     const match = matchConnection(items, workspaceId, enabled, repo);
     const connector = match ? captureConnector(gitPlugin) : undefined;
     if (!match || !connector) return null;
-    return connector.snapshotAt(match.location, cachePath(workspaceId, match.id), selection, signal);
+    const result = await connector.snapshotAt(
+      match.location,
+      cachePath(workspaceId, match.id),
+      { ...selection, cachedOnly: true },
+      signal,
+    );
+    signal.throwIfAborted();
+    const afterItems = store.list(workspaceId) as readonly import("@madarch/contract-source").SourceConnection[];
+    const afterMatch = matchConnection(afterItems, workspaceId, enabled, repo);
+    if (!afterMatch || afterMatch.id !== match.id) throw new Error("Forbidden");
+    return result;
   };
 }
 function sourceWiring(

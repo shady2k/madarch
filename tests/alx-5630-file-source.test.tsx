@@ -14,7 +14,8 @@ import {
 } from "../packages/contracts/operations/src/index.ts";
 import { gitSource } from "../packages/contracts/source/src/index.ts";
 import { createGitSource } from "../plugins/source/git/src/index.ts";
-import { createFileSource } from "../plugins/platform/file-source/src/index.ts";
+import { createFileSource, type FileSourceRepositoryResolver } from "../plugins/platform/file-source/src/index.ts";
+import { matchConnection, repositoryResolver } from "../apps/madarch/src/fill.ts";
 import { MAX_BLOB_BYTES, MAX_TEXT_BYTES, paginateText } from "../plugins/platform/file-source/src/paginate.ts";
 import {
   MAX_HIGHLIGHT_LINE_LENGTH,
@@ -31,6 +32,16 @@ import {
 import FileSourceComponent from "../plugins/entity/file/src/source.tsx";
 
 const tempDirs: string[] = [];
+
+function setupBareRemote(dir: string) {
+  const cacheDir = mkdtempSync(join(tmpdir(), "alx-5630-cache-"));
+  tempDirs.push(cacheDir);
+  const remoteUrl = "https://github.com/example/my-repo.git";
+  const bareDir = join(cacheDir, "bare");
+  execFileSync("git", ["clone", "--bare", "-q", dir, bareDir]);
+  execFileSync("git", ["remote", "set-url", "origin", remoteUrl], { cwd: bareDir });
+  return { remoteUrl, bareDir };
+}
 
 function makeTempGitRepo(files: Record<string, string | Buffer>) {
   const dir = mkdtempSync(join(tmpdir(), "alx-5630-repo-"));
@@ -72,20 +83,8 @@ function makeOpCtx(readable: string[]): OperationContext {
   };
 }
 
-function wireFileSource(
-  repoDir: string,
-  records: { files: Record<string, unknown>; repos: Record<string, unknown> },
-  readable = ["file.get", "repository.get"],
-) {
-  const providers = new Map<string, OperationProvider>();
+function captureGitConnector(repoDir: string) {
   let gitConnector: unknown;
-  const reg = {
-    register(provider: OperationProvider) {
-      providers.set(provider.owner, provider);
-      return () => providers.delete(provider.owner);
-    },
-  };
-  const ops = makeOps(records);
   const gitPlugin = createGitSource(repoDir);
   void gitPlugin.setup({
     manifest: gitPlugin.manifest,
@@ -95,9 +94,33 @@ function wireFileSource(
     get: () => undefined,
     effect: () => undefined,
   } as never);
-  const fileSourcePlugin = createFileSource({ entityKind: "code.file" });
-  void fileSourcePlugin.setup({
-    manifest: fileSourcePlugin.manifest,
+  return gitConnector;
+}
+
+function wireFileSource(
+  repoDir: string,
+  records: { files: Record<string, unknown>; repos: Record<string, unknown> },
+  readable = ["file.get", "repository.get"],
+) {
+  const providers = new Map<string, OperationProvider>();
+  const reg = {
+    register(provider: OperationProvider) {
+      providers.set(provider.owner, provider);
+      return () => providers.delete(provider.owner);
+    },
+  };
+  const gitConnector = captureGitConnector(repoDir);
+  const ops = makeOps(records);
+  const defaultResolver: FileSourceRepositoryResolver = async (_ws, repo, selection, signal) => {
+    const snap = await (
+      gitConnector as { snapshot: (s: unknown, sig: AbortSignal) => Promise<{ repository: string }> }
+    ).snapshot(selection, signal);
+    if (repo.name && snap.repository !== repo.name) throw new Error("Forbidden");
+    return snap as never;
+  };
+  const plugin = createFileSource({ entityKind: "code.file", resolveRepository: defaultResolver });
+  void plugin.setup({
+    manifest: plugin.manifest,
     get: (tok: unknown) =>
       tok === gitSource ? gitConnector : tok === operations ? ops : tok === operationRegistry ? reg : undefined,
     provide: () => undefined,
@@ -266,4 +289,177 @@ test("ALX-5630 renders loading state cleanly on initial render", () => {
   } as unknown as UiComponentContext;
   const html = renderToStaticMarkup(<FileSourceComponent context={ctx} />);
   expect(html).toContain('data-source-state="loading"');
+});
+
+test("ALX-5630 file-source fails closed without resolver and propagates resolver errors", async () => {
+  const { dir, commitSha, repoName } = makeTempGitRepo({ "a.ts": "export const ok = 1;\n" });
+  const records = {
+    files: { "f-1": { entity: { path: "a.ts" }, outgoing: [{ relationType: "code.file-repository", toId: "r-1" }] } },
+    repos: { "r-1": { entity: { name: repoName, tree_snapshot: commitSha } } },
+  };
+  const runWith = async (resolveRepository?: FileSourceRepositoryResolver) => {
+    const providers = new Map<string, OperationProvider>();
+    let gitConnector: unknown;
+    const reg = {
+      register(provider: OperationProvider) {
+        providers.set(provider.owner, provider);
+        return () => providers.delete(provider.owner);
+      },
+    };
+    const ops = makeOps(records);
+    const gitPlugin = createGitSource(dir);
+    void gitPlugin.setup({
+      manifest: gitPlugin.manifest,
+      provide: (tok: unknown, val: unknown) => {
+        if (tok === gitSource) gitConnector = val;
+      },
+      get: () => undefined,
+      effect: () => undefined,
+    } as never);
+    const plugin = createFileSource({ entityKind: "code.file", ...(resolveRepository ? { resolveRepository } : {}) });
+    void plugin.setup({
+      manifest: plugin.manifest,
+      get: (tok: unknown) =>
+        tok === gitSource ? gitConnector : tok === operations ? ops : tok === operationRegistry ? reg : undefined,
+      provide: () => undefined,
+      effect: () => undefined,
+    } as never);
+    const op = providers.get("file-source")?.operations[0];
+    if (!op) throw new Error("missing op");
+    return op.handler({ id: "f-1" }, makeOpCtx(["file.get", "repository.get"]));
+  };
+  expect(await runWith(undefined)).toMatchObject({ status: "missing", reason: "source_missing" });
+  await expectReject(() => runWith(() => Promise.reject(new Error("Forbidden"))), "Forbidden");
+});
+
+test("ALX-5630 production matchConnection enforces URL and enabled state", () => {
+  const remoteUrl = "https://github.com/example/my-repo.git";
+  const connections = [
+    { id: "conn-1", type: gitSource.name, location: remoteUrl, inspection: { title: "repo", url: remoteUrl } },
+  ];
+  const on = (_ws: string, type: string) => type === gitSource.name;
+  const off = () => false;
+  expect(
+    matchConnection(connections, "ws-1", on, { name: "repo", url: "https://github.com/evil/my-repo.git" }),
+  ).toBeUndefined();
+  expect(
+    matchConnection(connections, "ws-1", on, { name: "repo", url: "https://github.com/example/my-repo" })?.id,
+  ).toBe("conn-1");
+  expect(matchConnection(connections, "ws-1", off, { name: "repo", url: remoteUrl })).toBeUndefined();
+});
+
+test("ALX-5630 production repositoryResolver reads cached remote without fetch and rechecks after read", async () => {
+  const { dir, commitSha, repoName } = makeTempGitRepo({ "a.ts": "export const cached = true;\n" });
+  const { remoteUrl, bareDir } = setupBareRemote(dir);
+  const connections = [
+    { id: "conn-1", type: gitSource.name, location: remoteUrl, inspection: { title: repoName, url: remoteUrl } },
+  ];
+  const enabled = (_ws: string, type: string) => type === gitSource.name;
+  const selection = {
+    revision: commitSha,
+    exactPath: "a.ts",
+    include: ["a.ts"],
+    consumers: ["file-source"],
+    cachedOnly: true,
+  };
+  const gitPlugin = createGitSource(undefined, { hosts: ["github.com"] });
+  const resolver = repositoryResolver(
+    gitPlugin,
+    { list: () => connections, update: () => Promise.resolve() } as never,
+    enabled,
+    () => bareDir,
+  );
+  const snap = await resolver("ws-1", { name: repoName, url: remoteUrl }, selection, new AbortController().signal);
+  expect(snap?.commitSha).toBe(commitSha);
+  expect(snap?.files[0]?.content).toBe("export const cached = true;\n");
+  let listCount = 0;
+  const disappearing = { list: () => (++listCount === 1 ? connections : []), update: () => Promise.resolve() };
+  const failing = repositoryResolver(gitPlugin, disappearing as never, enabled, () => bareDir);
+  await expectReject(
+    () => failing("ws-1", { name: repoName, url: remoteUrl }, selection, new AbortController().signal),
+    "Forbidden",
+  );
+});
+
+test("ALX-5630 file-source.read reports too_large for bigint string bytes and null bytes via Git ls-tree size", async () => {
+  const big = Buffer.alloc(MAX_BLOB_BYTES + 2048, "x");
+  const { dir, commitSha, repoName } = makeTempGitRepo({ "big.txt": big });
+  const { op, ctx } = wireFileSource(dir, {
+    files: {
+      "f-bigint": {
+        entity: { path: "big.txt", bytes: String(big.length) },
+        outgoing: [{ relationType: "code.file-repository", toId: "r-ok" }],
+      },
+      "f-null": {
+        entity: { path: "big.txt", bytes: null },
+        outgoing: [{ relationType: "code.file-repository", toId: "r-ok" }],
+      },
+    },
+    repos: {
+      "r-ok": { entity: { name: repoName, tree_snapshot: commitSha } },
+    },
+  });
+  expect(await op.handler({ id: "f-bigint" }, ctx())).toMatchObject({
+    status: "too_large",
+    bytes: big.length,
+    limitBytes: MAX_BLOB_BYTES,
+  });
+  expect(await op.handler({ id: "f-null" }, ctx())).toMatchObject({
+    status: "too_large",
+    bytes: big.length,
+    limitBytes: MAX_BLOB_BYTES,
+  });
+});
+
+test("ALX-5630 mergeFileSourcePage resets cleanly when commitSha changes between pages", () => {
+  const sha1 = "1111111111111111111111111111111111111111";
+  const sha2 = "2222222222222222222222222222222222222222";
+  const initial = createLoadingState("f-1");
+  const afterPage1 = mergeFileSourcePage(
+    initial,
+    {
+      status: "found",
+      commitSha: sha1,
+      lineStart: 1,
+      lineEnd: 2,
+      totalLines: 4,
+      text: "a\nb",
+      truncated: true,
+      continuation: { lineStart: 3 },
+    },
+    undefined,
+  );
+  expect(afterPage1.status).toBe("ready");
+  const afterMismatch = mergeFileSourcePage(
+    afterPage1,
+    {
+      status: "found",
+      commitSha: sha2,
+      lineStart: 3,
+      lineEnd: 4,
+      totalLines: 4,
+      text: "c\nd",
+      truncated: false,
+    },
+    { lineStart: 3 },
+  );
+  expect(afterMismatch.status).toBe("loading");
+  expect(afterMismatch.revisionChanged).toBe(true);
+  expect(afterMismatch.lines).toEqual([]);
+  expect(afterMismatch.commitSha).toBe(sha2);
+});
+
+test("ALX-5630 mergeFileSourcePage preserves trailing empty line on its own page", () => {
+  const source = Array.from({ length: 100 }, (_, i) => `line ${String(i + 1)}`).join("\n") + "\n";
+  let state = createLoadingState("f-lf");
+  const page1 = paginateText(source, parseFileSourceRequest("f-lf", undefined));
+  state = mergeFileSourcePage(state, { status: "found", ...page1 }, undefined);
+  expect(page1.truncated).toBe(true);
+  const next = page1.continuation;
+  const page2 = paginateText(source, parseFileSourceRequest("f-lf", next));
+  expect(page2).toMatchObject({ lineStart: 101, lineEnd: 101, text: "", truncated: false });
+  state = mergeFileSourcePage(state, { status: "found", ...page2 }, next);
+  expect(state.lines.length).toBe(101);
+  expect(state.lines[100]).toEqual({ number: 101, text: "" });
+  expect(state.lines.map((line) => line.text).join("\n")).toBe(source);
 });

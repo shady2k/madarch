@@ -1,5 +1,5 @@
 import type { Plugin } from "@madarch/plugin-api";
-import { gitSource, type SourceProvider, type SourceSelection, type SourceSnapshot } from "@madarch/contract-source";
+import { gitSource, type SourceSelection, type SourceSnapshot } from "@madarch/contract-source";
 import {
   operationRegistry,
   operations,
@@ -95,8 +95,16 @@ function matchingCommit(sha: string | null, revision: string): boolean {
 
 const stringOrNull = (value: unknown): string | null =>
   typeof value === "string" && value.trim() ? value.trim() : null;
-const numberOrNull = (value: unknown): number | null =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+function safeNonNegative(value: number): number | null {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function numberOrNull(value: unknown): number | null {
+  if (typeof value === "number") return safeNonNegative(value);
+  if (typeof value === "bigint") return value >= 0n ? safeNonNegative(Number(value)) : null;
+  if (typeof value === "string" && /^[0-9]+$/.test(value.trim())) return safeNonNegative(Number(value.trim()));
+  return null;
+}
 
 async function readRepoRevision(ops: Operations, repoId: string, signal: AbortSignal) {
   const repo = (await ops.invoke("repository.get", { id: repoId }, signal)) as RepoDetail | null;
@@ -128,25 +136,21 @@ async function resolveCard(ops: Operations, id: string, signal: AbortSignal) {
 }
 
 async function readSnapshot(
-  git: SourceProvider,
   resolver: FileSourceRepositoryResolver | undefined,
   context: OperationContext,
   card: ResolvedCard,
-): Promise<{ readonly snapshot: SourceSnapshot | null; readonly viaResolver: boolean }> {
+): Promise<SourceSnapshot | null> {
+  if (!resolver) return null;
   const selection: SourceSelection = {
     revision: card.revision,
     include: [card.path],
     exactPath: card.path,
     consumers: ["file-source"],
+    cachedOnly: true,
   };
-  if (resolver) {
-    const resolved = await resolver(context.workspaceId, card.repository, selection, context.signal).catch(() => null);
-    context.signal.throwIfAborted();
-    if (resolved) return { snapshot: resolved, viaResolver: true };
-  }
-  const fallback = await git.snapshot(selection, context.signal).catch(() => null);
+  const resolved = await resolver(context.workspaceId, card.repository, selection, context.signal);
   context.signal.throwIfAborted();
-  return { snapshot: fallback, viaResolver: false };
+  return resolved;
 }
 
 function precheckCard(id: string, card: ResolvedCard) {
@@ -177,19 +181,21 @@ const missingSource = (
   reason,
 });
 
-function formatSnapshotResult(
-  request: FileSourceRequest,
-  card: ResolvedCard,
-  snapshot: SourceSnapshot | null,
-  viaResolver: boolean,
-) {
+function formatSnapshotResult(request: FileSourceRequest, card: ResolvedCard, snapshot: SourceSnapshot | null) {
   if (!snapshot) return missingSource(request.id, card.path, card.revision, "source_missing");
-  if (!viaResolver && card.repository.name && snapshot.repository !== card.repository.name)
-    throw new Error("Forbidden");
   if (!matchingCommit(snapshot.commitSha, card.revision))
     return missingSource(request.id, card.path, card.revision, "revision_missing");
   const file = snapshot.files.find((item) => item.path === card.path);
   if (!file) return missingSource(request.id, card.path, snapshot.commitSha, "source_missing");
+  if (file.tooLarge || file.bytes > MAX_BLOB_BYTES)
+    return {
+      status: "too_large" as const,
+      id: request.id,
+      path: file.path,
+      commitSha: snapshot.commitSha,
+      bytes: file.bytes,
+      limitBytes: MAX_BLOB_BYTES,
+    };
   if (file.binary)
     return {
       status: "binary" as const,
@@ -211,7 +217,6 @@ function formatSnapshotResult(
 }
 
 async function handleRead(
-  git: SourceProvider,
   ops: Operations,
   resolver: FileSourceRepositoryResolver | undefined,
   input: unknown,
@@ -225,13 +230,13 @@ async function handleRead(
   if (card.status !== "ok") return card;
   const blocked = precheckCard(request.id, card);
   if (blocked) return blocked;
-  const { snapshot, viaResolver } = await readSnapshot(git, resolver, context, card);
-  return formatSnapshotResult(request, card, snapshot, viaResolver);
+  const snapshot = await readSnapshot(resolver, context, card);
+  return formatSnapshotResult(request, card, snapshot);
 }
 
 const binding = { owner: "file-source", prefix: "file-source" };
 
-function fileSourceProvider(git: SourceProvider, ops: Operations, options: FileSourceOptions): OperationProvider {
+function fileSourceProvider(ops: Operations, options: FileSourceOptions): OperationProvider {
   return {
     ...binding,
     operations: [
@@ -248,7 +253,7 @@ function fileSourceProvider(git: SourceProvider, ops: Operations, options: FileS
           return true;
         },
         handler: (input: unknown, context: OperationContext) =>
-          handleRead(git, ops, options.resolveRepository, input, context),
+          handleRead(ops, options.resolveRepository, input, context),
       },
     ],
   };
@@ -263,7 +268,7 @@ export function createFileSource(options: FileSourceOptions = {}): Plugin {
       const ops = ctx.get(operations);
       const registry = ctx.get(operationRegistry);
       if (!git || !ops || !registry) throw new Error("Missing file source services");
-      const off = registry.register(fileSourceProvider(git, ops, options), binding);
+      const off = registry.register(fileSourceProvider(ops, options), binding);
       ctx.effect(() => off);
     },
   };
