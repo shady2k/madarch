@@ -4,6 +4,7 @@ import type {
   UiBadgeProps,
   UiChoiceMenuProps,
   UiComponentContext,
+  UiFieldLabelProps,
   UiFormFieldProps,
   UiPageHeaderProps,
   UiInputProps,
@@ -175,9 +176,10 @@ function AgentCommand({ state }: { state: SettingsState }): ReactElement {
 }
 
 function AgentEnabled({ context, state }: { context: UiComponentContext; state: SettingsState }): ReactElement {
+  const Label = context.component<UiFieldLabelProps>("ui.field-label");
   const Input = context.component<UiInputProps>("ui.input");
   return (
-    <label className="flex items-center justify-between gap-3">
+    <Label className="flex items-center justify-between gap-3">
       {t("ai-enabled")}
       <Input
         type="checkbox"
@@ -187,7 +189,7 @@ function AgentEnabled({ context, state }: { context: UiComponentContext; state: 
           state.setEnabled(e.target.checked === true);
         }}
       />
-    </label>
+    </Label>
   );
 }
 
