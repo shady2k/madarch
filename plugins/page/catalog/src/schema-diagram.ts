@@ -235,12 +235,15 @@ function archifyErdEntities(
   entity: string,
   related: readonly string[],
 ): readonly Record<string, unknown>[] {
+  // Keep relationship ports on both sides of the main table. Archify rejects
+  // dense single-sided layouts when the cardinality markers cannot fit.
+  const split = related.length > 1;
   return [
     {
       id: entity,
       label: input.label,
       row: 0,
-      col: 0,
+      col: split ? 1 : 0,
       attributes: input.fields.map((field) => ({
         name: field.label,
         type: field.kind,
@@ -249,8 +252,8 @@ function archifyErdEntities(
     ...related.map((target, index) => ({
       id: identifier(target, "related"),
       label: targetLabel(input, target),
-      row: index,
-      col: 1,
+      row: Math.floor(index / 2),
+      col: split ? (index % 2 === 0 ? 2 : 0) : 1,
       attributes: [],
     })),
   ];
