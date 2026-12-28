@@ -10,7 +10,7 @@ import {
   withPage,
 } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
-import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
+import { createRelationOps, describeCatalogSources, filterRelations } from "@madarch/entity-runtime";
 import {
   operationActor,
   type OperationContext,
@@ -46,7 +46,7 @@ const schemaOp = (): OperationSpec => ({
   permission: "adr.read",
   inputSchema: emptySchema,
   mode: "read",
-  handler: () => Promise.resolve(ADR_TYPE_RULE),
+  handler: () => Promise.resolve({ ...ADR_TYPE_RULE, catalogSources: describeCatalogSources(ADR_TYPE_RULE.sources) }),
 });
 const getOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.get",
@@ -71,18 +71,20 @@ const getOp = (rt: EntityRuntime): OperationSpec => ({
     return { entity, outgoing, incoming };
   },
 });
+function adrListFilter(input: Partial<AdrListInput>) {
+  const items = [
+    ...(input.status !== undefined ? [{ op: "eq" as const, field: "status", value: input.status }] : []),
+    ...(input.identifier !== undefined ? [{ op: "eq" as const, field: "identifier", value: input.identifier }] : []),
+  ];
+  return items.length ? { op: "and" as const, items } : undefined;
+}
 async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
   const input = withPage(raw as Partial<AdrListInput> & Record<string, unknown>);
   const access = checkedScope(rt, ctx);
   const types = ctx.principal.types;
   if (types && !types.includes("*") && !types.includes("adr")) return { items: [], total: 0 };
   if (rt.backend.queryNodes && input.tag === undefined) {
-    const items = [
-      ...(input.status !== undefined ? [{ op: "eq" as const, field: "status", value: input.status }] : []),
-      ...(input.identifier !== undefined ? [{ op: "eq" as const, field: "identifier", value: input.identifier }] : []),
-    ];
-    const extraFilter = items.length ? { op: "and" as const, items } : undefined;
-    const query = buildNodeListQuery("adr", input, extraFilter);
+    const query = buildNodeListQuery("adr", input, adrListFilter(input));
     const result = await readNodePage<AdrEntity>(rt.backend, access, query);
     rt.assertActive();
     return result;

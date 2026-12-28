@@ -2,6 +2,7 @@ import { locales, t } from "./messages.ts";
 
 export const schema = {
   dag: "root",
+  sources: ["storybook.csf"],
   prefix: "ui-component",
   catalogId: "local.ui-component",
   kind: "design.ui-component",

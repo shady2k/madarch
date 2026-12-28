@@ -1,3 +1,4 @@
+import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { t } from "./messages.ts";
 import { countActiveRelations, readView } from "@madarch/entity-runtime";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
@@ -33,6 +34,7 @@ export const DIAGRAM_TYPE_RULE = Object.freeze({
   kind: "doc.diagram",
   title: t("title"),
   owner: "diagram",
+  sources: [internalEntityCatalogSource] as const,
   prefix: "diagram",
   createIdPrefix: "dgm-",
   sourceField: "content",

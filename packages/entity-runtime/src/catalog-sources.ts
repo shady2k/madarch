@@ -340,6 +340,46 @@ export const catalogSources = {
     url: "https://www.agilealliance.org/glossary/retrospective/",
     kind: "adapted",
   },
+  "nngroup.design-systems": {
+    publisher: "Nielsen Norman Group",
+    document: "Design Systems 101",
+    version: "Online edition",
+    locator: "Design systems",
+    url: "https://www.nngroup.com/articles/design-systems-101/",
+    kind: "adapted",
+  },
+  "storybook.csf": {
+    publisher: "Storybook",
+    document: "Component Story Format",
+    version: "Online edition",
+    locator: "Component stories",
+    url: "https://storybook.js.org/docs/api/csf",
+    kind: "adapted",
+  },
+  "diataxis.framework": {
+    publisher: "Diátaxis",
+    document: "Diátaxis",
+    version: "Online edition",
+    locator: "Documentation framework",
+    url: "https://diataxis.fr/",
+    kind: "adapted",
+  },
+  "endoflife.date": {
+    publisher: "endoflife.date",
+    document: "endoflife.date",
+    version: "Online edition",
+    locator: "Product lifecycle",
+    url: "https://endoflife.date/",
+    kind: "adapted",
+  },
+  "agents.md": {
+    publisher: "Agentic AI Foundation",
+    document: "AGENTS.md",
+    version: "Online edition",
+    locator: "Agent instructions",
+    url: "https://agents.md/",
+    kind: "adapted",
+  },
 } as const satisfies Readonly<Record<string, CatalogSource>>;
 
 export type CatalogSourceId = keyof typeof catalogSources;

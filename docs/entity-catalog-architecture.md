@@ -184,7 +184,8 @@ flowchart LR
 The source ID `madarch.internal.entity-catalog` identifies this decision, dated
 2026-12-28. It defines the local catalog types `note`, `open-question`, `idea`
 and `research`, as well as `block`, `data-collection`, `data-query`,
-`saved-view`, `handoff` and `rule-check`. Each plugin declares that ID in the top-level `sources` array
+`saved-view`, `handoff`, `rule-check`, `account`, `adr`, `diagram`, `glossary-term`
+and `rule`. Each plugin declares that ID in the top-level `sources` array
 of its schema. The schema operation resolves IDs to the corresponding
 `catalogSources` records, with the publisher, document, version, section, URL
 and attribution kind.
