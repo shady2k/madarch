@@ -128,6 +128,9 @@ export function createPostgresAutomationStorage(live = false): Plugin {
       await svc.migrate("automation_triggers_v1", "automation-triggers-v1-20261221", async (tx) => {
         await tx.query(SQL.triggerMigration);
       });
+      await svc.migrate("automation_active_topic_v1", "automation-active-topic-v1-20261228", async (tx) => {
+        await tx.query(SQL.activeTopicIndex);
+      });
       const events = live ? ctx.get(platformEvents) : undefined;
       if (live && !events) throw new Error("Event service unavailable");
       ctx.provide(automationStore, createStore(svc, events));
