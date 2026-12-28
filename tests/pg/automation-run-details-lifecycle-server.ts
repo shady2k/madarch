@@ -2,35 +2,11 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import {
-  auth,
-  authStore,
-  pairingRequested,
-  pairingResolved,
-  requestRejected,
-  tokenRejected,
-  tokensChanged,
-} from "../../packages/contracts/auth/src/index.ts";
 import { automationStore, type AutomationStore } from "../../packages/contracts/automation/src/index.ts";
-import { eventLog } from "../../packages/contracts/event-log/src/index.ts";
 import { marketplaceCatalog } from "../../packages/contracts/marketplace/src/index.ts";
-import { mcp } from "../../packages/contracts/mcp/src/index.ts";
-import { operations } from "../../packages/contracts/operations/src/index.ts";
-import { platformEvents } from "../../packages/contracts/queue/src/index.ts";
-import { uiExtensions, type UiModule } from "../../packages/contracts/ui/src/index.ts";
-import { entityExtensions } from "../../packages/entity-runtime/src/index.ts";
-import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { authOperations, createLocalAuth } from "../../plugins/auth/local/src/index.ts";
-import { createPostgresAuthStorage } from "../../plugins/storage/auth/src/index.ts";
-import { createMcp } from "../../plugins/interface/mcp/src/index.ts";
-import { createPostgres, storageGrant } from "../../plugins/storage/postgres/src/index.ts";
-import { buildRuntimeWiring, restoreWorkspace } from "../../apps/madarch/src/graph-wiring.ts";
+import { restoreWorkspace } from "../../apps/madarch/src/graph-wiring.ts";
 import { readHost } from "../../apps/madarch/src/host.ts";
-import { rendererGrants, rendererPlugins } from "../../apps/madarch/src/renderers.ts";
-import { uiPluginIds } from "../../apps/madarch/src/web-plugins.ts";
-import { webForServe } from "../../apps/madarch/src/web.ts";
-
-type AppKernel = ReturnType<typeof createKernel>;
+import { compose, ensureWorkspaceDefaults } from "../../apps/madarch/src/main.ts";
 
 export interface InProcessRunServer {
   readonly url: string;
@@ -49,40 +25,6 @@ const getFreePort = (): Promise<number> =>
       });
     });
   });
-
-const PG_GRANTS = {
-  postgres: { read: [], provide: [storageGrant, eventLog] },
-  "auth-storage-postgres": {
-    read: [platformEvents, storageGrant],
-    provide: [
-      {
-        ...authStore,
-        extensions: [pairingRequested, pairingResolved, tokensChanged, tokenRejected, requestRejected],
-      },
-    ],
-  },
-  "auth-local": { read: [authStore], provide: [auth, authOperations] },
-};
-
-async function ensureWorkspaceDefaults(kernel: AppKernel): Promise<void> {
-  await kernel.use(operations, async (api) => {
-    for (const name of ["data-query.ensure-defaults", "automation.rule.ensure-defaults"]) {
-      if (api.describe(name)) await api.invoke(name, {}).catch(() => undefined);
-    }
-  });
-}
-
-function buildExtensionInspector(
-  web: { readonly slots: readonly { readonly name: string }[] } | undefined,
-  providers: readonly { readonly token: { readonly name: string } }[],
-) {
-  const uiSlotNames = new Set((web?.slots ?? []).map((slot) => slot.name));
-  const entityNames = new Set(providers.map((p) => p.token.name).filter((name) => name.startsWith("entity.")));
-  return ({ name }: { readonly name: string }) => {
-    if (uiSlotNames.has(name)) return (value: unknown) => uiExtensions(value as UiModule | readonly UiModule[]);
-    return entityNames.has(name) ? entityExtensions : undefined;
-  };
-}
 
 const ENV_KEYS = [
   "MADARCH_PG_URL",
@@ -115,82 +57,6 @@ function applyEnv(pgUrl: string, port: number, homeDir: string): () => void {
   };
 }
 
-function buildWeb(
-  getKernel: () => AppKernel,
-  host: ReturnType<typeof readHost>,
-  runtime: ReturnType<typeof buildRuntimeWiring>,
-) {
-  const isUiSlotEnabled = (owner: string): boolean => {
-    const id = uiPluginIds.get(owner);
-    const ws = host.current().workspaceId;
-    return !id || !ws || runtime.pluginEnabled(ws, id);
-  };
-  return webForServe(
-    true,
-    {},
-    getKernel,
-    (listener) => host.subscribe(listener),
-    isUiSlotEnabled,
-    host,
-    true,
-    () => runtime.pluginEnabled(host.current().workspaceId, "mcp"),
-    () => {
-      const ws = host.current().workspaceId;
-      const template = runtime.start.workspace.template(ws);
-      return template && runtime.pluginEnabled(ws, template) ? template : undefined;
-    },
-  );
-}
-
-function buildGrants(runtime: ReturnType<typeof buildRuntimeWiring>, web: ReturnType<typeof buildWeb>) {
-  return {
-    [runtime.validator.manifest.id]: {},
-    ...runtime.g.grants,
-    ...runtime.start.grants,
-    ...web?.grants,
-    ...rendererGrants,
-    mcp: { read: [], provide: [mcp] },
-    operations: {
-      read: [...runtime.g.opReads, ...runtime.start.opReads, authOperations],
-      provide: runtime.opProvides,
-    },
-    ...PG_GRANTS,
-  };
-}
-
-function buildKernel(pgUrl: string, host: ReturnType<typeof readHost>) {
-  const holder: { kernel?: AppKernel } = {};
-  const getKernel = (): AppKernel => {
-    if (!holder.kernel) throw new Error("Kernel not initialized");
-    return holder.kernel;
-  };
-  const runtime = buildRuntimeWiring(host, "postgres", true, {
-    authProvider: { token: authOperations, owner: "auth-local", prefix: "auth" },
-    initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
-    eventRegistry: () => getKernel().events(),
-  });
-  const web = buildWeb(getKernel, host, runtime);
-  const kernel = createKernel({
-    plugins: [
-      ...runtime.g.plugins,
-      ...runtime.start.plugins,
-      runtime.ops,
-      runtime.validator,
-      ...rendererPlugins(),
-      createMcp(),
-      createPostgres({ connectionString: pgUrl, eventLog: true }),
-      createPostgresAuthStorage(true),
-      createLocalAuth(),
-      ...(web?.plugins ?? []),
-    ],
-    interceptServiceCall: runtime.validator.interceptServiceCall,
-    inspectExtensions: buildExtensionInspector(web, runtime.g.providers),
-    grants: buildGrants(runtime, web),
-  });
-  holder.kernel = kernel;
-  return { kernel, start: runtime.start };
-}
-
 async function createHttpInvoker(url: string): Promise<InProcessRunServer["invoke"]> {
   const login = await fetch(`${url}/api/auth/local`, {
     method: "POST",
@@ -215,32 +81,49 @@ async function createHttpInvoker(url: string): Promise<InProcessRunServer["invok
   };
 }
 
-export async function startInProcessRunServer(pgUrl: string): Promise<InProcessRunServer> {
+async function bootInProcessKernel(pgUrl: string, host: ReturnType<typeof readHost>) {
+  const composed = compose(host, pgUrl, true, "postgres");
+  const activeKernel = composed.kernel;
+  await activeKernel.start();
+  if (!activeKernel.health().ready) {
+    await activeKernel.stop();
+    throw new Error("In-process web host failed to start");
+  }
+  restoreWorkspace(host, composed.start.workspace);
+  await activeKernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
+  await ensureWorkspaceDefaults(activeKernel);
+  return activeKernel;
+}
+
+export async function startInProcessRunServer(
+  pgUrl: string,
+  createInvoker: (url: string) => Promise<InProcessRunServer["invoke"]> = createHttpInvoker,
+): Promise<InProcessRunServer> {
   const port = await getFreePort();
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-sse-lifecycle-"));
   const restoreEnv = applyEnv(pgUrl, port, homeDir);
   const url = `http://127.0.0.1:${String(port)}`;
-  const host = readHost(process.env, true);
-  const { kernel, start } = buildKernel(pgUrl, host);
-  await kernel.start();
-  if (!kernel.health().ready) {
-    await kernel.stop();
-    restoreEnv();
-    fs.rmSync(homeDir, { recursive: true, force: true });
-    throw new Error("In-process web host failed to start");
-  }
-  restoreWorkspace(host, start.workspace);
-  await kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
-  await ensureWorkspaceDefaults(kernel);
-  const invoke = await createHttpInvoker(url);
-  return {
-    url,
-    invoke,
-    withStore: (fn) => kernel.use(automationStore, fn),
-    stop: async () => {
-      await kernel.stop();
+  let kernel: ReturnType<typeof compose>["kernel"] | undefined;
+  const cleanup = async () => {
+    try {
+      if (kernel) await kernel.stop();
+    } finally {
       restoreEnv();
       fs.rmSync(homeDir, { recursive: true, force: true });
-    },
+    }
   };
+  try {
+    const activeKernel = await bootInProcessKernel(pgUrl, readHost(process.env, true));
+    kernel = activeKernel;
+    const invoke = await createInvoker(url);
+    return {
+      url,
+      invoke,
+      withStore: (fn) => activeKernel.use(automationStore, fn),
+      stop: cleanup,
+    };
+  } catch (error) {
+    await cleanup();
+    throw error;
+  }
 }
