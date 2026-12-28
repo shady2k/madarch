@@ -57,6 +57,7 @@ export type AgentSessionOpts = {
   readonly sessionId?: string | undefined;
   readonly frontier?: readonly string[] | undefined;
   readonly handoff?: F.FillFrontierHandoff | undefined;
+  readonly commitSignal?: AbortSignal | undefined;
   readonly onUsage?: RunState["usage"] | undefined;
   readonly onContextWindow?: ((contextWindow: AiContextWindow) => void) | undefined;
   readonly onTurn?: (() => void) | undefined;
@@ -128,8 +129,10 @@ export async function runAgentSession(
     opts.onContextWindow,
     opts.onTurn,
     opts.onNotifyReady,
+    opts.commitSignal,
   );
 }
+const isBoundaryReason = (reason: string | undefined) => reason === "context_limit_80" || reason === "max_turns";
 async function finish(
   ai: Awaited<ReturnType<Ai["open"]>>,
   sess: Sess,
@@ -138,11 +141,13 @@ async function finish(
   onContextWindow?: (contextWindow: AiContextWindow) => void,
   onTurn?: () => void,
   onNotifyReady?: (notify: (message: string) => Promise<void>) => void,
+  commitSignal?: AbortSignal,
 ): Promise<F.FillBatch> {
   if (ai.notify && onNotifyReady) {
     const send = ai.notify.bind(ai);
     onNotifyReady((message) => send(message));
   }
+  const parseSig = commitSignal ?? sig;
   const [cs, parts] = [AbortSignal.any([sig, ai.signal]), [] as string[]];
   let turnStarted = false;
   let turnOpen = false;
@@ -184,15 +189,32 @@ async function finish(
   } catch (err) {
     // Report partial streaming usage if the run aborted before returning a final result.
     if (trackedTokens !== null) capture?.({ status: "partial", totalTokens: trackedTokens });
+    if (err instanceof AiError && isBoundaryReason(err.message) && !parseSig.aborted) {
+      const partialText = parts.join("");
+      if (partialText.trim()) {
+        await sess.handlers.onText(partialText, parseSig);
+        const recovered = sess.finish();
+        if (recovered.intents.length > 0 || recovered.completedKinds?.length || recovered.handoff) {
+          return recovered;
+        }
+      }
+    }
     throw err;
   } finally {
     await ai.close().catch(() => undefined);
+  }
+  const full = parts.join("");
+  if (isBoundaryReason(res.reason) && !parseSig.aborted && full.trim()) {
+    await sess.handlers.onText(full, parseSig);
+    const recovered = sess.finish();
+    if (recovered.intents.length > 0 || recovered.completedKinds?.length || recovered.handoff) {
+      return recovered;
+    }
   }
   // Apply validated batch only after successful ACP terminal while Automation signal remains alive.
   checkDone(res, (m) => {
     sess.handlers.onStop(m);
   });
-  const full = parts.join("");
   if (full.trim()) await sess.handlers.onText(full, sig);
   return sess.finish();
 }

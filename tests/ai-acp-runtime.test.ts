@@ -183,23 +183,29 @@ void test("open rejects RunPrincipal runId mismatch and expired principal", asyn
     },
   );
 });
-void test("ACP session notify delivers warning message over session/prompt", async () => {
+void test("ACP session notify queues warning for turn boundary without concurrent prompt", async () => {
   const runId = "acp-notify";
   const received: string[] = [];
-  let releaseFirstPrompt!: () => void;
-  const firstPromptGate = new Promise<void>((resolve) => {
-    releaseFirstPrompt = resolve;
-  });
+  const emittedMessages: string[] = [];
+  let activePrompts = 0;
+  let maxConcurrentPrompts = 0;
   let promptCalls = 0;
   await withAcp(
     async ({ promptText, notify }) => {
       promptCalls += 1;
+      activePrompts += 1;
+      maxConcurrentPrompts = Math.max(maxConcurrentPrompts, activePrompts);
       received.push(promptText);
-      if (promptCalls === 1) {
-        await notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
-        await firstPromptGate;
+      try {
+        if (promptCalls === 1) {
+          await notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "main-json" } });
+        } else {
+          await notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "notify-ack" } });
+        }
+        return { stopReason: "end_turn" };
+      } finally {
+        activePrompts -= 1;
       }
-      return { stopReason: "end_turn" };
     },
     {},
     async (ai, mock) => {
@@ -210,26 +216,28 @@ void test("ACP session notify delivers warning message over session/prompt", asy
       try {
         assert.equal(typeof session.notify, "function", "ACP session must expose notify");
         let sent = false;
-        const runPromise = session.run(
+        const res = await session.run(
           {
             onEvent: (ev) => {
-              if (ev.kind === "message" && !sent) {
-                sent = true;
-                void session.notify!("context_warn_70: flush before 80%").finally(() => {
-                  releaseFirstPrompt();
-                });
+              if (ev.kind === "message" && ev.text) {
+                emittedMessages.push(ev.text);
+                if (!sent) {
+                  sent = true;
+                  void session.notify!("context_warn_70: flush before 80%");
+                }
               }
             },
           },
           sig(),
         );
-        const res = await runPromise;
         assert.equal(res.outcome, "completed");
+        assert.equal(maxConcurrentPrompts, 1, "ACP must never run two concurrent session/prompt requests");
         assert.ok(
           mock.seenPrompts.some((p) => p.includes("context_warn_70")),
-          "Mock ACP agent must receive context_warn_70 via session/prompt",
+          "Mock ACP agent must receive context_warn_70 via session/prompt on turn boundary",
         );
-        assert.ok(received.length >= 2);
+        assert.equal(received.length, 2);
+        assert.deepEqual(emittedMessages, ["main-json"], "Notify turn text must not contaminate main turn message");
       } finally {
         await session.close();
       }

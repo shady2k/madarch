@@ -1739,3 +1739,66 @@ void test("loadFrontierHandoff passes explicit limit and follows cursor past 100
   assert.equal(loaded?.sessionNumber, 101, "Cursor pagination must reach record 101");
   assert.equal(loaded?.notes, "rotation-101");
 });
+
+void test("loadFrontierHandoff fallback scan finds s200 even when s199 is missing", async () => {
+  const rows = new Map<string, { id: string; fact: unknown }>();
+  const makeState = () =>
+    ({
+      ops: {
+        invoke: (name: string, input: unknown) => {
+          if (name === "graph.apply") {
+            const { changes } = input as { changes: { kind: string; value: { id: string; fact: unknown } }[] };
+            for (const c of changes) {
+              if (rows.has(c.value.id)) throw new Error(`Duplicate support ID: ${c.value.id}`);
+              rows.set(c.value.id, { id: c.value.id, fact: c.value.fact });
+            }
+            return Promise.resolve({ outcome: "committed" });
+          }
+          if (name === "graph.read") {
+            const { ids, limit, cursor } = input as { ids?: string[]; limit?: number; cursor?: string };
+            const matched = ids
+              ? ids.flatMap((id) => {
+                  const row = rows.get(id);
+                  return row ? [row] : [];
+                })
+              : [...rows.values()];
+            const pageSize = Math.min(limit ?? 100, 100);
+            const offset = cursor ? Number(cursor) : 0;
+            const slice = matched.slice(offset, offset + pageSize);
+            const nextOffset = offset + slice.length;
+            return Promise.resolve({
+              items: slice,
+              ...(nextOffset < matched.length ? { cursor: String(nextOffset) } : {}),
+            });
+          }
+          return Promise.reject(new Error(`Unexpected op: ${name}`));
+        },
+      },
+      signal: new AbortController().signal,
+      catalog: { names: new Set(["graph.apply", "graph.read"]), writable: new Map() },
+    }) as unknown as Parameters<typeof saveFrontierHandoff>[1];
+
+  const scope = { graphId: "ws-1", subject: "u-1", revision: "1" };
+  const writerCtx = { cache: new Map<string, FillFrontierHandoff>() };
+  for (const sn of [1, 198, 200]) {
+    const h: FillFrontierHandoff = {
+      runId: "run-gap",
+      producerId: "agent",
+      sessionNumber: sn,
+      completedKinds: ["kind.a"],
+      remainingKinds: [`kind.step-${String(sn)}`],
+      frontierKinds: [`kind.step-${String(sn)}`],
+      reason: "context_limit_80",
+      notes: `gap-${String(sn)}`,
+      commitSha: "sha-1",
+      updatedAt: NOW(),
+      totalTokens: sn * 10,
+      turnsUsed: sn,
+    };
+    assert.equal(await saveFrontierHandoff(writerCtx, makeState(), scope, h), true);
+  }
+  const emptyReaderCtx = { cache: new Map<string, FillFrontierHandoff>() };
+  const loaded = await loadFrontierHandoff(emptyReaderCtx, makeState(), scope, "run-gap", "agent");
+  assert.equal(loaded?.sessionNumber, 200, "Fallback scan must find s200 despite missing s199");
+  assert.equal(loaded?.notes, "gap-200");
+});

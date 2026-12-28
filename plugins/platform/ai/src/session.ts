@@ -128,10 +128,10 @@ async function finalizeRun(
   disp: ReturnType<typeof createDispatcher>,
   rSig: AbortSignal,
 ) {
-  const [usage, m] = [
-    tr.snapshot(raw?.usage.status === "partial"),
-    mergeOut(raw, err, disp.failed(), rSig, a.stopReason),
-  ];
+  const rawUsage = tr.snapshot(raw?.usage.status === "partial");
+  const contextWindow = raw?.usage.contextWindow;
+  const usage: A.AiUsage = contextWindow ? Object.freeze({ ...rawUsage, contextWindow }) : rawUsage;
+  const m = mergeOut(raw, err, disp.failed(), rSig, a.stopReason);
   const ok = await settle(a.store, a.snap.workspaceId, resId, usage);
   const [outcome, reason]: [A.AiRunOutcome, string | undefined] = ok
     ? [m.out, m.reason]
