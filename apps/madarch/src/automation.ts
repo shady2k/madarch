@@ -17,6 +17,7 @@ import {
 } from "@madarch/plugin-automation-operations";
 import { createQueuedAutomation } from "@madarch/plugin-automation-runtime";
 import { createPostgresAutomationStorage } from "@madarch/plugin-automation-storage";
+import { progressiveReadToolSchemas } from "@madarch/plugin-graph-operations";
 import { createPgBossQueue } from "@madarch/plugin-pg-boss";
 import type { Host } from "./host.ts";
 import {
@@ -42,8 +43,8 @@ export function resolveAutomationHost(host: Host, authority: RuleAuthority): Hos
   return undefined;
 }
 
-const FILL_READS = ["graph.schema", "graph.search", "graph.show", "graph.text", "graph.read"];
-function buildRunAuthority(
+const FILL_READS = [...progressiveReadToolSchemas().map((tool) => tool.name), "graph.read"];
+export function buildRunAuthority(
   rule: AutomationRule,
   run: Parameters<NonNullable<Parameters<typeof createQueuedAutomation>[0]>>[1],
   entityPrefixes: readonly string[],
