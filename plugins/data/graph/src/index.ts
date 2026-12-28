@@ -63,6 +63,7 @@ const pageReader = (st: GraphStorage, q: Query) =>
     ? undefined
     : st.readNodes?.bind(st);
 
+const MAX_PREFIX_BATCH = 0x4000_0000;
 async function readPrefixPage(
   st: GraphStorage,
   sc: Scope,
@@ -81,16 +82,31 @@ async function readPrefixPage(
     !st.getByIdPrefix
   )
     return undefined;
-  const wanted = limit + 1;
-  const batch = await st.getByIdPrefix(sc, q.idPrefix, sig, {
-    limit: wanted,
-    at,
-    ...continuation(afterId),
-  });
-  if (batch.length > wanted || batch.some((item) => item.id === afterId)) return undefined;
-  const kept = batch.filter((item) => matchesRead(item, q, at));
-  if (batch.length === wanted && kept.length < batch.length) return undefined;
-  return kept;
+  const rows: J[] = [];
+  let fetchLimit = limit + 1;
+  while (rows.length <= limit) {
+    const batch = await st.getByIdPrefix(sc, q.idPrefix, sig, {
+      limit: fetchLimit,
+      at,
+      ...continuation(afterId),
+    });
+    if (batch.length > fetchLimit || batch.some((item) => item.id === afterId)) return undefined;
+    let filtered = false;
+    for (const item of batch) {
+      if (matchesRead(item, q, at)) {
+        if (rows.length <= limit) rows.push(item);
+      } else {
+        filtered = true;
+      }
+    }
+    if (batch.length < fetchLimit) break;
+    const next = batch.at(-1)?.id;
+    if (next === undefined) return undefined;
+    afterId = next;
+    const needed = limit + 1 - rows.length;
+    fetchLimit = filtered ? Math.min(Math.max(needed, fetchLimit * 2), MAX_PREFIX_BATCH) : needed;
+  }
+  return rows;
 }
 async function readKeysetPage(
   st: GraphStorage,

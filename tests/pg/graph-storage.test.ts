@@ -387,6 +387,7 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
   const prefix = "revoked-tail:";
   const datePrefix = "revoked-date:";
   const textPrefix = "revoked-text:";
+  const altTextPrefix = "revoked-text-alt:";
   await withStorage("madarch_id_prefix_revoked_seed", 1, async (store) => {
     const seeded = await store.transaction(NO_ABORT(), async (tx) => {
       await tx.query(
@@ -416,12 +417,22 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
         FROM generate_series(1, 50000) AS i`,
         [sc.graphId, textPrefix],
       );
+      await tx.query(
+        `INSERT INTO madarch_graph_justifications (graph_id, id, fact, valid_from, revoked_at)
+        SELECT $1, $2 || lpad(i::text, 6, '0'),
+          jsonb_build_object('kind', 'node', 'value', jsonb_build_object('entityType', 'noise', 'id', i)),
+          '2026-01-01T00:00:00Z',
+          CASE WHEN i % 2 = 1 THEN NULL ELSE 'May 1, 2026' END
+        FROM generate_series(1, 50000) AS i`,
+        [sc.graphId, altTextPrefix],
+      );
       await tx.query("ANALYZE madarch_graph_justifications");
     });
     assert.equal(seeded.outcome, "committed");
   });
 
   let queryCount = 0;
+  let returnedRows = 0;
   const innerPg = createPostgres({ connectionString: PG_URL, max: 2, applicationName: "madarch_prefix_count" });
   const countingPg = {
     ...innerPg,
@@ -439,9 +450,11 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
                     work(
                       {
                         ...tx,
-                        query(sql, params) {
+                        async query(sql, params) {
                           queryCount++;
-                          return tx.query(sql, params);
+                          const res = await tx.query(sql, params);
+                          returnedRows += res.rows.length;
+                          return res;
                         },
                       },
                       handle,
@@ -465,6 +478,7 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
   try {
     await kernel.use(graph, async (g) => {
       queryCount = 0;
+      returnedRows = 0;
       const page = await g.read(
         sc,
         { idPrefix: prefix, limit: 1, asOf: "2026-06-01T00:00:00Z", includeJustifications: true },
@@ -476,8 +490,10 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
       );
       assert.equal(page.cursor, undefined);
       assert.equal(queryCount, 1, `Expected 1 SQL query for filtered idPrefix page, got ${queryCount}`);
+      assert.equal(returnedRows, 1, `Expected 1 row from storage for filtered idPrefix page, got ${returnedRows}`);
 
       queryCount = 0;
+      returnedRows = 0;
       const datePage = await g.read(
         sc,
         { idPrefix: datePrefix, limit: 1, asOf: "2026-06-01T00:00:00Z", includeJustifications: true },
@@ -489,8 +505,10 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
       );
       assert.equal(datePage.cursor, undefined);
       assert.equal(queryCount, 1, `Expected 1 SQL query for YYYY-MM-DD revoked idPrefix page, got ${queryCount}`);
+      assert.equal(returnedRows, 1, `Expected 1 row from storage for YYYY-MM-DD revoked page, got ${returnedRows}`);
 
       queryCount = 0;
+      returnedRows = 0;
       const beforeDateRevoke = await g.read(
         sc,
         { idPrefix: datePrefix, limit: 1, asOf: "2026-04-30T23:59:59Z", includeJustifications: true },
@@ -502,8 +520,10 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
       );
       assert.ok(beforeDateRevoke.cursor, "Expected cursor before YYYY-MM-DD UTC midnight revocation");
       assert.equal(queryCount, 1, `Expected 1 SQL query before YYYY-MM-DD revocation, got ${queryCount}`);
+      assert.equal(returnedRows, 2, `Expected 2 rows from storage before YYYY-MM-DD revocation, got ${returnedRows}`);
 
       queryCount = 0;
+      returnedRows = 0;
       const textPage = await g.read(
         sc,
         { idPrefix: textPrefix, limit: 1, asOf: "2026-06-01T00:00:00Z", includeJustifications: true },
@@ -514,9 +534,57 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
         [`${textPrefix}000001`],
       );
       assert.equal(textPage.cursor, undefined);
-      assert.equal(queryCount, 2, `Expected 2 SQL queries (fallback) for non-ISO dates on 50k rows, got ${queryCount}`);
+      assert.ok(
+        queryCount <= 16,
+        `Expected O(log N) <= 16 SQL queries for non-ISO dates on 50k rows, got ${queryCount}`,
+      );
 
       queryCount = 0;
+      returnedRows = 0;
+      const altP1 = await g.read(
+        sc,
+        { idPrefix: altTextPrefix, limit: 1, asOf: "2026-06-01T00:00:00Z", includeJustifications: true },
+        NO_ABORT(),
+      );
+      assert.deepEqual(
+        altP1.items.map((item) => (item as { id: string }).id),
+        [`${altTextPrefix}000001`],
+      );
+      assert.ok(altP1.cursor, "Expected cursor on page 1 of alternating non-ISO dates");
+      assert.equal(queryCount, 2, `Expected 2 SQL queries for alternating non-ISO page 1, got ${queryCount}`);
+      assert.equal(
+        returnedRows,
+        6,
+        `Expected bounded 6 rows from storage for alternating non-ISO page 1, got ${returnedRows}`,
+      );
+
+      queryCount = 0;
+      returnedRows = 0;
+      const altP2 = await g.read(
+        sc,
+        {
+          idPrefix: altTextPrefix,
+          limit: 1,
+          cursor: altP1.cursor,
+          asOf: "2026-06-01T00:00:00Z",
+          includeJustifications: true,
+        },
+        NO_ABORT(),
+      );
+      assert.deepEqual(
+        altP2.items.map((item) => (item as { id: string }).id),
+        [`${altTextPrefix}000003`],
+      );
+      assert.ok(altP2.cursor, "Expected cursor on page 2 of alternating non-ISO dates");
+      assert.equal(queryCount, 2, `Expected 2 SQL queries for alternating non-ISO page 2, got ${queryCount}`);
+      assert.equal(
+        returnedRows,
+        6,
+        `Expected bounded 6 rows from storage for alternating non-ISO page 2, got ${returnedRows}`,
+      );
+
+      queryCount = 0;
+      returnedRows = 0;
       const beforeTextRevoke = await g.read(
         sc,
         { idPrefix: textPrefix, limit: 1, asOf: "2026-04-30T23:59:59Z", includeJustifications: true },
@@ -528,6 +596,7 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
       );
       assert.ok(beforeTextRevoke.cursor, "Expected cursor before non-ISO revocation");
       assert.equal(queryCount, 1, `Expected 1 SQL query before non-ISO revocation, got ${queryCount}`);
+      assert.equal(returnedRows, 2, `Expected 2 rows from storage before non-ISO revocation, got ${returnedRows}`);
     });
   } finally {
     await kernel.stop();
