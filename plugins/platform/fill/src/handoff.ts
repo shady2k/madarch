@@ -74,13 +74,20 @@ export function buildHandoffNotes(params: {
 function pruneBlockedCandidates(
   candidates: Map<string, F.FillPlanNode>,
   nodeMap: ReadonlyMap<string, F.FillPlanNode>,
+  isRelationBlocked?: (node: F.FillPlanNode, candidates: ReadonlyMap<string, F.FillPlanNode>) => boolean,
 ): void {
   let changed = true;
   while (changed) {
     changed = false;
     for (const [id, node] of candidates) {
-      const blocked = node.dependsOn.some((depId) => !candidates.has(depId) && nodeMap.get(depId)?.status !== "done");
-      if (blocked) {
+      const depBlocked = node.dependsOn.some(
+        (depId) => !candidates.has(depId) && nodeMap.get(depId)?.status !== "done",
+      );
+      const anyBlocked = (node.dependsOnAny ?? []).some((group) =>
+        group.every((depId) => !candidates.has(depId) && nodeMap.get(depId)?.status !== "done"),
+      );
+      const relBlocked = isRelationBlocked ? isRelationBlocked(node, candidates) : false;
+      if (depBlocked || anyBlocked || relBlocked) {
         candidates.delete(id);
         changed = true;
       }
@@ -98,6 +105,12 @@ function topoSortCandidates(candidates: ReadonlyMap<string, F.FillPlanNode>): F.
       const dep = candidates.get(depId);
       if (dep) visit(dep);
     }
+    for (const group of node.dependsOnAny ?? []) {
+      for (const depId of group) {
+        const dep = candidates.get(depId);
+        if (dep) visit(dep);
+      }
+    }
     ordered.push(node);
   };
   for (const node of candidates.values()) visit(node);
@@ -108,6 +121,7 @@ export function collectAiWave(
   nodeMap: ReadonlyMap<string, F.FillPlanNode>,
   producerId: string,
   isDone: (st: F.FillPlanNodeStatus) => boolean,
+  isRelationBlocked?: (node: F.FillPlanNode, candidates: ReadonlyMap<string, F.FillPlanNode>) => boolean,
 ): F.FillPlanNode[] {
   const candidates = new Map<string, F.FillPlanNode>();
   for (const node of nodeMap.values()) {
@@ -116,7 +130,7 @@ export function collectAiWave(
     }
   }
   if (candidates.size === 0) return [];
-  pruneBlockedCandidates(candidates, nodeMap);
+  pruneBlockedCandidates(candidates, nodeMap, isRelationBlocked);
   return topoSortCandidates(candidates);
 }
 
@@ -136,6 +150,8 @@ export type HandoffCtx = {
   readonly cache: Map<string, F.FillFrontierHandoff>;
 };
 
+const MAX_HANDOFF_READ_PAGES = 50;
+
 export async function saveFrontierHandoff(
   ctx: HandoffCtx,
   s: RunState,
@@ -149,24 +165,35 @@ export async function saveFrontierHandoff(
   }
   if (!canOp(s, "graph.apply", true)) return false;
   const id = handoffId(handoff.runId, handoff.producerId);
-  await s.ops.invoke(
-    "graph.apply",
-    {
-      requestId: `${id}:s${String(handoff.sessionNumber)}`,
-      changes: [
-        {
-          kind: "support",
-          value: {
-            id,
-            validFrom: handoff.updatedAt,
-            fact: { type: HANDOFF_FACT_TYPE, ...handoff },
+  const res = (await s.ops
+    .invoke(
+      "graph.apply",
+      {
+        requestId: `${id}:s${String(handoff.sessionNumber)}`,
+        changes: [
+          {
+            kind: "support",
+            value: {
+              id,
+              validFrom: handoff.updatedAt,
+              fact: { type: HANDOFF_FACT_TYPE, ...handoff },
+            },
           },
-        },
-      ],
-    },
-    s.signal,
-  );
-  return true;
+        ],
+      },
+      s.signal,
+    )
+    .catch(() => undefined)) as { outcome?: string } | undefined;
+  return res?.outcome === "committed";
+}
+
+function pickNewerHandoff(
+  a: F.FillFrontierHandoff | undefined,
+  b: F.FillFrontierHandoff | undefined,
+): F.FillFrontierHandoff | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  return b.sessionNumber >= a.sessionNumber ? b : a;
 }
 
 export async function loadFrontierHandoff(
@@ -176,26 +203,39 @@ export async function loadFrontierHandoff(
   runId: string,
   producerId: string,
 ): Promise<F.FillFrontierHandoff | undefined> {
+  const cached = ctx.cache.get(cacheKey(scope, runId, producerId));
   if (ctx.store) {
     const stored = await ctx.store.load(scope, runId, producerId, s.signal);
     if (stored) {
-      ctx.cache.set(cacheKey(scope, runId, producerId), stored);
-      return stored;
+      const best = pickNewerHandoff(cached, stored);
+      if (best) ctx.cache.set(cacheKey(scope, runId, producerId), best);
+      return best;
     }
   }
   if (canOp(s, "graph.read")) {
     const id = handoffId(runId, producerId);
-    const page = (await s.ops.invoke("graph.read", { limit: 100 }, s.signal).catch(() => undefined)) as
-      | { items?: readonly { id?: string; fact?: unknown }[] }
-      | undefined;
-    const hit = page?.items?.find((item) => item.id === id && item.fact && typeof item.fact === "object");
-    if (hit?.fact) {
-      const { type: _, ...rest } = hit.fact as Record<string, unknown>;
-      void _;
-      const loaded = rest as unknown as F.FillFrontierHandoff;
-      ctx.cache.set(cacheKey(scope, runId, producerId), loaded);
-      return loaded;
+    let cursor: string | undefined;
+    let bestHit: F.FillFrontierHandoff | undefined;
+    for (let pageIdx = 0; pageIdx < MAX_HANDOFF_READ_PAGES; pageIdx += 1) {
+      const query = cursor ? { limit: 100, cursor } : { limit: 100 };
+      const page = (await s.ops.invoke("graph.read", query, s.signal).catch(() => undefined)) as
+        | { items?: readonly { id?: string; fact?: unknown }[]; nextCursor?: string }
+        | undefined;
+      for (const item of page?.items ?? []) {
+        if (item.id === id && item.fact && typeof item.fact === "object") {
+          const { type: _, ...rest } = item.fact as Record<string, unknown>;
+          void _;
+          bestHit = pickNewerHandoff(bestHit, rest as unknown as F.FillFrontierHandoff);
+        }
+      }
+      if (!page?.nextCursor || page.nextCursor === cursor) break;
+      cursor = page.nextCursor;
+    }
+    if (bestHit) {
+      const best = pickNewerHandoff(cached, bestHit);
+      if (best) ctx.cache.set(cacheKey(scope, runId, producerId), best);
+      return best;
     }
   }
-  return ctx.cache.get(cacheKey(scope, runId, producerId));
+  return cached;
 }

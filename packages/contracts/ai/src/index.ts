@@ -48,7 +48,13 @@ export type AiAuditReceipt = { readonly runId: string; readonly actorId: string;
   readonly timestamp: string;
 };
 type EvBody = Opt<{ text: string; callId: string; tool: string; status: string; input: unknown; output: unknown }>;
-type EvMeta = Opt<{ usage: AiUsageSample; outcome: AiRunOutcome; reason: string; receipt: AiAuditReceipt }>;
+type EvMeta = Opt<{
+  usage: AiUsageSample;
+  contextWindow: AiContextWindow;
+  outcome: AiRunOutcome;
+  reason: string;
+  receipt: AiAuditReceipt;
+}>;
 export type AiRunEvent = {
   readonly runId: string;
   readonly sequence: number;

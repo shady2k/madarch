@@ -1,4 +1,11 @@
-import { AiError, type Ai, type AiContextWindow, type AiRunEvent, type AiRunResult, type AiTool } from "@madarch/contract-ai";
+import {
+  AiError,
+  type Ai,
+  type AiContextWindow,
+  type AiRunEvent,
+  type AiRunResult,
+  type AiTool,
+} from "@madarch/contract-ai";
 import type * as F from "@madarch/contract-fill";
 import type { Operations, RunPrincipal } from "@madarch/contract-operations";
 import type { RunState } from "./executor.ts";
@@ -52,6 +59,7 @@ export type AgentSessionOpts = {
   readonly handoff?: F.FillFrontierHandoff | undefined;
   readonly onUsage?: RunState["usage"] | undefined;
   readonly onContextWindow?: ((contextWindow: AiContextWindow) => void) | undefined;
+  readonly onTurn?: (() => void) | undefined;
 };
 function committedParentsFor(s: RunState, schemas: F.FillAgentSessionInput["schemas"]) {
   const prefixes = new Set<string>();
@@ -72,7 +80,8 @@ export async function runAgentSession(
   create: (input: F.FillAgentSessionInput) => Promise<F.FillAgentSession>,
   sessionOrOpts?: string | AgentSessionOpts,
 ): Promise<F.FillBatch> {
-  const opts: AgentSessionOpts = typeof sessionOrOpts === "string" ? { sessionId: sessionOrOpts } : (sessionOrOpts ?? {});
+  const opts: AgentSessionOpts =
+    typeof sessionOrOpts === "string" ? { sessionId: sessionOrOpts } : (sessionOrOpts ?? {});
   const { rp, inv } = requireScoped(s);
   if (!rt.ai) throw new AiError("provider_unavailable", "AI runtime unavailable");
   const tools = readToolsFor(rt, s.ops, new Set(rp.allowedOperations));
@@ -110,7 +119,14 @@ export async function runAgentSession(
       readTool(c.tool, c.args, sg),
     ...(i.budget ? { budget: i.budget } : {}),
   };
-  return finish(await rt.ai.open(open, s.signal), sess, s.signal, opts.onUsage ?? s.usage, opts.onContextWindow);
+  return finish(
+    await rt.ai.open(open, s.signal),
+    sess,
+    s.signal,
+    opts.onUsage ?? s.usage,
+    opts.onContextWindow,
+    opts.onTurn,
+  );
 }
 async function finish(
   ai: Awaited<ReturnType<Ai["open"]>>,
@@ -118,10 +134,13 @@ async function finish(
   sig: AbortSignal,
   capture: RunState["usage"],
   onContextWindow?: (contextWindow: AiContextWindow) => void,
+  onTurn?: () => void,
 ): Promise<F.FillBatch> {
   const [cs, parts] = [AbortSignal.any([sig, ai.signal]), [] as string[]];
   const onEvent = (ev: AiRunEvent) => {
     if (ev.kind === "message" && ev.text) parts.push(ev.text);
+    if (ev.kind === "tool-call") onTurn?.();
+    if (ev.kind === "usage" && ev.contextWindow) onContextWindow?.(ev.contextWindow);
   };
   let res: AiRunResult;
   try {

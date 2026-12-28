@@ -4,9 +4,12 @@ import type { Ai } from "../packages/contracts/ai/src/index.ts";
 import type { FillFrontierHandoff, FillProducer } from "../packages/contracts/fill/src/index.ts";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
 import {
+  collectAiWave,
   DEFAULT_CONTINUOUS_MAX_TURNS,
   DEFAULT_CONTINUOUS_TIMEOUT_MS,
   evaluateSessionRotation,
+  loadFrontierHandoff,
+  saveFrontierHandoff,
 } from "../plugins/platform/fill/src/handoff.ts";
 import { adaptSessionUpdate } from "../plugins/ai/acp/src/events.ts";
 import { createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
@@ -536,17 +539,12 @@ void test("fill budget at 80% does not trigger context_limit_80 when ACP context
   assert.equal(appliedFacts.length, 0);
 });
 
-void test("full-wave batch at >=80% context still rotates, saves handoff, and resumes remaining kinds in session 2", async () => {
+void test("full-wave batch at >=80% context preserves all valid intents and saves handoff", async () => {
   const { ops, upserted, appliedFacts, opsList } = makeOps({
     "kind.owner": {},
     "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
     "kind.grandchild": { keyEdge: { target: "kind.child", relationType: "ownedBy", optional: false } },
   });
-  const opened: Array<{
-    frontier?: readonly string[] | undefined;
-    handoff?: FillFrontierHandoff | undefined;
-    upsertedBeforeOpen: string[];
-  }> = [];
   let sessionIdx = 0;
 
   const producer: FillProducer = {
@@ -563,7 +561,7 @@ void test("full-wave batch at >=80% context still rotates, saves handoff, and re
           initialMessage: JSON.stringify({ frontier: sessIn.frontier, handoff: sessIn.handoff }),
         },
         handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
-        // Always emit intents for every kind in the frontier (no batch.handoff, not partial).
+        // Emit valid intents for every kind in the frontier (no batch.handoff, not partial).
         finish: () => ({
           producerId: "agent",
           commitSha: "sha1",
@@ -575,11 +573,7 @@ void test("full-wave batch at >=80% context still rotates, saves handoff, and re
               ? { ownerRef: "r-1-0", ownerKind: "kind.owner", ownerWhere: { name: "kind.owner" } }
               : {}),
             ...(kind === "kind.grandchild"
-              ? {
-                  ownerRef: sessionIdx === 1 ? "r-1-1" : "r-2-0",
-                  ownerKind: "kind.child",
-                  ownerWhere: { name: "kind.child" },
-                }
+              ? { ownerRef: "r-1-1", ownerKind: "kind.child", ownerWhere: { name: "kind.child" } }
               : {}),
             fields: { name: kind },
             validFrom: NOW(),
@@ -600,13 +594,6 @@ void test("full-wave batch at >=80% context still rotates, saves handoff, and re
   const ai: Ai = {
     open: (req) => {
       sessionIdx += 1;
-      opened.push({
-        frontier: req.context?.frontier as readonly string[] | undefined,
-        handoff: req.context?.handoff as FillFrontierHandoff | undefined,
-        upsertedBeforeOpen: upserted.map((u) => u.kind),
-      });
-      const tokens = sessionIdx === 1 ? 80 : 10;
-      const contextWindow = sessionIdx === 1 ? { used: 80, size: 100 } : { used: 10, size: 100 };
       return Promise.resolve({
         runId: req.runId,
         signal: new AbortController().signal,
@@ -615,7 +602,7 @@ void test("full-wave batch at >=80% context still rotates, saves handoff, and re
             runId: req.runId,
             finalSequence: 1,
             outcome: "completed",
-            usage: { status: "complete", totalTokens: tokens, contextWindow },
+            usage: { status: "complete", totalTokens: 80, contextWindow: { used: 80, size: 100 } },
           }),
         cancel: () => Promise.resolve(),
         close: () => Promise.resolve(),
@@ -646,18 +633,352 @@ void test("full-wave batch at >=80% context still rotates, saves handoff, and re
   );
 
   assert.equal(rep.status, "completed");
-  assert.equal(opened.length, 2, "Must rotate into session 2 even when session 1 returned intents for all wave kinds");
-  assert.deepEqual(opened[1]?.upsertedBeforeOpen, ["kind.owner"], "Only first node must be committed before rotating");
-  assert.deepEqual(opened[1]?.frontier, ["kind.child", "kind.grandchild"]);
-  assert.equal(opened[1]?.handoff?.reason, "context_limit_80");
-  assert.equal(appliedFacts.length, 1, "Handoff must be persisted directly in the graph via graph.apply");
-  const persisted = appliedFacts[0]?.fact as FillFrontierHandoff & { type?: string };
-  assert.equal(persisted.type, "fill.handoff");
-  assert.equal(persisted.reason, "context_limit_80");
-  assert.deepEqual(persisted.completedKinds, ["kind.owner"]);
-  assert.deepEqual(persisted.remainingKinds, ["kind.child", "kind.grandchild"]);
+  assert.equal(sessionIdx, 1, "All valid intents from session 1 must be committed without dropping facts");
   assert.deepEqual(
     upserted.map((u) => u.kind),
     ["kind.owner", "kind.child", "kind.grandchild"],
+  );
+  assert.equal(appliedFacts.length, 1, "Handoff must still be persisted to the graph at >=80% context");
+  const persisted = appliedFacts[0]?.fact as FillFrontierHandoff & { type?: string };
+  assert.equal(persisted.type, "fill.handoff");
+  assert.equal(persisted.reason, "context_limit_80");
+  assert.deepEqual(persisted.completedKinds, ["kind.owner", "kind.child", "kind.grandchild"]);
+  assert.deepEqual(persisted.remainingKinds, []);
+});
+
+void test("AI wave uses atomic transaction and ground writer when configured", async () => {
+  const { ops, upserted, opsList } = makeOps({
+    "kind.owner": {},
+  });
+  let atomicCalls = 0;
+  let groundCalls = 0;
+  const producer: FillProducer = {
+    id: "agent",
+    name: "agent",
+    coverage: "gaps",
+    produces: ["kind.owner"],
+    requiresAi: true,
+    capabilities: ["ai", "graph.read"],
+    run: (_input, ctx) =>
+      ctx.runAgentSession!(async () => ({
+        task: { instructions: "fill", initialMessage: "{}" },
+        handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
+        finish: () => ({
+          producerId: "agent",
+          commitSha: "sha1",
+          intents: [
+            {
+              intent: "entity" as const,
+              ref: "r-0",
+              entityKind: "kind.owner",
+              fields: { name: "kind.owner" },
+              validFrom: NOW(),
+              evidence: {
+                sourceId: "src-1",
+                source: "src",
+                path: "README.md",
+                lineStart: 1,
+                lineEnd: 1,
+                commitSha: "sha1",
+                digest: "e".repeat(64),
+                verifiedAt: NOW(),
+              },
+            },
+          ],
+        }),
+      })),
+  };
+  const ai: Ai = {
+    open: (req) =>
+      Promise.resolve({
+        runId: req.runId,
+        signal: new AbortController().signal,
+        run: () =>
+          Promise.resolve({
+            runId: req.runId,
+            finalSequence: 1,
+            outcome: "completed",
+            usage: { status: "complete", totalTokens: 10 },
+          }),
+        cancel: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      }),
+  };
+  const svc = createFillService({
+    ai,
+    ops,
+    producers: [producer],
+    lifecycle: new AbortController().signal,
+    readTools: [],
+    now: NOW,
+    atomic: async (_scope, _sig, work) => {
+      atomicCalls += 1;
+      await work();
+      return { outcome: "committed" };
+    },
+    ground: async () => {
+      groundCalls += 1;
+      return "stmt-1";
+    },
+  });
+  const rep = await svc.runWithPrincipal(
+    {
+      scope: { graphId: "ws-1", subject: "u-1", revision: "1" },
+      source: { kind: "git-repo", path: "." },
+      producers: ["agent"],
+      kinds: ["kind.owner"],
+      budget: { maxTokens: 100, maxTurns: 10 },
+    },
+    new AbortController().signal,
+    makeRunPrincipal(opsList),
+    ops.invoke.bind(ops),
+  );
+  assert.equal(rep.status, "completed");
+  assert.equal(atomicCalls, 1, "AI wave must commit through atomic transaction");
+  assert.equal(groundCalls, 1, "AI wave must ground evidence statements");
+  assert.equal(upserted.length, 1);
+});
+
+void test("live usage event at >=70% warns and >=80% aborts session cleanly with handoff", async () => {
+  const { ops, appliedFacts, opsList } = makeOps({
+    "kind.owner": {},
+  });
+  const events: string[] = [];
+  let abortedDuringRun = false;
+  const producer: FillProducer = {
+    id: "agent",
+    name: "agent",
+    coverage: "gaps",
+    produces: ["kind.owner"],
+    requiresAi: true,
+    capabilities: ["ai", "graph.read"],
+    run: (_input, ctx) =>
+      ctx.runAgentSession!(async () => ({
+        task: { instructions: "fill", initialMessage: "{}" },
+        handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
+        finish: () => ({ producerId: "agent", commitSha: "sha1", intents: [] }),
+      })),
+  };
+  const ai: Ai = {
+    open: (req) =>
+      Promise.resolve({
+        runId: req.runId,
+        signal: new AbortController().signal,
+        run: async (obs, sig) => {
+          await obs.onEvent({
+            runId: req.runId,
+            sequence: 1,
+            kind: "usage",
+            timestamp: NOW(),
+            contextWindow: { used: 72, size: 100 },
+          });
+          await obs.onEvent({
+            runId: req.runId,
+            sequence: 2,
+            kind: "usage",
+            timestamp: NOW(),
+            contextWindow: { used: 81, size: 100 },
+          });
+          abortedDuringRun = sig.aborted;
+          if (sig.aborted) throw new Error("aborted at 80%");
+          return {
+            runId: req.runId,
+            finalSequence: 2,
+            outcome: "completed",
+            usage: { status: "complete", totalTokens: 50, contextWindow: { used: 81, size: 100 } },
+          };
+        },
+        cancel: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      }),
+  };
+  const svc = createFillService({
+    ai,
+    ops,
+    producers: [producer],
+    lifecycle: new AbortController().signal,
+    readTools: [],
+    now: NOW,
+    onProgress: (_runId, ev) => {
+      if (ev.type === "log") events.push(ev.entry.message);
+      return Promise.resolve();
+    },
+  });
+  const rep = await svc.runWithPrincipal(
+    {
+      scope: { graphId: "ws-1", subject: "u-1", revision: "1" },
+      source: { kind: "git-repo", path: "." },
+      producers: ["agent"],
+      kinds: ["kind.owner"],
+      budget: { maxTokens: 100, maxTurns: 10 },
+    },
+    new AbortController().signal,
+    makeRunPrincipal(opsList),
+    ops.invoke.bind(ops),
+  );
+  assert.equal(abortedDuringRun, true, "Session signal must abort live when usage event hits 80%");
+  assert.ok(
+    events.some((m) => m.includes("context_warn_70")),
+    "Must emit live context_warn_70 log",
+  );
+  assert.equal(appliedFacts.length, 1, "Must save handoff checkpoint when aborted at 80%");
+  assert.equal((appliedFacts[0]?.fact as FillFrontierHandoff).reason, "context_limit_80");
+  assert.equal(rep.status, "failed");
+});
+
+void test("handoff with zero closed kinds marks unprocessed kinds failed instead of done", async () => {
+  const { ops, upserted, opsList } = makeOps({
+    "kind.owner": {},
+    "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
+  });
+  const producer: FillProducer = {
+    id: "agent",
+    name: "agent",
+    coverage: "gaps",
+    produces: ["kind.owner", "kind.child"],
+    requiresAi: true,
+    capabilities: ["ai", "graph.read"],
+    run: (_input, ctx) =>
+      ctx.runAgentSession!(async () => ({
+        task: { instructions: "fill", initialMessage: "{}" },
+        handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
+        finish: () => ({
+          producerId: "agent",
+          commitSha: "sha1",
+          handoff: "Stuck before producing anything",
+          intents: [],
+        }),
+      })),
+  };
+  const ai: Ai = {
+    open: (req) =>
+      Promise.resolve({
+        runId: req.runId,
+        signal: new AbortController().signal,
+        run: () =>
+          Promise.resolve({
+            runId: req.runId,
+            finalSequence: 1,
+            outcome: "completed",
+            usage: { status: "complete", totalTokens: 10 },
+          }),
+        cancel: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      }),
+  };
+  const svc = createFillService({
+    ai,
+    ops,
+    producers: [producer],
+    lifecycle: new AbortController().signal,
+    readTools: [],
+    now: NOW,
+  });
+  const rep = await svc.runWithPrincipal(
+    {
+      scope: { graphId: "ws-1", subject: "u-1", revision: "1" },
+      source: { kind: "git-repo", path: "." },
+      producers: ["agent"],
+      kinds: ["kind.child"],
+      budget: { maxTokens: 100, maxTurns: 10 },
+    },
+    new AbortController().signal,
+    makeRunPrincipal(opsList),
+    ops.invoke.bind(ops),
+  );
+  assert.equal(upserted.length, 0);
+  assert.equal(rep.status, "failed", "Unprocessed kinds with handoff and no progress must NOT be marked completed");
+});
+
+void test("loadFrontierHandoff paginates past page 1 and keeps newer sessionNumber", async () => {
+  const handoffV2: FillFrontierHandoff = {
+    runId: "run-p",
+    producerId: "agent",
+    sessionNumber: 2,
+    completedKinds: ["kind.a"],
+    remainingKinds: ["kind.b"],
+    frontierKinds: ["kind.b"],
+    reason: "context_limit_80",
+    notes: "v2",
+    commitSha: "sha1",
+    updatedAt: NOW(),
+    totalTokens: 10,
+    turnsUsed: 2,
+  };
+  const handoffV1: FillFrontierHandoff = { ...handoffV2, sessionNumber: 1, notes: "v1" };
+  let calls = 0;
+  const ops: Operations = {
+    list: () => ["graph.read", "graph.apply"],
+    describe: () => undefined,
+    invoke: (name, input) => {
+      if (name === "graph.read") {
+        calls += 1;
+        const cursor = (input as { cursor?: string }).cursor;
+        if (!cursor) {
+          return Promise.resolve({
+            items: [{ id: "other", fact: { type: "other" } }],
+            nextCursor: "page-2",
+          });
+        }
+        return Promise.resolve({
+          items: [{ id: "fill-handoff:run-p:agent", fact: { type: "fill.handoff", ...handoffV1 } }],
+        });
+      }
+      if (name === "graph.apply") {
+        return Promise.resolve({ outcome: "rolled_back" });
+      }
+      return Promise.resolve({});
+    },
+  };
+  const runState = {
+    ops,
+    catalog: {
+      names: new Set<string>(["graph.read", "graph.apply"]),
+      writable: new Map<string, string>(),
+      readable: new Set<string>(),
+      linkable: new Map<string, string>(),
+    },
+    refToId: new Map<string, string>(),
+    committedByKind: new Map<string, Map<string, string>>(),
+    schemas: new Map(),
+    signal: new AbortController().signal,
+  };
+  const ctx = { cache: new Map<string, FillFrontierHandoff>() };
+  const scope = { graphId: "ws-1", subject: "u-1", revision: "1" };
+
+  // Rolled-back graph.apply must return false.
+  const saved = await saveFrontierHandoff(ctx, runState, scope, handoffV2);
+  assert.equal(saved, false);
+
+  // Loading paginates to page 2 and must NOT downgrade v2 in cache to stale v1 from graph.
+  const loaded = await loadFrontierHandoff(ctx, runState, scope, "run-p", "agent");
+  assert.equal(calls, 2);
+  assert.equal(loaded?.sessionNumber, 2);
+  assert.equal(loaded?.notes, "v2");
+});
+
+void test("collectAiWave excludes nodes blocked by unsatisfied dependsOnAny", () => {
+  const mkNode = (id: string, kind: string, deps: string[], dependsOnAny?: string[][]) => ({
+    id,
+    kind,
+    unit: "default",
+    pluginId: "agent",
+    pluginName: "agent",
+    reason: "gap" as const,
+    title: kind,
+    status: "waiting" as const,
+    requiresAi: true,
+    dependsOn: deps,
+    ...(dependsOnAny ? { dependsOnAny } : {}),
+    counters: { created: 0, updated: 0, deleted: 0, skipped: 0, errors: 0, fresh: 0, needsReview: 0 },
+  });
+  const nodeMap = new Map([
+    ["n1", mkNode("n1", "kind.a", [])],
+    ["n2", mkNode("n2", "kind.b", [], [["ext1", "ext2"]])],
+  ]);
+  const wave = collectAiWave(nodeMap, "agent", (st) => st === "done");
+  assert.deepEqual(
+    wave.map((n) => n.id),
+    ["n1"],
   );
 });

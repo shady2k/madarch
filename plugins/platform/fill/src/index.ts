@@ -43,6 +43,7 @@ type Opts = {
   now?: () => string;
   producerEnabled?: (workspaceId: string, producerId: string) => boolean;
   resolveContentLanguage?: (ws: string) => string | undefined;
+  handoffStore?: import("@madarch/contract-fill").FillHandoffStore;
 };
 function sourceResolver(o: Opts, ctx: PluginContext): ResolveSrc | undefined {
   if (!o.sourceRoot) return o.resolveSource;
@@ -158,6 +159,7 @@ function setupFill(o: Opts, ctx: PluginContext) {
     resolveSource,
     onProgress: o.onProgress,
     producerEnabled: o.producerEnabled,
+    handoffStore: o.handoffStore,
   });
   register(ctx, reg, svc, o.sourceRoot, connections, ac);
   ctx.provide(fill, svc);

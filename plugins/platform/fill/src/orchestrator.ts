@@ -10,6 +10,7 @@ import {
   buildHandoffNotes,
   collectAiWave,
   CONTEXT_STOP_RATIO,
+  CONTEXT_WARN_RATIO,
   DEFAULT_CONTINUOUS_MAX_TURNS,
   DEFAULT_CONTINUOUS_TIMEOUT_MS,
   evaluateSessionRotation,
@@ -771,9 +772,53 @@ async function executeRun(
     let sessionNumber = 0;
     let totalTurns = 0;
     const sharedRefToId = new Map<string, string>();
-    const waveSig = pSig(s.signal, timeoutMs);
 
-    while (remaining.length > 0 && !waveSig.aborted && !emitter.failed()) {
+    const commitAiBatch = (st: RunState, reqId: string, batch: F.FillBatch): Promise<FP.ExecResult> => {
+      if (rt.atomic) {
+        st.ground = groundWriter(rt, st, input.scope);
+        return writeLock(() => executeAgentBatch(rt.atomic!, input.scope, st, runId, reqId, p, batch));
+      }
+      return writeLock(() => execBatch(st, runId, reqId, p, batch));
+    };
+
+    const persistHandoff = (
+      reason: F.FillHandoffReason,
+      remainingKinds: readonly string[],
+      details: {
+        modelNote?: string | undefined;
+        contextRatio?: number | undefined;
+        commitSha?: string | undefined;
+        sessionTokens: number | null;
+      },
+    ) =>
+      saveFrontierHandoff(
+        handoffCtx,
+        s,
+        input.scope,
+        Object.freeze({
+          runId,
+          producerId,
+          sessionNumber,
+          completedKinds: Object.freeze([...completedKinds]),
+          remainingKinds: Object.freeze([...remainingKinds]),
+          frontierKinds: Object.freeze([...remainingKinds]),
+          reason,
+          notes: buildHandoffNotes({
+            reason,
+            completedKinds,
+            remainingKinds,
+            modelNote: details.modelNote,
+            contextRatio: details.contextRatio,
+          }),
+          commitSha: details.commitSha || acc.sha,
+          updatedAt: rt.now(),
+          ...(details.contextRatio !== undefined ? { contextRatio: details.contextRatio } : {}),
+          totalTokens: details.sessionTokens,
+          turnsUsed: totalTurns,
+        }),
+      );
+
+    while (remaining.length > 0 && !s.signal.aborted && !emitter.failed()) {
       sessionNumber += 1;
       const priorHandoff = await loadFrontierHandoff(handoffCtx, s, input.scope, runId, producerId);
       const frontierKinds = remaining.map((n) => n.kind);
@@ -814,11 +859,25 @@ async function executeRun(
         }
         break;
       }
+      const remainingWaveTurns = maxTurnsLimit - totalTurns;
+      if (remainingWaveTurns <= 0) {
+        const msg = `AI maxTurns limit reached (${String(maxTurnsLimit)})`;
+        await persistHandoff("max_turns", frontierKinds, { sessionTokens: null });
+        for (const n of remaining) {
+          const res = FP.failProducerResult(p, `${runId}:${n.id}`, msg, false);
+          FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+          finishNodeState(n.id, p, res);
+        }
+        break;
+      }
       const availTurns = rawAvailTurns !== undefined ? Math.max(1, Math.floor(rawAvailTurns / shareDiv)) : undefined;
+      const effectiveSessionMaxTurns =
+        availTurns !== undefined ? Math.min(availTurns, remainingWaveTurns) : remainingWaveTurns;
       const sessionBudget: F.FillBudget = {
         ...(resolvedInput.budget ?? {}),
         ...(availTokens !== undefined ? { maxTokens: availTokens } : {}),
-        ...(availTurns !== undefined ? { maxTurns: availTurns } : {}),
+        maxTurns: effectiveSessionMaxTurns,
+        timeoutMs,
       };
       if (availTokens !== undefined) budgetPool.reservedTokens += availTokens;
       if (availTurns !== undefined) budgetPool.reservedTurns += availTurns;
@@ -827,27 +886,57 @@ async function executeRun(
       const stepInput = acc.sha ? { ...baseInput, source: { ...baseInput.source, commitSha: acc.sha } } : baseInput;
       const agentInput = withKinds(stepInput, effKinds, sessionId);
       for (const n of remaining) {
-        setNode(n.id, { status: "running" });
+        if (n.status !== "running") setNode(n.id, { status: "running" });
         emitter.log("info", p.id, `Started ${n.title} (session ${String(sessionNumber)})`, n.id);
       }
 
+      // Per-session AbortController and timeout window separate from run signal s.signal.
+      const sessionAc = new AbortController();
+      const sessionTimeoutSig = AbortSignal.timeout(timeoutMs);
+      const sessionSig = AbortSignal.any([s.signal, sessionTimeoutSig, sessionAc.signal]);
       let sessionTokens: number | null = null;
+      let sessionTurns = 0;
       let sessionContextWindow: { readonly used: number; readonly size: number } | undefined;
+      let warned70Live = false;
+      let sessionBoundaryReason: F.FillHandoffReason | undefined;
+
       const captureSessionUsage = (snapshot: NonNullable<F.FillRunReport["usage"]>) => {
         usage = FP.addUsage(usage, snapshot);
         if (snapshot.totalTokens != null) sessionTokens = (sessionTokens ?? 0) + snapshot.totalTokens;
       };
       const captureContextWindow = (cw: { readonly used: number; readonly size: number }) => {
         sessionContextWindow = cw;
+        if (cw.size <= 0) return;
+        const ratio = cw.used / cw.size;
+        if (ratio >= CONTEXT_WARN_RATIO && !warned70Live) {
+          warned70Live = true;
+          emitter.log(
+            "warn",
+            p.id,
+            `Context window reached ${String(Math.round(ratio * 100))}% (context_warn_70); flush/submit current results before 80% stop`,
+          );
+        }
+        if (ratio >= CONTEXT_STOP_RATIO && !sessionAc.signal.aborted) {
+          sessionBoundaryReason = "context_limit_80";
+          sessionAc.abort(new AiError("cancelled", "context_limit_80"));
+        }
       };
-      const st: RunState = { ...s, signal: waveSig, refToId: sharedRefToId, usage: captureSessionUsage };
+      const captureTurn = () => {
+        sessionTurns += 1;
+        if (totalTurns + sessionTurns >= maxTurnsLimit && !sessionAc.signal.aborted) {
+          sessionBoundaryReason = "max_turns";
+          sessionAc.abort(new AiError("cancelled", "max_turns"));
+        }
+      };
+
+      const st: RunState = { ...s, signal: sessionSig, refToId: sharedRefToId, usage: captureSessionUsage };
       const availableKinds = new Set(agentInput.kinds ?? st.catalog.writable.keys());
 
       let batch: F.FillBatch | undefined;
       let runErr: unknown;
       try {
         batch = await p.run(agentInput, {
-          signal: waveSig,
+          signal: sessionSig,
           now: rt.now,
           availableKinds,
           ...(snap ? { snapshot: snap } : {}),
@@ -858,23 +947,48 @@ async function executeRun(
               ...(priorHandoff ? { handoff: priorHandoff } : {}),
               onUsage: captureSessionUsage,
               onContextWindow: captureContextWindow,
+              onTurn: captureTurn,
             }),
         });
       } catch (err) {
         runErr = err;
       } finally {
+        const turnsThisSession = Math.max(1, sessionTurns);
+        totalTurns += turnsThisSession;
         if (availTokens !== undefined) budgetPool.reservedTokens -= availTokens;
         if (availTurns !== undefined) budgetPool.reservedTurns -= availTurns;
         if (maxTokens !== undefined && availTokens !== undefined) {
           budgetPool.spentTokens += Math.max(0, sessionTokens ?? availTokens);
         }
-        totalTurns += 1;
-        if (maxTurns !== undefined) budgetPool.spentTurns += 1;
+        if (maxTurns !== undefined) budgetPool.spentTurns += turnsThisSession;
       }
 
+      const timedOut = sessionTimeoutSig.aborted && !s.signal.aborted;
+      const boundaryReason = sessionBoundaryReason ?? (timedOut ? "timeout" : undefined);
+
       if (runErr !== undefined || !batch) {
+        if (boundaryReason && !s.signal.aborted) {
+          const contextRatio =
+            sessionContextWindow && sessionContextWindow.size > 0
+              ? sessionContextWindow.used / sessionContextWindow.size
+              : undefined;
+          const saved = await persistHandoff(boundaryReason, frontierKinds, { contextRatio, sessionTokens });
+          const where = saved ? "saved handoff to graph" : "handoff kept in run memory (graph write unavailable)";
+          emitter.log(
+            "warn",
+            p.id,
+            `Session ${String(sessionNumber)} stopped at boundary (${boundaryReason}); ${where} for ${String(frontierKinds.length)} remaining kinds`,
+          );
+          const msg = `Session stopped at boundary (${boundaryReason}) before completing kind`;
+          for (const n of remaining) {
+            const res = FP.failProducerResult(p, `${runId}:${n.id}`, msg, false);
+            FP.recordExecResult(acc, res, reports, problems, false);
+            finishNodeState(n.id, p, res);
+          }
+          break;
+        }
         const msg = errMsg(runErr);
-        const aborted = isAbortedErr(runErr, waveSig);
+        const aborted = isAbortedErr(runErr, s.signal);
         for (const n of remaining) {
           const res = FP.failProducerResult(p, `${runId}:${n.id}`, msg, aborted);
           FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
@@ -898,20 +1012,38 @@ async function executeRun(
         sessionContextWindow !== undefined &&
         sessionContextWindow.size > 0 &&
         sessionContextWindow.used / sessionContextWindow.size >= CONTEXT_STOP_RATIO;
-      const splitMode =
-        Boolean(batch.handoff) || (isPartial && remaining.length > 1) || (contextLimit80 && remaining.length > 1);
+      const splitMode = Boolean(batch.handoff) || isPartial || contextLimit80;
       const nextRemaining: F.FillPlanNode[] = [];
       let anyClosedInSession = false;
+      const writeState: RunState = { ...s, signal: s.signal, refToId: sharedRefToId, usage: captureSessionUsage };
+
       for (const n of remaining) {
+        // Re-check parent readiness in case an earlier node in this wave failed/skipped.
+        const parentFailed = n.dependsOn.some((depId) => {
+          const st = nodeMap.get(depId)?.status;
+          return st === "failed" || st === "skipped";
+        });
+        const anyGroupFailed = (n.dependsOnAny ?? []).some((group) =>
+          group.every((depId) => {
+            const st = nodeMap.get(depId)?.status;
+            return st === "failed" || st === "skipped";
+          }),
+        );
+        if (parentFailed || anyGroupFailed) {
+          setNode(n.id, { status: "skipped", skipReason: "dependency_unavailable" });
+          emitter.log("warn", p.id, `Skipped ${n.title}: dependency unavailable`, n.id);
+          continue;
+        }
         const kindList = n.kind !== "*" ? [n.kind] : expandedKinds;
         const hasKindData = n.kind === "*" || coveredKinds.has(n.kind);
-        if (splitMode && remaining.length > 1 && ((contextLimit80 && anyClosedInSession) || !hasKindData)) {
+        // Never discard valid intents already received for a kind; only defer kinds without data.
+        if (splitMode && !hasKindData) {
           nextRemaining.push(n);
           continue;
         }
         const split = splitBatchForKinds(batch, kindList, plannedKinds);
         if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
-        const res = await writeLock(() => execBatch(st, runId, `${runId}:${n.id}`, p, split.batch));
+        const res = await commitAiBatch(writeState, `${runId}:${n.id}`, split.batch);
         FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
         const status = finishNodeState(n.id, p, res);
         if (status === "done") completedKinds.push(n.kind);
@@ -931,7 +1063,7 @@ async function executeRun(
         hasRemaining: nextRemaining.length > 0,
       });
 
-      if (decision.warn70 && !decision.rotate) {
+      if (decision.warn70 && !decision.rotate && !warned70Live) {
         const pct =
           decision.contextRatio !== undefined ? `${String(Math.round(decision.contextRatio * 100))}%` : "70%+";
         emitter.log(
@@ -941,64 +1073,57 @@ async function executeRun(
         );
       }
 
-      const persistHandoff = (reason: F.FillHandoffReason, remainingKinds: readonly string[]) =>
-        saveFrontierHandoff(
-          handoffCtx,
-          s,
-          input.scope,
-          Object.freeze({
-            runId,
-            producerId,
-            sessionNumber,
-            completedKinds: Object.freeze([...completedKinds]),
-            remainingKinds: Object.freeze([...remainingKinds]),
-            frontierKinds: Object.freeze([...remainingKinds]),
-            reason,
-            notes: buildHandoffNotes({
-              reason,
-              completedKinds,
-              remainingKinds,
-              modelNote: batch.handoff,
-              contextRatio: decision.contextRatio,
-            }),
-            commitSha: batch.commitSha || acc.sha,
-            updatedAt: rt.now(),
-            ...(decision.contextRatio !== undefined ? { contextRatio: decision.contextRatio } : {}),
-            totalTokens: sessionTokens,
-            turnsUsed: totalTurns,
-          }),
-        );
-
       const canContinueBudget =
         (maxTokens === undefined || maxTokens - budgetPool.spentTokens - budgetPool.reservedTokens > 0) &&
-        (maxTurns === undefined || maxTurns - budgetPool.spentTurns - budgetPool.reservedTurns > 0);
+        (maxTurns === undefined || maxTurns - budgetPool.spentTurns - budgetPool.reservedTurns > 0) &&
+        totalTurns < maxTurnsLimit;
 
-      if (decision.rotate && decision.stopReason && anyClosedInSession && canContinueBudget && !waveSig.aborted) {
+      if (decision.rotate && decision.stopReason && anyClosedInSession && canContinueBudget && !s.signal.aborted) {
         const remainingKinds = nextRemaining.map((n) => n.kind);
-        await persistHandoff(decision.stopReason, remainingKinds);
+        const saved = await persistHandoff(decision.stopReason, remainingKinds, {
+          modelNote: batch.handoff,
+          contextRatio: decision.contextRatio,
+          commitSha: batch.commitSha,
+          sessionTokens,
+        });
+        const where = saved ? "saved handoff to graph" : "handoff kept in run memory (graph write unavailable)";
         emitter.log(
           "info",
           p.id,
-          `Session ${String(sessionNumber)} rotated (${decision.stopReason}); saved handoff to graph for ${String(remainingKinds.length)} remaining kinds`,
+          `Session ${String(sessionNumber)} rotated (${decision.stopReason}); ${where} for ${String(remainingKinds.length)} remaining kinds`,
         );
         remaining = nextRemaining;
         continue;
       }
 
-      // If nodes remain without rotation (e.g. budget exhausted or single-shot partial), finalize them.
+      // If nodes remain without rotation (no progress, budget exhausted, or run aborted), never close them as done with empty batches.
       if (nextRemaining.length > 0) {
         const remainingKinds = nextRemaining.map((n) => n.kind);
         const reason: F.FillHandoffReason =
           decision.stopReason ?? (tokenBudgetExceeded ? "token_budget_exceeded" : "partial");
-        await persistHandoff(reason, remainingKinds);
+        const saved = await persistHandoff(reason, remainingKinds, {
+          modelNote: batch.handoff,
+          contextRatio: decision.contextRatio,
+          commitSha: batch.commitSha,
+          sessionTokens,
+        });
+        const where = saved ? "saved handoff to graph" : "handoff kept in run memory (graph write unavailable)";
+        const stopMsg = !anyClosedInSession
+          ? `Session made no progress before handoff (${reason}); cannot continue without looping`
+          : `Session stopped with unfinished kinds (${reason})`;
+        emitter.log("warn", p.id, `${stopMsg}; ${where}`, nextRemaining[0]?.id);
         for (const n of nextRemaining) {
-          const split = splitBatchForKinds(batch, n.kind !== "*" ? [n.kind] : expandedKinds, plannedKinds);
-          const res = await writeLock(() => execBatch(st, runId, `${runId}:${n.id}`, p, split.batch));
+          const res = FP.failProducerResult(p, `${runId}:${n.id}`, stopMsg, s.signal.aborted);
           FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
           finishNodeState(n.id, p, res);
         }
-      } else if (decision.stopReason === "context_limit_80" && !waveSig.aborted) {
-        await persistHandoff(decision.stopReason, []);
+      } else if (contextLimit80 && !s.signal.aborted) {
+        await persistHandoff("context_limit_80", [], {
+          modelNote: batch.handoff,
+          contextRatio: decision.contextRatio,
+          commitSha: batch.commitSha,
+          sessionTokens,
+        });
       }
       break;
     }
@@ -1102,10 +1227,21 @@ async function executeRun(
       }
       if (nodeMap.get(n.id)!.status === "pending" && inFlight.size < maxConcurrency) {
         if (n.requiresAi) {
-          const wave = collectAiWave(nodeMap, n.pluginId, done);
+          const isWaveNodeBlocked = (wn: F.FillPlanNode) => {
+            const wnDepKinds = new Set<string>();
+            for (const depId of wn.dependsOn) {
+              const dep = nodeMap.get(depId);
+              if (dep) wnDepKinds.add(dep.kind);
+            }
+            if (findFailedCrossRelation(wnDepKinds) || hasPendingCrossRelation(wnDepKinds)) return true;
+            const wnAlts = (wn.dependsOnAny ?? []).map((group) => group.map((id) => nodeMap.get(id)));
+            return !checkAlternativeRelations(wnAlts, wnDepKinds).ready;
+          };
+          const wave = collectAiWave(nodeMap, n.pluginId, done, isWaveNodeBlocked);
           const waveNodes = wave.length > 0 ? wave : [n];
+          // Synchronously reserve every node in the wave before runAiWave awaits loadFrontierHandoff.
           for (const wn of waveNodes) {
-            if (wn.status === "waiting") setNode(wn.id, { status: "pending" });
+            setNode(wn.id, { status: "running" });
           }
           const p = runAiWave(n.pluginId, waveNodes).finally(() => inFlight.delete(p));
           inFlight.add(p);

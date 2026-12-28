@@ -27,9 +27,7 @@ export function extractUsageSample(meta: unknown): A.AiUsageSample | undefined {
   });
 }
 export function extractContextWindow(u: Obj): A.AiContextWindow | undefined {
-  return isN(u.used) && isN(u.size) && u.size > 0
-    ? Object.freeze({ used: u.used, size: u.size })
-    : undefined;
+  return isN(u.used) && isN(u.size) && u.size > 0 ? Object.freeze({ used: u.used, size: u.size }) : undefined;
 }
 const textOf = (u: Obj) => {
   if (!isRec(u.content) || u.content.type !== "text" || typeof u.content.text !== "string")
@@ -56,8 +54,17 @@ const MAP: Record<
   usage_update: (u) => {
     const sample = extractUsageSample(u._meta);
     const contextWindow = extractContextWindow(u);
+    const draft: EventDraft | undefined =
+      sample || contextWindow
+        ? {
+            kind: "usage",
+            ...(sample ? { usage: sample } : {}),
+            ...(contextWindow ? { contextWindow } : {}),
+          }
+        : undefined;
     return {
-      ...(sample ? { draft: { kind: "usage", usage: sample }, sample } : {}),
+      ...(draft ? { draft } : {}),
+      ...(sample ? { sample } : {}),
       ...(contextWindow ? { contextWindow } : {}),
     };
   },
