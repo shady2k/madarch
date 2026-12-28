@@ -147,7 +147,7 @@ export function patchAdr(existing: AdrEntity, patch: JsonRecord, actor: string, 
     ...optCompat(patch, existing),
   });
 }
-function matchesAdr(adr: AdrEntity, input: AdrListInput): boolean {
+export function matchesAdr(adr: AdrEntity, input: AdrListInput): boolean {
   if (input.status !== undefined && adr.status !== input.status) return false;
   if (input.identifier !== undefined && adr.identifier !== input.identifier) return false;
   return input.tag === undefined || adr.tags.includes(input.tag);

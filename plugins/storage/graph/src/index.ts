@@ -71,22 +71,30 @@ async function readGraphRows(tx: StorageTx, graphId: string) {
   const { rows } = await tx.query(SQL.READ_SNAPSHOT, [graphId, null]);
   return rows[0]?.id === null ? [] : rows.map(toJustification);
 }
-function nodeLookup(
-  graphId: string,
-  nodeType: string,
-  nodeFields?: Parameters<NonNullable<GraphStorage["readNodes"]>>[3],
-) {
-  const nf = nodeFields?.map((p) => ({
+function normalizedFields(nodeFields: Parameters<NonNullable<GraphStorage["readNodes"]>>[3]) {
+  return nodeFields?.map((p) => ({
     f: p.field,
     v: p.ignoreCase ? p.value.trim().toLowerCase() : p.value.trim(),
     ic: Boolean(p.ignoreCase),
   }));
+}
+const pageParams = (page?: Parameters<NonNullable<GraphStorage["readNodes"]>>[4]) => [
+  page?.limit ?? null,
+  page?.afterId ?? null,
+];
+function nodeLookup(
+  graphId: string,
+  nodeType: string,
+  nodeFields?: Parameters<NonNullable<GraphStorage["readNodes"]>>[3],
+  page?: Parameters<NonNullable<GraphStorage["readNodes"]>>[4],
+) {
+  const nf = normalizedFields(nodeFields);
   const indexed = Boolean(nf?.length && nf.every((p) => p.v.length <= 256));
   const params =
     indexed && nf
       ? [graphId, nodeType, nf.map((p) => p.f), nf.map((p) => p.v), nf.map((p) => p.ic)]
       : [graphId, nodeType];
-  return [indexed ? SQL.SELECT_NODES_BY_FIELDS : SQL.SELECT_NODES, params] as const;
+  return [indexed ? SQL.SELECT_NODES_BY_FIELDS : SQL.SELECT_NODES, [...params, ...pageParams(page)]] as const;
 }
 function transactionReads(
   tx: StorageTx,
@@ -141,7 +149,7 @@ const isRolledBackError = (cause: unknown): cause is Error =>
   cause instanceof Error && (cause as { outcome?: unknown }).outcome === "rolled_back";
 const SQL_DATE =
   "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?(Z|[+-](0[0-9]|1[0-5]):[0-5][0-9])$";
-async function query(svc: Storage, sig: AbortSignal, sql: string, params: unknown[]) {
+async function query(svc: Storage, sig: AbortSignal, sql: string, params: readonly unknown[]) {
   const res = await svc.transaction(sig, async (tx) => (await tx.query(sql, params)).rows);
   if (res.outcome !== "committed") throw new Error("Graph read failed");
   return res.value;
@@ -162,13 +170,33 @@ function countMethods(svc: Storage): Pick<GraphStorage, "countNodes" | "countNod
   const count = createCounter(svc);
   return { countNodesWithRevision: count, countNodes: async (...args) => (await count(...args))?.counts };
 }
+type ReadRows = (signal: AbortSignal, sql: string, params: readonly unknown[]) => Promise<Justification[]>;
+function nodeReader(svc: Storage, read: ReadRows): NonNullable<GraphStorage["readNodes"]> {
+  return (scope, nodeType, signal, fields, page) => {
+    const { graphId } = scope;
+    if (nodeType === undefined) return readUntypedNodes(svc, read, scope, signal, fields);
+    return read(signal, ...nodeLookup(graphId, nodeType, fields, page));
+  };
+}
+function readUntypedNodes(
+  svc: Storage,
+  read: ReadRows,
+  scope: Parameters<GraphStorage["read"]>[0],
+  signal: AbortSignal,
+  fields: Parameters<NonNullable<GraphStorage["readNodes"]>>[3],
+) {
+  const key = fields?.[0];
+  return fields?.length === 1 && key && ["id", "key", "identifier"].includes(key.field) && !key.ignoreCase
+    ? read(signal, SQL.SELECT_NODES_BY_KEY, [scope.graphId, key.value.trim(), key.field])
+    : createSnapshotReader(svc)(scope, signal);
+}
 function createPgGraphStorage(
   svc: Storage,
   broker?: Queue,
   isEventRegistered?: (topic: string) => boolean,
   live?: PlatformEvents,
 ): GraphStorage {
-  const readTx = async (sig: AbortSignal, sql: string, params: unknown[]) =>
+  const readTx = async (sig: AbortSignal, sql: string, params: readonly unknown[]) =>
     (await query(svc, sig, sql, params)).map(toJustification);
   return {
     async transaction(scope, signal, work) {
@@ -181,9 +209,7 @@ function createPgGraphStorage(
     },
     read: createSnapshotReader(svc),
     ...countMethods(svc),
-    readNodes({ graphId }, nodeType, signal, nodeFields) {
-      return readTx(signal, ...nodeLookup(graphId, nodeType, nodeFields));
-    },
+    readNodes: nodeReader(svc, readTx),
     readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
     getByIds: (scope, ids, signal) =>
       ids.length ? readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]) : Promise.resolve([]),

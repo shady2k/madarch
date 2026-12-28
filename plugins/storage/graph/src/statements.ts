@@ -48,7 +48,8 @@ export const SELECT_NODES = `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE graph_id = $1 AND (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'
   AND fact #>> '{value,entityType}' = $2
-ORDER BY id`;
+AND ($4::text IS NULL OR id > $4)
+ORDER BY id LIMIT $3`;
 export const LOOKUP_INDEX_MIGRATION_ID = "graph.v1.schema.3";
 export const LOOKUP_INDEX_MIGRATION_CHECKSUM = "sha256:graph-v1-edge-and-field-indexes-3";
 export const LOOKUP_DDL = [
@@ -82,6 +83,10 @@ export const selectOrderedEdges = (
   incoming: boolean,
 ) => `${EDGE_ROWS} AND fact #>> '{value,${incoming ? "toId" : "fromId"}}' = $2
 AND fact #>> '{value,relationType}' = $3 AND fact #> '{value,active}' = 'true'::jsonb`;
+export const SELECT_NODES_BY_KEY = `
+SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
+WHERE graph_id = $1 AND fact->>'kind' = 'node' AND btrim(fact->'value'->>($3::text)) = $2
+ORDER BY id`;
 export const SELECT_NODES_BY_FIELDS = `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'
@@ -90,7 +95,8 @@ WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'
     FROM unnest($3::text[], $4::text[], $5::boolean[]) AS q(f, v, ic)
   )
   AND graph_id || '' = $1 AND (fact #>> '{value,entityType}') || '' = $2
-ORDER BY id`;
+AND ($7::text IS NULL OR id > $7)
+ORDER BY id LIMIT $6`;
 // Nonstandard timestamps stay on the portable Date.parse path rather than changing read semantics.
 export const COUNT_NODES = `
 WITH current_revision AS (

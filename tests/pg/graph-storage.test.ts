@@ -38,6 +38,37 @@ const support = (id: string, fact: unknown, validFrom = "2026-01-01T00:00:00Z") 
   value: { id, fact, validFrom },
 });
 
+void test("Postgres node pages advance through 30,000 rows in under 150 ms per page", async () => {
+  const sc = scope(`paging_${crypto.randomUUID()}`);
+  await withGraph("graph_page", 2, async (g) => {
+    await withStorage("graph_seed", 1, async (store) => {
+      const result = await store.transaction(NO_ABORT(), async (tx) => {
+        await tx.query(
+          `INSERT INTO madarch_graph_justifications (graph_id, id, fact, valid_from)
+          SELECT $1, 'node:' || lpad(i::text, 5, '0'),
+            jsonb_build_object('kind', 'node', 'value', jsonb_build_object('entityType', 'test', 'id', i)),
+            '2026-01-01T00:00:00Z' FROM generate_series(1, 30000) AS i`,
+          [sc.graphId],
+        );
+      });
+      assert.equal(result.outcome, "committed");
+    });
+    const query = { nodeType: "test", limit: 25, includeJustifications: true };
+    let cursor: string | undefined;
+    for (let step = 0; step < 4; step++) {
+      const start = performance.now();
+      const page = await g.read(sc, { ...query, ...(cursor ? { cursor } : {}) }, NO_ABORT());
+      const elapsed = performance.now() - start;
+      assert.ok(elapsed < 150, `page ${step + 1}: ${elapsed.toFixed(2)} ms`);
+      assert.equal(page.items.length, 25);
+      assert.equal((page.items[0] as { id: string }).id, `node:${String(step * 25 + 1).padStart(5, "0")}`);
+      assert.ok(page.cursor);
+      cursor = page.cursor;
+      console.info(`Graph page ${step + 1}: ${elapsed.toFixed(2)} ms`);
+    }
+  });
+});
+
 void test("postgresGraphStorage persists justifications, supports asOf, isolates graphId, and rolls back errors", async () => {
   const suffix = String(Date.now());
   const [g1, g2] = [scope(`g1_${suffix}`), scope(`g2_${suffix}`)];

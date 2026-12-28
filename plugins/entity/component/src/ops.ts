@@ -1,4 +1,5 @@
-import { withPage } from "@madarch/entity-runtime";
+import { isEntity } from "./store.ts";
+import { readOrderedList, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import { componentId, createOp } from "./fill-ops.ts";
@@ -19,7 +20,7 @@ import {
 import {
   COMPONENT_TYPE_RULE,
   buildComponentSummary,
-  filterComponents,
+  matchesComponent,
   patchComponent,
   projectComponent,
   searchComponents,
@@ -87,6 +88,22 @@ function getOp(rt: EntityRuntime): OperationSpec {
     };
   });
 }
+async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
+  const input = withPage(raw as Partial<ComponentListInput>);
+  const access = checkedScope(rt, ctx);
+  const types = ctx.principal.types;
+  if (types && !types.includes("*") && !types.includes("component")) return { items: [], total: 0 };
+  const result = await readOrderedList(
+    rt.backend,
+    access,
+    { nodeType: "component", limit: rt.pageSize },
+    rt.maxPages,
+    input,
+    (node) => (isEntity<ComponentEntity>(node, "component") && matchesComponent(node, input) ? node : undefined),
+  );
+  rt.assertActive();
+  return result;
+}
 function listOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "component.list",
@@ -114,11 +131,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
         incomingField: "incoming",
       },
     },
-    handler: async (raw, ctx) =>
-      filterComponents(
-        (await loadSnapshot<ComponentEntity>(rt, ctx, "component", true)).snapshot,
-        withPage(raw as Partial<ComponentListInput>),
-      ),
+    handler: (raw, ctx) => listEntities(rt, raw, ctx),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {

@@ -76,7 +76,7 @@ export function patchDiagram(existing: DiagramEntity, patch: JsonRecord, actor: 
     description: optString(patch, "description", true) ?? existing.description,
   });
 }
-function matchesDiagram(diagram: DiagramEntity, input: DiagramListInput): boolean {
+export function matchesDiagram(diagram: DiagramEntity, input: DiagramListInput): boolean {
   if (input.format !== undefined && diagram.format !== input.format) return false;
   return input.tag === undefined || diagram.tags.includes(input.tag);
 }

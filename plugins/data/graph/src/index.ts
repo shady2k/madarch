@@ -1,10 +1,23 @@
 import type { Plugin } from "@madarch/plugin-api";
-import { graph, GRAPH_EVENTS, graphStorage, type Graph, type GraphStorage } from "@madarch/contract-graph";
-import type { Justification as J, Page, Query, Scope } from "@madarch/contract-graph";
+import {
+  graph,
+  GRAPH_EVENTS,
+  GRAPH_DEFAULT_LIMIT,
+  GRAPH_MAX_LIMIT,
+  graphStorage,
+  type Graph,
+  type GraphStorage,
+} from "@madarch/contract-graph";
+import type { Justification as J, Query, Scope } from "@madarch/contract-graph";
 import { checkScope, write, type Fact } from "./write.ts";
 import { atomicGraphStorage } from "./atomic.ts";
 import { isVisible } from "./placement.ts";
-type CursorEntry = { readonly scopeKey: string; readonly offset: number };
+type CursorEntry = {
+  readonly scopeKey: string;
+  readonly offset: number;
+  readonly afterId?: string;
+  readonly at: number;
+};
 type FieldSpec = NonNullable<Query["nodeFields"]>[number];
 const isStr = (x: unknown): x is string => typeof x === "string";
 const nonempty = (x: unknown) => isStr(x) && x.length > 0;
@@ -32,24 +45,39 @@ function readByIds(st: GraphStorage, sc: Scope, ids: readonly string[], sig: Abo
 function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   if (q.ids !== undefined) return readByIds(st, sc, q.ids, sig);
   if (q.edgeEndpointId !== undefined && st.readEdges) return st.readEdges(sc, q.edgeEndpointId, sig);
-  if (q.nodeType !== undefined && st.readNodes) return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
+  if ((q.nodeType !== undefined || q.nodeFields !== undefined) && st.readNodes)
+    return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
   return st.read(sc, sig);
 }
-function offset(cs: Map<string, CursorEntry>, key: string, cur?: string) {
-  const saved = cur === undefined ? undefined : cs.get(cur);
-  if (cur !== undefined) cs.delete(cur);
-  if (cur !== undefined && saved?.scopeKey !== key) throw new Error("Invalid cursor");
-  return saved?.offset ?? 0;
-}
-function paginate(cs: Map<string, CursorEntry>, sc: Scope, q: Query, rows: readonly unknown[]): Page {
-  if (q.limit !== undefined && (!Number.isInteger(q.limit) || q.limit <= 0)) throw new Error("Invalid limit");
-  const key = JSON.stringify([sc.graphId, sc.subject, sc.revision, q.nodeType, q.edgeEndpointId, q.nodeFields]);
-  const start = offset(cs, key, q.cursor);
-  const end = q.limit === undefined ? rows.length : start + q.limit;
-  if (end >= rows.length) return { items: rows.slice(start) };
-  const cursor = crypto.randomUUID();
-  cs.set(cursor, { scopeKey: key, offset: end });
-  return { cursor, items: rows.slice(start, end) };
+const continuation = (afterId?: string) => (afterId === undefined ? {} : { afterId });
+const pageReader = (st: GraphStorage, q: Query) =>
+  q.ids || q.edgeEndpointId || q.nodeType === undefined ? undefined : st.readNodes?.bind(st);
+
+async function readNodePage(
+  st: GraphStorage,
+  sc: Scope,
+  q: Query,
+  sig: AbortSignal,
+  limit: number,
+  at: number,
+  afterId?: string,
+) {
+  const read = pageReader(st, q);
+  if (!read) return undefined;
+  const rows: J[] = [];
+  while (rows.length <= limit) {
+    const wanted = limit + 1 - rows.length;
+    const batch = await read(sc, q.nodeType, sig, q.nodeFields, {
+      limit: wanted,
+      ...continuation(afterId),
+    });
+    if (batch.length > wanted || batch.some((item) => item.id === afterId)) return undefined;
+    rows.push(...batch.filter((item) => matchesRead(item, q, at)));
+    if (batch.length < wanted) break;
+    const next = batch.at(-1)?.id;
+    afterId = next;
+  }
+  return rows;
 }
 const matchAll = (f: Fact, q: Query) =>
   f?.kind !== "overlay" && mNode(f, q.nodeType) && mEdge(f, q.edgeEndpointId) && mFields(f, q.nodeFields);
@@ -60,19 +88,71 @@ function runScoped<T>(sc: Scope, sig: AbortSignal, fn: () => Promise<T>): Promis
   sig.throwIfAborted();
   return fn().then((out) => (sig.throwIfAborted(), out));
 }
+const matchesRead = (item: J, q: Query, at: number) =>
+  isVisible(item, at) && (matchOverlay(item, q) || matchAll(unwrap(item) as Fact, q));
+
+type Cursors = Map<string, CursorEntry>;
+const cursorKey = (sc: Scope, q: Query) =>
+  JSON.stringify([
+    sc.graphId,
+    sc.subject,
+    sc.revision,
+    q.ids,
+    q.nodeType,
+    q.edgeEndpointId,
+    q.nodeFields,
+    q.asOf,
+    q.includeJustifications,
+  ]);
+const readTime = (asOf?: string) => (asOf === undefined ? Date.now() : Date.parse(asOf));
+function cursorPosition(cs: Cursors, cursor: string | undefined, key: string) {
+  if (cursor === undefined) return undefined;
+  const saved = cs.get(cursor);
+  if (saved?.scopeKey !== key) throw new Error("Invalid cursor");
+  return saved;
+}
+function pageLimit(limit?: number) {
+  if (limit !== undefined && (!Number.isInteger(limit) || limit <= 0)) throw new Error("Invalid limit");
+  return Math.min(limit ?? GRAPH_DEFAULT_LIMIT, GRAPH_MAX_LIMIT);
+}
+function pagePosition(cs: Cursors, sc: Scope, q: Query) {
+  const limit = pageLimit(q.limit);
+  const key = cursorKey(sc, q);
+  const saved = cursorPosition(cs, q.cursor, key);
+  const at = saved?.at ?? readTime(q.asOf);
+  const start = saved?.offset ?? 0;
+  return { limit, key, at, start, afterId: saved?.afterId };
+}
+
+function finishPage(cs: Cursors, q: Query, rows: J[], position: CursorEntry, limit: number, keyset: boolean) {
+  if (q.cursor) cs.delete(q.cursor);
+  const page = rows.slice(0, limit);
+  const items = structuredClone(q.includeJustifications ? page : page.map(unwrap));
+  const last = page.at(-1);
+  if (rows.length <= limit || !last) return { items };
+  const cursor = crypto.randomUUID();
+  cs.set(cursor, { ...position, ...(keyset ? { afterId: last.id } : {}) });
+  return { items, cursor };
+}
+
+async function readPage(st: GraphStorage, cs: Cursors, sc: Scope, q: Query, sig: AbortSignal) {
+  checkQuery(q);
+  const { limit, key, at, start, afterId } = pagePosition(cs, sc, q);
+  const nodes = await runScoped(sc, sig, () => readNodePage(st, sc, q, sig, limit, at, afterId));
+  const rows =
+    nodes ??
+    (await runScoped(sc, sig, () => readRows(st, sc, q, sig)))
+      .filter((item) => matchesRead(item, q, at))
+      .slice(start, start + limit + 1);
+  return finishPage(cs, q, rows, { scopeKey: key, at, offset: start + limit }, limit, nodes !== undefined);
+}
+
 function createBackend(storage: GraphStorage, allows: Parameters<typeof write>[1]): Graph {
   const cs = new Map<string, CursorEntry>();
   const { atomic, storage: st, inAtomic } = atomicGraphStorage(storage);
   return {
     atomic,
-    async read(sc, q, sig) {
-      checkQuery(q);
-      const items = await runScoped(sc, sig, () => readRows(st, sc, q, sig));
-      const at = q.asOf === undefined ? Date.now() : Date.parse(q.asOf);
-      const vis = items.filter((i) => isVisible(i, at) && (matchOverlay(i, q) || matchAll(unwrap(i) as Fact, q)));
-      const page = paginate(cs, sc, q, q.includeJustifications ? vis : vis.map(unwrap));
-      return Object.isFrozen(items) ? structuredClone(page) : page;
-    },
+    read: (sc, q, sig) => readPage(st, cs, sc, q, sig),
     countNodes: (sc, types, at, sig) => runScoped(sc, sig, () => Promise.resolve(st.countNodes?.(sc, types, at, sig))),
     countNodesWithRevision: (sc, types, at, sig) =>
       runScoped(sc, sig, () => Promise.resolve(st.countNodesWithRevision?.(sc, types, at, sig))),
