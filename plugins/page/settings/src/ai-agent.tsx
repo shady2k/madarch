@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
 import type {
   UiButtonProps,
+  UiBadgeProps,
   UiChoiceMenuProps,
   UiComponentContext,
   UiFormFieldProps,
@@ -21,24 +22,19 @@ const read = "ai.settings.policy.get";
 const write = "ai.settings.policy.update";
 export function AiAgentSection({ context }: { readonly context: UiComponentContext }): ReactElement {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const Button = context.component<UiButtonProps>("ui.button");
+  const Badge = context.component<UiBadgeProps>("ui.badge");
   const state = useAgentSettings(context);
   if (state.initial === "loading") return <p role="status">{t("ai-loading-settings")}</p>;
   if (state.initial === "error" || state.profiles.length === 0)
-    return (
-      <section className={SECTION_CLS}>
-        <Header variant="section" title={t("ai-agent")} />
-        <p className="text-small text-muted">
-          {t(state.initial === "error" ? "ai-load-error" : "ai-agent-unconfigured")}
-        </p>
-        <Button type="button" variant="outline" size="sm" onClick={state.retry}>
-          {t("ai-agent-retry")}
-        </Button>
-      </section>
-    );
+    return <AgentUnavailable context={context} state={state} />;
   return (
     <section className={SECTION_CLS} data-testid="ai-agent-settings">
-      <Header variant="section" title={t("ai-agent")} description={t("ai-agent-desc")} />
+      <Header
+        variant="section"
+        title={t("ai-agent")}
+        badgePosition="inline"
+        badge={state.config ? <Badge variant="arch">{t("ai-connected")}</Badge> : undefined}
+      />
       <AgentEnabled context={context} state={state} />
       <div className="mt-4 grid gap-5">
         <div className="grid content-start gap-2 border-t pt-3">
@@ -49,9 +45,28 @@ export function AiAgentSection({ context }: { readonly context: UiComponentConte
         <div className="grid content-start gap-2 border-t pt-3">
           <Header variant="section" title={t("ai-session-limits")} />
           <AgentPolicyFields context={context} state={state} />
+          <p className="text-small text-muted">{t("ai-limit-hint")}</p>
         </div>
       </div>
       <AgentActions context={context} state={state} />
+    </section>
+  );
+}
+
+function AgentUnavailable({ context, state }: { context: UiComponentContext; state: SettingsState }): ReactElement {
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const failed = state.initial === "error";
+  return (
+    <section className={SECTION_CLS}>
+      <Header variant="section" title={t("ai-agent")} />
+      <div className="mt-4 grid justify-items-start gap-3 border-t border-[var(--border-subtle)] pt-4">
+        <Header variant="section" title={t(failed ? "ai-load-error" : "ai-empty-title")} />
+        {!failed && <p className="max-w-xl text-small text-muted">{t("ai-empty-instructions")}</p>}
+        <Button type="button" variant="outline" size="sm" onClick={state.retry}>
+          {t("ai-agent-retry")}
+        </Button>
+      </div>
     </section>
   );
 }
@@ -69,7 +84,7 @@ function AgentChoices({
   const opts = (values: readonly { value: string; label?: string }[] = []) =>
     values.map((v) => ({ value: v.value, label: v.label ?? v.value }));
   return (
-    <>
+    <div className="grid gap-3 min-[901px]:grid-cols-[repeat(3,minmax(0,1fr))]">
       <ProfileChoice context={context} profiles={profiles} profileId={profileId} setProfileId={setProfileId} />
       <Field label={t("ai-model")}>
         <Choice
@@ -91,7 +106,7 @@ function AgentChoices({
           {...(loading ? { loadingLabel: t("ai-loading-levels") } : {})}
         />
       </Field>
-    </>
+    </div>
   );
 }
 
@@ -128,7 +143,7 @@ function AgentPolicyFields({ context, state }: { context: UiComponentContext; st
   const Input = context.component<UiInputProps>("ui.input");
   return (
     <div className="grid gap-3 lg:grid-cols-2">
-      <Field label={t("ai-timeout")}>
+      <Field data-field-layout="compact" label={t("ai-timeout")}>
         <Input
           type="number"
           value={state.timeout}
@@ -137,7 +152,7 @@ function AgentPolicyFields({ context, state }: { context: UiComponentContext; st
           }}
         />
       </Field>
-      <Field label={t("ai-turns")}>
+      <Field data-field-layout="compact" label={t("ai-turns")}>
         <Input
           type="number"
           value={state.turns}
