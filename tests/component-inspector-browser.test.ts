@@ -196,7 +196,7 @@ async function checkActiveTabSpacing(page: CdpPage) {
     `(() => {
       const panel = document.querySelector('[data-testid="component-inspector"]');
       const tabs = panel.querySelector('[role="tablist"]');
-      const sections = [...panel.querySelectorAll('[data-testid="component-inspector-columns"] > section ul')];
+      const sections = [...panel.querySelectorAll('[data-testid="component-inspector-columns"] > section')];
       const active = sections.find((section) => getComputedStyle(section).display !== 'none');
       const heading = active.querySelector('h2');
       return {
