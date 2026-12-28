@@ -295,6 +295,7 @@ void test("audit omits unresolved, cyclic and overly deep reference branches", (
   );
   const schema = {
     type: "object",
+    additionalProperties: false,
     definitions: { ...definitions, cycle: ref("loop"), loop: ref("cycle") },
     properties: {
       shallow: ref("step22"),
