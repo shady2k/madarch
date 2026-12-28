@@ -131,26 +131,6 @@ function EventLinks({ context, event, item, names }: EventLinksProps) {
   );
 }
 
-function CodeBlock({
-  context,
-  code,
-  title,
-}: {
-  context: UiComponentContext;
-  code: string;
-  title: string;
-}): ReactElement {
-  if (context.hasReactComponent?.("ui.code-frame")) {
-    const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
-    return <CodeFrame code={code} title={title} language="json" />;
-  }
-  if (context.hasReactComponent?.("ui.technical-text")) {
-    const TechnicalText = context.component<UiTechnicalTextProps>("ui.technical-text");
-    return <TechnicalText className="max-w-full p-3">{code}</TechnicalText>;
-  }
-  return <pre className="m-0 max-w-full overflow-x-auto p-3 font-mono text-code">{code}</pre>;
-}
-
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -179,17 +159,27 @@ export function ResponseCard({
   const meta = receiptResponseMeta(event);
   if (!meta) return null;
   const Alert = context.component<UiAlertProps>("ui.alert");
+  const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
   return (
     <section className="flex min-w-0 flex-col gap-2" data-testid="receipt-response-card">
       <h2 className="m-0 text-sm font-medium text-ink">{t("response-title")}</h2>
       {meta.notice ? <Alert>{meta.notice}</Alert> : null}
-      <CodeBlock context={context} code={meta.code} title="json · response" />
+      <CodeFrame code={meta.code} title="json · response" language="json" />
     </section>
   );
 }
 
 function EventPayload({ context, event }: { context: UiComponentContext; event: EventItem }): ReactElement {
-  return <CodeBlock context={context} code={JSON.stringify(event, null, 2)} title={t("technical-json")} />;
+  const source = JSON.stringify(event, null, 2);
+  if (context.hasReactComponent?.("ui.code-frame")) {
+    const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
+    return <CodeFrame code={source} title={t("technical-json")} language="json" />;
+  }
+  if (context.hasReactComponent?.("ui.technical-text")) {
+    const TechnicalText = context.component<UiTechnicalTextProps>("ui.technical-text");
+    return <TechnicalText className="max-w-full p-3">{source}</TechnicalText>;
+  }
+  return <pre className="m-0 max-w-full overflow-x-auto p-3 font-mono text-code">{source}</pre>;
 }
 
 function EventCard({

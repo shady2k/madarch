@@ -355,7 +355,6 @@ async function mountResponseCard(event: {
       renderBlock: () => document.createElement("div"),
       renderComponent: () => Promise.resolve(document.createElement("div")),
       component: lookup,
-      hasReactComponent: (id) => id === "ui.code-frame",
     });
     await Promise.resolve();
   });

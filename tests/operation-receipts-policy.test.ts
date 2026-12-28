@@ -325,6 +325,38 @@ void test("receipt response redacts only sensitive fields and auth.* one-time co
   });
 });
 
+void test("receipt response preserves non-secret fields, formatted JSON strings, and shared references", () => {
+  const formattedJson = '{\n  "title": "Alpha",\n  "tokenType": "Bearer",\n  "secretCount": 0\n}';
+  const formattedWithSecret = '{\n  "title": "Alpha",\n  "token": "secret-tok"\n}';
+  const shared = { status: "ok", tokenType: "jwt" };
+  const cyclic: Record<string, unknown> = { name: "root" };
+  cyclic.self = cyclic;
+
+  const res = redactResponseValue(
+    {
+      tokenType: "Bearer",
+      secretCount: 3,
+      note: 'tokenType: "Bearer", secretCount=0',
+      formattedJson,
+      formattedWithSecret,
+      before: shared,
+      after: shared,
+      cyclic,
+    },
+    "task.get",
+  );
+  assert.deepEqual(res.body, {
+    tokenType: "Bearer",
+    secretCount: 3,
+    note: 'tokenType: "Bearer", secretCount=0',
+    formattedJson,
+    formattedWithSecret: '{\n  "title": "Alpha",\n  "token": "[REDACTED]"\n}',
+    before: { status: "ok", tokenType: "jwt" },
+    after: { status: "ok", tokenType: "jwt" },
+    cyclic: { name: "root", self: "[Circular]" },
+  });
+});
+
 void test("receipt response truncates oversized bodies with valid UTF-8 preview", async () => {
   const built = await buildReceipt(
     {
