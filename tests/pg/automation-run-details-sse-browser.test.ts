@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer, type CdpPage } from "../ui-browser-cdp.test.ts";
+import { startInProcessRunServer, type InProcessRunServer } from "./automation-run-details-lifecycle-server.ts";
 import { NO_ABORT, PG_URL, withStorage } from "./pg-helpers.ts";
 
 type SseEntry = { readonly event: string; readonly topic?: string; readonly payload?: unknown };
@@ -188,6 +189,200 @@ async function verifyRunDetailsLive(
   await waitForCancelledStatus(page, sseEvents, runId, token, beforeRunGetCount);
 }
 
+async function waitForSseTopic(sseEvents: SseEntry[], runId: string, topic: string): Promise<void> {
+  const until = Date.now() + 15_000;
+  while (Date.now() < until) {
+    if (hasRunTopic(sseEvents, runId, [topic])) return;
+    await Bun.sleep(100);
+  }
+  assert.fail(`timed out waiting for SSE topic ${topic} for run ${runId}`);
+}
+
+async function waitForLifecycleStep(
+  page: CdpPage,
+  sseEvents: SseEntry[],
+  runId: string,
+  topic: string,
+  token: string,
+  previousCount: number,
+  checkJs: string,
+): Promise<number> {
+  await waitForSseTopic(sseEvents, runId, topic);
+  await page.waitFor(checkJs, 10_000);
+  assert.equal(hasRunTopic(sseEvents, runId, [topic]), true);
+  assert.equal(await page.evalJs<string>("window.__noReloadToken"), token);
+  const nextCount = await countRunGetRequests(page);
+  assert.ok(
+    nextCount > previousCount,
+    `expected new automation.run.get after ${topic} (${String(previousCount)} -> ${String(nextCount)})`,
+  );
+  return nextCount;
+}
+
+async function openQueuedLifecycleRun(
+  server: InProcessRunServer,
+  page: CdpPage,
+  rule: { workspaceId: string; ruleId: string; revision: string; principalId: string },
+  runId: string,
+): Promise<{ token: string; runGetCount: number; startedAt: string }> {
+  const startedAt = new Date().toISOString();
+  await server.withStore((store) =>
+    store.queueRun(
+      {
+        workspaceId: rule.workspaceId,
+        runId,
+        ruleId: rule.ruleId,
+        ruleRevision: rule.revision,
+        name: rule.ruleId,
+        principalId: rule.principalId,
+        status: "queued",
+        startedAt,
+        trigger: { kind: "manual" },
+      },
+      () => Promise.resolve(),
+      NO_ABORT(),
+    ),
+  );
+  await page.navigate(`${server.url}/?sse-lifecycle=1#automations/fill-from-sources/runs/${runId}`);
+  await page.waitFor(
+    `Boolean(document.body?.innerText?.includes(${JSON.stringify(runId)})) && document.querySelector(${JSON.stringify(BADGE_SELECTOR)})?.textContent?.trim() === "В очереди"`,
+    15_000,
+  );
+  assert.equal(await readStatusBadge(page), "В очереди");
+  const token = `tok-ok-${String(Date.now())}`;
+  await page.evalJs(`window.__noReloadToken = ${JSON.stringify(token)}`);
+  const runGetCount = await countRunGetRequests(page);
+  assert.ok(runGetCount >= 1);
+  return { token, runGetCount, startedAt };
+}
+
+async function assertStartedStep(
+  server: InProcessRunServer,
+  page: CdpPage,
+  sseEvents: SseEntry[],
+  ctx: { workspaceId: string; runId: string; token: string; count: number },
+): Promise<number> {
+  await server.withStore((store) => store.claimRun(ctx.workspaceId, ctx.runId, NO_ABORT()));
+  const next = await waitForLifecycleStep(
+    page,
+    sseEvents,
+    ctx.runId,
+    "automation.run.started",
+    ctx.token,
+    ctx.count,
+    `document.querySelector(${JSON.stringify(BADGE_SELECTOR)})?.textContent?.trim() === "Выполняется"`,
+  );
+  assert.equal(await readStatusBadge(page), "Выполняется");
+  return next;
+}
+
+async function assertProgressStep(
+  server: InProcessRunServer,
+  page: CdpPage,
+  sseEvents: SseEntry[],
+  ctx: { workspaceId: string; runId: string; token: string; count: number },
+): Promise<number> {
+  await server.withStore((store) =>
+    store.appendProgress(
+      ctx.workspaceId,
+      ctx.runId,
+      { sequence: 0, at: new Date().toISOString(), kind: "progress", value: { phase: "executing" } },
+      NO_ABORT(),
+    ),
+  );
+  return waitForLifecycleStep(
+    page,
+    sseEvents,
+    ctx.runId,
+    "automation.run.progress",
+    ctx.token,
+    ctx.count,
+    `Boolean(document.body?.innerText?.includes("Выполнение"))`,
+  );
+}
+
+async function assertFinishedStep(
+  server: InProcessRunServer,
+  page: CdpPage,
+  sseEvents: SseEntry[],
+  ctx: {
+    rule: { workspaceId: string; ruleId: string; revision: string; principalId: string };
+    runId: string;
+    startedAt: string;
+    token: string;
+    count: number;
+  },
+): Promise<void> {
+  await server.withStore((store) =>
+    store.finishRun(
+      {
+        workspaceId: ctx.rule.workspaceId,
+        runId: ctx.runId,
+        ruleId: ctx.rule.ruleId,
+        ruleRevision: ctx.rule.revision,
+        name: ctx.rule.ruleId,
+        principalId: ctx.rule.principalId,
+        status: "completed",
+        startedAt: ctx.startedAt,
+        finishedAt: new Date().toISOString(),
+        trigger: { kind: "manual" },
+      },
+      NO_ABORT(),
+    ),
+  );
+  await waitForLifecycleStep(
+    page,
+    sseEvents,
+    ctx.runId,
+    "automation.run.finished",
+    ctx.token,
+    ctx.count,
+    `document.querySelector(${JSON.stringify(BADGE_SELECTOR)})?.textContent?.trim() === "Выполнено"`,
+  );
+  assert.equal(await readStatusBadge(page), "Выполнено");
+}
+
+async function advanceLifecycleSteps(
+  server: InProcessRunServer,
+  page: CdpPage,
+  sseEvents: SseEntry[],
+  rule: { workspaceId: string; ruleId: string; revision: string; principalId: string },
+  runId: string,
+  startedAt: string,
+  token: string,
+  initialCount: number,
+): Promise<void> {
+  const { workspaceId } = rule;
+  const startedCount = await assertStartedStep(server, page, sseEvents, {
+    workspaceId,
+    runId,
+    token,
+    count: initialCount,
+  });
+  const progressCount = await assertProgressStep(server, page, sseEvents, {
+    workspaceId,
+    runId,
+    token,
+    count: startedCount,
+  });
+  await assertFinishedStep(server, page, sseEvents, { rule, runId, startedAt, token, count: progressCount });
+}
+
+async function verifySuccessfulLifecycleLive(
+  server: InProcessRunServer,
+  page: CdpPage,
+  sseEvents: SseEntry[],
+): Promise<void> {
+  const rules = (await server.invoke("automation.rule.list", {})) as {
+    items: readonly { workspaceId: string; ruleId: string; revision: string; principalId: string }[];
+  };
+  const rule = rules.items.find((item) => item.ruleId === "fill-from-sources");
+  assert.ok(rule);
+  const runId = `sse-ok-${crypto.randomUUID()}`;
+  const { token, runGetCount, startedAt } = await openQueuedLifecycleRun(server, page, rule, runId);
+  await advanceLifecycleSteps(server, page, sseEvents, rule, runId, startedAt, token, runGetCount);
+}
+
 void test(
   "Run Details re-reads and updates over real HTTP /api/ui/events SSE without page reload",
   { timeout: 90_000 },
@@ -208,6 +403,35 @@ void test(
       page = await launchCdpPage();
       await signInRussian(page, server.url);
       await verifyRunDetailsLive(server, page, sseEvents);
+    } finally {
+      sseAbort.abort();
+      await sseTask;
+      await page?.close();
+      await server.stop();
+    }
+  },
+);
+
+void test(
+  "Run Details updates through started, progress, and completed over real HTTP /api/ui/events SSE without page reload",
+  { timeout: 90_000 },
+  async () => {
+    const server = await startInProcessRunServer(PG_URL);
+    const sseAbort = new AbortController();
+    const sseEvents: SseEntry[] = [];
+    let sseTask: Promise<void> | undefined;
+    let page: CdpPage | undefined;
+    try {
+      await server.invoke("workspace.create", {
+        name: "SSE Run Lifecycle",
+        id: `sse-lifecycle-${crypto.randomUUID()}`,
+        template: "product-management",
+      });
+      await server.invoke("automation.rule.ensure-defaults", {});
+      sseTask = startSseTap(server.url, sseAbort.signal, sseEvents).catch(() => undefined);
+      page = await launchCdpPage();
+      await signInRussian(page, server.url);
+      await verifySuccessfulLifecycleLive(server, page, sseEvents);
     } finally {
       sseAbort.abort();
       await sseTask;
