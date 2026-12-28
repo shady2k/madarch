@@ -152,3 +152,5 @@ export {
 export function loadDomainPack(artifact: CompiledDomainPackArtifact): LoadedDomainPack {
   return loadDomainPackWith(artifact, defineEntity);
 }
+
+export { describeRelationIndex } from "./schema.ts";

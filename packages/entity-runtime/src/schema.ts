@@ -260,31 +260,35 @@ export function describeDependencies(s: Pick<EntitySchema, "keyEdge" | "relation
     });
   return { root: !dependencies.length, dependencies };
 }
-function describeRelations(s: EntitySchema, dag: EntityDependencies) {
+type RelationSchema = Pick<EntitySchema, "prefix" | "relations" | "keyEdge">;
+
+function relationDeclaration(s: RelationSchema) {
   const endpoints = Object.fromEntries(
     Object.entries(s.relations.endpoints ?? {}).map(([name, [from, to]]) => [name, { from, to }]),
   );
-  const { outgoing, inverse } = normalizeEntityRelations([
-    {
-      kind: s.prefix,
-      endpoints,
-      parents: dag.dependencies.map(({ relationType, targets, requiredForFillOnly }) => ({
-        relation: relationType,
-        targets,
-        fillOnly: requiredForFillOnly,
-      })),
-    },
-  ]);
-  return { outgoing: outgoing.get(s.prefix) ?? [], inverse: inverse.get(s.prefix) ?? [] };
+  return {
+    kind: s.prefix,
+    endpoints,
+    parents: describeDependencies(s).dependencies.map(({ relationType, targets, requiredForFillOnly }) => ({
+      relation: relationType,
+      targets,
+      fillOnly: requiredForFillOnly,
+    })),
+  };
+}
+
+export function describeRelationIndex(schemas: readonly RelationSchema[]) {
+  return normalizeEntityRelations(schemas.map(relationDeclaration));
 }
 
 export const schemaView = (s: EntitySchema) => {
   const dag = describeDependencies(s);
+  const { outgoing, inverse } = describeRelationIndex([s]);
   return Object.freeze({
     ...structuredClone(s),
     catalogSources: (s.sources ?? []).map((id) => ({ id, ...catalogSources[id] })),
     dag,
-    directedRelations: describeRelations(s, dag),
+    directedRelations: { outgoing: outgoing.get(s.prefix) ?? [], inverse: inverse.get(s.prefix) ?? [] },
     baseAttributes: entityBaseAttributes,
     individualAttributes: Object.keys(s.fields).filter(
       (name) => name !== s.titleField && name !== s.summaryField && !(s.idPrefix && name === "identifier"),
