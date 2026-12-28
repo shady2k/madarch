@@ -97,6 +97,21 @@ async function evidenceWrites(via: string, name: string, sourceId: string, evide
     },
   ];
 }
+async function assertBatchReceipt(ops: Operations, name: string) {
+  const receipts = (await ops.invoke("events.list", { topic: "operation.receipt" })) as {
+    items: Array<{ payload: Record<string, unknown> }>;
+  };
+  assert.ok(
+    receipts.items.some(
+      ({ payload }) =>
+        payload.operation === "graph.apply-evidence" &&
+        payload.outcome === "committed" &&
+        JSON.stringify(payload.args).includes(name),
+    ),
+    "expected the committed graph.apply-evidence receipt to retain its write inputs",
+  );
+}
+
 async function assertClientBatch(
   ops: Operations,
   host: ReturnType<typeof prodKernel>["host"],
@@ -133,6 +148,7 @@ async function assertClientBatch(
   });
   assert.equal(((await ops.invoke("statement.list", {})) as { total: number }).total, via === "cli" ? 0 : 1);
   assert.deepEqual(await client.invoke("graph.apply-evidence", { writes }), { outcome: "committed" });
+  await assertBatchReceipt(ops, name);
 }
 
 void test("client batches roll back a verified parent when their last fact lacks evidence", { timeout: 20000 }, () =>
