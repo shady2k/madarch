@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "dependencies",
   prefix: "contract",
+  sources: ["openapi.3.1.1", "asyncapi.3.0.0"],
   catalogId: "local.interface-contract",
   kind: "code.contract",
   title: t("title"),
