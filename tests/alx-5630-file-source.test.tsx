@@ -4,6 +4,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { UiComponentContext, UiObjectCardContext } from "../packages/contracts/ui/src/index.ts";
 import {
   operationRegistry,
@@ -14,6 +17,7 @@ import {
 } from "../packages/contracts/operations/src/index.ts";
 import { gitSource } from "../packages/contracts/source/src/index.ts";
 import { createGitSource } from "../plugins/source/git/src/index.ts";
+import { readFiles } from "../plugins/source/git/src/blobs.ts";
 import { createFileSource, type FileSourceRepositoryResolver } from "../plugins/platform/file-source/src/index.ts";
 import { matchConnection, repositoryResolver } from "../apps/madarch/src/fill.ts";
 import { MAX_BLOB_BYTES, MAX_TEXT_BYTES, paginateText } from "../plugins/platform/file-source/src/paginate.ts";
@@ -462,4 +466,122 @@ test("ALX-5630 mergeFileSourcePage preserves trailing empty line on its own page
   expect(state.lines.length).toBe(101);
   expect(state.lines[100]).toEqual({ number: 101, text: "" });
   expect(state.lines.map((line) => line.text).join("\n")).toBe(source);
+});
+
+test("ALX-5630 matchConnection rejects non-empty invalid URL instead of matching by name", () => {
+  const remoteUrl = "https://github.com/example/my-repo.git";
+  const connections = [
+    { id: "conn-1", type: gitSource.name, location: remoteUrl, inspection: { title: "repo", url: remoteUrl } },
+  ];
+  const on = (_ws: string, type: string) => type === gitSource.name;
+  expect(matchConnection(connections, "ws-1", on, { name: "repo", url: "not-a-valid-url" })).toBeUndefined();
+  expect(matchConnection(connections, "ws-1", on, { name: "repo", url: "file:///tmp/repo" })).toBeUndefined();
+  expect(
+    matchConnection(connections, "ws-1", on, { name: "repo", url: "git@github.com:example/my-repo.git" }),
+  ).toBeUndefined();
+  expect(matchConnection(connections, "ws-1", on, { name: "repo", url: null })?.id).toBe("conn-1");
+  expect(matchConnection(connections, "ws-1", on, { name: "repo", url: "   " })?.id).toBe("conn-1");
+});
+
+test("ALX-5630 readFiles omits oversized exactPath by default and exposes tooLarge only when opted in", async () => {
+  const big = Buffer.alloc(MAX_BLOB_BYTES + 1024, "z");
+  const { dir, commitSha } = makeTempGitRepo({ "big.txt": big });
+  const signal = new AbortController().signal;
+  const defaultFiles = await readFiles(dir, commitSha, { exactPath: "big.txt", include: ["big.txt"] }, signal);
+  expect(defaultFiles).toEqual([]);
+  const optInFiles = await readFiles(
+    dir,
+    commitSha,
+    { exactPath: "big.txt", include: ["big.txt"], includeTooLarge: true },
+    signal,
+  );
+  expect(optInFiles.length).toBe(1);
+  expect(optInFiles[0]).toMatchObject({ path: "big.txt", bytes: big.length, content: "", digest: "", tooLarge: true });
+});
+
+function makeRevisionSwitchInvoke(calls: Array<{ lineStart: number }>) {
+  const sha1 = "1111111111111111111111111111111111111111";
+  const sha2 = "2222222222222222222222222222222222222222";
+  const base = { status: "found", path: "a.ts", totalLines: 2 };
+  const responses = [
+    {
+      ...base,
+      commitSha: sha1,
+      lineStart: 1,
+      lineEnd: 1,
+      text: "const v = 1;",
+      truncated: true,
+      continuation: { lineStart: 2 },
+    },
+    { ...base, commitSha: sha2, lineStart: 2, lineEnd: 2, text: "const stale = true;", truncated: false },
+    { ...base, commitSha: sha2, lineStart: 1, lineEnd: 2, text: "const v = 2;\nconst fresh = true;", truncated: false },
+  ];
+  return (_op: string, input: unknown) => {
+    calls.push({ lineStart: (input as { lineStart: number }).lineStart });
+    return Promise.resolve(responses[Math.min(calls.length - 1, responses.length - 1)]);
+  };
+}
+
+function makeRevisionSwitchContext(calls: Array<{ lineStart: number }>): UiComponentContext {
+  const components: Record<string, unknown> = {
+    "ui.stack": ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+    "ui.text": ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+    "ui.skeleton": () => <div data-skeleton="" />,
+    "ui.alert": ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+    "ui.button": ({
+      children,
+      onClick,
+      disabled,
+    }: {
+      children?: ReactNode;
+      onClick?: () => void;
+      disabled?: boolean;
+    }) => (
+      <button type="button" disabled={disabled} onClick={onClick}>
+        {children}
+      </button>
+    ),
+    "ui.code-frame": ({ lines }: { lines: Array<{ number: number; text: string }> }) => (
+      <pre>{lines.map((l) => `${String(l.number)}:${l.text}`).join("\n")}</pre>
+    ),
+  };
+  return {
+    signal: new AbortController().signal,
+    invoke: makeRevisionSwitchInvoke(calls),
+    objectCard: { id: "f-1" },
+    component: (name: string) => components[name],
+  } as unknown as UiComponentContext;
+}
+
+test("ALX-5630 FileSourceComponent restarts from page 1 when commitSha changes during load more", async () => {
+  if (typeof document === "undefined") GlobalRegistrator.register();
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+  const calls: Array<{ lineStart: number }> = [];
+  const ctx = makeRevisionSwitchContext(calls);
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root: Root = createRoot(container);
+  try {
+    await act(() => {
+      root.render(<FileSourceComponent context={ctx} />);
+      return Promise.resolve();
+    });
+    expect(calls.map((c) => c.lineStart)).toEqual([1]);
+    expect(container.querySelector("pre")?.textContent).toBe("1:const v = 1;");
+    const loadMoreBtn = container.querySelector("button");
+    expect(loadMoreBtn).not.toBeNull();
+    await act(() => {
+      loadMoreBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      return Promise.resolve();
+    });
+    expect(calls.map((c) => c.lineStart)).toEqual([1, 2, 1]);
+    expect(container.querySelector("[data-source-state='ready']")).not.toBeNull();
+    expect(container.querySelector("pre")?.textContent).toBe("1:const v = 2;\n2:const fresh = true;");
+  } finally {
+    await act(() => {
+      root.unmount();
+      return Promise.resolve();
+    });
+    container.remove();
+  }
 });

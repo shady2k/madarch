@@ -71,12 +71,14 @@ function tooLargeFile(blob: Blob): SourceFile {
   return Object.freeze({ path: blob.path, content: "", bytes: blob.size, binary: false, digest: "", tooLarge: true });
 }
 
-function selectBlobs(blobs: readonly Blob[], exact: string | undefined) {
+function selectBlobs(blobs: readonly Blob[], exact: string | undefined, includeTooLarge = false) {
   if (exact === undefined) return { readable: blobs, oversized: [] as SourceFile[] };
   const exactMatches = blobs.filter(({ path }) => path === exact);
   return {
     readable: exactMatches.filter(({ size }) => size <= MAX_EXACT_BLOB_BYTES),
-    oversized: exactMatches.filter(({ size }) => size > MAX_EXACT_BLOB_BYTES).map(tooLargeFile),
+    oversized: includeTooLarge
+      ? exactMatches.filter(({ size }) => size > MAX_EXACT_BLOB_BYTES).map(tooLargeFile)
+      : ([] as SourceFile[]),
   };
 }
 
@@ -90,7 +92,11 @@ export async function readFiles(
   const exact = selection.exactPath;
   const args =
     exact === undefined ? ["ls-tree", "-rzl", commitSha] : ["ls-tree", "-zl", commitSha, "--", `:(literal)${exact}`];
-  const { readable, oversized } = selectBlobs(blobsFromTree(await git(root, args, signal), selection), exact);
+  const { readable, oversized } = selectBlobs(
+    blobsFromTree(await git(root, args, signal), selection),
+    exact,
+    selection.includeTooLarge,
+  );
   const files: SourceFile[] = [...oversized];
   for (const { group, byteLimit } of batches(readable)) {
     const data = await git(

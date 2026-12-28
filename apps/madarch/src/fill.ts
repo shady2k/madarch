@@ -125,12 +125,18 @@ export function matchConnection(
   repo: { name: string | null; url: string | null },
 ) {
   if (!enabled(workspaceId, gitSource.name)) return undefined;
-  const targetUrl = normalizeRepoUrl(repo.url);
-  const matches = items.filter((item) => {
-    if (item.type !== gitSource.name) return false;
-    if (targetUrl) return normalizeRepoUrl(item.inspection.url) === targetUrl;
-    return Boolean(repo.name && item.inspection.title === repo.name);
-  });
+  const rawUrl = repo.url?.trim() ?? "";
+  if (rawUrl) {
+    const targetUrl = normalizeRepoUrl(rawUrl);
+    if (!targetUrl) return undefined;
+    const matches = items.filter(
+      (item) => item.type === gitSource.name && normalizeRepoUrl(item.inspection.url) === targetUrl,
+    );
+    return matches.length === 1 ? matches[0] : undefined;
+  }
+  const matches = items.filter(
+    (item) => item.type === gitSource.name && Boolean(repo.name && item.inspection.title === repo.name),
+  );
   return matches.length === 1 ? matches[0] : undefined;
 }
 function captureConnector(gitPlugin: Plugin) {

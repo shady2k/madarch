@@ -33,6 +33,7 @@ export interface SourceSelection {
   readonly include?: readonly string[];
   readonly exclude?: readonly string[];
   readonly cachedOnly?: boolean;
+  readonly includeTooLarge?: boolean;
 }
 export interface SourceProvider {
   snapshot(selection: SourceSelection, signal: AbortSignal): Promise<SourceSnapshot>;

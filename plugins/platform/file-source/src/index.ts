@@ -147,6 +147,7 @@ async function readSnapshot(
     exactPath: card.path,
     consumers: ["file-source"],
     cachedOnly: true,
+    includeTooLarge: true,
   };
   const resolved = await resolver(context.workspaceId, card.repository, selection, context.signal);
   context.signal.throwIfAborted();
