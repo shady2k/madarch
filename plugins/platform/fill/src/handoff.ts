@@ -150,8 +150,6 @@ export type HandoffCtx = {
   readonly cache: Map<string, F.FillFrontierHandoff>;
 };
 
-const MAX_HANDOFF_READ_PAGES = 50;
-
 export async function saveFrontierHandoff(
   ctx: HandoffCtx,
   s: RunState,
@@ -214,22 +212,16 @@ export async function loadFrontierHandoff(
   }
   if (canOp(s, "graph.read")) {
     const id = handoffId(runId, producerId);
-    let cursor: string | undefined;
+    const page = (await s.ops.invoke("graph.read", { ids: [id] }, s.signal).catch(() => undefined)) as
+      | { items?: readonly { id?: string; fact?: unknown }[] }
+      | undefined;
     let bestHit: F.FillFrontierHandoff | undefined;
-    for (let pageIdx = 0; pageIdx < MAX_HANDOFF_READ_PAGES; pageIdx += 1) {
-      const query = cursor ? { limit: 100, cursor } : { limit: 100 };
-      const page = (await s.ops.invoke("graph.read", query, s.signal).catch(() => undefined)) as
-        | { items?: readonly { id?: string; fact?: unknown }[]; nextCursor?: string }
-        | undefined;
-      for (const item of page?.items ?? []) {
-        if (item.id === id && item.fact && typeof item.fact === "object") {
-          const { type: _, ...rest } = item.fact as Record<string, unknown>;
-          void _;
-          bestHit = pickNewerHandoff(bestHit, rest as unknown as F.FillFrontierHandoff);
-        }
+    for (const item of page?.items ?? []) {
+      if (item.id === id && item.fact && typeof item.fact === "object") {
+        const { type: _, ...rest } = item.fact as Record<string, unknown>;
+        void _;
+        bestHit = pickNewerHandoff(bestHit, rest as unknown as F.FillFrontierHandoff);
       }
-      if (!page?.nextCursor || page.nextCursor === cursor) break;
-      cursor = page.nextCursor;
     }
     if (bestHit) {
       const best = pickNewerHandoff(cached, bestHit);

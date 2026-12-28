@@ -771,6 +771,8 @@ async function executeRun(
     const completedKinds: string[] = [];
     let sessionNumber = 0;
     let totalTurns = 0;
+    let consecutiveBoundaryAborts = 0;
+    const MAX_BOUNDARY_RETRIES = 2;
     const sharedRefToId = new Map<string, string>();
 
     const commitAiBatch = (st: RunState, reqId: string, batch: F.FillBatch): Promise<FP.ExecResult> => {
@@ -923,7 +925,7 @@ async function executeRun(
       };
       const captureTurn = () => {
         sessionTurns += 1;
-        if (totalTurns + sessionTurns >= maxTurnsLimit && !sessionAc.signal.aborted) {
+        if (totalTurns + sessionTurns > maxTurnsLimit && !sessionAc.signal.aborted) {
           sessionBoundaryReason = "max_turns";
           sessionAc.abort(new AiError("cancelled", "max_turns"));
         }
@@ -955,10 +957,11 @@ async function executeRun(
       } finally {
         const turnsThisSession = Math.max(1, sessionTurns);
         totalTurns += turnsThisSession;
+        const boundaryTriggered = Boolean(sessionBoundaryReason || (sessionTimeoutSig.aborted && !s.signal.aborted));
         if (availTokens !== undefined) budgetPool.reservedTokens -= availTokens;
         if (availTurns !== undefined) budgetPool.reservedTurns -= availTurns;
         if (maxTokens !== undefined && availTokens !== undefined) {
-          budgetPool.spentTokens += Math.max(0, sessionTokens ?? availTokens);
+          budgetPool.spentTokens += Math.max(0, sessionTokens ?? (boundaryTriggered ? 0 : availTokens));
         }
         if (maxTurns !== undefined) budgetPool.spentTurns += turnsThisSession;
       }
@@ -974,6 +977,20 @@ async function executeRun(
               : undefined;
           const saved = await persistHandoff(boundaryReason, frontierKinds, { contextRatio, sessionTokens });
           const where = saved ? "saved handoff to graph" : "handoff kept in run memory (graph write unavailable)";
+          const canContinueBudget =
+            (maxTokens === undefined || maxTokens - budgetPool.spentTokens - budgetPool.reservedTokens > 0) &&
+            (maxTurns === undefined || maxTurns - budgetPool.spentTurns - budgetPool.reservedTurns > 0) &&
+            totalTurns < maxTurnsLimit;
+          const retryableBoundary = boundaryReason === "context_limit_80" || boundaryReason === "timeout";
+          if (retryableBoundary && canContinueBudget && consecutiveBoundaryAborts < MAX_BOUNDARY_RETRIES) {
+            consecutiveBoundaryAborts += 1;
+            emitter.log(
+              "warn",
+              p.id,
+              `Session ${String(sessionNumber)} stopped at boundary (${boundaryReason}); ${where} and opening next session for ${String(frontierKinds.length)} remaining kinds`,
+            );
+            continue;
+          }
           emitter.log(
             "warn",
             p.id,
@@ -999,14 +1016,19 @@ async function executeRun(
 
       const tokenBudgetExceeded = Boolean(batch.problems?.some((pr) => /token budget/i.test(pr.message)));
       const isPartial = Boolean(batch.problems?.some((pr) => /unresolved gaps|partial/i.test(pr.message)));
-      const coveredKinds = new Set<string>();
-      for (const intent of batch.intents) {
-        if (intent.intent === "entity") coveredKinds.add(intent.entityKind);
-        else {
-          coveredKinds.add(intent.fromKind);
-          coveredKinds.add(intent.toKind);
-        }
-      }
+      const hasExplicitCompletedKinds = Array.isArray(batch.completedKinds);
+      const completedKindSet = new Set<string>(
+        hasExplicitCompletedKinds
+          ? batch.completedKinds
+          : batch.intents
+              .filter((intent): intent is F.FillEntityIntent => intent.intent === "entity")
+              .map((intent) => intent.entityKind),
+      );
+      const entityIntentKinds = new Set<string>(
+        batch.intents
+          .filter((intent): intent is F.FillEntityIntent => intent.intent === "entity")
+          .map((intent) => intent.entityKind),
+      );
 
       const contextLimit80 =
         sessionContextWindow !== undefined &&
@@ -1014,11 +1036,13 @@ async function executeRun(
         sessionContextWindow.used / sessionContextWindow.size >= CONTEXT_STOP_RATIO;
       const splitMode = Boolean(batch.handoff) || isPartial || contextLimit80;
       const nextRemaining: F.FillPlanNode[] = [];
+      const deferredIds = new Set<string>();
       let anyClosedInSession = false;
+      let anyCommittedInSession = false;
       const writeState: RunState = { ...s, signal: s.signal, refToId: sharedRefToId, usage: captureSessionUsage };
 
       for (const n of remaining) {
-        // Re-check parent readiness in case an earlier node in this wave failed/skipped.
+        // Re-check parent readiness in case an earlier node in this wave failed/skipped or was deferred.
         const parentFailed = n.dependsOn.some((depId) => {
           const st = nodeMap.get(depId)?.status;
           return st === "failed" || st === "skipped";
@@ -1034,10 +1058,36 @@ async function executeRun(
           emitter.log("warn", p.id, `Skipped ${n.title}: dependency unavailable`, n.id);
           continue;
         }
+        const parentDeferred = n.dependsOn.some((depId) => deferredIds.has(depId));
+        const anyGroupDeferred =
+          (n.dependsOnAny ?? []).length > 0 &&
+          (n.dependsOnAny ?? []).some((group) =>
+            group.every((depId) => {
+              const st = nodeMap.get(depId)?.status;
+              return deferredIds.has(depId) || st === "failed" || st === "skipped";
+            }),
+          );
+        if (parentDeferred || anyGroupDeferred) {
+          deferredIds.add(n.id);
+          nextRemaining.push(n);
+          continue;
+        }
         const kindList = n.kind !== "*" ? [n.kind] : expandedKinds;
-        const hasKindData = n.kind === "*" || coveredKinds.has(n.kind);
-        // Never discard valid intents already received for a kind; only defer kinds without data.
-        if (splitMode && !hasKindData) {
+        const isExplicitlyCompleted =
+          n.kind === "*"
+            ? hasExplicitCompletedKinds && completedKindSet.has("*")
+            : completedKindSet.has(n.kind) && (!isPartial || hasExplicitCompletedKinds);
+        if (splitMode && !isExplicitlyCompleted) {
+          // Defer incomplete kind to the next session, while committing any valid entity intents already emitted.
+          const hasPartialEntityData = n.kind === "*" ? batch.intents.length > 0 : entityIntentKinds.has(n.kind);
+          if (hasPartialEntityData) {
+            const split = splitBatchForKinds(batch, kindList, plannedKinds);
+            if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
+            const res = await commitAiBatch(writeState, `${runId}:${n.id}`, split.batch);
+            FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
+            anyCommittedInSession = true;
+          }
+          deferredIds.add(n.id);
           nextRemaining.push(n);
           continue;
         }
@@ -1048,7 +1098,10 @@ async function executeRun(
         const status = finishNodeState(n.id, p, res);
         if (status === "done") completedKinds.push(n.kind);
         anyClosedInSession = true;
+        anyCommittedInSession = true;
       }
+
+      if (anyClosedInSession) consecutiveBoundaryAborts = 0;
 
       const elapsedMs = Date.now() - waveStartedAt;
       const decision = evaluateSessionRotation({
@@ -1078,7 +1131,7 @@ async function executeRun(
         (maxTurns === undefined || maxTurns - budgetPool.spentTurns - budgetPool.reservedTurns > 0) &&
         totalTurns < maxTurnsLimit;
 
-      if (decision.rotate && decision.stopReason && anyClosedInSession && canContinueBudget && !s.signal.aborted) {
+      if (decision.rotate && decision.stopReason && anyCommittedInSession && canContinueBudget && !s.signal.aborted) {
         const remainingKinds = nextRemaining.map((n) => n.kind);
         const saved = await persistHandoff(decision.stopReason, remainingKinds, {
           modelNote: batch.handoff,

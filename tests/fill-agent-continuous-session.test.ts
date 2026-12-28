@@ -739,12 +739,14 @@ void test("AI wave uses atomic transaction and ground writer when configured", a
   assert.equal(upserted.length, 1);
 });
 
-void test("live usage event at >=70% warns and >=80% aborts session cleanly with handoff", async () => {
-  const { ops, appliedFacts, opsList } = makeOps({
+void test("live usage event at >=70% warns and >=80% aborts session cleanly, saves handoff, and resumes in session 2", async () => {
+  const { ops, appliedFacts, upserted, opsList } = makeOps({
     "kind.owner": {},
   });
   const events: string[] = [];
+  const opened: Array<{ handoff?: FillFrontierHandoff | undefined; frontier?: readonly string[] | undefined }> = [];
   let abortedDuringRun = false;
+  let sessionIdx = 0;
   const producer: FillProducer = {
     id: "agent",
     name: "agent",
@@ -753,44 +755,74 @@ void test("live usage event at >=70% warns and >=80% aborts session cleanly with
     requiresAi: true,
     capabilities: ["ai", "graph.read"],
     run: (_input, ctx) =>
-      ctx.runAgentSession!(async () => ({
-        task: { instructions: "fill", initialMessage: "{}" },
+      ctx.runAgentSession!(async (sessIn) => ({
+        task: { instructions: "fill", initialMessage: JSON.stringify({ handoff: sessIn.handoff }) },
         handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
-        finish: () => ({ producerId: "agent", commitSha: "sha1", intents: [] }),
+        finish: () => ({
+          producerId: "agent",
+          commitSha: "sha1",
+          intents: [
+            {
+              intent: "entity" as const,
+              ref: "r-owner",
+              entityKind: "kind.owner",
+              fields: { name: "kind.owner" },
+              validFrom: NOW(),
+              evidence: {
+                source: "src",
+                path: "README.md",
+                lineStart: 1,
+                lineEnd: 1,
+                commitSha: "sha1",
+                digest: "f".repeat(64),
+                verifiedAt: NOW(),
+              },
+            },
+          ],
+        }),
       })),
   };
   const ai: Ai = {
-    open: (req) =>
-      Promise.resolve({
+    open: (req) => {
+      sessionIdx += 1;
+      opened.push({
+        frontier: req.context?.frontier as readonly string[] | undefined,
+        handoff: req.context?.handoff as FillFrontierHandoff | undefined,
+      });
+      const current = sessionIdx;
+      return Promise.resolve({
         runId: req.runId,
         signal: new AbortController().signal,
         run: async (obs, sig) => {
-          await obs.onEvent({
-            runId: req.runId,
-            sequence: 1,
-            kind: "usage",
-            timestamp: NOW(),
-            contextWindow: { used: 72, size: 100 },
-          });
-          await obs.onEvent({
-            runId: req.runId,
-            sequence: 2,
-            kind: "usage",
-            timestamp: NOW(),
-            contextWindow: { used: 81, size: 100 },
-          });
-          abortedDuringRun = sig.aborted;
-          if (sig.aborted) throw new Error("aborted at 80%");
+          if (current === 1) {
+            await obs.onEvent({
+              runId: req.runId,
+              sequence: 1,
+              kind: "usage",
+              timestamp: NOW(),
+              contextWindow: { used: 72, size: 100 },
+            });
+            await obs.onEvent({
+              runId: req.runId,
+              sequence: 2,
+              kind: "usage",
+              timestamp: NOW(),
+              contextWindow: { used: 81, size: 100 },
+            });
+            abortedDuringRun = sig.aborted;
+            if (sig.aborted) throw new Error("aborted at 80%");
+          }
           return {
             runId: req.runId,
             finalSequence: 2,
             outcome: "completed",
-            usage: { status: "complete", totalTokens: 50, contextWindow: { used: 81, size: 100 } },
+            usage: { status: "complete", totalTokens: 20, contextWindow: { used: 15, size: 100 } },
           };
         },
         cancel: () => Promise.resolve(),
         close: () => Promise.resolve(),
-      }),
+      });
+    },
   };
   const svc = createFillService({
     ai,
@@ -823,7 +855,11 @@ void test("live usage event at >=70% warns and >=80% aborts session cleanly with
   );
   assert.equal(appliedFacts.length, 1, "Must save handoff checkpoint when aborted at 80%");
   assert.equal((appliedFacts[0]?.fact as FillFrontierHandoff).reason, "context_limit_80");
-  assert.equal(rep.status, "failed");
+  assert.equal(opened.length, 2, "Must open session 2 after live 80% abort when budget allows");
+  assert.deepEqual(opened[1]?.frontier, ["kind.owner"]);
+  assert.equal(opened[1]?.handoff?.reason, "context_limit_80");
+  assert.equal(upserted.length, 1);
+  assert.equal(rep.status, "completed");
 });
 
 void test("handoff with zero closed kinds marks unprocessed kinds failed instead of done", async () => {
@@ -890,7 +926,7 @@ void test("handoff with zero closed kinds marks unprocessed kinds failed instead
   assert.equal(rep.status, "failed", "Unprocessed kinds with handoff and no progress must NOT be marked completed");
 });
 
-void test("loadFrontierHandoff paginates past page 1 and keeps newer sessionNumber", async () => {
+void test("loadFrontierHandoff uses keyed graph.read lookup and keeps newer sessionNumber", async () => {
   const handoffV2: FillFrontierHandoff = {
     runId: "run-p",
     producerId: "agent",
@@ -906,20 +942,13 @@ void test("loadFrontierHandoff paginates past page 1 and keeps newer sessionNumb
     turnsUsed: 2,
   };
   const handoffV1: FillFrontierHandoff = { ...handoffV2, sessionNumber: 1, notes: "v1" };
-  let calls = 0;
+  const queries: unknown[] = [];
   const ops: Operations = {
     list: () => ["graph.read", "graph.apply"],
     describe: () => undefined,
     invoke: (name, input) => {
       if (name === "graph.read") {
-        calls += 1;
-        const cursor = (input as { cursor?: string }).cursor;
-        if (!cursor) {
-          return Promise.resolve({
-            items: [{ id: "other", fact: { type: "other" } }],
-            nextCursor: "page-2",
-          });
-        }
+        queries.push(input);
         return Promise.resolve({
           items: [{ id: "fill-handoff:run-p:agent", fact: { type: "fill.handoff", ...handoffV1 } }],
         });
@@ -950,9 +979,10 @@ void test("loadFrontierHandoff paginates past page 1 and keeps newer sessionNumb
   const saved = await saveFrontierHandoff(ctx, runState, scope, handoffV2);
   assert.equal(saved, false);
 
-  // Loading paginates to page 2 and must NOT downgrade v2 in cache to stale v1 from graph.
+  // Loading performs one keyed lookup by ids and must NOT downgrade v2 in cache to stale v1 from graph.
   const loaded = await loadFrontierHandoff(ctx, runState, scope, "run-p", "agent");
-  assert.equal(calls, 2);
+  assert.equal(queries.length, 1);
+  assert.deepEqual(queries[0], { ids: ["fill-handoff:run-p:agent"] });
   assert.equal(loaded?.sessionNumber, 2);
   assert.equal(loaded?.notes, "v2");
 });
@@ -981,4 +1011,267 @@ void test("collectAiWave excludes nodes blocked by unsatisfied dependsOnAny", ()
     wave.map((n) => n.id),
     ["n1"],
   );
+});
+
+void test("partial response keeps incomplete kind in frontier and defers children of deferred parent", async () => {
+  const { ops, upserted, opsList } = makeOps({
+    "kind.owner": {},
+    "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
+  });
+  const opened: Array<{ frontier?: readonly string[] | undefined }> = [];
+  let sessionIdx = 0;
+  const producer: FillProducer = {
+    id: "agent",
+    name: "agent",
+    coverage: "gaps",
+    produces: ["kind.owner", "kind.child"],
+    requiresAi: true,
+    capabilities: ["ai", "graph.read"],
+    run: (_input, ctx) =>
+      ctx.runAgentSession!(async (sessIn) => ({
+        task: { instructions: "fill", initialMessage: JSON.stringify({ frontier: sessIn.frontier }) },
+        handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
+        finish: () => {
+          if (sessionIdx === 1) {
+            // Partial batch: emits 1 owner entity + 1 child entity, without marking kind.owner complete.
+            return {
+              producerId: "agent",
+              commitSha: "sha1",
+              completedKinds: [],
+              problems: [{ producerId: "agent", message: "partial: unresolved gaps" }],
+              intents: [
+                {
+                  intent: "entity" as const,
+                  ref: "r-owner-1",
+                  entityKind: "kind.owner",
+                  fields: { name: "owner-1" },
+                  validFrom: NOW(),
+                  evidence: {
+                    source: "src",
+                    path: "a.ts",
+                    lineStart: 1,
+                    lineEnd: 1,
+                    commitSha: "sha1",
+                    digest: "1".repeat(64),
+                    verifiedAt: NOW(),
+                  },
+                },
+                {
+                  intent: "entity" as const,
+                  ref: "r-child-1",
+                  entityKind: "kind.child",
+                  ownerRef: "r-owner-1",
+                  ownerKind: "kind.owner",
+                  ownerWhere: { name: "owner-1" },
+                  fields: { name: "child-1" },
+                  validFrom: NOW(),
+                  evidence: {
+                    source: "src",
+                    path: "b.ts",
+                    lineStart: 1,
+                    lineEnd: 1,
+                    commitSha: "sha1",
+                    digest: "2".repeat(64),
+                    verifiedAt: NOW(),
+                  },
+                },
+              ],
+            };
+          }
+          return {
+            producerId: "agent",
+            commitSha: "sha1",
+            completedKinds: ["kind.owner", "kind.child"],
+            intents: [
+              {
+                intent: "entity" as const,
+                ref: "r-owner-2",
+                entityKind: "kind.owner",
+                fields: { name: "owner-2" },
+                validFrom: NOW(),
+                evidence: {
+                  source: "src",
+                  path: "a.ts",
+                  lineStart: 2,
+                  lineEnd: 2,
+                  commitSha: "sha1",
+                  digest: "3".repeat(64),
+                  verifiedAt: NOW(),
+                },
+              },
+              {
+                intent: "entity" as const,
+                ref: "r-child-2",
+                entityKind: "kind.child",
+                ownerRef: "r-owner-2",
+                ownerKind: "kind.owner",
+                ownerWhere: { name: "owner-2" },
+                fields: { name: "child-2" },
+                validFrom: NOW(),
+                evidence: {
+                  source: "src",
+                  path: "b.ts",
+                  lineStart: 2,
+                  lineEnd: 2,
+                  commitSha: "sha1",
+                  digest: "4".repeat(64),
+                  verifiedAt: NOW(),
+                },
+              },
+            ],
+          };
+        },
+      })),
+  };
+  const ai: Ai = {
+    open: (req) => {
+      sessionIdx += 1;
+      opened.push({ frontier: req.context?.frontier as readonly string[] | undefined });
+      return Promise.resolve({
+        runId: req.runId,
+        signal: new AbortController().signal,
+        run: () =>
+          Promise.resolve({
+            runId: req.runId,
+            finalSequence: 1,
+            outcome: "completed",
+            usage: { status: "complete", totalTokens: 10 },
+          }),
+        cancel: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      });
+    },
+  };
+  const svc = createFillService({
+    ai,
+    ops,
+    producers: [producer],
+    lifecycle: new AbortController().signal,
+    readTools: [],
+    now: NOW,
+  });
+  const rep = await svc.runWithPrincipal(
+    {
+      scope: { graphId: "ws-1", subject: "u-1", revision: "1" },
+      source: { kind: "git-repo", path: "." },
+      producers: ["agent"],
+      kinds: ["kind.child"],
+      budget: { maxTokens: 100, maxTurns: 10 },
+    },
+    new AbortController().signal,
+    makeRunPrincipal(opsList),
+    ops.invoke.bind(ops),
+  );
+  assert.equal(rep.status, "partial");
+  assert.equal(opened.length, 2);
+  assert.deepEqual(opened[1]?.frontier, ["kind.owner", "kind.child"]);
+  assert.deepEqual(
+    upserted.map((u) => u.kind),
+    ["kind.owner", "kind.owner", "kind.child"],
+    "Deferred parent must defer child instead of committing child in session 1",
+  );
+});
+
+void test("maxTurns=1 allows tool-call inside turn 1 before submitting result", async () => {
+  const { ops, upserted, opsList } = makeOps({ "kind.owner": {} });
+  let abortedDuringRun = false;
+  const producer: FillProducer = {
+    id: "agent",
+    name: "agent",
+    coverage: "gaps",
+    produces: ["kind.owner"],
+    requiresAi: true,
+    capabilities: ["ai", "graph.read"],
+    run: (_input, ctx) =>
+      ctx.runAgentSession!(async () => ({
+        task: { instructions: "fill", initialMessage: "{}" },
+        handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
+        finish: () => ({
+          producerId: "agent",
+          commitSha: "sha1",
+          intents: [
+            {
+              intent: "entity" as const,
+              ref: "r-0",
+              entityKind: "kind.owner",
+              fields: { name: "kind.owner" },
+              validFrom: NOW(),
+              evidence: {
+                source: "src",
+                path: "README.md",
+                lineStart: 1,
+                lineEnd: 1,
+                commitSha: "sha1",
+                digest: "9".repeat(64),
+                verifiedAt: NOW(),
+              },
+            },
+          ],
+        }),
+      })),
+  };
+  const ai: Ai = {
+    open: (req) =>
+      Promise.resolve({
+        runId: req.runId,
+        signal: new AbortController().signal,
+        run: async (obs, sig) => {
+          await obs.onEvent({
+            runId: req.runId,
+            sequence: 1,
+            kind: "tool-call",
+            timestamp: NOW(),
+            callId: "c1",
+            tool: "graph.search",
+          });
+          await obs.onEvent({
+            runId: req.runId,
+            sequence: 2,
+            kind: "tool-update",
+            timestamp: NOW(),
+            callId: "c1",
+            status: "completed",
+          });
+          await obs.onEvent({
+            runId: req.runId,
+            sequence: 3,
+            kind: "message",
+            timestamp: NOW(),
+            text: "{}",
+          });
+          abortedDuringRun = sig.aborted;
+          return {
+            runId: req.runId,
+            finalSequence: 3,
+            outcome: "completed",
+            usage: { status: "complete", totalTokens: 10 },
+          };
+        },
+        cancel: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      }),
+  };
+  const svc = createFillService({
+    ai,
+    ops,
+    producers: [producer],
+    lifecycle: new AbortController().signal,
+    readTools: [],
+    now: NOW,
+  });
+  const rep = await svc.runWithPrincipal(
+    {
+      scope: { graphId: "ws-1", subject: "u-1", revision: "1" },
+      source: { kind: "git-repo", path: "." },
+      producers: ["agent"],
+      kinds: ["kind.owner"],
+      budget: { maxTokens: 100, maxTurns: 1 },
+    },
+    new AbortController().signal,
+    makeRunPrincipal(opsList),
+    ops.invoke.bind(ops),
+  );
+  assert.equal(abortedDuringRun, false, "tool-call inside turn 1 must NOT abort maxTurns=1 session");
+  assert.equal(rep.status, "completed");
+  assert.equal(upserted.length, 1);
 });

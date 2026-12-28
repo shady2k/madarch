@@ -103,6 +103,7 @@ export type FillBatch = {
   readonly intents: readonly FillIntent[];
   readonly problems?: readonly FillProblem[];
   readonly handoff?: string;
+  readonly completedKinds?: readonly string[];
 };
 export interface FillProducerInput {
   readonly source: FillSource;
