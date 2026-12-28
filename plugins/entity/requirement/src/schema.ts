@@ -1,12 +1,13 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
   prefix: "requirement",
   catalogId: "iso29148.requirement",
   kind: "doc.requirement",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "req-",
+  idPrefix: "FR",
   titleField: "statement",
   fields: {
     identifier: {
@@ -32,7 +33,7 @@ export const schema = {
   relations: {
     out: ["refines", "verifies", "satisfies"],
     in: ["satisfies", "refines", "documents", "implements"],
-    endpoints: { implements: [["task"], ["requirement"]] },
+    endpoints: { implements: [["task", "feature"], ["requirement"]] },
     legacyIds: ["implements"],
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

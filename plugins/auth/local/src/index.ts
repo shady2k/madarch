@@ -1,4 +1,4 @@
-import { auth, authStore, type Auth, type Delegation } from "@madarch/contract-auth";
+import { auth, authStore, pendingPairingOperation, type Auth, type Delegation } from "@madarch/contract-auth";
 import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { actions, expiry, text, types } from "./credentials.ts";
@@ -96,7 +96,8 @@ const pairOps = (svc: Auth): OperationSpec[] => [
     "write",
     rejectSchema,
     (i) => ({ pairingSecret: stringField(i, "code") }),
-    async ({ pairingSecret }, ctx) => committed(await svc.rejectPairing(pairingSecret, ctx.principal.id, ctx.signal)),
+    async ({ pairingSecret }, ctx) =>
+      committed(await svc.rejectPairing(pairingSecret, ctx.principal.id, ctx.signal, ctx.workspaceId)),
   ),
   op(
     "auth.pairing.hint",
@@ -104,14 +105,28 @@ const pairOps = (svc: Auth): OperationSpec[] => [
     "read",
     rejectSchema,
     (i) => stringField(i, "code"),
-    async (code, ctx) => ({ name: (await svc.pairingHint?.(code, ctx.signal)) ?? "" }),
+    async (code, ctx) => {
+      const name = await svc.pairingHint?.(code, ctx.signal);
+      return { name: name ?? "", pending: name !== undefined };
+    },
   ),
 ];
 function provider(svc: Auth): OperationProvider {
   return {
     owner: "auth-local",
     prefix: "auth",
-    operations: [...tokenOps(svc), ...pairOps(svc)],
+    operations: [
+      ...tokenOps(svc),
+      ...pairOps(svc),
+      op(
+        pendingPairingOperation,
+        { en: { title: "Read pending pairing" }, ru: { title: "Ожидающий запрос подключения" } },
+        "read",
+        emptySchema,
+        () => null,
+        async (_, ctx) => (await svc.pendingPairing?.(ctx.workspaceId, ctx.signal)) ?? null,
+      ),
+    ],
   };
 }
 export function createLocalAuth(): Plugin {

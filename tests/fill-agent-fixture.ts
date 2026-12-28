@@ -14,6 +14,7 @@ export { makeMdFixture };
 import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations, scopedOperations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import {
   createGraphOperations,
@@ -117,7 +118,7 @@ function mockDriverPlugin(runFn: MockRunFn, close = () => Promise.resolve()): Pl
     setup: (ctx) => void ctx.provide(MOCK_DRIVER, provider),
   };
 }
-const grantsOf = (hasWs: boolean) => ({
+const grantsOf = (hasWs: boolean, entityPlugins: readonly Plugin[]) => ({
   "graph-operations": { read: [graph], provide: [graphOperations] },
   ...(hasWs ? workspaceSlotGrants : {}),
   "fill.agent": { read: [], provide: [fillAgent] },
@@ -126,7 +127,7 @@ const grantsOf = (hasWs: boolean) => ({
   "platform.ai": { read: [aiStore, MOCK_DRIVER], provide: [AGENT_AI] },
   "graph-storage-memory": { read: [], provide: [graphStorage] },
   "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+  ...Object.fromEntries(entityPlugins.map((pl) => [pl.manifest.id, { read: [graph], provide: pl.manifest.provides }])),
   "fill.repo": { read: [], provide: [fillRepo] },
   "fill.markdown": { read: [], provide: [fillMarkdown] },
   "fill.db-schema": { read: [], provide: [fillDbSchema] },
@@ -215,13 +216,15 @@ export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
   const gOps = createGraphOperations({ resolveScope: scopeOf, onAccessChange: () => () => {} });
   const actP = act.map(([p, token]) => ({ token, owner: p, prefix: p }));
   const providers = [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...ws.providers, ...actP];
+  const entityPlugins = act.map(([p, , cr]) => wrapSvc(p, cr({ resolveScope: scopeOf, now: NOW }), settings.wrapService));
   const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     plugins: [
       createMemoryGraphStorage(),
       createGraph(),
       gOps,
       ...ws.plugins,
-      ...act.map(([p, , cr]) => wrapSvc(p, cr({ resolveScope: scopeOf, now: NOW }), settings.wrapService)),
+      ...entityPlugins,
       createOperations({
         host,
         validator: createContractValidator(),
@@ -236,7 +239,7 @@ export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
       createAiPlatform({ host, consumers: ["fill.agent"], driverIds: ["mock"] }),
       ...fillPlugins(ws.lang, settings.wrapAgent),
     ],
-    grants: grantsOf(ws.has),
+    grants: grantsOf(ws.has, entityPlugins),
   });
   return { kernel, host };
 }

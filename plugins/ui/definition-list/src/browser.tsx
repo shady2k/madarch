@@ -23,13 +23,25 @@ function renderTableItem(item: UiDefinitionListItem): ReactElement {
   );
 }
 
-function renderItem(item: UiDefinitionListItem, variant: "default" | "compact" | "rows"): ReactElement {
+function renderRuledItem(item: UiDefinitionListItem): ReactElement {
+  return (
+    <div key={item.id} className="ui-definition-row" data-align={item.align ?? "start"}>
+      <dt>{item.label as ReactNode}</dt>
+      <dd>{item.value as ReactNode}</dd>
+    </div>
+  );
+}
+
+function renderItem(item: UiDefinitionListItem, variant: "default" | "compact" | "rows" | "ruled"): ReactElement {
+  if (variant === "ruled") return renderRuledItem(item);
   if (variant === "rows") return renderTableItem(item);
   if (variant === "compact") {
     return (
-      <div key={item.id} className="flex min-w-0 items-baseline gap-1.5">
+      <div key={item.id} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
         <dt className="shrink-0 text-muted">{item.label as ReactNode}:</dt>
-        <dd className={item.mono ? "m-0 break-all font-mono text-ink" : "m-0 break-words text-ink"}>
+        <dd
+          className={item.mono ? "m-0 break-all font-mono text-ink" : "m-0 min-w-0 [overflow-wrap:anywhere] text-ink"}
+        >
           {item.value as ReactNode}
         </dd>
       </div>
@@ -58,7 +70,9 @@ export default function DefinitionList({ props }: UiReactComponentProps<UiDefini
       ? "ui-definition-list m-0 flex flex-wrap items-baseline gap-x-5 gap-y-1.5 rounded-[var(--radius-card)] border border-line bg-[var(--surface-subtle)] px-3 py-2 text-meta"
       : variant === "rows"
         ? "ui-definition-list m-0"
-        : "ui-definition-list m-0 grid gap-x-4 gap-y-1 sm:grid-cols-2";
+        : variant === "ruled"
+          ? "ui-definition-list ui-definition-list-ruled m-0"
+          : "ui-definition-list m-0 grid gap-x-4 gap-y-1 sm:grid-cols-2";
   return createElement(
     "dl",
     { ...rest, "data-variant": variant, className: cn(base, className) },

@@ -26,7 +26,12 @@ export function fileStoragePluginSpecs(api: string, co: string) {
       {},
       TO,
     ],
-    [WSP, "@madarch/plugin-workspace-storage", "createWorkspaceStorage", `${api},${WSC}`],
+    [
+      WSP,
+      "@madarch/plugin-workspace-storage",
+      "createPostgresWorkspaceStorage,createWorkspaceSettings,createWorkspaceStorage,migrateWorkspaceSettings,readOptionalWorkspaceSettings,readWorkspaceSettings,updateWorkspaceSettings",
+      `${api},${WSC},packages/contracts/storage`,
+    ],
     [MPS, "@madarch/plugin-marketplace-storage", "createMarketplaceStorage", `${api},${MPC}`],
     [WS, "@madarch/plugin-workspace", "createWorkspace,workspaceOperations", `${api},${co},${MARKET},${WSC}`],
     [

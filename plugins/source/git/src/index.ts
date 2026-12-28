@@ -166,7 +166,7 @@ export function createGitSource(directory?: string, options: GitConnectionOption
           return { ...info, title: connection.title(location, root) };
         },
         async snapshotAt(location, cache, selection, signal) {
-          const root = await connection.prepare(location, cache, signal, false);
+          const root = await connection.prepare(location, cache, signal, false, !selection.cachedOnly);
           const result = await snapshot(root, selection, signal);
           return { ...result, repository: connection.title(location, root) };
         },
