@@ -18,6 +18,7 @@ import { createPostgresOperationReceipts } from "@madarch/plugin-operation-recei
 import { automationWiring, resolveAutomationHost } from "./automation.ts";
 import { createContractValidator } from "@madarch/plugin-contract-validator";
 import { createOperations } from "@madarch/plugin-operations";
+import { createCompositionResolver, type CompositionResolver } from "./composition.ts";
 import { buildStartWiring } from "./start-flow.ts";
 import { cachedEnabledPlugins } from "./plugin-enabled-cache.ts";
 import { createGraph } from "@madarch/plugin-graph";
@@ -215,12 +216,12 @@ function operationPluginIds(providers: readonly { owner: string }[], graph: bool
   return ids;
 }
 type RuntimePolicy = ReturnType<typeof runtimePluginPolicy>;
-function registerGraphIds(policy: RuntimePolicy, graph: ReturnType<typeof buildGraphWiring> | typeof EMPTY_WIRING) {
-  for (const id of graph.producerIds) {
-    policy.available.add(id);
-    policy.defaults.add(id);
-  }
-  for (const { owner } of graph.providers) policy.available.add(owner === "graph-operations" ? "graph" : owner);
+function registerGraphIds(
+  composition: CompositionResolver,
+  graph: ReturnType<typeof buildGraphWiring> | typeof EMPTY_WIRING,
+) {
+  composition.registerProducerIds(graph.producerIds);
+  composition.registerOwners(graph.providers.map(({ owner }) => owner));
 }
 function composeWorkspace(
   host: Host,
@@ -238,31 +239,21 @@ function composeWorkspace(
     (ws) => start.workspace.enabledPlugins(ws),
     (listener) => host.subscribe(listener),
   );
-  const baseline = new Set([...policy.required.keys(), ...policy.defaults]);
-  host.setComposition?.((ws) => enabledPlugins(ws) ?? (serve ? baseline : undefined));
-  const pluginEnabled = (ws: string, id: string) =>
-    enabledPlugins(ws)?.has(id) ?? (policy.required.has(id) || policy.defaults.has(id));
+  const composition = createCompositionResolver({
+    policy,
+    serve,
+    workspaceId: () => host.current().workspaceId,
+    enabledPlugins,
+  });
+  host.setComposition?.((ws) => composition.enabledIds(ws));
+  const pluginEnabled = (ws: string, id: string) => composition.isEnabled(ws, id);
   const live = Boolean(options.eventRegistry);
   const graph =
     mode === "none"
       ? EMPTY_WIRING
       : buildGraphWiring(host, mode, start, pluginEnabled, eventCatalog, isEventRegistered, live);
-  registerGraphIds(policy, graph);
-  return { start, graph, pluginEnabled, enabledPlugins };
-}
-function operationVisibility(
-  ids: ReadonlyMap<string, string>,
-  defaults: ReadonlySet<string>,
-  legacy: ReadonlySet<string>,
-  enabled?: ReadonlySet<string>,
-) {
-  return (owner: string, name: string) => {
-    const id = ids.get(owner);
-    if (!id) return true;
-    if (!enabled) return defaults.has(id) || legacy.has(owner);
-    if (name.includes(".translation.") && !enabled.has("translation")) return false;
-    return enabled.has(id);
-  };
+  registerGraphIds(composition, graph);
+  return { start, graph, pluginEnabled, enabledPlugins, composition };
 }
 const EMPTY_OWNERS: ReadonlySet<string> = new Set();
 const EMPTY_EVENTS: readonly ManifestEvent[] = Object.freeze([]);
@@ -299,11 +290,10 @@ function createRuntimeOps(
   graphMode: "none" | "memory" | "postgres",
   serve: boolean,
   options: WiringOptions,
-  policy: RuntimePolicy,
+  composition: CompositionResolver,
   providers: readonly { owner: string }[],
   opProviders: NonNullable<Parameters<typeof createOperations>[0]["providers"]>,
   legacyOwners: ReadonlySet<string>,
-  enabledPlugins: (ws: string) => ReadonlySet<string> | undefined,
   ruleHost: ((binding: RuleAuthority) => Host | undefined) | undefined,
 ) {
   const allowRegistration = graphMode !== "none";
@@ -321,7 +311,7 @@ function createRuntimeOps(
     ...(graphMode === "postgres" ? { receiptSinkToken: operationReceipts } : {}),
     ...(options.onReceipt !== undefined ? { onReceipt: options.onReceipt } : {}),
     ...(ruleHost !== undefined ? { ruleHost } : {}),
-    providerAvailability: (id) => operationVisibility(ids, policy.defaults, legacy, enabledPlugins(id)),
+    providerAvailability: (id) => composition.host.operationVisibility(ids, legacy, id),
   });
   return { ops, validator, opProvides: operationsProvided(allowRegistration, Boolean(ruleHost)) };
 }
@@ -368,11 +358,10 @@ function finalizeWiring(
   graphMode: "none" | "memory" | "postgres",
   serve: boolean,
   options: WiringOptions,
-  policy: RuntimePolicy,
   composed: ReturnType<typeof composeWorkspace>,
   eventCatalog: (workspaceId?: string) => readonly ManifestEvent[],
 ) {
-  const { start, graph, pluginEnabled, enabledPlugins } = composed;
+  const { start, graph, pluginEnabled, composition } = composed;
   const isPg = graphMode === "postgres";
   const auto = composeAutomation(host, graphMode, serve, options, composed, eventCatalog);
   const ruleHost = resolveRuleHost(host, isPg, options.ruleHost);
@@ -381,19 +370,9 @@ function finalizeWiring(
   return {
     g,
     start,
-    ...createRuntimeOps(
-      host,
-      graphMode,
-      serve,
-      options,
-      policy,
-      g.providers,
-      p,
-      g.legacyOwners,
-      enabledPlugins,
-      ruleHost,
-    ),
+    ...createRuntimeOps(host, graphMode, serve, options, composition, g.providers, p, g.legacyOwners, ruleHost),
     pluginEnabled,
+    composition,
   };
 }
 export function buildRuntimeWiring(
@@ -407,5 +386,5 @@ export function buildRuntimeWiring(
   const ev = makeEventAccessors(host, () => enabledRef.fn ?? (() => false), options.eventRegistry);
   const composed = composeWorkspace(host, graphMode, serve, policy, options, ev.catalog, ev.isRegistered);
   enabledRef.fn = composed.pluginEnabled;
-  return finalizeWiring(host, graphMode, serve, options, policy, composed, ev.catalog);
+  return finalizeWiring(host, graphMode, serve, options, composed, ev.catalog);
 }

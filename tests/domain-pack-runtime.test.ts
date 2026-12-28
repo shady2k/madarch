@@ -1,0 +1,150 @@
+import { describe, expect, it } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
+import { createCompositionResolver } from "../apps/madarch/src/composition.ts";
+import { graph, GRAPH_EVENTS, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { operations } from "../packages/contracts/operations/src/index.ts";
+import {
+  compileDomainPack,
+  DOMAIN_PACK_FORMAT,
+  entityExtensions,
+  loadDomainPack,
+  parseDomainPackYaml,
+  verifyDomainPackArtifact,
+} from "../packages/entity-runtime/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+
+const ROOT = path.resolve(import.meta.dir, "..");
+const PILOT_YAML = path.join(ROOT, "catalog/packs/pilot-sandbox/pack.yaml");
+const PILOT_ARTIFACT = path.join(ROOT, "catalog/packs/pilot-sandbox/pack.artifact.json");
+
+function buildPilotKernel(artifact: unknown) {
+  const pack = loadDomainPack(verifyDomainPackArtifact(artifact));
+  const resolveScope = (c: {
+    readonly workspaceId: string;
+    readonly principal: { readonly id: string };
+    readonly revision: string;
+  }) => ({ graphId: c.workspaceId, subject: c.principal.id, revision: c.revision });
+  const host = {
+    current: () => ({
+      principal: { id: "tester" },
+      workspaceId: "ws-pilot",
+      revision: "1",
+      permissions: ["pilot-entry.read", "pilot-entry.write"],
+      opaque: undefined,
+      signal: new AbortController().signal,
+    }),
+    subscribe: () => () => {},
+  };
+  const packPlugins = pack.plugins({ resolveScope, now: () => "2026-12-28T00:00:00.000Z" });
+  const validator = { compile: () => () => undefined, assertInput: () => undefined };
+  const ops = createOperations({ host, validator, providers: [...pack.providers], allowRegistration: false });
+  const kernel = createKernel({
+    plugins: [createMemoryGraphStorage(), createGraph(), ...packPlugins, ops],
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    grants: {
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+      ...Object.fromEntries(
+        packPlugins.map(({ manifest }) => [manifest.id, { read: [graph], provide: manifest.provides }]),
+      ),
+      operations: { read: pack.providers.map((p) => p.token), provide: [operations] },
+    },
+  });
+  return { pack, kernel };
+}
+
+function makeTestResolver() {
+  let currentWs = "ws-a";
+  const policy = {
+    required: new Map([["operations", { en: "Ops", ru: "Оп" }]]),
+    available: new Set(["operations", "task", "mcp", "translation"]),
+    defaults: new Set(["task"]),
+  };
+  const enabledByWs = new Map<string, ReadonlySet<string>>([
+    ["ws-a", new Set(["operations", "task", "mcp"])],
+    ["ws-b", new Set(["operations"])],
+  ]);
+  const resolver = createCompositionResolver({
+    policy,
+    serve: true,
+    workspaceId: () => currentWs,
+    enabledPlugins: (ws) => enabledByWs.get(ws),
+  });
+  return { resolver, setWs: (ws: string) => (currentWs = ws) };
+}
+
+describe("declarative domain pack runtime", () => {
+  it("compiles pilot YAML into a deterministic verifiable artifact matching disk", () => {
+    const spec = parseDomainPackYaml(fs.readFileSync(PILOT_YAML, "utf8"));
+    expect(spec.format).toBe(DOMAIN_PACK_FORMAT);
+    expect(spec.id).toBe("pilot-sandbox");
+    expect(spec.entities.length).toBe(1);
+    const compiled = compileDomainPack(spec);
+    const verified = verifyDomainPackArtifact(JSON.parse(fs.readFileSync(PILOT_ARTIFACT, "utf8")) as unknown);
+    expect(verified.digest).toBe(compiled.digest);
+  });
+
+  it("rejects tampered artifacts and invalid YAML specs", () => {
+    const artifact = JSON.parse(fs.readFileSync(PILOT_ARTIFACT, "utf8")) as Record<string, unknown>;
+    expect(() => verifyDomainPackArtifact({ ...artifact, version: "9.9.9" })).toThrow(/digest mismatch/i);
+    expect(() => verifyDomainPackArtifact({ ...artifact, digest: "not-a-sha256" })).toThrow(/malformed sha256/i);
+    expect(() => parseDomainPackYaml("format: wrong/v0\nid: bad\nversion: 1.0.0\nentities: []")).toThrow(/format/i);
+    expect(() => parseDomainPackYaml(`${fs.readFileSync(PILOT_YAML, "utf8")}\nunexpectedKey: true\n`)).toThrow(
+      /unexpected key/i,
+    );
+  });
+});
+
+describe("pilot domain pack isolated boot", () => {
+  it("boots the pilot domain pack artifact in isolation without YAML parsing at startup", async () => {
+    const artifact = JSON.parse(fs.readFileSync(PILOT_ARTIFACT, "utf8")) as unknown;
+    const { pack, kernel } = buildPilotKernel(artifact);
+    expect(pack.id).toBe("pilot-sandbox");
+    expect(pack.providers.length).toBe(1);
+    await kernel.start();
+    try {
+      expect(kernel.health().ready).toBe(true);
+      await kernel.use(operations, async (api) => {
+        const created = (await api.invoke("pilot-entry.create", {
+          requestId: "req-1",
+          title: "First pilot record",
+          summary: "Loaded from compiled JSON artifact",
+        })) as { outcome?: string };
+        expect(created.outcome).toBe("committed");
+        const listed = (await api.invoke("pilot-entry.list", {})) as { items: { readonly title: string }[] };
+        expect(listed.items.length).toBe(1);
+        expect(listed.items[0]?.title).toBe("First pilot record");
+      });
+    } finally {
+      await kernel.stop();
+    }
+  });
+});
+
+describe("unified composition resolver", () => {
+  it("resolves host permissions, operation visibility, and web slot/template gates from one owner", () => {
+    const { resolver, setWs } = makeTestResolver();
+    expect(resolver.isEnabled("ws-a", "task")).toBe(true);
+    expect(resolver.web.isMcpEnabled()).toBe(true);
+    expect(resolver.host.permissions("ws-a")).toContain("task.read");
+    const visA = resolver.host.operationVisibility(
+      new Map([
+        ["task", "task"],
+        ["translation", "translation"],
+      ]),
+      new Set(),
+      "ws-a",
+    );
+    expect(visA("task", "task.list")).toBe(true);
+    expect(visA("task", "task.translation.get")).toBe(false);
+    setWs("ws-b");
+    expect(resolver.web.isMcpEnabled()).toBe(false);
+    expect(resolver.web.isUiSlotEnabled("entity.task.ui")).toBe(false);
+    expect(resolver.web.activeTemplate("product-management")).toBeUndefined();
+    expect(resolver.host.permissions("ws-b")).not.toContain("task.read");
+  });
+});

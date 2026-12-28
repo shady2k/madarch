@@ -1,0 +1,289 @@
+import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
+import type { Scope } from "@madarch/contract-graph";
+import type { Plugin, ServiceToken } from "@madarch/plugin-api";
+import { entityLabelKeys, missingEntityLabels } from "@madarch/contract-i18n";
+import type { IdPrefixOverrides } from "./id-prefix.ts";
+import { relationTypes } from "./relation-inputs.ts";
+import { validateSchema, type EntitySchema } from "./schema.ts";
+
+export const DOMAIN_PACK_FORMAT = "madarch.domain-pack/v1" as const;
+
+const PACK_ID_RE = /^[a-z][a-z0-9-]*$/;
+const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/;
+const DIGEST_RE = /^[a-f0-9]{64}$/;
+
+const SPEC_KEYS = new Set(["format", "id", "version", "description", "requiresPacks", "entities"]);
+const ENTRY_KEYS = new Set(["id", "legacyId", "schema"]);
+const ARTIFACT_KEYS = new Set(["format", "id", "version", "description", "requiresPacks", "digest", "entities"]);
+
+export interface DomainPackEntityDef {
+  readonly id: string;
+  readonly legacyId?: string;
+  readonly schema: EntitySchema & { readonly deletable?: true; readonly batching?: false };
+}
+
+export interface DomainPackSpec {
+  readonly format: typeof DOMAIN_PACK_FORMAT;
+  readonly id: string;
+  readonly version: string;
+  readonly description?: string;
+  readonly requiresPacks?: readonly string[];
+  readonly entities: readonly DomainPackEntityDef[];
+}
+
+export interface CompiledDomainPackArtifact {
+  readonly format: typeof DOMAIN_PACK_FORMAT;
+  readonly id: string;
+  readonly version: string;
+  readonly description?: string;
+  readonly requiresPacks: readonly string[];
+  readonly digest: string;
+  readonly entities: readonly DomainPackEntityDef[];
+}
+
+export interface DomainPackRuntimeOptions {
+  readonly resolveScope: (c: OperationContext) => Scope;
+  readonly now?: () => string;
+  readonly idPrefixes?: IdPrefixOverrides;
+}
+
+export interface LoadedDomainPack {
+  readonly id: string;
+  readonly version: string;
+  readonly digest: string;
+  readonly requiresPacks: readonly string[];
+  readonly entities: readonly DomainPackEntityDef[];
+  readonly tokens: ReadonlyMap<string, ServiceToken<OperationProvider>>;
+  readonly providers: readonly {
+    readonly token: ServiceToken<OperationProvider>;
+    readonly owner: string;
+    readonly prefix: string;
+  }[];
+  plugins(options: DomainPackRuntimeOptions): readonly Plugin[];
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+
+function assertAllowedKeys(obj: Record<string, unknown>, allowed: ReadonlySet<string>, label: string): void {
+  for (const key of Object.keys(obj)) {
+    if (!allowed.has(key)) throw new Error(`Invalid domain pack ${label}: unexpected key "${key}"`);
+  }
+}
+
+function readPackId(raw: unknown, label: string): string {
+  if (typeof raw !== "string" || !PACK_ID_RE.test(raw)) {
+    throw new Error(`Invalid domain pack ${label}: must match ${PACK_ID_RE.source}`);
+  }
+  return raw;
+}
+
+function readVersion(raw: unknown): string {
+  if (typeof raw !== "string" || !SEMVER_RE.test(raw)) {
+    throw new Error(`Invalid domain pack version: must be semver`);
+  }
+  return raw;
+}
+
+function readRequiresPacks(raw: unknown): readonly string[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) throw new Error("Invalid domain pack requiresPacks: expected array");
+  const out = raw.map((item) => readPackId(item, "requiresPacks item"));
+  if (new Set(out).size !== out.length) throw new Error("Invalid domain pack requiresPacks: duplicate id");
+  return [...out].sort();
+}
+
+function validatePackEntityLabels(def: EntitySchema): void {
+  const keys = entityLabelKeys(
+    Object.keys(def.fields),
+    Object.values(def.fields).flatMap((field) => field.values ?? []),
+    relationTypes(def),
+  );
+  const missing = missingEntityLabels(keys, def.locales);
+  if (missing.length) {
+    throw new Error(
+      `Domain pack entity ${def.prefix}: missing labels ${missing.map(({ language, key }) => `${language}/${key}`).join(", ")}`,
+    );
+  }
+}
+
+function parseEntityEntry(raw: unknown, index: number): DomainPackEntityDef {
+  if (!isObj(raw)) throw new Error(`Invalid domain pack entity at index ${String(index)}: expected object`);
+  assertAllowedKeys(raw, ENTRY_KEYS, `entity[${String(index)}]`);
+  const id = readPackId(raw["id"], `entity[${String(index)}].id`);
+  const legacyRaw = raw["legacyId"];
+  if (legacyRaw !== undefined && (typeof legacyRaw !== "string" || !legacyRaw.trim())) {
+    throw new Error(`Invalid domain pack entity "${id}": legacyId must be a non-empty string`);
+  }
+  const schemaRaw = raw["schema"];
+  if (!isObj(schemaRaw)) throw new Error(`Invalid domain pack entity "${id}": missing schema object`);
+  const schema = structuredClone(schemaRaw) as unknown as EntitySchema & {
+    readonly deletable?: true;
+    readonly batching?: false;
+  };
+  if (schema.prefix !== id) {
+    throw new Error(`Invalid domain pack entity "${id}": schema.prefix "${schema.prefix}" must match id "${id}"`);
+  }
+  validateSchema(schema);
+  validatePackEntityLabels(schema);
+  return {
+    id,
+    ...(legacyRaw !== undefined ? { legacyId: legacyRaw.trim() } : {}),
+    schema,
+  };
+}
+
+function validateEntities(raw: unknown): readonly DomainPackEntityDef[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new Error("Invalid domain pack entities: expected non-empty array");
+  }
+  const entries = raw.map((item, idx) => parseEntityEntry(item, idx));
+  const ids = new Set<string>();
+  const kinds = new Set<string>();
+  for (const entry of entries) {
+    if (ids.has(entry.id)) throw new Error(`Invalid domain pack: duplicate entity id "${entry.id}"`);
+    if (kinds.has(entry.schema.kind)) {
+      throw new Error(`Invalid domain pack: duplicate entity kind "${entry.schema.kind}"`);
+    }
+    ids.add(entry.id);
+    kinds.add(entry.schema.kind);
+  }
+  return entries;
+}
+
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (isObj(value)) {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value).sort()) {
+      const next = value[key];
+      if (next !== undefined) out[key] = canonicalize(next);
+    }
+    return out;
+  }
+  return value;
+}
+
+function computeDigest(payload: {
+  readonly format: typeof DOMAIN_PACK_FORMAT;
+  readonly id: string;
+  readonly version: string;
+  readonly description?: string;
+  readonly requiresPacks: readonly string[];
+  readonly entities: readonly DomainPackEntityDef[];
+}): string {
+  const canonical = JSON.stringify(canonicalize(payload));
+  return new Bun.CryptoHasher("sha256").update(canonical).digest("hex");
+}
+
+function validateSpecObject(raw: unknown, allowedKeys: ReadonlySet<string>): DomainPackSpec {
+  if (!isObj(raw)) throw new Error("Invalid domain pack: expected object");
+  assertAllowedKeys(raw, allowedKeys, "root");
+  if (raw["format"] !== DOMAIN_PACK_FORMAT) {
+    throw new Error(`Invalid domain pack format: expected "${DOMAIN_PACK_FORMAT}"`);
+  }
+  const id = readPackId(raw["id"], "id");
+  const version = readVersion(raw["version"]);
+  const descriptionRaw = raw["description"];
+  if (descriptionRaw !== undefined && typeof descriptionRaw !== "string") {
+    throw new Error("Invalid domain pack description: expected string");
+  }
+  const requiresPacks = readRequiresPacks(raw["requiresPacks"]);
+  const entities = validateEntities(raw["entities"]);
+  return {
+    format: DOMAIN_PACK_FORMAT,
+    id,
+    version,
+    ...(descriptionRaw !== undefined ? { description: descriptionRaw } : {}),
+    requiresPacks,
+    entities,
+  };
+}
+
+export function parseDomainPackYaml(
+  yamlSource: string,
+  parser: (source: string) => unknown = (source) => Bun.YAML.parse(source),
+): DomainPackSpec {
+  if (typeof yamlSource !== "string" || !yamlSource.trim()) {
+    throw new Error("Invalid domain pack YAML: expected non-empty string");
+  }
+  const parsed = parser(yamlSource);
+  return validateSpecObject(parsed, SPEC_KEYS);
+}
+
+export function compileDomainPack(spec: DomainPackSpec): CompiledDomainPackArtifact {
+  const normalized = validateSpecObject(spec, SPEC_KEYS);
+  const payload = {
+    format: normalized.format,
+    id: normalized.id,
+    version: normalized.version,
+    ...(normalized.description !== undefined ? { description: normalized.description } : {}),
+    requiresPacks: [...(normalized.requiresPacks ?? [])].sort(),
+    entities: normalized.entities,
+  };
+  const digest = computeDigest(payload);
+  return Object.freeze({
+    ...payload,
+    digest,
+  });
+}
+
+export function verifyDomainPackArtifact(artifact: unknown): CompiledDomainPackArtifact {
+  if (!isObj(artifact)) throw new Error("Invalid domain pack artifact: expected object");
+  const digestRaw = artifact["digest"];
+  if (typeof digestRaw !== "string" || !DIGEST_RE.test(digestRaw)) {
+    throw new Error("Invalid domain pack artifact: missing or malformed sha256 digest");
+  }
+  const normalized = validateSpecObject(artifact, ARTIFACT_KEYS);
+  const payload = {
+    format: normalized.format,
+    id: normalized.id,
+    version: normalized.version,
+    ...(normalized.description !== undefined ? { description: normalized.description } : {}),
+    requiresPacks: [...(normalized.requiresPacks ?? [])].sort(),
+    entities: normalized.entities,
+  };
+  const expected = computeDigest(payload);
+  if (digestRaw !== expected) {
+    throw new Error(
+      `Domain pack artifact "${normalized.id}" digest mismatch: expected ${expected}, received ${digestRaw}`,
+    );
+  }
+  return Object.freeze({
+    ...payload,
+    digest: digestRaw,
+  });
+}
+
+export type DefineEntityFn = (schema: EntitySchema & { readonly deletable?: true; readonly batching?: false }) => {
+  readonly token: ServiceToken<OperationProvider>;
+  readonly kind: string;
+  create(options: DomainPackRuntimeOptions): Plugin;
+};
+
+export function loadDomainPackWith(artifact: CompiledDomainPackArtifact, define: DefineEntityFn): LoadedDomainPack {
+  const verified = verifyDomainPackArtifact(artifact);
+  const defs = verified.entities.map((entry) => ({
+    entry,
+    defined: define(entry.schema),
+  }));
+  const tokens = new Map(defs.map(({ entry, defined }) => [entry.id, defined.token]));
+  const providers = Object.freeze(
+    defs.map(({ entry, defined }) =>
+      Object.freeze({
+        token: defined.token,
+        owner: entry.id,
+        prefix: entry.id,
+      }),
+    ),
+  );
+  return Object.freeze({
+    id: verified.id,
+    version: verified.version,
+    digest: verified.digest,
+    requiresPacks: verified.requiresPacks,
+    entities: verified.entities,
+    tokens,
+    providers,
+    plugins: (options: DomainPackRuntimeOptions) => Object.freeze(defs.map(({ defined }) => defined.create(options))),
+  });
+}

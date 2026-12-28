@@ -1,4 +1,4 @@
-import { compositionPermissions } from "./entities.ts";
+import { PLATFORM_PERMISSIONS, resolveHostPermissions } from "./composition.ts";
 
 export interface HostAccess {
   readonly principal: { readonly id: string };
@@ -15,24 +15,6 @@ export interface Host {
   setComposition?(resolve: (workspaceId: string) => ReadonlySet<string> | undefined): void;
   setWorkspace(workspaceId: string, notifyIfUnchanged?: boolean): void;
 }
-
-const PLATFORM_PERMISSIONS = [
-  "workspace.read",
-  "workspace.write",
-  "auth.manage",
-  "marketplace.read",
-  "marketplace.write",
-  "graph.read",
-  "events.audit.read",
-  "graph.apply",
-  "block.read",
-  "block.write",
-  "automation.read",
-  "automation.write",
-  "fill.read",
-  "fill.write",
-  "translation.write",
-] as const;
 
 const isNonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -113,9 +95,7 @@ export function readHost(env: NodeJS.ProcessEnv, interactive = false, initialWor
         ? current
         : {
             ...current,
-            permissions: [
-              ...new Set([...PLATFORM_PERMISSIONS, ...compositionPermissions(composition?.(current.workspaceId))]),
-            ],
+            permissions: resolveHostPermissions(composition?.(current.workspaceId)),
           },
     subscribe(listener) {
       listeners.add(listener);
