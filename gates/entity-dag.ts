@@ -1,3 +1,4 @@
+import { catalogSources } from "../packages/entity-runtime/src/catalog-sources.ts";
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
@@ -16,6 +17,7 @@ interface KeyEdgeDecl {
 
 export interface Declaration {
   readonly kind: string;
+  readonly sources?: readonly string[] | undefined;
   readonly file: string;
   readonly mode?: string | undefined;
   readonly relations: readonly string[];
@@ -162,12 +164,30 @@ function checkDeclaration(
   checkDirectionsAndKeyEdges(item, indexed, report);
 }
 
+const SOURCE_REQUIRED_TYPES = new Set(["note", "open-question", "idea", "research"]);
+
+function checkSources(item: Declaration, report: (item: Declaration, message: string) => void): void {
+  const { sources } = item;
+  if (!sources && !SOURCE_REQUIRED_TYPES.has(item.kind)) return;
+  if (!sources?.length) {
+    report(item, "Declare at least one catalog source");
+    return;
+  }
+  if (new Set(sources).size !== sources.length) report(item, "Duplicate catalog source");
+  for (const id of sources) {
+    if (!Object.hasOwn(catalogSources, id)) report(item, `Unknown catalog source: ${id}`);
+  }
+}
+
 export function validateEntityDag(declarations: readonly Declaration[]): Violation[] {
   const indexed = new Map(declarations.map((item) => [item.kind, item]));
   const errors: Violation[] = [];
   const report = (item: Declaration, message: string) =>
     errors.push({ rule: "entity/dag", file: item.file, line: 1, message });
   checkRequiredBridges(indexed, report);
+  declarations.forEach((item) => {
+    checkSources(item, report);
+  });
   const visiting = new Set<string>();
   const visited = new Set<string>();
   function visit(item: Declaration): void {
@@ -300,6 +320,7 @@ function readDeclaration(
   return {
     kind,
     file,
+    sources: field(schema, "sources") ? strings(field(schema, "sources")) : undefined,
     mode: text(dag) ?? textMode(field(dag, "root"), checker),
     relations: [...out, ...inn],
     out,

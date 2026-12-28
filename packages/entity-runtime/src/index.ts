@@ -118,3 +118,10 @@ export {
 
 export { readRelatedIds, relationScopeInput, verifyParentAccess } from "./relation-scope.ts";
 export { buildNodeListQuery, closedListSchema, listQueryProps } from "./list-query.ts";
+
+export {
+  catalogSources,
+  internalEntityCatalogSource,
+  type CatalogSource,
+  type CatalogSourceId,
+} from "./catalog-sources.ts";
