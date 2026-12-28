@@ -183,6 +183,9 @@ const SOURCE_REQUIRED_TYPES = new Set([
   "statement",
   "requirement",
   "use-case",
+  "role",
+  "user-story",
+  "acceptance-criterion",
 ]);
 
 function checkSources(item: Declaration, report: (item: Declaration, message: string) => void): void {
