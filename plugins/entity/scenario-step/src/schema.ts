@@ -3,6 +3,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "dependencies",
   prefix: "scenario-step",
+  sources: ["arc42.runtime-view"],
   catalogId: "arc42.scenario-step",
   kind: "arc42.scenario-step",
   title: t("title"),
