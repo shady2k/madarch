@@ -40,7 +40,7 @@ export async function openManagedSession(
   checkReady(rt.host, snap, base);
   const { store, policy, profileId, driver } = await resolvePolicyAndDriver(rt, snap.workspaceId, base);
   const budget = resolveBudget(i.budget, policy);
-  const grant = createToolGateway(rt.host, snap, validatePrincipal(i, snap), i.tools, i.executeTool);
+  const grant = createToolGateway(rt.host, snap, validatePrincipal(i, snap), i.tools, i.executeTool, i.onToolDenied);
   const w = watchRun(rt.host, snap, base, budget.timeoutMs);
   try {
     checkReady(rt.host, snap, w.sig);

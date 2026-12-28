@@ -4,6 +4,7 @@ import {
   staticCollection,
   type UiBadgeProps,
   type UiButtonProps,
+  type UiCollectionMessageProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiDefinitionListItem,
@@ -848,18 +849,19 @@ export function PairingConsentModal({
 export function PairingApproved({ context }: { readonly context: UiComponentContext }): ReactElement {
   const Icon = context.component<UiIconProps>("ui.icon");
   const Card = context.component("ui.card");
+  const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
   return (
     <Card
       variant="soft"
       content={
-        <div
+        <Message
+          kind="message"
+          testId="pairing-approved"
           className="flex min-w-0 items-center gap-2 text-small text-ink"
-          role="status"
-          data-testid="pairing-approved"
         >
           <Icon name="check" size={16} className="shrink-0" />
           <span>{t("pairing-saved")}</span>
-        </div>
+        </Message>
       }
     />
   );

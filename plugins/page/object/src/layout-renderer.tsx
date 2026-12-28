@@ -15,7 +15,7 @@ import type { UiRoleDefinition } from "@madarch/contract-ui";
 import type { ObjectEditActions } from "./edit-actions.tsx";
 import { ListTitleRegion, type ListTitleProps } from "./list-title.tsx";
 import { FragmentInspector, type FragmentAddress } from "./fragment-inspector.tsx";
-import { t } from "./messages.ts";
+import { fieldLabel, t } from "./messages.ts";
 import { BodyRegion, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
 import { wrapRoleRegion } from "./role-regions.tsx";
 
@@ -225,9 +225,18 @@ function renderRegionNode(
 function renderFieldNode(p: CustomNodeProps & { readonly field: string; readonly format: string }): ReactElement {
   const value = p.model.properties[p.field];
   if (value === undefined) return <div data-instance-id={p.node.instanceId} />;
+  const columnLabel = (key: string) => fieldLabel(key, p.binding.owner, p.binding.collection.locales);
   return (
     <div data-instance-id={p.node.instanceId} data-field={p.field}>
-      <FormatValue context={p.context} format={p.format} value={value} strict onMissingComponent={p.onFallback} />
+      <FormatValue
+        context={p.context}
+        format={p.format}
+        value={value}
+        title={columnLabel(p.field)}
+        columnLabel={columnLabel}
+        strict
+        onMissingComponent={p.onFallback}
+      />
     </div>
   );
 }

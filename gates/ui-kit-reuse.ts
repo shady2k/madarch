@@ -9,9 +9,9 @@ import { checkPageCollectionCall } from "./ui-kit-collection-mount.ts";
 import { isRegistrySource, UiKitRegistry } from "./ui-kit-registry.ts";
 import { loadUiContractSymbols } from "./ui-registration.ts";
 import { jsxAttribute, isChoiceMenu, staticStrings } from "./ui-static-values.ts";
-import { checkVisualPrimitives } from "./ui-visual-primitives.ts";
+import { checkLiveRegion, checkVisualPrimitives } from "./ui-visual-primitives.ts";
 
-const SURFACE = /^plugins\/(?:page|nav)\//;
+const SURFACE = /^plugins\/(?:page|nav|view)\//;
 const UI_PLUGIN = /^plugins\/ui\/(?!theme-)[^/]+\//;
 const SPACE_BUTTON = /\b(?:space|spaces|selectedSpace|setSelectedSpace|spaceOptions)\b/i;
 const CONTRACT_FILES = ["packages/contracts/ui/src/index.ts", "packages/contracts/ui/src/contribution.ts"];
@@ -46,6 +46,7 @@ function checkSurface(
   const isCard = CARD_TAGS.has(tag) && cardClasses(classes);
   if (isCard) add(out, "ui-arch/no-handrolled-card", file, line, "mount ui.card for card surfaces");
   else checkVisualPrimitives(node, file, checker, out);
+  if (/^plugins\/(?:page|view)\//.test(file)) checkLiveRegion(node, file, checker, out);
   const substitute = widget(node, tag, classes, checker);
   if (substitute) add(out, "ui-arch/no-handrolled-widget", file, line, `use ${substitute}`);
   for (const name of new Set(classes)) {

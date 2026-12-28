@@ -113,6 +113,8 @@ export interface UiCollectionViewProps {
     readonly reset?: () => void;
     readonly testId?: string;
   };
+  /** Use a full-width summary list with metadata and actions alongside the title. */
+  readonly summaryList?: boolean;
   readonly compact?: boolean;
   readonly viewActions?: unknown;
   readonly showSingleView?: boolean;

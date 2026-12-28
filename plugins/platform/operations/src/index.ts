@@ -223,6 +223,20 @@ async function parseOperationInput(
     throw error;
   }
 }
+function logHandlerFailure(
+  log: OpState["log"],
+  operation: string,
+  mode: "read" | "write",
+  eventId: string,
+  error: unknown,
+) {
+  log.log("operation.handler failed", {
+    operation,
+    mode,
+    eventId,
+    error: error instanceof Error ? error.message : String(error),
+  });
+}
 async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAccess, input: unknown, call: Call) {
   const journal = { workspaceId: access.workspaceId, audit: auditFor(ic, access), eventId: call.eventId };
   const control = checks(ic, e, access, call);
@@ -242,6 +256,7 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
     } catch (error) {
       check();
       if (error instanceof O.PublicOperationError) throw error;
+      logHandlerFailure(ic.state.log, name, e.mode, call.eventId, error);
       throw new Error(A.ERR_FAILED);
     }
     const settled = e.mode === "write" ? R.settleWrite(raw, verify, call.signal) : (check(), raw);

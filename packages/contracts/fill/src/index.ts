@@ -242,6 +242,7 @@ export type FillPlan = Ks & {
   readonly skipped: Ss;
   readonly diagnostics: readonly FillPlanDiagnostic[];
   readonly blockedByAi?: FillAiBlock;
+  readonly aiAvailable?: boolean;
 };
 export type FillLogEntry = {
   readonly id: string;

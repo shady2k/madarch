@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
-import type {
-  UiButtonProps,
-  UiBadgeProps,
-  UiChoiceMenuProps,
-  UiComponentContext,
-  UiFieldLabelProps,
-  UiFormFieldProps,
-  UiPageHeaderProps,
-  UiInputProps,
+import {
+  showToast,
+  type UiAlertProps,
+  type UiButtonProps,
+  type UiBadgeProps,
+  type UiChoiceMenuProps,
+  type UiComponentContext,
+  type UiFieldLabelProps,
+  type UiFormFieldProps,
+  type UiPageHeaderProps,
+  type UiPageLoadingProps,
+  type UiInputProps,
 } from "@madarch/contract-ui";
 import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
@@ -24,8 +27,9 @@ const write = "ai.settings.policy.update";
 export function AiAgentSection({ context }: { readonly context: UiComponentContext }): ReactElement {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const Badge = context.component<UiBadgeProps>("ui.badge");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   const state = useAgentSettings(context);
-  if (state.initial === "loading") return <p role="status">{t("ai-loading-settings")}</p>;
+  if (state.initial === "loading") return <PageLoading label={t("ai-loading-settings")} />;
   if (state.initial === "error" || state.profiles.length === 0)
     return <AgentUnavailable context={context} state={state} />;
   return (
@@ -207,6 +211,7 @@ function cannotSave(state: SettingsState) {
 
 function AgentActions({ context, state }: { context: UiComponentContext; state: SettingsState }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
+  const Alert = context.component<UiAlertProps>("ui.alert");
   return (
     <>
       <div className="mt-4 flex flex-wrap gap-2">
@@ -230,8 +235,7 @@ function AgentActions({ context, state }: { context: UiComponentContext; state: 
           {t("save")}
         </Button>
       </div>
-      {!state.loading && !state.config && <p role="alert">{t("ai-load-error")}</p>}
-      {state.notice && <p role="status">{t(state.notice)}</p>}
+      {!state.loading && !state.config && <Alert variant="problem">{t("ai-load-error")}</Alert>}
     </>
   );
 }
@@ -348,25 +352,20 @@ function useProfileChoices(context: UiComponentContext, profileId: string) {
   return { config, loading };
 }
 
-function useAgentActions(context: UiComponentContext, profileId: string) {
+function useAgentActions(context: UiComponentContext) {
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{
-    profileId: string;
-    key: "ai-save-ok" | "ai-save-error" | "ai-check-ok" | "ai-check-error";
-  }>();
   const run = async (action: "save" | "check", input: Record<string, unknown>) => {
     setBusy(true);
-    setResult(undefined);
     try {
       await context.invoke(action === "save" ? write : "ai.settings.check-connection", input, context.signal);
-      setResult({ profileId, key: action === "save" ? "ai-save-ok" : "ai-check-ok" });
+      showToast({ variant: "status", message: t(action === "save" ? "ai-save-ok" : "ai-check-ok") });
     } catch {
-      setResult({ profileId, key: action === "save" ? "ai-save-error" : "ai-check-error" });
+      showToast({ variant: "alert", message: t(action === "save" ? "ai-save-error" : "ai-check-error") });
     } finally {
       setBusy(false);
     }
   };
-  return { busy, notice: result?.profileId === profileId ? result.key : undefined, run };
+  return { busy, run };
 }
 
 function selectedValue(choices: Options["model"] = [], selected: string) {
@@ -377,12 +376,11 @@ function useAgentSettings(context: UiComponentContext) {
   const selection = useAgentSelection(context);
   const { profileId, model, thought } = selection;
   const choices = useProfileChoices(context, profileId);
-  const { busy, notice, run } = useAgentActions(context, profileId);
+  const { busy, run } = useAgentActions(context);
   return {
     ...selection,
     ...choices,
     busy,
-    notice,
     check: () => run("check", { profileId }),
     save: () =>
       run("save", {

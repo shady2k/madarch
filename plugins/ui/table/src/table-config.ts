@@ -138,6 +138,7 @@ interface TableConfig extends TableRowActions {
   readonly presentation: TablePresentation;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
   readonly compact: boolean;
+  readonly summaryList: boolean;
   readonly actionsLabel?: string;
 }
 
@@ -254,6 +255,7 @@ function parseControlProps(props: Readonly<Record<string, unknown>>) {
     ...(rowControls ? { rowControls } : {}),
     ...(actionsLabel ? { actionsLabel } : {}),
     compact: props.compact === true,
+    summaryList: props.summaryList === true,
   };
 }
 

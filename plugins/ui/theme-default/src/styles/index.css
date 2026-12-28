@@ -1031,6 +1031,17 @@ main th {
   vertical-align: bottom;
 }
 
+.ui-table-layout :is(th, td) {
+  border: 0;
+  padding: 6px 8px;
+  vertical-align: middle;
+}
+.ui-table-layout th {
+  background: var(--bg-page);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
 /* Code in a cell stays on one line: a wrapped identifier made a row three lines tall (ALX-3062). */
 main td :not(pre) > code,
 main th :not(pre) > code {
@@ -5885,26 +5896,59 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 
 .ui-entity-page [data-slot="record-steps"] {
   margin: 0;
-  padding-inline-start: 2rem;
-  list-style: decimal;
+  padding-inline-start: 0;
+  list-style: none;
 }
 
 .ui-entity-page [data-slot="record-steps"] > li {
   margin-block: 0.25rem;
 }
 
-.ui-entity-page [data-slot="record-steps"] .ui-button {
+.ui-entity-page [data-slot="record-steps"] .record-step-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
   width: 100%;
-  justify-content: flex-start;
-  height: auto;
   min-height: 2rem;
-  white-space: normal;
+  padding: 0.375rem 0.625rem;
+  border-radius: var(--radius-row);
+  color: var(--color-ink);
+  font-size: var(--fs-small);
   text-align: start;
+  white-space: normal;
+  user-select: text;
+  transition:
+    background-color 150ms,
+    color 150ms;
 }
 
-.ui-entity-page [data-slot="record-steps"] .ui-button[aria-current="step"] {
+.ui-entity-page [data-slot="record-steps"] .record-step-row[role="button"] {
+  cursor: pointer;
+}
+
+.ui-entity-page [data-slot="record-steps"] .record-step-row[role="button"]:hover {
+  background: var(--surface-hover);
+}
+
+.ui-entity-page [data-slot="record-steps"] .record-step-row:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 2px;
+}
+
+.ui-entity-page [data-slot="record-steps"] .record-step-row[aria-current="step"] {
   background: var(--surface-card);
   box-shadow: inset 2px 0 currentColor;
+}
+
+.ui-entity-page [data-slot="record-steps"] .record-step-number {
+  flex-shrink: 0;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-entity-page [data-slot="record-steps"] .record-step-text {
+  min-width: 0;
+  flex: 1;
 }
 
 .ui-entity-page [data-body-item] {

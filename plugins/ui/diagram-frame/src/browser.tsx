@@ -116,7 +116,7 @@ function ZoomToolbar({
   const Button = context.component<Ui.UiButtonProps>("ui.button");
   const [percent] = ZOOM[state.step] ?? ZOOM[NORMAL];
   return (
-    <div className="dg-zoom-bar flex items-center gap-1">
+    <div className="dg-zoom-bar !m-0 flex shrink-0 items-center gap-1">
       {state.mode === "actual" ? <output className="tabular-nums">{`${String(percent)}%`}</output> : null}
       {stepButtons(state, boxRef).map(({ label, text, resolve, disabled, pressed }) => (
         <Button
@@ -301,6 +301,9 @@ function EngineSwitch(p: {
   );
 }
 
+const MODE_SWITCH_CLASS =
+  "hidden shrink-0 sm:block sm:[&_.dg-seg-options]:flex-nowrap sm:[&_.dg-seg-options>button]:px-2.5";
+
 function ModeSwitch(p: {
   readonly context: Ui.UiComponentContext;
   readonly mode: DiagramMode;
@@ -337,7 +340,7 @@ function ModeSwitch(p: {
           testId="diagram-mode-menu"
         />
       </div>
-      <div className="hidden shrink-0 sm:block">{segmented}</div>
+      <div className={MODE_SWITCH_CLASS}>{segmented}</div>
     </>
   );
 }
@@ -400,7 +403,7 @@ interface FrameHeaderProps {
 
 function FrameActions({ context, props, state, boxRef, showZoom, allowFullscreen }: FrameHeaderProps): ReactElement {
   return (
-    <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+    <div className="flex shrink-0 flex-wrap items-center gap-1 sm:gap-1.5">
       {showZoom ? (
         <>
           <MobileZoom context={context} state={state} />
@@ -426,12 +429,14 @@ function FrameActions({ context, props, state, boxRef, showZoom, allowFullscreen
 function FrameHeader({ boxRef, ...p }: FrameHeaderProps): ReactElement {
   return (
     <div className="min-w-0 border-b border-line bg-[var(--surface-subtle)]" data-testid="diagram-frame-header">
-      <div className="flex min-w-0 flex-nowrap items-center justify-between gap-1.5 overflow-x-auto px-2 py-1.5 sm:gap-2 sm:px-3 sm:py-2">
-        <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:shrink sm:gap-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-2 py-1.5 sm:px-3 sm:py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
           {!p.props.hideTitle ? (
-            <span className="hidden truncate text-small font-medium text-ink sm:inline">{p.props.title}</span>
+            <span className="hidden min-w-0 max-w-full truncate text-small font-medium text-ink sm:inline">
+              {p.props.title}
+            </span>
           ) : null}
-          <div className="inline-flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <div className="inline-flex shrink-0 items-center gap-1.5 sm:gap-2">
             <EngineAndModeSwitches
               context={p.context}
               engines={p.state.engines}
@@ -448,12 +453,16 @@ function FrameHeader({ boxRef, ...p }: FrameHeaderProps): ReactElement {
   );
 }
 
+// Keep fit-mode arbitrary classes as static literals so Tailwind v4 emits them.
+const FIT_CLASS =
+  "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(calc(72vh_-_2.5rem),var(--diagram-nat-h,calc(72vh_-_2.5rem)))]";
+const FIT_FULLSCREEN_CLASS =
+  "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(calc(100dvh_-_11rem),var(--diagram-nat-h,calc(100dvh_-_11rem)))]";
+
 function zoomContentClass(mode: ZoomState["mode"], step: number, fullscreen = false): string {
   const [, zoomClass] = ZOOM[step] ?? ZOOM[NORMAL];
-  const maxH = fullscreen ? "calc(100dvh_-_11rem)" : "calc(72vh_-_2.5rem)";
-  return mode === "fit"
-    ? `w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(${maxH},var(--diagram-nat-h,${maxH}))]`
-    : cn(zoomClass, "w-max! min-w-full [--diagram-svg-max-width:none] [--diagram-svg-max-height:none]");
+  if (mode === "fit") return fullscreen ? FIT_FULLSCREEN_CLASS : FIT_CLASS;
+  return cn(zoomClass, "w-max! min-w-full [--diagram-svg-max-width:none] [--diagram-svg-max-height:none]");
 }
 
 interface ViewportProps {

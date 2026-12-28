@@ -32,9 +32,9 @@ void test("list rows localize operations, show manual state, and filter rules by
   try {
     assert.doesNotMatch(host.textContent, /fill\.run/);
     assert.match(host.textContent, /Manual/);
-    assert.match(host.textContent, /When the source changes/);
+    assert.match(host.textContent, /On event/);
     assert.match(host.textContent, /Never run/);
-    assert.doesNotMatch(host.textContent, /Manual →/);
+    assert.match(host.textContent, /Manual → (Run fill|Запуск заполнения)/);
     assert.match(host.textContent, /Run fill|Запуск заполнения/);
     assert.equal(host.querySelectorAll('[role="switch"]').length, 2);
     const search = host.querySelector<HTMLInputElement>('input[type="search"]');
@@ -113,6 +113,59 @@ void test("typed workflow route splits the clean run form and workflow settings"
     settings.remove();
   }
 });
+function withAvailability(ctx: UiComponentContext): UiComponentContext {
+  return {
+    ...ctx,
+    operations: ctx.operations.map((op) => {
+      if (!op.dispatch) return op;
+      return {
+        ...op,
+        dispatch: {
+          ...op.dispatch,
+          availability: {
+            operation: "fill.plan",
+            problemPath: ["blockedByAi"],
+            readyPath: ["aiAvailable"],
+            hint: "blocked",
+            details: {
+              operation: "ai.settings.policy.get",
+              label: "ready",
+              fields: [{ label: "model", path: ["model"] }],
+            },
+            action: { label: "configure", href: "#settings?section=ai-agent" },
+          },
+          locales: {
+            en: { blocked: "Agent unavailable", ready: "Agent ready", model: "Model", configure: "Configure" },
+          },
+        },
+      };
+    }),
+  };
+}
+
+for (const ready of [false, true]) {
+  void test(`run availability handles agent readiness: ${String(ready)}`, async () => {
+    const invoke = repliesInvoke({
+      "connections.list": { items: [{ id: "git", displayName: "Git" }] },
+      "automation.rule.list": { items: [makeRule({ manual: true })] },
+      "automation.run.list": { items: [] },
+      "fill.plan": { aiAvailable: ready },
+      "ai.settings.policy.get": { model: "fixture-model" },
+    });
+    const ctx = withAvailability(makeContext(["automations", "fill-from-sources", "run"], invoke));
+    const host = await mountAutomations(ctx);
+    try {
+      await flush();
+      const button = host.querySelector<HTMLButtonElement>('form button[type="submit"]');
+      assert.equal(button?.disabled, !ready);
+      const notice = host.querySelector('[data-testid="dispatch-availability"]');
+      assert.match(notice?.textContent ?? "", ready ? /Agent ready.*fixture-model/ : /Agent unavailable/);
+    } finally {
+      host.remove();
+    }
+  });
+}
+
 void test("typed run form disables the type catalog when the rule is paused", async () => {
   const invoke = repliesInvoke({
     "connections.list": { items: [] },
@@ -126,7 +179,7 @@ void test("typed run form disables the type catalog when the rule is paused", as
     assert.ok(kindBox);
     assert.equal(kindBox.disabled, true);
     const selectAll = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
-      (button) => button.textContent === "Select all",
+      (button) => button.textContent === "Select visible",
     );
     assert.equal(selectAll?.disabled, true);
   } finally {
@@ -424,9 +477,7 @@ function assertDetailsText(host: HTMLElement) {
   const tiles = [...host.querySelectorAll<HTMLElement>('[data-variant="tile"]')].map((tile) =>
     [...tile.querySelectorAll("h3, p")].map((item) => item.textContent.trim()).join("="),
   );
-  for (const tile of ["Created=2", "Updated=1", "Deleted=0", "Up to date=4", "Skipped=0", "Failed=1"]) {
-    assert.ok(tiles.includes(tile), `missing counter tile ${tile}: ${tiles.join(", ")}`);
-  }
+  assert.deepEqual(tiles, ["2=Created", "1=Updated", "0=Deleted", "0=Skipped", "1=Failed"]);
   assert.doesNotMatch(host.textContent, /undefined/);
   assert.match(host.textContent, /Check docs/);
   assert.match(host.textContent, /ADR/);

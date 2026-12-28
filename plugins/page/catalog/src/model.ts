@@ -1,4 +1,11 @@
-import { loadQueryHrefs, schemaPresentation, hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
+import {
+  loadCollectionCounts,
+  loadQueryHrefs,
+  schemaPresentation,
+  hashHref,
+  record,
+  type UiComponentContext,
+} from "@madarch/contract-ui";
 import { catalogFieldLabel, catalogFieldPurpose } from "./field-labels.ts";
 import { parseEndpoints, type CatalogDependencyEndpoint } from "./dependency-diagram.ts";
 import {
@@ -122,20 +129,6 @@ function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEn
   });
 }
 
-async function fetchCounts(
-  context: UiComponentContext,
-  collections: readonly string[],
-): Promise<ReadonlyMap<string, number>> {
-  if (!collections.length || !context.operations.some(({ name }) => name === "graph.counts")) return new Map();
-  const value = record(await context.invoke("graph.counts", { collections }, context.signal).catch(() => null));
-  const map = new Map<string, number>();
-  for (const name of collections) {
-    const count = value?.[name];
-    if (typeof count === "number") map.set(name, count);
-  }
-  return map;
-}
-
 async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<Record<string, unknown> | undefined> {
   const opName = op.collection?.schemaOperation;
   if (!opName || !context.operations.some(({ name }) => name === opName)) return undefined;
@@ -193,8 +186,9 @@ function opEntryLabel(op: OpDesc, prefix: string): string {
 function buildRelationTypeIndex(
   ops: readonly OpDesc[],
   schemas: readonly (Record<string, unknown> | undefined)[],
+  extraTypeLabels?: ReadonlyMap<string, string>,
 ): RelationTypeIndex {
-  const labels = new Map<string, string>();
+  const labels = new Map<string, string>(extraTypeLabels);
   const outByRel = new Map<string, Set<string>>();
   const inByRel = new Map<string, Set<string>>();
   for (let i = 0; i < ops.length; i += 1) {
@@ -248,18 +242,19 @@ function toEntry(
 export async function loadCatalogEntries(
   context: UiComponentContext,
   config: CatalogBindings = {},
+  extraTypeLabels?: ReadonlyMap<string, string>,
 ): Promise<readonly CatalogEntry[]> {
   const ops = context.operations.filter((op) => op.collection && op.name.endsWith(".list"));
   const sources = relationSources(ops);
   const [counts, queryHrefs, schemas] = await Promise.all([
-    fetchCounts(
+    loadCollectionCounts(
       context,
       ops.map((op) => op.name),
     ),
     loadQueryHrefs(context.operations, context.invoke, context.signal),
     Promise.all(ops.map((op) => fetchSchema(context, op))),
   ]);
-  const typeIndex = buildRelationTypeIndex(ops, schemas);
+  const typeIndex = buildRelationTypeIndex(ops, schemas, extraTypeLabels);
   const items = ops.map((op, index) =>
     toEntry(op, counts.get(op.name), schemas[index], config, sources, queryHrefs.get(op.name), typeIndex),
   );

@@ -191,6 +191,7 @@ interface MobileListProps extends TableRowActions {
   readonly context: UiComponentContext;
   readonly columns: readonly string[];
   readonly rows: readonly Record<string, unknown>[];
+  readonly summary?: boolean;
   readonly operation?: string;
   readonly idField?: string;
   readonly keyColumn?: string;
@@ -489,10 +490,29 @@ function MobileBodyContent(p: MobileContentProps): ReactElement {
   );
 }
 
+function SummaryRowContent(p: MobileContentProps): ReactElement {
+  const subtitle = p.controls?.subtitle;
+  return (
+    <>
+      <div className="col-span-2 min-w-0 lg:col-span-1">
+        <MobileRowTop {...p} showInspect={false} controls={p.controls} />
+        <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
+      </div>
+      <div className="flex min-w-0 flex-col items-start gap-1 lg:grid lg:grid-cols-[minmax(0,10rem)_minmax(0,9.5rem)] lg:items-center lg:justify-items-start lg:gap-3">
+        {p.secondary.map((column) => (
+          <MobileMetaCell key={column} {...p} column={column} />
+        ))}
+      </div>
+      <RowActions context={p.context} actions={p.controls?.actions ?? []} />
+    </>
+  );
+}
+
 function MobileRowBody(p: MobileRowProps & { readonly controls?: UiCollectionRowControls | undefined }): ReactElement {
   const primary = mobilePrimary(p);
   const secondary = mobileSecondaryColumns(p, primary);
   const actions = p.controls?.actions ?? [];
+  if (p.summary) return <SummaryRowContent {...p} primary={primary} secondary={secondary} showInspect={false} />;
   return (
     <>
       <MobileBodyContent
@@ -510,7 +530,12 @@ function MobileRecordRow(p: MobileRowProps): ReactElement {
   const controls = p.rowControls?.(p.row as Readonly<Record<string, JsonValue>>);
   return (
     <div
-      className="flex min-w-0 flex-col gap-1.5 rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 transition-colors hover:bg-[var(--surface-hover)] focus-within:bg-[var(--surface-hover)]"
+      className={cn(
+        "min-w-0 gap-1.5 transition-colors hover:bg-[var(--surface-hover)] focus-within:bg-[var(--surface-hover)]",
+        p.summary
+          ? "grid grid-cols-[minmax(0,1fr)_fit-content(8rem)] items-center gap-x-3 border-b border-line px-1 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,20.25rem)_5.75rem] lg:px-2"
+          : "flex flex-col rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3",
+      )}
       data-testid={controls?.testId ?? "mobile-record-row"}
     >
       <MobileRowBody {...p} controls={controls} />
@@ -523,7 +548,10 @@ export function MobileRecordList({
   ...rest
 }: MobileListProps & { readonly separators: readonly unknown[] }): ReactElement {
   return (
-    <div className="flex min-w-0 w-full flex-col gap-2" data-testid="mobile-record-list">
+    <div
+      className={cn("flex min-w-0 w-full flex-col", !rest.summary && "gap-2")}
+      data-testid={rest.summary ? "record-summary-list" : "mobile-record-list"}
+    >
       {rows.map((row, idx) => {
         const separator = separators[idx];
         return (

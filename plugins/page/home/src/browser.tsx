@@ -10,6 +10,7 @@ import {
   type UiComponentContext,
   type UiDisclosureProps,
   type UiEventsProps,
+  type UiPageLoadingProps,
   type UiReaderRoleState,
   type UiRoleDefinition,
 } from "@madarch/contract-ui";
@@ -217,11 +218,12 @@ export default function HomeView({
   const config = useMemo(() => parseHomeConfig(raw), [JSON.stringify(raw ?? null)]);
   const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
   const role = context.roles ? resolveRole(context.roles, roleState.role) : undefined;
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   const state = useHomeData(context, config);
   return state ? (
     <HomePage context={context} config={config} {...state} role={role} />
   ) : (
-    <p role="status">{t("loading")}</p>
+    <PageLoading label={t("loading")} />
   );
 }
 

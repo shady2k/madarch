@@ -110,6 +110,7 @@ export type AiOpenInput = RunBase &
     budget: Partial<AiBudget>;
     principal: RunPrincipal;
     executeTool: AiToolExecutor;
+    onToolDenied: (reason: string) => void;
     recordThoughts: boolean;
   }>;
 export interface AiProviderSession {

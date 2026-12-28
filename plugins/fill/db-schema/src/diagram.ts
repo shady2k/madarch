@@ -2,7 +2,11 @@ import type { ParsedTable } from "./table.ts";
 
 const key = (schema: string | null, name: string) => JSON.stringify([schema, name]);
 const label = (value: string) => value.replaceAll(/[^\p{L}\p{N}_. -]/gu, "_");
-const token = (value: string) => `_${value.replaceAll(/[^a-zA-Z0-9_]/g, "_")}`;
+const token = (value: string) => {
+  const cleaned = value.replaceAll(/[^a-zA-Z0-9_]/g, "_") || "_";
+  const initial = cleaned.charAt(0);
+  return !/^[a-zA-Z_]$/.test(initial) || /^(pk|fk|uk)$/i.test(cleaned) ? `_${cleaned}` : cleaned;
+};
 
 export function erDiagram(tables: readonly ParsedTable[], focus?: ParsedTable): string {
   const byName = new Map(tables.map((t) => [key(t.schema, t.name), t]));

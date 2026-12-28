@@ -124,12 +124,25 @@ function snapshotPayload(payload: Payload): Pick<RunProgressSnapshot, "nodes" | 
     ...(logs.length ? { logs } : {}),
   };
 }
+function liveCounters(nodes: readonly UiDependencyNode[]): Payload["counters"] {
+  if (!nodes.length) return undefined;
+  const total = (key: string) => nodes.reduce((sum, node) => sum + (node.counters[key] ?? 0), 0);
+  return {
+    created: total("created"),
+    updated: total("updated"),
+    deleted: total("deleted"),
+    fresh: total("fresh"),
+    skipped: nodes.filter((node) => node.status === "skipped").length,
+    failed: nodes.filter((node) => node.status === "failed").length,
+  };
+}
 function payloadOf(collected: ProgressData, fill: Row | undefined): Payload {
   const reportNodes = parseNodes(fill?.nodes);
+  const nodes = reportNodes.length ? reportNodes : collected.nodes;
   return {
-    nodes: reportNodes.length ? reportNodes : collected.nodes,
+    nodes,
     usage: usageRows(fill?.usage) ?? usageRows(collected.usage),
-    counters: countersOf(fill),
+    counters: countersOf(fill) ?? liveCounters(nodes),
     logs: [...collected.logs, ...fillLogs(fill)],
   };
 }

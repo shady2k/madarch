@@ -139,6 +139,18 @@ export async function loadPlugins(context: UiComponentContext): Promise<Readonly
   return new Map(plugins.map((plugin) => [plugin.id, plugin]));
 }
 
+export function pluginTypeLabels(plugins: ReadonlyMap<string, PluginInfo>): ReadonlyMap<string, string> {
+  const labels = new Map<string, string>();
+  for (const plugin of plugins.values()) {
+    if (!plugin.entity) continue;
+    const title = localPluginText(plugin, "title");
+    labels.set(plugin.id, title);
+    const short = plugin.id.split(".").pop();
+    if (short && short !== plugin.id) labels.set(short, title);
+  }
+  return labels;
+}
+
 export function availableEntries(
   plugins: ReadonlyMap<string, PluginInfo>,
   config: CatalogBindings,

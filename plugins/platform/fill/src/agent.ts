@@ -9,7 +9,7 @@ import {
 import type * as F from "@madarch/contract-fill";
 import type { Operations, RunPrincipal } from "@madarch/contract-operations";
 import type { RunState } from "./executor.ts";
-const READ = new Set(["graph.schema", "graph.search", "graph.show", "graph.text"]);
+const INTERNAL_READ = "graph.read";
 type Sess = F.FillAgentSession;
 export type AgentRt = {
   ai?: Ai | undefined;
@@ -29,9 +29,10 @@ const ERRS: Record<string, AiError["code"]> = { cleanup_failed: "cleanup_failed"
 const errOf = (r: AiRunResult) => ERRS[r.reason ?? ""] ?? (r.outcome === "failed" ? "provider_error" : "cancelled");
 const hasStop = (r: AiRunResult) =>
   Boolean(r.usage.overshoot) || r.usage.status === "unknown" || r.outcome !== "completed";
-function checkDone(r: AiRunResult, onStop: (m: string) => void): void {
+function checkDone(r: AiRunResult, onStop: (m: string) => void, lastDenied?: string): void {
   const stop = hasStop(r) ? stopText(r) : undefined;
   if (stop) onStop(stop);
+  if (lastDenied && r.outcome !== "completed") onStop(`Last denied tool: ${lastDenied}`);
   if (r.outcome !== "completed" && r.reason !== "token_budget_exceeded")
     throw new AiError(errOf(r), stop ?? "AI failed");
   if (r.usage.status === "unknown") throw new AiError("usage_unknown", stop ?? "Unknown usage", r.usage);
@@ -39,7 +40,7 @@ function checkDone(r: AiRunResult, onStop: (m: string) => void): void {
 const readToolsFor = (rt: AgentRt, ops: RunState["ops"], allowedOps: ReadonlySet<string>) => {
   const names = new Set(ops.list());
   return rt.readTools
-    .filter((t) => READ.has(t.name) && names.has(t.name) && allowedOps.has(t.name) && ops.describe(t.name))
+    .filter((t) => t.name !== INTERNAL_READ && names.has(t.name) && allowedOps.has(t.name) && ops.describe(t.name))
     .map((t) => ({ ...t, mode: "read" as const }));
 };
 const requireScoped = (s: RunState): { rp: RunPrincipal; inv: Operations["invoke"] } => {
@@ -62,6 +63,7 @@ export type AgentSessionOpts = {
   readonly onContextWindow?: ((contextWindow: AiContextWindow) => void) | undefined;
   readonly onTurn?: (() => void) | undefined;
   readonly onNotifyReady?: ((notify: (message: string) => Promise<void>) => void) | undefined;
+  readonly onToolDenied?: ((reason: string) => void) | undefined;
 };
 function committedParentsFor(s: RunState, schemas: F.FillAgentSessionInput["schemas"]) {
   const prefixes = new Set<string>();
@@ -86,10 +88,27 @@ export async function runAgentSession(
     typeof sessionOrOpts === "string" ? { sessionId: sessionOrOpts } : (sessionOrOpts ?? {});
   const { rp, inv } = requireScoped(s);
   if (!rt.ai) throw new AiError("provider_unavailable", "AI runtime unavailable");
+  const registered = new Set(s.ops.list());
   const tools = readToolsFor(rt, s.ops, new Set(rp.allowedOperations));
   const allow = new Set(tools.map((t) => t.name));
-  const readTool = (n: string, a: unknown, sg: AbortSignal) =>
-    allow.has(n) ? inv(n, a, sg) : Promise.reject(new AiError("forbidden", "Graph read unavailable"));
+  let lastDenied: string | undefined;
+  const recordDenied = (msg: string) => {
+    const trimmed = msg.trim();
+    if (!trimmed) return;
+    lastDenied = trimmed;
+    opts.onToolDenied?.(trimmed);
+  };
+  const readTool = (n: string, a: unknown, sg: AbortSignal) => {
+    if (!allow.has(n)) {
+      const msg = `Graph read unavailable: ${registered.has(n) ? n : "unknown"}`;
+      recordDenied(msg);
+      return Promise.reject(new AiError("forbidden", msg));
+    }
+    return inv(n, a, sg).catch((err: unknown) => {
+      if (err instanceof AiError && err.code === "forbidden") recordDenied(err.message);
+      throw err;
+    });
+  };
   const kinds = new Set(i.kinds ?? s.catalog.writable.keys());
   const schemas = await schemasFor(s, kinds, inv);
   const committedParents = committedParentsFor(s, schemas);
@@ -119,6 +138,7 @@ export async function runAgentSession(
     principal: rp,
     executeTool: (c: { tool: string; args: Readonly<Record<string, unknown>> }, sg: AbortSignal) =>
       readTool(c.tool, c.args, sg),
+    onToolDenied: recordDenied,
     ...(i.budget ? { budget: i.budget } : {}),
   };
   return finish(
@@ -130,6 +150,7 @@ export async function runAgentSession(
     opts.onTurn,
     opts.onNotifyReady,
     opts.commitSignal,
+    () => lastDenied,
   );
 }
 const isBoundaryReason = (reason: string | undefined) => reason === "context_limit_80" || reason === "max_turns";
@@ -142,6 +163,7 @@ async function finish(
   onTurn?: () => void,
   onNotifyReady?: (notify: (message: string) => Promise<void>) => void,
   commitSignal?: AbortSignal,
+  getLastDenied?: () => string | undefined,
 ): Promise<F.FillBatch> {
   if (ai.notify && onNotifyReady) {
     const send = ai.notify.bind(ai);
@@ -212,9 +234,13 @@ async function finish(
     }
   }
   // Apply validated batch only after successful ACP terminal while Automation signal remains alive.
-  checkDone(res, (m) => {
-    sess.handlers.onStop(m);
-  });
+  checkDone(
+    res,
+    (m) => {
+      sess.handlers.onStop(m);
+    },
+    getLastDenied?.(),
+  );
   if (full.trim()) await sess.handlers.onText(full, sig);
   return sess.finish();
 }

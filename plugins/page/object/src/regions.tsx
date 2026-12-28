@@ -22,7 +22,7 @@ import { AroundRelations } from "./around.tsx";
 import { BackToListAction, EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
 import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
-import { FormatValue, safeText } from "./format-value.tsx";
+import { FormatValue, renderRecordList, safeText } from "./format-value.tsx";
 import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
 import { CardEvidence, type FragmentAddress } from "./fragment-inspector.tsx";
 import { Confirmation } from "./confirmation.tsx";
@@ -76,13 +76,49 @@ function renderStatusBadge(
   return <Badge variant="outline">{status.label}</Badge>;
 }
 
+function nonEmptyStr(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function evidenceProvenance(ground: unknown): Record<string, unknown> | undefined {
+  const evidence = record(record(ground)?.evidence);
+  if (!evidence) return undefined;
+  const source = nonEmptyStr(evidence.path);
+  const commit = nonEmptyStr(evidence.commitSha);
+  const verifiedAt = nonEmptyStr(evidence.verifiedAt);
+  const out = { ...(source ? { source } : {}), ...(commit ? { commit } : {}), ...(verifiedAt ? { verifiedAt } : {}) };
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function statementProvenance(model: UiObjectModel): Record<string, unknown> | undefined {
+  const grounds = (model.fragmentStatements ?? []).flatMap((raw) => {
+    const list = record(raw)?.grounds;
+    return Array.isArray(list) ? (list as readonly unknown[]) : [];
+  });
+  for (const ground of grounds) {
+    const found = evidenceProvenance(ground);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function resolveEntityProvenance(
+  model: UiObjectModel,
+  actions?: ObjectEditActions,
+): Record<string, unknown> | undefined {
+  const entityProv = actions ? provenanceProps(actions.loaded.rawEntity) : undefined;
+  const fallbackProv = statementProvenance(model);
+  if (!entityProv && !fallbackProv) return undefined;
+  return { ...fallbackProv, ...entityProv };
+}
+
 function metadataContent(
   context: UiComponentContext,
   binding: UiObjectBinding,
   model: UiObjectModel,
   actions?: ObjectEditActions,
 ): ReactNode {
-  const prov = actions ? provenanceProps(actions.loaded.rawEntity) : undefined;
+  const prov = resolveEntityProvenance(model, actions);
   const trBadge = renderTranslationBadge(context, actions);
   const statusBadge = actions?.canEditObject ? (
     <StatusControl context={context} actions={actions} fallback={renderStatusBadge(context, model, binding)} />
@@ -194,24 +230,46 @@ function valueWithKeyCopy(p: PropertiesProps, item: PropertyItem, value: JsonVal
   );
 }
 
-function propertyDisplay(
+const isObjectRecord = (value: JsonValue): boolean =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+const isRecordListValue = (value: JsonValue): boolean =>
+  isObjectRecord(value) || (Array.isArray(value) && value.length > 0 && value.every(isObjectRecord));
+
+const isEnumProperty = (
   binding: PropertiesProps["binding"],
   key: string,
   value: JsonValue,
   values: readonly string[] | undefined,
-): string {
-  if (typeof value === "string" && value && (binding.collection.enumFields?.includes(key) || values?.includes(value))) {
+): value is string =>
+  typeof value === "string" &&
+  value !== "" &&
+  Boolean(binding.collection.enumFields?.includes(key) || values?.includes(value));
+
+function propertyDisplay(
+  context: UiComponentContext,
+  binding: PropertiesProps["binding"],
+  key: string,
+  value: JsonValue,
+  values: readonly string[] | undefined,
+  columnLabel: (name: string) => string,
+): ReactNode {
+  if (isEnumProperty(binding, key, value, values)) {
     return declaredValueLabel(binding.owner, binding.collection.locales, value);
   }
-  return safeText(value);
+  if (isRecordListValue(value) && context.hasReactComponent?.("ui.definition-list") === true) {
+    return renderRecordList(context, value, undefined, columnLabel);
+  }
+  return safeText(value, columnLabel);
 }
 
 function propertyItem(p: PropertiesProps, key: string, value: JsonValue): { item: PropertyItem; technical: boolean } {
   const rule = p.model.schema.fieldRules[key];
+  const columnLabel = (name: string) => fieldLabel(name, p.binding.owner, p.binding.collection.locales);
   const base = {
     id: key,
-    label: fieldLabel(key, p.binding.owner, p.binding.collection.locales),
-    value: propertyDisplay(p.binding, key, value, rule?.values),
+    label: columnLabel(key),
+    value: propertyDisplay(p.context, p.binding, key, value, rule?.values, columnLabel),
   };
   return {
     item: {
@@ -296,30 +354,6 @@ function wrapRecordSummary(context: UiComponentContext, content: ReactElement): 
   return <RecordSummary>{content}</RecordSummary>;
 }
 
-function InspectFragmentButton({
-  context,
-  item,
-  onFragment,
-}: {
-  readonly context: UiComponentContext;
-  readonly item: Extract<UiObjectModel["body"][number], { kind: "value" }>;
-  readonly onFragment?: ((address: FragmentAddress) => void) | undefined;
-}): ReactElement | null {
-  if (!onFragment || item.format === "step-list") return null;
-  const Button = context.component<UiButtonProps>("ui.button");
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      icon="info"
-      aria-label={t("inspect-fragment")}
-      onClick={() => {
-        onFragment({ field: item.id });
-      }}
-    />
-  );
-}
-
 function BodyValue({
   context,
   binding,
@@ -344,7 +378,6 @@ function BodyValue({
         activeStep={activeStep}
         onStep={onStep}
         title={fieldLabel(item.id, binding.owner, binding.collection.locales)}
-        titleAction={<InspectFragmentButton context={context} item={item} onFragment={onFragment} />}
         columnLabel={(key) => fieldLabel(key, binding.owner, binding.collection.locales)}
       />
     </div>

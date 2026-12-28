@@ -129,7 +129,7 @@ export interface DiagramEngineSource {
 }
 
 function targetLabel(input: DiagramInput, target: string): string {
-  return input.typeLabels.get(kindName(target)) ?? kindName(target);
+  return input.typeLabels.get(target) ?? input.typeLabels.get(kindName(target)) ?? kindName(target);
 }
 
 function buildLikeC4Schema(input: DiagramInput): string {

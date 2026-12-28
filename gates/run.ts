@@ -41,6 +41,7 @@ const GATES: Record<string, GateFn> = {
   checkOwnerBoundary: async (root) => (await import("./owner-boundary.ts")).checkOwnerBoundary(root),
   checkSuppressions: async (root) => (await import("./g5.ts")).checkSuppressions(root),
   runUiArchitecture: async (root) => (await import("./ui-architecture.ts")).runUiArchitecture(root),
+  runUiIcons: async (root) => (await import("./ui-icons.ts")).runUiIcons(root),
   runUiOwnership: async (root) => (await import("./ui-ownership.ts")).runUiOwnership(root),
   runUiImportBoundary: async (root) => (await import("./ui-import-boundary.ts")).runUiImportBoundary(root),
   runUiKitReuse: async (root) => (await import("./ui-kit-reuse.ts")).runUiKitReuse(root),
