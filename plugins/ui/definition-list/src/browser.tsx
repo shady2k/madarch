@@ -8,7 +8,10 @@ import {
 
 function renderTableItem(item: UiDefinitionListItem): ReactElement {
   return (
-    <div key={item.id} className="grid min-w-0 grid-cols-[1fr_1fr] items-start gap-x-3 border-t border-line py-2">
+    <div
+      key={item.id}
+      className="grid min-w-0 grid-cols-[1fr_1fr] items-start gap-x-3 border-t border-line py-2 max-[560px]:grid-cols-1"
+    >
       <dt className="text-small text-secondary">{item.label as ReactNode}</dt>
       <dd
         className={

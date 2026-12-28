@@ -706,7 +706,7 @@ function ConsentSummary(props: ConsentSummaryProps): ReactElement {
     <List
       variant="rows"
       items={rows}
-      className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] px-4 max-[560px]:[&_div]:grid-cols-1"
+      className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] px-4"
       data-testid="pairing-summary"
     />
   );

@@ -140,6 +140,7 @@ export default function TabsComponent({ context, props }: UiReactComponentProps<
           selected={tab.id === active}
           chrome={chrome}
           fullWidth={fullWidth}
+          compact={raw.compact === true}
           {...(testId === undefined ? {} : { testId: `${testId}-${tab.id}` })}
           closable={isClosable(raw, tab, tabs.length)}
           closeLabel={resolveCloseLabel(raw.closeLabel, tab.label)}

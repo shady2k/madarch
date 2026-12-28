@@ -99,6 +99,7 @@ export interface UiTabsProps extends UiHtmlProps {
   readonly label?: string;
   readonly variant?: "default" | "chrome";
   readonly fullWidth?: boolean;
+  readonly compact?: boolean;
   readonly testId?: string;
   readonly closeLabel?: string | ((label: string) => string);
   readonly onSelect?: (id: string) => void;

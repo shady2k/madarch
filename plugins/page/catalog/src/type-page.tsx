@@ -61,11 +61,7 @@ function TypeMetadataRow({
           </div>
         ))}
       </dl>
-      {actions ? (
-        <div className="shrink-0 self-start [&_a]:min-h-0 [&_a]:px-2 [&_a]:py-0.5 [&_a]:text-[11px] [&_a]:leading-tight [&_button]:min-h-0 [&_button]:px-2 [&_button]:py-0.5 [&_button]:text-[11px] [&_button]:leading-tight min-[741px]:self-auto min-[741px]:[&_a]:px-2.5 min-[741px]:[&_a]:text-meta min-[741px]:[&_button]:px-2.5 min-[741px]:[&_button]:text-meta">
-          {actions}
-        </div>
-      ) : null}
+      {actions ? <div className="shrink-0 self-start min-[741px]:self-auto">{actions}</div> : null}
     </div>
   );
 }
@@ -143,7 +139,7 @@ function RelationItemsList({
 }
 
 const RELATION_COL_CLASS =
-  "flex min-w-0 flex-col gap-1 px-2.5 py-1.5 min-[741px]:gap-1 min-[741px]:px-3 min-[741px]:py-1.5";
+  "-m-4 flex min-w-0 flex-col gap-1 px-2.5 py-1.5 min-[741px]:gap-1 min-[741px]:px-3 min-[741px]:py-1.5";
 const TYPE_PAGE_CLASS = "cat-preview flex min-w-0 flex-col gap-1.5 text-body text-ink min-[741px]:gap-2";
 const TYPE_SECTION_CLASS = "flex min-w-0 flex-col gap-0.5 min-[741px]:gap-1";
 
@@ -230,7 +226,7 @@ function RelationGroups({
       {groupRelations(relations).map((group) => (
         <Card
           key={group.id}
-          className="overflow-hidden [&>div]:p-0"
+          className="overflow-hidden"
           content={<RelationGroupColumn context={context} id={group.id} items={group.items} />}
         />
       ))}
@@ -281,7 +277,8 @@ function TypeTabs({
       activeId="about"
       testId="type-page-tabs"
       label={entry.label}
-      className="min-[741px]:border-b-0 min-[741px]:[&_.ui-tabs-trigger]:min-h-0 min-[741px]:[&_.ui-tabs-trigger]:py-1 [&_.ui-tabs-trigger]:min-h-0 [&_.ui-tabs-trigger]:py-1"
+      compact
+      className="min-[741px]:border-b-0"
     />
   );
 }

@@ -109,6 +109,7 @@ interface BodyProps {
   readonly settings: ViewSpec;
   readonly columns: readonly string[];
   readonly inspector: "columns" | "view" | null;
+  readonly rootRef: { readonly current: HTMLDivElement | null };
   readonly boardSummaryOpen: boolean;
   readonly onCloseBoardSummary: () => void;
   readonly emit: (patch: Partial<ViewSpec>) => void;
@@ -220,11 +221,9 @@ const EMPTY_ANCHOR: InspectorAnchor = {
   mobileRight: undefined,
 };
 
-function measureHorizontalOffsets(bodyRect: DOMRect, body: HTMLDivElement, inspector: "columns" | "view") {
+function measureHorizontalOffsets(bodyRect: DOMRect, root: HTMLDivElement | null, inspector: "columns" | "view") {
   if (!bodyRect.width) return { right: undefined, left: undefined, mobileRight: undefined };
-  const trigger = body
-    .closest("[data-testid='collection-view']")
-    ?.querySelector<HTMLElement>(`[data-testid="view-tool-${inspector}"]`);
+  const trigger = root?.querySelector<HTMLElement>(`[data-testid="view-tool-${inspector}"]`);
   const triggerRect = trigger?.getBoundingClientRect();
   return {
     left: Math.max(0, Math.round(bodyRect.left)),
@@ -233,16 +232,23 @@ function measureHorizontalOffsets(bodyRect: DOMRect, body: HTMLDivElement, inspe
   };
 }
 
-function measureInspectorAnchor(body: HTMLDivElement | null, inspector: "columns" | "view"): InspectorAnchor {
+function measureInspectorAnchor(
+  body: HTMLDivElement | null,
+  root: HTMLDivElement | null,
+  inspector: "columns" | "view",
+): InspectorAnchor {
   if (!body) return EMPTY_ANCHOR;
   const bodyRect = body.getBoundingClientRect();
   return {
     top: Math.max(0, Math.round(bodyRect.top)),
-    ...measureHorizontalOffsets(bodyRect, body, inspector),
+    ...measureHorizontalOffsets(bodyRect, root, inspector),
   };
 }
 
-function useInspectorAnchor(inspector: "columns" | "view" | null) {
+function useInspectorAnchor(
+  inspector: "columns" | "view" | null,
+  rootRef: { readonly current: HTMLDivElement | null },
+) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<InspectorAnchor>(EMPTY_ANCHOR);
   useLayoutEffect(() => {
@@ -251,7 +257,7 @@ function useInspectorAnchor(inspector: "columns" | "view" | null) {
       return;
     }
     const update = () => {
-      setAnchor(measureInspectorAnchor(bodyRef.current, inspector));
+      setAnchor(measureInspectorAnchor(bodyRef.current, rootRef.current, inspector));
     };
     update();
     window.addEventListener("resize", update);
@@ -348,9 +354,9 @@ function CollectionBodyRow(p: {
   );
 }
 
-function CollectionBody(p: BodyProps): ReactElement {
+function CollectionBody({ rootRef, ...p }: BodyProps): ReactElement {
   const { raw, settings } = p;
-  const { bodyRef, anchor } = useInspectorAnchor(p.inspector);
+  const { bodyRef, anchor } = useInspectorAnchor(p.inspector, rootRef);
   const onSort = (f: string) => {
     p.emit({ sort: toggleSort(settings.sort, f) });
   };
@@ -515,8 +521,9 @@ export default function CollectionViewComponent({
   const raw = localizeFields((props ?? context.props) as UiCollectionViewProps, context);
   const s = useCollectionUiState(raw);
   const inspector = s.panel === "columns" || s.panel === "view" ? s.panel : null;
+  const rootRef = useRef<HTMLDivElement>(null);
   return (
-    <div className="ui-collection-view flex min-w-0 flex-col gap-2 pb-4" data-testid="collection-view">
+    <div ref={rootRef} className="ui-collection-view flex min-w-0 flex-col gap-2 pb-4" data-testid="collection-view">
       {raw.hideChrome ? <LiveStreamToggle context={context} raw={raw} /> : null}
       {raw.columnsOnly ? <ColumnsButton context={context} state={s} /> : null}
       <ChromeHeader context={context} raw={raw} state={s} />
@@ -527,6 +534,7 @@ export default function CollectionViewComponent({
         settings={s.settings}
         columns={s.columns}
         inspector={inspector}
+        rootRef={rootRef}
         boardSummaryOpen={s.boardSummaryOpen}
         onCloseBoardSummary={s.closeBoardSummary}
         emit={s.emit}
