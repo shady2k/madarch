@@ -1,5 +1,5 @@
 import { platformEvents } from "@madarch/contract-queue";
-import { aiFor, type AiTool } from "@madarch/contract-ai";
+import { AiError, aiFor, type Ai, type AiTool } from "@madarch/contract-ai";
 import { fill, type FillProducer, type FillSource } from "@madarch/contract-fill";
 import {
   operationRegistry,
@@ -123,11 +123,23 @@ function writer(o: Opts, ctx: PluginContext) {
 }
 const liveRequirements = (live?: boolean) => (live ? [platformEvents] : []);
 const fillToken = (live?: boolean) => (live ? { ...fill, extensions: [fillChanged] } : fill);
+const lazyAi = (ctx: PluginContext): Ai =>
+  Object.freeze<Ai>({
+    open: (i, signal) => {
+      const svc = ctx.get(AGENT_AI);
+      if (!svc) throw new AiError("provider_unavailable", "AI runtime unavailable");
+      return svc.open(i, signal);
+    },
+    isAvailable: (workspaceId, signal) => {
+      const svc = ctx.get(AGENT_AI);
+      if (!svc) return Promise.resolve(false);
+      return svc.isAvailable ? svc.isAvailable(workspaceId, signal) : Promise.resolve(true);
+    },
+  });
 function setupFill(o: Opts, ctx: PluginContext) {
-  const ag = o.agentToken;
   const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
   if (!ops || !reg) throw new Error("Missing operations");
-  const [ac, ai] = [new AbortController(), ag ? ctx.get(AGENT_AI) : undefined];
+  const [ac, ai] = [new AbortController(), o.agentToken ? lazyAi(ctx) : undefined];
   const now = o.now ?? (() => new Date().toISOString());
   const producers = collectProducers(o, ctx);
   const connections = connectionsFor(o, ctx);
