@@ -349,6 +349,7 @@ export interface UiPageHeaderProps extends UiHtmlProps {
   readonly compact?: boolean;
   readonly titleStyle?: "sans";
   readonly inlineActions?: boolean;
+  readonly actionsFirstOnMobile?: boolean;
   readonly titleControl?: unknown;
   readonly titleControlBefore?: boolean;
   readonly lead?: unknown;

@@ -222,7 +222,7 @@ async function preparePlan(
     unit,
     aiAvailable,
   });
-  return { producers, active, requiredParentGroups, aiAvailable, unit, plan };
+  return { producers, active, requiredParentGroups, aiAvailable, unit, plan: Object.freeze({ ...plan, aiAvailable }) };
 }
 async function executeAgentBatch(
   atomic: NonNullable<FillRt["atomic"]>,

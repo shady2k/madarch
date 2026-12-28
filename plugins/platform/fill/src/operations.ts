@@ -86,6 +86,18 @@ const dispatch: O.OperationDispatch = {
     forward: [["producers"], ["kinds"], ["assignments"]],
     problemPath: ["blockedByAi"],
     hint: "ai-unavailable-hint",
+    readyPath: ["aiAvailable"],
+    details: {
+      operation: "ai.settings.policy.get",
+      label: "ai-available",
+      fields: [
+        { label: "ai-profile", path: ["profileId"] },
+        { label: "ai-model", path: ["model"] },
+      ],
+    },
+    readyActionLabel: "ai-configure",
+    loadingHint: "ai-checking",
+    errorHint: "ai-check-error",
     action: { label: "ai-unavailable-action", href: "#settings?section=ai-agent" },
   },
   fields: [
@@ -108,6 +120,7 @@ const dispatch: O.OperationDispatch = {
   locales: {
     en: {
       source: "Git revision (optional)",
+      "source-placeholder": "Branch, tag, or commit hash",
       kinds: "Entity types",
       producers: "Fill mode",
       "producers-deterministic": "Deterministic (0 tokens)",
@@ -121,12 +134,18 @@ const dispatch: O.OperationDispatch = {
       "budget-timeout-ms": "AI timeout (ms)",
       "budget-timeout-ms-hint":
         "Optional positive timeout in milliseconds; leave empty to use the server AI budget defaults.",
-      "ai-unavailable-hint":
-        "AI mode is selected, but no AI profile is configured. Set MADARCH_AI_PROFILES and MADARCH_AI_POLICIES for the madarch server, or run the fill through an external agent (CLI/MCP).",
-      "ai-unavailable-action": "Open settings",
+      "ai-unavailable-hint": "Configure and enable an AI agent to run this mode.",
+      "ai-unavailable-action": "Go to Settings → AI agent",
+      "ai-available": "AI agent is ready",
+      "ai-profile": "Profile",
+      "ai-model": "Model",
+      "ai-configure": "Configure",
+      "ai-checking": "Checking AI agent settings…",
+      "ai-check-error": "Could not check the AI agent settings.",
     },
     ru: {
       source: "Ревизия Git (необязательно)",
+      "source-placeholder": "Ветка, тег или хеш коммита",
       kinds: "Типы сущностей",
       producers: "Режим заполнения",
       "producers-deterministic": "Детерминированно (0 токенов)",
@@ -142,9 +161,14 @@ const dispatch: O.OperationDispatch = {
       "budget-timeout-ms": "Таймаут ИИ (мс)",
       "budget-timeout-ms-hint":
         "Необязательный положительный таймаут в миллисекундах; оставьте пустым, чтобы использовать бюджет ИИ по умолчанию.",
-      "ai-unavailable-hint":
-        "Выбран режим с ИИ, но AI-профиль не настроен. Укажите MADARCH_AI_PROFILES и MADARCH_AI_POLICIES для сервера madarch или запустите заполнение через внешний агент (CLI/MCP).",
-      "ai-unavailable-action": "Открыть настройки",
+      "ai-unavailable-hint": "Настройте и включите ИИ-агента, чтобы запустить заполнение в этом режиме.",
+      "ai-unavailable-action": "Перейти в Настройки → ИИ-агент",
+      "ai-available": "ИИ-агент готов к запуску",
+      "ai-profile": "Профиль",
+      "ai-model": "Модель",
+      "ai-configure": "Настроить",
+      "ai-checking": "Проверяем настройки ИИ-агента…",
+      "ai-check-error": "Не удалось проверить настройки ИИ-агента.",
     },
   },
 };

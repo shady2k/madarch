@@ -1,4 +1,5 @@
 import { recordTitle } from "@madarch/contract-i18n";
+import { LayoutTable } from "./layout.tsx";
 import { t } from "./messages.ts";
 import { CopyableKeyCell, TableHeaderRow } from "./table-cells.tsx";
 import {
@@ -21,6 +22,7 @@ import {
   type UiCollectionRowControls,
   type UiComponentContext,
   type UiReactComponentProps,
+  type UiTableLayoutProps,
 } from "@madarch/contract-ui";
 
 const DESKTOP_MEDIA = "(min-width: 700px)";
@@ -353,7 +355,11 @@ function DesktopRows({
   );
 }
 
-export default function TableComponent({ context }: UiReactComponentProps): ReactElement {
+export default function TableComponent({ context, props }: UiReactComponentProps<UiTableLayoutProps>): ReactElement {
+  return props?.layout ? <LayoutTable {...props.layout} /> : <RecordTable context={context} />;
+}
+
+function RecordTable({ context }: Pick<UiReactComponentProps, "context">): ReactElement {
   const cfg = useMemo(() => readConfig(context), [context]);
   const isDesktop = useIsDesktop();
   if (!cfg.rows.length) return <p className="m-0 text-small text-muted">{cfg.emptyMessage}</p>;
