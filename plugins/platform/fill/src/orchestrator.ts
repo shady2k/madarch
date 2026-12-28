@@ -1085,7 +1085,9 @@ async function executeRun(
             if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
             const res = await commitAiBatch(writeState, `${runId}:${n.id}`, split.batch);
             FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
-            anyCommittedInSession = true;
+            if (res.outcome === "committed" && !res.report.error && (res.report.nodes > 0 || res.report.edges > 0)) {
+              anyCommittedInSession = true;
+            }
           }
           deferredIds.add(n.id);
           nextRemaining.push(n);
@@ -1096,9 +1098,13 @@ async function executeRun(
         const res = await commitAiBatch(writeState, `${runId}:${n.id}`, split.batch);
         FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
         const status = finishNodeState(n.id, p, res);
-        if (status === "done") completedKinds.push(n.kind);
-        anyClosedInSession = true;
-        anyCommittedInSession = true;
+        if (status === "done") {
+          completedKinds.push(n.kind);
+          anyClosedInSession = true;
+        }
+        if (res.outcome === "committed" && !res.report.error && (res.report.nodes > 0 || res.report.edges > 0)) {
+          anyCommittedInSession = true;
+        }
       }
 
       if (anyClosedInSession) consecutiveBoundaryAborts = 0;
@@ -1131,7 +1137,8 @@ async function executeRun(
         (maxTurns === undefined || maxTurns - budgetPool.spentTurns - budgetPool.reservedTurns > 0) &&
         totalTurns < maxTurnsLimit;
 
-      if (decision.rotate && decision.stopReason && anyCommittedInSession && canContinueBudget && !s.signal.aborted) {
+      const madeProgress = anyClosedInSession || anyCommittedInSession;
+      if (decision.rotate && decision.stopReason && madeProgress && canContinueBudget && !s.signal.aborted) {
         const remainingKinds = nextRemaining.map((n) => n.kind);
         const saved = await persistHandoff(decision.stopReason, remainingKinds, {
           modelNote: batch.handoff,
@@ -1161,7 +1168,7 @@ async function executeRun(
           sessionTokens,
         });
         const where = saved ? "saved handoff to graph" : "handoff kept in run memory (graph write unavailable)";
-        const stopMsg = !anyClosedInSession
+        const stopMsg = !madeProgress
           ? `Session made no progress before handoff (${reason}); cannot continue without looping`
           : `Session stopped with unfinished kinds (${reason})`;
         emitter.log("warn", p.id, `${stopMsg}; ${where}`, nextRemaining[0]?.id);

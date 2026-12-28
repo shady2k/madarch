@@ -12,6 +12,8 @@ import {
   saveFrontierHandoff,
 } from "../plugins/platform/fill/src/handoff.ts";
 import { adaptSessionUpdate } from "../plugins/ai/acp/src/events.ts";
+import { parseResponse } from "../plugins/fill/agent/src/validate.ts";
+import { createFillAgent } from "../plugins/fill/agent/src/index.ts";
 import { createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
 
 const NOW = () => "2026-12-28T00:00:00.000Z";
@@ -1172,9 +1174,11 @@ void test("partial response keeps incomplete kind in frontier and defers childre
   );
 });
 
-void test("maxTurns=1 allows tool-call inside turn 1 before submitting result", async () => {
-  const { ops, upserted, opsList } = makeOps({ "kind.owner": {} });
-  let abortedDuringRun = false;
+void test("maxTurns=1 allows tool-call inside turn 1 and stops turn 2", async () => {
+  const { ops, opsList } = makeOps({ "kind.owner": {} });
+  let abortedAfterTools = false;
+  let abortedOnTurn2 = false;
+  let abortReason = "";
   const producer: FillProducer = {
     id: "agent",
     name: "agent",
@@ -1189,24 +1193,7 @@ void test("maxTurns=1 allows tool-call inside turn 1 before submitting result", 
         finish: () => ({
           producerId: "agent",
           commitSha: "sha1",
-          intents: [
-            {
-              intent: "entity" as const,
-              ref: "r-0",
-              entityKind: "kind.owner",
-              fields: { name: "kind.owner" },
-              validFrom: NOW(),
-              evidence: {
-                source: "src",
-                path: "README.md",
-                lineStart: 1,
-                lineEnd: 1,
-                commitSha: "sha1",
-                digest: "9".repeat(64),
-                verifiedAt: NOW(),
-              },
-            },
-          ],
+          intents: [],
         }),
       })),
   };
@@ -1232,6 +1219,7 @@ void test("maxTurns=1 allows tool-call inside turn 1 before submitting result", 
             callId: "c1",
             status: "completed",
           });
+          abortedAfterTools = sig.aborted;
           await obs.onEvent({
             runId: req.runId,
             sequence: 3,
@@ -1239,7 +1227,9 @@ void test("maxTurns=1 allows tool-call inside turn 1 before submitting result", 
             timestamp: NOW(),
             text: "{}",
           });
-          abortedDuringRun = sig.aborted;
+          abortedOnTurn2 = sig.aborted;
+          abortReason = sig.reason instanceof Error ? sig.reason.message : String(sig.reason ?? "");
+          if (sig.aborted) throw sig.reason;
           return {
             runId: req.runId,
             finalSequence: 3,
@@ -1271,7 +1261,175 @@ void test("maxTurns=1 allows tool-call inside turn 1 before submitting result", 
     makeRunPrincipal(opsList),
     ops.invoke.bind(ops),
   );
-  assert.equal(abortedDuringRun, false, "tool-call inside turn 1 must NOT abort maxTurns=1 session");
-  assert.equal(rep.status, "completed");
-  assert.equal(upserted.length, 1);
+  assert.equal(abortedAfterTools, false, "tool-call inside turn 1 must NOT abort maxTurns=1 session");
+  assert.equal(abortedOnTurn2, true, "second model turn after tool result MUST abort maxTurns=1 session");
+  assert.equal(abortReason, "max_turns");
+  assert.equal(rep.status, "failed");
+});
+
+void test("parseResponse validates completedKinds and createFillAgent propagates completedKinds to batch", async () => {
+  const valid = parseResponse(
+    JSON.stringify({ status: "partial", proposals: [], completedKinds: ["kind.owner"], handoff: "owner done" }),
+  );
+  assert.equal(valid.ok, true);
+  if (valid.ok) {
+    assert.deepEqual(valid.completedKinds, ["kind.owner"]);
+    assert.equal(valid.handoff, "owner done");
+  }
+  const invalid = parseResponse(JSON.stringify({ status: "partial", proposals: [], completedKinds: [123] }));
+  assert.equal(invalid.ok, false);
+
+  let registered: FillProducer | undefined;
+  createFillAgent().setup({
+    provide: (_tok, val) => {
+      registered = val as FillProducer;
+    },
+  } as Parameters<ReturnType<typeof createFillAgent>["setup"]>[0]);
+  assert.ok(registered);
+
+  const batch = await registered.run(
+    { source: { kind: "git-repo", path: ".", commitSha: "sha1" } },
+    {
+      signal: new AbortController().signal,
+      now: NOW,
+      availableKinds: new Set(["kind.owner", "kind.child"]),
+      runAgentSession: async (create) => {
+        const sess = await create({
+          input: { source: { kind: "git-repo", path: ".", commitSha: "sha1" } },
+          allowedKinds: new Set(["kind.owner", "kind.child"]),
+          schemas: [],
+          contentLanguage: "en",
+          now: NOW,
+          signal: new AbortController().signal,
+          readTool: () => Promise.resolve({ types: [] }),
+        });
+        await sess.handlers.onText(
+          JSON.stringify({
+            status: "partial",
+            proposals: [],
+            completedKinds: ["kind.owner"],
+            handoff: "owner completed",
+          }),
+          new AbortController().signal,
+        );
+        return sess.finish();
+      },
+    },
+  );
+  assert.deepEqual(batch.completedKinds, ["kind.owner"]);
+  assert.equal(batch.handoff, "owner completed");
+});
+
+void test("repeated partial batch with unchanged writes stops instead of rotating forever", async () => {
+  const kinds = ["kind.owner", "kind.child"];
+  const opsList = [
+    "graph.schema",
+    "graph.search",
+    "graph.show",
+    "graph.text",
+    "graph.apply",
+    "graph.read",
+    ...kinds.flatMap((k) => [`${k}.schema`, `${k}.resolve`, `${k}.upsert`, `${k}.relation.link`]),
+  ];
+  const ops: Operations = {
+    list: () => opsList,
+    describe: (name) => {
+      const k = kinds.find((kind) => name === `${kind}.upsert`);
+      return k ? ({ name, entityKind: k } as ReturnType<Operations["describe"]>) : undefined;
+    },
+    invoke: (name) => {
+      if (name === "kind.owner.schema") return Promise.resolve({ kind: "kind.owner", prefix: "kind.owner" });
+      if (name === "kind.child.schema") {
+        return Promise.resolve({
+          kind: "kind.child",
+          prefix: "kind.child",
+          keyEdge: { target: "kind.owner", relationType: "owns", optional: false },
+          dag: { root: false, dependencies: [{ targets: ["kind.owner"], requiredForFillOnly: false }] },
+        });
+      }
+      if (name.endsWith(".upsert")) {
+        return Promise.resolve({ outcome: "committed", value: { entity: { id: "same:1" }, unchanged: true } });
+      }
+      if (name === "graph.apply") return Promise.resolve({ outcome: "committed" });
+      return Promise.resolve({ items: [], types: [] });
+    },
+  };
+  let openedSessions = 0;
+  const producer: FillProducer = {
+    id: "agent",
+    name: "agent",
+    coverage: "gaps",
+    produces: kinds,
+    requiresAi: true,
+    capabilities: ["ai", "graph.read"],
+    run: (_input, ctx) =>
+      ctx.runAgentSession!(async () => ({
+        task: { instructions: "fill", initialMessage: "{}" },
+        handlers: { onText: () => Promise.resolve(undefined), onStop: () => {} },
+        finish: () => ({
+          producerId: "agent",
+          commitSha: "sha1",
+          handoff: "still partial",
+          problems: [{ producerId: "agent", message: "Agent reported unresolved gaps" }],
+          intents: [
+            {
+              intent: "entity" as const,
+              ref: "r-owner",
+              entityKind: "kind.owner",
+              fields: { name: "owner-1" },
+              validFrom: NOW(),
+              evidence: {
+                source: "src",
+                path: "a.ts",
+                lineStart: 1,
+                lineEnd: 1,
+                commitSha: "sha1",
+                digest: "1".repeat(64),
+                verifiedAt: NOW(),
+              },
+            },
+          ],
+        }),
+      })),
+  };
+  const ai: Ai = {
+    open: (req) => {
+      openedSessions += 1;
+      return Promise.resolve({
+        runId: req.runId,
+        signal: new AbortController().signal,
+        run: () =>
+          Promise.resolve({
+            runId: req.runId,
+            finalSequence: 1,
+            outcome: "completed",
+            usage: { status: "complete", totalTokens: 10 },
+          }),
+        cancel: () => Promise.resolve(),
+        close: () => Promise.resolve(),
+      });
+    },
+  };
+  const svc = createFillService({
+    ai,
+    ops,
+    producers: [producer],
+    lifecycle: new AbortController().signal,
+    readTools: [],
+    now: NOW,
+  });
+  const rep = await svc.runWithPrincipal(
+    {
+      scope: { graphId: "ws-1", subject: "u-1", revision: "1" },
+      source: { kind: "git-repo", path: "." },
+      producers: ["agent"],
+      kinds: ["kind.child"],
+      budget: { maxTokens: 100, maxTurns: 10 },
+    },
+    new AbortController().signal,
+    makeRunPrincipal(opsList),
+    ops.invoke.bind(ops),
+  );
+  assert.equal(openedSessions, 1, "Unchanged partial batch must NOT rotate into a second session");
+  assert.equal(rep.status, "failed");
 });

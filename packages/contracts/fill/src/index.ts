@@ -155,6 +155,7 @@ export type FillAgentParseResult =
       readonly status: "continue" | "complete" | "partial";
       readonly proposals: readonly unknown[];
       readonly handoff?: string;
+      readonly completedKinds?: readonly string[];
     }
   | { readonly ok: false; readonly error: string };
 export type FillAgentSessionInput = {

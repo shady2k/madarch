@@ -137,13 +137,19 @@ async function finish(
   onTurn?: () => void,
 ): Promise<F.FillBatch> {
   const [cs, parts] = [AbortSignal.any([sig, ai.signal]), [] as string[]];
-  let turnOpen = true;
+  let turnStarted = false;
+  let turnOpen = false;
   const onEvent = (ev: AiRunEvent) => {
     if (ev.kind === "message" && ev.text) parts.push(ev.text);
     if (ev.kind === "tool-call" || ev.kind === "tool-update") {
-      // Tool invocations happen within the current turn; the next model output starts a new turn.
+      // First tool event without prior model output starts turn 1; subsequent tool events stay in the same turn.
+      if (!turnStarted) {
+        turnStarted = true;
+        onTurn?.();
+      }
       turnOpen = false;
     } else if ((ev.kind === "message" || ev.kind === "thought") && !turnOpen) {
+      turnStarted = true;
       turnOpen = true;
       onTurn?.();
     }

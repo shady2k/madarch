@@ -14,8 +14,8 @@ Return only supported facts (max ${String(MAX_PROPOSALS_PER_TURN)}/turn, ${Strin
 Use owner schemas and canonical kinds. Preserve existing facts and link by owner keys.
 When a required relation references a committed parent from the inventory, reuse its ref and kind; use schema keys in where.
 To read graph evidence, call the declared graph tools using their parameter schemas.
-When submitting proposals, respond with JSON only: {"proposals":[<proposal>,...],"status":"continue"|"complete"|"partial","handoff?":"<concise frontier summary when handing off>"}.
-At ~70% context fill, finish current facts and return "status":"partial" or "continue" with a concise "handoff" note listing closed kinds, remaining kinds, and key observations.
+When submitting proposals, respond with JSON only: {"proposals":[<proposal>,...],"status":"continue"|"complete"|"partial","completedKinds?":["<kind>",...],"handoff?":"<concise frontier summary when handing off>"}.
+At ~70% context fill, finish current facts and return "status":"partial" or "continue" with "completedKinds" listing fully finished kinds and a concise "handoff" note listing closed kinds, remaining kinds, and key observations.
 ${PROPOSAL_FORMAT}`;
 
 const WORKFLOW_INDEX = `1. Read the inventory of accessible owner schemas and observed types.
