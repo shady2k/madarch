@@ -52,13 +52,14 @@ function readDirectedTarget(item: unknown, endpoint: "from" | "to") {
   return typeof id === "string" && typeof type === "string" ? { id, type } : undefined;
 }
 
-function directedLabel(directed: Record<string, unknown>, side: "outgoing" | "inverse", id: string) {
+function directedLabel(directed: Record<string, unknown>, side: "outgoing" | "inverse", id: string, edge: unknown) {
   const direction = side === "outgoing" ? "forward" : "inverse";
-  const label = record(directed.labels)?.[`${direction}:${id}`];
+  const endpoints = record(edge);
+  const label = record(directed.labels)?.[JSON.stringify([direction, id, endpoints?.from, endpoints?.to])];
   return typeof label === "string" ? label : undefined;
 }
 
-function normalizedTargets(schema: Record<string, unknown>, labels: ReadonlyMap<string, string>) {
+function normalizedTargets(schema: Record<string, unknown>) {
   const directed = record(schema.directedRelations);
   if (!directed) return undefined;
   const targets = new Map<string, { id: string; target: string; label: string }>();
@@ -72,7 +73,7 @@ function normalizedTargets(schema: Record<string, unknown>, labels: ReadonlyMap<
       const target = readDirectedTarget(item, endpoint);
       if (!target) continue;
       const { id, type } = target;
-      const label = directedLabel(directed, side, id) ?? labels.get(id) ?? id;
+      const label = directedLabel(directed, side, id, item) ?? "";
       targets.set(JSON.stringify([side, id, type]), { id, target: type, label });
     }
   }
@@ -86,7 +87,7 @@ function relationTargets(
 ): readonly { readonly id: string; readonly target: string; readonly label: string }[] {
   const endpoints = record(record(schema.relations)?.endpoints) ?? {};
   const labels = new Map(relations.map((rel) => [rel.id, rel.label]));
-  const normalized = normalizedTargets(schema, labels);
+  const normalized = normalizedTargets(schema);
   if (normalized) return normalized;
   const ids = new Set([...Object.keys(endpoints), ...labels.keys()]);
   const out: { id: string; target: string; label: string }[] = [];
