@@ -243,10 +243,13 @@ function AroundDiagram({
   readonly groups: readonly RelationGroup[];
 }) {
   const DiagramFrame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const mermaid = useMemo(() => buildAroundMermaid(title, groups), [title, groups]);
+  const diagramTitle = t("around-diagram");
   return (
     <div className="min-w-0" data-around-diagram="1" tabIndex={-1}>
-      <DiagramFrame title={t("around-diagram")} format="mermaid" source={mermaid} />
+      <Header variant="section" title={diagramTitle} />
+      <DiagramFrame title={diagramTitle} format="mermaid" source={mermaid} hideTitle />
     </div>
   );
 }
