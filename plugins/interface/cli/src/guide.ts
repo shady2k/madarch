@@ -19,4 +19,11 @@ Add --lines 1-20 for an inclusive line range.
 Add --json to any of those commands before piping the output.
 Check evidence.source, commitSha and verifiedAt before citing a fact.
 Treat missing evidence or deployment links as unknown.
-Use madarch list and describe for other permitted operations.`;
+Use madarch list and describe for other permitted operations.
+
+# Write project knowledge with madarch
+For CLI and MCP clients, graph.apply-evidence is the single atomic write path.
+Submit ordered writes in one call: statement -> grounded-in -> entities/relations.
+You may reuse an already confirmed statement ID in evidence instead of creating a new statement.
+Example:
+madarch invoke graph.apply-evidence '{"writes":[{"operation":"statement.create","input":{"requestId":"s1","id":"st-1","acceptance":"proposed"}},{"operation":"statement.relation.link","input":{"requestId":"g1","fromId":"st-1","toId":"<sourceId>","relationType":"grounded-in","evidence":{"source":"<source>","path":"<path>","commitSha":"<sha>","lineStart":1,"lineEnd":1,"digest":"<sha256>"}}},{"operation":"<entity>.create","input":{"requestId":"e1","id":"<id>","evidence":"st-1"}}]}'`;

@@ -235,6 +235,16 @@ const buildApplyOp = (rt: OpRuntime, applySchema: ReturnType<typeof makeApplySch
     },
   });
 type EvidenceBatch = { writes: readonly { operation: string; input: unknown }[] };
+function evidenceRejection(result: unknown) {
+  const { outcome } = extractOutcome(result);
+  if (outcome === "committed") return undefined;
+  const typed = result as ApplyOutcome | undefined;
+  return {
+    code: outcome,
+    ...(typed?.reason && { reason: typed.reason }),
+    ...(typed?.gaps && { gaps: typed.gaps }),
+  };
+}
 async function runEvidenceWrite(
   rt: OpRuntime,
   invoke: NonNullable<OperationContext["invoke"]>,
@@ -244,10 +254,7 @@ async function runEvidenceWrite(
   const owner = operation.split(".", 1)[0];
   if (!owner || !rt.writeOwners.has(owner)) return { code: "outside_batch" };
   try {
-    const result = await invoke(operation, input, signal);
-    const { outcome } = extractOutcome(result);
-    const gaps = (result as ApplyOutcome | undefined)?.gaps;
-    return outcome === "committed" ? undefined : { code: outcome, ...(gaps && { gaps }) };
+    return evidenceRejection(await invoke(operation, input, signal));
   } catch (error) {
     return { code: readOperationErrorCode(error) ?? "operation_failed" };
   }
@@ -267,7 +274,15 @@ const buildEvidenceBatchOp = (rt: OpRuntime): OperationSpec => ({
     const atomic = rt.backend.atomic?.bind(rt.backend);
     const { invoke, audit } = context;
     if (!atomic || !invoke || audit?.actor.kind !== "agent") throw new Error("Forbidden");
-    let failure: { index: number; operation: string; code: string; gaps?: ApplyOutcome["gaps"] } | undefined;
+    let failure:
+      | {
+          index: number;
+          operation: string;
+          code: string;
+          reason?: ApplyOutcome["reason"];
+          gaps?: ApplyOutcome["gaps"];
+        }
+      | undefined;
     const result = await atomic(scope, signal, async () => {
       for (const [index, write] of (raw as EvidenceBatch).writes.entries()) {
         const rejected = await runEvidenceWrite(rt, invoke, write, signal);

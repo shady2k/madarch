@@ -135,7 +135,7 @@ async function fragmentGaps(state: ProofState, id: string, field: string, value:
       code: "unverified_evidence",
       entityId: id,
       field,
-      fix: `Link a fresh source-grounded or owner-approved statement to ${typeof step === "string" ? `${field} step ${step}` : field} before activation.`,
+      fix: `Use graph.apply-evidence (the single atomic write path) to link a fresh source-grounded or owner-approved statement to ${typeof step === "string" ? `${field} step ${step}` : field}: statement -> grounded-in -> entity/relations (or reuse an already confirmed statement ID). Example: {"writes":[{"operation":"statement.create","input":{...}},{"operation":"statement.relation.link","input":{"relationType":"grounded-in",...}},{"operation":"<entity>.relation.link","input":{"relationType":"has-statement",...}}]}.`,
     }));
 }
 
@@ -369,7 +369,7 @@ export async function validateEvidence(
   const gap = (entityId: string): WriteGap => ({
     code: "unverified_evidence",
     entityId,
-    fix: "Link a statement for this fact to a verified source using grounded-in before writing it.",
+    fix: 'Use graph.apply-evidence (the single atomic write path): create statement -> link grounded-in to a verified source -> write entities/relations with evidence set to that statement ID (or reuse an already confirmed statement ID). Example: {"writes":[{"operation":"statement.create","input":{"requestId":"s1","id":"st-1","acceptance":"proposed",...}},{"operation":"statement.relation.link","input":{"requestId":"g1","fromId":"st-1","toId":"<sourceId>","relationType":"grounded-in","evidence":{"source":"...","path":"...","commitSha":"...","lineStart":1,"lineEnd":1,"digest":"<sha256>"}}},{"operation":"<entity>.create","input":{"requestId":"e1","id":"<id>","evidence":"st-1",...}}]}.',
   });
   if (!rows.some((row) => needsEvidence(scope, row))) return gaps;
   const state: ProofState = { tx, rows: new Map(), at: Date.now() };

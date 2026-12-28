@@ -142,9 +142,18 @@ function singleReceipt(value: ApplyOutcome["value"], update: boolean): Receipt {
   const v = { entity: value.entity, ...(value.unchanged === true && { unchanged: true as const }) };
   return Object.freeze({ outcome, value: Object.freeze(v) });
 }
-function receipt({ outcome, conflict: c, value, gaps }: ApplyOutcome, update: boolean, chunk: boolean): Receipt {
+function receipt(
+  { outcome, conflict: c, value, gaps, reason }: ApplyOutcome,
+  update: boolean,
+  chunk: boolean,
+): Receipt {
   if (outcome === "rolled_back")
-    return Object.freeze({ outcome, ...(/^[vr]/.test(c as string) && { conflict: c }), ...(gaps && { gaps }) });
+    return Object.freeze({
+      outcome,
+      ...(/^[vr]/.test(c as string) && { conflict: c }),
+      ...(reason && { reason }),
+      ...(gaps && { gaps }),
+    });
   if (outcome !== "committed") return unknown;
   return chunk ? chunkReceipt(value?.entity) : singleReceipt(value, update);
 }
