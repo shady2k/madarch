@@ -156,6 +156,38 @@ export const catalogSources = {
     url: "https://www.w3.org/TR/prov-o/#hadPrimarySource",
     kind: "adapted",
   },
+  "opentelemetry.vcs-attributes": {
+    publisher: "OpenTelemetry",
+    document: "Semantic Conventions",
+    version: "Online edition",
+    locator: "Version control system attributes",
+    url: "https://opentelemetry.io/docs/specs/semconv/registry/attributes/vcs/",
+    kind: "adapted",
+  },
+  "spdx.3.0.1.model": {
+    publisher: "SPDX",
+    document: "SPDX Specification",
+    version: "3.0.1",
+    locator: "Model",
+    url: "https://spdx.github.io/spdx-spec/v3.0.1/model/",
+    kind: "adapted",
+  },
+  "spdx.3.0.1.file": {
+    publisher: "SPDX",
+    document: "SPDX Specification",
+    version: "3.0.1",
+    locator: "Software / File",
+    url: "https://spdx.github.io/spdx-spec/v3.0.1/model/Software/Classes/File/",
+    kind: "adapted",
+  },
+  "c4.abstractions": {
+    publisher: "C4 model",
+    document: "The C4 model for visualising software architecture",
+    version: "Online edition",
+    locator: "Abstractions",
+    url: "https://c4model.com/abstractions",
+    kind: "adapted",
+  },
 } as const satisfies Readonly<Record<string, CatalogSource>>;
 
 export type CatalogSourceId = keyof typeof catalogSources;

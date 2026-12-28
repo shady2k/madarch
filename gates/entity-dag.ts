@@ -197,6 +197,14 @@ const SOURCE_REQUIRED_TYPES = new Set([
   "state",
   "transition",
   "state-event",
+  "repository",
+  "commit",
+  "pull-request",
+  "directory",
+  "file",
+  "module",
+  "service",
+  "symbol",
 ]);
 
 function checkSources(item: Declaration, report: (item: Declaration, message: string) => void): void {
