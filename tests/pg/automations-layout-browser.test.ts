@@ -119,7 +119,6 @@ void test(
   { timeout: 90_000 },
   async () => {
     const server = await startBrowserServer(PG_URL);
-    const page = await launchCdpPage();
     try {
       await server.invoke("workspace.create", {
         name: "Automations Test",
@@ -133,10 +132,14 @@ void test(
         operation: "fill.run",
         input: { source: {} },
       });
-      await verifyDesktopAutomations(page, server.url);
-      await verifyMobileAutomations(page);
+      const page = await launchCdpPage();
+      try {
+        await verifyDesktopAutomations(page, server.url);
+        await verifyMobileAutomations(page);
+      } finally {
+        await page.close();
+      }
     } finally {
-      await page.close();
       await server.stop();
     }
   },
