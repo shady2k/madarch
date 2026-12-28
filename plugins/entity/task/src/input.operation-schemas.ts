@@ -11,11 +11,13 @@ import {
   searchInput,
   updateInput,
   entityIdInput,
+  text,
 } from "@madarch/entity-runtime";
 import { TASK_STATUSES, TASK_PRIORITIES, TASK_TYPE_RULE } from "./spec.ts";
 import { RELATION_RULES } from "./store.ts";
 const fields = {
   ...entityProperties,
+  identifier: text,
   status: choices(TASK_STATUSES),
   priority: choices(TASK_PRIORITIES),
   assignee: nonBlank,
@@ -32,6 +34,7 @@ export const listTasksSchema = closed({
   assignee: nonBlank,
   tracker: nonBlank,
   externalKey: nonBlank,
+  identifier: nonBlank,
   tag: nonBlank,
   relatedTo: entityIdInput,
   partOf: entityIdInput,

@@ -59,7 +59,7 @@ async function assertRunForm(host: HTMLElement) {
   const kindBox = host.querySelector<HTMLInputElement>('input[aria-label="Tasks"]');
   assert.ok(kindBox);
   const order = [...(submit.closest("form")?.querySelectorAll('button[type="submit"], input[type="checkbox"]') ?? [])];
-  assert.equal(order[0], submit);
+  assert.equal(order.at(-1), submit);
   assert.match(host.textContent, /Entities/);
   assert.doesNotMatch(host.textContent, /RAW_SPACE/);
   assert.equal(host.querySelector('input[type="text"]'), null);

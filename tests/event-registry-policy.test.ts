@@ -2,6 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import {
+  pairingRequested,
+  pairingResolved,
+  requestRejected,
+  tokenRejected,
+  tokensChanged,
+} from "../packages/contracts/auth/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import type { Delivery, Queue } from "../packages/contracts/queue/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -42,6 +49,14 @@ void test("system.graph declares localized domain and technical events; fill pro
   assert.equal(relationUpdated?.locales?.ru?.title, "Порядок связей изменён");
   const fillProgress = declared.find((e) => e.id === "fill.chunk.completed");
   assert.equal(fillProgress?.triggerable, false);
+});
+
+void test("auth pairing events declare English and Russian titles", () => {
+  for (const event of [pairingRequested, pairingResolved, tokensChanged, tokenRejected, requestRejected]) {
+    assert.ok(event.locales.en.title, `missing en title for ${event.id}`);
+    assert.ok(event.locales.ru.title, `missing ru title for ${event.id}`);
+    assert.notEqual(event.locales.ru.title, event.locales.en.title, `untranslated ru title for ${event.id}`);
+  }
 });
 
 void test("storage and webhooks plugins declare their emitted events in manifests", () => {
@@ -210,6 +225,12 @@ void test("stageAutomationEvents fails closed when registry is missing or topic 
   assert.equal(staged.length, 0);
   await stageAutomationEvents(broker, Symbol("tx"), [event], (topic) => topic === "entity.created");
   assert.equal(staged.length, 2);
+  staged.length = 0;
+  await stageAutomationEvents(broker, Symbol("tx"), [{ ...event, translationChanged: false }], () => true);
+  assert.deepEqual(
+    staged.map((item) => item.subscriptionId),
+    ["automation.event"],
+  );
 });
 
 function makeMockStore(
@@ -366,6 +387,39 @@ void test("automation worker persists failure when progress cannot be written", 
   } finally {
     ac.abort();
   }
+});
+
+void test("translation dispatch queues only changed fields accepted by eligibility", async () => {
+  const { rule, queuedRun, enqueued, broker } = makeWorkerFixtures();
+  const signal = new AbortController().signal;
+  const target = { entityType: "example", id: "one" };
+  const store = makeMockStore(rule, queuedRun, () => undefined);
+  const dispatch = (fields: string[], languages: string[]) =>
+    dispatchTrigger(
+      {
+        store,
+        queue: broker,
+        translations: true,
+        translationLanguages: () => Promise.resolve(languages),
+        translationEligible: (event, changed) => {
+          assert.deepEqual(event.payload, target);
+          return Promise.resolve(changed.includes("title"));
+        },
+      },
+      {
+        channel: "automation",
+        subscriptionId: "translation.event",
+        event: { id: "event", workspaceId: "ws-a", topic: "entity.updated", payload: { target, fields } },
+      },
+      signal,
+    );
+  await dispatch([], ["en"]);
+  await dispatch(["status"], ["en"]);
+  await dispatch(["title"], []);
+  assert.equal(enqueued.length, 0);
+  await dispatch(["title"], ["en"]);
+  assert.equal(enqueued.length, 1);
+  assert.deepEqual(enqueued[0]?.event.payload, target);
 });
 
 void test("deferred translation.run preserves sourceTopic and skips when revoked before execution", async () => {

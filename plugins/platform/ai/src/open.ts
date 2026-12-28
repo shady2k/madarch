@@ -49,6 +49,8 @@ export async function openManagedSession(
       {
         runId: i.sessionId ?? i.runId,
         profileId,
+        ...(policy.model ? { model: policy.model } : {}),
+        ...(policy.thoughtLevel ? { thoughtLevel: policy.thoughtLevel } : {}),
         goal: i.goal,
         context: i.context ?? {},
         tools: i.tools,
@@ -57,15 +59,25 @@ export async function openManagedSession(
       },
       w.sig,
     );
-    if (w.sig.aborted || !isAccessValid(rt.host, snap)) {
-      grant.revoke();
-      await closeP(provider).catch(() => undefined);
-      checkReady(rt.host, snap, w.sig);
-    }
+    await verifyOpened(rt.host, snap, w.sig, grant, provider);
     return wrapSession({ rt, cid, i, snap, store, budget, provider, grant, sig: w.sig, ac: w.ac, stop: w.stop });
   } catch (e) {
     grant.revoke();
     w.stop();
     throw e;
+  }
+}
+
+async function verifyOpened(
+  host: AiHost,
+  snap: AccessSnapshot,
+  sig: AbortSignal,
+  grant: ReturnType<typeof createToolGateway>,
+  provider: A.AiProviderSession,
+): Promise<void> {
+  if (sig.aborted || !isAccessValid(host, snap)) {
+    grant.revoke();
+    await closeP(provider).catch(() => undefined);
+    checkReady(host, snap, sig);
   }
 }

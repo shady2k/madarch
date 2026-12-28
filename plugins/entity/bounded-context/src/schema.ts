@@ -1,13 +1,13 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "bounded-context",
   catalogId: "ddd.bounded-context",
   kind: "ddd.bounded-context",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "bc-",
   titleField: "name",
   summaryField: "description",
   fields: {
@@ -18,5 +18,10 @@ export const schema = {
   relations: {
     out: ["hasPart", "partOf"],
     in: ["partOf", "hasPart", "contains"],
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "description", format: "markdown" }],
   },
 } as const;
