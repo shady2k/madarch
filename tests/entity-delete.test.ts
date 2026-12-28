@@ -9,6 +9,7 @@ import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.t
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
+import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
 import { resolveScope, withOperations } from "./wiki-data-operations.ts";
 
 const useCases = [
@@ -149,9 +150,18 @@ void test("delete rejects an ID belonging to a different entity type", () =>
     [
       ["use-case", entityUseCase, createEntityUseCase({ resolveScope })],
       ["task", entityTask, createEntityTask({ resolveScope })],
+      ["requirement", entityRequirement, createEntityRequirement({ resolveScope })],
     ],
     async (invoke) => {
+      const causeId = (
+        await invoke<{ value: { entity: { id: string } } }>("requirement.create", {
+          requestId: "task-cause",
+          identifier: "FR-TASK-CAUSE",
+          statement: "Task fixture requirement",
+        })
+      ).value.entity.id;
       const { value } = await invoke<{ value: { entity: { id: string } } }>("task.create", {
+        causeId,
         title: "Keep this task",
         requestId: "create-task",
       });

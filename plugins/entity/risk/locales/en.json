@@ -1,0 +1,23 @@
+{
+  "description": "Product, architecture, or milestone risk and its mitigation measures",
+  "field-identifier": "Identifier",
+  "field-impact": "Impact",
+  "field-likelihood": "Likelihood",
+  "field-mitigation": "Mitigation",
+  "field-status": "Status",
+  "field-summary": "Summary",
+  "field-title": "Title",
+  "menu": "Risks",
+  "rel-affects:forward": "Affects",
+  "rel-affects:inverse": "Affected by",
+  "rel-documents:forward": "Documents",
+  "rel-documents:inverse": "Documented by",
+  "rel-mitigatedBy:forward": "Mitigated by",
+  "rel-mitigatedBy:inverse": "Mitigates",
+  "rel-mitigates:forward": "Mitigates",
+  "rel-mitigates:inverse": "Mitigated by",
+  "rel-refines:forward": "Refines",
+  "rel-refines:inverse": "Refined by",
+  "space": "Entities",
+  "title": "Risk"
+}

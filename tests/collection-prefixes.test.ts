@@ -20,6 +20,7 @@ import { createEntityEnvironment, entityEnvironment } from "../plugins/entity/en
 import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
 import { createEntityGlossaryTerm, entityGlossaryTerm } from "../plugins/entity/glossary-term/src/index.ts";
 import { createEntityHost, entityHost } from "../plugins/entity/host/src/index.ts";
+import { createEntityIdea, entityIdea } from "../plugins/entity/idea/src/index.ts";
 import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
 import { createEntityModule, entityModule } from "../plugins/entity/module/src/index.ts";
 import { createEntityOpenQuestion, entityOpenQuestion } from "../plugins/entity/open-question/src/index.ts";
@@ -27,6 +28,7 @@ import { createEntityApiOperation, entityApiOperation } from "../plugins/entity/
 import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/index.ts";
 import { createEntityRepository, entityRepository } from "../plugins/entity/repository/src/index.ts";
 import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
+import { createEntityResearch, entityResearch } from "../plugins/entity/research/src/index.ts";
 import { createEntityRule, entityRule } from "../plugins/entity/rule/src/index.ts";
 import { createEntityRuleCheck, entityRuleCheck } from "../plugins/entity/rule-check/src/index.ts";
 import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
@@ -63,6 +65,14 @@ import { createEntityCiWorkflow, entityCiWorkflow } from "../plugins/entity/ci-w
 import { createEntityCiJob, entityCiJob } from "../plugins/entity/ci-job/src/index.ts";
 import { createEntityIncident, entityIncident } from "../plugins/entity/incident/src/index.ts";
 import { createEntityKnownIssue, entityKnownIssue } from "../plugins/entity/known-issue/src/index.ts";
+import { createEntityProduct, entityProduct } from "../plugins/entity/product/src/index.ts";
+import { createEntityGoal, entityGoal } from "../plugins/entity/goal/src/index.ts";
+import { createEntityPersona, entityPersona } from "../plugins/entity/persona/src/index.ts";
+import { createEntityFeature, entityFeature } from "../plugins/entity/feature/src/index.ts";
+import { createEntityOrganization, entityOrganization } from "../plugins/entity/organization/src/index.ts";
+import { createEntityTeam, entityTeam } from "../plugins/entity/team/src/index.ts";
+import { createEntityRole, entityRole } from "../plugins/entity/role/src/index.ts";
+import { createEntityNote, entityNote } from "../plugins/entity/note/src/index.ts";
 
 const cases = [
   ["adr", entityAdr, createEntityAdr],
@@ -80,6 +90,7 @@ const cases = [
   ["file", entityFile, createEntityFile],
   ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm],
   ["host", entityHost, createEntityHost],
+  ["idea", entityIdea, createEntityIdea],
   ["milestone", entityMilestone, createEntityMilestone],
   ["module", entityModule, createEntityModule],
   ["open-question", entityOpenQuestion, createEntityOpenQuestion],
@@ -87,6 +98,7 @@ const cases = [
   ["person", entityPerson, createEntityPerson],
   ["repository", entityRepository, createEntityRepository],
   ["requirement", entityRequirement, createEntityRequirement],
+  ["research", entityResearch, createEntityResearch],
   ["rule", entityRule, createEntityRule],
   ["rule-check", entityRuleCheck, createEntityRuleCheck],
   ["service", entityService, createEntityService],
@@ -114,6 +126,14 @@ const cases = [
   ["ci-job", entityCiJob, createEntityCiJob],
   ["incident", entityIncident, createEntityIncident],
   ["known-issue", entityKnownIssue, createEntityKnownIssue],
+  ["product", entityProduct, createEntityProduct],
+  ["goal", entityGoal, createEntityGoal],
+  ["persona", entityPersona, createEntityPersona],
+  ["feature", entityFeature, createEntityFeature],
+  ["organization", entityOrganization, createEntityOrganization],
+  ["team", entityTeam, createEntityTeam],
+  ["role", entityRole, createEntityRole],
+  ["note", entityNote, createEntityNote],
 ] as const;
 
 const resolveScope = (context: OperationContext) => ({
@@ -122,7 +142,27 @@ const resolveScope = (context: OperationContext) => ({
   subject: context.principal.id,
 });
 
-void it("publishes distinct ID prefixes for all 49 entity collections", async () => {
+const EXPECTED_ID_PREFIXES: Readonly<Record<string, string>> = {
+  "acceptance-criterion": "AC",
+  adr: "ADR",
+  defect: "DEF",
+  document: "DOC",
+  feature: "FEAT",
+  "glossary-term": "GT",
+  goal: "GOAL",
+  idea: "IDEA",
+  incident: "INC",
+  milestone: "MS",
+  "open-question": "OQ",
+  product: "PROD",
+  requirement: "FR",
+  research: "RES",
+  rule: "RULE",
+  task: "TASK",
+  "use-case": "UC",
+};
+
+void it("publishes uppercase ID prefixes only for reference artifacts", async () => {
   const providers = cases.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
   const host = createTestHost(
     "reader",
@@ -148,9 +188,12 @@ void it("publishes distinct ID prefixes for all 49 entity collections", async ()
   await kernel.start();
   try {
     await kernel.use(operations, (api) => {
-      const ids = providers.map((p) => api.describe(p.prefix + ".list")?.collection?.idPrefix);
-      for (const id of ids) assert.ok(id?.endsWith("-"));
-      assert.equal(new Set(ids).size, 49);
+      const actual: Record<string, string> = {};
+      for (const p of providers) {
+        const idPrefix = api.describe(p.prefix + ".list")?.collection?.idPrefix;
+        if (idPrefix !== undefined) actual[p.prefix] = idPrefix;
+      }
+      assert.deepEqual(actual, EXPECTED_ID_PREFIXES);
     });
   } finally {
     await kernel.stop();

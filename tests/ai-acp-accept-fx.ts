@@ -20,7 +20,7 @@ import { makeMdFixture } from "./fill-md-fixture.ts";
 
 type LogItem = { id: string; workspaceId: string; topic: string; payload: unknown; occurredAt: string; seq: number };
 const WS = "ai-accept-ws";
-const PREFIXES = ["service", "symbol", "repository", "file"] as const;
+const PREFIXES = ["service", "symbol", "repository", "file", "statement"] as const;
 const ALLOW = [
   "fill.run",
   "graph.schema",

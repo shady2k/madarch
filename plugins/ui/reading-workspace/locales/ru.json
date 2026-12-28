@@ -1,0 +1,13 @@
+{
+  "pages": "Страницы",
+  "search": "Поиск",
+  "history": "История",
+  "details": "Подробности",
+  "search-placeholder": "Поиск по страницам и записям",
+  "empty-pages": "Пока нет страниц",
+  "empty-search": "Ничего не найдено",
+  "empty-history": "История чтения пуста",
+  "page-label": "Страница",
+  "context-label": "Контекст",
+  "records-label": "Связанные записи"
+}

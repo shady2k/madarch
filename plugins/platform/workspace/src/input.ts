@@ -1,3 +1,4 @@
+import { parseIdPrefixes, type IdPrefixMap } from "@madarch/contract-workspace-state";
 import { normalizeTranslationLanguages, parseOptionalContentLanguage, parseOptionalTimeZone } from "./language.ts";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -13,6 +14,9 @@ function parseStringList(value: unknown, field: string): readonly string[] | und
   }
   return out;
 }
+function optIdPrefixes(value: unknown): IdPrefixMap | undefined {
+  return value === undefined ? undefined : parseIdPrefixes(value);
+}
 
 const pick = <K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } =>
   (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
@@ -23,6 +27,7 @@ const createFields = (input: Record<string, unknown>) => ({
   ...pick("timeZone", parseOptionalTimeZone(input.timeZone)),
   ...pick("plugins", parseStringList(input.plugins, "plugins")),
   ...pick("translationLanguages", parseStringList(input.translationLanguages, "translationLanguages")),
+  ...pick("idPrefixes", optIdPrefixes(input.idPrefixes)),
 });
 export function parseCreate(input: unknown) {
   if (!isRecord(input)) throw new Error("Invalid name");
@@ -45,7 +50,7 @@ export function parseUpdatePlugins(input: unknown) {
   return { ...(enable ? { enable } : {}), ...(disable ? { disable } : {}), ...(template ? { template } : {}) };
 }
 
-const SETTING_KEYS = ["contentLanguage", "translationLanguages", "timeZone"];
+const SETTING_KEYS = ["contentLanguage", "translationLanguages", "timeZone", "idPrefixes"];
 const hasUnknownSetting = (input: Record<string, unknown>) =>
   Object.keys(input).some((key) => !SETTING_KEYS.includes(key));
 const normalizeSettingList = (raw: readonly string[] | undefined) =>
@@ -58,11 +63,18 @@ export function parseUpdateSettings(input: unknown) {
   const translationLanguages = normalizeSettingList(
     parseStringList(input.translationLanguages, "translationLanguages"),
   );
-  if (contentLanguage === undefined && translationLanguages === undefined && timeZone === undefined)
+  const idPrefixes = optIdPrefixes(input.idPrefixes);
+  if (
+    contentLanguage === undefined &&
+    translationLanguages === undefined &&
+    timeZone === undefined &&
+    idPrefixes === undefined
+  )
     throw new Error("Expected at least one setting");
   return {
     ...pick("contentLanguage", contentLanguage),
     ...pick("timeZone", timeZone),
     ...pick("translationLanguages", translationLanguages),
+    ...pick("idPrefixes", idPrefixes),
   };
 }
