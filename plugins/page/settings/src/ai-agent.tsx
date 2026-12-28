@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
-import type {
-  UiButtonProps,
-  UiBadgeProps,
-  UiChoiceMenuProps,
-  UiComponentContext,
-  UiFieldLabelProps,
-  UiFormFieldProps,
-  UiPageHeaderProps,
-  UiInputProps,
+import {
+  showToast,
+  type UiButtonProps,
+  type UiBadgeProps,
+  type UiChoiceMenuProps,
+  type UiComponentContext,
+  type UiFieldLabelProps,
+  type UiFormFieldProps,
+  type UiPageHeaderProps,
+  type UiInputProps,
 } from "@madarch/contract-ui";
 import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
@@ -231,7 +232,6 @@ function AgentActions({ context, state }: { context: UiComponentContext; state: 
         </Button>
       </div>
       {!state.loading && !state.config && <p role="alert">{t("ai-load-error")}</p>}
-      {state.notice && <p role="status">{t(state.notice)}</p>}
     </>
   );
 }
@@ -348,25 +348,20 @@ function useProfileChoices(context: UiComponentContext, profileId: string) {
   return { config, loading };
 }
 
-function useAgentActions(context: UiComponentContext, profileId: string) {
+function useAgentActions(context: UiComponentContext) {
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{
-    profileId: string;
-    key: "ai-save-ok" | "ai-save-error" | "ai-check-ok" | "ai-check-error";
-  }>();
   const run = async (action: "save" | "check", input: Record<string, unknown>) => {
     setBusy(true);
-    setResult(undefined);
     try {
       await context.invoke(action === "save" ? write : "ai.settings.check-connection", input, context.signal);
-      setResult({ profileId, key: action === "save" ? "ai-save-ok" : "ai-check-ok" });
+      showToast({ variant: "status", message: t(action === "save" ? "ai-save-ok" : "ai-check-ok") });
     } catch {
-      setResult({ profileId, key: action === "save" ? "ai-save-error" : "ai-check-error" });
+      showToast({ variant: "alert", message: t(action === "save" ? "ai-save-error" : "ai-check-error") });
     } finally {
       setBusy(false);
     }
   };
-  return { busy, notice: result?.profileId === profileId ? result.key : undefined, run };
+  return { busy, run };
 }
 
 function selectedValue(choices: Options["model"] = [], selected: string) {
@@ -377,12 +372,11 @@ function useAgentSettings(context: UiComponentContext) {
   const selection = useAgentSelection(context);
   const { profileId, model, thought } = selection;
   const choices = useProfileChoices(context, profileId);
-  const { busy, notice, run } = useAgentActions(context, profileId);
+  const { busy, run } = useAgentActions(context);
   return {
     ...selection,
     ...choices,
     busy,
-    notice,
     check: () => run("check", { profileId }),
     save: () =>
       run("save", {
