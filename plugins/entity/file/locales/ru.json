@@ -38,6 +38,17 @@
   "rel-imports:inverse": "Входящая: Импортирует",
   "rel-partOf:forward": "Является частью",
   "rel-partOf:inverse": "Содержит часть",
+  "source-block": "Исходный код",
+  "source-capped": "Достигнут лимит отображения для этого предпросмотра.",
+  "source-empty": "Текст файла отсутствует в графе.",
+  "source-error": "Не удалось загрузить текст файла.",
+  "source-load-line-more": "Загрузить продолжение строки",
+  "source-load-more": "Показать ещё",
+  "source-load-more-error": "Не удалось загрузить следующий фрагмент.",
+  "source-loading": "Загрузка содержимого файла…",
+  "source-range": "Строки {from}–{to}",
+  "source-range-of": "Строки {from}–{to} из {total}",
+  "source-retry": "Повторить",
   "space": "Сущности",
   "title": "Файл"
 }

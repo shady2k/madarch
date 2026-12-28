@@ -38,6 +38,17 @@
   "rel-imports:inverse": "Incoming: Imports",
   "rel-partOf:forward": "Part of",
   "rel-partOf:inverse": "Contains part",
+  "source-block": "Source code",
+  "source-capped": "Display limit reached for this preview.",
+  "source-empty": "File text is not available in the graph.",
+  "source-error": "Could not load file text.",
+  "source-load-line-more": "Continue current line",
+  "source-load-more": "Show more",
+  "source-load-more-error": "Could not load the next fragment.",
+  "source-loading": "Loading file content…",
+  "source-range": "Lines {from}–{to}",
+  "source-range-of": "Lines {from}–{to} of {total}",
+  "source-retry": "Retry",
   "space": "Entities",
   "title": "File"
 }
