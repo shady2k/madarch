@@ -160,7 +160,7 @@ void test("handler revalidates html and workspace.js with ETag and 304", async (
   assert.match(await decode(workspace, "gzip"), /import \{ boot \}/);
 });
 
-void test("handler marks versioned assets immutable and compresses css and ui listing", async () => {
+void test("handler revalidates versioned UI modules and compresses css and ui listing", async () => {
   const call = webHandler();
   const mutableCss = await call("/web.css", { "accept-encoding": "br" });
   assert.equal(mutableCss.headers.get("cache-control"), REVALIDATE_CACHE);
@@ -171,10 +171,10 @@ void test("handler marks versioned assets immutable and compresses css and ui li
   assert.equal(immutableCss.headers.get("cache-control"), IMMUTABLE_CACHE);
   assert.equal(immutableCss.headers.get("content-encoding"), "br");
 
-  const immutableModule = await call("/ui/component.js?v=hash", { "accept-encoding": "br" });
-  assert.equal(immutableModule.headers.get("cache-control"), IMMUTABLE_CACHE);
-  assert.equal(immutableModule.headers.get("content-encoding"), "br");
-  assert.match(await decode(immutableModule, "br"), /export default/);
+  const versionedModule = await call("/ui/component.js?v=hash", { "accept-encoding": "br" });
+  assert.equal(versionedModule.headers.get("cache-control"), REVALIDATE_CACHE);
+  assert.equal(versionedModule.headers.get("content-encoding"), "br");
+  assert.match(await decode(versionedModule, "br"), /export default/);
 
   const font = await call("/ui/theme/GeistMonoVariable.woff2");
   assert.equal(font.headers.get("cache-control"), IMMUTABLE_CACHE);

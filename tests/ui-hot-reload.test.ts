@@ -89,6 +89,52 @@ function startSseServer(ui: ReturnType<typeof uiAssets>) {
   });
 }
 
+async function coldModule(slot: UiSlotValue, etag?: string) {
+  const ui = uiAssets(() => [slot]);
+  const server = startSseServer(ui);
+  try {
+    const list = await fetch(new URL("/api/ui", server.url));
+    const { url } = findComp((await list.json()) as UiContribution[], "ui.a");
+    const response = await fetch(new URL(url, server.url), {
+      headers: etag ? { "if-none-match": etag } : {},
+    });
+    return {
+      url,
+      status: response.status,
+      cache: response.headers.get("cache-control"),
+      etag: response.headers.get("etag"),
+      body: await response.text(),
+    };
+  } finally {
+    server.stop(true);
+    ui.close();
+  }
+}
+
+void test("a cold server revalidates a UI bundle after an imported file changes", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-cache-"));
+  try {
+    const files = writeModuleFiles(dir);
+    const slot = compSlot("ui.a", "ui.a", files.compA);
+    const first = await coldModule(slot);
+    assert.equal(first.cache, "no-cache");
+    assert.match(first.url, /\?v=revalidate-/);
+    assert.match(first.body, /HELPER_V1/);
+    assert.ok(first.etag);
+    assert.equal((await coldModule(slot, first.etag)).status, 304);
+
+    fs.writeFileSync(files.helper, 'export const label = "HELPER_V2_IMPORTED";\n');
+    const second = await coldModule(slot, first.etag);
+    assert.equal(second.url, first.url);
+    assert.equal(second.status, 200);
+    assert.ok(second.etag);
+    assert.notEqual(second.etag, first.etag);
+    assert.match(second.body, /HELPER_V2_IMPORTED/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 async function assertFirstServeInvalidates(
   files: ReturnType<typeof writeModuleFiles>,
   slotB: UiSlotValue,
@@ -119,7 +165,7 @@ void test("prebuilt invalidates on first-serve mismatch, disk/import edits with 
     const slots = [slotA, slotB, theme];
     const ui = uiAssets(() => slots, [], prebuilt, uiInputStamp);
     const [a1, b1] = [findComp(ui.list(), "ui.a"), findComp(ui.list(), "ui.b")];
-    assert.match(a1.url, /^\/ui\/[0-9a-f]{12}\.js\?v=[0-9a-f]{12}$/);
+    assert.match(a1.url, /^\/ui\/[0-9a-f]{12}\.js\?v=revalidate-[0-9a-f]{12}$/);
     const blobB1 = await ui.asset(b1.url);
     assert.match((await (await ui.asset(a1.url))?.text()) ?? "", /HELPER_V1/);
 
