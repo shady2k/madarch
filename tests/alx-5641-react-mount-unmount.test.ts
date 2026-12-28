@@ -5,6 +5,19 @@ import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { renderNode, type ComposeEnv } from "../plugins/interface/web/src/compose.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 
+interface Deferred<T = void> {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+}
+
+function createDeferred<T = void>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 function makeContext(signal: AbortSignal): UiComponentContext {
   return {
     instanceId: "test-inst",
@@ -19,21 +32,24 @@ function makeContext(signal: AbortSignal): UiComponentContext {
   };
 }
 
-async function flush(): Promise<void> {
-  await Promise.resolve();
-  await new Promise((resolve) => setTimeout(resolve, 20));
+function waitForMacrotask(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 test("mountReactComponent unmounts root and runs effect cleanup on signal abort", async () => {
   const controller = new AbortController();
+  const mounted = createDeferred();
+  const cleanedUp = createDeferred();
   let mounts = 0;
   let cleanups = 0;
 
   const Comp = () => {
     useEffect(() => {
       mounts += 1;
+      mounted.resolve();
       return () => {
         cleanups += 1;
+        cleanedUp.resolve();
       };
     }, []);
     return createElement("span", null, "mounted");
@@ -41,13 +57,13 @@ test("mountReactComponent unmounts root and runs effect cleanup on signal abort"
 
   const host = mountReactComponent(Comp, makeContext(controller.signal));
   document.body.appendChild(host);
-  await flush();
+  await mounted.promise;
   expect(mounts).toBe(1);
   expect(cleanups).toBe(0);
   expect(host.textContent).toBe("mounted");
 
   controller.abort();
-  await flush();
+  await cleanedUp.promise;
   expect(cleanups).toBe(1);
   expect(host.textContent).toBe("");
   host.remove();
@@ -64,13 +80,15 @@ test("mountReactComponent skips mounting when signal is already aborted", async 
   };
 
   const host = mountReactComponent(Comp, makeContext(controller.signal));
-  await flush();
+  await waitForMacrotask();
   expect(renders).toBe(0);
   expect(host.textContent).toBe("");
 });
 
 test("renderNode skips invoking component when signal aborts before mount", async () => {
   const controller = new AbortController();
+  const invokeStarted = createDeferred();
+  const invokeFinish = createDeferred<{ ok: boolean }>();
   let invokes = 0;
   let renders = 0;
   const components = new Map([
@@ -90,19 +108,15 @@ test("renderNode skips invoking component when signal aborts before mount", asyn
     operations: [{ name: "workspace.current", owner: "workspace", description: "ws" }],
     invoke: () => {
       invokes += 1;
-      return new Promise((resolve) => {
-        setTimeout(() => {
-          controller.abort();
-          resolve({ ok: true });
-        }, 5);
-      });
+      invokeStarted.resolve();
+      return invokeFinish.promise;
     },
     signal: controller.signal,
     renderBlock: () => document.createElement("div"),
     component: () => () => null,
   };
 
-  const el = await renderNode(
+  const renderPromise = renderNode(
     {
       componentId: "test.async",
       instanceId: "late-1",
@@ -111,7 +125,11 @@ test("renderNode skips invoking component when signal aborts before mount", asyn
     env,
     controller.signal,
   );
-  await flush();
+  await invokeStarted.promise;
+  controller.abort();
+  invokeFinish.resolve({ ok: true });
+  const el = await renderPromise;
+  await waitForMacrotask();
   expect(invokes).toBe(1);
   expect(renders).toBe(0);
   expect(el.textContent).toBe("");
