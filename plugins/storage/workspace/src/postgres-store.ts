@@ -86,14 +86,19 @@ async function upsertRow(
   );
 }
 
-async function persistDiff(
-  tx: StorageTransaction,
-  before: WorkspaceDiskState,
-  after: WorkspaceDiskState,
-): Promise<void> {
+interface DiffEntry {
+  readonly id: string;
+  readonly exists: boolean;
+  readonly recordJson: string;
+  readonly sourcesJson: string | null;
+  readonly isLastTarget: boolean;
+}
+
+function computeDiff(before: WorkspaceDiskState, after: WorkspaceDiskState): DiffEntry[] {
   const prevById = new Map(before.workspaces.map((ws) => [ws.id, JSON.stringify(ws)]));
   const prevSourcesById = new Map(before.workspaces.map((ws) => [ws.id, JSON.stringify(sourcesOf(before, ws.id))]));
   const lastChanged = after.lastWorkspaceId !== before.lastWorkspaceId;
+  const entries: DiffEntry[] = [];
   for (const ws of after.workspaces) {
     const nextRecordJson = JSON.stringify(ws);
     const nextSources = sourcesOf(after, ws.id);
@@ -103,8 +108,19 @@ async function persistDiff(
       prevById.get(ws.id) !== nextRecordJson ||
       prevSourcesById.get(ws.id) !== JSON.stringify(nextSources) ||
       isLastTarget;
-    if (changed) await upsertRow(tx, ws.id, prevById.has(ws.id), nextRecordJson, nextSourcesJson, isLastTarget);
+    if (changed) {
+      entries.push({ id: ws.id, exists: prevById.has(ws.id), recordJson: nextRecordJson, sourcesJson: nextSourcesJson, isLastTarget });
+    }
   }
+  return entries;
+}
+
+async function lockRowsById(tx: StorageTransaction, ids: readonly string[]): Promise<void> {
+  if (!ids.length) return;
+  await tx.query(
+    `SELECT workspace_id FROM madarch_workspace_settings WHERE workspace_id = ANY($1::text[]) ORDER BY workspace_id FOR UPDATE`,
+    [[...ids]],
+  );
 }
 
 interface StoreRef {
@@ -123,10 +139,15 @@ function createPgWorkspaceStore(ref: StoreRef): WorkspaceStateStore {
       if (!svc) throw new Error("Workspace PostgreSQL storage unavailable");
       let nextCached: WorkspaceDiskState | undefined;
       const result = await svc.transaction(signal ?? NO_ABORT(), async (tx) => {
-        const before = rowsToState(await readAllRows(tx, true));
+        const before = rowsToState(await readAllRows(tx, false));
         const draft = cloneState(before);
         const value = change(draft);
-        await persistDiff(tx, before, draft);
+        const diff = computeDiff(before, draft);
+        const existingIds = diff.filter((entry) => entry.exists).map((entry) => entry.id);
+        await lockRowsById(tx, existingIds);
+        for (const entry of diff) {
+          await upsertRow(tx, entry.id, entry.exists, entry.recordJson, entry.sourcesJson, entry.isLastTarget);
+        }
         nextCached = draft;
         return value;
       });

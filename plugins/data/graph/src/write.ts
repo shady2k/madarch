@@ -230,18 +230,35 @@ const batchProgress = (c: Chunk, sc: G.Scope, id: string) => ({
   occurredAt: new Date().toISOString(),
   payload: c.progress,
 });
-function batchCommitted(c: Chunk, sc: G.Scope, id: string, changes: ReturnType<typeof events>) {
+function batchCommitted(
+  c: Chunk,
+  sc: G.Scope,
+  id: string,
+  changes: ReturnType<typeof events>,
+  targets: readonly G.BatchTranslationTarget[],
+) {
   const counts: Record<string, number> = {};
   const types = new Set<string>();
   for (const change of changes) {
     counts[change.topic] = (counts[change.topic] ?? 0) + 1;
-    if ("entityType" in change && text(change.entityType)) types.add(change.entityType);
+    if ("entityType" in change && text(change.entityType)) {
+      types.add(change.entityType);
+    } else if (change.payload && typeof change.payload === "object") {
+      const relationType = (change.payload as { relationType?: unknown }).relationType;
+      if (text(relationType)) types.add(relationType);
+    }
   }
   return {
     ...batchProgress(c, sc, id),
     id: `${id}:committed`,
     topic: "graph.batch.committed",
-    payload: { runId: c.progress.runId, requestId: id, affectedTypes: [...types].sort(), counts },
+    payload: {
+      runId: c.progress.runId,
+      requestId: id,
+      affectedTypes: [...types].sort(),
+      counts,
+      hasTranslationTargets: targets.length > 0,
+    },
   };
 }
 function translationTarget(value: unknown): G.BatchTranslationTarget | undefined {
@@ -288,28 +305,46 @@ export const listBatchTranslationTargets =
     return targetPage(payload, offset, limit);
   };
 
-async function batchProgressReceipt(tx: Tx, requestId: string) {
+const checkpointKey = (requestId: string) => `${requestId}:translation-offset`;
+async function readCheckpointState(tx: Tx, requestId: string) {
+  const raw = await tx.receipt(checkpointKey(requestId));
+  if (!raw) return undefined;
+  const parsed = obj(JSON.parse(raw));
+  if (typeof parsed.offset !== "number" || typeof parsed.total !== "number") {
+    throw new Error("Invalid batch translation checkpoint");
+  }
+  return { offset: parsed.offset, total: parsed.total };
+}
+async function readLegacyOffset(tx: Tx, requestId: string) {
   const payload = await tx.receipt(requestId);
   if (!payload) throw new Error("Batch receipt unavailable");
   const receipt = obj(JSON.parse(payload));
   const translation = obj(receipt.translation);
   if (translation.schema !== 1 || !Array.isArray(translation.targets)) throw new Error("Invalid batch receipt");
-  const targets: readonly unknown[] = translation.targets;
-  return { receipt, translation, targetCount: targets.length };
+  return {
+    offset: typeof translation.offset === "number" ? translation.offset : 0,
+    total: translation.targets.length,
+  };
 }
 export function batchTranslationProgress(st: G.GraphStorage) {
   async function access(scope: G.Scope, requestId: string, signal: AbortSignal, offset?: number) {
     checkScope(scope);
     let current = 0;
     const result = await st.transaction(scope, signal, async (tx) => {
-      const { receipt, translation, targetCount } = await batchProgressReceipt(tx, requestId);
-      const saved = translation.offset;
-      current = typeof saved === "number" ? saved : 0;
+      const saved = await readCheckpointState(tx, requestId);
+      const state = saved ?? (await readLegacyOffset(tx, requestId));
+      current = state.offset;
       if (offset === undefined || offset <= current) return;
-      if (!tx.updateReceipt || offset !== current + 1 || offset > targetCount) {
+      if (offset !== current + 1 || offset > state.total) {
         throw new Error("Invalid batch translation checkpoint");
       }
-      await tx.updateReceipt(requestId, canonical({ ...receipt, translation: { ...translation, offset } }));
+      const nextPayload = canonical({ offset, total: state.total });
+      if (saved) {
+        if (!tx.updateReceipt) throw new Error("Invalid batch translation checkpoint");
+        await tx.updateReceipt(checkpointKey(requestId), nextPayload);
+      } else {
+        await tx.record(checkpointKey(requestId), nextPayload);
+      }
     });
     if (result.outcome !== "committed") throw new Error("Batch translation checkpoint unavailable");
     return current;
@@ -357,9 +392,10 @@ async function applyChunk(
     sig.throwIfAborted();
     if (rs.length) await tx.upsert(rs);
     const value = { entity: prepared.items };
-    const receipt = canonical({ intent: key, value, translation: { schema: 1, targets: batchTargets(rs, prior) } });
+    const targets = batchTargets(rs, prior);
+    const receipt = canonical({ intent: key, value, translation: { schema: 1, targets } });
     const changes = events(sc, id, prior, rs);
-    const committed = batchCommitted(c, sc, id, changes);
+    const committed = batchCommitted(c, sc, id, changes, targets);
     await tx.record(id, receipt, [...changes, batchProgress(c, sc, id), committed], [committed]);
     decision = { outcome: "committed", value };
   });

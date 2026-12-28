@@ -8,11 +8,23 @@ import * as SQL from "./statements.ts";
 type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
 type Route = (tx: StorageTx, delivery: Parameters<Queue["stage"]>[1][number]) => Promise<boolean>;
 function routedQueue(broker: Queue, tx: StorageTx, route: Route): Queue {
+  const decisions = new Map<string, Promise<boolean>>();
   return {
     ...broker,
     async stage(handle, deliveries) {
       const selected = [];
-      for (const delivery of deliveries) if (await route(tx, delivery)) selected.push(delivery);
+      for (const delivery of deliveries) {
+        const key =
+          delivery.subscriptionId === "translation.event"
+            ? `${delivery.subscriptionId}\0${delivery.event.workspaceId}`
+            : `${delivery.subscriptionId}\0${delivery.event.workspaceId}\0${delivery.event.topic}`;
+        let decision = decisions.get(key);
+        if (!decision) {
+          decision = route(tx, delivery);
+          decisions.set(key, decision);
+        }
+        if (await decision) selected.push(delivery);
+      }
       if (selected.length) await broker.stage(handle, selected);
     },
   };

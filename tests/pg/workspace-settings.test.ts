@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { storage as storageToken, type Storage } from "../../packages/contracts/storage/src/index.ts";
 import { workspaceState } from "../../packages/contracts/workspace-state/src/index.ts";
-import type { Plugin, PluginContext } from "@madarch/plugin-api";
+import type { Plugin, PluginContext } from "../../packages/plugin-api/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import {
   createPostgresWorkspaceStorage,
