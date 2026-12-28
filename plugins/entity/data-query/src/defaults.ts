@@ -1,5 +1,10 @@
 import { graph, type Scope } from "@madarch/contract-graph";
-import { operationActor, type OperationContext, type OperationDescriptor, type OperationSpec } from "@madarch/contract-operations";
+import {
+  operationActor,
+  type OperationContext,
+  type OperationDescriptor,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
 import { entityId, readSnapshot, safeApply } from "@madarch/entity-runtime";
 import { isRec, nonEmpty } from "./eval.ts";
@@ -50,11 +55,32 @@ function buildDefaultQueryNode(
   };
 }
 
+async function workspaceContentLanguage(context: OperationContext, signal: AbortSignal): Promise<string> {
+  const invoke = context.scopedInvoke ?? context.invoke;
+  const settings = await invoke?.("workspace.translation-settings", {}, signal).catch(() => undefined);
+  signal.throwIfAborted();
+  return (isRec(settings) ? nonEmpty(settings["contentLanguage"]) : undefined) ?? "en";
+}
+
+function defaultTitle(desc: OperationDescriptor, language: string): string {
+  const collection = desc.collection;
+  if (!collection) return desc.owner;
+  const { locales, label: fallback } = collection;
+  if (!locales) return fallback;
+  const key = locales["en"]?.["label"] ? "label" : "menu";
+  for (const code of [language, language.slice(0, (language + "-").indexOf("-"))]) {
+    const title = nonEmpty(locales[code]?.[key]);
+    if (title) return title;
+  }
+  return fallback;
+}
+
 async function ensureOneQuery(
   ctx: PluginContext,
   scope: Scope,
   desc: OperationDescriptor,
   space: string,
+  language: string,
   requestId: string,
   now: string,
   actor: string,
@@ -65,7 +91,7 @@ async function ensureOneQuery(
   const key = `${space}:${desc.owner}`;
   const id = await entityId(schema.prefix, [key, null]);
   const existing = (await readSnapshot(backend, scope, signal, 50, { ids: [`node:${id}`] })).nodes.get(id);
-  const title = desc.collection?.label ?? desc.owner;
+  const title = defaultTitle(desc, language);
   if (existing?.entityType === "data-query") return { id, created: false, title };
   const node = buildDefaultQueryNode(id, key, title, desc, now, actor);
   await safeApply(backend, scope, `${requestId}:${desc.owner}`, [{ kind: "node", value: node }], signal);
@@ -109,6 +135,30 @@ async function maybeEnsureDefaultView(
   ).catch(() => undefined);
 }
 
+async function ensureDefaults(
+  ctx: PluginContext,
+  resolveScope: ResolveScope,
+  now: () => string,
+  raw: unknown,
+  context: OperationContext,
+) {
+  const signal = AbortSignal.any([ctx.signal, context.signal]);
+  signal.throwIfAborted();
+  const { space, requestId } = parseDefaultsInput(raw);
+  const reads = context.describeWorkspaceReads?.() ?? [];
+  const sources = reads.filter((d) => d.collection?.detail !== undefined && !SKIP_OWNERS.has(d.owner));
+  const scope = resolveScope(context);
+  const language = await workspaceContentLanguage(context, signal);
+  const ts = now();
+  const queries: { readonly id: string; readonly owner: string; readonly created: boolean }[] = [];
+  for (const desc of sources) {
+    const res = await ensureOneQuery(ctx, scope, desc, space, language, requestId, ts, operationActor(context), signal);
+    await maybeEnsureDefaultView(context, res.id, res.title, space, desc.owner, requestId, signal);
+    queries.push({ id: res.id, owner: desc.owner, created: res.created });
+  }
+  return { queries };
+}
+
 export function createEnsureDefaultsOp(
   ctx: PluginContext,
   resolveScope: ResolveScope,
@@ -126,21 +176,6 @@ export function createEnsureDefaultsOp(
     mode: "write",
     scope: "workspace",
     inputSchema: defaultsInput,
-    async handler(raw, context) {
-      const signal = AbortSignal.any([ctx.signal, context.signal]);
-      signal.throwIfAborted();
-      const { space, requestId } = parseDefaultsInput(raw);
-      const reads = context.describeWorkspaceReads?.() ?? [];
-      const sources = reads.filter((d) => d.collection?.detail !== undefined && !SKIP_OWNERS.has(d.owner));
-      const scope = resolveScope(context);
-      const ts = now();
-      const queries: { readonly id: string; readonly owner: string; readonly created: boolean }[] = [];
-      for (const desc of sources) {
-        const res = await ensureOneQuery(ctx, scope, desc, space, requestId, ts, operationActor(context), signal);
-        await maybeEnsureDefaultView(context, res.id, res.title, space, desc.owner, requestId, signal);
-        queries.push({ id: res.id, owner: desc.owner, created: res.created });
-      }
-      return { queries };
-    },
+    handler: (raw, context) => ensureDefaults(ctx, resolveScope, now, raw, context),
   };
 }
