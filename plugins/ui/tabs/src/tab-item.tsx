@@ -9,7 +9,7 @@ import {
 } from "@madarch/contract-ui";
 
 const DEFAULT_TRIGGER =
-  "ui-tabs-trigger -mb-px inline-flex min-h-[var(--control-compact)] items-center justify-center whitespace-nowrap rounded-t-[var(--radius-row)] border-b-2 px-[7px] py-2 text-small font-medium no-underline outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-inset";
+  "ui-tabs-trigger inline-flex min-h-[var(--control-compact)] shrink-0 items-center justify-center whitespace-nowrap rounded-t-[var(--radius-row)] border-b-2 px-[7px] py-2 text-small font-medium no-underline outline-none transition-colors duration-150 motion-reduce:transition-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-inset";
 const CHROME_TRIGGER =
   "ui-tabs-trigger inline-flex min-w-0 grow items-center justify-start px-2 py-1.5 text-small font-medium no-underline outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-inset";
 
@@ -87,16 +87,21 @@ interface TabRowProps {
   readonly tab: UiTabItem;
   readonly selected: boolean;
   readonly chrome: boolean;
+  readonly fullWidth?: boolean;
+  readonly compact?: boolean;
+  readonly testId?: string;
   readonly closable: boolean;
   readonly closeLabel: string;
   readonly onSelect: (event: MouseEvent<HTMLAnchorElement>) => void;
   readonly onClose: () => void;
 }
 
-function triggerClass(chrome: boolean, selected: boolean): string {
+function triggerClass(chrome: boolean, selected: boolean, fullWidth: boolean, compact: boolean): string {
   if (chrome) return cn(CHROME_TRIGGER, selected ? "font-semibold text-ink" : "text-secondary hover:text-ink");
   return cn(
     DEFAULT_TRIGGER,
+    fullWidth && "flex-1",
+    compact && "min-h-0 py-1",
     selected
       ? "border-ink font-semibold text-ink"
       : "border-transparent hover:bg-[var(--surface-hover)] hover:text-ink",
@@ -104,14 +109,25 @@ function triggerClass(chrome: boolean, selected: boolean): string {
 }
 
 function rowClass(chrome: boolean, selected: boolean): string {
-  if (!chrome) return "inline-flex items-center";
+  if (!chrome) return "inline-flex shrink-0 items-center";
   return cn(
     "flex min-w-28 max-w-[220px] shrink-0 items-center rounded-t-[var(--radius-row)] border border-b-0",
     selected ? "border-line bg-page text-ink" : "border-transparent text-secondary hover:bg-[var(--surface-hover)]",
   );
 }
 
-function TabAnchor({ context, tab, selected, chrome, closable, onSelect, onClose }: TabRowProps): ReactElement {
+function TabAnchor({
+  context,
+  tab,
+  selected,
+  chrome,
+  fullWidth = false,
+  compact = false,
+  testId,
+  closable,
+  onSelect,
+  onClose,
+}: TabRowProps): ReactElement {
   const onAuxClick = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 1) return;
     event.preventDefault();
@@ -121,6 +137,7 @@ function TabAnchor({ context, tab, selected, chrome, closable, onSelect, onClose
     <a
       id={`tab-${context.instanceId}-${tab.id}`}
       data-tab-id={tab.id}
+      {...(testId === undefined ? {} : { "data-testid": testId })}
       role="tab"
       href={tabHref(tab)}
       aria-selected={selected ? "true" : "false"}
@@ -129,7 +146,7 @@ function TabAnchor({ context, tab, selected, chrome, closable, onSelect, onClose
       aria-current={selected ? "page" : undefined}
       onClick={onSelect}
       onAuxClick={closable ? onAuxClick : undefined}
-      className={triggerClass(chrome, selected)}
+      className={triggerClass(chrome, selected, fullWidth, compact)}
     >
       {chrome ? <span className="truncate">{tab.label}</span> : tab.label}
     </a>

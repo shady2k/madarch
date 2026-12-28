@@ -27,7 +27,8 @@ export async function markEntityStale(
 ): Promise<MarkStaleOutcome> {
   const graph = requireGraphPort(deps);
   const record = await graph.readRecord(entityId, context);
-  if (!record) return { entityId, markedByLang: {} };
+  if (!record || (context?.sourceVersion !== undefined && record.sourceVersion !== context.sourceVersion))
+    return { entityId, markedByLang: {} };
   return { entityId, markedByLang: await markAllStale(graph, record, langs, context) };
 }
 async function writeManualEntryWithCas(

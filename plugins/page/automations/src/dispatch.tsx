@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { localization } from "@madarch/contract-i18n";
 import {
   type DispatchField,
@@ -19,7 +20,6 @@ import {
   validNumberField,
   type FieldMeta,
 } from "./dispatch-model.ts";
-import { DispatchAvailability } from "./dispatch-notice.tsx";
 import { KindsField, normalizeEntityKinds } from "./kinds.tsx";
 import { t } from "./messages.ts";
 import type { Row } from "./rows.tsx";
@@ -35,12 +35,14 @@ function menu(
   onChange: (value: string) => void,
   disabled: boolean,
   labelled = true,
+  className?: string,
 ) {
   const Choice = ctx.component<UiChoiceMenuProps>("ui.choice-menu");
   return (
     <Choice
       label={label}
       {...(labelled ? { labelled: true } : {})}
+      {...(className ? { className } : {})}
       value={value}
       options={options}
       onChange={onChange}
@@ -68,7 +70,7 @@ export function fieldMenu(
   const Field = ctx.component<UiFormFieldProps>("ui.form-field");
   return (
     <Field label={label} {...optionalFieldProps(meta)}>
-      {menu(ctx, label, value, options, onChange, disabled, false)}
+      {menu(ctx, label, value, options, onChange, disabled, false, "w-full")}
     </Field>
   );
 }
@@ -143,12 +145,15 @@ type DispatchProps = {
   input: Row;
   change: (input: Row) => void;
   disabled: boolean;
+  availabilityNotice?: ReactNode;
 };
-export function DispatchFields({ ctx, schema, input, change, disabled }: DispatchProps) {
+export function DispatchFields({ ctx, schema, input, change, disabled, availabilityNotice }: DispatchProps) {
   const lang = localization()?.language().split("-")[0] ?? "en";
   const optional = (key: string) => schema.locales[lang]?.[key] ?? schema.locales.en?.[key];
   const title = (key: string) => optional(key) ?? key;
   const fields = schema.fields.filter((field) => fieldVisible(field, input));
+  const availabilityPath = JSON.stringify(schema.availability?.when?.path);
+  const availabilityField = fields.find((field) => JSON.stringify(field.path) === availabilityPath);
   return (
     <>
       {fields.map((field) => {
@@ -169,12 +174,13 @@ export function DispatchFields({ ctx, schema, input, change, disabled }: Dispatc
           ...(field.type === "string" && field.required ? { required: true } : {}),
         };
         return (
-          <div key={JSON.stringify(field.path)} className="min-w-0">
+          <div key={JSON.stringify(field.path)} className="grid min-w-0 gap-2">
             {control(field, props, title)}
+            {field === availabilityField ? availabilityNotice : null}
           </div>
         );
       })}
-      <DispatchAvailability ctx={ctx} schema={schema} input={input} />
+      {availabilityField ? null : availabilityNotice}
     </>
   );
 }

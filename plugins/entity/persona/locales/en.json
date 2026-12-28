@@ -1,0 +1,20 @@
+{
+  "rel-primaryActor:forward": "Has primary actor",
+  "rel-primaryActor:inverse": "Primary actor for",
+  "description": "User role or audience archetype referenced by use cases and features",
+  "field-goals": "Goals",
+  "field-name": "Name",
+  "field-pains": "Pain points",
+  "field-summary": "Summary",
+  "menu": "Personas",
+  "rel-documents:forward": "Documents",
+  "rel-documents:inverse": "Documented by",
+  "rel-forPersona:forward": "For persona",
+  "rel-forPersona:inverse": "Used by",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "rel-relatesTo:forward": "Relates to",
+  "rel-relatesTo:inverse": "Related from",
+  "space": "Entities",
+  "title": "Persona"
+}

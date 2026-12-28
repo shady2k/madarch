@@ -85,7 +85,7 @@ const sectionTitle = (sections: Props["sections"], section: string, mode?: Mode)
   const title = mode !== "lead" && sections && Object.hasOwn(sections, section) ? sections[section] : undefined;
   return title ? <h3 className={mode === "body" ? HEAD_BODY : HEAD_SUB}>{title}</h3> : null;
 };
-const GROUP_CLS = { lead: "home-lead [font-family:var(--font-serif)]", body: "flex flex-col gap-[28px]" } as const;
+const GROUP_CLS = { lead: "home-lead [font-family:var(--font-sans)]", body: "flex flex-col gap-[28px]" } as const;
 const rowFlags = (row: Statement, mode: Mode | undefined, bindings?: Bindings) => {
   const [f, m] = [bindings?.fields, bindings?.markers];
   const off = Boolean(mode) || !f || !m;
