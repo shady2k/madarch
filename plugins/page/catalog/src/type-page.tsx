@@ -28,9 +28,6 @@ function passportItems(entry: CatalogEntry): UiDefinitionListItem[] {
     ...(entry.keyFields?.length
       ? [{ id: "key", label: t("passport-key"), value: entry.keyFields.join(", "), mono: true }]
       : []),
-    ...(entry.ownerRelation
-      ? [{ id: "owner", label: t("passport-owner"), value: entry.ownerRelation, mono: true }]
-      : []),
     ...(entry.count !== undefined ? [{ id: "records", label: t("passport-records"), value: String(entry.count) }] : []),
     { id: "fields", label: t("passport-fields"), value: String(entry.fields.length) },
     { id: "relations", label: t("passport-relations"), value: String(entry.relations.length) },
