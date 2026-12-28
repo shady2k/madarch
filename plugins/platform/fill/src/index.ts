@@ -106,11 +106,24 @@ export function createFill(o: Opts = {}): Plugin {
   if (ag) optional.push(ag, AGENT_AI);
   optional.push(...writeRequirements(o.ground));
   optional.push(...liveRequirements(o.live));
+  const setup: Plugin["setup"] = (ctx) => {
+    setupFill(o, ctx);
+  };
+  if (o.live) {
+    return {
+      manifest: {
+        version: "0.1.0",
+        id: "platform.fill",
+        requires,
+        optional,
+        provides: [{ ...fill, extensions: [fillChanged] }],
+      },
+      setup,
+    };
+  }
   return {
-    manifest: { version: "0.1.0", id: "platform.fill", requires, optional, provides: [fillToken(o.live)] },
-    setup: (ctx) => {
-      setupFill(o, ctx);
-    },
+    manifest: { version: "0.1.0", id: "platform.fill", requires, optional, provides: [fill] },
+    setup,
   };
 }
 
@@ -122,7 +135,6 @@ function writer(o: Opts, ctx: PluginContext) {
   return { atomic: transaction.run.bind(transaction), ground: o.ground };
 }
 const liveRequirements = (live?: boolean) => (live ? [platformEvents] : []);
-const fillToken = (live?: boolean) => (live ? { ...fill, extensions: [fillChanged] } : fill);
 const lazyAi = (ctx: PluginContext): Ai =>
   Object.freeze<Ai>({
     open: (i, signal) => {

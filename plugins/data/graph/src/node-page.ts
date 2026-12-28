@@ -224,7 +224,9 @@ export async function queryNodePage(
     return {
       items: structuredClone(
         page.items.map((row) =>
-          isRec(row) && typeof row["id"] === "string" && "fact" in row ? unwrap(row as unknown as J) : row,
+          isRec(row) && typeof row["id"] === "string" && "fact" in row && /^(node|edge|overlay):/.test(row["id"])
+            ? row["fact"]
+            : row,
         ),
       ),
       total: page.total,

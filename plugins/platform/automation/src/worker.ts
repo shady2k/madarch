@@ -18,7 +18,11 @@ import {
   type Broker,
 } from "./triggers.ts";
 
-type Result = Pick<AutomationRun, "error" | "summary"> & { readonly status: AutomationOutcome };
+type Result = {
+  readonly error?: string;
+  readonly summary?: { readonly records: number; readonly errors: number };
+  readonly status: AutomationOutcome;
+};
 export type ExecutionOutcome = AutomationOutcome | Result;
 export type Execute = (
   rule: AutomationRule,

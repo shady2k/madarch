@@ -189,6 +189,17 @@ export async function saveFrontierHandoff(
   return res?.outcome === "committed";
 }
 
+const HANDOFF_STRING_KEYS = ["runId", "producerId", "reason", "notes", "commitSha", "updatedAt"] as const;
+const HANDOFF_ARRAY_KEYS = ["completedKinds", "remainingKinds", "frontierKinds"] as const;
+function asHandoffCandidate(fact: unknown): F.FillFrontierHandoff | undefined {
+  if (!fact || typeof fact !== "object") return undefined;
+  const { type: _, ...rest } = fact as Record<string, unknown>;
+  void _;
+  const hasStrings = HANDOFF_STRING_KEYS.every((k) => typeof rest[k] === "string");
+  const hasArrays = HANDOFF_ARRAY_KEYS.every((k) => Array.isArray(rest[k]));
+  if (!hasStrings || !hasArrays || typeof rest["sessionNumber"] !== "number") return undefined;
+  return rest as F.FillFrontierHandoff;
+}
 function pickNewerHandoff(
   a: F.FillFrontierHandoff | undefined,
   b: F.FillFrontierHandoff | undefined,
@@ -235,13 +246,10 @@ export async function loadFrontierHandoff(
           | { items?: readonly { id?: string; fact?: unknown }[]; cursor?: string }
           | undefined;
         for (const item of page?.items ?? []) {
-          if (item.id && idSet.has(item.id) && item.fact && typeof item.fact === "object") {
-            const { type: _, ...rest } = item.fact as Record<string, unknown>;
-            void _;
-            const candidate = rest as unknown as F.FillFrontierHandoff;
-            if (typeof candidate.sessionNumber === "number" && candidate.sessionNumber >= maxChecked) {
-              hitEndOfWindow = true;
-            }
+          if (item.id && idSet.has(item.id)) {
+            const candidate = asHandoffCandidate(item.fact);
+            if (!candidate) continue;
+            if (candidate.sessionNumber >= maxChecked) hitEndOfWindow = true;
             bestHit = pickNewerHandoff(bestHit, candidate);
           }
         }
@@ -266,11 +274,9 @@ export async function loadFrontierHandoff(
           | { items?: readonly { id?: string; fact?: unknown }[]; cursor?: string }
           | undefined;
         for (const item of page?.items ?? []) {
-          if (item.id && item.id.startsWith(prefix) && item.fact && typeof item.fact === "object") {
-            const { type: _, ...rest } = item.fact as Record<string, unknown>;
-            void _;
-            const candidate = rest as unknown as F.FillFrontierHandoff;
-            bestHit = pickNewerHandoff(bestHit, candidate);
+          if (item.id && item.id.startsWith(prefix)) {
+            const candidate = asHandoffCandidate(item.fact);
+            if (candidate) bestHit = pickNewerHandoff(bestHit, candidate);
           }
         }
         cursor = page?.cursor;

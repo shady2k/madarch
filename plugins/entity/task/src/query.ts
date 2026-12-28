@@ -108,9 +108,9 @@ export async function listTasks(rt: EntityRuntime, ctx: OperationContext, input:
       ...(nodeFields.length ? { nodeFields } : {}),
       ...(arrayContains.length ? { arrayContains } : {}),
     };
-    const result = await readNodePage(rt.backend, access, query, (node) => projectTask(node as unknown as TaskEntity));
+    const result = await readNodePage<TaskEntity>(rt.backend, access, query);
     rt.assertActive();
-    return result;
+    return { items: result.items.map(projectTask), total: result.total };
   }
   const target = input.relatedTo;
   if (target === undefined) return filterTasks((await loadSnapshot<TaskEntity>(rt, ctx, "task", true)).snapshot, input);

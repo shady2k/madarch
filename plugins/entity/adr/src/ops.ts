@@ -83,7 +83,7 @@ async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationConte
     ];
     const extraFilter = items.length ? { op: "and" as const, items } : undefined;
     const query = buildNodeListQuery("adr", input, extraFilter);
-    const result = await readNodePage(rt.backend, access, query, (node) => node as unknown as AdrEntity);
+    const result = await readNodePage<AdrEntity>(rt.backend, access, query);
     rt.assertActive();
     return result;
   }

@@ -80,23 +80,30 @@ function optionalWiring(
 async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void> {
   if (enabled && kernel.health().ready) await kernel.use(webhooks, () => undefined);
 }
-const postgresGrants = (live: boolean) => ({
-  grants: {
-    postgres: { read: [], provide: [storageGrant, eventLog] },
-    "auth-storage-postgres": {
-      read: [...(live ? [platformEvents] : []), storageGrant],
-      provide: [
-        live
-          ? {
-              ...authStore,
-              extensions: [pairingRequested, pairingResolved, tokensChanged, tokenRejected, requestRejected],
-            }
-          : authStore,
-      ],
-    },
-    "auth-local": { read: [authStore], provide: [auth, authOperations] },
-  },
-});
+const postgresGrants = (live: boolean) =>
+  live
+    ? {
+        grants: {
+          postgres: { read: [], provide: [storageGrant, eventLog] },
+          "auth-storage-postgres": {
+            read: [platformEvents, storageGrant],
+            provide: [
+              {
+                ...authStore,
+                extensions: [pairingRequested, pairingResolved, tokensChanged, tokenRejected, requestRejected],
+              },
+            ],
+          },
+          "auth-local": { read: [authStore], provide: [auth, authOperations] },
+        },
+      }
+    : {
+        grants: {
+          postgres: { read: [], provide: [storageGrant, eventLog] },
+          "auth-storage-postgres": { read: [storageGrant], provide: [authStore] },
+          "auth-local": { read: [authStore], provide: [auth, authOperations] },
+        },
+      };
 const postgresPlugins = (pgUrl: string | undefined, live: boolean) =>
   pgUrl
     ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(live), createLocalAuth()]

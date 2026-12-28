@@ -28,7 +28,7 @@ function asFileSourceResponse(value: unknown): FileSourceResponse {
   if (!data) return { status: "missing" };
   const status = data.status;
   if (status === "found" || status === "binary" || status === "too_large" || status === "missing") {
-    return data as unknown as FileSourceResponse;
+    return { ...data, status };
   }
   return { status: "missing" };
 }
