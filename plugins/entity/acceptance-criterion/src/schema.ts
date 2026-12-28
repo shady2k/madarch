@@ -40,11 +40,12 @@ export const schema = {
   key: ["identifier"],
   relations: {
     out: ["verifies"],
-    in: ["verifies"],
+    in: ["checks"],
     required: {
       verifies: { target: verifiableTargets, count: 1 },
     },
     endpoints: {
+      checks: [["test-case"], ["acceptance-criterion"]],
       verifies: [["acceptance-criterion"], [...verifiableTargets]],
     },
   },

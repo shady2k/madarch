@@ -32,7 +32,7 @@ export const schema = {
     out: ["partOf", "relatesTo"],
     in: ["forPersona", "documents", "relatesTo"],
     endpoints: {
-      forPersona: [["use-case", "feature"], ["persona"]],
+      forPersona: [["use-case", "feature", "user-story"], ["persona"]],
     },
   },
   presentation: {

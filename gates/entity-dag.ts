@@ -35,12 +35,10 @@ interface RequiredBridge {
 const REQUIRED_BRIDGES: readonly RequiredBridge[] = [
   { from: "feature", relation: "implements", to: "requirement" },
   { from: "feature", relation: "implements", to: "use-case" },
+  { from: "user-story", relation: "forPersona", to: "persona" },
+  { from: "test-case", relation: "checks", to: "acceptance-criterion" },
   { from: "adr", relation: "doc.adr-system", to: "software-system" },
 ];
-
-// Pre-existing endpoint mismatch outside ALX-5582 scope: acceptance-criterion lists verifies in `in`
-// while its own verifiableTargets excludes acceptance-criterion.
-const LEGACY_DIRECTION_OMISSIONS = new Set(["acceptance-criterion.in:verifies"]);
 
 function checkDuplicateRelations(item: Declaration, report: (item: Declaration, message: string) => void): void {
   for (const side of ["out", "in"] as const) {
@@ -62,9 +60,9 @@ function checkEndpointDirection(
 ): void {
   const out = item.out ?? [];
   const inn = item.in ?? [];
-  if (out.includes(rel) && !pair.from.includes(item.kind) && !LEGACY_DIRECTION_OMISSIONS.has(`${item.kind}.out:${rel}`))
+  if (out.includes(rel) && !pair.from.includes(item.kind))
     report(item, `Broken out direction for ${rel}: ${item.kind} not in [${pair.from.join(", ")}]`);
-  if (inn.includes(rel) && !pair.to.includes(item.kind) && !LEGACY_DIRECTION_OMISSIONS.has(`${item.kind}.in:${rel}`))
+  if (inn.includes(rel) && !pair.to.includes(item.kind))
     report(item, `Broken in direction for ${rel}: ${item.kind} not in [${pair.to.join(", ")}]`);
 }
 
