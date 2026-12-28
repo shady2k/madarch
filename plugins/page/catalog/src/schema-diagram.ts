@@ -52,6 +52,12 @@ function readDirectedTarget(item: unknown, endpoint: "from" | "to") {
   return typeof id === "string" && typeof type === "string" ? { id, type } : undefined;
 }
 
+function directedLabel(directed: Record<string, unknown>, side: "outgoing" | "inverse", id: string) {
+  const direction = side === "outgoing" ? "forward" : "inverse";
+  const label = record(directed.labels)?.[`${direction}:${id}`];
+  return typeof label === "string" ? label : undefined;
+}
+
 function normalizedTargets(schema: Record<string, unknown>, labels: ReadonlyMap<string, string>) {
   const directed = record(schema.directedRelations);
   if (!directed) return undefined;
@@ -66,7 +72,8 @@ function normalizedTargets(schema: Record<string, unknown>, labels: ReadonlyMap<
       const target = readDirectedTarget(item, endpoint);
       if (!target) continue;
       const { id, type } = target;
-      targets.set(JSON.stringify([id, type]), { id, target: type, label: labels.get(id) ?? id });
+      const label = directedLabel(directed, side, id) ?? labels.get(id) ?? id;
+      targets.set(JSON.stringify([id, type]), { id, target: type, label });
     }
   }
   return [...targets.values()];

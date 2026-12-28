@@ -1,4 +1,3 @@
-import { describeRelationIndex } from "@madarch/entity-runtime";
 import {
   loadCollectionCounts,
   loadQueryHrefs,
@@ -156,14 +155,22 @@ function schemaDiagramMeta(
   schema: Record<string, unknown> | undefined,
   fields: readonly FieldEntry[],
   relations: readonly CatalogRelation[],
-  relationIndex: ReturnType<typeof describeRelationIndex>,
+  relationIndex: ReturnType<typeof indexCatalogEndpoints>,
 ) {
   if (!schema) return { schemaDiagram: "" };
   const directedRelations = {
     outgoing: relationIndex.outgoing.get(prefix) ?? [],
     inverse: relationIndex.inverse.get(prefix) ?? [],
+    labels: Object.fromEntries(relationIndex.labels),
   };
-  const input = { prefix, label, typeLabels, schema: { ...schema, directedRelations }, fields, relations };
+  const input = {
+    prefix,
+    label,
+    typeLabels,
+    schema: { ...schema, ...(schema.directedRelations ? { directedRelations } : {}) },
+    fields,
+    relations,
+  };
   return { schemaDiagram: buildSchemaDiagram(input), schemaDiagrams: buildSchemaDiagramEngines(input) };
 }
 
@@ -219,7 +226,7 @@ function toEntry(
   sources: ReadonlyMap<string, Presentation | undefined>,
   queryHref: string | undefined,
   typeIndex: RelationTypeIndex,
-  relationIndex: ReturnType<typeof describeRelationIndex>,
+  relationIndex: ReturnType<typeof indexCatalogEndpoints>,
 ): CatalogEntry {
   const prefix = op.name.slice(0, -5);
   const presentation = ownerPresentation(op);
@@ -246,17 +253,50 @@ function toEntry(
   };
 }
 
-function indexCatalogEndpoints(ops: readonly OpDesc[], schemas: readonly (Record<string, unknown> | undefined)[]) {
-  return describeRelationIndex(
-    ops.flatMap((op, index) => {
-      const schema = schemas[index];
-      if (!schema) return [];
-      const endpoints = Object.fromEntries(
-        parseEndpoints(schema, []).map(({ id, from, to }) => [id, [from, to] as const]),
-      );
-      return [{ prefix: op.name.slice(0, -5), relations: { out: [], in: [], endpoints } }];
-    }),
-  );
+function indexCatalogEndpoints(
+  schemas: readonly (Record<string, unknown> | undefined)[],
+  sources: ReadonlyMap<string, Presentation | undefined>,
+  preset: Presentation | undefined,
+) {
+  const outgoing = new Map<string, Record<string, unknown>[]>();
+  const inverse = new Map<string, Record<string, unknown>[]>();
+  const labels = new Map<string, string>();
+  for (const schema of schemas) {
+    if (!schema) continue;
+    for (const relation of parseRelations(schema, sources, preset)) {
+      labels.set(`${relation.direction}:${relation.id}`, relation.label);
+    }
+    const directed = record(schema.directedRelations);
+    if (!directed) continue;
+    for (const side of ["outgoing", "inverse"] as const) {
+      const edges = directed[side];
+      if (Array.isArray(edges)) indexDirectedEdges(edges as unknown[], outgoing, inverse);
+    }
+  }
+  return { outgoing, inverse, labels };
+}
+
+function indexDirectedEdges(
+  edges: readonly unknown[],
+  outgoing: Map<string, Record<string, unknown>[]>,
+  inverse: Map<string, Record<string, unknown>[]>,
+): void {
+  for (const raw of edges) {
+    const edge = record(raw);
+    if (!edge || typeof edge.from !== "string" || typeof edge.to !== "string") continue;
+    appendDirectedEdge(outgoing, edge.from, edge);
+    appendDirectedEdge(inverse, edge.to, edge);
+  }
+}
+
+function appendDirectedEdge(
+  index: Map<string, Record<string, unknown>[]>,
+  prefix: string,
+  edge: Record<string, unknown>,
+): void {
+  const edges = index.get(prefix) ?? [];
+  edges.push(edge);
+  index.set(prefix, edges);
 }
 
 export async function loadCatalogEntries(
@@ -275,7 +315,7 @@ export async function loadCatalogEntries(
     Promise.all(ops.map((op) => fetchSchema(context, op))),
   ]);
   const typeIndex = buildRelationTypeIndex(ops, schemas, extraTypeLabels);
-  const relationIndex = indexCatalogEndpoints(ops, schemas);
+  const relationIndex = indexCatalogEndpoints(schemas, sources, config.presentation);
   const items = ops.map((op, index) =>
     toEntry(
       op,
