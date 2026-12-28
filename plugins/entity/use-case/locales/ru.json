@@ -1,4 +1,6 @@
 {
+  "rel-journey-use-case:forward": "Сценарии маршрута",
+  "rel-journey-use-case:inverse": "Входит в пользовательский маршрут",
   "rel-verifies:inverse": "Проверяется",
   "rel-verifies:forward": "Проверяет",
   "rel-supports:forward": "Поддерживает",
