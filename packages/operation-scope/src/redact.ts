@@ -1,30 +1,81 @@
 import type { SafeJson } from "@madarch/contract-audit";
 const SK = /password|passwd|secret|authorization|api[_-]?key|cookie|credential|private[_-]?key|token|bearer|grant/i;
+const RESPONSE_SECRET_KEY =
+  /^(?:password|passwd|secret|client[_-]?secret|authorization|api[_-]?key|cookie|set[_-]?cookie|credential|private[_-]?key|token|access[_-]?token|refresh[_-]?token|id[_-]?token|bearer(?:[_-]?token)?)$/i;
+const AUTH_CODE_KEY =
+  /^(?:code|pairing[_-]?code|user[_-]?code|device[_-]?code|auth(?:orization)?[_-]?code|one[_-]?time[_-]?code|otp|code[_-]?(?:challenge|verifier))$/i;
 const TOKEN_COUNT = /^(?:total|input|output|max|protected)Tokens$/i;
 const SV =
   /(?:Bearer\s+\S{8,}|Basic\s+\S{8,}|sk-[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/gi;
 const KV =
   /(["']?(?:password|passwd|secret|authorization|api[_-]?key|cookie|credential|private[_-]?key|token|bearer)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"',;]+)/gi;
-const isSecretKey = (k: string): boolean => SK.test(k) && !TOKEN_COUNT.test(k);
-function safeString(v: string, seen: WeakSet<object>): SafeJson {
+const RESPONSE_KV =
+  /(?<![A-Za-z0-9_-])(["']?(?:password|passwd|secret|client[_-]?secret|authorization|api[_-]?key|cookie|set[_-]?cookie|credential|private[_-]?key|token|access[_-]?token|refresh[_-]?token|id[_-]?token|bearer(?:[_-]?token)?)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s"',;]+)/gi;
+export const DEFAULT_RECEIPT_RESPONSE_MAX_BYTES = 256 * 1024;
+type KeyMatcher = (k: string) => boolean;
+type RedactCtx = { seen: WeakSet<object>; matchKey: KeyMatcher; exactResponse: boolean; changed: boolean };
+const isSecretKey: KeyMatcher = (k) => SK.test(k) && !TOKEN_COUNT.test(k);
+const responseKeyMatcher =
+  (isAuthOp: boolean): KeyMatcher =>
+  (k) =>
+    RESPONSE_SECRET_KEY.test(k) || (isAuthOp && AUTH_CODE_KEY.test(k));
+const sanitizeNullChar = (v: string, ctx: RedactCtx): string => {
+  if (!ctx.exactResponse || !v.includes("\0")) return v;
+  ctx.changed = true;
+  return v.replaceAll("\0", "\\u0000");
+};
+function redactPlainString(v: string, ctx: RedactCtx): string {
+  const safe = sanitizeNullChar(v, ctx);
+  const out = safe.replace(SV, "[REDACTED]").replace(ctx.exactResponse ? RESPONSE_KV : KV, "$1[REDACTED]");
+  if (out !== safe) ctx.changed = true;
+  return out;
+}
+function detectJsonIndent(v: string): number | undefined {
+  if (!v.includes("\n")) return undefined;
+  const match = /\n([ \t]+)"/.exec(v);
+  return match?.[1] ? match[1].length : 2;
+}
+function safeJsonString(v: string, parsed: unknown, ctx: RedactCtx): SafeJson {
+  const inner: RedactCtx = { ...ctx, changed: false };
+  const sanitized = toSafeJson(parsed, inner);
+  if (inner.changed) ctx.changed = true;
+  if (ctx.exactResponse && !inner.changed) return v;
+  return JSON.stringify(sanitized, null, ctx.exactResponse ? detectJsonIndent(v) : undefined);
+}
+function isJsonContainer(t: string): boolean {
+  return (t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"));
+}
+function safeString(v: string, ctx: RedactCtx): SafeJson {
   const t = v.trim();
-  if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) {
+  if (isJsonContainer(t)) {
     try {
-      return JSON.stringify(toSafeJson(JSON.parse(t), seen));
+      return safeJsonString(v, JSON.parse(t), ctx);
     } catch {
       // fall through to regex redaction
     }
   }
-  return v.replace(SV, "[REDACTED]").replace(KV, "$1[REDACTED]");
+  return redactPlainString(v, ctx);
 }
-const safeObj = (v: object, seen: WeakSet<object>): SafeJson => {
-  if (seen.has(v)) return "[Circular]";
-  seen.add(v);
-  if (Array.isArray(v)) return v.map((i) => toSafeJson(i, seen));
-  const out: Record<string, SafeJson> = {};
-  for (const [k, i] of Object.entries(v as Record<string, unknown>))
-    if (i !== undefined) out[k] = isSecretKey(k) ? "[REDACTED]" : toSafeJson(i, seen);
-  return out;
+const safeObj = (v: object, ctx: RedactCtx): SafeJson => {
+  if (ctx.seen.has(v)) return "[Circular]";
+  ctx.seen.add(v);
+  try {
+    if (Array.isArray(v)) return v.map((i) => toSafeJson(i, ctx));
+    const out: Record<string, SafeJson> = {};
+    for (const [k, i] of Object.entries(v as Record<string, unknown>)) {
+      if (i === undefined) continue;
+      const key = sanitizeNullChar(k, ctx);
+      if (ctx.matchKey(k)) {
+        out[key] = "[REDACTED]";
+        ctx.changed = true;
+      } else {
+        out[key] = toSafeJson(i, ctx);
+      }
+    }
+    return out;
+  } finally {
+    ctx.seen.delete(v);
+  }
 };
 const safeNum = (v: number): SafeJson => (Number.isFinite(v) ? v : null);
 const safeScalar = (v: unknown): SafeJson => {
@@ -32,12 +83,35 @@ const safeScalar = (v: unknown): SafeJson => {
   if (typeof v === "number") return safeNum(v);
   return v === null || v === undefined ? null : "[Unsupported]";
 };
-function toSafeJson(v: unknown, seen = new WeakSet()): SafeJson {
-  if (typeof v === "string") return safeString(v, seen);
-  return v && typeof v === "object" ? safeObj(v, seen) : safeScalar(v);
+function toSafeJson(
+  v: unknown,
+  ctx: RedactCtx = { seen: new WeakSet(), matchKey: isSecretKey, exactResponse: false, changed: false },
+): SafeJson {
+  if (typeof v === "string") return safeString(v, ctx);
+  return v && typeof v === "object" ? safeObj(v, ctx) : safeScalar(v);
 }
 export const digestAuditValue = async (v: unknown): Promise<string> => {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(toSafeJson(v))));
   return Array.from(new Uint8Array(buf), (x) => x.toString(16).padStart(2, "0")).join("");
 };
 export const redactAuditValue = (value: unknown): SafeJson => toSafeJson(value);
+const UTF8_ENC = new TextEncoder();
+const UTF8_DEC = new TextDecoder("utf-8", { fatal: false });
+export function redactResponseValue(
+  value: unknown,
+  operation = "",
+  maxBytes = DEFAULT_RECEIPT_RESPONSE_MAX_BYTES,
+): { readonly body: SafeJson; readonly truncated?: true; readonly originalBytes?: number } {
+  const ctx: RedactCtx = {
+    seen: new WeakSet(),
+    matchKey: responseKeyMatcher(operation.startsWith("auth.")),
+    exactResponse: true,
+    changed: false,
+  };
+  const body = toSafeJson(value, ctx);
+  const encoded = UTF8_ENC.encode(JSON.stringify(body));
+  if (encoded.byteLength <= maxBytes) return { body };
+  const limit = Math.max(0, maxBytes);
+  const preview = UTF8_DEC.decode(encoded.subarray(0, limit)).replace(/\uFFFD+$/, "");
+  return { body: preview, truncated: true, originalBytes: encoded.byteLength };
+}

@@ -28,5 +28,6 @@ export const GRAPH_EVENTS: readonly ExtensionDeclaration[] = Object.freeze([
   graphEvent("relation.deleted"),
   graphEvent("graph.supported"),
   graphEvent("graph.revoked"),
+  graphEvent("graph.batch.committed"),
   graphEvent("fill.chunk.completed", false),
 ]);

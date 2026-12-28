@@ -15,6 +15,8 @@
   "graph.supported.description": "Подтверждение факта записано",
   "graph.revoked.title": "Факт отозван",
   "graph.revoked.description": "Подтверждение факта отозвано",
+  "graph.batch.committed.title": "Пакет графа сохранён",
+  "graph.batch.committed.description": "Пакет изменений графа сохранён",
   "fill.chunk.completed.title": "Пакет заполнения обработан",
   "fill.chunk.completed.description": "Пакет изменений заполнения сохранён"
 }

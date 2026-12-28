@@ -3,7 +3,12 @@ import type { Logger, ServiceCall, ServiceToken } from "@madarch/plugin-api";
 import type { Observability } from "./observability.ts";
 
 type Fields = Readonly<Record<string, unknown>>;
-type SpanContext = { readonly traceId: string; readonly spanId: string; readonly parentSpanId?: string };
+type SpanContext = {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly parentSpanId?: string;
+  readonly requestId?: string;
+};
 type Telemetry = Pick<Observability, "emit" | "increment" | "logger">;
 type SpanEnv = { readonly storage: AsyncLocalStorage<SpanContext>; readonly telemetry: Telemetry };
 type RunSpan = <T>(name: string, fn: () => T, meta?: Fields) => T;
@@ -93,12 +98,14 @@ function wrapValue<T>(boundary: Boundary, value: T, path = ""): T {
   return isWrappableObject(value) ? wrapObject(value, boundary, path) : value;
 }
 function makeSpan(parent: SpanContext | undefined, name: string, meta: Fields): { span: SpanContext; base: Fields } {
+  const requestId = parent?.requestId ?? (typeof meta["requestId"] === "string" ? meta["requestId"] : undefined);
   const span: SpanContext = {
+    ...(requestId && { requestId }),
     traceId: parent?.traceId ?? crypto.randomUUID(),
     spanId: crypto.randomUUID(),
     ...(parent ? { parentSpanId: parent.spanId } : {}),
   };
-  return { span, base: { ...meta, span: name, ...span } };
+  return { span: Object.freeze(span), base: { ...meta, span: name, ...span } };
 }
 function safeRead(read: () => unknown): unknown {
   try {
@@ -117,9 +124,9 @@ function errorMeta(error: unknown): Fields {
 function executeSpan<T>(env: SpanEnv, name: string, fn: () => T, meta: Fields): T {
   const { span, base } = makeSpan(env.storage.getStore(), name, meta);
   const start = performance.now();
-  env.telemetry.emit("span.start", base);
+  env.telemetry.emit("span.start", { ...base, startedAt: start });
   const finish = (status: "ok" | "error", error?: unknown): void => {
-    const end = { ...base, status, durationMs: performance.now() - start };
+    const end = { ...base, startedAt: start, status, durationMs: performance.now() - start };
     env.telemetry.emit("span.end", status === "ok" ? end : { ...end, ...errorMeta(error) });
   };
   try {
@@ -144,6 +151,7 @@ export function createTracing(telemetry: SpanEnv["telemetry"], intercept?: Bound
   const env: SpanEnv = { storage: new AsyncLocalStorage<SpanContext>(), telemetry };
   const runSpan: RunSpan = <T>(name: string, fn: () => T, meta: Fields = {}): T => executeSpan(env, name, fn, meta);
   return {
+    currentSpan: () => env.storage.getStore(),
     async withSpan<T>(name: string, fn: () => T | Promise<T>, meta?: Fields): Promise<T> {
       return await runSpan(name, fn, meta);
     },
@@ -151,6 +159,7 @@ export function createTracing(telemetry: SpanEnv["telemetry"], intercept?: Bound
       wrapValue({ plugin, token, run: runSpan, intercept }, value),
     loggerFor: (plugin: string): Logger => ({
       log(message, fields = {}) {
+        if (message === "span.start" || message === "span.end") return;
         const ctx = env.storage.getStore() ?? { traceId: "none", spanId: "none" };
         telemetry.emit(message, { ...fields, plugin, ...ctx });
       },

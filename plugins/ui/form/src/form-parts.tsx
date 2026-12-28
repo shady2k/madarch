@@ -21,9 +21,13 @@ function trimmed(value: string | undefined): string | undefined {
 }
 
 export function renderFormLayout(raw: UiFormLayoutProps): ReactElement {
-  const { className, children, ...rest } = raw;
+  const { className, variant = "default", children, ...rest } = raw;
   return (
-    <div className={cn("ui-form-layout", className)} {...(rest as HTMLAttributes<HTMLDivElement>)}>
+    <div
+      className={cn("ui-form-layout", className)}
+      data-variant={variant}
+      {...(rest as HTMLAttributes<HTMLDivElement>)}
+    >
       {children as ReactNode}
     </div>
   );
@@ -101,7 +105,7 @@ function FieldMessages(p: {
 
 export function FormField(raw: UiFormFieldProps): ReactElement {
   const generatedId = useId();
-  const { label, placeholder, hint, error, required, className, children, ...rest } = raw;
+  const { label, placeholder, hint, error, required, layout, className, children, ...rest } = raw;
   const hintText = trimmed(hint);
   const errorText = trimmed(error);
   const child = singleChild(children);
@@ -114,7 +118,11 @@ export function FormField(raw: UiFormFieldProps): ReactElement {
   const { id: _id, ...wrapperRest } = rest;
   void _id;
   return (
-    <div className={cn("ui-form-field", className)} {...(wrapperRest as HTMLAttributes<HTMLDivElement>)}>
+    <div
+      className={cn("ui-form-field", className)}
+      data-field-layout={layout === "compact" ? "compact" : undefined}
+      {...(wrapperRest as HTMLAttributes<HTMLDivElement>)}
+    >
       <FieldLabelPart label={label} required={required} htmlFor={controlId} />
       {control}
       <FieldMessages hintText={hintText} errorText={errorText} hintId={hintId} errorId={errorId} />

@@ -11,6 +11,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui.definition-list"
+    "id": "ui.definition-list",
+    "provides": [
+      {
+        "name": "ui.definition-list",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

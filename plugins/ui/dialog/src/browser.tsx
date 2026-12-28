@@ -13,10 +13,12 @@ const BASE_CONTENT_CLASS =
   "ui-dialog fixed left-1/2 top-1/2 wiki-modal-layer flex -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-line bg-[var(--surface-menu)] text-ink shadow-[var(--shadow-high)]";
 const CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[min(36rem,calc(100dvh-2rem))] w-[min(32rem,calc(100vw-2rem))]`;
 const WIDE_CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[min(48rem,calc(100dvh-2rem))] w-[min(44rem,calc(100vw-2rem))]`;
+const FULL_CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[calc(100dvh-2rem)] w-[min(92rem,calc(100vw-2rem))]`;
 const PICKER_CONTENT_CLASS = `${BASE_CONTENT_CLASS} sf-dialog`;
 const HEADER_CLASS =
   "flex shrink-0 items-center justify-between gap-2 border-b border-line bg-[var(--surface-soft)] py-4 pl-5 pr-3";
-const BODY_CLASS = "grid min-h-0 flex-1 gap-3 overflow-y-auto overscroll-contain p-5 text-small text-secondary";
+const BODY_CLASS = "min-h-0 flex-1 overflow-y-auto overscroll-contain text-small text-secondary";
+const BODY_INNER_CLASS = "flex min-w-0 flex-col gap-3 p-5";
 
 function rootProps(props: UiDialogProps) {
   return {
@@ -57,25 +59,36 @@ function DialogHeader({ context, props }: { readonly context: UiComponentContext
   );
 }
 
+const SIZE_CLASSES: Readonly<Record<NonNullable<UiDialogProps["size"]>, string>> = {
+  default: CONTENT_CLASS,
+  wide: WIDE_CONTENT_CLASS,
+  full: FULL_CONTENT_CLASS,
+  picker: PICKER_CONTENT_CLASS,
+};
+
 export default function Dialog({ context, props }: UiReactComponentProps<UiDialogProps>): ReactElement | null {
   if (!props) return null;
-  const contentClass = cn(
-    props.size === "picker" ? PICKER_CONTENT_CLASS : props.size === "wide" ? WIDE_CONTENT_CLASS : CONTENT_CLASS,
-    props.className,
-  );
+  const contentClass = cn(SIZE_CLASSES[props.size ?? "default"], props.className);
   return (
     <Modal.Root {...rootProps(props)}>
       {props.trigger ? <Modal.Trigger asChild>{props.trigger}</Modal.Trigger> : null}
       <Modal.Portal>
-        <Modal.Overlay className="fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75" />
+        <Modal.Overlay
+          className={cn("fixed inset-0 wiki-modal-layer bg-[var(--surface-ground)]/75", props.overlayClassName)}
+        />
         <Modal.Content
           {...(props.onCloseAutoFocus ? { onCloseAutoFocus: props.onCloseAutoFocus } : {})}
           aria-describedby={undefined}
           className={contentClass}
         >
-          <DialogHeader context={context} props={props} />
+          {props.hideHeader ? null : <DialogHeader context={context} props={props} />}
           <div data-slot="dialog-body" className={BODY_CLASS}>
-            {props.children as ReactNode}
+            {props.hideHeader ? <Modal.Title className="sr-only">{props.title}</Modal.Title> : null}
+            {props.size === "picker" ? (
+              (props.children as ReactNode)
+            ) : (
+              <div className={BODY_INNER_CLASS}>{props.children as ReactNode}</div>
+            )}
           </div>
         </Modal.Content>
       </Modal.Portal>

@@ -1,4 +1,6 @@
 {
+  "rel-enforced-by:inverse": "Входящая: Обеспечивается",
+  "rel-enforced-by:forward": "Обеспечивается",
   "description": "Функции, классы и другие определения",
   "field-abstract": "Аннотация",
   "field-code": "Код",
