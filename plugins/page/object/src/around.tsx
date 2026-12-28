@@ -245,7 +245,7 @@ function AroundDiagram({
   const DiagramFrame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
   const mermaid = useMemo(() => buildAroundMermaid(title, groups), [title, groups]);
   return (
-    <div className="min-w-0" data-around-diagram="1">
+    <div className="min-w-0" data-around-diagram="1" tabIndex={-1}>
       <DiagramFrame title={t("around-diagram")} format="mermaid" source={mermaid} />
     </div>
   );
@@ -375,16 +375,25 @@ export function AroundRelations({
   model,
   queryHrefs: initialQueryHrefs,
   linkAction,
+  showDiagramJump = true,
 }: {
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
   readonly queryHrefs?: ReadonlyMap<string, string>;
+  readonly showDiagramJump?: boolean;
   readonly linkAction?: ReactElement | undefined;
 }): ReactElement | null {
   const groups = useAroundGroups(context, model);
   const queryHrefs = useAroundQueryHrefs(context, groups.length, initialQueryHrefs);
   return (
-    <AroundPanel context={context} model={model} groups={groups} queryHrefs={queryHrefs} linkAction={linkAction} />
+    <AroundPanel
+      context={context}
+      model={model}
+      groups={groups}
+      queryHrefs={queryHrefs}
+      linkAction={linkAction}
+      showDiagramJump={showDiagramJump}
+    />
   );
 }
 
@@ -393,14 +402,42 @@ interface AroundPanelProps {
   readonly model: UiObjectModel;
   readonly groups: readonly RelationGroup[];
   readonly queryHrefs: ReadonlyMap<string, string>;
+  readonly showDiagramJump?: boolean;
   readonly linkAction?: ReactElement | undefined;
 }
 
-function AroundPanel({ context, model, groups, queryHrefs, linkAction }: AroundPanelProps) {
+function jumpToAroundDiagram(event: unknown): void {
+  if (!(event instanceof Object && "currentTarget" in event)) return;
+  if (!(event.currentTarget instanceof HTMLElement)) return;
+  const page = event.currentTarget.closest(".ui-object-page");
+  const diagram = Array.from(page?.querySelectorAll<HTMLElement>("[data-around-diagram]") ?? []).find(
+    (element) => element.closest(".ui-object-page") === page,
+  );
+  if (!diagram) return;
+  diagram.focus({ preventScroll: true });
+  diagram.scrollIntoView({ block: "start" });
+}
+
+function AroundPanel({ context, model, groups, queryHrefs, linkAction, showDiagramJump }: AroundPanelProps) {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const canJump = showDiagramJump && groups.length > 0 && context.hasReactComponent?.("ui.diagram-frame") === true;
   return (
     <section data-region="relations" data-around="1" className="flex flex-col gap-3">
-      <Header variant="section" title={t("around")} actions={linkAction} />
+      <Header
+        variant="section"
+        title={t("around")}
+        actions={
+          <>
+            {canJump ? (
+              <Button type="button" variant="ghost" size="content" onClick={jumpToAroundDiagram}>
+                {t("jump-to-around-diagram")}
+              </Button>
+            ) : null}
+            {linkAction}
+          </>
+        }
+      />
       {!groups.length ? <p className="m-0 text-small text-muted">{t("no-relations")}</p> : null}
       <AroundGroupRows
         sections={model.schema.relationSections}

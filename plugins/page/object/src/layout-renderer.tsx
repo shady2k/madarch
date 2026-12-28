@@ -208,7 +208,7 @@ function renderRegionBody(p: CustomNodeProps, region: keyof typeof REGION_LABELS
       <PropertiesRegion context={context} model={model} binding={binding} excludedFields={hoistedFields} {...extra} />
     );
   if (region === "body") return <BodyRegion context={context} model={model} binding={binding} listTitle={listTitle} />;
-  return <RelationsRegion context={context} model={model} {...extra} />;
+  return <RelationsRegion context={context} model={model} showDiagramJump={!p.list} {...extra} />;
 }
 
 function renderRegionNode(

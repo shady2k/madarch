@@ -567,7 +567,7 @@ test("base object card renders the relation diagram at the end of the document o
   const empty = emptyRepository();
   const render = (model: UiObjectModel) =>
     renderToStaticMarkup(createElement(BaseLayoutView, { context, model, binding, role: undefined }));
-  assert.doesNotMatch(render(empty), /data-around-diagram/);
+  assert.doesNotMatch(render(empty), /data-around-diagram|Relation graph/);
   const html = render({
     ...empty,
     relations: [
@@ -578,5 +578,5 @@ test("base object card renders the relation diagram at the end of the document o
     html,
     /<main>.*data-diagram-frame="mermaid"[^>]*data-source="[^"]*Files · 1[^>]*><\/div><\/div><\/main>/,
   );
-  assert.doesNotMatch(html, /<aside>[\s\S]*data-around-diagram/);
+  assert.match(html, /<aside>(?:(?!data-around-diagram)[\s\S])*Relation graph/);
 });

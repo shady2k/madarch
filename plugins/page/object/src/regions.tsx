@@ -418,9 +418,11 @@ export function RelationsRegion({
   context,
   model,
   actions,
+  showDiagramJump = true,
 }: {
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
+  readonly showDiagramJump?: boolean;
   readonly actions?: ObjectEditActions;
 }): ReactElement | null {
   const editor = actions && canManageRelations(context, actions.loaded.prefix) ? actions : undefined;
@@ -436,7 +438,7 @@ export function RelationsRegion({
   ) : undefined;
   return (
     <section data-region="relations" className="flex flex-col gap-3">
-      <AroundRelations context={context} model={model} linkAction={linkAction} />
+      <AroundRelations context={context} model={model} linkAction={linkAction} showDiagramJump={showDiagramJump} />
       <CardEvidence context={context} model={model} />
       {editor && open ? <EmbeddedRelationsEditor context={context} actions={editor} /> : null}
     </section>
