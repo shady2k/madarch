@@ -135,7 +135,7 @@ test("keeps opaque run IDs out of visible facts and explains missing permissions
   const error = "AI or required graph read permission unavailable (ai.use / graph.read)";
   const snapshot = {
     ...running,
-    run: { ...running.run, runId: uuid, ruleRevision: uuid, status: "partial", error },
+    run: { ...running.run, runId: `run-${uuid}`, ruleRevision: uuid, status: "partial", error },
     nodes: plan.nodes.map((node) => ({
       ...node,
       title: `Agent gap fill · code.service · ${uuid}`,
@@ -147,6 +147,7 @@ test("keeps opaque run IDs out of visible facts and explains missing permissions
   } satisfies RunProgressSnapshot;
   const html = renderProgress({ context, snapshot, runsHref: "#/runs" });
   expect(html).not.toContain(`>${uuid}<`);
+  expect(html).not.toContain(`>run-${uuid}<`);
   expect(html).not.toContain(error);
   expect(html).not.toContain("code.service");
   expect(html).toContain("Fill missing data");

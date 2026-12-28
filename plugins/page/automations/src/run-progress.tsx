@@ -44,6 +44,10 @@ function runAction({ snapshot, onStart, onStop, onRestart }: RunProgressProps) {
   return { callback: onRestart, label: t("restart-run") };
 }
 
+function snapshotIsActive({ run }: RunProgressSnapshot): boolean {
+  return run?.status === "queued" || run?.status === "running";
+}
+
 function InspectorActions(props: RunProgressProps): ReactElement {
   const { context, runsHref } = props;
   const Button = context.component<UiButtonProps>("ui.button");
@@ -54,7 +58,7 @@ function InspectorActions(props: RunProgressProps): ReactElement {
         {t("all-runs")}
       </Button>
       {callback ? (
-        <Button type="button" onClick={callback}>
+        <Button type="button" variant={snapshotIsActive(props.snapshot) ? "outline" : "default"} onClick={callback}>
           {label}
         </Button>
       ) : null}
@@ -98,7 +102,7 @@ function runFacts(context: UiComponentContext, snapshot: RunProgressSnapshot): U
   ];
 }
 
-const opaqueId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const opaqueId = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
 
 function identifierFact(
   Button: UiComponentType<UiButtonProps>,
