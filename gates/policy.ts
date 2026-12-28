@@ -117,7 +117,7 @@ const SPECS: readonly Spec[] = [
     "@madarch/plugin-likec4",
     "createLikeC4,createLikeC4Ui,likec4Ui",
     `${API},${CR},${UI}`,
-    { likec4: "1.59.4", react: "19.3.0", "react-dom": "19.3.0" },
+    { "@likec4/core": "1.59.4", likec4: "1.59.4", react: "19.3.0", "react-dom": "19.3.0" },
   ],
   ["plugins/renderer/archify", "@madarch/plugin-archify", "createArchify", `${API},${CR}`, {}],
   [

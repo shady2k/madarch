@@ -82,7 +82,7 @@ const PLUGINS = [
   `ui-markdown-boundary|plugins/renderer/markdown|${UI}|${NM}(dompurify|marked)($|/)`,
   `ui-mermaid-boundary|plugins/renderer/mermaid|${API}|${C("(renderer|ui)")}|${NM}(@happy-dom/global-registrator|dompurify|mermaid)($|/)`,
   `plugin-likec4-preview-boundary|plugins/platform/likec4-preview|${API}|${C("(renderer|operations)")}`,
-  `plugin-likec4-boundary|plugins/renderer/likec4|${API}|${C("(renderer|ui)")}|${NM}(likec4|react|react-dom)($|/)`,
+  `plugin-likec4-boundary|plugins/renderer/likec4|${API}|${C("(renderer|ui)")}|${NM}(@likec4/core|likec4|react|react-dom)($|/)`,
   `plugin-archify-boundary|plugins/renderer/archify|${API}|${RN}|(?:node:)?(fs|path|os|child_process|url)$`,
   `plugin-renderer-registry-boundary|plugins/renderer/registry|${API}|${RN}`,
   `page-object-boundary|plugins/page/object|${UI}|${C("object")}|${NM}react($|/)`,

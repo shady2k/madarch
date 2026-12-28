@@ -11,7 +11,8 @@
     "likec4": "1.59.4",
     "@madarch/contract-ui": "workspace:*",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "@likec4/core": "1.59.4"
   },
   "madarch": {
     "id": "likec4"

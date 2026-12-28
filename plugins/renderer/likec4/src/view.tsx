@@ -1,10 +1,10 @@
 import { useMemo, type ReactElement } from "react";
-import { createLikeC4Model } from "likec4/model";
+import { LikeC4Model } from "@likec4/core/model";
 import { LikeC4ModelProvider, LikeC4View } from "likec4/react";
 
 function load(data: object) {
   try {
-    const model = createLikeC4Model(data);
+    const model = LikeC4Model.create(data as never);
     const view = model.views().next().value;
     return view ? { model, viewId: view.id } : null;
   } catch {
