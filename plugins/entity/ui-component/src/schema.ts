@@ -34,6 +34,7 @@ export const schema = {
     in: ["usesComponent", "documents", "refines", "dependsOn"],
     endpoints: {
       realises: [["ui-component"], ["file", "module"]],
+      usesComponent: [["screen"], ["ui-component"]],
     },
   },
   presentation: {
