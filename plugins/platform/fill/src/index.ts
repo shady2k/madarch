@@ -1,7 +1,12 @@
 import { platformEvents } from "@madarch/contract-queue";
-import { aiFor, type AiTool } from "@madarch/contract-ai";
+import { AiError, aiFor, type Ai, type AiTool } from "@madarch/contract-ai";
 import { fill, type FillProducer, type FillSource } from "@madarch/contract-fill";
-import { operationRegistry, operations, type OperationRegistry } from "@madarch/contract-operations";
+import {
+  operationRegistry,
+  operationWriteTransaction,
+  operations,
+  type OperationRegistry,
+} from "@madarch/contract-operations";
 import { gitSource, worktreeSource, type SourceSnapshot } from "@madarch/contract-source";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { buildFillProvider } from "./operations.ts";
@@ -26,6 +31,7 @@ const fillChanged = {
 type Opts = {
   live?: boolean;
   onProgress?: (runId: string, event: import("@madarch/contract-fill").FillPlanEvent) => Promise<void>;
+  ground?: NonNullable<Parameters<typeof createFillService>[0]["ground"]>;
   sourceRoot?: string;
   connections?: ConnectionOptions;
   readTools?: readonly AiTool[];
@@ -37,6 +43,7 @@ type Opts = {
   now?: () => string;
   producerEnabled?: (workspaceId: string, producerId: string) => boolean;
   resolveContentLanguage?: (ws: string) => string | undefined;
+  handoffStore?: import("@madarch/contract-fill").FillHandoffStore;
 };
 function sourceResolver(o: Opts, ctx: PluginContext): ResolveSrc | undefined {
   if (!o.sourceRoot) return o.resolveSource;
@@ -92,26 +99,59 @@ function register(
 export function createFill(o: Opts = {}): Plugin {
   const [toks, req, ag] = [o.producerTokens ?? [], o.requiredProducerTokens ?? [], o.agentToken];
   const requires: ServiceToken<unknown>[] = [operations, operationRegistry, ...req];
+
   if (o.sourceRoot || o.connections) requires.push(gitSource);
   if (o.connections) requires.push(worktreeSource);
   const optional: ServiceToken<unknown>[] = [...toks];
   if (ag) optional.push(ag, AGENT_AI);
+  optional.push(...writeRequirements(o.ground));
   optional.push(...liveRequirements(o.live));
+  const setup: Plugin["setup"] = (ctx) => {
+    setupFill(o, ctx);
+  };
+  if (o.live) {
+    return {
+      manifest: {
+        version: "0.1.0",
+        id: "platform.fill",
+        requires,
+        optional,
+        provides: [{ ...fill, extensions: [fillChanged] }],
+      },
+      setup,
+    };
+  }
   return {
-    manifest: { version: "0.1.0", id: "platform.fill", requires, optional, provides: [fillToken(o.live)] },
-    setup: (ctx) => {
-      setupFill(o, ctx);
-    },
+    manifest: { version: "0.1.0", id: "platform.fill", requires, optional, provides: [fill] },
+    setup,
   };
 }
 
+const writeRequirements = (ground: Opts["ground"]) => (ground ? [operationWriteTransaction] : []);
+function writer(o: Opts, ctx: PluginContext) {
+  if (!o.ground) return {};
+  const transaction = ctx.get(operationWriteTransaction);
+  if (!transaction) throw new Error("Missing operation write transaction");
+  return { atomic: transaction.run.bind(transaction), ground: o.ground };
+}
 const liveRequirements = (live?: boolean) => (live ? [platformEvents] : []);
-const fillToken = (live?: boolean) => (live ? { ...fill, extensions: [fillChanged] } : fill);
+const lazyAi = (ctx: PluginContext): Ai =>
+  Object.freeze<Ai>({
+    open: (i, signal) => {
+      const svc = ctx.get(AGENT_AI);
+      if (!svc) throw new AiError("provider_unavailable", "AI runtime unavailable");
+      return svc.open(i, signal);
+    },
+    isAvailable: (workspaceId, signal) => {
+      const svc = ctx.get(AGENT_AI);
+      if (!svc) return Promise.resolve(false);
+      return svc.isAvailable ? svc.isAvailable(workspaceId, signal) : Promise.resolve(true);
+    },
+  });
 function setupFill(o: Opts, ctx: PluginContext) {
-  const ag = o.agentToken;
   const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
   if (!ops || !reg) throw new Error("Missing operations");
-  const [ac, ai] = [new AbortController(), ag ? ctx.get(AGENT_AI) : undefined];
+  const [ac, ai] = [new AbortController(), o.agentToken ? lazyAi(ctx) : undefined];
   const now = o.now ?? (() => new Date().toISOString());
   const producers = collectProducers(o, ctx);
   const connections = connectionsFor(o, ctx);
@@ -133,6 +173,7 @@ function setupFill(o: Opts, ctx: PluginContext) {
           )
       : undefined,
     ops,
+    ...writer(o, ctx),
     producers,
     lifecycle: ac.signal,
     now,
@@ -142,6 +183,7 @@ function setupFill(o: Opts, ctx: PluginContext) {
     resolveSource,
     onProgress: o.onProgress,
     producerEnabled: o.producerEnabled,
+    handoffStore: o.handoffStore,
   });
   register(ctx, reg, svc, o.sourceRoot, connections, ac);
   ctx.provide(fill, svc);

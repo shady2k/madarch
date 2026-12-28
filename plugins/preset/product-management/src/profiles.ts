@@ -21,7 +21,7 @@ export const fillWorkflow = {
 } as const;
 
 export const automations = {
-  defaultWorkflow: { id: fillWorkflow.id, operation: fillWorkflow.operation },
+  defaultWorkflow: { id: fillWorkflow.id, operation: fillWorkflow.operation, titles: fillWorkflow.titles },
   operations: {
     rule: operations("automation.rule", "list", "create", "update", "delete"),
     run: operations("automation.run", "list", "get", "start", "cancel"),

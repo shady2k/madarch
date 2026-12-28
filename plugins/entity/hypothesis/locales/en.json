@@ -1,0 +1,22 @@
+{
+  "description": "Product hypothesis with a measurable success criterion",
+  "field-identifier": "Identifier",
+  "field-result": "Result",
+  "field-statement": "Hypothesis statement",
+  "field-status": "Status",
+  "field-successCriterion": "Success criterion",
+  "field-title": "Title",
+  "menu": "Hypotheses",
+  "rel-appliesTo:forward": "Applies to",
+  "rel-appliesTo:inverse": "Has hypothesis",
+  "rel-dependsOn:forward": "Depends on",
+  "rel-dependsOn:inverse": "Depended on by",
+  "rel-documents:forward": "Documents",
+  "rel-documents:inverse": "Documented by",
+  "rel-refines:forward": "Refines",
+  "rel-refines:inverse": "Refined by",
+  "rel-verifies:forward": "Verifies",
+  "rel-verifies:inverse": "Verified by",
+  "space": "Entities",
+  "title": "Hypothesis"
+}

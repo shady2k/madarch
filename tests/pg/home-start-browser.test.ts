@@ -3,6 +3,34 @@ import { test } from "node:test";
 import { PG_URL } from "./pg-helpers.ts";
 import { launchCdpPage, startBrowserServer } from "../ui-browser-cdp.test.ts";
 
+void test("creating a PostgreSQL workspace opens source onboarding", { timeout: 60_000 }, async () => {
+  const server = await startBrowserServer(PG_URL);
+  try {
+    const page = await launchCdpPage();
+    try {
+      await page.navigate(server.url);
+      const login = `document.querySelector('[data-testid="owner-login"] button')`;
+      await page.waitFor(`Boolean(${login})`);
+      await page.evalJs(`(${login}).click()`);
+      const template = `document.querySelector('[data-testid="onboarding-template"]')`;
+      await page.waitFor(`Boolean(${template})`);
+      await page.evalJs(`(${template}).focus()`);
+      await page.pressKey("Enter");
+      const product = `document.querySelector('[data-testid="onboarding-template-product-management"]')`;
+      await page.waitFor(`Boolean(${product})`);
+      await page.evalJs(`(${product}).click()`);
+      await page.evalJs(`(${template}).closest('form').querySelector('[type="submit"]').click()`);
+      await page.waitFor(
+        `location.hash === '#onboarding' && Boolean(document.querySelector('[data-testid="onboarding-source-type"]'))`,
+      );
+    } finally {
+      await page.close();
+    }
+  } finally {
+    await server.stop();
+  }
+});
+
 async function verifyWidths(page: Awaited<ReturnType<typeof launchCdpPage>>, guide: string) {
   for (const width of [1284, 390]) {
     await page.setViewport(width, 760);

@@ -13,11 +13,11 @@ const TAGS = {
 } as const;
 
 const VARIANT_CLASS = {
-  "page-title": "m-0 text-title [font-family:var(--font-serif)]",
+  "page-title": "m-0 text-title [font-family:var(--font-sans)]",
   "page-heading": "page-heading flex min-w-0 flex-col gap-1",
   "page-headline": "page-headline",
-  "section-title": "m-0 text-h2 [font-family:var(--font-serif)]",
-  "small-title": "m-0 text-h3 font-medium [font-family:var(--font-serif)]",
+  "section-title": "m-0 text-h2 [font-family:var(--font-sans)]",
+  "small-title": "m-0 text-h3 font-medium [font-family:var(--font-sans)]",
   paragraph: "m-0 text-body",
   metadata: "text-meta text-muted",
   body: "m-0 text-body",

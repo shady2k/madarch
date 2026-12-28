@@ -1,6 +1,7 @@
 import { AiError, aiProvider, type AiProvider } from "@madarch/contract-ai";
 import type { Plugin } from "@madarch/plugin-api";
 import type { AcpProcessSpawner, AcpProfile } from "./process.ts";
+import { probeAcpProfile } from "./probe.ts";
 import { createAcpSession } from "./session.ts";
 
 export type { AcpProfile } from "./process.ts";
@@ -17,6 +18,12 @@ export function createAcpProvider(options: AcpOptions): Plugin {
   const token = aiProvider(driverId);
   const provider: AiProvider = Object.freeze<AiProvider>({
     driverId,
+    getConfigOptions(profileId, signal) {
+      const profile = profiles.get(profileId);
+      if (!profile || !profile.command.trim())
+        return Promise.reject(new AiError("provider_unavailable", "ACP profile missing"));
+      return probeAcpProfile(profile, signal, options.spawn);
+    },
     open(input, signal) {
       if (signal.aborted) return Promise.reject(new AiError("cancelled", "ACP open cancelled"));
       const profile = profiles.get(input.profileId);
