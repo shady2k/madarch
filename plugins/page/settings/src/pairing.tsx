@@ -32,6 +32,17 @@ interface PairingView {
   readonly headingId: string;
 }
 
+function pairingChannelDetails(context: UiComponentContext, channel: PairingChannel, origin: string): ReactElement {
+  return channel === "cli" ? (
+    <div className="flex min-w-0 flex-col gap-3">
+      <PairingCliCommand context={context} origin={origin} />
+      <PairingStepCards context={context} />
+    </div>
+  ) : (
+    <PairingMcpGroups context={context} origin={origin} />
+  );
+}
+
 function pairingRows(
   context: UiComponentContext,
   channel: PairingChannel,
@@ -47,8 +58,13 @@ function pairingRows(
     {
       id: "channel",
       label: t("pairing-channel"),
-      value: <PairingChannelSwitch context={context} channel={channel} onChange={onChannel} />,
-      align: "center",
+      value: (
+        <div className="flex min-w-0 flex-col gap-3">
+          <PairingChannelSwitch context={context} channel={channel} onChange={onChannel} />
+          {pairingChannelDetails(context, channel, origin)}
+        </div>
+      ),
+      align: "start",
     },
   ];
 }
@@ -60,14 +76,6 @@ function PairingBody({ context, channel, flow, clients, onChannel, onRevoke }: P
   return (
     <Stack gap={5} className="mt-4" data-testid="pairing-steps">
       <List variant="ruled" items={pairingRows(context, channel, origin, onChannel)} />
-      {channel === "cli" ? (
-        <div className="flex min-w-0 flex-col gap-3">
-          <PairingCliCommand context={context} origin={origin} />
-          <PairingStepCards context={context} />
-        </div>
-      ) : (
-        <PairingMcpGroups context={context} origin={origin} />
-      )}
       <div className="flex min-w-0 flex-col gap-3">
         {flow.phase === "approved" ? <PairingApproved context={context} /> : null}
         <PairingCodeForm

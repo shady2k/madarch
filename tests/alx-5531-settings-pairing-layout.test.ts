@@ -213,12 +213,14 @@ function assertPairingRows(container: HTMLElement): void {
   assert.ok(addressRow.querySelector('[data-testid="pairing-origin"]'));
   assert.ok(addressRow.querySelector('[data-testid="pairing-origin-copy"]'));
   assert.equal(addressRow.querySelector('[data-testid^="pairing-command-"]'), null);
-  assert.equal(channelRow.getAttribute("data-align"), "center");
+  assert.equal(channelRow.getAttribute("data-align"), "start");
   assert.equal(channelRow.querySelector("dt")?.textContent.trim(), "Способ подключения");
-  assert.ok(channelRow.querySelector("dd")?.textContent.includes("CLI"));
-  const cliCommand = container.querySelector<HTMLElement>('[data-testid="pairing-command-cli-0"]');
-  const nameHint = container.querySelector<HTMLElement>('[data-testid="pairing-cli-name-hint"]');
-  assert.ok(cliCommand && nameHint);
+  const channelValue = channelRow.querySelector("dd");
+  assert.ok(channelValue?.textContent.includes("CLI"));
+  const cliCommand = channelValue.querySelector<HTMLElement>('[data-testid="pairing-command-cli-0"]');
+  const nameHint = channelValue.querySelector<HTMLElement>('[data-testid="pairing-cli-name-hint"]');
+  const cards = channelValue.querySelector<HTMLElement>('[data-testid="pairing-step-cards"]');
+  assert.ok(cliCommand && nameHint && cards);
   assert.ok(nameHint.textContent.includes("--name"));
 }
 
@@ -245,13 +247,16 @@ function assertPairingForm(section: HTMLElement): void {
 }
 
 function assertPairingOrder(container: HTMLElement): void {
-  const list = container.querySelector<HTMLElement>('dl.ui-definition-list-ruled[data-variant="ruled"]');
+  const channelRow = container.querySelector<HTMLElement>(
+    "dl.ui-definition-list-ruled > .ui-definition-row:nth-child(2)",
+  );
+  const channelSwitch = channelRow?.querySelector<HTMLElement>('[data-testid="pairing-channel-cli"]');
   const command = container.querySelector<HTMLElement>('[data-testid="pairing-command-cli-0"]');
   const hint = container.querySelector<HTMLElement>('[data-testid="pairing-cli-name-hint"]');
   const cards = container.querySelector<HTMLElement>('[data-testid="pairing-step-cards"]');
-  assert.ok(list && command && hint && cards);
+  assert.ok(channelSwitch && command && hint && cards);
   assert.equal(
-    list.compareDocumentPosition(command) & Node.DOCUMENT_POSITION_FOLLOWING,
+    channelSwitch.compareDocumentPosition(command) & Node.DOCUMENT_POSITION_FOLLOWING,
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
   assert.equal(
@@ -278,8 +283,12 @@ async function assertMcpGroups(host: HTMLElement): Promise<void> {
   });
   await flush();
   assert.equal(host.querySelector('[data-testid="pairing-step-cards"]'), null);
-  const stdio = host.querySelector<HTMLElement>('[data-testid="pairing-mcp-stdio"]');
-  const oauth = host.querySelector<HTMLElement>('[data-testid="pairing-mcp-oauth"]');
+  const channelValue = host.querySelector<HTMLElement>(
+    "dl.ui-definition-list-ruled > .ui-definition-row:nth-child(2) > dd",
+  );
+  assert.ok(channelValue);
+  const stdio = channelValue.querySelector<HTMLElement>('[data-testid="pairing-mcp-stdio"]');
+  const oauth = channelValue.querySelector<HTMLElement>('[data-testid="pairing-mcp-oauth"]');
   assert.ok(stdio && oauth);
   assert.ok(stdio.textContent.includes("Локальный MCP (stdio)"));
   assert.ok(stdio.querySelector('[data-testid="pairing-command-mcp-0"]'));
