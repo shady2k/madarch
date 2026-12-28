@@ -299,6 +299,95 @@ void test("settings sections keep their accessible heading while cold data loads
   for (const [section, title, pendingOp] of cases) await assertLoadingHeading(section, title, pendingOp);
 });
 
+async function withHttpsRemoteMcp(
+  origin: string,
+  responder: (url: string) => Response,
+  run: () => Promise<void>,
+): Promise<void> {
+  const prevOrigin = Object.getOwnPropertyDescriptor(location, "origin");
+  const prevFetch = globalThis.fetch;
+  Object.defineProperty(location, "origin", { value: origin, configurable: true });
+  globalThis.fetch = ((input: RequestInfo | URL) =>
+    Promise.resolve(
+      responder(typeof input === "string" ? input : input instanceof URL ? input.href : input.url),
+    )) as typeof fetch;
+  try {
+    await run();
+  } finally {
+    globalThis.fetch = prevFetch;
+    if (prevOrigin) Object.defineProperty(location, "origin", prevOrigin);
+    else delete (location as { origin?: string }).origin;
+  }
+}
+
+async function openMcpChannel(host: HTMLElement): Promise<HTMLElement> {
+  const mcpButton = host.querySelector<HTMLButtonElement>('[data-testid="pairing-channel-mcp"]');
+  assert.ok(mcpButton);
+  await SharedReact.act(() => {
+    mcpButton.click();
+  });
+  await flush();
+  const oauth = host.querySelector<HTMLElement>('[data-testid="pairing-mcp-oauth"]');
+  assert.ok(oauth);
+  return oauth;
+}
+
+async function assertHttpsMcpCase(
+  origin: string,
+  responder: (url: string) => Response,
+  check: (oauth: HTMLElement) => void,
+): Promise<void> {
+  const requested: string[] = [];
+  location.hash = "#settings?section=pairing";
+  await withHttpsRemoteMcp(
+    origin,
+    (url) => {
+      requested.push(url);
+      return responder(url);
+    },
+    async () => {
+      const view = await mountSettings(() => undefined);
+      try {
+        const oauth = await openMcpChannel(view.host);
+        assert.deepEqual(requested, [`${origin}/.well-known/oauth-protected-resource`]);
+        check(oauth);
+      } finally {
+        await view.dispose();
+      }
+    },
+  );
+}
+
+void test("remote MCP card checks protected-resource metadata on HTTPS before exposing /mcp", async () => {
+  const origin = "https://madarch.example";
+  await assertHttpsMcpCase(
+    origin,
+    () => new Response(JSON.stringify({ error: "invalid_request" }), { status: 404 }),
+    (oauth) => {
+      assert.equal(oauth.querySelector('[data-testid="pairing-mcp-oauth-endpoint"]'), null);
+      assert.equal(oauth.querySelector('[data-testid="pairing-mcp-oauth-http-note"]'), null);
+      assert.ok(oauth.querySelector('[data-testid="pairing-mcp-oauth-unavailable-note"]'));
+      assert.ok(oauth.textContent.includes("Недоступно"));
+    },
+  );
+  await assertHttpsMcpCase(
+    origin,
+    () =>
+      Response.json({
+        resource: `${origin}/mcp`,
+        authorization_servers: [origin],
+        bearer_methods_supported: ["header"],
+        scopes_supported: ["read"],
+      }),
+    (oauth) => {
+      const endpoint = oauth.querySelector('[data-testid="pairing-mcp-oauth-endpoint"]');
+      assert.ok(endpoint);
+      assert.ok(endpoint.textContent.includes(`${origin}/mcp`));
+      assert.equal(oauth.querySelector('[data-testid="pairing-mcp-oauth-unavailable-note"]'), null);
+    },
+  );
+});
+
 void test("pairing settings omit the common heading, promote the section title, and align controls to the mockup", async () => {
   location.hash = "#settings?section=pairing";
   const titles: Array<readonly [string, string]> = [];

@@ -153,6 +153,9 @@
   "pairing-mcp-oauth-desc": "For remote MCP clients over HTTPS using OAuth 2.1.",
   "pairing-mcp-oauth-endpoint": "MCP endpoint (HTTPS)",
   "pairing-mcp-oauth-https-required": "HTTPS required",
+  "pairing-mcp-oauth-unavailable": "Unavailable",
+  "pairing-mcp-oauth-checking": "Checking remote MCP availability…",
+  "pairing-mcp-oauth-unavailable-note": "Remote MCP (OAuth 2.1) is currently disabled or unavailable for this workspace — use Local MCP (stdio) or enable MCP on the server.",
   "pairing-mcp-oauth-https-note": "Clients discover OAuth metadata at /.well-known/oauth-protected-resource.",
   "pairing-mcp-oauth-http-note": "This server is currently accessed over HTTP. Remote MCP (OAuth 2.1) is only supported over HTTPS (https://<host>/mcp) and is unavailable right now — use Local MCP (stdio) or serve over HTTPS."
 }

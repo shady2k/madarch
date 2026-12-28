@@ -124,14 +124,70 @@ function OriginRow({
   );
 }
 
-function oauthEndpointOf(origin: string): string | undefined {
+type RemoteMcpState =
+  | { readonly status: "checking" }
+  | { readonly status: "available"; readonly endpoint: string }
+  | { readonly status: "unavailable" };
+
+function oauthMetadataUrlOf(origin: string): string | undefined {
   if (!origin) return undefined;
   try {
     const url = new URL(origin);
-    return url.protocol === "https:" ? `${url.origin}/mcp` : undefined;
+    return url.protocol === "https:" ? `${url.origin}/.well-known/oauth-protected-resource` : undefined;
   } catch {
     return undefined;
   }
+}
+
+function resourceEndpointOf(data: unknown): string | undefined {
+  const resource = textValue(record(data)?.resource);
+  if (!resource) return undefined;
+  try {
+    const url = new URL(resource);
+    return url.protocol === "https:" ? resource : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function probeRemoteMcp(metadataUrl: string, signal: AbortSignal): Promise<RemoteMcpState> {
+  if (typeof fetch !== "function") return { status: "unavailable" };
+  try {
+    const response = await fetch(metadataUrl, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      signal,
+    });
+    if (!response.ok) return { status: "unavailable" };
+    const endpoint = resourceEndpointOf(await response.json());
+    return endpoint ? { status: "available", endpoint } : { status: "unavailable" };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
+function useRemoteMcpState(origin: string): RemoteMcpState | undefined {
+  const metadataUrl = oauthMetadataUrlOf(origin);
+  const [state, setState] = useState<RemoteMcpState | undefined>(() =>
+    metadataUrl ? { status: "checking" } : undefined,
+  );
+  useEffect(() => {
+    if (!metadataUrl) {
+      setState(undefined);
+      return undefined;
+    }
+    const controller = new AbortController();
+    let active = true;
+    setState({ status: "checking" });
+    void probeRemoteMcp(metadataUrl, controller.signal).then((next) => {
+      if (active && !controller.signal.aborted) setState(next);
+    });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [metadataUrl]);
+  return metadataUrl ? (state ?? { status: "checking" }) : undefined;
 }
 
 function McpStdioCard({
@@ -168,6 +224,52 @@ function McpStdioCard({
   );
 }
 
+function oauthBadge(state: RemoteMcpState | undefined): {
+  readonly variant: "neutral" | "attention";
+  readonly label: string;
+} {
+  if (!state) return { variant: "attention", label: t("pairing-mcp-oauth-https-required") };
+  if (state.status === "unavailable") return { variant: "attention", label: t("pairing-mcp-oauth-unavailable") };
+  return { variant: "neutral", label: "OAuth 2.1" };
+}
+
+function McpOAuthBody({
+  context,
+  state,
+}: {
+  readonly context: UiComponentContext;
+  readonly state: RemoteMcpState | undefined;
+}): ReactElement {
+  if (!state) {
+    return (
+      <p className="m-0 text-small text-muted" data-testid="pairing-mcp-oauth-http-note">
+        {t("pairing-mcp-oauth-http-note")}
+      </p>
+    );
+  }
+  if (state.status === "checking") {
+    return (
+      <p className="m-0 text-small text-muted" data-testid="pairing-mcp-oauth-checking">
+        {t("pairing-mcp-oauth-checking")}
+      </p>
+    );
+  }
+  if (state.status === "unavailable") {
+    return (
+      <p className="m-0 text-small text-muted" data-testid="pairing-mcp-oauth-unavailable-note">
+        {t("pairing-mcp-oauth-unavailable-note")}
+      </p>
+    );
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-small text-muted">{t("pairing-mcp-oauth-endpoint")}</span>
+      <CopyCommand context={context} command={state.endpoint} testId="pairing-mcp-oauth-endpoint" />
+      <p className="m-0 text-small text-muted">{t("pairing-mcp-oauth-https-note")}</p>
+    </div>
+  );
+}
+
 function McpOAuthCard({
   context,
   origin,
@@ -177,7 +279,8 @@ function McpOAuthCard({
 }): ReactElement {
   const Card = context.component("ui.card");
   const Badge = context.component<UiBadgeProps>("ui.badge");
-  const oauthEndpoint = oauthEndpointOf(origin);
+  const state = useRemoteMcpState(origin);
+  const badge = oauthBadge(state);
   return (
     <Card
       variant="soft"
@@ -185,22 +288,10 @@ function McpOAuthCard({
         <div className="flex min-w-0 flex-col gap-2.5" data-testid="pairing-mcp-oauth">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="text-small font-medium text-ink">{t("pairing-mcp-oauth-title")}</span>
-            <Badge variant={oauthEndpoint ? "neutral" : "attention"}>
-              {oauthEndpoint ? "OAuth 2.1" : t("pairing-mcp-oauth-https-required")}
-            </Badge>
+            <Badge variant={badge.variant}>{badge.label}</Badge>
           </div>
           <p className="m-0 text-small text-secondary">{t("pairing-mcp-oauth-desc")}</p>
-          {oauthEndpoint ? (
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-small text-muted">{t("pairing-mcp-oauth-endpoint")}</span>
-              <CopyCommand context={context} command={oauthEndpoint} testId="pairing-mcp-oauth-endpoint" />
-              <p className="m-0 text-small text-muted">{t("pairing-mcp-oauth-https-note")}</p>
-            </div>
-          ) : (
-            <p className="m-0 text-small text-muted" data-testid="pairing-mcp-oauth-http-note">
-              {t("pairing-mcp-oauth-http-note")}
-            </p>
-          )}
+          <McpOAuthBody context={context} state={state} />
         </div>
       }
     />
