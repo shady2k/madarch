@@ -7,6 +7,7 @@ import { DEV_WORKSPACE_PRESET, createDevWorkspace } from "../plugins/preset/dev-
 import { createEntityAdr, decidesRelation } from "../plugins/entity/adr/src/index.ts";
 import { createEntityComponent, dependsOnRelation } from "../plugins/entity/component/src/index.ts";
 import { createEntityDiagram, describesRelation } from "../plugins/entity/diagram/src/index.ts";
+import { createEntityRequirement } from "../plugins/entity/requirement/src/index.ts";
 import { createEntityService } from "../plugins/entity/service/src/index.ts";
 import { blocksRelation, createEntityTask, entityTask, implementsRelation } from "../plugins/entity/task/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
@@ -24,13 +25,14 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
 });
 
 async function setup() {
-  const graphHarness = createMemoryGraph();
+  const graphHarness = createMemoryGraph("graph-a");
   const host = createTestHost("alice", "graph-a", DEV_WORKSPACE_PRESET.permissions);
   const providers = DEV_WORKSPACE_PRESET.providerBindings;
   const kernel = createKernel({
     plugins: [
       graphHarness.plugin,
       createEntityTask({ resolveScope }),
+      createEntityRequirement({ resolveScope }),
       createEntityService({ resolveScope }),
       createEntityAdr({ resolveScope }),
       createEntityDiagram({ resolveScope }),
@@ -64,7 +66,12 @@ async function setup() {
 
 async function checkOutcomes(env: Awaited<ReturnType<typeof setup>>): Promise<void> {
   env.graphHarness.setNextOutcome("rolled_back");
-  const rolled = await env.call<WriteResult>("task.create", { requestId: "w-rb", id: "t-rb", title: "Rolled back" });
+  const rolled = await env.call<WriteResult>("task.create", {
+    causeId: "fixture-cause",
+    requestId: "w-rb",
+    id: "t-rb",
+    title: "Rolled back",
+  });
   assert.deepEqual(rolled, { outcome: "rolled_back" });
   env.graphHarness.setNextOutcome("unknown");
   assert.deepEqual(await env.call<WriteResult>("dev.seed", { requestId: "seed-unk" }), { outcome: "unknown" });
@@ -72,6 +79,7 @@ async function checkOutcomes(env: Awaited<ReturnType<typeof setup>>): Promise<vo
     env.host.revokeAll();
   });
   const revoked = await env.call<WriteResult>("task.create", {
+    causeId: "fixture-cause",
     requestId: "w-rev",
     id: "t-rev",
     title: "Committed before revoke",
@@ -91,9 +99,9 @@ void describe("entity plugins and preset outcomes and guards", () => {
 
   void it("rejects duplicate ids, unknown fields, and stops cleanly", async () => {
     const { kernel, call } = await setup();
-    await call("task.create", { requestId: "c1", id: "t-dup", title: "Original" });
+    await call("task.create", { causeId: "fixture-cause", requestId: "c1", id: "t-dup", title: "Original" });
     await assert.rejects(
-      () => call("task.create", { requestId: "c2", id: "t-dup", title: "Duplicate" }),
+      () => call("task.create", { causeId: "fixture-cause", requestId: "c2", id: "t-dup", title: "Duplicate" }),
       /Operation failed/,
     );
     await assert.rejects(

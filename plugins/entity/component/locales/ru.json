@@ -1,4 +1,8 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
+  "rel-affects:inverse": "Входящая: Влияет на",
+  "rel-affects:forward": "Влияет на",
   "description": "Части системы и их назначение",
   "field-body": "Текст",
   "field-componentKind": "Вид компонента",

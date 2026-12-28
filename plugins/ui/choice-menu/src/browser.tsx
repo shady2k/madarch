@@ -84,17 +84,21 @@ function ChoiceMenuList({
   );
 }
 
+function isChoiceDisabled(raw: UiChoiceMenuProps) {
+  return raw.disabledReason != null || raw.loadingLabel !== undefined;
+}
+
 function resolveChoiceMeta(raw: UiChoiceMenuProps) {
   const current = raw.options.find((option) => option.value === raw.value) ?? raw.options[0];
   const currentLabel = current?.label ?? "";
-  const disabled = raw.disabledReason != null;
+
   const triggerText = `${raw.labelled ? `${raw.label}: ` : ""}${currentLabel}`;
   const rootProps = {
     ...(raw.open === undefined ? {} : { open: raw.open }),
     ...(raw.onOpenChange === undefined ? {} : { onOpenChange: raw.onOpenChange }),
   };
   const testAttr = raw.testId !== undefined ? { "data-testid": raw.testId } : {};
-  return { currentLabel, disabled, triggerText, rootProps, testAttr };
+  return { currentLabel, disabled: isChoiceDisabled(raw), triggerText, rootProps, testAttr };
 }
 
 function compactTrigger(
@@ -120,12 +124,14 @@ function compactTrigger(
     </Button>
   );
 }
-function triggerA11yProps(raw: UiChoiceMenuProps): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  if (raw.id !== undefined) out.id = raw.id;
-  if (raw["aria-describedby"] !== undefined) out["aria-describedby"] = raw["aria-describedby"];
-  if (raw["aria-invalid"] !== undefined) out["aria-invalid"] = raw["aria-invalid"];
-  return out;
+type TriggerA11yProps = Pick<UiButtonProps, "id" | "aria-describedby" | "aria-invalid" | "aria-required">;
+function triggerA11yProps(raw: UiChoiceMenuProps): TriggerA11yProps {
+  return {
+    ...(raw.id !== undefined ? { id: raw.id } : {}),
+    ...(raw["aria-describedby"] !== undefined ? { "aria-describedby": raw["aria-describedby"] } : {}),
+    ...(raw["aria-invalid"] !== undefined ? { "aria-invalid": raw["aria-invalid"] } : {}),
+    ...(raw["aria-required"] !== undefined ? { "aria-required": raw["aria-required"] } : {}),
+  };
 }
 
 function renderTrigger(
@@ -135,7 +141,7 @@ function renderTrigger(
 ): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
-  const triggerLabel = `${raw.label}: ${meta.currentLabel}`;
+  const triggerLabel = `${raw.label}: ${raw.loadingLabel ?? meta.currentLabel}`;
   if (raw.compactIcon) return compactTrigger(context, raw, meta, triggerLabel);
   return (
     <Button
@@ -152,8 +158,15 @@ function renderTrigger(
       {...triggerA11yProps(raw)}
       {...meta.testAttr}
     >
-      <span className="min-w-0 flex-1 truncate text-left">{meta.triggerText}</span>
-      <Icon name="chevron-down" size={15} className="shrink-0 text-muted" />
+      <span className="min-w-0 flex-1 truncate text-left">{raw.loadingLabel ?? meta.triggerText}</span>
+      {raw.loadingLabel ? (
+        <span
+          aria-hidden="true"
+          className="size-3 shrink-0 rounded-full border border-current border-t-transparent motion-safe:animate-spin"
+        />
+      ) : (
+        <Icon name="chevron-down" size={15} className="shrink-0 text-muted" />
+      )}
     </Button>
   );
 }

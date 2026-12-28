@@ -33,9 +33,11 @@ function useCreateSubmit(
   return (event: { preventDefault: () => void }) => {
     event.preventDefault();
     base.onRun(async () => {
-      const result = await c.invoke("workspace.create", payload(), c.signal);
-      const created = record(record(result)?.value) ?? {};
-      if (base.onCreated) base.onCreated(created);
+      // Creating a workspace invalidates the old page before the operation returns.
+      const input = payload();
+      const result = await c.invoke("workspace.create", input, AbortSignal.timeout(120_000));
+      if (record(result)?.outcome !== "committed") throw new Error(t("action-failed"));
+      if (base.onCreated) base.onCreated(input);
       else c.reload?.();
     });
   };

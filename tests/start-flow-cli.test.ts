@@ -140,8 +140,13 @@ async function verifyProductComposition(url: string, stateDir: string) {
 }
 
 async function verifyGraphRetention(url: string) {
-  await call(url, "task.create", { requestId: "task-1", id: "task-one", title: "Keep this task" });
-  await call(url, "task.create", { requestId: "task-2", id: "task-two", title: "Keep this dependency" });
+  const causeId = await createEntity(url, "requirement.create", {
+    requestId: "task-cause",
+    identifier: "FR-TASK-CAUSE",
+    statement: "Task fixture requirement",
+  });
+  await call(url, "task.create", { causeId, requestId: "task-1", id: "task-one", title: "Keep this task" });
+  await call(url, "task.create", { causeId, requestId: "task-2", id: "task-two", title: "Keep this dependency" });
   await call(url, "task.relation.link", {
     requestId: "link",
     fromId: "task-one",
@@ -346,7 +351,12 @@ serveTest("product-management components keep their service owner after disablin
       await call(url, "workspace.create", { name: workspace, template: "product-management" });
       assert.ok((await names(url)).includes("service.create"), "The template must enable service.create");
       state.ownerId = await createEntity(url, "service.create", { requestId: "owner", name: "Core" });
-      const wrongKind = await createEntity(url, "task.create", { requestId: "task", title: "Not a service" });
+      const causeId = await createEntity(url, "requirement.create", {
+        requestId: "task-cause",
+        identifier: "FR-TASK-CAUSE",
+        statement: "Task fixture requirement",
+      });
+      const wrongKind = await createEntity(url, "task.create", { causeId, requestId: "task", title: "Not a service" });
       await call(url, "component.create", component("Wrong kind", wrongKind), 422);
       state.componentId = await createEntity(url, "component.create", component("First component", state.ownerId));
       await call(url, "workspace.create", { name: `${workspace}-other`, template: "product-management" });
