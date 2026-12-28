@@ -24,6 +24,7 @@ export const schema = {
     out: ["contains", "dependsOn", "providesApi", "consumesApi", "code.module.contains", "code.module-folder"],
     in: ["verifies", "realises", "partOf", "code.module.contains", "component.implemented-by"],
     endpoints: {
+      realises: [["ui-component"], ["file", "module"]],
       "component.implemented-by": [["component"], ["module"]],
       "code.module-folder": [["module"], ["directory"]],
     },

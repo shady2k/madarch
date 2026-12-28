@@ -17,6 +17,9 @@ export const RELATION_RULES = Object.freeze({
     "supersedes",
   ] as const),
   endpoints: Object.freeze({
+    "based-on": [["rule"], ["adr"]],
+    affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
+    "resolved-by": [["open-question"], ["adr"]],
     partOf: [["adr"], ["milestone"]],
     supersedes: [["adr"], ["adr"]],
     "doc.adr-system": [["adr"], ["software-system"]],
