@@ -42,6 +42,45 @@ export const schema = {
       nullable: true,
     },
   },
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          name: "Name an action the primary actor takes.",
+          goal: "State an observable or measurable result for that actor.",
+          participants:
+            "Name roles that interact with the system. Keep the actor distinct from the system under study.",
+          "steps[].label": "Write subject + verb for each step. Describe only what an actor can observe.",
+          alternativeFlows: "Reference the stable step ID (not its position) and state the outcome of the branch.",
+        },
+        avoid: [
+          "Do not list repositories or files as participants, or make the system under study the primary actor.",
+          "Do not name internal packages or components in step labels.",
+          "Do not write vague goals such as ‘improve the process’ or alternatives without an outcome.",
+        ],
+        example:
+          "Download a receipt — the customer gets a PDF for a paid order. Steps: request — Customer requests the receipt; deliver — System provides the PDF. Alternative at request: payment pending → no PDF is issued.",
+      },
+      ru: {
+        hints: {
+          name: "Назовите действие основного актора.",
+          goal: "Укажите наблюдаемый или измеримый результат для этого актора.",
+          participants: "Назовите роли, взаимодействующие с системой. Не смешивайте актора с рассматриваемой системой.",
+          "steps[].label":
+            "Пишите «субъект + глагол» для каждого шага. Описывайте только то, что может наблюдать актор.",
+          alternativeFlows: "Сошлитесь на стабильный ID шага, а не на его номер, и укажите исход ветки.",
+        },
+        avoid: [
+          "Не записывайте репозитории и файлы в участники; рассматриваемая система не может быть основным актором.",
+          "Не называйте внутренние пакеты и компоненты в шагах.",
+          "Не пишите расплывчатые цели вроде «улучшить процесс» или ветки без исхода.",
+        ],
+        example:
+          "Скачать чек — покупатель получает PDF по оплаченному заказу. Шаги: request — Покупатель запрашивает чек; deliver — Система выдаёт PDF. Ветка на request: оплата не прошла → PDF не выдаётся.",
+      },
+    },
+  },
   key: ["identifier"],
   legacyUnscopedId: true,
   idempotentCreate: true,

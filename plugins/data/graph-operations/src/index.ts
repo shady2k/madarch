@@ -244,12 +244,13 @@ const buildApplyOp = (rt: OpRuntime, applySchema: ReturnType<typeof makeApplySch
   });
 type EvidenceWrite = { operation: string; input: unknown; label?: string };
 type EvidenceBatch = { writes: readonly EvidenceWrite[] };
-type EvidenceFailure = { code: string; gaps?: ApplyOutcome["gaps"] };
+type EvidenceFailure = { code: string; reason?: ApplyOutcome["reason"]; gaps?: ApplyOutcome["gaps"] };
 type EvidenceWriteResult = { failure: EvidenceFailure } | { entity: ReturnType<typeof writtenEntity> };
 function evidenceWriteResult(result: unknown, label: string | undefined, owner: string): EvidenceWriteResult {
   const { outcome } = extractOutcome(result);
-  const gaps = (result as ApplyOutcome | undefined)?.gaps;
-  if (outcome !== "committed") return { failure: { code: outcome, ...(gaps && { gaps }) } };
+  const { reason, gaps } = (result as ApplyOutcome | undefined) ?? {};
+  if (outcome !== "committed")
+    return { failure: { code: outcome, ...(reason && { reason }), ...(gaps && { gaps }) } };
   if (label === undefined) return { entity: undefined };
   const entity = writtenEntity(result);
   return entity?.entityType === owner ? { entity } : { failure: { code: "local_label_requires_entity" } };

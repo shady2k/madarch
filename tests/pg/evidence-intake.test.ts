@@ -130,6 +130,21 @@ function scenarioWrites(name: string, ownerId: string) {
     },
   ];
 }
+async function assertBatchReceipt(ops: Operations, name: string) {
+  const receipts = (await ops.invoke("events.list", { topic: "operation.receipt" })) as {
+    items: Array<{ payload: Record<string, unknown> }>;
+  };
+  assert.ok(
+    receipts.items.some(
+      ({ payload }) =>
+        payload.operation === "graph.apply-evidence" &&
+        payload.outcome === "committed" &&
+        JSON.stringify(payload.args).includes(name),
+    ),
+    "expected the committed graph.apply-evidence receipt to retain its write inputs",
+  );
+}
+
 async function assertClientBatch(
   ops: Operations,
   host: ReturnType<typeof prodKernel>["host"],
@@ -159,6 +174,7 @@ async function assertClientBatch(
   assert.equal(((await ops.invoke("role.list", {})) as { total: number }).total, count);
   assert.equal(((await ops.invoke("use-case.list", {})) as { total: number }).total, count);
   await assertCommittedWrites(ops, client, writes);
+  await assertBatchReceipt(ops, name);
 }
 
 type BatchClient = Pick<Operations, "invoke">;
@@ -254,6 +270,7 @@ void test("client batches roll back a verified parent when their last fact lacks
   withRoot(async () => {
     const workspace = crypto.randomUUID();
     const permissions = [
+      "events.audit.read",
       "workspace.write",
       "graph.apply",
       "role.read",

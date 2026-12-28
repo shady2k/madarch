@@ -67,3 +67,17 @@ void it("retains the version conflict without exposing other rollback fields", a
   assert.deepEqual(result, { outcome: "rolled_back", conflict: "version" });
   assert.ok(Object.isFrozen(result) && !Object.isFrozen(receipt));
 });
+
+void it("retains reason and gaps on rollback without exposing extra fields", async () => {
+  const gaps = [{ code: "revoked_node" as const, entityId: "node:UC-001", fix: "Use a new ID." }];
+  const receipt = { outcome: "rolled_back" as const, reason: "revoked_node" as const, gaps, value: { entity: {} } };
+  const result = await safeApply(
+    backend(() => Promise.resolve(receipt)),
+    scope,
+    "request",
+    [],
+    signal,
+  );
+  assert.deepEqual(result, { outcome: "rolled_back", reason: "revoked_node", gaps });
+  assert.ok(Object.isFrozen(result));
+});

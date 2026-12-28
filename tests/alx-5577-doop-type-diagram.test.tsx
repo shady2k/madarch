@@ -671,3 +671,26 @@ test("repository schema shows only public targets with Russian labels across eng
     expect(diagram.source).not.toMatch(/gitlink|Pull Request/);
   }
 });
+
+test("CatalogTypePage shows owner guidance only when the schema has a guide", () => {
+  const context = makeContext(catalogRegistry());
+  const regular = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry: sampleEntry }));
+  const withGuide = renderToStaticMarkup(
+    createElement(CatalogTypePage, {
+      context,
+      entry: {
+        ...sampleEntry,
+        authoringGuide: {
+          hints: { "labels[].label": "Write an observable action" },
+          avoid: ["Do not list files", "Do not name internal packages"],
+          example: "Reader opens the report; service displays the result.",
+        },
+      },
+    }),
+  );
+  expect(regular).not.toContain("catalog-authoring-guide");
+  expect(withGuide).toContain("catalog-authoring-guide");
+  expect(withGuide).toContain("labels[].label");
+  expect(withGuide).toContain("Do not list files");
+  expect(withGuide).toContain("Reader opens the report");
+});

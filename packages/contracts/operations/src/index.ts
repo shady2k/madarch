@@ -1,3 +1,4 @@
+export * from "./authoring-guide.ts";
 export { listOperations, operationListSchema } from "./discovery.ts";
 import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
