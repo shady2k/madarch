@@ -26,6 +26,7 @@ export interface UiChoiceMenuProps extends UiHtmlProps {
   readonly onChange: (value: string) => void;
   readonly testId?: string;
   readonly className?: string;
+  readonly loadingLabel?: string;
   readonly disabledReason?: string | null;
   readonly open?: boolean;
   readonly modal?: boolean;
