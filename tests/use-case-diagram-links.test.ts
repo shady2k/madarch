@@ -17,7 +17,29 @@ const steps = [
   { id: "reply", order: 20, from: "a_b", to: "a-b", label: "Reply", href: "javascript:invalid" },
   { id: "request", order: 10, from: "a-b", to: "a_b", label: unsafeLabel, href: "/operation/read", title: "Read" },
 ];
-type Write = { value: { entity: { id: string; participants?: string; steps?: string } } };
+const renamed = [
+  ...steps.map((step) => ({ ...step, label: `Renamed ${step.label}` })),
+  { id: "plain", order: 30, label: "Open the saved scenario" },
+];
+type Write = {
+  value: { entity: { id: string; participants?: string; steps?: string; status?: string | null; version: number } };
+};
+
+async function verifyLegacyStatus(
+  invoke: <T = unknown>(name: string, input: unknown) => Promise<T>,
+  entity: Write["value"]["entity"],
+) {
+  assert.equal(entity.status, undefined);
+  await invoke("use-case.update", {
+    requestId: "set-status",
+    id: entity.id,
+    expectedVersion: entity.version,
+    patch: { status: "active" },
+  });
+  const updated = await invoke<Write["value"]>("use-case.get", { id: entity.id });
+  assert.equal(updated.entity.status, "active");
+  assert.equal(updated.entity.steps, entity.steps);
+}
 
 void test("use-case writes accept scenarios without steps and preserve validated diagram IDs across renames", async () => {
   await withOperations(
@@ -43,11 +65,11 @@ void test("use-case writes accept scenarios without steps and preserve validated
       await assert.rejects(invoke("use-case.create", { ...data, unexpected: true }), /Invalid input/);
       const fresh = await invoke<Write>("use-case.create", data);
       const { id } = fresh.value.entity;
-      const renamed = steps.map((step) => ({ ...step, label: `Renamed ${step.label}` }));
       await invoke("use-case.update", { requestId: "rename", id, patch: { steps: JSON.stringify(renamed) } });
       const result = await invoke<Write["value"]>("use-case.get", { id });
       assert.equal(result.entity.steps, JSON.stringify(renamed));
       assert.equal(result.entity.participants, data.participants);
+      await verifyLegacyStatus(invoke, result.entity);
       await assert.rejects(
         invoke("use-case.update", { requestId: "bad", id, patch: { steps: JSON.stringify([steps[0], steps[0]]) } }),
         /Invalid input/,

@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
   "description": "Machine-readable interface specification between systems",
   "field-apiVersion": "API version",
   "field-format": "Format",

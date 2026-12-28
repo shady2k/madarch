@@ -1,13 +1,22 @@
-import { isOperationErrorCode, type OperationDescriptor } from "@madarch/contract-operations";
+import {
+  isOperationErrorCode,
+  readOperationValidationIssues,
+  type OperationDescriptor,
+} from "@madarch/contract-operations";
 
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
     const code = body && typeof body === "object" && "code" in body ? body.code : undefined;
-    throw Object.assign(new Error(`Request failed (${String(response.status)}).`), {
+    const issues = readOperationValidationIssues(body);
+    const validationMessage = issues
+      ? `Invalid input: ${[...new Set(issues.map((issue) => issue.message))].join("; ")}`
+      : `Request failed (${String(response.status)}).`;
+    throw Object.assign(new Error(validationMessage), {
       status: response.status,
       ...(isOperationErrorCode(code) && { code }),
+      ...(issues && { issues }),
     });
   }
   return (await response.json()) as T;
@@ -24,8 +33,17 @@ const PAIRING_ROUTES: Readonly<Record<string, string>> = {
   "pairing.hint": "/api/pairing/hint",
 };
 const PAIRING_LISTS = new Set(["pairing.clients", "auth.tokens.list"]);
+const PAIRING_METADATA_OPERATION = "pairing.oauth-protected-resource";
 
 export async function invoke(operation: string, input: unknown, signal: AbortSignal): Promise<unknown> {
+  if (operation === PAIRING_METADATA_OPERATION) {
+    return json<unknown>("/.well-known/oauth-protected-resource", {
+      method: "GET",
+      cache: "no-store",
+      headers: { accept: "application/json" },
+      signal,
+    });
+  }
   if (PAIRING_LISTS.has(operation)) {
     return json<unknown>("/api/pairing/clients", { signal });
   }
