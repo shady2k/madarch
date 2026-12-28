@@ -534,9 +534,11 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
         [`${textPrefix}000001`],
       );
       assert.equal(textPage.cursor, undefined);
-      assert.ok(
-        queryCount <= 16,
-        `Expected O(log N) <= 16 SQL queries for non-ISO dates on 50k rows, got ${queryCount}`,
+      assert.equal(queryCount, 1, `Expected 1 SQL query for non-ISO dates on 50k rows, got ${queryCount}`);
+      assert.equal(
+        returnedRows,
+        1,
+        `Expected 1 row from storage for non-ISO revoked tail on 50k rows, got ${returnedRows}`,
       );
 
       queryCount = 0;
@@ -551,12 +553,8 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
         [`${altTextPrefix}000001`],
       );
       assert.ok(altP1.cursor, "Expected cursor on page 1 of alternating non-ISO dates");
-      assert.equal(queryCount, 2, `Expected 2 SQL queries for alternating non-ISO page 1, got ${queryCount}`);
-      assert.equal(
-        returnedRows,
-        6,
-        `Expected bounded 6 rows from storage for alternating non-ISO page 1, got ${returnedRows}`,
-      );
+      assert.equal(queryCount, 1, `Expected 1 SQL query for alternating non-ISO page 1, got ${queryCount}`);
+      assert.equal(returnedRows, 2, `Expected 2 rows from storage for alternating non-ISO page 1, got ${returnedRows}`);
 
       queryCount = 0;
       returnedRows = 0;
@@ -576,12 +574,8 @@ void test("postgres idPrefix pagination filters visibility before SQL LIMIT on a
         [`${altTextPrefix}000003`],
       );
       assert.ok(altP2.cursor, "Expected cursor on page 2 of alternating non-ISO dates");
-      assert.equal(queryCount, 2, `Expected 2 SQL queries for alternating non-ISO page 2, got ${queryCount}`);
-      assert.equal(
-        returnedRows,
-        6,
-        `Expected bounded 6 rows from storage for alternating non-ISO page 2, got ${returnedRows}`,
-      );
+      assert.equal(queryCount, 1, `Expected 1 SQL query for alternating non-ISO page 2, got ${queryCount}`);
+      assert.equal(returnedRows, 2, `Expected 2 rows from storage for alternating non-ISO page 2, got ${returnedRows}`);
 
       queryCount = 0;
       returnedRows = 0;

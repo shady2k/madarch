@@ -63,7 +63,7 @@ const pageReader = (st: GraphStorage, q: Query) =>
     ? undefined
     : st.readNodes?.bind(st);
 
-const MAX_PREFIX_BATCH = 0x4000_0000;
+const MAX_PREFIX_BATCH = 1024;
 async function readPrefixPage(
   st: GraphStorage,
   sc: Scope,

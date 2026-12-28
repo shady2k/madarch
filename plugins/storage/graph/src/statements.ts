@@ -7,8 +7,11 @@ export const CREATE_RECEIPTS_DDL =
 export const LOCK_GRAPH = "SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))";
 export const SELECT_BY_IDS =
   "SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications WHERE graph_id = $1 AND id = ANY($2::text[])";
-const sqlTimeCond = (col: string, dateIdx: number, op: string, atIdx: number) =>
-  `CASE WHEN ${col} ~ $${dateIdx} AND pg_input_is_valid(${col}, 'timestamptz') THEN ${col}::timestamptz ${op} $${atIdx}::timestamptz WHEN ${col} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND pg_input_is_valid(${col} || 'T00:00:00Z', 'timestamptz') THEN (${col} || 'T00:00:00Z')::timestamptz ${op} $${atIdx}::timestamptz ELSE true END`;
+const TEXT_DATE_RE = "^[A-Za-z]{3,9}[[:space:]]+[0-9]{1,2},?[[:space:]]+[0-9]{4}$";
+const sqlTimeCond = (col: string, dateIdx: number, op: string, atIdx: number) => {
+  const margin = op === ">" ? "+ interval '2 days'" : "- interval '2 days'";
+  return `CASE WHEN ${col} ~ $${dateIdx} AND pg_input_is_valid(${col}, 'timestamptz') THEN ${col}::timestamptz ${op} $${atIdx}::timestamptz WHEN ${col} ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND pg_input_is_valid(${col} || 'T00:00:00Z', 'timestamptz') THEN (${col} || 'T00:00:00Z')::timestamptz ${op} $${atIdx}::timestamptz WHEN ${col} ~ '${TEXT_DATE_RE}' AND pg_input_is_valid(${col}, 'timestamptz') THEN (${col}::timestamptz ${margin}) ${op} $${atIdx}::timestamptz ELSE true END`;
+};
 export function selectByIdPrefix(open: boolean, after: boolean, withAt: boolean): string {
   const conds = ["graph_id = $1", 'id COLLATE "C" >= $2'];
   let next = 3;
