@@ -155,3 +155,13 @@ for (const [from, relation, to] of [
     assert.match(validateEntityDag([source, { ...target, in: [] }])[0]?.message ?? "", /relations\.in missing/);
   });
 }
+
+void test("fill-only edges do not complete ownership cycles but their targets must exist", () => {
+  const fill = {
+    ...child,
+    kind: "a",
+    parents: [{ relation: "parent", targets: ["b"], fillOnly: true }],
+  };
+  assert.deepEqual(validateEntityDag([fill, child]), []);
+  assert.match(validateEntityDag([fill])[0]?.message ?? "", /Unknown target: b/);
+});
