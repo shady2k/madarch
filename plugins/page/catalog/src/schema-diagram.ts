@@ -45,6 +45,33 @@ function relationTarget(prefix: string, pair: unknown): string | undefined {
   return to.map(kindName).includes(prefix) ? backwards[0] : undefined;
 }
 
+function readDirectedTarget(item: unknown, endpoint: "from" | "to") {
+  const edge = record(item);
+  const id = edge?.relation;
+  const type = edge?.[endpoint];
+  return typeof id === "string" && typeof type === "string" ? { id, type } : undefined;
+}
+
+function normalizedTargets(schema: Record<string, unknown>, labels: ReadonlyMap<string, string>) {
+  const directed = record(schema.directedRelations);
+  if (!directed) return undefined;
+  const targets = new Map<string, { id: string; target: string; label: string }>();
+  for (const [side, endpoint] of [
+    ["outgoing", "to"],
+    ["inverse", "from"],
+  ] as const) {
+    const edges: unknown = directed[side];
+    if (!Array.isArray(edges)) continue;
+    for (const item of edges as unknown[]) {
+      const target = readDirectedTarget(item, endpoint);
+      if (!target) continue;
+      const { id, type } = target;
+      targets.set(JSON.stringify([id, type]), { id, target: type, label: labels.get(id) ?? id });
+    }
+  }
+  return [...targets.values()];
+}
+
 function relationTargets(
   prefix: string,
   schema: Record<string, unknown>,
@@ -52,6 +79,8 @@ function relationTargets(
 ): readonly { readonly id: string; readonly target: string; readonly label: string }[] {
   const endpoints = record(record(schema.relations)?.endpoints) ?? {};
   const labels = new Map(relations.map((rel) => [rel.id, rel.label]));
+  const normalized = normalizedTargets(schema, labels);
+  if (normalized) return normalized;
   const ids = new Set([...Object.keys(endpoints), ...labels.keys()]);
   const out: { id: string; target: string; label: string }[] = [];
   for (const id of ids) {

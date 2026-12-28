@@ -1,3 +1,4 @@
+import { describeRelationIndex } from "@madarch/entity-runtime";
 import {
   loadCollectionCounts,
   loadQueryHrefs,
@@ -155,9 +156,14 @@ function schemaDiagramMeta(
   schema: Record<string, unknown> | undefined,
   fields: readonly FieldEntry[],
   relations: readonly CatalogRelation[],
+  relationIndex: ReturnType<typeof describeRelationIndex>,
 ) {
   if (!schema) return { schemaDiagram: "" };
-  const input = { prefix, label, typeLabels, schema, fields, relations };
+  const directedRelations = {
+    outgoing: relationIndex.outgoing.get(prefix) ?? [],
+    inverse: relationIndex.inverse.get(prefix) ?? [],
+  };
+  const input = { prefix, label, typeLabels, schema: { ...schema, directedRelations }, fields, relations };
   return { schemaDiagram: buildSchemaDiagram(input), schemaDiagrams: buildSchemaDiagramEngines(input) };
 }
 
@@ -213,6 +219,7 @@ function toEntry(
   sources: ReadonlyMap<string, Presentation | undefined>,
   queryHref: string | undefined,
   typeIndex: RelationTypeIndex,
+  relationIndex: ReturnType<typeof describeRelationIndex>,
 ): CatalogEntry {
   const prefix = op.name.slice(0, -5);
   const presentation = ownerPresentation(op);
@@ -235,8 +242,21 @@ function toEntry(
     fields,
     relations,
     endpoints,
-    ...schemaDiagramMeta(prefix, label, typeIndex.labels, schema, fields, relations),
+    ...schemaDiagramMeta(prefix, label, typeIndex.labels, schema, fields, relations, relationIndex),
   };
+}
+
+function indexCatalogEndpoints(ops: readonly OpDesc[], schemas: readonly (Record<string, unknown> | undefined)[]) {
+  return describeRelationIndex(
+    ops.flatMap((op, index) => {
+      const schema = schemas[index];
+      if (!schema) return [];
+      const endpoints = Object.fromEntries(
+        parseEndpoints(schema, []).map(({ id, from, to }) => [id, [from, to] as const]),
+      );
+      return [{ prefix: op.name.slice(0, -5), relations: { out: [], in: [], endpoints } }];
+    }),
+  );
 }
 
 export async function loadCatalogEntries(
@@ -255,8 +275,18 @@ export async function loadCatalogEntries(
     Promise.all(ops.map((op) => fetchSchema(context, op))),
   ]);
   const typeIndex = buildRelationTypeIndex(ops, schemas, extraTypeLabels);
+  const relationIndex = indexCatalogEndpoints(ops, schemas);
   const items = ops.map((op, index) =>
-    toEntry(op, counts.get(op.name), schemas[index], config, sources, queryHrefs.get(op.name), typeIndex),
+    toEntry(
+      op,
+      counts.get(op.name),
+      schemas[index],
+      config,
+      sources,
+      queryHrefs.get(op.name),
+      typeIndex,
+      relationIndex,
+    ),
   );
   return items.sort((a, b) => a.areaOrder - b.areaOrder || a.label.localeCompare(b.label));
 }
