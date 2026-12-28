@@ -310,37 +310,41 @@ function compiledArchifyProbeSource(cwd: string): string {
   `;
 }
 
-void test("archify renders architecture and ERD from a compiled binary without vendor dir on disk", {
-  timeout: 60_000,
-}, () => {
-  const folder = mkdtempSync(join(tmpdir(), "madarch-archify-bin-"));
-  try {
-    const entry = join(folder, "probe.ts");
-    const binary = join(folder, "probe-bin");
-    writeFileSync(entry, compiledArchifyProbeSource(process.cwd()));
-    execFileSync(process.execPath, ["build", "--compile", entry, "--outfile", binary], {
-      cwd: process.cwd(),
-      stdio: "pipe",
-    });
-    const out = execFileSync(binary, [], {
-      cwd: folder,
-      env: { PATH: process.env["PATH"] ?? "", HOME: process.env["HOME"] ?? folder },
-      encoding: "utf8",
-      timeout: 60_000,
-    });
-    const result = JSON.parse(out.trim()) as {
-      archStatus: string;
-      archSvg: boolean;
-      erdStatus: string;
-      erdSvg: boolean;
-      archDiag: unknown[];
-      erdDiag: unknown[];
-    };
-    assert.equal(result.archStatus, "ok", JSON.stringify(result.archDiag));
-    assert.equal(result.archSvg, true);
-    assert.equal(result.erdStatus, "ok", JSON.stringify(result.erdDiag));
-    assert.equal(result.erdSvg, true);
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
-});
+void test(
+  "archify renders architecture and ERD from a compiled binary without vendor dir on disk",
+  {
+    timeout: 60_000,
+  },
+  () => {
+    const folder = mkdtempSync(join(tmpdir(), "madarch-archify-bin-"));
+    try {
+      const entry = join(folder, "probe.ts");
+      const binary = join(folder, "probe-bin");
+      writeFileSync(entry, compiledArchifyProbeSource(process.cwd()));
+      execFileSync(process.execPath, ["build", "--compile", entry, "--outfile", binary], {
+        cwd: process.cwd(),
+        stdio: "pipe",
+      });
+      const out = execFileSync(binary, [], {
+        cwd: folder,
+        env: { PATH: process.env["PATH"] ?? "", HOME: process.env["HOME"] ?? folder },
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+      const result = JSON.parse(out.trim()) as {
+        archStatus: string;
+        archSvg: boolean;
+        erdStatus: string;
+        erdSvg: boolean;
+        archDiag: unknown[];
+        erdDiag: unknown[];
+      };
+      assert.equal(result.archStatus, "ok", JSON.stringify(result.archDiag));
+      assert.equal(result.archSvg, true);
+      assert.equal(result.erdStatus, "ok", JSON.stringify(result.erdDiag));
+      assert.equal(result.erdSvg, true);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  },
+);
