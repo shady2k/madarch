@@ -10,6 +10,8 @@ import type {
   UiFormProps,
   UiInputProps,
 } from "@madarch/contract-ui";
+import { operationTitle } from "./description.ts";
+import { fieldMenu } from "./dispatch.tsx";
 import { t } from "./messages.ts";
 import { available, labelOf, type Bindings } from "./rows.tsx";
 import { useEditor, type Props } from "./editor-model.ts";
@@ -97,7 +99,6 @@ const FIELD_META: Readonly<Record<string, () => FieldMeta>> = {
   topic: () => ({ placeholder: t("topic-placeholder"), hint: t("topic-hint") }),
   cron: () => ({ placeholder: t("cron-example-value"), hint: t("cron-example") }),
   zone: () => ({ placeholder: t("zone-placeholder"), hint: t("zone-hint") }),
-  operation: () => ({ placeholder: t("operation-placeholder"), hint: t("operation-hint") }),
   input: () => ({ placeholder: t("input-placeholder"), hint: t("input-hint") }),
 };
 const EMPTY_META = (): FieldMeta => ({ placeholder: "", hint: "" });
@@ -113,6 +114,26 @@ function inputError(value: string): string | undefined {
     return t("invalid-json");
   }
 }
+function OperationField({ context, bindings, state }: Sub) {
+  const current = state.fields.operation;
+  const options = context.operations
+    .filter((item) => item.dispatch || item.name === current)
+    .map(({ name }) => ({ value: name, label: operationTitle(context, name) ?? t("operation") }));
+  if (current && !options.some((item) => item.value === current)) {
+    options.unshift({ value: current, label: operationTitle(context, current) ?? t("operation") });
+  }
+  return fieldMenu(
+    context,
+    labelOf(bindings, "operation"),
+    current,
+    options,
+    (value) => {
+      state.change("operation", value);
+    },
+    state.pending,
+    { hint: t("operation-hint"), required: true },
+  );
+}
 function Fields({ context, bindings, state }: Sub) {
   const [Input, Field, B, FormActions] = [
     context.component<UiInputProps>("ui.input"),
@@ -126,6 +147,7 @@ function Fields({ context, bindings, state }: Sub) {
   return (
     <>
       {FIELDS.map(([k, lk]) => {
+        if (k === "operation") return <OperationField key={k} {...{ context, bindings, state }} />;
         const meta = fieldMeta(k);
         const error = k === "input" ? inputError(state.fields.input) : undefined;
         return (
