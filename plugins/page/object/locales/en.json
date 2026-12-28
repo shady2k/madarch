@@ -1,4 +1,6 @@
 {
+  "relation-order": "Order",
+  "relation-note": "Condition or branch",
   "record-yes": "Yes",
   "record-no": "No",
   "relation-section-context": "Context",

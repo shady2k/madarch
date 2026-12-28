@@ -1,7 +1,7 @@
 import type { OperationSpec } from "@madarch/contract-operations";
 import { load, type Edge, type RecordData, type Runtime } from "./graph.ts";
 import { createDeleteOp } from "./operations.ts";
-import { relationOpHandler, type EdgeIdFn, type RelationRule } from "./relations.ts";
+import { compareRelationOrder, relationOpHandler, type EdgeIdFn, type RelationRule } from "./relations.ts";
 import { relationInputs, relationTypes } from "./relation-inputs.ts";
 type ListIn = { entityId?: string; relationType?: string; direction: "out" | "in" | "both"; includeInactive: boolean };
 type Opts = { readonly edgeId?: EdgeIdFn; readonly deletable?: true };
@@ -17,7 +17,9 @@ type Edges = { readonly edges: ReadonlyMap<string, Edge> };
 export const filterRelations = (sn: Edges, i: ListIn, allowed?: readonly string[]) =>
   [...sn.edges.values()]
     .filter((e) => matchEdge(e, i, allowed))
-    .sort((a, b) => a.relationType.localeCompare(b.relationType) || a.id.localeCompare(b.id));
+    .sort(
+      (a, b) => a.relationType.localeCompare(b.relationType) || compareRelationOrder(a, b) || a.id.localeCompare(b.id),
+    );
 export function countActiveRelations(
   sn: { readonly entities: ReadonlyMap<string, unknown>; readonly edges: ReadonlyMap<string, Edge> },
   types: readonly string[],

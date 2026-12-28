@@ -1,4 +1,6 @@
 {
+  "relation-order": "Порядок",
+  "relation-note": "Условие или ветка",
   "record-yes": "Да",
   "record-no": "Нет",
   "relation-section-context": "Контекст",

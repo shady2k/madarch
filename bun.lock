@@ -286,6 +286,7 @@
         "@madarch/plugin-ui-workspace-navigation": "workspace:*",
         "@madarch/plugin-ui-workspace-settings": "workspace:*",
         "@madarch/plugin-use-case": "workspace:*",
+        "@madarch/plugin-user-journey": "workspace:*",
         "@madarch/plugin-user-story": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
         "@madarch/plugin-webhooks": "workspace:*",
@@ -1087,6 +1088,13 @@
     },
     "plugins/entity/use-case": {
       "name": "@madarch/plugin-use-case",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
+    "plugins/entity/user-journey": {
+      "name": "@madarch/plugin-user-journey",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
@@ -3150,6 +3158,8 @@
     "@madarch/plugin-ui-workspace-settings": ["@madarch/plugin-ui-workspace-settings@workspace:plugins/ui/workspace-settings"],
 
     "@madarch/plugin-use-case": ["@madarch/plugin-use-case@workspace:plugins/entity/use-case"],
+
+    "@madarch/plugin-user-journey": ["@madarch/plugin-user-journey@workspace:plugins/entity/user-journey"],
 
     "@madarch/plugin-user-story": ["@madarch/plugin-user-story@workspace:plugins/entity/user-story"],
 
