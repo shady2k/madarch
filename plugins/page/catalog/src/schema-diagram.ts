@@ -149,7 +149,8 @@ function buildArchifyErdSchema(input: DiagramInput): string {
     {
       id: entity,
       label: input.prefix,
-      pos: [0, 0],
+      row: 0,
+      col: 0,
       attributes: input.fields.map((field) => ({
         name: field.name,
         type: types.get(field.name) ?? "text",
@@ -158,7 +159,8 @@ function buildArchifyErdSchema(input: DiagramInput): string {
     ...related.map((id, index) => ({
       id,
       label: id,
-      pos: [((index % 2) + 1) * 320, Math.floor(index / 2) * 240],
+      row: index,
+      col: 1,
       attributes: [],
     })),
   ];
@@ -166,12 +168,17 @@ function buildArchifyErdSchema(input: DiagramInput): string {
     from: entity,
     to: identifier(link.target, "related"),
     label: link.label,
+    fromCardinality: "many",
+    toCardinality: "many",
+    fromOptional: true,
+    toOptional: true,
   }));
   return JSON.stringify(
     {
       schema_version: 1,
       diagram_type: "erd",
       meta: { title: input.prefix, output: "diagram.html" },
+      layout: { mode: "grid" },
       entities,
       relationships,
     },
