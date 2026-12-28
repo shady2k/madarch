@@ -8,5 +8,6 @@
   "rel-primaryActor:inverse": "Основной участник маршрута",
   "rel-journey-use-case:forward": "Сценарии маршрута",
   "rel-journey-use-case:inverse": "Входит в пользовательский маршрут",
+  "space": "Сущности",
   "menu": "Пользовательские маршруты"
 }

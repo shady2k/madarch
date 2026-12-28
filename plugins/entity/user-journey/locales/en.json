@@ -8,5 +8,6 @@
   "rel-primaryActor:inverse": "Primary actor for",
   "rel-journey-use-case:forward": "Use cases",
   "rel-journey-use-case:inverse": "Part of a user journey",
+  "space": "Entities",
   "menu": "User journeys"
 }

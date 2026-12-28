@@ -29,7 +29,7 @@ export const schema = {
   presentation: {
     version: "1.0.0",
     acceptsBlocks: false,
-    bodyFields: [{ field: "outcome", format: "markdown" }],
+    bodyFields: [{ field: "outcome", format: "plain" }],
   },
   authoringGuide: {
     fallback: "en",
