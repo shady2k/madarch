@@ -1,289 +1,269 @@
-import assert from "node:assert/strict";
-import { afterEach, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act, createElement, type ReactElement, type ReactNode } from "react";
-import { createRoot } from "react-dom/client";
-import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
-import CodeFrameComponent from "../plugins/ui/code-frame/src/browser.tsx";
+import { afterEach, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { UiComponentContext, UiObjectCardContext } from "../packages/contracts/ui/src/index.ts";
 import {
-  highlightCodeLines,
+  operationRegistry,
+  operations,
+  type OperationContext,
+  type OperationProvider,
+  type Operations,
+} from "../packages/contracts/operations/src/index.ts";
+import { gitSource } from "../packages/contracts/source/src/index.ts";
+import { createGitSource } from "../plugins/source/git/src/index.ts";
+import { createFileSource } from "../plugins/platform/file-source/src/index.ts";
+import { MAX_BLOB_BYTES, MAX_TEXT_BYTES, paginateText } from "../plugins/platform/file-source/src/paginate.ts";
+import {
   MAX_HIGHLIGHT_LINE_LENGTH,
   MAX_HIGHLIGHT_LINES,
+  highlightLines,
 } from "../plugins/ui/code-frame/src/highlight.ts";
+import CodeFrameComponent from "../plugins/ui/code-frame/src/browser.tsx";
 import SyntaxTokenComponent from "../plugins/ui/syntax-token/src/browser.tsx";
-import FileSourceComponent from "../plugins/entity/file/src/source.tsx";
 import {
   createLoadingState,
-  isMidLineContinuation,
-  languageFromPath,
-  MAX_RENDERED_CHARS,
-  MAX_RENDERED_LINES,
-  mergeGraphTextPage,
-  parseGraphTextRequest,
+  mergeFileSourcePage,
+  parseFileSourceRequest,
 } from "../plugins/entity/file/src/text-state.ts";
+import FileSourceComponent from "../plugins/entity/file/src/source.tsx";
 
-if (typeof document === "undefined") GlobalRegistrator.register();
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+const tempDirs: string[] = [];
 
-const activeRoots: ReturnType<typeof createRoot>[] = [];
-afterEach(async () => {
-  while (activeRoots.length) {
-    const r = activeRoots.pop();
-    await act(async () => {
-      r?.unmount();
-      await Promise.resolve();
-    });
+function makeTempGitRepo(files: Record<string, string | Buffer>) {
+  const dir = mkdtempSync(join(tmpdir(), "alx-5630-repo-"));
+  tempDirs.push(dir);
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
+  execFileSync("git", ["config", "user.name", "Test"], { cwd: dir });
+  execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: dir });
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = join(dir, rel);
+    mkdirSync(join(abs, ".."), { recursive: true });
+    writeFileSync(abs, content);
   }
-  document.body.innerHTML = "";
-});
-
-type StubProps = Readonly<Record<string, unknown>> & { readonly children?: ReactNode };
-type StubFn = (p: StubProps) => ReactElement;
-
-function registerStubs(registry: Map<string, StubFn>, ctx: UiComponentContext): void {
-  registry.set("ui.syntax-token", (p) => createElement(SyntaxTokenComponent, { context: ctx, props: p }));
-  registry.set("ui.code-frame", (p) => createElement(CodeFrameComponent, { context: ctx, props: p }));
-  registry.set("ui.stack", (p) =>
-    createElement("div", { "data-ui": "stack", "data-source-state": p["data-source-state"] }, p.children),
-  );
-  registry.set("ui.text", (p) => createElement("span", { "data-ui": "text" }, p.children));
-  registry.set("ui.skeleton", () => createElement("div", { "data-ui": "skeleton" }));
-  registry.set("ui.alert", (p) => createElement("div", { "data-ui": "alert", "data-variant": p.variant }, p.children));
-  registry.set("ui.button", (p) =>
-    createElement(
-      "button",
-      {
-        type: "button",
-        disabled: Boolean(p.disabled),
-        onClick: p.onClick as (() => void) | undefined,
-        "data-copy": typeof p.copyValue === "string" ? p.copyValue : undefined,
-      },
-      p.children,
-    ),
-  );
+  execFileSync("git", ["add", "."], { cwd: dir });
+  execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: dir });
+  const commitSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir }).toString("utf8").trim();
+  return { dir, commitSha, repoName: dir.split("/").pop() ?? "repo" };
 }
 
-function makeContext(cardId: string, invoke: UiComponentContext["invoke"]): UiComponentContext {
-  const operations: UiComponentContext["operations"] = [
-    { name: "graph.text", owner: "graph", description: "Read text" },
-    { name: "file.get", owner: "file", entityKind: "code.file", description: "Get file" },
-  ];
-  const registry = new Map<string, StubFn>();
-  const ctx: UiComponentContext = {
-    instanceId: "file-source-test",
-    componentId: "entity.file.source",
-    renderBlock: () => document.createElement("div"),
-    renderComponent: () => Promise.resolve(document.createElement("div")),
+function makeOps(records: { files: Record<string, unknown>; repos: Record<string, unknown> }): Operations {
+  return {
+    invoke(name: string, input: unknown) {
+      const id = (input as { id?: string } | null)?.id ?? "";
+      if (name === "file.get") return Promise.resolve(records.files[id] ?? null);
+      if (name === "repository.get") return Promise.resolve(records.repos[id] ?? null);
+      return Promise.reject(new Error(`Unexpected op: ${name}`));
+    },
+  } as Operations;
+}
+
+function makeOpCtx(readable: string[]): OperationContext {
+  return {
+    principal: { id: "user-1" },
+    workspaceId: "ws-1",
+    revision: "rev-1",
+    opaque: {},
     signal: new AbortController().signal,
-    operations,
-    invoke,
-    objectCard: {
-      entityKind: "code.file",
-      id: cardId,
-      revision: 1,
-      availableOperations: operations.map((o) => o.name),
-      reload: () => undefined,
-    },
-    hasReactComponent: (id) => registry.has(id),
-    component: ((id: string) => {
-      const comp = registry.get(id);
-      if (!comp) throw new Error(`Missing component: ${id}`);
-      return comp;
-    }) as UiComponentContext["component"],
+    describeWorkspaceReads: (names) =>
+      (names ?? []).filter((n) => readable.includes(n)).map((name) => ({ name })) as never,
   };
-  registerStubs(registry, ctx);
-  return ctx;
 }
 
-const hasTok = (parts: readonly { kind: string; text: string }[] | null | undefined, kind: string, text: string) =>
-  Boolean(parts?.some((p) => p.kind === kind && p.text === text));
-
-test("highlightCodeLines tokenizes typescript, json, sql and caps large inputs", () => {
-  const ts = highlightCodeLines(
-    ["// comment", 'export const x = "hi"; /* start', "end */ const n = 42;"],
-    "typescript",
-  );
-  assert.equal(ts[0]?.[0]?.kind, "comment");
-  assert.ok(hasTok(ts[1], "keyword", "export"));
-  assert.ok(hasTok(ts[1], "string", '"hi"'));
-  assert.ok(hasTok(ts[1], "comment", "/* start"));
-  assert.equal(ts[2]?.[0]?.kind, "comment");
-  assert.ok(hasTok(ts[2], "number", "42"));
-
-  const json = highlightCodeLines(['{"key": "val", "n": 12, "ok": true}'], "json");
-  assert.ok(hasTok(json[0], "keyword", '"key"'));
-  assert.ok(hasTok(json[0], "string", '"val"'));
-  assert.ok(hasTok(json[0], "number", "12"));
-  assert.ok(hasTok(json[0], "keyword", "true"));
-
-  const sql = highlightCodeLines(["SELECT 1 FROM users -- tail"], "sql");
-  assert.ok(hasTok(sql[0], "keyword", "SELECT"));
-  assert.ok(hasTok(sql[0], "comment", "-- tail"));
-});
-
-test("highlightCodeLines caps line count and line length", () => {
-  const tooMany = Array.from({ length: MAX_HIGHLIGHT_LINES + 2 }, () => "const a = 1;");
-  const cappedLines = highlightCodeLines(tooMany, "ts");
-  assert.ok(cappedLines[MAX_HIGHLIGHT_LINES - 1] !== null);
-  assert.equal(cappedLines[MAX_HIGHLIGHT_LINES], null);
-
-  const tooLong = highlightCodeLines(["a".repeat(MAX_HIGHLIGHT_LINE_LENGTH + 1)], "ts");
-  assert.equal(tooLong[0], null);
-});
-
-test("mergeGraphTextPage handles mid-line UTF-16 continuations without loss or duplication", () => {
-  assert.equal(languageFromPath("tests/ui-typography.fixtures.ts"), "typescript");
-  assert.deepEqual(parseGraphTextRequest("f1"), { id: "f1", lineStart: 1, lineEnd: 100 });
-  assert.deepEqual(parseGraphTextRequest("f1", { lineStart: 1, columnStart: 262144 }), {
-    id: "f1",
-    lineStart: 1,
-    lineEnd: 100,
-    columnStart: 262144,
-  });
-
-  const first = mergeGraphTextPage(
-    createLoadingState("f1"),
-    {
-      status: "found",
-      lineStart: 1,
-      lineEnd: 1,
-      totalLines: 2,
-      text: "prefix-",
-      truncated: true,
-      continuation: { lineStart: 1, columnStart: 8 },
-      evidence: { path: "src/long.ts" },
+function wireFileSource(
+  repoDir: string,
+  records: { files: Record<string, unknown>; repos: Record<string, unknown> },
+  readable = ["file.get", "repository.get"],
+) {
+  const providers = new Map<string, OperationProvider>();
+  let gitConnector: unknown;
+  const reg = {
+    register(provider: OperationProvider) {
+      providers.set(provider.owner, provider);
+      return () => providers.delete(provider.owner);
     },
-    undefined,
+  };
+  const ops = makeOps(records);
+  const gitPlugin = createGitSource(repoDir);
+  void gitPlugin.setup({
+    manifest: gitPlugin.manifest,
+    provide: (tok: unknown, val: unknown) => {
+      if (tok === gitSource) gitConnector = val;
+    },
+    get: () => undefined,
+    effect: () => undefined,
+  } as never);
+  const fileSourcePlugin = createFileSource({ entityKind: "code.file" });
+  void fileSourcePlugin.setup({
+    manifest: fileSourcePlugin.manifest,
+    get: (tok: unknown) =>
+      tok === gitSource ? gitConnector : tok === operations ? ops : tok === operationRegistry ? reg : undefined,
+    provide: () => undefined,
+    effect: () => undefined,
+  } as never);
+  const op = providers.get("file-source")?.operations[0];
+  if (!op) throw new Error("file-source.read not registered");
+  return { op, ctx: (override?: string[]) => makeOpCtx(override ?? readable) };
+}
+
+async function expectReject(run: () => unknown, fragment: string) {
+  let message = "";
+  try {
+    await run();
+  } catch (err) {
+    message = err instanceof Error ? err.message : String(err);
+  }
+  expect(message).toContain(fragment);
+}
+
+afterEach(() => {
+  while (tempDirs.length) {
+    const dir = tempDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ALX-5630 file-source.read reads file content at immutable revision and rejects client overrides", async () => {
+  const fixture = 'export const sample = 42;\nexport const greeting = "Привет";\n';
+  const { dir, commitSha, repoName } = makeTempGitRepo({ "tests/ui-typography.fixtures.ts": fixture });
+  const { op, ctx } = wireFileSource(dir, {
+    files: {
+      "file-1": {
+        entity: {
+          path: "tests/ui-typography.fixtures.ts",
+          form: "text",
+          bytes: fixture.length,
+          language: "typescript",
+        },
+        outgoing: [{ relationType: "code.file-repository", toId: "repo-1" }],
+      },
+    },
+    repos: { "repo-1": { entity: { name: repoName, url: null, tree_snapshot: commitSha } } },
+  });
+  const result = (await op.handler({ id: "file-1" }, ctx())) as Record<string, unknown>;
+  expect(result).toMatchObject({
+    status: "found",
+    path: "tests/ui-typography.fixtures.ts",
+    commitSha,
+    text: fixture,
+  });
+  await expectReject(() => op.handler({ id: "file-1", path: "other.ts" }, ctx()), "Unexpected input field");
+  await expectReject(() => op.handler({ id: "file-1", commitSha }, ctx()), "Unexpected input field");
+  await expectReject(
+    () => op.handler({ id: "file-1", url: "https://evil.example/r.git" }, ctx()),
+    "Unexpected input field",
   );
-  assert.equal(isMidLineContinuation(first.continuation), true);
-  const second = mergeGraphTextPage(
-    first,
-    { status: "found", lineStart: 1, lineEnd: 2, totalLines: 2, text: "middle-😀\nnext", truncated: false },
-    { lineStart: 1, columnStart: 8 },
-  );
-  assert.deepEqual(second.lines, [
-    { number: 1, text: "prefix-middle-😀" },
-    { number: 2, text: "next" },
+});
+
+test("ALX-5630 file-source.read refuses foreign repo, missing access, missing revision, binary and >1 MiB files", async () => {
+  const big = "x".repeat(MAX_BLOB_BYTES + 10);
+  const { dir, commitSha, repoName } = makeTempGitRepo({
+    "a.ts": "export const a = 1;\n",
+    "bin.dat": Buffer.from([0x00, 0x01, 0x02, 0x03]),
+    "big.txt": big,
+  });
+  const { op, ctx } = wireFileSource(dir, {
+    files: {
+      "f-foreign": { entity: { path: "a.ts" }, outgoing: [{ relationType: "code.file-repository", toId: "r-bad" }] },
+      "f-norev": { entity: { path: "a.ts" }, outgoing: [{ relationType: "code.file-repository", toId: "r-norev" }] },
+      "f-miss": { entity: { path: "nope.ts" }, outgoing: [{ relationType: "code.file-repository", toId: "r-ok" }] },
+      "f-bin": {
+        entity: { path: "bin.dat", form: "binary" },
+        outgoing: [{ relationType: "code.file-repository", toId: "r-ok" }],
+      },
+      "f-big": {
+        entity: { path: "big.txt", bytes: big.length },
+        outgoing: [{ relationType: "code.file-repository", toId: "r-ok" }],
+      },
+    },
+    repos: {
+      "r-ok": { entity: { name: repoName, tree_snapshot: commitSha } },
+      "r-bad": { entity: { name: "other-repo", tree_snapshot: commitSha } },
+      "r-norev": { entity: { name: repoName, tree_snapshot: null } },
+    },
+  });
+  await expectReject(() => op.handler({ id: "f-foreign" }, ctx()), "Forbidden");
+  await expectReject(() => op.handler({ id: "f-miss" }, ctx(["file.get"])), "Forbidden");
+  expect(await op.handler({ id: "f-norev" }, ctx())).toMatchObject({ status: "missing", reason: "revision_missing" });
+  expect(await op.handler({ id: "f-miss" }, ctx())).toMatchObject({ status: "missing", reason: "source_missing" });
+  expect(await op.handler({ id: "f-bin" }, ctx())).toMatchObject({ status: "binary" });
+  expect(await op.handler({ id: "f-big" }, ctx())).toMatchObject({ status: "too_large", limitBytes: MAX_BLOB_BYTES });
+});
+
+test("ALX-5630 file-source.read splits long line with UTF-16 surrogate pairs without gaps or duplicates", () => {
+  const longLine = "😀a".repeat(Math.ceil((MAX_TEXT_BYTES + 1000) / 5));
+  const source = `${longLine}\nsecond line`;
+  let state = createLoadingState("f-long");
+  let cursor: { lineStart: number; columnStart?: number } | undefined;
+  for (let guard = 0; guard < 10; guard += 1) {
+    const page = paginateText(source, parseFileSourceRequest("f-long", cursor));
+    state = mergeFileSourcePage(state, { status: "found", ...page }, cursor);
+    if (!page.truncated) break;
+    cursor = page.continuation;
+  }
+  expect(state.status).toBe("ready");
+  expect(state.lines.map((line) => line.text)).toEqual([longLine, "second line"]);
+});
+
+test("ALX-5630 Shiki highlights TypeScript tokens and caps lines/length safely", () => {
+  const long = "a".repeat(MAX_HIGHLIGHT_LINE_LENGTH + 50);
+  const extra = Array.from({ length: MAX_HIGHLIGHT_LINES + 5 }, (_, i) => `const v${String(i)} = ${String(i)};`);
+  const lines = ["export const answer = 42;", "// comment", long, 'const label = "ok";', ...extra];
+  const tokenized = highlightLines(lines, "typescript");
+  expect(tokenized[0]?.some((t) => t.kind === "keyword" && t.text === "export")).toBe(true);
+  expect(tokenized[0]?.some((t) => t.kind === "number" && t.text === "42")).toBe(true);
+  expect(tokenized[1]?.some((t) => t.kind === "comment")).toBe(true);
+  expect(tokenized[2]).toEqual([{ kind: "plain", text: long, fontStyle: 0 }]);
+  expect(tokenized[3]?.some((t) => t.kind === "string")).toBe(true);
+  expect(tokenized[MAX_HIGHLIGHT_LINES + 1]).toEqual([
+    { kind: "plain", text: lines[MAX_HIGHLIGHT_LINES + 1] ?? "", fontStyle: 0 },
   ]);
 });
 
-test("mergeGraphTextPage handles normal pages, empty, and capped states", () => {
-  const p1 = {
-    status: "found" as const,
-    lineStart: 1,
-    lineEnd: 2,
-    totalLines: 4,
-    text: "l1\nl2",
-    truncated: true,
-    continuation: { lineStart: 3 },
-  };
-  const p2 = { status: "found" as const, lineStart: 3, lineEnd: 4, totalLines: 4, text: "l3\nl4", truncated: false };
-  const paged = mergeGraphTextPage(mergeGraphTextPage(createLoadingState("f2"), p1, undefined), p2, { lineStart: 3 });
-  assert.deepEqual(
-    paged.lines.map((l) => l.number),
-    [1, 2, 3, 4],
+test("ALX-5630 renders CodeFrame with SyntaxToken and line numbers without raw hex colors", () => {
+  const ctx = {
+    hasReactComponent: (id: string) => id === "ui.syntax-token" || id === "ui.code-frame",
+    component: (id: string) => (p: Record<string, unknown>) =>
+      id === "ui.syntax-token" ? (
+        <SyntaxTokenComponent context={ctx} props={p as never} />
+      ) : (
+        <CodeFrameComponent context={ctx} props={p as never} />
+      ),
+    operations: [],
+    signal: new AbortController().signal,
+    invoke: () => Promise.resolve({}),
+  } as unknown as UiComponentContext;
+  const html = renderToStaticMarkup(
+    <CodeFrameComponent
+      context={ctx}
+      props={{
+        lines: [{ number: 1, text: "export const ok = true;" }],
+        language: "typescript",
+        title: "tests/ui-typography.fixtures.ts",
+        lineNumbers: true,
+      }}
+    />,
   );
-  assert.equal(mergeGraphTextPage(createLoadingState("f3"), { status: "unknown" }, undefined).status, "empty");
-  const manyLines = Array.from({ length: MAX_RENDERED_LINES }, (_, i) => `line ${String(i + 1)}`).join("\n");
-  const cap = {
-    status: "found" as const,
-    lineStart: 1,
-    lineEnd: MAX_RENDERED_LINES,
-    totalLines: 2000,
-    text: manyLines,
-    truncated: true,
-    continuation: { lineStart: 1001 },
-  };
-  assert.equal(mergeGraphTextPage(createLoadingState("f4"), cap, undefined).capped, true);
-  assert.ok(MAX_RENDERED_CHARS > 0);
+  expect(html).toContain("tok-keyword");
+  expect(html).toContain("tests/ui-typography.fixtures.ts");
+  expect(html).toContain("ui-code-frame-number");
 });
 
-async function renderCtx(root: ReturnType<typeof createRoot>, ctx: UiComponentContext): Promise<void> {
-  await act(async () => {
-    root.render(createElement(FileSourceComponent, { context: ctx }));
-    await Promise.resolve();
-  });
-}
-
-function deferredContext(cardId: string, path: string) {
-  let resolve!: (value: unknown) => void;
-  const ctx = makeContext(cardId, (name) =>
-    name === "file.get"
-      ? Promise.resolve({ entity: { path, language: "typescript" } })
-      : new Promise((res) => {
-          resolve = res;
-        }),
+test("ALX-5630 renders loading state cleanly on initial render", () => {
+  const card = { id: "file-1", entityKind: "code.file", title: "a.ts" } as unknown as UiObjectCardContext;
+  const Stub = ({ children, ...rest }: { children?: unknown; [k: string]: unknown }) => (
+    <div {...rest}>{children as never}</div>
   );
-  return {
-    ctx,
-    resolve: (v: unknown) => {
-      resolve(v);
-    },
-  };
-}
-
-test("FileSourceComponent drops stale responses when switching files", async () => {
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  activeRoots.push(root);
-  const a = deferredContext("file-a", "tests/a.ts");
-  const b = deferredContext("file-b", "tests/b.ts");
-  await renderCtx(root, a.ctx);
-  assert.ok(container.querySelector('[data-source-state="loading"]'));
-  await renderCtx(root, b.ctx);
-  await act(async () => {
-    a.resolve({
-      status: "found",
-      lineStart: 1,
-      lineEnd: 1,
-      totalLines: 1,
-      text: "const STALE = true;",
-      truncated: false,
-    });
-    await Promise.resolve();
-  });
-  assert.equal(container.textContent.includes("STALE"), false);
-  await act(async () => {
-    b.resolve({
-      status: "found",
-      lineStart: 1,
-      lineEnd: 2,
-      totalLines: 3,
-      text: 'export const ok = "yes";\nconst n = 1;',
-      truncated: true,
-      continuation: { lineStart: 3 },
-    });
-    await Promise.resolve();
-  });
-  assert.ok(container.querySelector('[data-source-state="ready"]'));
-  assert.ok(
-    container.querySelector(".tok-keyword") &&
-      container.querySelector(".tok-string") &&
-      container.querySelector(".ui-code-frame-number"),
-  );
-});
-
-test("FileSourceComponent renders empty and error states", async () => {
-  const container = document.createElement("div");
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  activeRoots.push(root);
-
-  await renderCtx(
-    root,
-    makeContext("file-empty", (name) =>
-      name === "file.get"
-        ? Promise.resolve({ entity: { path: "src/empty.ts" } })
-        : Promise.resolve({ status: "unknown" }),
-    ),
-  );
-  assert.ok(container.querySelector('[data-source-state="empty"]'));
-
-  await renderCtx(
-    root,
-    makeContext("file-err", (name) =>
-      name === "file.get" ? Promise.resolve({ entity: { path: "src/err.ts" } }) : Promise.reject(new Error("boom")),
-    ),
-  );
-  assert.ok(container.querySelector('[data-source-state="error"]'));
+  const ctx = {
+    objectCard: card,
+    hasReactComponent: () => true,
+    component: () => Stub,
+    operations: [{ name: "file-source.read" }],
+    signal: new AbortController().signal,
+    invoke: () => new Promise(() => undefined),
+  } as unknown as UiComponentContext;
+  const html = renderToStaticMarkup(<FileSourceComponent context={ctx} />);
+  expect(html).toContain('data-source-state="loading"');
 });

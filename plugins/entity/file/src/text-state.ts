@@ -3,17 +3,22 @@ export interface GraphTextContinuation {
   readonly columnStart?: number;
 }
 
-export interface GraphTextResponse {
-  readonly status: "found" | "unknown";
+export interface FileSourceResponse {
+  readonly status: "found" | "missing" | "binary" | "too_large";
   readonly id?: string;
-  readonly field?: string;
+  readonly path?: string;
+  readonly language?: string | null;
+  readonly bytes?: number;
+  readonly limitBytes?: number;
+  readonly commitSha?: string;
+  readonly digest?: string;
+  readonly reason?: string;
   readonly lineStart?: number;
   readonly lineEnd?: number | null;
   readonly totalLines?: number;
   readonly text?: string;
   readonly truncated?: boolean;
   readonly continuation?: GraphTextContinuation;
-  readonly evidence?: { readonly path?: string | null };
 }
 
 export interface CodeLine {
@@ -26,7 +31,7 @@ export const MAX_RENDERED_LINES = 1000;
 export const MAX_RENDERED_CHARS = 512 * 1024;
 
 export interface FileTextState {
-  readonly status: "loading" | "ready" | "empty" | "error";
+  readonly status: "loading" | "ready" | "empty" | "binary" | "too_large" | "error";
   readonly requestKey: string;
   readonly lines: readonly CodeLine[];
   readonly totalLines?: number | undefined;
@@ -37,6 +42,9 @@ export interface FileTextState {
   readonly capped: boolean;
   readonly path?: string | undefined;
   readonly language?: string | undefined;
+  readonly commitSha?: string | undefined;
+  readonly bytes?: number | undefined;
+  readonly limitBytes?: number | undefined;
 }
 
 export function createLoadingState(requestKey: string): FileTextState {
@@ -51,7 +59,7 @@ export function createLoadingState(requestKey: string): FileTextState {
   };
 }
 
-export function parseGraphTextRequest(
+export function parseFileSourceRequest(
   id: string,
   continuation?: GraphTextContinuation,
 ): { readonly id: string; readonly lineStart: number; readonly lineEnd?: number; readonly columnStart?: number } {
@@ -72,15 +80,20 @@ function totalCharCount(lines: readonly CodeLine[]): number {
   return chars;
 }
 
-function missingPageState(current: FileTextState): FileTextState {
+function nonFoundState(current: FileTextState, response: FileSourceResponse): FileTextState {
   if (current.lines.length > 0) return { ...current, loadingMore: false, truncated: false, continuation: undefined };
-  return { ...current, status: "empty", loadingMore: false, truncated: false, continuation: undefined };
-}
-
-function resolvePath(current: FileTextState, response: GraphTextResponse): string | undefined {
-  const fromEvidence = response.evidence?.path;
-  if (current.path) return current.path;
-  return typeof fromEvidence === "string" && fromEvidence ? fromEvidence : undefined;
+  const nextStatus = response.status === "binary" ? "binary" : response.status === "too_large" ? "too_large" : "empty";
+  return {
+    ...current,
+    status: nextStatus,
+    loadingMore: false,
+    truncated: false,
+    continuation: undefined,
+    ...(response.path ? { path: response.path } : {}),
+    ...(typeof response.commitSha === "string" ? { commitSha: response.commitSha } : {}),
+    ...(typeof response.bytes === "number" ? { bytes: response.bytes } : {}),
+    ...(typeof response.limitBytes === "number" ? { limitBytes: response.limitBytes } : {}),
+  };
 }
 
 function pushLines(target: CodeLine[], incoming: readonly string[], fromLine: number, minAfter: number): CodeLine[] {
@@ -107,14 +120,18 @@ function appendChunkLines(
   return pushLines(next, incoming, startLine, tail?.number ?? 0);
 }
 
-function startLineFor(current: FileTextState, response: GraphTextResponse, requested?: GraphTextContinuation): number {
+function startLineFor(current: FileTextState, response: FileSourceResponse, requested?: GraphTextContinuation): number {
   if (response.lineStart !== undefined) return response.lineStart;
   if (requested?.lineStart !== undefined) return requested.lineStart;
   const tail = current.lines[current.lines.length - 1];
   return tail ? tail.number + 1 : 1;
 }
 
-function pageBase(current: FileTextState, response: GraphTextResponse) {
+function keepString(existing: string | undefined, incoming: unknown): string | undefined {
+  return existing ?? (typeof incoming === "string" && incoming ? incoming : undefined);
+}
+
+function pageBase(current: FileTextState, response: FileSourceResponse) {
   const hasMore = response.truncated === true && response.continuation !== undefined;
   const totalLines = typeof response.totalLines === "number" ? response.totalLines : current.totalLines;
   return {
@@ -123,17 +140,19 @@ function pageBase(current: FileTextState, response: GraphTextResponse) {
     loadMoreError: false,
     truncated: hasMore,
     continuation: hasMore ? response.continuation : undefined,
-    path: resolvePath(current, response),
+    path: keepString(current.path, response.path),
+    language: keepString(current.language, response.language),
+    commitSha: keepString(current.commitSha, response.commitSha),
     totalLines,
   };
 }
 
-export function mergeGraphTextPage(
+export function mergeFileSourcePage(
   current: FileTextState,
-  response: GraphTextResponse,
+  response: FileSourceResponse,
   requested: GraphTextContinuation | undefined,
 ): FileTextState {
-  if (response.status !== "found") return missingPageState(current);
+  if (response.status !== "found") return nonFoundState(current, response);
   const chunkText = typeof response.text === "string" ? response.text : "";
   const base = pageBase(current, response);
   if (response.lineEnd === null && chunkText.length === 0) {
@@ -163,11 +182,11 @@ export function isMidLineContinuation(continuation?: GraphTextContinuation): boo
 
 const PATH_LANGS: Readonly<Record<string, string>> = {
   ts: "typescript",
-  tsx: "typescript",
+  tsx: "tsx",
   mts: "typescript",
   cts: "typescript",
   js: "javascript",
-  jsx: "javascript",
+  jsx: "jsx",
   mjs: "javascript",
   cjs: "javascript",
   json: "json",

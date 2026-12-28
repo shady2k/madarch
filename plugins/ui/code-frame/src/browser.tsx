@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from "react";
+import { useMemo, type ReactElement, type ReactNode } from "react";
 import {
   cn,
   type UiButtonProps,
@@ -9,7 +9,7 @@ import {
   type UiReactComponentProps,
   type UiSyntaxTokenProps,
 } from "@madarch/contract-ui";
-import { highlightCodeLines, type TokenPart } from "./highlight.ts";
+import { highlightLines, type HighlightToken } from "./highlight.ts";
 import { t } from "./messages.ts";
 
 type NormalizedLine = {
@@ -47,12 +47,20 @@ function lineValue(line: NormalizedLine): ReactNode {
   return (line.content as ReactNode) ?? line.text ?? "";
 }
 
-function renderTokens(context: UiComponentContext, value: ReactNode, parts: readonly TokenPart[] | null): ReactNode {
+function renderTokens(
+  context: UiComponentContext,
+  value: ReactNode,
+  parts: readonly HighlightToken[] | null,
+): ReactNode {
   if (!context.hasReactComponent?.("ui.syntax-token")) return value;
   const SyntaxToken = context.component<UiSyntaxTokenProps>("ui.syntax-token");
   if (parts) {
     return parts.map((part, index) => (
-      <SyntaxToken key={`${String(index)}-${part.kind}`} kind={part.kind}>
+      <SyntaxToken
+        key={`${String(index)}-${part.kind}`}
+        kind={part.kind}
+        {...(part.fontStyle ? { fontStyle: part.fontStyle } : {})}
+      >
         {part.text}
       </SyntaxToken>
     ));
@@ -83,15 +91,22 @@ function LineRows({ context, lines, lineNumbers, language, wrap }: LineRowsProps
   const widthClass = wrap ? "w-full min-w-0" : "w-max min-w-full";
   const contentClass = wrap ? "min-w-0 whitespace-pre-wrap break-all pr-1" : "shrink-0 whitespace-pre pr-3";
   const hasTokens = context.hasReactComponent?.("ui.syntax-token") === true;
-  const tokenized = hasTokens
-    ? highlightCodeLines(
-        lines.map((line) => {
-          const val = lineValue(line);
-          return typeof val === "string" ? val : "";
-        }),
-        language,
-      )
-    : [];
+  const textKey = lines
+    .map((line) => {
+      const value = lineValue(line);
+      return typeof value === "string" ? `1:${value}` : "0:";
+    })
+    .join("\0");
+  const tokenized = useMemo(
+    () =>
+      hasTokens
+        ? highlightLines(
+            textKey ? textKey.split("\0").map((entry) => (entry.startsWith("1:") ? entry.slice(2) : undefined)) : [],
+            language,
+          )
+        : [],
+    [hasTokens, language, textKey],
+  );
   return (
     <code className={cn("block", widthClass)}>
       {lines.map((line, index) => {

@@ -19,7 +19,7 @@ export function createFileUi() {
         label: t("source-block"),
         locales: sourceLocales,
         order: 10,
-        requiresAll: ["graph.text"],
+        requiresAll: ["file-source.read"],
         node: { componentId: "entity.file.source", instanceId: "file-source" },
       },
     },

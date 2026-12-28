@@ -38,9 +38,10 @@
   "rel-imports:inverse": "Incoming: Imports",
   "rel-partOf:forward": "Part of",
   "rel-partOf:inverse": "Contains part",
+  "source-binary": "Binary file cannot be displayed as source code.",
   "source-block": "Source code",
   "source-capped": "Display limit reached for this preview.",
-  "source-empty": "File text is not available in the graph.",
+  "source-empty": "Source text is unavailable in the connected repository.",
   "source-error": "Could not load file text.",
   "source-load-line-more": "Continue current line",
   "source-load-more": "Show more",
@@ -49,6 +50,7 @@
   "source-range": "Lines {from}–{to}",
   "source-range-of": "Lines {from}–{to} of {total}",
   "source-retry": "Retry",
+  "source-too-large": "File exceeds the current 1 MiB source preview limit.",
   "space": "Entities",
   "title": "File"
 }

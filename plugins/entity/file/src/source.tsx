@@ -16,54 +16,24 @@ import {
   isMidLineContinuation,
   languageFromPath,
   loadedRange,
-  mergeGraphTextPage,
-  parseGraphTextRequest,
+  mergeFileSourcePage,
+  parseFileSourceRequest,
+  type FileSourceResponse,
   type FileTextState,
   type GraphTextContinuation,
-  type GraphTextResponse,
 } from "./text-state.ts";
 
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value : undefined;
-}
-
-function readMeta(value: unknown): { readonly path?: string; readonly language?: string } {
-  const outer = record(value);
-  const entity = record(outer?.entity) ?? outer;
-  const path = nonEmptyString(entity?.path);
-  const language = nonEmptyString(entity?.language);
-  return { ...(path ? { path } : {}), ...(language ? { language } : {}) };
-}
-
-function asGraphTextResponse(value: unknown): GraphTextResponse {
+function asFileSourceResponse(value: unknown): FileSourceResponse {
   const data = record(value);
-  if (!data || data.status !== "found") return { status: "unknown" };
-  return data as unknown as GraphTextResponse;
+  if (!data) return { status: "missing" };
+  const status = data.status;
+  if (status === "found" || status === "binary" || status === "too_large" || status === "missing") {
+    return data as unknown as FileSourceResponse;
+  }
+  return { status: "missing" };
 }
 
 type SetState = (updater: (prev: FileTextState) => FileTextState) => void;
-
-function fetchFileMeta(
-  context: UiComponentContext,
-  id: string,
-  reqKey: string,
-  signal: AbortSignal,
-  setState: SetState,
-) {
-  if (!context.operations.some((op) => op.name === "file.get")) return;
-  void context.invoke("file.get", { id }, signal).then(
-    (res) => {
-      if (signal.aborted) return;
-      const meta = readMeta(res);
-      setState((prev) =>
-        prev.requestKey !== reqKey
-          ? prev
-          : { ...prev, path: meta.path ?? prev.path, language: meta.language ?? prev.language },
-      );
-    },
-    () => undefined,
-  );
-}
 
 function fetchTextPage(
   context: UiComponentContext,
@@ -74,11 +44,11 @@ function fetchTextPage(
   setState: SetState,
   isMore: boolean,
 ) {
-  void context.invoke("graph.text", parseGraphTextRequest(id, next), signal).then(
+  void context.invoke("file-source.read", parseFileSourceRequest(id, next), signal).then(
     (res) => {
       if (signal.aborted) return;
       setState((prev) =>
-        prev.requestKey !== reqKey ? prev : mergeGraphTextPage(prev, asGraphTextResponse(res), next),
+        prev.requestKey !== reqKey ? prev : mergeFileSourcePage(prev, asFileSourceResponse(res), next),
       );
     },
     () => {
@@ -129,14 +99,13 @@ function useFileText(context: UiComponentContext, id: string | undefined) {
     const ctrl = new AbortController();
     const signal = AbortSignal.any([context.signal, ctrl.signal]);
     setState(createLoadingState(reqKey));
-    fetchFileMeta(context, id, reqKey, signal, setState);
     fetchTextPage(context, id, reqKey, undefined, signal, setState, false);
     return () => {
       ctrl.abort();
       loadMoreRef.current?.abort();
       loadMoreRef.current = null;
     };
-  }, [context.invoke, context.operations, context.signal, id, reqKey, retryTick]);
+  }, [context.invoke, context.signal, id, reqKey, retryTick]);
 
   const loadMore = useLoadMoreAction(context, id, reqKey, state, loadMoreRef, setState);
   const retry = useCallback(() => {
@@ -192,8 +161,22 @@ function SourceStatus({
 }): ReactElement | null {
   if (state.status === "loading") return <SourceLoading context={context} />;
   if (state.status === "error") return <SourceError context={context} onRetry={onRetry} />;
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  if (state.status === "binary") {
+    return (
+      <div data-source-state="binary">
+        <Alert variant="default">{t("source-binary")}</Alert>
+      </div>
+    );
+  }
+  if (state.status === "too_large") {
+    return (
+      <div data-source-state="too_large">
+        <Alert variant="default">{t("source-too-large")}</Alert>
+      </div>
+    );
+  }
   if (state.status === "empty") {
-    const Alert = context.component<UiAlertProps>("ui.alert");
     return (
       <div data-source-state="empty">
         <Alert variant="default">{t("source-empty")}</Alert>
@@ -284,7 +267,7 @@ export default function FileSourceComponent({ context }: UiReactComponentProps):
     );
   }
   const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
-  const language = state.language ?? languageFromPath(state.path);
+  const language = languageFromPath(state.path) ?? state.language;
   const title = state.path ?? language;
   return (
     <section data-region="file-source" data-source-state="ready">
