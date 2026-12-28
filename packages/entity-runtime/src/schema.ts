@@ -1,3 +1,5 @@
+import { entityBaseAttributes, type EntityDependencies, type EntityDependency } from "@madarch/contract-operations";
+import { resolvePresentation } from "./body-fields.ts";
 import { isRecord, type RecordData } from "./graph.ts";
 type FieldType = keyof typeof types;
 interface Field {
@@ -6,14 +8,17 @@ interface Field {
   readonly technical?: true;
   readonly nullable?: boolean;
   readonly values?: readonly string[];
+  readonly recordFields?: Readonly<Record<string, Field>>;
 }
 export interface KeyEdge {
   readonly role: string;
   readonly relationType: string;
+  readonly legacyRelationTypes?: readonly string[];
   readonly side: "from" | "to";
   readonly target: string;
   readonly optional?: boolean;
   readonly requiredForFill?: true;
+  readonly linkable?: true;
 }
 export interface RelationEndpointValueRule {
   readonly from?: Readonly<Record<string, readonly string[]>>;
@@ -37,7 +42,7 @@ export interface RelationRules {
   readonly endpointValues?: Readonly<Record<string, RelationEndpointValueRule>>;
 }
 type Collection = NonNullable<import("@madarch/contract-operations").OperationDescriptor["collection"]>;
-export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix"> {
+export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix" | "labelListFields"> {
   readonly prefix: string;
   readonly catalogId: string;
   readonly kind: string;
@@ -48,8 +53,10 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly fields: Readonly<Record<string, Field>>;
   readonly key: readonly string[];
   readonly legacyUnscopedId?: true;
+  readonly unscopedKey?: true;
   readonly idempotentCreate?: true;
   readonly legacyKey?: readonly string[];
+  readonly dag?: "root" | "dependencies";
   readonly keyEdge?: KeyEdge;
   readonly pathProjection?: { readonly path: string; readonly measures?: readonly string[] };
   readonly relations: RelationRules;
@@ -66,6 +73,7 @@ const types = {
   integer: (v: unknown) => Number.isSafeInteger(v),
   bigint: (v: unknown) => Number.isSafeInteger(v) || (typeof v === "string" && /^-?\d+$/.test(v)),
   boolean: (v: unknown) => typeof v === "boolean",
+  "record-list": (v: unknown) => Array.isArray(v) && v.every(isRecord),
   "text-list": (v: unknown) => Array.isArray(v) && v.every((i: unknown) => typeof i === "string"),
 };
 export const record = (v: unknown): RecordData => {
@@ -114,10 +122,25 @@ const NORM_EV = ["source", "path", "lineStart", "lineEnd", "commitSha", "digest"
 const norm = (v: unknown): unknown => (isRecord(v) && isEv(v) ? NORM_EV.map((k) => v[k]) : (v ?? null));
 export const sameProps = (a: RecordData, b: RecordData, ks: readonly string[]) =>
   ks.every((k) => k === "validFrom" || k === "verifiedAt" || JSON.stringify(norm(a[k])) === JSON.stringify(norm(b[k])));
-const validVal = (f: Field, v: unknown) =>
-  v === null ? f.nullable === true : (!f.values || (typeof v === "string" && f.values.includes(v))) && types[f.type](v);
-function requireFields({ fields: rules, key }: EntitySchema, fields: RecordData): RecordData {
-  const missing = Object.keys(rules).find((n) => !rules[n]?.nullable && !Object.hasOwn(fields, n));
+const validVal = (f: Field, v: unknown): boolean =>
+  v === null
+    ? f.nullable === true
+    : (!f.values || (typeof v === "string" && f.values.includes(v))) &&
+      types[f.type](v) &&
+      (!f.recordFields ||
+        (Array.isArray(v) &&
+          v.every(
+            (row: unknown) =>
+              isRecord(row) &&
+              Object.keys(row).every((key) => Object.hasOwn(f.recordFields ?? {}, key)) &&
+              Object.entries(f.recordFields ?? {}).every(([key, field]) =>
+                row[key] === undefined ? field.nullable === true : validVal(field, row[key]),
+              ),
+          )));
+function requireFields({ fields: rules, key, idPrefix }: EntitySchema, fields: RecordData): RecordData {
+  const missing = Object.keys(rules).find(
+    (n) => !rules[n]?.nullable && !(n === "identifier" && idPrefix !== undefined) && !Object.hasOwn(fields, n),
+  );
   if (missing !== undefined) throw new Error(`Missing field: ${missing}`);
   for (const n of key) string(fields[n]);
   return fields;
@@ -133,7 +156,7 @@ export function validateFields(s: EntitySchema, fields: RecordData, patch: boole
   }
   return patch ? fields : requireFields(s, fields);
 }
-const SYSTEM = "id entityType version createdAt updatedAt updatedBy";
+const SYSTEM = "id entityType version createdAt updatedAt createdBy updatedBy";
 const RESERVED = new Set(
   `${SYSTEM} requestId ownerId ownerEvidence requiredRelations evidence validFrom producerId fillMode`.split(" "),
 );
@@ -169,9 +192,14 @@ function checkRelations(r: RelationRules): void {
   }
   checkEndpointValues(r.endpointValues);
 }
-function checkKeyFields({ legacyKey: lk, keyEdge, pathProjection, fields }: EntitySchema): void {
+function checkLegacyKey(lk: EntitySchema["legacyKey"], keyEdge: KeyEdge | undefined): void {
   if (lk !== undefined && (!lk.length || new Set(lk).size !== lk.length || keyEdge))
     throw new Error("Invalid legacyKey");
+}
+function checkKeyFields({ legacyKey: lk, keyEdge, unscopedKey, pathProjection, fields }: EntitySchema): void {
+  checkLegacyKey(lk, keyEdge);
+  if (keyEdge?.linkable && (!keyEdge.optional || !unscopedKey))
+    throw new Error("Only optional unscoped keyEdge can be linkable");
   if (pathProjection && fields[string(pathProjection.path)]?.type !== "path") throw new Error("Invalid path field");
 }
 const validOwnerRule = (key: KeyEdge | undefined, relation: string | undefined) =>
@@ -192,9 +220,15 @@ function checkRequired(s: EntitySchema) {
       throw new Error(`Invalid required relation: ${type}`);
   }
 }
+function checkIdPrefix(s: EntitySchema): void {
+  if (s.idPrefix === undefined) return;
+  if (!/^[A-Z][A-Z0-9]*$/.test(s.idPrefix)) throw new Error(`Invalid idPrefix: ${s.idPrefix}`);
+  if (s.fields.identifier?.type !== "text") throw new Error("idPrefix requires a text identifier field");
+}
 export function validateSchema(s: EntitySchema): EntitySchema {
   if (![s.key.length, /^[a-z][a-z0-9-]*$/.test(s.prefix), new Set(s.key).size === s.key.length].every(Boolean))
     throw new Error("Invalid entity");
+  checkIdPrefix(s);
   checkKeyFields(s);
   const keys = [...s.key, ...(s.legacyKey ?? [])];
   for (const f of [...keys, s.titleField, s.summaryField ?? s.titleField, ...(s.listColumns ?? [])])
@@ -204,9 +238,33 @@ export function validateSchema(s: EntitySchema): EntitySchema {
   checkRequired(s);
   return s;
 }
+export function describeDependencies(s: Pick<EntitySchema, "keyEdge" | "relations">): EntityDependencies {
+  const dependencies: EntityDependency[] = [];
+  const edge = s.keyEdge;
+  if (edge && (!edge.optional || edge.requiredForFill))
+    dependencies.push({
+      relationType: edge.relationType,
+      role: edge.role,
+      targets: [edge.target],
+      requiredForFillOnly: Boolean(edge.optional),
+    });
+  for (const [relationType, rule] of Object.entries(s.relations.required ?? {}))
+    dependencies.push({
+      relationType,
+      role: relationType,
+      targets: typeof rule.target === "string" ? [rule.target] : rule.target,
+      requiredForFillOnly: false,
+    });
+  return { root: !dependencies.length, dependencies };
+}
 export const schemaView = (s: EntitySchema) =>
   Object.freeze({
     ...structuredClone(s),
+    dag: describeDependencies(s),
+    baseAttributes: entityBaseAttributes,
+    individualAttributes: Object.keys(s.fields).filter(
+      (name) => name !== s.titleField && name !== s.summaryField && !(s.idPrefix && name === "identifier"),
+    ),
     pluginId: `system.entity.${s.prefix}`,
     entityType: s.prefix,
     owner: s.prefix,
@@ -214,6 +272,7 @@ export const schemaView = (s: EntitySchema) =>
     translatableFields: Object.keys(s.fields).filter((k) => s.fields[k]?.translatable),
     fieldRules: structuredClone(s.fields),
     fields: Object.keys(s.fields),
+    presentation: resolvePresentation(s),
     content: { field: s.titleField, format: "text" },
     navigation: { label: s.menu, collection: s.prefix },
   });

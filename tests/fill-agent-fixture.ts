@@ -1,3 +1,4 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import {
   aiFor,
   aiProvider,
@@ -126,7 +127,12 @@ const grantsOf = (hasWs: boolean) => ({
   "platform.ai": { read: [aiStore, MOCK_DRIVER], provide: [AGENT_AI] },
   "graph-storage-memory": { read: [], provide: [graphStorage] },
   "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-  ...Object.fromEntries(act.map(([p, t]) => [`system.entity.${p}`, { read: [graph], provide: [t] }])),
+  ...Object.fromEntries(
+    act.map(([, , create]) => {
+      const { manifest } = create({ resolveScope: scopeOf, now: NOW });
+      return [manifest.id, { read: [graph], provide: manifest.provides }];
+    }),
+  ),
   "fill.repo": { read: [], provide: [fillRepo] },
   "fill.markdown": { read: [], provide: [fillMarkdown] },
   "fill.db-schema": { read: [], provide: [fillDbSchema] },
@@ -237,6 +243,7 @@ export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
       ...fillPlugins(ws.lang, settings.wrapAgent),
     ],
     grants: grantsOf(ws.has),
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
   return { kernel, host };
 }

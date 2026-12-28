@@ -1,12 +1,12 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "dependencies",
   prefix: "directory",
   catalogId: "local.directory",
   kind: "code.directory",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "directory-",
   titleField: "path",
   fields: {
     path: {
@@ -19,8 +19,6 @@ export const schema = {
     relationType: "code.directory-repository",
     side: "from",
     target: "repository",
-    optional: true,
-    requiredForFill: true,
   },
   relations: {
     out: ["contains", "code.directory.contains", "code.contains", "code.directory-repository"],

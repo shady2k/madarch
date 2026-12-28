@@ -1,5 +1,5 @@
 import { t } from "./messages.ts";
-import { useEffect, useRef, type ReactElement } from "react";
+import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import {
   cn,
   record,
@@ -52,10 +52,41 @@ function RenderedBlock({
     const options: UiRenderOptions | undefined = interactive
       ? { onActivate: (binding) => activationRef.current?.(binding) }
       : undefined;
-    if (ref.current) ref.current.replaceChildren(renderBlock(format, source, options));
+    const block = renderBlock(format, source, options);
+    if (format === "markdown" && block.tagName === "PRE") {
+      block.className = "m-0 whitespace-pre-wrap break-words font-sans text-body text-ink";
+    }
+    ref.current?.replaceChildren(block);
   }, [format, source, renderBlock, interactive]);
 
   return <div ref={ref} className="ui-reading-content reading" data-compact={compact || undefined} />;
+}
+
+function ReadingBody({
+  context,
+  format,
+  source,
+  compact,
+  onActivate,
+  children,
+}: {
+  readonly context: UiReactComponentProps["context"];
+  readonly format: string;
+  readonly source: string;
+  readonly compact: boolean;
+  readonly onActivate: UiReadingContentProps["onActivate"];
+  readonly children: ReactNode;
+}): ReactElement {
+  if (children !== undefined && children !== null) return <div className="min-w-0">{children}</div>;
+  return (
+    <RenderedBlock
+      format={format}
+      source={source}
+      renderBlock={context.renderBlock}
+      compact={compact}
+      onActivate={onActivate}
+    />
+  );
 }
 
 function TocSidebar({ toc }: { readonly toc: readonly TocItem[] }): ReactElement | null {
@@ -93,13 +124,9 @@ export default function ReadingContentComponent({
   const toc = parseToc(input.toc ?? record(context.data)?.toc);
   return (
     <div className={cn("ui-reading-layout", toc.length > 0 && "grid grid-cols-1 gap-6 lg:grid-cols-[1fr_14rem]")}>
-      <RenderedBlock
-        format={format}
-        source={source}
-        renderBlock={context.renderBlock}
-        compact={compact}
-        onActivate={props?.onActivate}
-      />
+      <ReadingBody context={context} format={format} source={source} compact={compact} onActivate={props?.onActivate}>
+        {input.children as ReactNode}
+      </ReadingBody>
       <TocSidebar toc={toc} />
     </div>
   );

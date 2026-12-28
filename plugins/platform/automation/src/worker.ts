@@ -136,7 +136,10 @@ async function consumeTranslation(w: Worker, job: Delivery, signal: AbortSignal)
   if (!w.translate) return;
   const sourceTopic = job.event.sourceTopic;
   if (w.broker.eventAvailable && (!sourceTopic || !w.broker.eventAvailable(sourceTopic, job.event.workspaceId))) return;
-  await w.translate(job.event, AbortSignal.any([signal, w.context.signal]), w.scoped);
+  const result = await w.translate(job.event, AbortSignal.any([signal, w.context.signal]), w.scoped);
+  if (sourceTopic === "graph.batch.committed" && ["failed", "partial", "unknown"].includes(result)) {
+    throw new Error(`Batch translation must retry: ${result}`);
+  }
 }
 
 async function consumeRun(w: Worker, job: Delivery, signal: AbortSignal, attempt: number): Promise<void> {
