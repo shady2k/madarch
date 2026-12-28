@@ -10,6 +10,7 @@ export const useCasePrimaryActor = {
 export const schema = {
   dag: "dependencies",
   prefix: "use-case",
+  sources: ["omg.uml.2.5.1"],
   catalogId: "local.use-case",
   kind: "doc.use-case",
   title: t("title"),

@@ -20,6 +20,14 @@ export const catalogSources = {
     kind: "defined",
     internal: true,
   },
+  "omg.uml.2.5.1": {
+    publisher: "OMG",
+    document: "Unified Modeling Language",
+    version: "2.5.1",
+    locator: "Chapter 18 — Use Cases",
+    url: "https://www.omg.org/spec/UML/2.5.1",
+    kind: "adapted",
+  },
   "iso.29148.2018": {
     publisher: "ISO/IEC/IEEE",
     document: "Systems and software engineering — Life cycle processes — Requirements engineering",
