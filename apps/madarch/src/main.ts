@@ -19,7 +19,6 @@ import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
 import { collectPrebuiltUi, webForServe } from "./web.ts";
-import { uiPluginIds } from "./web-plugins.ts";
 import { builtinCatalogOption } from "./catalog-macro.ts" with { type: "macro" };
 import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
@@ -108,7 +107,7 @@ const postgresPlugins = (pgUrl: string | undefined, live: boolean) =>
   pgUrl
     ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(live), createLocalAuth()]
     : [];
-async function ensureWorkspaceDefaults(kernel: AppKernel): Promise<void> {
+export async function ensureWorkspaceDefaults(kernel: AppKernel): Promise<void> {
   try {
     await kernel.use(operations, async (api) => {
       for (const name of ["data-query.ensure-defaults", "automation.rule.ensure-defaults"]) {
@@ -143,28 +142,20 @@ function composeWeb(
   serve: boolean,
   getKernel: () => AppKernel,
   host: Host,
-  enabled: (workspace: string, id: string) => boolean,
+  composition: ReturnType<typeof buildRuntimeWiring>["composition"],
   pg: boolean,
   activeTemplate: () => string | undefined,
 ) {
-  const isUiSlotEnabled = (owner: string): boolean => {
-    const id = uiPluginIds.get(owner);
-    const ws = host.current().workspaceId;
-    return !id || !ws || enabled(ws, id);
-  };
   return webForServe(
     serve,
     COMPILED_WEB,
     getKernel,
     (l) => host.subscribe(l),
-    isUiSlotEnabled,
+    (slotOwner) => composition.web.isUiSlotEnabled(slotOwner),
     host,
     pg,
-    () => enabled(host.current().workspaceId, "mcp"),
-    () => {
-      const template = activeTemplate();
-      return template && enabled(host.current().workspaceId, template) ? template : undefined;
-    },
+    () => composition.web.isMcpEnabled(),
+    () => composition.web.activeTemplate(activeTemplate()),
   );
 }
 function buildExtensionInspector(
@@ -181,7 +172,7 @@ function buildExtensionInspector(
 const authProviderOption = (enabled: boolean) =>
   enabled ? { authProvider: { token: authOperations, owner: "auth-local", prefix: "auth" } } : {};
 
-function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
+export function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
   const seed = memorySeed(host, graphMode);
@@ -196,7 +187,7 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
   const { g, start, opProvides } = runtime;
   const extra = optionalWiring(host, pgUrl, process.env, (id) => runtime.pluginEnabled(id, "webhooks"));
   const plugins = runtimePlugins(runtime, extra, serve, pgUrl);
-  const web = composeWeb(serve, getKernel, host, runtime.pluginEnabled, Boolean(pgUrl), () =>
+  const web = composeWeb(serve, getKernel, host, runtime.composition, Boolean(pgUrl), () =>
     start.workspace.template(host.current().workspaceId),
   );
   const kernel = createKernel({
@@ -290,5 +281,7 @@ async function runApp(args: readonly string[]): Promise<void> {
   }
   return serveApp(args, pgUrl, graphMode);
 }
-const cliArgs = process.argv.slice(2);
-await (isCollectUi(cliArgs) ? collectPrebuiltUi() : runApp(cliArgs));
+if (import.meta.main) {
+  const cliArgs = process.argv.slice(2);
+  await (isCollectUi(cliArgs) ? collectPrebuiltUi() : runApp(cliArgs));
+}

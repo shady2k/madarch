@@ -148,7 +148,7 @@ function AgentPolicyFields({ context, state }: { context: UiComponentContext; st
   const Input = context.component<UiInputProps>("ui.input");
   return (
     <div className="grid gap-3 lg:grid-cols-2">
-      <Field data-field-layout="compact" label={t("ai-timeout")}>
+      <Field layout="compact" label={t("ai-timeout")}>
         <Input
           type="number"
           value={state.timeout}
@@ -157,7 +157,7 @@ function AgentPolicyFields({ context, state }: { context: UiComponentContext; st
           }}
         />
       </Field>
-      <Field data-field-layout="compact" label={t("ai-turns")}>
+      <Field layout="compact" label={t("ai-turns")}>
         <Input
           type="number"
           value={state.turns}

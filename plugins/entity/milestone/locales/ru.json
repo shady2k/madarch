@@ -1,4 +1,6 @@
 {
+  "rel-inMilestone:forward": "В вехе",
+  "rel-inMilestone:inverse": "Включает фичу",
   "all-tasks": "Все задачи",
   "criteria": "Критерии готовности",
   "description": "Цели, сроки и критерии завершения",

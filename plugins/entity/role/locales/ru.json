@@ -1,4 +1,6 @@
 {
+  "rel-primaryActor:forward": "Основной актёр",
+  "rel-primaryActor:inverse": "Основной актёр для",
   "description": "Организационная или системная роль",
   "field-name": "Название",
   "field-responsibilities": "Обязанности",

@@ -38,7 +38,7 @@ export const schema = {
   },
   relations: {
     out: ["contains", "hasDistributionArtifact", "ops.release-repository"],
-    in: ["contains"],
+    in: ["deploysRelease", "contains"],
     endpoints: {
       "ops.release-repository": [["release"], ["repository"]],
     },

@@ -32,9 +32,9 @@ void test("list rows localize operations, show manual state, and filter rules by
   try {
     assert.doesNotMatch(host.textContent, /fill\.run/);
     assert.match(host.textContent, /Manual/);
-    assert.match(host.textContent, /When the source changes/);
+    assert.match(host.textContent, /On event/);
     assert.match(host.textContent, /Never run/);
-    assert.doesNotMatch(host.textContent, /Manual →/);
+    assert.match(host.textContent, /Manual → (Run fill|Запуск заполнения)/);
     assert.match(host.textContent, /Run fill|Запуск заполнения/);
     assert.equal(host.querySelectorAll('[role="switch"]').length, 2);
     const search = host.querySelector<HTMLInputElement>('input[type="search"]');

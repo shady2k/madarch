@@ -114,8 +114,7 @@ export async function writeClipboardText(source: string): Promise<boolean> {
   return copyWithFallback(source);
 }
 
-export function downloadDiagramSvg(container: HTMLElement | null, title: string): boolean {
-  const svg = container?.querySelector<SVGSVGElement>("svg");
+export function downloadDiagramSvg(svg: SVGSVGElement | null, title: string): boolean {
   if (!svg || typeof XMLSerializer === "undefined" || typeof Blob === "undefined") return false;
   const serialized = new XMLSerializer().serializeToString(svg);
   const blob = new Blob([serialized], { type: "image/svg+xml;charset=utf-8" });

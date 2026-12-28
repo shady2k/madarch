@@ -1,3 +1,4 @@
+import { localization } from "@madarch/contract-i18n";
 import { WorkflowPage } from "./workflow.tsx";
 import {
   hashHref,
@@ -30,7 +31,7 @@ import {
   type Bindings,
   type Row,
 } from "./rows.tsx";
-import { automationTableProps, useRunsView, formatDate } from "./table-view.ts";
+import { automationTableProps, useRunsView } from "./table-view.ts";
 
 type ViewProps = { readonly ctx: UiComponentContext; readonly b: Bindings; readonly page: Page };
 const hasDispatch = (ctx: UiComponentContext, op: string) =>
@@ -122,22 +123,31 @@ function ruleRowControls(
     const on = isRuleEnabled(b, source);
     return {
       ...ruleToggleProps(canUpdate, source, b, page, on, toggle),
+      subtitle: [ruleTrigger(source, b, page.eventOptions), ruleAction(source, b, ctx)].filter(Boolean).join(" → "),
       ...ruleStartActions(canStart, on, page.pending, () => {
         start(source);
       }),
     };
   };
 }
-function lastRunLabel(b: Bindings, run: Row | undefined, status: string) {
-  if (!run) return t("never-run");
-  return [statusText(b, status), formatDate(fText(run, b.runFields?.startedAt))].filter(Boolean).join(" · ");
+function ruleDate(raw: string) {
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) return "";
+  return new Intl.DateTimeFormat(localization()?.language(), { dateStyle: "short", timeStyle: "short" }).format(ms);
+}
+function ruleTiming(b: Bindings, rule: Row, run: Row | undefined) {
+  const started = ruleDate(fText(run, b.runFields?.startedAt));
+  const next = ruleDate(fText(rule, b.ruleFields?.nextRunAt));
+  return [t(isRuleEnabled(b, rule) ? "enabled" : "paused"), started, next ? `${t("next-run")} · ${next}` : ""]
+    .filter(Boolean)
+    .join(" · ");
 }
 function buildRulesView(
   ctx: UiComponentContext,
   b: Bindings,
   page: Page,
   shown: readonly Row[],
-  latest: Map<string, Row>,
+  latest: ReadonlyMap<string, Row>,
 ): UiCollectionViewProps {
   const byId = new Map(shown.map((r) => [fText(r, b.ruleFields?.id), r]));
   const rows = shown.map((row) => {
@@ -147,34 +157,37 @@ function buildRulesView(
     return {
       id,
       name: workflowTitle(row, b),
-      trigger: ruleTrigger(row, b),
-      action: ruleAction(row, b, ctx) ?? "—",
+      timing: ruleTiming(b, row, run),
+      lastRun: run ? statusText(b, status) : t("never-run"),
       variant: statusVariant(b, status),
-      lastRun: lastRunLabel(b, run, status),
-      nextRun: formatDate(fText(row, b.ruleFields?.nextRunAt)) || "—",
     };
   });
-  return automationTableProps(
-    b,
-    page,
-    "automation-rules",
-    "automation-rule",
-    ["name", "trigger", "action", "lastRun", "nextRun"],
-    rows,
-    ruleRowControls(ctx, b, page, byId),
-    "lastRun",
-  );
+  return {
+    ...automationTableProps(
+      b,
+      page,
+      "automation-rules",
+      "automation-rule",
+      ["name", "timing", "lastRun"],
+      rows,
+      ruleRowControls(ctx, b, page, byId),
+      "lastRun",
+    ),
+    compact: false,
+    summaryList: true,
+    statusIcons: false,
+  };
 }
 function Items({
   ctx,
   b,
   page,
   shown,
-  runs,
-}: ViewProps & { readonly shown: readonly Row[]; readonly runs: readonly Row[] }) {
+  latest,
+}: ViewProps & { readonly shown: readonly Row[]; readonly latest: ReadonlyMap<string, Row> }) {
   const CollectionView = ctx.component<UiCollectionViewProps>("ui.collection-view");
   const runProps = useRunsView(ctx, b, page, page.tab === "runs" ? shown : [], cancelRun(b, page));
-  const viewProps = page.tab === "rules" ? buildRulesView(ctx, b, page, shown, latestRuns(runs, b)) : runProps;
+  const viewProps = page.tab === "rules" ? buildRulesView(ctx, b, page, shown, latest) : runProps;
   return <CollectionView {...viewProps} />;
 }
 function ListBody({
@@ -182,11 +195,15 @@ function ListBody({
   b,
   page,
   shown,
-  runs,
+  latest,
   reset,
-}: ViewProps & { readonly shown: readonly Row[]; readonly runs: readonly Row[]; readonly reset: () => void }) {
+}: ViewProps & {
+  readonly shown: readonly Row[];
+  readonly latest: ReadonlyMap<string, Row>;
+  readonly reset: () => void;
+}) {
   if (!shown.length) return <EmptyState context={ctx} tab={page.tab} filtered reset={reset} />;
-  return <Items ctx={ctx} b={b} page={page} shown={shown} runs={runs} />;
+  return <Items ctx={ctx} b={b} page={page} shown={shown} latest={latest} />;
 }
 function Rows({ ctx, b, page }: ViewProps) {
   const data = page.data;
@@ -199,7 +216,8 @@ function Rows({ ctx, b, page }: ViewProps) {
     page.setFilter(false);
   };
   if (!all.length) return <EmptyState context={ctx} tab={page.tab} filtered={false} reset={reset} />;
-  const shown = all.filter((row) => visible(row, page, b, ctx));
+  const latest = latestRuns(data.runs, b);
+  const shown = all.filter((row) => visible(row, page, b, ctx, latest));
   const FilterBar = ctx.component("ui.filter-bar");
   const count = t("count", { shown: String(shown.length), total: String(all.length) });
   return (
@@ -207,6 +225,8 @@ function Rows({ ctx, b, page }: ViewProps) {
       <FilterBar
         collapsible
         placeholder={isRule ? t("find-rule") : t("find-run")}
+        searchLabel={isRule ? t("search") : undefined}
+        searchHelp={isRule ? t("find-rule-help") : undefined}
         query={page.query}
         onChange={(n: { query: string }) => {
           page.setQuery(n.query);
@@ -218,7 +238,7 @@ function Rows({ ctx, b, page }: ViewProps) {
           page.setFilter(!page.filter);
         }}
       />
-      <ListBody ctx={ctx} b={b} page={page} shown={shown} runs={data.runs} reset={reset} />
+      <ListBody ctx={ctx} b={b} page={page} shown={shown} latest={latest} reset={reset} />
     </>
   );
 }

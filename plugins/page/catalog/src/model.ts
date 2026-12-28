@@ -186,8 +186,9 @@ function opEntryLabel(op: OpDesc, prefix: string): string {
 function buildRelationTypeIndex(
   ops: readonly OpDesc[],
   schemas: readonly (Record<string, unknown> | undefined)[],
+  extraTypeLabels?: ReadonlyMap<string, string>,
 ): RelationTypeIndex {
-  const labels = new Map<string, string>();
+  const labels = new Map<string, string>(extraTypeLabels);
   const outByRel = new Map<string, Set<string>>();
   const inByRel = new Map<string, Set<string>>();
   for (let i = 0; i < ops.length; i += 1) {
@@ -241,6 +242,7 @@ function toEntry(
 export async function loadCatalogEntries(
   context: UiComponentContext,
   config: CatalogBindings = {},
+  extraTypeLabels?: ReadonlyMap<string, string>,
 ): Promise<readonly CatalogEntry[]> {
   const ops = context.operations.filter((op) => op.collection && op.name.endsWith(".list"));
   const sources = relationSources(ops);
@@ -252,7 +254,7 @@ export async function loadCatalogEntries(
     loadQueryHrefs(context.operations, context.invoke, context.signal),
     Promise.all(ops.map((op) => fetchSchema(context, op))),
   ]);
-  const typeIndex = buildRelationTypeIndex(ops, schemas);
+  const typeIndex = buildRelationTypeIndex(ops, schemas, extraTypeLabels);
   const items = ops.map((op, index) =>
     toEntry(op, counts.get(op.name), schemas[index], config, sources, queryHrefs.get(op.name), typeIndex),
   );

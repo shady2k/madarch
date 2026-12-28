@@ -46,7 +46,13 @@ export default function AutomationWorkspacePlugin({
       data-testid={raw.testId ?? "automation-workspace"}
       className={cn("ui-automation-workspace mx-auto w-full min-w-0", raw.className)}
     >
-      <PageHeader title={raw.title} {...(raw.actions ? { actions: raw.actions } : {})}>
+      <PageHeader
+        title={raw.title}
+        inlineActions
+        titleStyle="sans"
+        className="mb-0"
+        {...(raw.actions ? { actions: raw.actions } : {})}
+      >
         <WorkspaceTabs
           context={context}
           tabs={tabs}

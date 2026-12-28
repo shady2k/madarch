@@ -1,4 +1,6 @@
 {
+  "rel-deploysCommit:forward": "Deploys commit",
+  "rel-deploysCommit:inverse": "Commit deployed by",
   "description": "Recorded change to repository files with its hash, author and timestamp",
   "field-algorithm": "Algorithm",
   "field-author_date": "Author date",

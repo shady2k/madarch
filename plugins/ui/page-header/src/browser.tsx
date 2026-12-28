@@ -21,6 +21,7 @@ function titleLayout(raw: UiPageHeaderProps) {
   return cn(
     "page-heading flex w-full min-w-0 flex-wrap items-center min-[640px]:w-auto min-[640px]:flex-1",
     raw.compact ? "!gap-1" : "gap-2",
+    raw.inlineActions && "mb-0! w-auto flex-1",
     raw.titleControlBefore && "flex-nowrap items-start min-[640px]:items-center",
   );
 }
@@ -72,7 +73,7 @@ function PageHeadline({
       className={cn(
         "page-headline flex",
         raw.inlineActions
-          ? "flex-row flex-nowrap items-center justify-between"
+          ? "flex-row flex-nowrap! items-center! justify-between"
           : "flex-col items-start min-[640px]:flex-row min-[640px]:flex-wrap min-[640px]:items-center min-[640px]:justify-between",
         raw.compact ? "!gap-1" : "gap-x-3 gap-y-2",
       )}
