@@ -1,12 +1,12 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "dependencies",
   prefix: "file",
   catalogId: "spdx.file",
   kind: "code.file",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "file-",
   titleField: "path",
   fields: {
     path: {
@@ -15,10 +15,12 @@ export const schema = {
     mode: {
       type: "text",
       nullable: true,
+      technical: true,
     },
     blob: {
       type: "text",
       nullable: true,
+      technical: true,
     },
     bytes: {
       type: "bigint",
@@ -59,6 +61,7 @@ export const schema = {
     removed_at: {
       type: "timestamp",
       nullable: true,
+      technical: true,
     },
   },
   key: ["path"],
@@ -71,14 +74,15 @@ export const schema = {
   },
   relations: {
     out: ["contains", "imports", "code.writes-table", "code.file-repository"],
-    in: ["partOf", "imports", "30", "90", "365", "code.contains", "code.symbol-file", "commit"],
-    keyOnly: ["code.symbol-file"],
+    in: ["partOf", "imports", "30", "90", "365", "code.contains", "code.symbol-file", "code.test-case-file", "commit"],
+    keyOnly: ["code.symbol-file", "code.test-case-file"],
     endpoints: {
       "code.contains": [
         ["repository", "directory"],
         ["directory", "file", "gitlink"],
       ],
       "code.symbol-file": [["symbol"], ["file"]],
+      "code.test-case-file": [["test-case"], ["file"]],
       "code.writes-table": [["file", "symbol"], ["table"]],
     },
   },

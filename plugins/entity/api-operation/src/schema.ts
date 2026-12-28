@@ -1,13 +1,13 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "api-operation",
   catalogId: "local.api-operation",
   kind: "code.operation",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "op-",
   titleField: "name",
   summaryField: "summary",
   fields: {
@@ -31,5 +31,10 @@ export const schema = {
     endpoints: {
       "code.operation-contract": [["api-operation"], ["contract"]],
     },
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "summary", format: "markdown" }],
   },
 } as const;

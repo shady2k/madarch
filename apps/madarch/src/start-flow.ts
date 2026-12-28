@@ -9,7 +9,7 @@ import { createMarketplace, marketplaceOperations } from "@madarch/plugin-market
 import { createMarketplaceStorage } from "@madarch/plugin-marketplace-storage";
 import { createNetwork } from "@madarch/plugin-network";
 import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
-import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
+import { presetViews } from "./entities.ts";
 import { createWorkspaceStorage } from "@madarch/plugin-workspace-storage";
 import type { Host } from "./host.ts";
 
@@ -97,8 +97,7 @@ type StartOptions = {
   initializeWorkspace?: (() => Promise<void>) | undefined;
   policy?: Parameters<typeof createWorkspace>[0]["policy"];
 };
-const navigationDefaults = (template: string | undefined) =>
-  template === PRODUCT_MANAGEMENT_PRESET.id ? PRODUCT_MANAGEMENT_PRESET.views.navigation : undefined;
+const navigationDefaults = (template: string | undefined) => presetViews(template)?.navigation;
 
 export function buildStartWiring(
   host: Host,

@@ -1,5 +1,6 @@
 import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
+export { eventRelation, isRelation } from "./event-relation.ts";
 export { GRAPH_EVENTS } from "./events.ts";
 
 /** graphId is the isolation boundary. */
@@ -32,6 +33,8 @@ export interface Query {
   readonly includeJustifications?: boolean;
   /** Return only items matching these justification IDs when provided. */
   readonly ids?: readonly string[];
+  /** Return only items whose justification ID starts with this prefix when provided. */
+  readonly idPrefix?: string;
   /** Restrict results to node facts with an exact entity type. */
   readonly nodeType?: string;
   /** Restrict results to edge facts whose fromId or toId equals this node ID. */
@@ -39,6 +42,8 @@ export interface Query {
   /** Restrict results to node facts whose trimmed string fields match all predicates. */
   readonly nodeFields?: readonly { readonly field: string; readonly value: string; readonly ignoreCase?: boolean }[];
 }
+export const GRAPH_DEFAULT_LIMIT = 100;
+export const GRAPH_MAX_LIMIT = 500;
 export interface Page {
   readonly items: readonly unknown[];
   readonly cursor?: string;
@@ -49,7 +54,7 @@ interface GraphEventQuery {
   readonly entityType?: string | undefined;
   readonly entityId?: string | undefined;
   readonly search?: string | undefined;
-  readonly category?: "changes" | "errors" | "technical" | "all" | undefined;
+  readonly category?: "changes" | "runs" | "errors" | "technical" | "all" | undefined;
   readonly outcome?: "success" | "error" | "in-progress" | undefined;
   readonly runId?: string | undefined;
   readonly actor?: string | undefined;
@@ -57,6 +62,7 @@ interface GraphEventQuery {
   readonly until?: string | undefined;
   readonly since?: string | undefined;
   readonly cursor?: string | undefined;
+  readonly afterSnapshot?: string | undefined;
   readonly limit?: number | undefined;
 }
 interface GraphEventEntry {
@@ -68,6 +74,9 @@ interface GraphEventEntry {
   readonly actor?: string;
   readonly audit?: Audit;
   readonly summary?: string;
+  /** Internal dispatch hint; not included in the event payload. */
+  readonly translationChanged?: boolean;
+  readonly changedTextFields?: readonly string[];
   readonly payload: unknown;
   readonly occurredAt: string;
 }
@@ -77,11 +86,14 @@ interface GraphEventRecord extends GraphEventEntry {
 interface GraphEventPage {
   readonly items: readonly GraphEventRecord[];
   readonly cursor?: string;
+  readonly snapshot?: string;
+  readonly total?: number;
 }
 /** Machine-readable result of Graph.apply: rolled_back before COMMIT, committed after confirmation,
  * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */
 export interface ApplyOutcome {
   readonly outcome: "rolled_back" | "committed" | "unknown";
+  readonly reason?: "unconfirmed_statement";
   readonly conflict?: "version" | "relations" | "placement" | "source" | "overlay";
   readonly value?: { readonly entity: unknown; readonly unchanged?: true };
 }
@@ -107,6 +119,9 @@ export interface GraphTransaction {
   /** Compatibility check for stores that cannot enumerate edges; insufficient for revoking a key edge. */
   hasLiveEdges?(id: string, at: string): Promise<boolean>;
   orderedEdges?(id: string, relationType: string, incoming: boolean): Promise<readonly Justification[]>;
+  read?(): Promise<readonly Justification[]>;
+  readNodes?(nodeType: string, fields?: Query["nodeFields"]): Promise<readonly Justification[]>;
+  readEdges?(endpointId: string): Promise<readonly Justification[]>;
   getByIds(ids: readonly string[]): Promise<readonly Justification[]>;
   upsert(items: readonly Justification[]): Promise<void>;
   receipt(requestId: string): Promise<string | undefined>;
@@ -133,12 +148,19 @@ export interface GraphStorage {
   ): Promise<ReadonlyMap<string, number> | undefined>;
   readNodes?(
     scope: Scope,
-    nodeType: string,
+    nodeType: string | undefined,
     signal: AbortSignal,
     nodeFields?: Query["nodeFields"],
+    page?: { readonly limit: number; readonly afterId?: string },
   ): Promise<readonly Justification[]>;
   readEdges?(scope: Scope, endpointId: string, signal: AbortSignal): Promise<readonly Justification[]>;
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;
+  getByIdPrefix?(
+    scope: Scope,
+    prefix: string,
+    signal: AbortSignal,
+    page?: { readonly limit: number; readonly afterId?: string; readonly at?: number },
+  ): Promise<readonly Justification[]>;
   listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
 }
 /** Owner prepares a batch from current facts under the graph's write lock. */
@@ -159,6 +181,8 @@ interface OverlayCondition {
   readonly overlay: { readonly l: string; readonly s: number; readonly r: number; readonly f: Record<string, unknown> };
 }
 export interface Graph {
+  /** Execute graph operations as one unit. A rejected callback rolls back all enclosed writes. */
+  atomic?(scope: Scope, signal: AbortSignal, work: () => Promise<void>): Promise<ApplyOutcome>;
   /** Before COMMIT is passed to the driver, cancellation rolls back and returns { outcome: "rolled_back" }.
    * Confirmed commit returns { outcome: "committed" }. If confirmation is lost after COMMIT is sent,
    * return { outcome: "unknown" } (not cancelled). */
@@ -208,6 +232,7 @@ export const graphStorage: ServiceToken<GraphStorage> = {
       readNodes: { 2: "signal" },
       readEdges: { 2: "signal" },
       getByIds: { 2: "signal" },
+      getByIdPrefix: { 2: "signal" },
       listEvents: { 2: "signal" },
     },
   },
@@ -218,6 +243,7 @@ export const graph: ServiceToken<Graph> = {
   contract: {
     requiredMethods: ["apply", "read"],
     controls: {
+      atomic: { 1: "signal", 2: "callback" },
       apply: { 3: "signal", 5: ["prepare"] },
       read: { 2: "signal" },
       countNodes: { 3: "signal" },

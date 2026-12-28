@@ -37,6 +37,41 @@ function translationAuthority(
   };
 }
 
+function schemaKind(payload: TranslateEvent["payload"], prefixes: readonly string[]) {
+  if (!payload || typeof payload !== "object" || !("entityType" in payload)) return undefined;
+  const kind = payload.entityType;
+  return typeof kind === "string" && prefixes.includes(kind) ? kind : undefined;
+}
+
+function includesDeclaredField(result: unknown, fields: readonly string[]) {
+  if (!result || typeof result !== "object" || !("translatableFields" in result)) return false;
+  const declared = result.translatableFields;
+  return Array.isArray(declared) && fields.some((field) => declared.includes(field));
+}
+
+export function translationEligibility(host: Host, prefixes: readonly string[]) {
+  const create: NonNullable<Parameters<typeof createQueuedAutomation>[5]> =
+    (scoped) => async (event, fields, signal) => {
+      const access = triggerAccess(host, event);
+      const kind = schemaKind(event.payload, prefixes);
+      if (!access || !kind || !fields.length) return false;
+      const name = `${kind}.schema`;
+      const revoked = new AbortController();
+      const result = await scoped.invoke(
+        translationAuthority(access.workspaceId, access.principalId, event.id, [name], []),
+        access.permissions,
+        name,
+        {},
+        signal,
+        () => {
+          revoked.abort();
+        },
+      );
+      return !revoked.signal.aborted && includesDeclaredField(result, fields);
+    };
+  return create;
+}
+
 export function createTranslationTrigger(host: Host, entityPrefixes: readonly string[]): TranslateFn {
   const reads = [
     "workspace.translation-settings",

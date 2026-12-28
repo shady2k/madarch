@@ -14,12 +14,41 @@ interface SavedCatalogState {
   readonly menuOpen: boolean;
 }
 
+const LIVE_DEBOUNCE_MS = 200;
+
+function useLiveRefreshTick(subscribeEvent: UiComponentContext["subscribeEvent"], signal: AbortSignal): number {
+  const [liveTick, setLiveTick] = useState(0);
+  useEffect(() => {
+    if (!subscribeEvent) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (signal.aborted) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!signal.aborted) setLiveTick((n) => n + 1);
+      }, LIVE_DEBOUNCE_MS);
+    };
+    const offCounts = subscribeEvent("graph.counts.live", "1.0.0", (payload) => {
+      if (typeof record(payload)?.revision === "string") schedule();
+    });
+    const offFill = subscribeEvent("fill.changed", "1.0.0", schedule);
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      offFill();
+      offCounts();
+    };
+  }, [subscribeEvent, signal]);
+  return liveTick;
+}
+
 export function useCatalogData(context: UiComponentContext, config?: CatalogBindings) {
   const [data, setData] = useState<{
     context: UiComponentContext;
     entries?: readonly CatalogEntry[];
     plugins?: Awaited<ReturnType<typeof loadPlugins>>;
   }>();
+  const liveTick = useLiveRefreshTick(context.subscribeEvent, context.signal);
   useEffect(() => {
     let active = true;
     void Promise.all([loadCatalogEntries(context, config), loadPlugins(context)]).then(
@@ -34,7 +63,7 @@ export function useCatalogData(context: UiComponentContext, config?: CatalogBind
     return () => {
       active = false;
     };
-  }, [context, config]);
+  }, [context, config, liveTick]);
   return data?.context === context ? data : undefined;
 }
 
