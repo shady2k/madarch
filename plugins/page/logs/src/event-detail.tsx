@@ -131,17 +131,65 @@ function EventLinks({ context, event, item, names }: EventLinksProps) {
   );
 }
 
-function EventPayload({ context, event }: { context: UiComponentContext; event: EventItem }): ReactElement {
-  const source = JSON.stringify(event, null, 2);
+function CodeBlock({
+  context,
+  code,
+  title,
+}: {
+  context: UiComponentContext;
+  code: string;
+  title: string;
+}): ReactElement {
   if (context.hasReactComponent?.("ui.code-frame")) {
     const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
-    return <CodeFrame code={source} title={t("technical-json")} language="json" />;
+    return <CodeFrame code={code} title={title} language="json" />;
   }
   if (context.hasReactComponent?.("ui.technical-text")) {
     const TechnicalText = context.component<UiTechnicalTextProps>("ui.technical-text");
-    return <TechnicalText className="max-w-full p-3">{source}</TechnicalText>;
+    return <TechnicalText className="max-w-full p-3">{code}</TechnicalText>;
   }
-  return <pre className="m-0 max-w-full overflow-x-auto p-3 font-mono text-code">{source}</pre>;
+  return <pre className="m-0 max-w-full overflow-x-auto p-3 font-mono text-code">{code}</pre>;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${String(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+const truncatedNotice = (originalBytes: unknown) =>
+  t("response-truncated").replace("{size}", typeof originalBytes === "number" ? formatBytes(originalBytes) : "—");
+
+function receiptResponseMeta(event: EventItem): { code: string; notice?: string } | null {
+  if (event.topic !== "operation.receipt") return null;
+  const response = record(record(event.payload)?.response);
+  if (!response || !Object.hasOwn(response, "body")) return null;
+  const truncated = response.truncated === true;
+  const code = truncated && typeof response.body === "string" ? response.body : JSON.stringify(response.body, null, 2);
+  return truncated ? { code, notice: truncatedNotice(response.originalBytes) } : { code };
+}
+
+export function ResponseCard({
+  context,
+  event,
+}: {
+  context: UiComponentContext;
+  event: EventItem;
+}): ReactElement | null {
+  const meta = receiptResponseMeta(event);
+  if (!meta) return null;
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  return (
+    <section className="flex min-w-0 flex-col gap-2" data-testid="receipt-response-card">
+      <h2 className="m-0 text-sm font-medium text-ink">{t("response-title")}</h2>
+      {meta.notice ? <Alert>{meta.notice}</Alert> : null}
+      <CodeBlock context={context} code={meta.code} title="json · response" />
+    </section>
+  );
+}
+
+function EventPayload({ context, event }: { context: UiComponentContext; event: EventItem }): ReactElement {
+  return <CodeBlock context={context} code={JSON.stringify(event, null, 2)} title={t("technical-json")} />;
 }
 
 function EventCard({
@@ -160,10 +208,13 @@ function EventCard({
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   const item = toFeedItem(context, event, names, catalog);
+  const hasResponseBody =
+    event.topic === "operation.receipt" && Object.hasOwn(record(record(event.payload)?.response) ?? {}, "body");
   return (
     <section className="flex min-w-0 flex-col gap-4">
       <PageHeader title={item.title} description={item.progress ?? item.badge.label} actions={back} />
-      <EventSummary item={item} response={receiptResponseLabel(event)} />
+      <EventSummary item={item} response={hasResponseBody ? undefined : receiptResponseLabel(event)} />
+      <ResponseCard context={context} event={event} />
       <EventLinks context={context} event={event} item={item} names={names} />
       <Disclosure label={t("technical-json")}>
         <EventPayload context={context} event={event} />

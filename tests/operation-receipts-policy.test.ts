@@ -14,7 +14,7 @@ import {
   type RunPrincipal,
 } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { buildReceipt, safeArgsFrom } from "../packages/operation-scope/src/index.ts";
+import { buildReceipt, redactResponseValue, safeArgsFrom } from "../packages/operation-scope/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
@@ -275,7 +275,7 @@ void test("receipts retain only safe response summaries and distinguish client c
         ["aborted", { kind: "aborted" }],
         ["failed", { kind: "validation" }],
         ["denied", { kind: "denied" }],
-        ["committed", { kind: "object" }],
+        ["committed", { kind: "object", body: { ok: true, token: "[REDACTED]" } }],
       ],
     );
     assert.doesNotMatch(JSON.stringify(seen), /private_data|private-response-token/);
@@ -283,4 +283,67 @@ void test("receipts retain only safe response summaries and distinguish client c
   } finally {
     await k.stop();
   }
+});
+
+void test("receipt response redacts only sensitive fields and auth.* one-time codes", () => {
+  const input = {
+    id: "item-1",
+    code: "KEEP_IN_NON_AUTH",
+    totalTokens: 120,
+    token: "t-1",
+    accessToken: "a-1",
+    refreshToken: "r-1",
+    secret: "s-1",
+    apiKey: "k-1",
+    password: "p-1",
+    authorization: "Bearer secret-val-1234",
+    cookie: "sid=abc",
+  };
+  const nonAuth = redactResponseValue(input, "task.get");
+  assert.deepEqual(nonAuth.body, {
+    ...input,
+    token: "[REDACTED]",
+    accessToken: "[REDACTED]",
+    refreshToken: "[REDACTED]",
+    secret: "[REDACTED]",
+    apiKey: "[REDACTED]",
+    password: "[REDACTED]",
+    authorization: "[REDACTED]",
+    cookie: "[REDACTED]",
+  });
+  assert.equal(nonAuth.truncated, undefined);
+  const authRes = redactResponseValue(
+    { name: "cli", code: "ABCD-1234", pairingCode: "123456", otp: "999999", nested: { userCode: "XY-12" } },
+    "auth.pairing.hint",
+  );
+  assert.deepEqual(authRes.body, {
+    name: "cli",
+    code: "[REDACTED]",
+    pairingCode: "[REDACTED]",
+    otp: "[REDACTED]",
+    nested: { userCode: "[REDACTED]" },
+  });
+});
+
+void test("receipt response truncates oversized bodies with valid UTF-8 preview", async () => {
+  const built = await buildReceipt(
+    {
+      id: "r-big",
+      workspaceId: "ws",
+      operation: "task.list",
+      mode: "read",
+      outcome: "committed",
+      safeArgs: null,
+      response: { kind: "object" },
+    },
+    { text: "Привет мир! ".repeat(50) },
+    128,
+  );
+  const { response } = built;
+  assert.ok(response);
+  assert.equal(response.truncated, true);
+  assert.equal(typeof response.body, "string");
+  assert.ok((response.originalBytes ?? 0) > 128);
+  assert.ok(new TextEncoder().encode(response.body as string).byteLength <= 128);
+  assert.doesNotMatch(response.body as string, /\uFFFD$/);
 });
