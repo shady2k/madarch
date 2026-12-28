@@ -2,6 +2,7 @@ import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
   prefix: "person",
+  sources: ["backstage.catalog.membership"],
   catalogId: "org.person",
   kind: "org.person",
   title: t("title"),
