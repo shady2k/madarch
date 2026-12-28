@@ -57,15 +57,25 @@ async function pair(
 }
 async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: string, env: NodeJS.ProcessEnv) {
   const { operations: descriptions } = (await call(["list", "--prefix", "use-case."])) as { operations: string[] };
+  const { operations: systemOps } = (await call(["list", "--prefix", "software-system."])) as { operations: string[] };
   assert.ok(
     Array.isArray(descriptions) &&
       descriptions.includes("use-case.delete") &&
-      descriptions.includes("software-system.list") &&
+      Array.isArray(systemOps) &&
+      systemOps.includes("software-system.list") &&
       !descriptions.includes("workspace.create"),
   );
   const systems = (await call(["invoke", "software-system.list", "{}"])) as { items: Array<{ id: string }> };
   assert.ok(systems.items.some(({ id }) => id === ownerId));
-  const made = (await call(["invoke", "use-case.create", JSON.stringify({ ...payload, ownerId })])) as {
+  const made = (await call([
+    "invoke",
+    "use-case.create",
+    JSON.stringify({
+      ...payload,
+      ownerId,
+      participants: JSON.stringify([{ id: "traveller", label: "Traveller", targetRef: ownerId }]),
+    }),
+  ])) as {
     value: { entity: { id: string; version: number } };
   };
   const { id, version } = made.value.entity;

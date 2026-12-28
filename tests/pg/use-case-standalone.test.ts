@@ -8,28 +8,35 @@ const steps = JSON.stringify([{ id: "request", order: 1, from: "client", to: "ap
 
 type Entity = { id: string; steps: string | null; version: number };
 
+async function createEntity(origin: string, cookie: string, op: string, input: object) {
+  const created = await callApp(origin, ["invoke", op, JSON.stringify(input)], cookie);
+  assert.equal(created.status, 0, JSON.stringify(created.output));
+  return (created.output as { value: { entity: Entity } }).value.entity.id;
+}
+
 async function createAndClear(origin: string, cookie: string) {
   const invoke = (action: string, input: object) =>
     callApp(origin, ["invoke", `use-case.${action}`, JSON.stringify(input)], cookie);
+  const ownerId = await createEntity(origin, cookie, "software-system.create", {
+    name: "Example system",
+    requestId: "create-system",
+  });
+  const clientId = await createEntity(origin, cookie, "software-system.create", {
+    name: "Client system",
+    requestId: "create-client",
+  });
   const input = {
     name: "Example",
     goal: "Example goal",
     participants: JSON.stringify([
-      { id: "client", label: "Client", targetRef: "role:client" },
-      { id: "app", label: "App", targetRef: "software-system:app" },
+      { id: "client", label: "Client", targetRef: clientId },
+      { id: "app", label: "App", targetRef: ownerId },
     ]),
     identifier: "UC-1",
     steps,
   };
   const rejected = await invoke("create", { ...input, requestId: "missing-owner" });
   assert.equal(rejected.status, 1);
-  const system = await callApp(
-    origin,
-    ["invoke", "software-system.create", JSON.stringify({ name: "Example system", requestId: "create-system" })],
-    cookie,
-  );
-  assert.equal(system.status, 0);
-  const ownerId = (system.output as { value: { entity: Entity } }).value.entity.id;
   const created = await invoke("create", { ...input, ownerId, requestId: "create" });
   assert.equal(created.status, 0, JSON.stringify(created.output));
   const { id } = (created.output as { value: { entity: Entity } }).value.entity;
