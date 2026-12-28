@@ -302,6 +302,47 @@ function EngineSwitch(p: {
   );
 }
 
+function ModeSwitch(p: {
+  readonly context: Ui.UiComponentContext;
+  readonly mode: DiagramMode;
+  readonly onModeSelect: (next: DiagramMode) => void;
+}): ReactElement {
+  const options = [
+    { value: "diagram", label: t("mode-diagram") },
+    { value: "code", label: t("mode-code") },
+  ];
+  const onChange = (next: string) => {
+    p.onModeSelect(next === "code" ? "code" : "diagram");
+  };
+  const segmented = (
+    <SegmentedSwitch
+      context={p.context}
+      label={t("mode-label")}
+      value={p.mode}
+      options={options}
+      onChange={onChange}
+      testId="diagram-mode-switch"
+    />
+  );
+  if (p.context.hasReactComponent?.("ui.choice-menu") !== true) return segmented;
+  const ChoiceMenu = p.context.component<Ui.UiChoiceMenuProps>("ui.choice-menu");
+  return (
+    <>
+      <div className="sm:hidden">
+        <ChoiceMenu
+          label={t("mode-label")}
+          value={p.mode}
+          options={options}
+          onChange={onChange}
+          className="h-7 gap-1 px-1.5"
+          testId="diagram-mode-menu"
+        />
+      </div>
+      <div className="hidden shrink-0 sm:block sm:[&_.dg-seg-options>button]:px-2.5">{segmented}</div>
+    </>
+  );
+}
+
 function EngineAndModeSwitches(p: {
   readonly context: Ui.UiComponentContext;
   readonly engines: readonly DiagramEngineOption[];
@@ -323,21 +364,7 @@ function EngineAndModeSwitches(p: {
           <ToolbarDivider />
         </div>
       ) : null}
-      <div className="shrink-0 [&_.dg-seg-options]:flex-nowrap [&_.dg-seg-options>button]:px-1.5 sm:[&_.dg-seg-options>button]:px-2.5">
-        <SegmentedSwitch
-          context={p.context}
-          label={t("mode-label")}
-          value={p.mode}
-          options={[
-            { value: "diagram", label: t("mode-diagram") },
-            { value: "code", label: t("mode-code") },
-          ]}
-          onChange={(next) => {
-            p.onModeSelect(next === "code" ? "code" : "diagram");
-          }}
-          testId="diagram-mode-switch"
-        />
-      </div>
+      <ModeSwitch context={p.context} mode={p.mode} onModeSelect={p.onModeSelect} />
     </>
   );
 }
