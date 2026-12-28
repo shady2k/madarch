@@ -6,6 +6,7 @@ import {
 } from "@madarch/contract-operations";
 import { deleteEntity } from "./delete.ts";
 import { entityDeleteInput, entityInputs, entityReadInput } from "./entity-inputs.ts";
+import { buildNodeListQuery } from "./list-query.ts";
 import { relationInputs } from "./relation-inputs.ts";
 import * as G from "./graph.ts";
 import { preparePatch, readNode, resolveWithLegacy } from "./legacy-key.ts";
@@ -93,13 +94,23 @@ export function readView(s: ReadViewSpec, node: object) {
   };
 }
 function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
-  const [off, lim] = [S.integer(i["offset"], 0, 0, 100000), S.integer(i["limit"], 100, 1, 500)];
+  const [off, lim] = [S.integer(i["offset"], 0, 0, Number.MAX_SAFE_INTEGER), S.integer(i["limit"], 100, 1, 500)];
   const [filters, h] = [Object.entries(S.record(i["where"] ?? {})), q?.toLowerCase()];
   const items = [...sn.nodes.values()]
     .filter((n) => n.entityType === s.prefix && filters.every(([f, v]) => Object.is(n[f], v)))
     .filter((n) => h === undefined || JSON.stringify(n).toLowerCase().includes(h))
     .sort((a, b) => a.id.localeCompare(b.id));
   return { items: items.slice(off, off + lim).map((item) => readView(s, item)), total: items.length };
+}
+async function listPaged(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access, c: OperationContext) {
+  if (!permitsEntityType(c.principal.types, s.prefix)) return { items: [], total: 0 };
+  if (rt.graph.queryNodes) {
+    const query = buildNodeListQuery(s.prefix, i);
+    const { items, total } = await G.readNodePage(rt.graph, a, query, (node) => readView(s, node));
+    return { items, total };
+  }
+  const { snapshot } = await G.load(rt, c, s.prefix);
+  return list(snapshot, s, i);
 }
 function resolve(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access) {
   const ro = S.parseOwner(s, i["ownerId"]);
@@ -316,7 +327,10 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
     },
     op(rt, s, "resolve", "read", inputs.resolve, (i, a) => resolve(rt, s, i, a)),
     op(rt, s, "get", "read", inputs.get, (i, a, c) => get(rt, s, a, c, S.string(i["id"]))),
-    { ...full(rt, s, "list", inputs.list, (i, sn) => list(sn, s, i)), collection: collection(s) },
+    {
+      ...op(rt, s, "list", "read", inputs.list, (i, a, c) => listPaged(rt, s, i, a, c)),
+      collection: collection(s),
+    },
     full(rt, s, "search", inputs.search, (i, sn) => list(sn, s, i, S.string(i["query"]))),
     op(rt, s, "create", "write", inputs.create, writeHandler(rt, s, false)),
     op(rt, s, "upsert", "write", inputs.upsert, writeHandler(rt, s, true)),

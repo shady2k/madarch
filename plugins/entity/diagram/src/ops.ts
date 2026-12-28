@@ -1,4 +1,4 @@
-import { readOrderedList, unpackCreate, withPage } from "@madarch/entity-runtime";
+import { buildNodeListQuery, readNodePage, readOrderedList, unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import {
@@ -60,10 +60,18 @@ function getOp(rt: EntityRuntime): OperationSpec {
   };
 }
 async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
-  const input = withPage(raw as Partial<DiagramListInput>);
+  const input = withPage(raw as Partial<DiagramListInput> & Record<string, unknown>);
   const access = checkedScope(rt, ctx);
   const types = ctx.principal.types;
   if (types && !types.includes("*") && !types.includes("diagram")) return { items: [], total: 0 };
+  if (rt.backend.queryNodes && input.tag === undefined) {
+    const extraFilter =
+      input.format !== undefined ? { op: "eq" as const, field: "format", value: input.format } : undefined;
+    const query = buildNodeListQuery("diagram", input, extraFilter);
+    const result = await readNodePage(rt.backend, access, query, (node) => node as unknown as DiagramEntity);
+    rt.assertActive();
+    return result;
+  }
   const result = await readOrderedList(
     rt.backend,
     access,

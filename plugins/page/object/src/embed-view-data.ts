@@ -178,6 +178,14 @@ function useEmbedRows(p: EmbedDataArgs, query: EmbedQueryState) {
   const [busy, setBusy] = useState(true);
   const limit = 25;
   const { invoke, signal: contextSignal } = p.context;
+  const relationKey = p.relationScope
+    ? JSON.stringify([
+        p.relationScope.origin.entityKind,
+        p.relationScope.origin.id,
+        p.relationScope.key,
+        p.relationScope.direction,
+      ])
+    : "";
   useEffect(() => {
     const ctrl = new AbortController();
     const signal = AbortSignal.any([contextSignal, ctrl.signal]);
@@ -191,7 +199,7 @@ function useEmbedRows(p: EmbedDataArgs, query: EmbedQueryState) {
     return () => {
       ctrl.abort();
     };
-  }, [invoke, contextSignal, p.source.id, p.contextRef?.id, p.relationScope, p.rowsOpName, p.viewsOpName, query]);
+  }, [invoke, contextSignal, p.source.id, p.contextRef?.id, relationKey, p.rowsOpName, p.viewsOpName, query]);
 
   return { ...res, busy, limit };
 }
@@ -226,8 +234,9 @@ export function useEmbedData(p: EmbedDataArgs) {
     const offCounts = subscribeEvent(graphCountTopic, graphCountVersion, (payload) => {
       const next = record(payload)?.revision;
       if (signal.aborted || typeof next !== "string" || next === liveRevision.current) return;
+      const isInitial = liveRevision.current === undefined;
       liveRevision.current = next;
-      reload();
+      if (!isInitial) reload();
     });
     const offFill = subscribeEvent("fill.changed", "1.0.0", schedule);
     return () => {

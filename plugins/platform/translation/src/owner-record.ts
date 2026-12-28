@@ -47,11 +47,19 @@ export type OwnerOpSpec = {
   readonly permission: string;
   readonly entityKind: string;
   readonly mode: "read" | "write";
-  readonly inputSchema: {
-    readonly type: "object";
-    readonly additionalProperties: false;
-    readonly [keyword: string]: unknown;
-  };
+  readonly inputSchema:
+    | {
+        readonly type: "object";
+        readonly additionalProperties: false;
+        readonly [keyword: string]: unknown;
+      }
+    | {
+        readonly anyOf: readonly [
+          { readonly type: "object"; readonly additionalProperties: false; readonly [keyword: string]: unknown },
+          ...{ readonly type: "object"; readonly additionalProperties: false; readonly [keyword: string]: unknown }[],
+        ];
+        readonly [keyword: string]: unknown;
+      };
   readonly validate?: (raw: unknown) => boolean;
   readonly inputDescription: string;
   readonly inputExample: unknown;
