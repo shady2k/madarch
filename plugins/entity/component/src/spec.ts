@@ -101,7 +101,7 @@ export function patchComponent(
     ...(contracts !== undefined ? { contracts } : {}),
   });
 }
-function matchesComponent(c: ComponentEntity, input: ComponentListInput): boolean {
+export function matchesComponent(c: ComponentEntity, input: ComponentListInput): boolean {
   if (input.componentKind !== undefined && c.componentKind !== input.componentKind) return false;
   if (input.status !== undefined && c.status !== input.status) return false;
   return input.tag === undefined || c.tags.includes(input.tag);

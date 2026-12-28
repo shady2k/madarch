@@ -1,4 +1,4 @@
-import { unpackCreate, withPage } from "@madarch/entity-runtime";
+import { readOrderedList, unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
@@ -14,13 +14,13 @@ import {
   DIAGRAM_TYPE_RULE,
   buildDiagramSummary,
   createDiagram,
-  filterDiagrams,
+  matchesDiagram,
   patchDiagram,
   searchDiagrams,
   type DiagramEntity,
   type DiagramListInput,
 } from "./spec.ts";
-import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+import { isEntity, checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 function schemaOp(): OperationSpec {
   return {
     name: "diagram.schema",
@@ -53,6 +53,22 @@ function getOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
+async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
+  const input = withPage(raw as Partial<DiagramListInput>);
+  const access = checkedScope(rt, ctx);
+  const types = ctx.principal.types;
+  if (types && !types.includes("*") && !types.includes("diagram")) return { items: [], total: 0 };
+  const result = await readOrderedList(
+    rt.backend,
+    access,
+    { nodeType: "diagram", limit: rt.pageSize },
+    rt.maxPages,
+    input,
+    (node) => (isEntity<DiagramEntity>(node, "diagram") && matchesDiagram(node, input) ? node : undefined),
+  );
+  rt.assertActive();
+  return result;
+}
 function listOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "diagram.list",
@@ -82,11 +98,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
       },
       fields: { description: "markdown", content: "mermaid" },
     },
-    handler: async (raw, ctx) =>
-      filterDiagrams(
-        (await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", true)).snapshot,
-        withPage(raw as Partial<DiagramListInput>),
-      ),
+    handler: (raw, ctx) => listEntities(rt, raw, ctx),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {

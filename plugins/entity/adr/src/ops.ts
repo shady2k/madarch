@@ -1,4 +1,4 @@
-import { unpackCreate, withPage } from "@madarch/entity-runtime";
+import { readOrderedList, unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
@@ -15,13 +15,13 @@ import {
   ADR_TYPE_RULE,
   buildAdrSummary,
   createAdr,
-  filterAdrs,
+  matchesAdr,
   patchAdr,
   searchAdrs,
   type AdrEntity,
   type AdrListInput,
 } from "./spec.ts";
-import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+import { isEntity, checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 import { upsertOp } from "./upsert.ts";
 import { relationId } from "./relation-id.ts";
 const schemaOp = (): OperationSpec => ({
@@ -52,6 +52,22 @@ const getOp = (rt: EntityRuntime): OperationSpec => ({
     };
   },
 });
+async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
+  const input = withPage(raw as Partial<AdrListInput>);
+  const access = checkedScope(rt, ctx);
+  const types = ctx.principal.types;
+  if (types && !types.includes("*") && !types.includes("adr")) return { items: [], total: 0 };
+  const result = await readOrderedList(
+    rt.backend,
+    access,
+    { nodeType: "adr", limit: rt.pageSize },
+    rt.maxPages,
+    input,
+    (node) => (isEntity<AdrEntity>(node, "adr") && matchesAdr(node, input) ? node : undefined),
+  );
+  rt.assertActive();
+  return result;
+}
 const listOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.list",
   description: "List adrs filtered by type-specific fields or tag",
@@ -82,8 +98,7 @@ const listOp = (rt: EntityRuntime): OperationSpec => ({
     },
     fields: { context: "markdown", decision: "markdown", consequences: "markdown" },
   },
-  handler: async (raw, ctx) =>
-    filterAdrs((await loadSnapshot<AdrEntity>(rt, ctx, "adr", true)).snapshot, withPage(raw as Partial<AdrListInput>)),
+  handler: (raw, ctx) => listEntities(rt, raw, ctx),
 });
 const searchOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.search",

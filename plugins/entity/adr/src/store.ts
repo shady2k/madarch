@@ -60,7 +60,7 @@ const isRelationEdge = (v: Record<string, unknown>): v is Record<string, unknown
   (RELATION_TYPES as readonly string[]).includes(v["relationType"]) &&
   typeof v["active"] === "boolean" &&
   typeof v["version"] === "number";
-function isEntity<T extends EntityBase>(
+export function isEntity<T extends EntityBase>(
   val: Record<string, unknown>,
   kind: T["entityType"],
 ): val is Record<string, unknown> & T {

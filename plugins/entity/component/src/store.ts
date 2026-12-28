@@ -56,7 +56,7 @@ export interface EntityRuntime {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function isEntity<T extends EntityBase>(
+export function isEntity<T extends EntityBase>(
   value: Record<string, unknown>,
   expectedType: T["entityType"],
 ): value is Record<string, unknown> & T {

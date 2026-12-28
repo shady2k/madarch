@@ -65,7 +65,7 @@ function isRelationEdge(val: Record<string, unknown>): val is Record<string, unk
     typeof val["version"] === "number"
   );
 }
-function isEntity<T extends EntityBase>(
+export function isEntity<T extends EntityBase>(
   val: Record<string, unknown>,
   kind: T["entityType"],
 ): val is Record<string, unknown> & T {
