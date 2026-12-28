@@ -174,7 +174,11 @@ export interface CdpPage {
 }
 
 type CdpEventFn = (method: string, params: Record<string, unknown>) => void;
-type PendingSlot = { resolve: (v: unknown) => void; reject: (e: Error) => void };
+type PendingSlot = {
+  resolve: (v: unknown) => void;
+  reject: (e: Error) => void;
+  timeout: ReturnType<typeof setTimeout>;
+};
 type RpcFn = (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>;
 
 function handleRpcLine(raw: string, pending: Map<number, PendingSlot>, onEvent?: CdpEventFn): void {
@@ -192,6 +196,7 @@ function handleRpcLine(raw: string, pending: Map<number, PendingSlot>, onEvent?:
   const slot = pending.get(msg.id);
   if (!slot) return;
   pending.delete(msg.id);
+  clearTimeout(slot.timeout);
   if (msg.error) slot.reject(new Error(msg.error.message ?? "CDP error"));
   else slot.resolve(msg.result);
 }
@@ -208,7 +213,11 @@ function createPipeRpc(writer: NodeJS.WritableStream, reader: NodeJS.ReadableStr
   return (method, params = {}, sessionId) =>
     new Promise((resolve, reject) => {
       const id = nextId++;
-      pending.set(id, { resolve, reject });
+      const timeout = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`Chromium did not answer ${method} within 5 seconds`));
+      }, 5000);
+      pending.set(id, { resolve, reject, timeout });
       writer.write(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`);
     });
 }
@@ -267,6 +276,7 @@ export async function launchCdpPage(onEvent?: CdpEventFn): Promise<CdpPage> {
     "about:blank",
   ];
   const proc = spawn(findChromium(), flags, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
+  proc.stderr?.resume();
   const rpc = createPipeRpc(proc.stdio[3] as NodeJS.WritableStream, proc.stdio[4] as NodeJS.ReadableStream, onEvent);
   const { targetId } = (await rpc("Target.createTarget", { url: "about:blank" })) as { targetId: string };
   const { sessionId } = (await rpc("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
