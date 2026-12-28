@@ -1,6 +1,7 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
   dag: "root",
+  sources: ["opentelemetry.vcs-attributes"],
   prefix: "repository",
   catalogId: "local.vcs-repository",
   kind: "code.repository",
