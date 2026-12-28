@@ -50,6 +50,9 @@ export const schema = {
       "partOf",
       "work.depends-on",
     ],
+    endpoints: {
+      inMilestone: [["feature"], ["milestone"]],
+    },
   },
   presentation: {
     version: "1.0.0",

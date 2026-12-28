@@ -41,6 +41,7 @@ export const schema = {
     out: ["contains", "hasDistributionArtifact", "ops.release-repository"],
     in: ["deploysRelease", "contains"],
     endpoints: {
+      deploysRelease: [["deployment"], ["release"]],
       "ops.release-repository": [["release"], ["repository"]],
     },
   },
