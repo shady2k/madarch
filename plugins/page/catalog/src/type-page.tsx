@@ -128,7 +128,7 @@ function relationDisplayItems(
 }
 
 const RELATION_LINK_CLASS =
-  "min-w-0 max-w-full justify-start truncate text-left text-meta font-normal leading-[18px] text-ink hover:text-ink";
+  "min-w-0 max-w-full justify-start truncate text-left text-meta font-normal leading-[18px] !text-ink hover:!text-ink";
 
 function RelationItemRow({
   context,
@@ -206,9 +206,15 @@ function RelationGroupToggle({
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const cls =
-    "h-auto self-start px-0 py-0 text-[11px] font-medium leading-tight text-secondary hover:text-ink min-[741px]:text-meta";
+    "h-auto self-start !px-0 py-0 text-[11px] font-medium leading-tight text-secondary hover:text-ink min-[741px]:text-meta";
   return (
-    <Button variant="ghost" size="sm" className={cls} data-testid={`type-relations-${id}-toggle`} onClick={onToggle}>
+    <Button
+      variant="ghost"
+      size="content"
+      className={cls}
+      data-testid={`type-relations-${id}-toggle`}
+      onClick={onToggle}
+    >
       {expanded ? t("relations-collapse") : t("relations-show-all", { count })}
     </Button>
   );
