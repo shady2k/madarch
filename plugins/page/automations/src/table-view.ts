@@ -56,10 +56,8 @@ function runSummary(b: Bindings, row: Row): string {
   );
 }
 const fieldLabels = {
-  trigger: "when-runs",
-  action: "action",
+  timing: "status",
   lastRun: "last-run",
-  nextRun: "next-run",
   status: "status",
   startedAt: "started",
   duration: "duration",

@@ -13,8 +13,8 @@ import { DispatchFields, fieldMenu, fieldValue, normalizeDispatchInput, setField
 import { DispatchAvailability, useDispatchAvailability } from "./dispatch-notice.tsx";
 import { fieldVisible, validNumberField } from "./dispatch-model.ts";
 import { t, tKey } from "./messages.ts";
-import { useEventCatalog, useWorkspaceTimeZone, type EventOption, type Page } from "./model.ts";
-import { available, fText, isRuleEnabled, type Bindings, type Row } from "./rows.tsx";
+import { useEventCatalog, useWorkspaceTimeZone, type Page } from "./model.ts";
+import { available, fText, isRuleEnabled, type Bindings, type Row, type EventOption } from "./rows.tsx";
 import { ScheduleHelper } from "./schedule.tsx";
 import { SourceControl, useSourceField } from "./source.tsx";
 

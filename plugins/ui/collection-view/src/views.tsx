@@ -328,6 +328,7 @@ function rowControlProps(raw: ContentProps["raw"]) {
     ...(raw.showStatusLabels ? { showStatusLabels: true } : {}),
     ...(raw.statusVariants ? { statusVariants: raw.statusVariants } : {}),
     ...(raw.compact ? { compact: true } : {}),
+    ...(raw.summaryList ? { summaryList: true } : {}),
   };
 }
 
