@@ -249,8 +249,7 @@ type EvidenceWriteResult = { failure: EvidenceFailure } | { entity: ReturnType<t
 function evidenceWriteResult(result: unknown, label: string | undefined, owner: string): EvidenceWriteResult {
   const { outcome } = extractOutcome(result);
   const { reason, gaps } = (result as ApplyOutcome | undefined) ?? {};
-  if (outcome !== "committed")
-    return { failure: { code: outcome, ...(reason && { reason }), ...(gaps && { gaps }) } };
+  if (outcome !== "committed") return { failure: { code: outcome, ...(reason && { reason }), ...(gaps && { gaps }) } };
   if (label === undefined) return { entity: undefined };
   const entity = writtenEntity(result);
   return entity?.entityType === owner ? { entity } : { failure: { code: "local_label_requires_entity" } };
