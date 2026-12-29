@@ -1,6 +1,7 @@
-import { localization } from "@madarch/contract-i18n";
+import { localization, messages } from "@madarch/contract-i18n";
 import type { ReactElement } from "react";
 import {
+  ownerPresentation,
   staticCollection,
   type UiButtonProps,
   type UiCollectionViewProps,
@@ -66,12 +67,39 @@ function InspectorActions(props: RunProgressProps): ReactElement {
   );
 }
 
-function runMetadata({ run, selectedTypes, sources }: RunProgressSnapshot) {
+function presentationLabel(op: Parameters<typeof ownerPresentation>[0]): string | undefined {
+  const source = ownerPresentation(op);
+  if (!source) return op.collection?.label;
+  const lang = localization()?.language().split("-")[0] ?? "en";
+  const dict = source.locales[lang] ?? source.locales.en;
+  const key = dict?.["label"] !== undefined ? "label" : dict?.["menu"] !== undefined ? "menu" : undefined;
+  return key ? messages(source.namespace, source.locales)(key) : op.collection?.label;
+}
+function localizedEntityLabel(ctx: UiComponentContext, kind: string): string | undefined {
+  if (!kind) return undefined;
+  const op =
+    ctx.operations.find((item) => item.entityKind === kind && item.name.endsWith(".list")) ??
+    ctx.operations.find((item) => item.entityKind === kind && item.collection);
+  return op ? presentationLabel(op) : undefined;
+}
+const cleanSourceLabel = (value: string) =>
+  value
+    .split(" · ")
+    .filter((part) => !opaqueId.test(part) && !part.startsWith("/"))
+    .join(" · ")
+    .trim();
+const triggerLabel = (trigger: string | undefined) =>
+  trigger ? t(trigger === "manual" ? "row-manual" : trigger) : undefined;
+function runMetadata(context: UiComponentContext, { run, selectedTypes, sources }: RunProgressSnapshot) {
+  const typeLabels = selectedTypes
+    ?.map((kind) => localizedEntityLabel(context, kind) ?? (kind.includes(".") ? undefined : kind))
+    .filter((value): value is string => Boolean(value));
+  const sourceLabels = sources?.map(cleanSourceLabel).filter(Boolean);
   return [
     ["initiator", t("initiator"), run?.initiator],
-    ["trigger", t("trigger"), run?.trigger && t(run.trigger === "manual" ? "row-manual" : run.trigger)],
-    ["types-group", t("types-group"), selectedTypes?.join(", ")],
-    ["run-sources", t("run-sources"), sources?.join(", ")],
+    ["trigger", t("trigger"), triggerLabel(run?.trigger)],
+    ["types-group", t("types-group"), typeLabels?.join(", ")],
+    ["run-sources", t("run-sources"), sourceLabels?.join(", ")],
   ] as const;
 }
 
@@ -91,7 +119,7 @@ function runDates(run: RunProgressSnapshot["run"]) {
 function runFacts(context: UiComponentContext, snapshot: RunProgressSnapshot): UiProgressMetric[] {
   const { run } = snapshot;
   const Button = context.component<UiButtonProps>("ui.button");
-  const facts = [...runMetadata(snapshot), ...runDates(run)].flatMap(([id, label, value]) =>
+  const facts = [...runMetadata(context, snapshot), ...runDates(run)].flatMap(([id, label, value]) =>
     value ? [{ id, label, value }] : [],
   );
   if (!run) return facts;
@@ -180,13 +208,64 @@ function explainRunError(error: string, fallback: "run-error" | "run-step-error"
     : t(fallback);
 }
 
-function localizePlanNode(node: UiDependencyNode): UiDependencyNode {
+const COUNTS_SUMMARY = /^(\d+)\s+nodes?,\s+(\d+)\s+edges?$/i;
+const SUMMARY_COUNTER_KEYS = {
+  created: "count-created",
+  updated: "count-updated",
+  deleted: "count-deleted",
+  fresh: "count-fresh",
+  skipped: "count-skipped",
+  failed: "count-failed",
+} as const;
+const SUMMARY_COUNTER_ITEM = /^(created|updated|deleted|fresh|skipped|failed)\s*:?\s+(\d+)$/i;
+function localizeCounterList(summary: string): string | undefined {
+  const parts = summary
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!parts.length) return undefined;
+  const translated: string[] = [];
+  for (const part of parts) {
+    const match = SUMMARY_COUNTER_ITEM.exec(part);
+    const rawKey = match?.[1]?.toLowerCase() as keyof typeof SUMMARY_COUNTER_KEYS | undefined;
+    const count = match?.[2];
+    if (!rawKey || !count) return undefined;
+    translated.push(`${t(SUMMARY_COUNTER_KEYS[rawKey])}: ${count}`);
+  }
+  return translated.join(", ");
+}
+function localizeSummary(summary: string): string {
+  const match = COUNTS_SUMMARY.exec(summary);
+  if (match) return t("step-summary", { nodes: match[1] ?? "0", edges: match[2] ?? "0" });
+  return localizeCounterList(summary) ?? summary;
+}
+const isRawStepTitle = (node: UiDependencyNode): boolean =>
+  opaqueId.test(node.title) ||
+  (Boolean(node.kind) && node.kind.includes(".") && node.title.includes(node.kind)) ||
+  (Boolean(node.pluginName) && node.title.includes(" · ") && node.title.includes(node.pluginName));
+const cleanUnit = (unit: string | undefined) => (unit && !opaqueId.test(unit) && !unit.includes("/") ? unit : "");
+function nodePresentation(context: UiComponentContext, node: UiDependencyNode) {
+  const kindLabel = localizedEntityLabel(context, node.kind);
+  if (kindLabel) return { title: kindLabel, kind: "", unit: "", pluginName: "" };
+  const unit = cleanUnit(node.unit);
+  if (isRawStepTitle(node)) return { title: t("run-step-fallback"), kind: "", unit, pluginName: "" };
+  return unit !== node.unit ? { unit } : {};
+}
+function localizePlanNode(context: UiComponentContext, node: UiDependencyNode): UiDependencyNode {
   const { summary, error, skipReason, ...rest } = node;
-  const presentation =
-    node.reason === "gap" && node.pluginName === "Agent gap fill"
-      ? { title: t("gap-fill-step"), kind: "", unit: "", pluginName: "" }
-      : {};
-  return { ...rest, ...presentation, ...nodeOutcome(summary, error, skipReason) };
+  const localizedSummary = summary ? localizeSummary(summary) : undefined;
+  if (node.reason === "gap" && node.pluginName === "Agent gap fill") {
+    return {
+      ...rest,
+      title: t("gap-fill-step"),
+      kind: "",
+      unit: "",
+      pluginName: "",
+      ...nodeOutcome(localizedSummary, error, skipReason),
+    };
+  }
+  const outcome = nodeOutcome(localizedSummary, error, skipReason);
+  return { ...rest, ...nodePresentation(context, node), ...outcome };
 }
 
 function nodeOutcome(summary?: string, error?: string, skipReason?: string) {
@@ -199,7 +278,7 @@ function nodeOutcome(summary?: string, error?: string, skipReason?: string) {
 
 function RunPlan({ context, snapshot }: RunProgressProps): ReactElement {
   const Card = context.component("ui.card");
-  const nodes = (snapshot.nodes ?? []).map(localizePlanNode);
+  const nodes = (snapshot.nodes ?? []).map((node) => localizePlanNode(context, node));
   const status = snapshot.run?.status;
   const title = t(status && status !== "queued" && status !== "running" ? "run-final-plan" : "run-plan");
   if (context.hasReactComponent?.("ui.dependency-view")) {

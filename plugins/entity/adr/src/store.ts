@@ -127,7 +127,16 @@ export function checkedScope(rt: EntityRuntime, context: OperationContext): { sc
   signal.throwIfAborted();
   const rawScope = rt.resolveScope(context);
   if (!rawScope.graphId || !rawScope.subject || !rawScope.revision) throw new Error("Forbidden");
-  return { scope: { graphId: rawScope.graphId, subject: rawScope.subject, revision: rawScope.revision }, signal };
+  return {
+    scope: {
+      graphId: rawScope.graphId,
+      subject: rawScope.subject,
+      revision: rawScope.revision,
+      ...(rawScope.audit ? { audit: rawScope.audit } : {}),
+      ...(rawScope.trustedDeterministicImport ? { trustedDeterministicImport: true } : {}),
+    },
+    signal,
+  };
 }
 function snapshotQuery(type: string, filter: boolean | Query, pageSize: number): Query {
   if (filter === false) return { limit: pageSize };

@@ -143,6 +143,8 @@
   "gap-fill-step": "Заполнение недостающих данных",
   "step-dependency-unavailable": "Не завершён необходимый шаг",
   "step-cancelled": "Запуск отменён",
+  "step-summary": "Записей: {{nodes}}, связей: {{edges}}",
+  "run-step-fallback": "Шаг обработки данных",
   "run-final-plan": "Итоговый план и зависимости",
   "copy-run-id": "Копировать ID запуска",
   "run-sources": "Источники",

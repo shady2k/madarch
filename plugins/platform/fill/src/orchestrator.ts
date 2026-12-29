@@ -47,6 +47,7 @@ type FillRt = AgentRt & {
   producerEnabled?: ((workspaceId: string, producerId: string) => boolean) | undefined;
   resolveSource?: ResolveSrc | undefined;
   handoffStore?: F.FillHandoffStore | undefined;
+  runDeterministic?: (<T>(producerId: string, fn: () => Promise<T>) => Promise<T>) | undefined;
 };
 // Default bounded parallelism when runtime does not specify maxConcurrency.
 const DEFAULT_MAX_CONCURRENCY = 4;
@@ -369,7 +370,15 @@ async function runProducer(
     }
     const split = splitBatchForKinds(batch, effectiveKinds, plannedKinds);
     if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
-    return await serializeWrite(() => execBatch(st, runId, req, p, split.batch));
+    if (isAi) {
+      return await serializeWrite(() => execBatch(st, runId, req, p, split.batch));
+    }
+    const runDet = rt.runDeterministic;
+    return await serializeWrite(() =>
+      runDet
+        ? runDet(p.id, () => execBatch(st, runId, req, p, split.batch))
+        : execBatch(st, runId, req, p, split.batch),
+    );
   } catch (err) {
     return appendDeniedProblem(FP.failProducerResult(p, req, errMsg(err), isAbortedErr(err, sig)), p.id, lastDenied);
   }
@@ -735,7 +744,12 @@ async function executeRun(
       if (s.signal.aborted || emitter.failed()) break;
       const reqId = `${runId}:${pid}:relations:${String(relationFlushSeq++)}`;
       const batch: F.FillBatch = { producerId: pid, commitSha: group.commitSha, intents: group.intents };
-      const res = await writeLock(() => execBatch(s, runId, reqId, group.producer, batch));
+      const runDet = !requiresAiProducer(group.producer) ? rt.runDeterministic : undefined;
+      const res = await writeLock(() =>
+        runDet
+          ? runDet(group.producer.id, () => execBatch(s, runId, reqId, group.producer, batch))
+          : execBatch(s, runId, reqId, group.producer, batch),
+      );
       FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
       const relFailed =
         res.outcome !== "committed" ||

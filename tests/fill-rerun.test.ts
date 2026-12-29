@@ -36,6 +36,7 @@ import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
 import { createFill } from "../plugins/platform/fill/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import { resolveScope as scopeOf, runDeterministic } from "../apps/madarch/src/graph-wiring.ts";
 type Row = { kind: "node" | "edge"; value: Record<string, unknown> };
 type Env = {
   outcome: string;
@@ -75,11 +76,6 @@ const ENT = [
   ["database", databaseKind, entityDatabase, createEntityDatabase],
   ["table", tableKind, entityTable, createEntityTable],
 ] as const;
-const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: string }) => ({
-  graphId: c.workspaceId,
-  subject: c.principal.id,
-  revision: c.revision,
-});
 const activeOwner = new AsyncLocalStorage<string>();
 function spyStorage() {
   const stats = { tx: 0, reads: 0, byOwner: new Map<string, number>() };
@@ -189,6 +185,8 @@ function makeHost() {
   return {
     current: () => ({
       principal: { id: "alice" },
+      actor: { id: "alice", kind: "user" as const, name: "Alice" },
+      via: "automation:manual" as const,
       workspaceId: "g-fill",
       revision: "1",
       permissions: perms,
@@ -219,7 +217,12 @@ function makeK(now: () => string) {
       docKindRules: documentKindRules,
     }),
     createFillDbSchema({ kinds: DK, relations: DB_SCHEMA_RELATIONS, tableFields: DB_SCHEMA_TABLE_FIELDS }),
-    createFill({ resolveSource: resolveFixtureSource, producerTokens: [fillRepo, fillMarkdown, fillDbSchema], now }),
+    createFill({
+      resolveSource: resolveFixtureSource,
+      producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
+      now,
+      runDeterministic,
+    }),
   ];
   return {
     kernel: createKernel({

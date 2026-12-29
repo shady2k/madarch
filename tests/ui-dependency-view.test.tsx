@@ -96,11 +96,88 @@ test("dependency view renders status list without pseudo-diagram mode or switche
   expect(host.querySelector("[data-testid='dependency-view-diagram']")).toBeNull();
   expect(host.querySelector("[data-testid='dependency-view-list']")).toBeNull();
   expect(host.textContent).toContain("Pending");
-  expect(host.textContent).toContain("Depends on: graph");
+  expect(host.textContent).toContain("Depends on: Graph");
+  expect(host.textContent).toContain("Depends on: Selected plugin");
 });
 
 test("dependency view shows empty state", () => {
   const emptyHost = mount({ nodes: [] });
   expect(emptyHost.querySelector("[data-testid='dependency-view']")?.getAttribute("data-view")).toBe("list");
   expect(emptyHost.querySelector("[data-testid='dependency-view']")?.textContent).toContain("No dependencies.");
+});
+
+test("dependency view hides opaque IDs and filesystem paths from visible card text", () => {
+  const uuid = "fc3d0953-1111-4222-8333-444455556666";
+  const rawNodes: UiDependencyViewProps["nodes"] = [
+    {
+      id: "repo:code.repository:/tmp/demo",
+      title: "Repositories",
+      kind: "",
+      unit: "/tmp/demo",
+      pluginId: "repo",
+      pluginName: "",
+      dependsOn: [`repo:missing:${uuid}`],
+      reason: "selected",
+      status: "done",
+      counters: {},
+    },
+    {
+      id: "repo:code.commit:/tmp/demo",
+      title: "Commits",
+      kind: "",
+      unit: uuid,
+      pluginId: "repo",
+      pluginName: "",
+      dependsOn: ["repo:code.repository:/tmp/demo"],
+      reason: "dependency",
+      status: "done",
+      counters: {},
+    },
+  ];
+  const host = mount({ nodes: rawNodes });
+  expect(host.textContent).toContain("Depends on: Repositories");
+  expect(host.textContent).not.toContain("/tmp/demo");
+  expect(host.textContent).not.toContain(uuid);
+  expect(host.textContent).not.toContain("repo:code.repository");
+});
+
+test("dependency view hides raw plugin, kind, and unit metadata while keeping readable details", () => {
+  const metaNodes: UiDependencyViewProps["nodes"] = [
+    {
+      id: "people",
+      title: "Участники",
+      kind: "entity.person",
+      unit: "people",
+      pluginId: "people",
+      pluginName: "People",
+      dependsOn: [],
+      reason: "selected",
+      status: "pending",
+      counters: {},
+    },
+    {
+      id: "docs",
+      title: "Документация",
+      kind: "entity.document",
+      unit: "docs",
+      pluginId: "markdown",
+      pluginName: "Markdown",
+      dependsOn: ["people"],
+      reason: "dependency",
+      status: "waiting",
+      summary: "Готово к запуску",
+      counters: {},
+    },
+  ];
+  const host = mount({ nodes: metaNodes });
+  expect(host.textContent).toContain("Участники");
+  expect(host.textContent).toContain("Документация");
+  expect(host.textContent).toContain("Готово к запуску");
+  expect(host.textContent).toContain("Depends on: Участники");
+  expect(host.textContent).not.toContain("People");
+  expect(host.textContent).not.toContain("entity.person");
+  expect(host.textContent).not.toContain("people");
+  expect(host.textContent).not.toContain("Markdown");
+  expect(host.textContent).not.toContain("entity.document");
+  expect(host.textContent).not.toContain("docs");
 });

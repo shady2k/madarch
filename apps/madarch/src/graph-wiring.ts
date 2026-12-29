@@ -34,20 +34,62 @@ import {
   wireEntityPlugins,
 } from "./entities.ts";
 import { runtimePluginPolicy } from "./plugin-policy.ts";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { buildFillWiring } from "./fill.ts";
 import type { Host } from "./host.ts";
 
-const resolveScope = (
+const DETERMINISTIC_EXTRACTOR_IDS = new Set(["repo", "markdown", "db-schema"]);
+const deterministicImportScope = new AsyncLocalStorage<string>();
+export const runDeterministic = <T>(producerId: string, fn: () => Promise<T>): Promise<T> =>
+  DETERMINISTIC_EXTRACTOR_IDS.has(producerId) ? deterministicImportScope.run(producerId, fn) : fn();
+const isDetImportAudit = (audit: NonNullable<import("@madarch/contract-operations").OperationContext["audit"]>) =>
+  (audit.actor.kind === "user" || audit.actor.kind === "system") &&
+  audit.via !== "cli" &&
+  audit.via !== "mcp" &&
+  audit.via !== "webhook" &&
+  !audit.via.startsWith("automation:");
+const isAutomationAudit = (audit: NonNullable<import("@madarch/contract-operations").OperationContext["audit"]>) =>
+  audit.actor.kind === "automation" || audit.via.startsWith("automation:");
+const deterministicAudit = (audit: NonNullable<import("@madarch/contract-operations").OperationContext["audit"]>) =>
+  isAutomationAudit(audit)
+    ? {
+        ...audit,
+        actor: { id: "system", kind: "system" as const, name: "System" },
+        via: "system" as const,
+        causedBy: audit.causedBy ?? {
+          eventId: audit.runId ?? "fill.run",
+          actor: audit.actor,
+          via: audit.via,
+        },
+      }
+    : audit;
+const isTrustedDeterministicAudit = (
+  audit: import("@madarch/contract-operations").OperationContext["audit"],
+): audit is NonNullable<import("@madarch/contract-operations").OperationContext["audit"]> => {
+  const producerId = deterministicImportScope.getStore();
+  return Boolean(
+    audit &&
+    producerId &&
+    DETERMINISTIC_EXTRACTOR_IDS.has(producerId) &&
+    (isAutomationAudit(audit) || isDetImportAudit(audit)),
+  );
+};
+export const resolveScope = (
   ctx: Pick<
     import("@madarch/contract-operations").OperationContext,
     "workspaceId" | "principal" | "revision" | "audit"
   >,
-) => ({
-  graphId: ctx.workspaceId,
-  ...(ctx.audit && { audit: ctx.audit }),
-  subject: ctx.principal.id,
-  revision: ctx.revision,
-});
+) => {
+  const trusted = isTrustedDeterministicAudit(ctx.audit);
+  const audit = trusted ? deterministicAudit(ctx.audit) : ctx.audit;
+  return {
+    graphId: ctx.workspaceId,
+    ...(audit && { audit }),
+    ...(trusted ? { trustedDeterministicImport: true } : {}),
+    subject: ctx.principal.id,
+    revision: ctx.revision,
+  };
+};
 
 function storageWiring(
   isPg: boolean,
@@ -168,6 +210,7 @@ function buildGraphWiring(
     enabled,
     live,
     fillProgress,
+    runDeterministic,
   );
   const sw = storageWiring(mode === "postgres", translatesFor(start), isEventRegistered, live);
   const [gOps, evOps] = buildGraphOps(host, fillPrefixes(entities.providers), eventCatalog);

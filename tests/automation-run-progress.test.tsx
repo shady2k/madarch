@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { installLocalization, localization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import type { UiDependencyViewProps } from "../packages/contracts/ui/src/index.ts";
@@ -152,4 +153,222 @@ test("keeps opaque run IDs out of visible facts and explains missing permissions
   expect(html).not.toContain("code.service");
   expect(html).toContain("Fill missing data");
   expect(html).toContain("This step needs access to AI and to workspace data");
+});
+
+test("localizes plan node titles from entity operations and strips raw extractor labels and paths", () => {
+  const uuid = "fc3d0953-1111-4222-8333-444455556666";
+  const opContext: typeof context = {
+    ...context,
+    operations: [
+      {
+        name: "commit.list",
+        owner: "entity.commit",
+        entityKind: "code.commit",
+        collection: {
+          label: "Commits",
+          titleField: "hash",
+          locales: { en: { label: "Commits", menu: "Commits" }, ru: { label: "Коммиты", menu: "Коммиты" } },
+        },
+        description: "List commits",
+        permission: "commit.read",
+        inputSchema: { type: "object", properties: {} },
+      } as unknown as (typeof context.operations)[number],
+    ],
+    hasReactComponent: (id) => id === "ui.dependency-view",
+    component: (id) => {
+      if (id !== "ui.dependency-view") return context.component(id);
+      return (props) => {
+        const view = props as UiDependencyViewProps;
+        expect(view.nodes[0]?.title).toBe("Commits");
+        expect(view.nodes[0]?.pluginName).toBe("");
+        expect(view.nodes[0]?.kind).toBe("");
+        expect(view.nodes[0]?.unit).toBe("");
+        expect(view.nodes[0]?.summary).toBe("Nodes: 12, edges: 5");
+        return null;
+      };
+    },
+  };
+  const snapshot = {
+    ...plan,
+    selectedTypes: ["code.commit"],
+    sources: [`${uuid} · git-repo · main`],
+    nodes: [
+      {
+        id: `repo:code.commit:${uuid}`,
+        title: "Repository & Code Extractor · code.commit",
+        kind: "code.commit",
+        unit: uuid,
+        pluginId: "repo",
+        pluginName: "Repository & Code Extractor",
+        dependsOn: [],
+        reason: "selected",
+        status: "done",
+        counters: { created: 12 },
+        summary: "12 nodes, 5 edges",
+      },
+    ],
+  } satisfies RunProgressSnapshot;
+  const html = renderProgress({ context: opContext, snapshot, runsHref: "#/runs" });
+  expect(html).not.toContain(uuid);
+  expect(html).not.toContain("Repository &amp; Code Extractor");
+  expect(html).not.toContain("code.commit");
+  expect(html).toContain("Commits");
+});
+
+test("localizes plan node titles and summaries in RU using collection.locales", () => {
+  const previous = localization();
+  const ruI18n: Localization = {
+    language: () => "ru",
+    languages: () => ["ru", "en"],
+    select: () => undefined,
+    subscribe: () => () => undefined,
+    translate: (_ns, dictionaries, key, values) => {
+      const template = dictionaries.ru?.[key] ?? dictionaries.en?.[key] ?? key;
+      return template.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => String(values?.[k] ?? ""));
+    },
+  };
+  installLocalization(ruI18n);
+  try {
+    const uuid = "fc3d0953-1111-4222-8333-444455556666";
+    const opContext: typeof context = {
+      ...context,
+      operations: [
+        {
+          name: "commit.list",
+          owner: "entity.commit",
+          entityKind: "code.commit",
+          collection: {
+            label: "Commits",
+            titleField: "hash",
+            locales: { en: { label: "Commits", menu: "Commits" }, ru: { label: "Коммиты", menu: "Коммиты" } },
+          },
+          description: "List commits",
+          permission: "commit.read",
+          inputSchema: { type: "object", properties: {} },
+        } as unknown as (typeof context.operations)[number],
+      ],
+      hasReactComponent: (id) => id === "ui.dependency-view",
+      component: (id) => {
+        if (id !== "ui.dependency-view") return context.component(id);
+        return (props) => {
+          const view = props as UiDependencyViewProps;
+          expect(view.nodes[0]?.title).toBe("Коммиты");
+          expect(view.nodes[0]?.summary).toBe("Записей: 12, связей: 5");
+          expect(view.nodes[0]?.pluginName).toBe("");
+          expect(view.nodes[0]?.kind).toBe("");
+          expect(view.nodes[0]?.unit).toBe("");
+          return null;
+        };
+      },
+    };
+    const snapshot = {
+      ...plan,
+      selectedTypes: ["code.commit"],
+      sources: [`${uuid} · git-repo · main`],
+      nodes: [
+        {
+          id: `repo:code.commit:${uuid}`,
+          title: "Repository & Code Extractor · code.commit",
+          kind: "code.commit",
+          unit: uuid,
+          pluginId: "repo",
+          pluginName: "Repository & Code Extractor",
+          dependsOn: [],
+          reason: "selected",
+          status: "done",
+          counters: { created: 12 },
+          summary: "12 nodes, 5 edges",
+        },
+      ],
+    } satisfies RunProgressSnapshot;
+    const html = renderProgress({ context: opContext, snapshot, runsHref: "#/runs" });
+    expect(html).toContain("Коммиты");
+    expect(html).not.toContain("Repository &amp; Code Extractor");
+    expect(html).not.toContain("code.commit");
+    expect(html).not.toContain(uuid);
+  } finally {
+    installLocalization(previous);
+  }
+});
+
+test("uses safe fallback title for historical steps without catalog operations", () => {
+  const uuid = "fc3d0953-aaaa-bbbb-cccc-444455556666";
+  const snapshot = {
+    ...plan,
+    selectedTypes: ["code.commit"],
+    sources: [`${uuid} · git-repo · main`],
+    nodes: [
+      {
+        id: `repo:code.commit:${uuid}`,
+        title: "Repository & Code Extractor · code.commit",
+        kind: "code.commit",
+        unit: uuid,
+        pluginId: "repo",
+        pluginName: "Repository & Code Extractor",
+        dependsOn: [],
+        reason: "selected",
+        status: "done",
+        counters: { created: 3 },
+        summary: "3 nodes, 1 edges",
+      },
+    ],
+  } satisfies RunProgressSnapshot;
+  const html = renderProgress({ context, snapshot, runsHref: "#/runs" });
+  expect(html).toContain("Data processing step");
+  expect(html).not.toContain("Repository &amp; Code Extractor");
+  expect(html).not.toContain("code.commit");
+  expect(html).not.toContain(uuid);
+});
+
+const ruCounterI18n: Localization = {
+  language: () => "ru",
+  languages: () => ["ru", "en"],
+  select: () => undefined,
+  subscribe: () => () => undefined,
+  translate: (_ns, dicts, key, values) =>
+    (dicts.ru?.[key] ?? dicts.en?.[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_m, k: string) => String(values?.[k] ?? "")),
+};
+test("localizes step counter summaries in RU without leaving English labels", () => {
+  const previous = localization();
+  installLocalization(ruCounterI18n);
+  try {
+    const base = {
+      kind: "code.repository",
+      unit: "",
+      pluginId: "repo",
+      pluginName: "",
+      dependsOn: [],
+      status: "done" as const,
+      counters: {},
+    };
+    const html = renderProgress({
+      context,
+      snapshot: {
+        ...plan,
+        nodes: [
+          {
+            ...base,
+            id: "repo:code.repository",
+            title: "Репозитории",
+            reason: "selected",
+            summary: "created 86, updated 12, deleted 2",
+          },
+          {
+            ...base,
+            id: "gap:adr",
+            title: "Agent gap fill",
+            pluginName: "Agent gap fill",
+            reason: "gap",
+            summary: "fresh: 4, skipped: 1, failed: 0",
+          },
+        ],
+      },
+      runsHref: "#/runs",
+    });
+    expect(html).toContain("Создано: 86, Изменено: 12, Удалено: 2");
+    expect(html).toContain("Актуально: 4, Пропущено: 1, С ошибкой: 0");
+    expect(html).not.toContain("created 86");
+  } finally {
+    installLocalization(previous);
+  }
 });
