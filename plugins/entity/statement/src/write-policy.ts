@@ -23,9 +23,9 @@ const isDelegated = (audit: NonNullable<Access["context"]["audit"]>) =>
 const isAutomationVia = (via: string) => AUTOMATION_VIAS.has(via) || via.startsWith("automation:");
 const isDelegatedOrAutomation = (a: Access) => {
   const audit = a.context.audit;
-  if (!audit) return false;
+  if (!audit) return true;
   if (isDelegated(audit) || isAutomationVia(audit.via)) return true;
-  return audit.actor.kind === "agent" || audit.actor.kind === "automation";
+  return audit.actor.kind === "agent" || audit.actor.kind === "automation" || audit.actor.kind === "system";
 };
 const isAgent = (a: Access, f: Data) =>
   Boolean(

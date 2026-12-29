@@ -139,18 +139,50 @@ function matchingStatements(rows: readonly unknown[], address: FragmentAddress):
 
 const isStaleStatement = (s: Record<string, unknown>) =>
   s.acceptance === "needs-review" || s.freshness === "stale" || s.acceptance === "rejected";
-const isVerifiedStatement = (s: Record<string, unknown>) =>
-  s.acceptance === "accepted" && s.ownerApproved !== false && s.freshness === "fresh";
+
+const matchesOrUnset = (stored: unknown, expected: string): boolean => !nonBlank(stored) || stored === expected;
+
+function bindingMatchesPair(
+  s: Record<string, unknown>,
+  ownerRef: UiObjectModel["ref"],
+  address: FragmentAddress,
+  sources: readonly FragmentSource[],
+): boolean {
+  const b = record(s.ownerApprovalBinding);
+  if (!b) return true;
+  const wantedId = address.fragmentId ?? address.step ?? address.field;
+  return (
+    matchesOrUnset(b.entityId, ownerRef.id) &&
+    matchesOrUnset(b.fragmentField, address.field) &&
+    matchesOrUnset(b.fragmentId, wantedId) &&
+    typeof b.sourceId === "string" &&
+    sources.some((src) => src.targetId === b.sourceId)
+  );
+}
+
+const isVerifiedStatement = (
+  s: Record<string, unknown>,
+  ownerRef: UiObjectModel["ref"],
+  address: FragmentAddress,
+  sources: readonly FragmentSource[],
+) =>
+  s.acceptance === "accepted" &&
+  s.ownerApproved === true &&
+  s.freshness === "fresh" &&
+  bindingMatchesPair(s, ownerRef, address, sources);
 
 function verificationStatus(
   rows: readonly unknown[],
+  ownerRef: UiObjectModel["ref"],
   address: FragmentAddress,
   sources: readonly FragmentSource[],
 ): { readonly status: VerificationStatus; readonly statement?: Record<string, unknown> } {
   const statement = matchingStatements(rows, address)[0];
   if (!statement || !sources.length) return { status: "ungrounded" };
   if (isStaleStatement(statement)) return { status: "needs-review", statement };
-  return { status: isVerifiedStatement(statement) ? "verified" : "grounded", statement };
+  if (isVerifiedStatement(statement, ownerRef, address, sources)) return { status: "verified", statement };
+  if (statement.acceptance === "accepted") return { status: "needs-review", statement };
+  return { status: "grounded", statement };
 }
 
 function CitationExcerpt({
@@ -480,7 +512,7 @@ export function FragmentInspector({
   const backButton = useRef<HTMLButtonElement>(null);
   const rows = model.fragmentStatements ?? [];
   const sources = fragmentSources(rows, address);
-  const { status, statement } = verificationStatus(rows, address, sources);
+  const { status, statement } = verificationStatus(rows, model.ref, address, sources);
   useEffect(() => {
     if (!window.matchMedia("(width < 741px)").matches) return;
     backButton.current?.focus({ preventScroll: true });

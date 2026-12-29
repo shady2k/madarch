@@ -19,12 +19,19 @@ import {
   isAutomationScope,
   validateEvidence,
   validateReferences,
+  verifiedGroundBinding,
   verifiedGroundDigest,
   type NodeWritePolicy,
 } from "../plugins/data/graph/src/evidence.ts";
 import { collectGroundingInvalidations, fragmentTextDigest, sha256Hex } from "../plugins/data/graph/src/grounding.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import { graph } from "../packages/contracts/graph/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { schema as personaSchema } from "../plugins/entity/persona/src/schema.ts";
 import { schema as roleSchema } from "../plugins/entity/role/src/schema.ts";
 import { schema as useCaseSchema } from "../plugins/entity/use-case/src/schema.ts";
+import { Confirmation } from "../plugins/page/object/src/confirmation.tsx";
 import { FragmentInspector } from "../plugins/page/object/src/fragment-inspector.tsx";
 import { BodyRegion } from "../plugins/page/object/src/regions.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
@@ -118,15 +125,30 @@ const policy: NodeWritePolicy = (node) => {
   };
 };
 
-test("server principal classifies delegated pairing, runId, and automation as non-human even with via=web", () => {
+test("server principal fails closed for missing audit and local system actor", () => {
+  const localSystemAudit: Audit = {
+    actor: { kind: "system", id: "local", name: "Local owner" },
+    via: "web",
+    effectivePrincipal: { id: "local", revision: "1", scope: { permissions: ["workspace.owner"] } },
+  };
   assert.equal(isAutomationScope(makeScope(ownerAudit)), false);
   assert.equal(authorizedOwner(makeScope(ownerAudit)), true);
 
-  for (const audit of [delegatedPairingAudit, fillRunAudit, agentAudit]) {
+  // Missing audit MUST be fail-closed (treated as automation, never human owner)
+  const noAudit: Scope = { graphId: "ws", subject: "owner-1", revision: "1" };
+  assert.equal(isAutomationScope(noAudit), true);
+  assert.equal(authorizedOwner(noAudit), false);
+
+  for (const audit of [delegatedPairingAudit, fillRunAudit, agentAudit, localSystemAudit]) {
     const sc = makeScope(audit);
     assert.equal(isAutomationScope(sc), true);
     assert.equal(authorizedOwner(sc), false);
   }
+});
+
+test("role and persona declare user-journey in reverse endpoints.primaryActor", () => {
+  assert.ok(roleSchema.relations.endpoints.primaryActor[0].includes("user-journey"));
+  assert.ok(personaSchema.relations.endpoints.primaryActor[0].includes("user-journey"));
 });
 
 test("rejects bare evidence without has-statement and detects stale fragmentDigest", async () => {
@@ -213,34 +235,145 @@ test("rejects bare evidence without has-statement and detects stale fragmentDige
   assert.ok(await verifiedGroundDigest(okTx, [src, stmtOk, groundOk], "st-ok", Date.now()));
 });
 
-test("accepts external URL + quote and owner-approved ADR as valid grounded-in sources", async () => {
+test("rejects self-signed external source for AI auto-pass; allows human-approved external and accepted ADR", async () => {
   const quote = "Users must confirm deletions interactively.";
   const quoteDigest = await fragmentTextDigest(quote);
+  const summaryText = "Confirms deletions";
+  const summaryDigest = await fragmentTextDigest(summaryText);
   const extNode = nodeRow("ext-1", { entityType: "research", title: "OWASP" });
+  const nonExtNode = nodeRow("svc-1", { entityType: "service", title: "Internal" });
   const extStmt = nodeRow("st-ext", {
     entityType: "statement",
+    version: 1,
+    text: summaryText,
     authorKind: "agent",
     acceptance: "proposed",
     freshness: "fresh",
     fragmentField: "summary",
     fragmentId: "summary",
-    fragmentDigest: await fragmentTextDigest("Confirms deletions"),
+    fragmentDigest: summaryDigest,
   });
   const extGround = edgeRow("st-ext", "grounded-in", "ext-1", {
     evidence: { sourceKind: "external", url: "https://example.org/spec", quote, digest: quoteDigest },
   });
-  const role = nodeRow("r-ext", { entityType: "role", name: "Guard", summary: "Confirms deletions", status: "active" });
+  const spoofGround = edgeRow("st-ext", "grounded-in", "svc-1", {
+    evidence: { sourceKind: "external", url: "https://example.org/spec", quote, digest: quoteDigest },
+  });
+  const role = nodeRow("r-ext", { entityType: "role", name: "Guard", summary: summaryText, status: "active" });
   const hasExt = edgeRow("r-ext", "has-statement", "st-ext");
+
+  // AI auto-pass MUST reject self-signed external URL+quote (both on research and spoofed non-external node)
+  assert.equal(
+    (
+      await validateReferences(
+        memTx([extNode, extStmt, extGround, hasExt, role]),
+        [role],
+        policy,
+        makeScope(agentAudit),
+      )
+    )[0]?.code,
+    "unverified_evidence",
+  );
+  assert.equal(
+    (
+      await validateReferences(
+        memTx([nonExtNode, extStmt, spoofGround, hasExt, role]),
+        [role],
+        policy,
+        makeScope(agentAudit),
+      )
+    )[0]?.code,
+    "unverified_evidence",
+  );
+
+  // Explicit human approval on valid external node succeeds
+  const extBinding = await verifiedGroundBinding(
+    memTx([extNode, extStmt, extGround]),
+    [extNode, extStmt, extGround],
+    "st-ext",
+    Date.now(),
+    true,
+  );
+  assert.ok(extBinding);
+  assert.equal(extBinding.kind, "external");
+  assert.equal(
+    await verifiedGroundBinding(
+      memTx([nonExtNode, extStmt, spoofGround]),
+      [nonExtNode, extStmt, spoofGround],
+      "st-ext",
+      Date.now(),
+      true,
+    ),
+    undefined,
+  );
+
+  const extApprovedStmt = nodeRow(
+    "st-ext",
+    {
+      entityType: "statement",
+      version: 1,
+      text: summaryText,
+      authorKind: "agent",
+      acceptance: "accepted",
+      freshness: "fresh",
+      fragmentField: "summary",
+      fragmentId: "summary",
+      fragmentDigest: summaryDigest,
+    },
+    {
+      ownerApproval: {
+        version: 1,
+        textDigest: summaryDigest,
+        sourceId: "ext-1",
+        sourceKind: "external",
+        sourceLocator: extBinding.sourceLocator,
+        sourceDigest: extBinding.sourceDigest,
+        entityId: "r-ext",
+        fragmentField: "summary",
+        fragmentId: "summary",
+        fragmentDigest: summaryDigest,
+      },
+    },
+  );
   assert.deepEqual(
-    await validateReferences(memTx([extNode, extStmt, extGround, hasExt, role]), [role], policy, makeScope(agentAudit)),
+    await validateReferences(
+      memTx([extNode, extApprovedStmt, extGround, hasExt, role]),
+      [role],
+      policy,
+      makeScope(agentAudit),
+    ),
     [],
   );
 
-  // Accepted ADR with server-stamped ownerApproval
+  // Accepted statement WITHOUT live grounded-in MUST fail (no version short-circuit!)
+  assert.equal(
+    (
+      await validateReferences(memTx([extNode, extApprovedStmt, hasExt, role]), [role], policy, makeScope(agentAudit))
+    )[0]?.code,
+    "unverified_evidence",
+  );
+
+  // Cross-card reuse of an approval stamped for another entityId MUST fail
+  const otherRole = nodeRow("r-other", { entityType: "role", name: "Other", summary: summaryText, status: "active" });
+  const otherHas = edgeRow("r-other", "has-statement", "st-ext");
+  assert.equal(
+    (
+      await validateReferences(
+        memTx([extNode, extApprovedStmt, extGround, otherHas, otherRole]),
+        [otherRole],
+        policy,
+        makeScope(agentAudit),
+      )
+    )[0]?.code,
+    "unverified_evidence",
+  );
+
+  // Accepted ADR with server-stamped ownerApproval matching its own textDigest
+  const adrDigest = await fragmentTextDigest("Use CODEOWNERS");
   const adrNode = nodeRow(
     "adr-1",
     { entityType: "adr", title: "Use CODEOWNERS", status: "accepted", version: 2 },
-    { ownerApproval: { version: 2, textDigest: quoteDigest, sourceDigest: quoteDigest } },
+    { ownerApproval: { version: 2, textDigest: adrDigest, sourceDigest: adrDigest } },
   );
   const adrStmt = nodeRow("st-adr", {
     entityType: "statement",
@@ -263,6 +396,252 @@ test("accepts external URL + quote and owner-approved ADR as valid grounded-in s
     ),
     [],
   );
+
+  // Changing ADR status away from accepted immediately breaks grounding
+  const supersededAdr = nodeRow(
+    "adr-1",
+    { entityType: "adr", title: "Use CODEOWNERS", status: "superseded", version: 2 },
+    { ownerApproval: { version: 2, textDigest: adrDigest, sourceDigest: adrDigest } },
+  );
+  assert.equal(
+    (
+      await validateReferences(
+        memTx([supersededAdr, adrStmt, adrGround, hasAdr, roleAdr]),
+        [roleAdr],
+        policy,
+        makeScope(agentAudit),
+      )
+    )[0]?.code,
+    "unverified_evidence",
+  );
+});
+
+test("invalidates approval when source content, ADR status, or live grounded-in evidence changes", async () => {
+  const srcV1 = nodeRow("doc-1", { entityType: "document", fillMode: "deterministic", content: "v1" });
+  const srcV2 = nodeRow("doc-1", { entityType: "document", fillMode: "deterministic", content: "v2 edited" });
+  const stmt = nodeRow(
+    "st-1",
+    {
+      entityType: "statement",
+      version: 1,
+      text: "Claim",
+      acceptance: "accepted",
+      freshness: "fresh",
+      fragmentField: "summary",
+      fragmentId: "summary",
+    },
+    { ownerApproval: { version: 1 } },
+  );
+  const card = nodeRow("role-1", {
+    entityType: "role",
+    version: 1,
+    name: "Editor",
+    status: "active",
+    summary: "Claim",
+  });
+  const groundV1 = edgeRow("st-1", "grounded-in", "doc-1", { evidence: { digest: "a".repeat(64) } });
+  const groundV2 = edgeRow("st-1", "grounded-in", "doc-1", { evidence: { digest: "b".repeat(64) } });
+  const has = edgeRow("role-1", "has-statement", "st-1");
+
+  const srcInv = await collectGroundingInvalidations(
+    memTx([srcV2, stmt, card, groundV1, has]),
+    [srcV2],
+    new Map([[srcV1.id, srcV1]]),
+    policy,
+    Date.now(),
+  );
+  assert.equal(
+    (srcInv.find((r) => r.id === "node:st-1")?.fact as { value?: { acceptance?: string } })?.value?.acceptance,
+    "needs-review",
+  );
+  assert.equal(
+    (srcInv.find((r) => r.id === "node:role-1")?.fact as { value?: { status?: string } })?.value?.status,
+    "needs-review",
+  );
+
+  // Replacing evidence on live grounded-in edge invalidates statement and card
+  const edgeInv = await collectGroundingInvalidations(
+    memTx([srcV1, stmt, card, groundV2, has]),
+    [groundV2],
+    new Map([[groundV1.id, groundV1]]),
+    policy,
+    Date.now(),
+  );
+  assert.equal(
+    (edgeInv.find((r) => r.id === "node:st-1")?.fact as { value?: { staleReason?: string } })?.value?.staleReason,
+    "grounding_changed",
+  );
+  assert.equal(
+    (edgeInv.find((r) => r.id === "node:role-1")?.fact as { value?: { status?: string } })?.value?.status,
+    "needs-review",
+  );
+});
+
+test("human owner can approve saved agent-authored proposed statement without overwriting authorship", async () => {
+  const plugins = [createMemoryGraphStorage(), createGraph(undefined, policy)];
+  const grants = Object.fromEntries(
+    plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
+  );
+  const kernel = createKernel({ plugins, grants });
+  await kernel.start();
+  try {
+    await kernel.use(graph, async (g) => {
+      const text = "Editors publish verified cards.";
+      const srcDigest = await sha256Hex(text);
+      const ev = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+      const sumDigest = await fragmentTextDigest(text);
+      const sig = new AbortController().signal;
+
+      // Seed deterministic source via owner scope
+      const seed = await g.apply(
+        makeScope(ownerAudit),
+        "seed-1",
+        [
+          {
+            kind: "node",
+            value: { id: "doc-1", entityType: "document", fillMode: "deterministic", content: text, evidence: ev },
+          },
+          {
+            kind: "node",
+            value: {
+              id: "role-1",
+              entityType: "role",
+              version: 1,
+              name: "Editor",
+              summary: text,
+              status: "draft",
+            },
+          },
+        ],
+        sig,
+      );
+      assert.equal(seed.outcome, "committed");
+
+      // Agent saves proposed statement grounded in doc-1
+      const proposed = await g.apply(
+        makeScope(agentAudit),
+        "agent-1",
+        [
+          {
+            kind: "node",
+            value: {
+              id: "st-agent",
+              entityType: "statement",
+              version: 1,
+              text,
+              author: "agent-1",
+              authorKind: "agent",
+              fillMode: "agent",
+              acceptance: "proposed",
+              freshness: "fresh",
+              fragmentField: "summary",
+              fragmentId: "summary",
+              fragmentDigest: sumDigest,
+            },
+          },
+          {
+            kind: "edge",
+            value: {
+              id: "e-ground",
+              fromId: "st-agent",
+              toId: "doc-1",
+              relationType: "grounded-in",
+              active: true,
+              evidence: { ...ev, digest: srcDigest },
+            },
+          },
+          {
+            kind: "edge",
+            value: {
+              id: "e-has",
+              fromId: "role-1",
+              toId: "st-agent",
+              relationType: "has-statement",
+              active: true,
+              evidence: "st-agent",
+            },
+          },
+        ],
+        sig,
+      );
+      assert.equal(proposed.outcome, "committed", JSON.stringify(proposed));
+
+      // Local system actor CANNOT approve
+      const localSystemAudit: Audit = {
+        actor: { kind: "system", id: "local", name: "Local owner" },
+        via: "web",
+        effectivePrincipal: { id: "local", revision: "1", scope: { permissions: ["workspace.owner"] } },
+      };
+      const sysTry = await g.apply(
+        makeScope(localSystemAudit),
+        "approve-sys",
+        [
+          {
+            kind: "node",
+            value: {
+              id: "st-agent",
+              entityType: "statement",
+              version: 2,
+              text,
+              author: "agent-1",
+              authorKind: "agent",
+              fillMode: "agent",
+              acceptance: "accepted",
+              freshness: "fresh",
+              fragmentField: "summary",
+              fragmentId: "summary",
+              fragmentDigest: sumDigest,
+            },
+          },
+        ],
+        sig,
+        { id: "st-agent", expectedVersion: 1, observedVersion: 1, patch: { acceptance: "accepted" } },
+      );
+      assert.equal(sysTry.outcome, "rolled_back");
+
+      // Interactive human owner approves WITHOUT overwriting authorKind/fillMode
+      const approved = await g.apply(
+        makeScope(ownerAudit),
+        "approve-owner",
+        [
+          {
+            kind: "node",
+            value: {
+              id: "st-agent",
+              entityType: "statement",
+              version: 2,
+              text,
+              author: "agent-1",
+              authorKind: "agent",
+              fillMode: "agent",
+              acceptance: "accepted",
+              freshness: "fresh",
+              fragmentField: "summary",
+              fragmentId: "summary",
+              fragmentDigest: sumDigest,
+            },
+          },
+        ],
+        sig,
+        { id: "st-agent", expectedVersion: 1, observedVersion: 1, patch: { acceptance: "accepted" } },
+      );
+      assert.equal(approved.outcome, "committed");
+
+      const page = await g.read(makeScope(ownerAudit), { ids: ["node:st-agent"], includeJustifications: true }, sig);
+      const fact = (
+        page.items[0] as { fact: { value: Record<string, unknown>; ownerApproval: Record<string, unknown> } }
+      ).fact;
+      assert.equal(fact.value.authorKind, "agent");
+      assert.equal(fact.value.fillMode, "agent");
+      assert.equal(fact.value.acceptance, "accepted");
+      assert.equal(fact.ownerApproval.entityId, "role-1");
+      assert.equal(fact.ownerApproval.sourceId, "doc-1");
+      assert.equal(fact.ownerApproval.sourceDigest, srcDigest);
+      assert.equal(fact.ownerApproval.fragmentDigest, sumDigest);
+    });
+  } finally {
+    await kernel.stop();
+  }
 });
 
 test("revoking source or unlinking edge moves dependent statements and cards to needs-review", async () => {
@@ -441,6 +820,49 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
     assert.ok(stale.includes("Требует проверки"));
     assert.ok(stale.includes("ADR-001"));
     assert.ok(stale.includes("Подтвердить"));
+
+    // 5. accepted WITHOUT server-verified ownerApproved === true MUST NOT show verified
+    const unverifiedAccepted = render([
+      {
+        statement: {
+          id: "s4",
+          version: 4,
+          fragmentField: "summary",
+          fragmentId: "summary",
+          acceptance: "accepted",
+          freshness: "fresh",
+        },
+        grounds: [{ toId: "doc-1", evidence: { path: "README.md", lineStart: 1, commitSha: "abc1234" } }],
+        references: [],
+      },
+    ]);
+    assert.ok(!unverifiedAccepted.includes("Проверено человеком"));
+    assert.ok(unverifiedAccepted.includes("Требует проверки"));
+
+    // 6. header Confirmation hides Confirm button on ungrounded role card
+    const headerCtx = {
+      ...uiCtx(true),
+      operations: [{ name: "role.confirm", owner: "role" }],
+    } as unknown as UiComponentContext;
+    const headerUngrounded = renderToStaticMarkup(
+      createElement(Confirmation, {
+        context: headerCtx,
+        actions: {
+          loaded: {
+            prefix: "role",
+            rawEntity: {},
+            model: {
+              ref: { entityKind: "org.role", id: "role-1" },
+              revision: 1,
+              schema: { grounding: { blocks: [{ field: "summary", kind: "field" }] } },
+              fragmentStatements: [],
+            },
+          },
+          onChanged: () => {},
+        } as never,
+      }),
+    );
+    assert.equal(headerUngrounded, "");
   } finally {
     installLocalization(undefined);
   }

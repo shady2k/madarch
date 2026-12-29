@@ -5,7 +5,13 @@ export type Row = Readonly<Record<string, unknown>>;
 export type GroundableBlockKind = "field" | "step-list" | "text-list";
 export type GroundableBlockRule = Readonly<{ field: string; kind: GroundableBlockKind; required?: boolean }>;
 export type FragmentEntry = Readonly<{ field: string; id: string; text: string; required: boolean }>;
-export type VerifiedSource = Readonly<{ kind: "file" | "external" | "decision"; sourceDigest: string }>;
+export type FragmentContext = Readonly<{ entityId: string; field: string; id: string; digest: string }>;
+export type VerifiedSource = Readonly<{
+  kind: "file" | "external" | "decision";
+  sourceLocator: string;
+  sourceDigest: string;
+}>;
+export type GroundBinding = VerifiedSource & Readonly<{ sourceId: string }>;
 
 export const obj = (value: unknown): Row =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Row) : {};
@@ -13,9 +19,17 @@ export const bodyOf = (row: Justification): Row => obj(obj(row.fact)["value"]);
 export const kindOf = (row: Justification): unknown => obj(row.fact)["kind"];
 export const isLive = (row: Justification, at: number): boolean => !row.revokedAt && isVisible(row, at);
 export const isStmt = (value: Row): boolean => value["entityType"] === "statement";
-const str = (value: unknown): string => (typeof value === "string" ? value : "");
-const isHex64 = (value: unknown): value is string => typeof value === "string" && /^[a-f\d]{64}$/i.test(value);
-const nonBlank = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+export const str = (value: unknown): string => (typeof value === "string" ? value : "");
+export const isHex64 = (value: unknown): value is string => typeof value === "string" && /^[a-f\d]{64}$/i.test(value);
+export const nonBlank = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+
+export function canonicalValue(v: unknown): string {
+  if (!v || typeof v !== "object") return JSON.stringify(v ?? null);
+  if (Array.isArray(v)) return `[${v.map(canonicalValue).join(",")}]`;
+  const entries = Object.entries(obj(v)).filter(([, x]) => x !== undefined);
+  entries.sort(([a], [b]) => (a < b ? -1 : 1));
+  return `{${entries.map(([k, x]) => `${JSON.stringify(k)}:${canonicalValue(x)}`).join(",")}}`;
+}
 
 export function normalizeFragmentText(raw: string): string {
   return raw
@@ -38,12 +52,13 @@ export function fragmentTextDigest(raw: string): Promise<string> {
 export const isDelegatedAudit = (audit: NonNullable<Scope["audit"]>): boolean =>
   Boolean(audit.runId || audit.issuedBy || audit.causedBy || audit.effectivePrincipal.scope.allowedOperations);
 
+const AUTOMATION_ACTOR_KINDS = new Set(["agent", "automation", "system"]);
+const AUTOMATION_VIAS = new Set(["cli", "mcp", "webhook"]);
+
 export function isAutomationScope(scope: Scope): boolean {
   const audit = scope.audit;
-  if (!audit) return false;
-  if (isDelegatedAudit(audit)) return true;
-  if (audit.actor.kind === "agent" || audit.actor.kind === "automation") return true;
-  return audit.via === "cli" || audit.via === "mcp" || audit.via === "webhook" || audit.via.startsWith("automation:");
+  if (!audit || isDelegatedAudit(audit) || AUTOMATION_ACTOR_KINDS.has(audit.actor.kind)) return true;
+  return AUTOMATION_VIAS.has(audit.via) || audit.via.startsWith("automation:");
 }
 
 export function authorizedOwner(scope: Scope): boolean {
@@ -51,7 +66,7 @@ export function authorizedOwner(scope: Scope): boolean {
   return Boolean(
     audit &&
     !isAutomationScope(scope) &&
-    (audit.actor.kind === "user" || (audit.actor.kind === "system" && audit.actor.id === "local")) &&
+    audit.actor.kind === "user" &&
     audit.effectivePrincipal.scope.permissions.includes("workspace.owner"),
   );
 }
@@ -112,6 +127,14 @@ const locatorKeys = ["source", "path", "commitSha"];
 const hasLocator = (ev: Row) => locatorKeys.every((key) => nonBlank(ev[key]));
 const sameLocator = (ev: Row, src: Row) => hasLocator(ev) && locatorKeys.every((key) => ev[key] === src[key]);
 
+export const fileSourceLocator = (evidence: Row): string =>
+  `file:${str(evidence["source"])}|${str(evidence["path"])}|${str(evidence["commitSha"])}|${String(evidence["lineStart"])}-${String(evidence["lineEnd"])}`;
+
+export const decisionSourceLocator = (source: Row): string =>
+  `decision:${str(source["id"])}@${String(source["version"])}`;
+
+const externalSourceLocator = (url: string): string => `external:${new URL(url).href}`;
+
 export function validSourceEvidence(evidence: Row): boolean {
   const { digest, lineStart, lineEnd } = evidence;
   return (
@@ -157,7 +180,9 @@ function isHttpUrl(value: unknown): value is string {
 
 const externalTypes = new Set(["document", "research", "note", "external-system"]);
 const acceptedDecision = (value: Row) =>
-  isStmt(value) ? value["acceptance"] === "accepted" : value["entityType"] === "adr" && value["status"] === "accepted";
+  isStmt(value)
+    ? value["acceptance"] === "accepted" && value["freshness"] !== "stale"
+    : value["entityType"] === "adr" && value["status"] === "accepted";
 
 export const decisionText = (value: Row): string =>
   nonBlank(value["text"]) ? value["text"] : nonBlank(value["decision"]) ? value["decision"] : str(value["title"]);
@@ -169,17 +194,21 @@ export async function verifyDecisionSource(sourceRow: Justification | undefined)
   if (!acceptedDecision(value) || typeof value["version"] !== "number" || approval["version"] !== value["version"]) {
     return undefined;
   }
-  const saved = nonBlank(approval["sourceDigest"]) ? approval["sourceDigest"] : approval["textDigest"];
-  return { kind: "decision", sourceDigest: nonBlank(saved) ? saved : await fragmentTextDigest(decisionText(value)) };
+  const currentDigest = await fragmentTextDigest(decisionText(value));
+  const saved = approval["textDigest"];
+  if (!isHex64(saved) || saved.toLowerCase() !== currentDigest) return undefined;
+  return { kind: "decision", sourceLocator: decisionSourceLocator(value), sourceDigest: currentDigest };
 }
 
-async function verifyExternalSource(source: Row, evidence: Row): Promise<VerifiedSource | undefined> {
-  const allowed = externalTypes.has(str(source["entityType"])) || evidence["sourceKind"] === "external";
-  if (!allowed || !isHttpUrl(evidence["url"]) || !nonBlank(evidence["quote"]) || !isHex64(evidence["digest"])) {
+/** Self-signed external URL+quote is never auto-trusted for AI writes; only explicit human review may accept it. */
+export async function verifyHumanExternalSource(source: Row, evidence: Row): Promise<VerifiedSource | undefined> {
+  if (!externalTypes.has(str(source["entityType"]))) return undefined;
+  if (!isHttpUrl(evidence["url"]) || !nonBlank(evidence["quote"]) || !isHex64(evidence["digest"])) {
     return undefined;
   }
   const digest = await fragmentTextDigest(evidence["quote"]);
-  return digest === evidence["digest"].toLowerCase() ? { kind: "external", sourceDigest: digest } : undefined;
+  if (digest !== evidence["digest"].toLowerCase()) return undefined;
+  return { kind: "external", sourceLocator: externalSourceLocator(evidence["url"]), sourceDigest: digest };
 }
 
 async function verifyFileSource(source: Row, evidence: Row): Promise<VerifiedSource | undefined> {
@@ -189,17 +218,27 @@ async function verifyFileSource(source: Row, evidence: Row): Promise<VerifiedSou
     if (!fragment?.trim()) continue;
     const rawHex = await sha256Hex(fragment);
     const normHex = await fragmentTextDigest(fragment);
-    if (rawHex === target || normHex === target) return { kind: "file", sourceDigest: rawHex };
+    if (rawHex === target || normHex === target) {
+      return { kind: "file", sourceLocator: fileSourceLocator(evidence), sourceDigest: rawHex };
+    }
   }
   return undefined;
 }
 
 export async function verifySourceRow(sourceRow: Justification, evidence: Row): Promise<VerifiedSource | undefined> {
   const source = bodyOf(sourceRow);
+  return (await verifyFileSource(source, evidence)) ?? (await verifyDecisionSource(sourceRow));
+}
+
+export async function verifySourceForApproval(
+  sourceRow: Justification,
+  evidence: Row,
+): Promise<VerifiedSource | undefined> {
+  const source = bodyOf(sourceRow);
   return (
     (await verifyFileSource(source, evidence)) ??
-    (await verifyExternalSource(source, evidence)) ??
-    (await verifyDecisionSource(sourceRow))
+    (await verifyDecisionSource(sourceRow)) ??
+    (await verifyHumanExternalSource(source, evidence))
   );
 }
 
@@ -230,7 +269,8 @@ function markStatementNeedsReview(
   keepVersion = false,
 ): Justification | undefined {
   const value = bodyOf(row);
-  if (value["acceptance"] === "needs-review" && value["freshness"] === "stale") return undefined;
+  const hadApproval = Boolean(obj(row.fact)["ownerApproval"]);
+  if (value["acceptance"] === "needs-review" && value["freshness"] === "stale" && !hadApproval) return undefined;
   const nextValue = {
     ...value,
     acceptance: "needs-review",
@@ -324,12 +364,26 @@ async function scanSourceRevoke(ctx: InvCtx, sourceId: string): Promise<void> {
   }
 }
 
-function scanEdgeChange(ctx: InvCtx, row: Justification): void {
-  const v = bodyOf(row);
-  if (!row.revokedAt && v["active"] !== false) return;
-  if (v["relationType"] === "grounded-in" && typeof v["fromId"] === "string")
+function scanEdgeRemoval(ctx: InvCtx, v: Row): void {
+  if (v["relationType"] === "grounded-in" && typeof v["fromId"] === "string") {
     ctx.staleStatements.set(v["fromId"], "grounding_unlinked");
-  else if (v["relationType"] === "has-statement" && typeof v["fromId"] === "string") ctx.staleCards.add(v["fromId"]);
+  } else if (v["relationType"] === "has-statement" && typeof v["fromId"] === "string") {
+    ctx.staleCards.add(v["fromId"]);
+  }
+}
+
+function groundEdgeModified(prev: Row, next: Row): boolean {
+  return prev["toId"] !== next["toId"] || canonicalValue(prev["evidence"]) !== canonicalValue(next["evidence"]);
+}
+
+function scanEdgeChange(ctx: InvCtx, row: Justification, prev?: Justification): void {
+  const v = bodyOf(row);
+  if (row.revokedAt || v["active"] === false) {
+    scanEdgeRemoval(ctx, v);
+    return;
+  }
+  if (!prev || prev.revokedAt || v["relationType"] !== "grounded-in" || typeof v["fromId"] !== "string") return;
+  if (groundEdgeModified(bodyOf(prev), v)) ctx.staleStatements.set(v["fromId"], "grounding_changed");
 }
 
 const outgoingStatementId = (edge: Justification, ownerId: string): string | undefined => {
@@ -367,10 +421,35 @@ async function scanEntityBlockEdit(ctx: InvCtx, prev: Row, next: Row, id: string
   if (next["status"] === "active") ctx.staleCards.add(id);
 }
 
+const sourceContentKeys = ["content", "code", "body", "text", "decision", "title", "evidence", "sourceLineStart"];
+
+function sourceContentChanged(prev: Row, next: Row): boolean {
+  if (prev["status"] !== next["status"]) return true;
+  return sourceContentKeys.some((key) => canonicalValue(prev[key]) !== canonicalValue(next[key]));
+}
+
+async function scanSourceEdit(ctx: InvCtx, prev: Justification, next: Justification, sourceId: string): Promise<void> {
+  const pv = bodyOf(prev);
+  const nv = bodyOf(next);
+  if (!sourceContentChanged(pv, nv)) return;
+  const reason = pv["entityType"] === "adr" || nv["entityType"] === "adr" ? "decision_changed" : "source_changed";
+  for (const edge of await liveIncidentEdges(ctx.tx, sourceId, ctx.atIso, ctx.overrides)) {
+    const ev = bodyOf(edge);
+    if (ev["relationType"] !== "grounded-in" || ev["toId"] !== sourceId || typeof ev["fromId"] !== "string") continue;
+    ctx.staleStatements.set(ev["fromId"], reason);
+  }
+}
+
+const fragmentAnchorKeys = ["fragmentField", "fragmentId", "fragmentStepId", "fragmentDigest"];
+
 async function scanStatementEdit(ctx: InvCtx, prevRow: Justification, next: Row, id: string): Promise<void> {
   const prev = bodyOf(prevRow);
   const wasApproved = prev["acceptance"] === "accepted" || Boolean(obj(prevRow.fact)["ownerApproval"]);
   if (!wasApproved) return;
+  if (fragmentAnchorKeys.some((key) => canonicalValue(prev[key]) !== canonicalValue(next[key]))) {
+    ctx.staleStatements.set(id, "statement_edited");
+    return;
+  }
   const [prevText, nextText] = [str(prev["text"]), str(next["text"])];
   if (prevText && nextText && (await fragmentTextDigest(prevText)) !== (await fragmentTextDigest(nextText))) {
     ctx.staleStatements.set(id, "statement_edited");
@@ -379,7 +458,7 @@ async function scanStatementEdit(ctx: InvCtx, prevRow: Justification, next: Row,
 
 async function scanRow(ctx: InvCtx, row: Justification, prev?: Justification): Promise<void> {
   if (kindOf(row) === "edge") {
-    scanEdgeChange(ctx, row);
+    scanEdgeChange(ctx, row, prev);
     return;
   }
   const v = bodyOf(row);
@@ -390,6 +469,7 @@ async function scanRow(ctx: InvCtx, row: Justification, prev?: Justification): P
     return;
   }
   if (!prev || prev.revokedAt) return;
+  await scanSourceEdit(ctx, prev, row, id);
   await (isStmt(v) ? scanStatementEdit(ctx, prev, v, id) : scanEntityBlockEdit(ctx, bodyOf(prev), v, id));
 }
 
@@ -408,7 +488,9 @@ async function applyStatementInvalidations(
   for (const [stmtId, reason] of ctx.staleStatements) {
     const stmtRow = await loadLiveNode(ctx.tx, stmtId, ctx.at, ctx.overrides);
     const alreadyWritten = Boolean(stmtRow && changedRows.some((r) => r.id === stmtRow.id));
-    const already = changedRows.some((r) => r.id === stmtRow?.id && bodyOf(r)["acceptance"] === "needs-review");
+    const already = changedRows.some(
+      (r) => r.id === stmtRow?.id && bodyOf(r)["acceptance"] === "needs-review" && !obj(r.fact)["ownerApproval"],
+    );
     const updated =
       stmtRow && !already ? markStatementNeedsReview(stmtRow, reason, ctx.atIso, alreadyWritten) : undefined;
     if (updated) {

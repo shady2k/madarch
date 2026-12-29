@@ -332,6 +332,7 @@ void test("client batches roll back a verified parent when their last fact lacks
     const workspace = crypto.randomUUID();
     const permissions = [
       "events.audit.read",
+      "workspace.owner",
       "workspace.write",
       "graph.apply",
       "role.read",
@@ -408,7 +409,12 @@ void test(
   { timeout: 20000 },
   () =>
     withRoot(async () => {
-      const { k } = prodKernel(crypto.randomUUID(), () => "", false, ["graph.apply"]);
+      const { k } = prodKernel(crypto.randomUUID(), () => "", false, [
+        "graph.apply",
+        "workspace.owner",
+        "use-case.read",
+        "use-case.write",
+      ]);
       await k.start();
       try {
         await k.use(operations, verifyParticipantTargets);
@@ -442,8 +448,12 @@ function evidenceFixture(ops: Operations) {
   const activate = (id: string, step: string) =>
     write(
       node(id, "use-case", {
+        version: 1,
+        identifier: `UC-${id}`,
+        name: id,
         status: "active",
         goal: "Reviewed goal",
+        participants: JSON.stringify([{ id: "actor", label: "Role", targetRef: "role-1" }]),
         steps: JSON.stringify([{ id: step, label: step }]),
       }),
       edge(id, "primaryActor", "role-1"),
@@ -516,11 +526,30 @@ async function verifyVersionedApproval(ops: Operations) {
   assert.match(JSON.stringify(await review(2, { text: "Edited after approval" })), /committed/);
   assert.match(JSON.stringify(await activate("edited-step", "reviewed")), /unverified_evidence/);
   assert.match(JSON.stringify(await review(3, { acceptance: "accepted", freshness: "fresh" })), /committed/);
-  assert.deepEqual(await activate("approved-again", "reviewed"), { outcome: "committed" });
+  // Cross-card reuse of an approval stamped for reviewed-step MUST be rejected
+  assert.match(JSON.stringify(await activate("approved-again", "reviewed")), /unverified_evidence/);
+  // Re-activating the bound card itself succeeds with the renewed approval
+  const current = (await ops.invoke("use-case.get", { id: "reviewed-step" })) as { entity: { version: number } };
+  assert.match(
+    JSON.stringify(
+      await ops.invoke("use-case.update", {
+        requestId: crypto.randomUUID(),
+        id: "reviewed-step",
+        expectedVersion: current.entity.version,
+        patch: { status: "active" },
+      }),
+    ),
+    /committed/,
+  );
 }
 void test("owner approval applies only to the statement step and its approved version", { timeout: 20000 }, () =>
   withRoot(async () => {
-    const { k } = prodKernel(crypto.randomUUID(), () => "", false, ["graph.apply", "workspace.owner"]);
+    const { k } = prodKernel(crypto.randomUUID(), () => "", false, [
+      "graph.apply",
+      "workspace.owner",
+      "use-case.read",
+      "use-case.write",
+    ]);
     await k.start();
     try {
       await k.use(operations, verifyVersionedApproval);
@@ -686,7 +715,12 @@ void test(
   { timeout: 20000 },
   () =>
     withRoot(async () => {
-      const { k } = prodKernel(crypto.randomUUID(), () => "", false, ["graph.apply", "workspace.owner"]);
+      const { k } = prodKernel(crypto.randomUUID(), () => "", false, [
+        "graph.apply",
+        "workspace.owner",
+        "use-case.read",
+        "use-case.write",
+      ]);
       await k.start();
       try {
         await k.use(operations, verifyWriteFactOwnerCreated);
@@ -694,4 +728,179 @@ void test(
         await k.stop();
       }
     }),
+);
+
+const typedStmt = (name: string, text: string, field: string, digest: string, order: number) => ({
+  requestId: `typed-${name}`,
+  name: `typed-${name}`,
+  page: "fill",
+  section: null,
+  order,
+  text,
+  language: "en",
+  author: "agent",
+  authorKind: "agent",
+  availability: "available",
+  support: "supported",
+  acceptance: "proposed",
+  freshness: "fresh",
+  staleReason: null,
+  fragmentField: field,
+  fragmentId: field,
+  fragmentDigest: digest,
+});
+
+function typedGroundEdge(requestId: string, fromId: string, toId: string, evidence: object) {
+  return {
+    operation: "statement.relation.link",
+    input: { requestId, relationType: "grounded-in", fromId, toId, evidence },
+  };
+}
+
+function typedRoleWrites(summary: string, digest: string, sourceId: string, evidence: object, ownerId: string) {
+  const [proof, role] = ["@local:role-proof:statement", "@local:typed-role:role"];
+  return [
+    { operation: "statement.upsert", label: "role-proof", input: typedStmt("role-sum", summary, "summary", digest, 0) },
+    typedGroundEdge("typed-role-ground", proof, sourceId, evidence),
+    {
+      operation: "role.upsert",
+      label: "typed-role",
+      input: {
+        requestId: "typed-role",
+        name: "Fulfillment Lead",
+        summary,
+        status: "active",
+        evidence: proof,
+        requiredRelations: { partOf: [ownerId] },
+      },
+    },
+    {
+      operation: "role.relation.link",
+      input: { requestId: "typed-role-has", relationType: "has-statement", fromId: role, toId: proof, evidence: proof },
+    },
+  ];
+}
+
+function typedUseCaseWrites(goal: string, digest: string, sourceId: string, evidence: object, ownerId: string) {
+  const [proof, role, uc] = ["@local:uc-proof:statement", "@local:typed-role:role", "@local:typed-uc:use-case"];
+  return [
+    { operation: "statement.upsert", label: "uc-proof", input: typedStmt("uc-goal", goal, "goal", digest, 1) },
+    typedGroundEdge("typed-uc-ground", proof, sourceId, evidence),
+    {
+      operation: "use-case.create",
+      label: "typed-uc",
+      input: {
+        requestId: "typed-uc",
+        identifier: "UC-TYPED-1",
+        name: "Ship order",
+        goal,
+        ownerId,
+        ownerEvidence: proof,
+        evidence: proof,
+        status: "draft",
+        participants: JSON.stringify([{ id: "actor", label: "Fulfillment Lead", targetRef: role }]),
+      },
+    },
+    {
+      operation: "use-case.relation.link",
+      input: { requestId: "typed-uc-actor", relationType: "primaryActor", fromId: uc, toId: role, evidence: proof },
+    },
+    {
+      operation: "use-case.relation.link",
+      input: { requestId: "typed-uc-has", relationType: "has-statement", fromId: uc, toId: proof, evidence: proof },
+    },
+    {
+      operation: "use-case.update",
+      input: { requestId: "typed-uc-active", id: uc, expectedVersion: 1, patch: { status: "active" } },
+    },
+  ];
+}
+
+async function buildTypedAgentBatchWrites(sourceId: string, evidence: object, ownerId: string) {
+  const [roleSummary, ucGoal] = ["Coordinates order fulfillment", "Ship a paid order"];
+  const [roleDigest, ucDigest] = await Promise.all([fragmentTextDigest(roleSummary), fragmentTextDigest(ucGoal)]);
+  return [
+    ...typedRoleWrites(roleSummary, roleDigest, sourceId, evidence, ownerId),
+    ...typedUseCaseWrites(ucGoal, ucDigest, sourceId, evidence, ownerId),
+  ];
+}
+
+async function verifyTypedAgentBatch(
+  ops: Operations,
+  host: ReturnType<typeof prodKernel>["host"],
+  workspace: string,
+  sourceId: string,
+) {
+  const evidence = await sourceEvidence(ops, sourceId);
+  const ownerId = await seedEvidenceWorkspace(ops, workspace);
+  const client = ops.forClient?.({
+    grantId: "mcp-typed",
+    via: "mcp",
+    principalId: host.current().principal.id,
+    workspaceId: workspace,
+    revision: host.current().revision,
+    actions: ["read", "create", "update"],
+    types: ["*"],
+    live: () => true,
+  });
+  assert.ok(client);
+  const writes = await buildTypedAgentBatchWrites(sourceId, evidence, ownerId);
+  const applied = (await client.invoke("graph.apply-evidence", { writes })) as {
+    outcome: string;
+    entities: Record<string, { id: string }>;
+  };
+  assert.equal(applied.outcome, "committed", JSON.stringify(applied));
+  const roleProofId = applied.entities["role-proof"]?.id;
+  assert.ok(roleProofId);
+  await verifyOwnerApprovesAgentStatement(ops, roleProofId);
+}
+
+async function verifyOwnerApprovesAgentStatement(ops: Operations, roleProofId: string) {
+  const before = (await ops.invoke("statement.get", { id: roleProofId })) as {
+    entity: { version: number; acceptance: string; authorKind: string; ownerApproved: boolean };
+  };
+  assert.equal(before.entity.acceptance, "proposed");
+  assert.equal(before.entity.authorKind, "agent");
+  assert.equal(before.entity.ownerApproved, false);
+  const reviewed = (await ops.invoke("statement.update", {
+    requestId: "owner-approve-agent",
+    id: roleProofId,
+    expectedVersion: before.entity.version,
+    patch: { acceptance: "accepted" },
+  })) as { outcome: string };
+  assert.equal(reviewed.outcome, "committed", JSON.stringify(reviewed));
+  const after = (await ops.invoke("statement.get", { id: roleProofId })) as {
+    entity: { acceptance: string; authorKind: string; ownerApproved: boolean; ownerApprovalBinding?: object };
+  };
+  assert.equal(after.entity.acceptance, "accepted");
+  assert.equal(after.entity.authorKind, "agent");
+  assert.equal(after.entity.ownerApproved, true);
+  assert.ok(after.entity.ownerApprovalBinding);
+}
+
+async function runTypedAgentBatchTest() {
+  const workspace = crypto.randomUUID();
+  const permissions = [
+    "workspace.owner",
+    "workspace.write",
+    "graph.apply",
+    "role.read",
+    "role.write",
+    "use-case.read",
+    "use-case.write",
+  ];
+  const { k, host } = prodKernel(workspace, () => "", false, permissions);
+  await k.start();
+  try {
+    const sourceId = await seedDoc(k);
+    await k.use(operations, (ops) => verifyTypedAgentBatch(ops, host, workspace, sourceId));
+  } finally {
+    await k.stop();
+  }
+}
+
+void test(
+  "typed agent batch publishes active role and use-case without legacy evidence bypass and human can approve proposed",
+  { timeout: 20000 },
+  () => withRoot(runTypedAgentBatchTest),
 );

@@ -6,10 +6,19 @@ import {
   needsEvidence,
   validateEvidence,
   validateReferences,
-  verifiedGroundDigest,
+  verifiedGroundBinding,
   type NodeWritePolicy,
 } from "./evidence.ts";
-import { collectGroundingInvalidations, decisionText, fragmentTextDigest } from "./grounding.ts";
+import {
+  collectGroundingInvalidations,
+  decisionSourceLocator,
+  decisionText,
+  extractDeclaredFragments,
+  fragmentTextDigest,
+  isHex64,
+  nonBlank,
+  statementMatchesFragment,
+} from "./grounding.ts";
 import { isVisible, orderedIntent, place } from "./placement.ts";
 export type Fact = { kind?: unknown; value?: Record<string, unknown> } | null;
 type Cond = NonNullable<Parameters<G.Graph["apply"]>[4]>;
@@ -133,6 +142,103 @@ const approvalGap = (entityId: string): G.WriteGap => ({
   field: "grounded-in",
   fix: "Link a readable source excerpt, external URL quote, or accepted decision before approving.",
 });
+const ownerApprovalRequiredGap = (entityId: string): G.WriteGap => ({
+  code: "unverified_evidence",
+  entityId,
+  field: "ownerApproval",
+  fix: "Owner approval requires an interactive human workspace owner.",
+});
+
+const isHasStatementEdge = (edge: J, statementId: string): boolean => {
+  const ev = body(edge);
+  return !edge.revokedAt && ev?.active !== false && ev?.relationType === "has-statement" && ev.toId === statementId;
+};
+
+const mergeEdgeRows = (existing: readonly J[], allRows: readonly J[]): J[] => {
+  const merged = new Map(existing.map((r) => [r.id, r]));
+  for (const r of allRows) if ((r.fact as Fact)?.kind === "edge") merged.set(r.id, r);
+  return [...merged.values()];
+};
+
+async function incomingCardId(tx: Tx, allRows: readonly J[], statementId: string): Promise<string | undefined> {
+  const existing = (await tx.liveEdges?.(statementId, new Date().toISOString())) ?? [];
+  const cardId = body(mergeEdgeRows(existing, allRows).find((edge) => isHasStatementEdge(edge, statementId)))?.fromId;
+  return typeof cardId === "string" ? cardId : undefined;
+}
+
+function fallbackFragmentBinding(field: unknown, value: Rec): Rec {
+  if (!nonBlank(field) || !isHex64(value.fragmentDigest)) return {};
+  const rawId = value.fragmentId ?? value.fragmentStepId ?? field;
+  return {
+    fragmentField: field,
+    fragmentId: typeof rawId === "string" ? rawId : field,
+    fragmentDigest: value.fragmentDigest.toLowerCase(),
+  };
+}
+
+function staleDigestGap(statementId: string, field: string, digest: string): { gap: G.WriteGap } {
+  return {
+    gap: {
+      code: "stale_fragment_digest",
+      entityId: statementId,
+      field,
+      fix: `Update statement.fragmentDigest to ${digest} before approving.`,
+    },
+  };
+}
+
+async function resolveCardFragment(
+  tx: Tx,
+  allRows: readonly J[],
+  cardId: string,
+  value: Rec,
+  policy?: NodeWritePolicy,
+) {
+  const key = `node:${cardId}`;
+  const cardVal = liveNodeBody(allRows.find((r) => r.id === key) ?? (await tx.getByIds([key]))[0]);
+  const blocks = cardVal ? policy?.(cardVal)?.groundingBlocks : undefined;
+  return cardVal && blocks?.length
+    ? {
+        found: true as const,
+        frag: extractDeclaredFragments(cardVal, blocks).find((f) => statementMatchesFragment(value, f)),
+      }
+    : { found: false as const, frag: undefined };
+}
+
+async function cardFragmentBinding(
+  tx: Tx,
+  allRows: readonly J[],
+  cardId: string,
+  statementId: string,
+  value: Rec,
+  policy?: NodeWritePolicy,
+): Promise<{ binding: Rec } | { gap: G.WriteGap } | undefined> {
+  const { found, frag } = await resolveCardFragment(tx, allRows, cardId, value, policy);
+  if (!found) return undefined;
+  if (!frag) return { gap: approvalGap(statementId) };
+  const digest = await fragmentTextDigest(frag.text);
+  if (isHex64(value.fragmentDigest) && value.fragmentDigest.toLowerCase() !== digest) {
+    return staleDigestGap(statementId, frag.field, digest);
+  }
+  return { binding: { entityId: cardId, fragmentField: frag.field, fragmentId: frag.id, fragmentDigest: digest } };
+}
+
+async function resolveFragmentApprovalBinding(
+  tx: Tx,
+  allRows: readonly J[],
+  statementId: string,
+  value: Rec,
+  policy?: NodeWritePolicy,
+): Promise<{ binding: Rec } | { gap: G.WriteGap }> {
+  const field = value.fragmentField;
+  const cardId = nonBlank(field) ? await incomingCardId(tx, allRows, statementId) : undefined;
+  const cardBinding = cardId ? await cardFragmentBinding(tx, allRows, cardId, statementId, value, policy) : undefined;
+  return cardBinding ?? { binding: fallbackFragmentBinding(field, value) };
+}
+
+const withApproval = (row: J, ownerApproval: Rec): { row: J } => ({
+  row: { ...row, fact: { ...obj(row.fact), ownerApproval } },
+});
 
 async function stampApproval(
   tx: Tx,
@@ -140,23 +246,38 @@ async function stampApproval(
   scope: G.Scope,
   row: J,
   value: Rec,
+  policy?: NodeWritePolicy,
 ): Promise<{ row: J } | { gap: G.WriteGap }> {
   const id = text(value.id) ? value.id : row.id;
   const textDigest = await fragmentTextDigest(decisionText(value));
-  const sourceDigest =
-    value.entityType === "statement" ? await verifiedGroundDigest(tx, allRows, id, Date.now()) : textDigest;
-  if (!sourceDigest) return { gap: approvalGap(id) };
-  const ownerApproval = {
+  const meta = { by: scope.audit?.actor.id ?? scope.subject, at: new Date().toISOString(), textDigest };
+  if (value.entityType !== "statement") {
+    return withApproval(row, {
+      version: value.version,
+      status: value.status,
+      sourceId: id,
+      sourceKind: "decision",
+      sourceLocator: decisionSourceLocator(value),
+      sourceDigest: textDigest,
+      ...meta,
+    });
+  }
+  const ground = await verifiedGroundBinding(tx, allRows, id, Date.now(), true);
+  if (!ground) return { gap: approvalGap(id) };
+  const fragRes = await resolveFragmentApprovalBinding(tx, allRows, id, value, policy);
+  if ("gap" in fragRes) return fragRes;
+  return withApproval(row, {
     version: value.version,
-    textDigest,
-    sourceDigest,
-    by: scope.audit?.actor.id ?? scope.subject,
-    at: new Date().toISOString(),
-  };
-  return { row: { ...row, fact: { ...obj(row.fact), ownerApproval } } };
+    sourceId: ground.sourceId,
+    sourceKind: ground.kind,
+    sourceLocator: ground.sourceLocator,
+    sourceDigest: ground.sourceDigest,
+    ...fragRes.binding,
+    ...meta,
+  });
 }
 
-const liveNodeBody = (row: J) => (row.id.startsWith("node:") && !row.revokedAt ? body(row) : undefined);
+const liveNodeBody = (row: J | undefined) => (row?.id.startsWith("node:") && !row.revokedAt ? body(row) : undefined);
 
 async function ownerFact(
   tx: Tx,
@@ -164,15 +285,43 @@ async function ownerFact(
   scope: G.Scope,
   row: J,
   approval?: Guard,
+  policy?: NodeWritePolicy,
 ): Promise<{ row: J } | { gap: G.WriteGap }> {
   const value = liveNodeBody(row);
   if (!value) return { row };
-  if (ownerApprovalTarget(row, value, approval)) return stampApproval(tx, allRows, scope, row, value);
+  if (ownerApprovalTarget(row, value, approval)) return stampApproval(tx, allRows, scope, row, value, policy);
   if (!stampableNode(row)) return { row };
   if (value.entityType !== "statement" && value.fillMode !== "deterministic" && !needsEvidence(scope, row))
     return { row: { ...row, fact: { ...obj(row.fact), ownerCreated: true } } };
   return { row };
 }
+
+async function applyOwnerChecks(
+  tx: Tx,
+  scope: G.Scope,
+  rows: readonly J[],
+  approval?: Guard,
+  policy?: NodeWritePolicy,
+): Promise<{ rows: J[]; gaps: G.WriteGap[] }> {
+  if (!authorizedOwner(scope)) {
+    const gaps = rows.flatMap((row) => {
+      const value = liveNodeBody(row);
+      return value && ownerApprovalTarget(row, value, approval)
+        ? [ownerApprovalRequiredGap(text(value.id) ? value.id : row.id)]
+        : [];
+    });
+    return { rows: [...rows], gaps };
+  }
+  const stamped: J[] = [];
+  const gaps: G.WriteGap[] = [];
+  for (const row of rows) {
+    const res = await ownerFact(tx, rows, scope, row, approval, policy);
+    if ("gap" in res) gaps.push(res.gap);
+    else stamped.push(res.row);
+  }
+  return { rows: stamped, gaps };
+}
+
 async function checkedBatch(
   tx: Tx,
   scope: G.Scope,
@@ -185,20 +334,10 @@ async function checkedBatch(
 ) {
   const applied = batch(changes, prior, allows);
   if (!("rows" in applied)) return applied;
-  let rows = applied.rows;
-  const approvalGaps: G.WriteGap[] = [];
-  if (authorizedOwner(scope)) {
-    const stamped: J[] = [];
-    for (const row of rows) {
-      const res = await ownerFact(tx, rows, scope, row, approval);
-      if ("gap" in res) approvalGaps.push(res.gap);
-      else stamped.push(res.row);
-    }
-    rows = stamped;
-  }
-  rows = await markCoverageGaps(tx, rows, policy);
+  const owned = await applyOwnerChecks(tx, scope, applied.rows, approval, policy);
+  const rows = await markCoverageGaps(tx, owned.rows, policy);
   const gaps = [
-    ...approvalGaps,
+    ...owned.gaps,
     ...(await validateReferences(tx, rows, policy, scope, deferredStatements)),
     ...(await validateEvidence(tx, scope, rows, deferredStatements, policy)),
   ];

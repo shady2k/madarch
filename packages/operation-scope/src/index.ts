@@ -123,7 +123,14 @@ export function clientHost<A extends AccessLike & { revision: string; opaque: un
       const p = base.permissionsFor?.(g.principalId as string, g.workspaceId, g.revision);
       const s = p ?? (a.principal.id === g.principalId ? a.permissions : []);
       if (browser) {
-        return { ...a, principal: { id: g.principalId as string }, permissions: s, via: "web" as const };
+        const id = g.principalId as string;
+        return {
+          ...a,
+          principal: { id },
+          permissions: s,
+          actor: { kind: "user" as const, id, name: id === "local" ? "Local owner" : id },
+          via: "web" as const,
+        };
       }
       return clientAccess(a, g, { actions, types }, s);
     },
