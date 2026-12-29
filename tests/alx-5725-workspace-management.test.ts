@@ -220,7 +220,7 @@ test("purgeWorkspaceRows deletes all migrated workspace-scoped tables in FK orde
   await purgeWorkspaceRows(makeFakeStorage(present, executed), "ws-42", new AbortController().signal);
   const sqls = executed.map((item) => item.sql);
   assert.ok(executed.every((item) => item.params?.[0] === "ws-42"));
-  assert.ok(sqls.some((s) => s.includes("madarch_workspace_settings")));
+  assert.ok(!sqls.some((s) => s.includes("madarch_workspace_settings")));
   assert.ok(sqls.some((s) => s.includes("ai_agent_presets")));
   assert.ok(!sqls.some((s) => s.includes("ai_budget_reservations")));
   assert.ok(

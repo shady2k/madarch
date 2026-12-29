@@ -119,7 +119,7 @@ const store = (staleMs: number): WorkspaceStateStore => ({
     ),
 });
 
-export { createPostgresWorkspaceStorage } from "./postgres-store.ts";
+export { createPostgresWorkspaceStorage, type PostgresWorkspaceStorageOptions } from "./postgres-store.ts";
 export {
   createWorkspaceSettings,
   migrateWorkspaceSettings,

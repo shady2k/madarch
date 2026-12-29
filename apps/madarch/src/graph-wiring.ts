@@ -200,17 +200,9 @@ function buildGraphWiring(
   live = false,
 ) {
   const entities = buildWorkspaceEntityWiring(start, domainPacks);
-  const fillProgress = new Map<string, (event: unknown) => Promise<void>>();
   const fill = buildFillWiring(
-    process.env,
-    start.stateDir,
-    start.workspace.sources,
-    progressiveReadToolSchemas(),
-    start.workspace.contentLanguage,
-    enabled,
-    live,
-    fillProgress,
-    runDeterministic,
+    process.env, start.stateDir, start.workspace.sources, progressiveReadToolSchemas(),
+    start.workspace.contentLanguage, enabled, live, new Map(), runDeterministic,
   );
   const sw = storageWiring(mode === "postgres", translatesFor(start), isEventRegistered, live);
   const [gOps, evOps] = buildGraphOps(host, fillPrefixes(entities.providers), eventCatalog);
@@ -273,6 +265,7 @@ type WiringOptions = {
   onReceipt?: Parameters<typeof createOperations>[0]["onReceipt"];
   builtinCatalog?: NonNullable<Parameters<typeof buildStartWiring>[3]>["builtinCatalog"];
   initializeWorkspace?: () => Promise<void>;
+  onBeforeDeleteWorkspace?: NonNullable<Parameters<typeof buildStartWiring>[3]>["onBeforeDeleteWorkspace"];
   onDeleteWorkspace?: (workspaceId: string, signal: AbortSignal) => void | Promise<void>;
   eventRegistry?: () => readonly ManifestEvent[];
   domainPacks?: readonly CompiledDomainPackArtifact[];
@@ -297,6 +290,14 @@ function registerGraphIds(
   composition.registerProducerIds(graph.producerIds);
   composition.registerOwners(graph.providers.map(({ owner }) => owner));
 }
+const buildStartOpts = (mode: "none" | "memory" | "postgres", policy: RuntimePolicy, options: WiringOptions) => ({
+  builtinCatalog: options.builtinCatalog,
+  initializeWorkspace: options.initializeWorkspace,
+  onBeforeDeleteWorkspace: options.onBeforeDeleteWorkspace,
+  onDeleteWorkspace: options.onDeleteWorkspace,
+  policy,
+  postgres: mode === "postgres",
+});
 function composeWorkspace(
   host: Host,
   mode: "none" | "memory" | "postgres",
@@ -306,8 +307,7 @@ function composeWorkspace(
   eventCatalog?: (workspaceId?: string) => readonly ManifestEvent[],
   isEventRegistered?: (topic: string) => boolean,
 ) {
-  const { builtinCatalog, initializeWorkspace } = options;
-  const startOpts = { builtinCatalog, initializeWorkspace, policy, postgres: mode === "postgres" };
+  const startOpts = buildStartOpts(mode, policy, options);
   const start = buildStartWiring(host, process.env, policy.available, startOpts);
   const { enabledPlugins } = start;
   const composition = createCompositionResolver({

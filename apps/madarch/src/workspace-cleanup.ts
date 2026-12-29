@@ -45,20 +45,21 @@ const WORKSPACE_SCOPED_DELETES: readonly { readonly table: string; readonly sql:
   { table: "auth_oauth_codes", sql: "DELETE FROM auth_oauth_codes WHERE workspace_id = $1" },
   { table: "auth_delegated_tokens", sql: "DELETE FROM auth_delegated_tokens WHERE workspace_id = $1" },
   { table: "auth_pairing_requests", sql: "DELETE FROM auth_pairing_requests WHERE workspace_id = $1" },
-  { table: "madarch_workspace_settings", sql: "DELETE FROM madarch_workspace_settings WHERE workspace_id = $1" },
 ];
+
+export async function purgeWorkspaceRowsInTx(tx: WorkspaceSqlTx, workspaceId: string): Promise<void> {
+  for (const { table, sql } of WORKSPACE_SCOPED_DELETES) {
+    const reg = await tx.query("SELECT to_regclass($1) AS oid", [table]);
+    if (reg.rows[0]?.oid) await tx.query(sql, [workspaceId]);
+  }
+}
 
 export async function purgeWorkspaceRows(
   storage: WorkspaceSqlStorage,
   workspaceId: string,
   signal: AbortSignal,
 ): Promise<void> {
-  const result = await storage.transaction(signal, async (tx) => {
-    for (const { table, sql } of WORKSPACE_SCOPED_DELETES) {
-      const reg = await tx.query("SELECT to_regclass($1) AS oid", [table]);
-      if (reg.rows[0]?.oid) await tx.query(sql, [workspaceId]);
-    }
-  });
+  const result = await storage.transaction(signal, (tx) => purgeWorkspaceRowsInTx(tx, workspaceId));
   if (result.outcome !== "committed") {
     throw result.cause instanceof Error ? result.cause : new Error("Failed to purge workspace data");
   }

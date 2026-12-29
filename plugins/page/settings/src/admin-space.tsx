@@ -54,61 +54,64 @@ function useActiveRename(
   return { draft, setDraft, saving, status, setStatus, dirty, save };
 }
 
+const RenameStatus = ({ status }: { readonly status: string }): ReactElement | null =>
+  status ? (
+    <p role="status" className="m-0 text-small text-secondary">
+      {status}
+    </p>
+  ) : null;
+
+function ActiveNameForm(p: { context: UiComponentContext; state: ReturnType<typeof useActiveRename> }): ReactElement {
+  const Input = p.context.component<UiInputProps>("ui.input");
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  const Form = p.context.component<UiFormProps>("ui.form");
+  const { state: s } = p;
+  return (
+    <Form
+      className="flex min-w-0 flex-col gap-1.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void s.save();
+      }}
+    >
+      <div className="flex flex-nowrap items-center gap-2">
+        <Input
+          value={s.draft}
+          disabled={s.saving}
+          aria-label={t("name")}
+          data-testid="active-workspace-name-input"
+          className="min-w-0 flex-1"
+          onChange={(e) => {
+            s.setDraft(e.target.value);
+          }}
+        />
+        <Button
+          type="submit"
+          size="sm"
+          className="shrink-0"
+          disabled={s.saving || !s.dirty || !s.draft.trim()}
+          data-testid="active-workspace-name-save"
+        >
+          {t("save")}
+        </Button>
+      </div>
+      <RenameStatus status={s.status} />
+    </Form>
+  );
+}
+
 function ActiveNameRow(p: {
   context: UiComponentContext;
   workspace: WorkspaceInfo;
   canRename: boolean;
   onSaved: () => void;
 }): ReactElement {
-  const Input = p.context.component<UiInputProps>("ui.input");
-  const Button = p.context.component<UiButtonProps>("ui.button");
-  const Form = p.context.component<UiFormProps>("ui.form");
   const s = useActiveRename(p.context, p.workspace, p.canRename, p.onSaved);
   if (!p.canRename) return <DetailRow label={t("name")} value={p.workspace.name} />;
   return (
     <div className={ROW_CLS}>
-      <span className="text-small text-secondary">{t("name")}</span>
-      <Form
-        className="flex min-w-0 flex-col gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void s.save();
-        }}
-      >
-        <Input
-          value={s.draft}
-          disabled={s.saving}
-          aria-label={t("name")}
-          data-testid="active-workspace-name-input"
-          onChange={(e) => {
-            s.setDraft(e.target.value);
-          }}
-        />
-        {s.dirty ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" size="sm" disabled={s.saving || !s.draft.trim()}>
-              {t("save")}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={s.saving}
-              onClick={() => {
-                s.setDraft(p.workspace.name);
-                s.setStatus("");
-              }}
-            >
-              {t("cancel")}
-            </Button>
-          </div>
-        ) : null}
-        {s.status ? (
-          <p role="status" className="m-0 text-small text-secondary">
-            {s.status}
-          </p>
-        ) : null}
-      </Form>
+      <span className="self-center text-small text-secondary">{t("name")}</span>
+      <ActiveNameForm context={p.context} state={s} />
     </div>
   );
 }

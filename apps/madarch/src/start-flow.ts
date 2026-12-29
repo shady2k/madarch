@@ -10,7 +10,11 @@ import { createMarketplaceStorage } from "@madarch/plugin-marketplace-storage";
 import { createNetwork } from "@madarch/plugin-network";
 import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
 import { presetViews } from "./entities.ts";
-import { createPostgresWorkspaceStorage, createWorkspaceStorage } from "@madarch/plugin-workspace-storage";
+import {
+  createPostgresWorkspaceStorage,
+  createWorkspaceStorage,
+  type PostgresWorkspaceStorageOptions,
+} from "@madarch/plugin-workspace-storage";
 import { storageGrant } from "@madarch/plugin-postgres";
 import type { Host } from "./host.ts";
 import { cachedEnabledPlugins } from "./plugin-enabled-cache.ts";
@@ -97,14 +101,18 @@ function workspaceActivation(host: Host, initializeWorkspace?: () => Promise<voi
 type StartOptions = {
   builtinCatalog?: BuiltinCatalog | undefined;
   initializeWorkspace?: (() => Promise<void>) | undefined;
+  onBeforeDeleteWorkspace?: PostgresWorkspaceStorageOptions["onBeforeDelete"] | undefined;
   onDeleteWorkspace?: ((workspaceId: string, signal: AbortSignal) => void | Promise<void>) | undefined;
   policy?: Parameters<typeof createWorkspace>[0]["policy"];
   postgres?: boolean | undefined;
 };
 const navigationDefaults = (template: string | undefined) => presetViews(template)?.navigation;
 
-const createWorkspaceBackend = (postgres?: boolean) =>
-  postgres ? createPostgresWorkspaceStorage() : createWorkspaceStorage();
+const createWorkspaceBackend = (
+  postgres?: boolean,
+  onBeforeDelete?: PostgresWorkspaceStorageOptions["onBeforeDelete"],
+) =>
+  postgres ? createPostgresWorkspaceStorage(onBeforeDelete ? { onBeforeDelete } : undefined) : createWorkspaceStorage();
 
 function buildWorkspace(host: Host, stateDir: string, available: ReadonlySet<string>, options: StartOptions) {
   const { initializeWorkspace, onDeleteWorkspace, policy } = options;
@@ -135,9 +143,13 @@ export function buildStartWiring(
   available: ReadonlySet<string>,
   options?: StartOptions,
 ) {
-  const { builtinCatalog, initializeWorkspace, onDeleteWorkspace, policy, postgres } = options ?? {};
+  const { builtinCatalog, initializeWorkspace, onBeforeDeleteWorkspace, onDeleteWorkspace, policy, postgres } =
+    options ?? {};
   const stateDir = resolveStateDir(env);
-  const [workspaceStorage, marketplaceStorage] = [createWorkspaceBackend(postgres), createMarketplaceStorage()];
+  const [workspaceStorage, marketplaceStorage] = [
+    createWorkspaceBackend(postgres, onBeforeDeleteWorkspace),
+    createMarketplaceStorage(),
+  ];
   const marketplace = createMarketplace({
     pluginsRoot: path.resolve(import.meta.dirname, "../../../plugins"),
     ...(builtinCatalog ? { builtin: builtinCatalog } : {}),

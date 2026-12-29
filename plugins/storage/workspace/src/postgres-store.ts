@@ -143,12 +143,25 @@ async function lockRowsById(tx: StorageTransaction, ids: readonly string[]): Pro
   );
 }
 
+export interface PostgresWorkspaceStorageOptions {
+  /** Called inside the same transaction right before deleting removed workspace rows from madarch_workspace_settings. */
+  onBeforeDelete?: (
+    tx: {
+      query(
+        statement: string,
+        params?: readonly unknown[],
+      ): Promise<{ readonly rows: ReadonlyArray<Readonly<Record<string, unknown>>> }>;
+    },
+    removedIds: readonly string[],
+  ) => Promise<void>;
+}
+
 interface StoreRef {
   svc?: Storage;
   cached: WorkspaceDiskState;
 }
 
-function createPgWorkspaceStore(ref: StoreRef): WorkspaceStateStore {
+function createPgWorkspaceStore(ref: StoreRef, options?: PostgresWorkspaceStorageOptions): WorkspaceStateStore {
   return {
     read: () => cloneState(ref.cached),
     transact: () => {
@@ -168,6 +181,7 @@ function createPgWorkspaceStore(ref: StoreRef): WorkspaceStateStore {
         const existingIds = diff.filter((entry) => entry.exists).map((entry) => entry.id);
         await lockRowsById(tx, [...existingIds, ...removedIds]);
         if (removedIds.length) {
+          await options?.onBeforeDelete?.(tx, removedIds);
           await tx.query("DELETE FROM madarch_workspace_settings WHERE workspace_id = ANY($1::text[])", [removedIds]);
         }
         for (const entry of diff) {
@@ -185,9 +199,9 @@ function createPgWorkspaceStore(ref: StoreRef): WorkspaceStateStore {
   };
 }
 
-export function createPostgresWorkspaceStorage() {
+export function createPostgresWorkspaceStorage(options?: PostgresWorkspaceStorageOptions) {
   const ref: StoreRef = { cached: { lastWorkspaceId: null, workspaces: [] } };
-  const store = createPgWorkspaceStore(ref);
+  const store = createPgWorkspaceStore(ref, options);
   const plugin: Plugin = {
     manifest: { version: "0.1.0", id: "workspace-storage", requires: [storage], provides: [workspaceState] },
     async setup(ctx) {
