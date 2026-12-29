@@ -181,11 +181,17 @@ function useLinkAction(p: {
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const link = async (relType: string, targetId: string) => {
+  const link = async (relType: string, targetId: string, detail?: { order: number; note: string }) => {
     if (!relType || !targetId.trim() || busy) return;
     setBusy(true);
     setError(null);
-    const input = { relationType: relType, fromId: p.entityId, toId: targetId.trim(), requestId: createRequestId() };
+    const input = {
+      relationType: relType,
+      fromId: p.entityId,
+      toId: targetId.trim(),
+      requestId: createRequestId(),
+      ...detail,
+    };
     const outcome = await invokeFormWrite(() => p.context.invoke(`${p.prefix}.relation.link`, input, p.context.signal));
     setBusy(false);
     if (outcome === "committed") p.onLinked();
@@ -201,6 +207,7 @@ interface AddRelationBoxProps {
   readonly entityId: string;
   readonly types: readonly string[];
   readonly endpoints: RelationEndpointMap;
+  readonly ordered: readonly string[];
   readonly onLinked: () => void;
   readonly onCancel: () => void;
 }
@@ -434,11 +441,12 @@ function AddRelationActions(p: {
   readonly context: UiComponentContext;
   readonly draft: RelationDraft;
   readonly busy: boolean;
+  readonly invalidOrder: boolean;
   readonly onAdd: () => void;
   readonly onCancel: () => void;
 }): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
-  const disabled = p.busy || p.draft.targets.loading || !p.draft.selectedTarget.trim();
+  const disabled = p.busy || p.invalidOrder || p.draft.targets.loading || !p.draft.selectedTarget.trim();
   return (
     <>
       <Button type="button" size="sm" disabled={disabled} onClick={p.onAdd}>
@@ -455,8 +463,43 @@ function pickerItemsOf(options: readonly TargetOption[]): readonly UiRecordPicke
   return options.map((opt) => ({ id: opt.value, label: opt.label }));
 }
 
+function OrderedRelationFields(p: {
+  readonly context: UiComponentContext;
+  readonly order: string;
+  readonly note: string;
+  readonly setOrder: (value: string) => void;
+  readonly setNote: (value: string) => void;
+}): ReactElement {
+  const Input = p.context.component<UiInputProps>("ui.input");
+  return (
+    <>
+      <Input
+        type="number"
+        aria-label={t("relation-order")}
+        placeholder={t("relation-order")}
+        value={p.order}
+        onChange={(event) => {
+          p.setOrder(event.target.value);
+        }}
+      />
+      <Input
+        type="text"
+        aria-label={t("relation-note")}
+        placeholder={t("relation-note")}
+        value={p.note}
+        onChange={(event) => {
+          p.setNote(event.target.value);
+        }}
+      />
+    </>
+  );
+}
+
 function AddRelationBox(p: AddRelationBoxProps): ReactElement {
   const draft = useRelationDraft(p);
+  const [order, setOrder] = useState("");
+  const [note, setNote] = useState("");
+  const ordered = p.ordered.includes(draft.activeRelType);
   const { busy, error, link } = useLinkAction(p);
   const Picker = p.context.hasReactComponent?.("ui.record-picker")
     ? p.context.component<UiRecordPickerProps>("ui.record-picker")
@@ -468,12 +511,16 @@ function AddRelationBox(p: AddRelationBoxProps): ReactElement {
       {error ? <Alert variant="problem">{error}</Alert> : null}
       <RelationTypeChoice context={p.context} types={p.types} loaded={p.loaded} draft={draft} />
       <RelationTargetField context={p.context} draft={draft} Picker={Picker} items={items} />
+      {ordered ? (
+        <OrderedRelationFields context={p.context} order={order} note={note} setOrder={setOrder} setNote={setNote} />
+      ) : null}
       <AddRelationActions
         context={p.context}
         draft={draft}
         busy={busy}
+        invalidOrder={ordered && (!Number.isSafeInteger(Number(order)) || Number(order) < 1)}
         onAdd={() => {
-          void link(draft.activeRelType, draft.selectedTarget);
+          void link(draft.activeRelType, draft.selectedTarget, ordered ? { order: Number(order), note } : undefined);
         }}
         onCancel={p.onCancel}
       />
@@ -495,6 +542,7 @@ export function AddRelationControls(p: {
   readonly loaded: LoadedObjectModel;
   readonly types: readonly string[];
   readonly endpoints: RelationEndpointMap;
+  readonly ordered: readonly string[];
   readonly onChanged: () => void;
 }): ReactElement {
   const [adding, setAdding] = useState(false);
@@ -516,6 +564,7 @@ export function AddRelationControls(p: {
       entityId={p.loaded.model.ref.id}
       types={p.types}
       endpoints={p.endpoints}
+      ordered={p.ordered}
       onCancel={() => {
         setAdding(false);
       }}

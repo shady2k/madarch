@@ -45,6 +45,8 @@ export interface RelationRules {
   /** Outgoing relations written as a complete set by create/upsert. */
   readonly required?: Readonly<Record<string, RequiredRelation>>;
   /** Readable from the inverse endpoint, managed by the owning entity. */
+  /** Outgoing relation types that carry a caller-supplied order. */
+  readonly ordered?: readonly string[];
   readonly managed?: readonly string[];
   readonly keyOnly?: readonly string[];
   readonly legacyIds?: readonly string[];
@@ -208,9 +210,15 @@ function checkEndpointValues(ev: RelationRules["endpointValues"]): void {
     checkValueRule(obj["to"], `${k}.to`);
   }
 }
+function checkOrderedRelations(r: RelationRules): void {
+  const required = r.required ?? {};
+  if (!(r.ordered ?? []).every((type) => r.out.includes(type) && !Object.hasOwn(required, type)))
+    throw new Error("Invalid ordered relations");
+}
 function checkRelations(r: RelationRules): void {
   if (![r.out, r.in, r.keyOnly ?? [], r.legacyIds ?? [], r.managed ?? []].every((list) => okStrs(list)))
     throw new Error("Invalid relations");
+  checkOrderedRelations(r);
   if (r.endpoints !== undefined) {
     for (const [k, p] of Object.entries(record(r.endpoints)))
       if (![k.trim(), validEndpoint(p)].every(Boolean)) throw new Error(`Invalid endpoint: ${k}`);

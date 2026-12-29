@@ -9,6 +9,9 @@ void test("creating a PostgreSQL workspace opens source onboarding", { timeout: 
     const page = await launchCdpPage();
     try {
       await page.navigate(server.url);
+      await page.waitFor(`location.origin === ${JSON.stringify(server.url)}`);
+      await page.evalJs('localStorage.setItem("madarch.language", "ru"); void 0');
+      await page.navigate(server.url);
       const login = `document.querySelector('[data-testid="owner-login"] button')`;
       await page.waitFor(`Boolean(${login})`);
       await page.evalJs(`(${login}).click()`);
@@ -19,10 +22,16 @@ void test("creating a PostgreSQL workspace opens source onboarding", { timeout: 
       const product = `document.querySelector('[data-testid="onboarding-template-product-management"]')`;
       await page.waitFor(`Boolean(${product})`);
       await page.evalJs(`(${product}).click()`);
+      await page.waitFor(`(${template}).getAttribute('aria-label').includes('Система управления продуктом')`);
+      const tabs = `[...document.querySelectorAll('[role="tab"]')].filter(tab => tab.textContent.trim() === 'Начало работы')`;
+      await page.waitFor(`(${tabs}).length === 1`);
       await page.evalJs(`(${template}).closest('form').querySelector('[type="submit"]').click()`);
       await page.waitFor(
         `location.hash === '#onboarding' && Boolean(document.querySelector('[data-testid="onboarding-source-type"]'))`,
+        40_000,
       );
+      await page.waitFor(`(${tabs}).some(tab => tab.getAttribute('aria-selected') === 'true')`);
+      assert.equal(await page.evalJs<number>(`(${tabs}).length`), 1);
     } finally {
       await page.close();
     }

@@ -17,6 +17,7 @@ import { ListTitleRegion, type ListTitleProps } from "./list-title.tsx";
 import { FragmentInspector, type FragmentAddress } from "./fragment-inspector.tsx";
 import { fieldLabel, t } from "./messages.ts";
 import { BodyRegion, FormatValue, PropertiesRegion, RelationsRegion, TitleRegion } from "./regions.tsx";
+import { ObjectRelationsDiagram } from "./around.tsx";
 import { wrapRoleRegion } from "./role-regions.tsx";
 
 interface BoundaryProps {
@@ -154,6 +155,7 @@ export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
           <>
             {document}
             {properties}
+            <ObjectRelationsDiagram context={context} model={model} />
           </>
         }
         relations={relations}
@@ -211,7 +213,7 @@ function renderRegionBody(p: CustomNodeProps, region: keyof typeof REGION_LABELS
       <PropertiesRegion context={context} model={model} binding={binding} excludedFields={hoistedFields} {...extra} />
     );
   if (region === "body") return <BodyRegion context={context} model={model} binding={binding} listTitle={listTitle} />;
-  return <RelationsRegion context={context} model={model} {...extra} />;
+  return <RelationsRegion context={context} model={model} showDiagramJump={!p.list} {...extra} />;
 }
 
 function renderRegionNode(
@@ -300,15 +302,14 @@ export function CustomLayoutView(
         node={checked.layout.root}
         list={list}
         listTitle={listTitle}
-        context={p.context}
-        model={p.model}
-        binding={p.binding}
+        {...{ context, model, binding }}
         hoistedFields={hoistedFields}
         card={p.card}
         role={p.role}
         {...extra}
         onFallback={p.onFallback}
       />
+      {!list ? <ObjectRelationsDiagram context={context} model={model} /> : null}
     </div>
   );
 }

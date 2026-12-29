@@ -209,7 +209,7 @@ function formatBytes(bytes: number): string {
 }
 
 const truncatedNotice = (originalBytes: unknown) =>
-  t("response-truncated").replace("{size}", typeof originalBytes === "number" ? formatBytes(originalBytes) : "—");
+  t("response-truncated", { size: typeof originalBytes === "number" ? formatBytes(originalBytes) : "—" });
 
 function receiptResponseMeta(event: EventItem): { code: string; notice?: string } | null {
   if (event.topic !== "operation.receipt") return null;

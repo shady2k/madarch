@@ -16,8 +16,23 @@ export const checkId = (v: unknown): string => {
   if (!/^[a-z0-9][a-z0-9._:-]*$/.test(s)) throw new Error(`Invalid id: ${s}`);
   return s;
 };
+const edgeOrder = (e: Edge) => (typeof e["order"] === "number" ? e["order"] : Number.MAX_SAFE_INTEGER);
+export const compareRelationOrder = (a: Edge, b: Edge) => edgeOrder(a) - edgeOrder(b);
 export const touching = (sn: Snapshot, id: string, side: "fromId" | "toId") =>
-  [...sn.edges.values()].filter((e) => e.active && e[side] === id);
+  [...sn.edges.values()].filter((e) => e.active && e[side] === id).sort(compareRelationOrder);
+const nodeLabel = (node?: RecordData): string | undefined => {
+  for (const key of ["title", "name"] as const) {
+    const val = node?.[key];
+    if (typeof val === "string" && val.trim()) return val;
+  }
+  return undefined;
+};
+export const enrichEdgeLabel = (edge: Edge, peer?: RecordData): Edge => {
+  const existing = edge["label"];
+  if (typeof existing === "string" && existing.trim()) return edge;
+  const label = nodeLabel(peer);
+  return label ? { ...edge, label } : edge;
+};
 const hasOwner = (r: RelationRule, type: string, fk: string, tk: string) =>
   (fk === r.prefix && r.relations.out.includes(type)) || (tk === r.prefix && r.relations.in.includes(type));
 const checkEndpoints = (ep: RelationRules["endpoints"], type: string, fk: string, tk: string) => {
@@ -72,20 +87,42 @@ function checkMutable(r: RelationRule, relationType: string) {
   if (managedRelation(r.relations, relationType))
     throw new PublicOperationError("validation", `Required relation ${relationType} must be set through create/upsert`);
 }
-async function relTarget(r: RelationRule, input: RecordData, makeId?: EdgeIdFn) {
+function parseOrder(order: unknown, ordered: boolean | undefined, active: boolean): number | undefined {
+  if (order === undefined) {
+    if (ordered && active) throw new PublicOperationError("validation", "Relation order is required");
+    return undefined;
+  }
+  if (!ordered || typeof order !== "number" || !Number.isSafeInteger(order) || order < 1)
+    throw new PublicOperationError("validation", "Invalid relation order");
+  return order;
+}
+async function relTarget(r: RelationRule, input: RecordData, active: boolean, makeId?: EdgeIdFn) {
   const { fields, prov } = splitProvenance(input, "fields" in r ? (r as EntitySchema) : undefined);
   const relationType = string(fields["relationType"]);
   checkMutable(r, relationType);
   const [fromId, toId, note] = [checkId(fields["fromId"]), checkId(fields["toId"]), parseNote(fields["note"])];
+  const order = parseOrder(fields["order"], r.relations.ordered?.includes(relationType), active);
   const id = await idFor(r.relations, relationType, fromId, toId, makeId);
   const hash = id === `${relationType}:${fromId}:${toId}` ? await hashId(relationType, fromId, toId) : undefined;
-  return { link: { relationType, fromId, toId }, prov, note, id, ...(hash && hash !== id ? { altId: hash } : {}) };
+  return {
+    link: { relationType, fromId, toId },
+    prov,
+    note,
+    order,
+    id,
+    ...(hash && hash !== id ? { altId: hash } : {}),
+  };
 }
 type Target = Awaited<ReturnType<typeof relTarget>>;
 const mergeData = (t: Target, prev: Edge | undefined): RecordData => {
   const note = t.note ?? prev?.["note"];
   const ev = Object.hasOwn(t.prov, "evidence") ? t.prov["evidence"] : (prev?.["evidence"] ?? null);
-  return { ...t.prov, ...(note === undefined ? {} : { note }), evidence: ev };
+  return {
+    ...t.prov,
+    ...(note === undefined ? {} : { note }),
+    ...(t.order === undefined ? {} : { order: t.order }),
+    evidence: ev,
+  };
 };
 const buildEdge = (prev: Edge | undefined, t: Target, m: RecordData, now: string, actor: string, active: boolean) => ({
   ...(prev ?? {}),
@@ -123,7 +160,7 @@ function prepare(
   const { now, actor, active } = ctx;
   validateLink(r, sn, t.link, active);
   const { id, prev } = resolvePrev(sn, t);
-  const target = id === t.id ? t : { ...t, id };
+  const target = { ...t, id };
   const kept = preservedPrev(prev, target);
   if (!kept && !active && !prev?.active) throw new Error("Active relation not found");
   const data = mergeData(target, prev);
@@ -138,14 +175,14 @@ function prepare(
 }
 export const relationOpHandler =
   (rt: Runtime, r: RelationRule, active: boolean, makeId?: EdgeIdFn) => async (i: RecordData, c: OperationContext) => {
-    const [a, reqId, t] = [checkAccess(rt, c), string(i["requestId"]), await relTarget(r, i, makeId)];
+    const [a, reqId, t] = [checkAccess(rt, c), string(i["requestId"]), await relTarget(r, i, active, makeId)];
     const sn = await readByIds(rt.graph, a.scope, targetIds(t), a.signal);
     const { changes, value } = prepare(r, sn, t, { now: rt.now(), actor: operationActor(c), active });
     return changes.length ? apply(rt.graph, a, reqId, changes, value) : { outcome: "committed" as const, value };
   };
 export const relationBatch = (rt: Runtime, r: RelationRule) => async (i: RecordData, c: OperationContext) => {
   const a = checkAccess(rt, c);
-  const targets = await Promise.all(batchEntries(i).map((row) => relTarget(r, row)));
+  const targets = await Promise.all(batchEntries(i).map((row) => relTarget(r, row, true)));
   const ctx = { now: rt.now(), actor: operationActor(c), active: true };
   return commitBatch(rt.graph, a, i, targets.flatMap(targetIds), (sn) =>
     targets.map((t) => remember(sn, prepare(r, sn, t, ctx))),

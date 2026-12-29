@@ -14,7 +14,7 @@ import {
   type UiTypographyProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { entryHref, type CatalogEntry } from "./model.ts";
+import { catalogTypeHref, entryHref, type CatalogEntry } from "./model.ts";
 import { groupRelations, type CatalogRelation } from "./presentation.ts";
 import { FieldsList, TypeActions } from "./record-parts.tsx";
 
@@ -80,26 +80,84 @@ function relationGroupTitle(id: "required" | "outgoing" | "incoming"): string {
 interface RelationDisplayItem {
   readonly key: string;
   readonly label: string;
+  readonly href?: string;
   readonly roleLabel?: string;
 }
 
-function relationDisplayItems(items: readonly CatalogRelation[]): readonly RelationDisplayItem[] {
+function relationTargetsOf(rel: CatalogRelation): readonly { readonly prefix?: string; readonly label: string }[] {
+  if (rel.targets?.length) return rel.targets;
+  return (rel.targetTypes ?? []).map((label) => ({ label }));
+}
+
+function toRelationDisplayItem(
+  rel: CatalogRelation,
+  target: { readonly prefix?: string; readonly label: string },
+  roleLabel: string | undefined,
+  entriesByPrefix: ReadonlyMap<string, CatalogEntry> | undefined,
+  pages: UiComponentContext["pages"],
+): RelationDisplayItem {
+  const token = target.prefix ?? target.label;
+  const href = target.prefix ? catalogTypeHref(pages, entriesByPrefix?.get(target.prefix)) : undefined;
+  return {
+    key: `${rel.id}:${rel.direction}:${token}:${roleLabel ?? ""}`,
+    label: target.label,
+    ...(href ? { href } : {}),
+    ...(roleLabel ? { roleLabel } : {}),
+  };
+}
+
+function relationDisplayItems(
+  items: readonly CatalogRelation[],
+  entriesByPrefix: ReadonlyMap<string, CatalogEntry> | undefined,
+  pages: UiComponentContext["pages"],
+): readonly RelationDisplayItem[] {
   const seen = new Set<string>();
   const out: RelationDisplayItem[] = [];
   for (const rel of items) {
     const roleLabel = relationRoleLabel(rel.role);
-    for (const label of rel.targetTypes ?? []) {
-      const dedupeKey = `${label}:${roleLabel ?? ""}`;
+    for (const target of relationTargetsOf(rel)) {
+      const dedupeKey = `${target.prefix ?? target.label}:${roleLabel ?? ""}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
-      out.push({
-        key: `${rel.id}:${rel.direction}:${label}:${roleLabel ?? ""}`,
-        label,
-        ...(roleLabel ? { roleLabel } : {}),
-      });
+      out.push(toRelationDisplayItem(rel, target, roleLabel, entriesByPrefix, pages));
     }
   }
   return out;
+}
+
+const RELATION_LINK_CLASS =
+  "min-w-0 max-w-full justify-start truncate text-left text-meta font-normal leading-[18px] !text-ink hover:!text-ink";
+
+function RelationItemRow({
+  context,
+  item,
+  hiddenMobile,
+}: {
+  readonly context: UiComponentContext;
+  readonly item: RelationDisplayItem;
+  readonly hiddenMobile: boolean;
+}): ReactElement {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const rowClass = hiddenMobile
+    ? "hidden min-w-0 items-center justify-between gap-2 text-meta leading-[18px] min-[741px]:flex"
+    : "flex min-w-0 items-center justify-between gap-2 text-meta leading-[18px]";
+  return (
+    <li className={rowClass}>
+      {item.href ? (
+        <Button href={item.href} variant="link" underline="hover" size="content" className={RELATION_LINK_CLASS}>
+          {item.label}
+        </Button>
+      ) : (
+        <span className="min-w-0 truncate text-ink">{item.label}</span>
+      )}
+      {item.roleLabel ? (
+        <span className="shrink-0">
+          <Badge variant="neutral">{item.roleLabel}</Badge>
+        </span>
+      ) : null}
+    </li>
+  );
 }
 
 function RelationItemsList({
@@ -111,26 +169,16 @@ function RelationItemsList({
   readonly items: readonly RelationDisplayItem[];
   readonly expanded: boolean;
 }): ReactElement {
-  const Badge = context.component<UiBadgeProps>("ui.badge");
   if (!items.length) return <p className="m-0 text-meta text-muted">{t("relations-group-empty")}</p>;
   return (
     <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
       {items.map((item, index) => (
-        <li
+        <RelationItemRow
           key={item.key}
-          className={
-            !expanded && index >= MOBILE_RELATION_PREVIEW_LIMIT
-              ? "hidden min-w-0 items-center justify-between gap-2 text-meta leading-[18px] min-[741px]:flex"
-              : "flex min-w-0 items-center justify-between gap-2 text-meta leading-[18px]"
-          }
-        >
-          <span className="min-w-0 truncate text-ink">{item.label}</span>
-          {item.roleLabel ? (
-            <span className="shrink-0">
-              <Badge variant="neutral">{item.roleLabel}</Badge>
-            </span>
-          ) : null}
-        </li>
+          context={context}
+          item={item}
+          hiddenMobile={!expanded && index >= MOBILE_RELATION_PREVIEW_LIMIT}
+        />
       ))}
     </ul>
   );
@@ -156,33 +204,36 @@ function RelationGroupToggle({
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const cls =
-    "h-auto self-start px-0 py-0 text-[11px] font-medium leading-tight text-secondary hover:text-ink min-[741px]:text-meta";
+    "h-auto self-start !px-0 py-0 text-[11px] font-medium leading-tight text-secondary hover:text-ink min-[741px]:text-meta";
   return (
-    <Button variant="ghost" size="sm" className={cls} data-testid={`type-relations-${id}-toggle`} onClick={onToggle}>
+    <Button
+      variant="ghost"
+      size="content"
+      className={cls}
+      data-testid={`type-relations-${id}-toggle`}
+      onClick={onToggle}
+    >
       {expanded ? t("relations-collapse") : t("relations-show-all", { count })}
     </Button>
   );
 }
 
-function RelationGroupColumn({
-  context,
-  id,
-  items,
-}: {
+function RelationGroupColumn(p: {
   readonly context: UiComponentContext;
   readonly id: "required" | "outgoing" | "incoming";
   readonly items: readonly CatalogRelation[];
+  readonly entriesByPrefix?: ReadonlyMap<string, CatalogEntry>;
 }): ReactElement {
   const [expanded, setExpanded] = useState(false);
-  const Badge = context.component<UiBadgeProps>("ui.badge");
-  const displayItems = relationDisplayItems(items);
+  const Badge = p.context.component<UiBadgeProps>("ui.badge");
+  const displayItems = relationDisplayItems(p.items, p.entriesByPrefix, p.context.pages);
   const overflow = displayItems.length > RELATION_PREVIEW_LIMIT;
   const mobileOverflow = displayItems.length > MOBILE_RELATION_PREVIEW_LIMIT;
   const visible = overflow && !expanded ? displayItems.slice(0, RELATION_PREVIEW_LIMIT) : displayItems;
   const toggle = mobileOverflow ? (
     <RelationGroupToggle
-      context={context}
-      id={id}
+      context={p.context}
+      id={p.id}
       count={displayItems.length}
       expanded={expanded}
       onToggle={() => {
@@ -191,14 +242,14 @@ function RelationGroupColumn({
     />
   ) : null;
   return (
-    <div data-testid={`type-relations-${id}`} className={RELATION_COL_CLASS}>
+    <div data-testid={`type-relations-${p.id}`} className={RELATION_COL_CLASS}>
       <div className="flex items-center justify-between gap-2">
-        <span className="min-w-0 truncate text-meta font-semibold text-ink">{relationGroupTitle(id)}</span>
+        <span className="min-w-0 truncate text-meta font-semibold text-ink">{relationGroupTitle(p.id)}</span>
         <span className="shrink-0">
           <Badge variant="neutral">{displayItems.length}</Badge>
         </span>
       </div>
-      <RelationItemsList context={context} items={visible} expanded={expanded} />
+      <RelationItemsList context={p.context} items={visible} expanded={expanded} />
       {toggle ? <div className={overflow ? "flex pt-0.5" : "flex pt-0.5 min-[741px]:hidden"}>{toggle}</div> : null}
     </div>
   );
@@ -207,9 +258,11 @@ function RelationGroupColumn({
 function RelationGroups({
   context,
   relations,
+  entriesByPrefix,
 }: {
   readonly context: UiComponentContext;
   readonly relations: CatalogEntry["relations"];
+  readonly entriesByPrefix?: ReadonlyMap<string, CatalogEntry>;
 }): ReactElement {
   if (!relations.length) {
     if (context.hasReactComponent?.("ui.collection-message") === true) {
@@ -225,7 +278,14 @@ function RelationGroups({
         <Card
           key={group.id}
           className="overflow-hidden"
-          content={<RelationGroupColumn context={context} id={group.id} items={group.items} />}
+          content={
+            <RelationGroupColumn
+              context={context}
+              id={group.id}
+              items={group.items}
+              {...(entriesByPrefix ? { entriesByPrefix } : {})}
+            />
+          }
         />
       ))}
     </div>
@@ -400,11 +460,14 @@ function TypeAuthoringGuide({
 export function CatalogTypePage({
   context,
   entry,
+  allEntries,
 }: {
   readonly context: UiComponentContext;
   readonly entry: CatalogEntry;
+  readonly allEntries?: readonly CatalogEntry[];
 }): ReactElement {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const entriesByPrefix = allEntries ? new Map(allEntries.map((item) => [item.prefix, item])) : undefined;
   return (
     <section className={TYPE_PAGE_CLASS} data-testid="catalog-type-page">
       <div className={TYPE_SECTION_CLASS}>
@@ -414,7 +477,11 @@ export function CatalogTypePage({
       </div>
       <section className={TYPE_SECTION_CLASS}>
         <Header variant="section" titleStyle="sans" title={t("relations")} className="!mb-0" />
-        <RelationGroups context={context} relations={entry.relations} />
+        <RelationGroups
+          context={context}
+          relations={entry.relations}
+          {...(entriesByPrefix ? { entriesByPrefix } : {})}
+        />
       </section>
       <section className={TYPE_SECTION_CLASS}>
         <Header variant="section" titleStyle="sans" title={t("fields")} className="!mb-0" />

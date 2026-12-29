@@ -2,6 +2,8 @@ import { safeInspectionProps } from "./inspection-props.ts";
 import { t } from "./messages.ts";
 import {
   Component,
+  lazy,
+  Suspense,
   createContext,
   createElement,
   useCallback,
@@ -90,6 +92,21 @@ class HotReloadBoundary extends Component<BProps, BState> {
   override render(): ReactNode {
     return this.state.failed ? <UnavailableComponent componentId={this.props.id} /> : this.props.inner();
   }
+}
+
+export function deferReactComponent(id: string, load: () => Promise<unknown>): ReactRenderFn {
+  const unavailable = () => ({ default: () => <UnavailableComponent componentId={id} /> });
+  const Deferred = lazy<ReactRenderFn>(() =>
+    load().then(
+      (render) => (typeof render === "function" ? { default: render as ReactRenderFn } : unavailable()),
+      unavailable,
+    ),
+  );
+  return (props) => (
+    <Suspense fallback={null}>
+      <Deferred {...props} />
+    </Suspense>
+  );
 }
 
 function inspect(id: string, props: Record<string, unknown>, context: UiComponentContext, child: ReactElement) {

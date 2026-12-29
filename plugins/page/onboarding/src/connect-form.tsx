@@ -1,13 +1,13 @@
 import { useState, type ReactElement } from "react";
 import type {
   UiButtonProps,
-  UiChoiceMenuProps,
   UiComponentContext,
   UiFormActionsProps,
   UiFormFieldProps,
   UiFormLayoutProps,
   UiFormProps,
   UiInputProps,
+  UiRadioGroupProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { localized, type SourceTypeOption } from "./source-types.ts";
@@ -30,21 +30,20 @@ type TypeProps = Pick<Props, "types" | "busy"> & {
 };
 
 function TypeField({ context, types, type, busy, change }: TypeProps): ReactElement {
-  const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  const RadioGroup = context.component<UiRadioGroupProps>("ui.radio-group");
   const Field = context.component<UiFormFieldProps>("ui.form-field");
   return (
     <Field label={t("source-type")}>
-      <Choice
-        label={t("source-type")}
-        labelled
+      <RadioGroup
+        aria-label={t("source-type")}
         value={type}
         options={types.map((item) => ({
           value: item.id,
           label: localized(item.displayNames) || item.id,
         }))}
-        onChange={change}
+        onValueChange={change}
+        disabled={busy}
         testId="onboarding-source-type"
-        {...(busy ? { disabledReason: t("working") } : {})}
       />
     </Field>
   );
