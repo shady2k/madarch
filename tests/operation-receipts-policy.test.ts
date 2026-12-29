@@ -755,6 +755,22 @@ const FAILURE_CASES: readonly (FailureCase & { readonly trusted?: boolean })[] =
     expectedCode: "render_timeout",
     expectedOutcome: "rolled_back",
   },
+  {
+    label: "syntax-error-read",
+    mode: "read",
+    trusted: true,
+    thrown: new SyntaxError('Unexpected token in JSON near "topsecret"'),
+    expectedCode: "invalid_syntax",
+    expectedOutcome: "failed",
+  },
+  {
+    label: "syntax-error-write",
+    mode: "write",
+    trusted: true,
+    thrown: new SyntaxError('Unexpected token in JSON near "dummy-password"'),
+    expectedCode: "invalid_syntax",
+    expectedOutcome: "rolled_back",
+  },
 ];
 
 function makeFailureKernel(c: FailureCase, seen: OperationReceipt[]) {
@@ -798,6 +814,7 @@ void test("safeErrorCode accepts only allowlisted operation and diagnostic codes
     "validation",
     "access_denied",
     "internal",
+    "invalid_syntax",
     "render_failed",
     "render_output_missing",
     "render_unavailable",

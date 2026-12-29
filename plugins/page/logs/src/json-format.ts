@@ -50,9 +50,12 @@ function exceedsContainerDepth(text: string, maxDepth: number): boolean {
   return false;
 }
 
+const canPreserveRawNumbers = (): boolean =>
+  typeof jsonApi.rawJSON === "function" && typeof jsonApi.isRawJSON === "function";
+
 function parseJsonPreservingNumbers(text: string): unknown {
   const rawJson = jsonApi.rawJSON;
-  if (typeof rawJson !== "function") return JSON.parse(text);
+  if (typeof rawJson !== "function" || typeof jsonApi.isRawJSON !== "function") return null;
   return jsonApi.parse(text, (_key, value, context) =>
     typeof value === "number" && context?.source !== undefined ? rawJson(context.source) : value,
   );
@@ -103,7 +106,7 @@ function cloneContainer(value: object, depth: number, stack: WorkFrame[], active
 
 function expandChild(value: unknown, depth: number, stack: WorkFrame[], active: WeakSet<object>): unknown {
   if (typeof value === "string") {
-    const parsed = parseNestedJsonString(value, depth);
+    const parsed = canPreserveRawNumbers() ? parseNestedJsonString(value, depth) : null;
     return parsed ? cloneContainer(parsed, depth + 1, stack, active) : value;
   }
   if (value !== null && typeof value === "object") {

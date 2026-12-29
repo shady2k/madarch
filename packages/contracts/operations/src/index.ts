@@ -336,6 +336,7 @@ export function readOperationErrorCode(error: unknown): OperationErrorCode | und
 
 const diagnosticErrorCodes = [
   "internal",
+  "invalid_syntax",
   "render_failed",
   "render_output_missing",
   "render_unavailable",

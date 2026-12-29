@@ -158,6 +158,16 @@ void test("receiptResponseDetail localizes known Archify diagnostics in ru and e
       receiptResponseDetail(archifyReceipt("Archify rendering failed"))?.message,
       "Не удалось отрендерить диаграмму Archify",
     );
+    assert.equal(
+      receiptResponseDetail({
+        topic: "operation.receipt",
+        payload: {
+          outcome: "failed",
+          response: { kind: "internal", code: "invalid_syntax", message: "Invalid input syntax" },
+        },
+      })?.message,
+      "Некорректный синтаксис входных данных",
+    );
     installLocalization(makeLocale("en"));
     const enDetail = receiptResponseDetail(archifyReceipt("Component label does not fit inside its box"));
     assert.ok(enDetail);
@@ -223,4 +233,25 @@ void test("formatEventJson preserves out-of-range numeric literals and raw sourc
   assert.match(out.formatted, /"sci": 1e\+30/);
   assert.match(out.formatted, /9007199254740995/);
   assert.match(out.formatted, /"exact": 9007199254740993/);
+});
+
+void test("formatEventJson skips expanding nested JSON strings when JSON.rawJSON is unavailable", () => {
+  const input = {
+    operation: "records.sync",
+    args: {
+      nested: '{"id":9007199254740993,"name":"alpha"}',
+    },
+  };
+  const rawJsonDesc = Object.getOwnPropertyDescriptor(JSON, "rawJSON");
+  Object.defineProperty(JSON, "rawJSON", { value: undefined, configurable: true, writable: true });
+  try {
+    const out = formatEventJson(input);
+    assert.equal(out.hasExpanded, false);
+    assert.equal(out.raw, JSON.stringify(input, null, 2));
+    assert.equal(out.formatted, out.raw);
+    assert.match(out.formatted, /9007199254740993/);
+    assert.doesNotMatch(out.formatted, /9007199254740992/);
+  } finally {
+    if (rawJsonDesc) Object.defineProperty(JSON, "rawJSON", rawJsonDesc);
+  }
 });

@@ -165,5 +165,6 @@
   "diag-archify-source-required": "Не указан источник диаграммы Archify",
   "diag-archify-timeout": "Превышено время ожидания рендеринга Archify",
   "diag-archify-aborted": "Рендеринг Archify был прерван",
+  "diag-invalid-syntax": "Некорректный синтаксис входных данных",
   "diag-archify-failed": "Не удалось отрендерить диаграмму Archify"
 }

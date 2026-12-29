@@ -73,6 +73,7 @@ const responseKindLabel = (kind: unknown): string | undefined =>
     : undefined;
 
 const DIAGNOSTIC_MESSAGE_KEYS: Readonly<Record<string, keyof typeof en>> = {
+  "Invalid input syntax": "diag-invalid-syntax",
   "Component label does not fit inside its box": "diag-archify-label-overflow",
   "Invalid component geometry in Archify diagram": "diag-archify-geometry",
   "Invalid component size in Archify diagram": "diag-archify-size",

@@ -124,12 +124,29 @@ export function classifyArchifyRenderFailure(diagnostic?: {
   return DEFAULT_ARCHIFY_FAILURE;
 }
 
-function validatePreviewSource(source: string): void {
-  const model = JSON.parse(source) as {
+function parsePreviewModel(source: string): {
+  meta?: { repository?: unknown };
+  entities?: unknown;
+  components?: unknown;
+} {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source);
+  } catch {
+    throw new OperationDiagnosticError("preview_source_rejected", "Archify source must be a valid JSON object");
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new OperationDiagnosticError("preview_source_rejected", "Archify source must be a valid JSON object");
+  }
+  return parsed as {
     meta?: { repository?: unknown };
     entities?: unknown;
     components?: unknown;
   };
+}
+
+function validatePreviewSource(source: string): void {
+  const model = parsePreviewModel(source);
   if (
     model.meta?.repository ||
     [model.entities, model.components].some(

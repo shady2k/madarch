@@ -299,3 +299,31 @@ void test("real archify renderer component-label-overflow produces localized rec
     await kernel.stop();
   }
 });
+
+void test("archify.preview converts invalid JSON and non-object sources to preview_source_rejected receipt", async () => {
+  const secretToken = "PRIVATE_SNIPPET_TOKEN_98765";
+  const cases = [`{invalid-${secretToken}`, "null", "[]", "42", '"just-a-string"'];
+  for (const source of cases) {
+    const seen: OperationReceipt[] = [];
+    const kernel = makePreviewKernel(
+      { format: "archify", status: "ok", surface: "card", source: "{}", html: "<html></html>", diagnostics: [] },
+      seen,
+    );
+    await kernel.start();
+    try {
+      await assert.rejects(
+        () => kernel.use(operations, (o) => o.invoke("archify.preview", { source })),
+        /Operation failed/,
+      );
+      const [receipt] = seen;
+      assert.ok(receipt?.response);
+      assert.equal(receipt.outcome, "failed");
+      assert.equal(receipt.response.kind, "internal");
+      assert.equal(receipt.response.code, "preview_source_rejected");
+      assert.equal(receipt.response.message, "Archify source must be a valid JSON object");
+      assertNoSecrets(receipt.response.message, [secretToken]);
+    } finally {
+      await kernel.stop();
+    }
+  }
+});
