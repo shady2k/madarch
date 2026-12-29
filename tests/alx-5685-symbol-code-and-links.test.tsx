@@ -20,6 +20,17 @@ function extractAnchorClasses(html: string): string[] {
   return [...html.matchAll(/<a\b[^>]*class="([^"]*)"/g)].map((m) => m[1] ?? "");
 }
 
+function assertCleanLink(html: string): void {
+  const classes = extractAnchorClasses(html);
+  assert.equal(classes.length, 1);
+  const cls = classes[0] ?? "";
+  assert.equal(hasStandaloneUnderline(cls), false);
+  assert.match(cls, /\bhover:underline\b/);
+  assert.match(cls, /\bborder-b-0\b/);
+  assert.match(cls, /\bmin-w-0\b/);
+  assert.match(cls, /\[overflow-wrap:anywhere\]/);
+}
+
 const codeFrameComponents = new Map<string, (props: Record<string, unknown>) => ReactNode>([
   [
     "ui.code-frame",
@@ -164,11 +175,7 @@ test("EdgeListCard links use hover:underline instead of permanent underline", ()
       sources: new Map(),
     }),
   );
-  const classes = extractAnchorClasses(html);
-  assert.equal(classes.length, 1);
-  const cls = classes[0] ?? "";
-  assert.equal(hasStandaloneUnderline(cls), false);
-  assert.match(cls, /\bhover:underline\b/);
+  assertCleanLink(html);
 });
 
 test("AroundRelations links use hover:underline instead of permanent underline", () => {
@@ -203,11 +210,7 @@ test("AroundRelations links use hover:underline instead of permanent underline",
       queryHrefs: new Map(),
     }),
   );
-  const classes = extractAnchorClasses(html);
-  assert.equal(classes.length, 1);
-  const cls = classes[0] ?? "";
-  assert.equal(hasStandaloneUnderline(cls), false);
-  assert.match(cls, /\bhover:underline\b/);
+  assertCleanLink(html);
 });
 
 test("EmbedItemView fallback link uses hover:underline instead of permanent underline", () => {
@@ -221,9 +224,5 @@ test("EmbedItemView fallback link uses hover:underline instead of permanent unde
       },
     }),
   );
-  const classes = extractAnchorClasses(html);
-  assert.equal(classes.length, 1);
-  const cls = classes[0] ?? "";
-  assert.equal(hasStandaloneUnderline(cls), false);
-  assert.match(cls, /\bhover:underline\b/);
+  assertCleanLink(html);
 });
