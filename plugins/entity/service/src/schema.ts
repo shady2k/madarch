@@ -82,6 +82,8 @@ export const schema = {
       "ownedBy",
       "code.service.contains",
       "container.contains-component",
+      "service-system",
+      "has-statement",
     ],
     in: ["verifies", "partOf", "code.service.contains"],
     keyOnly: ["container.contains-component"],
@@ -106,11 +108,19 @@ export const schema = {
         ],
       ],
       "container.contains-component": [["service"], ["component"]],
+      "service-system": [["service"], ["software-system"]],
     },
   },
   presentation: {
     version: "1.0.0",
     acceptsBlocks: true,
     bodyFields: [{ field: "purpose", format: "markdown" }],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    blocks: [{ field: "purpose", kind: "field" }],
+    requiredRelations: [
+      { relation: "service-system", targets: ["software-system"], count: 1, minCount: true, requiredFor: ["active"] },
+    ],
   },
 } as const;

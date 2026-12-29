@@ -49,6 +49,11 @@ export function fragmentTextDigest(raw: string): Promise<string> {
   return sha256Hex(normalizeFragmentText(raw));
 }
 
+export const isPublishedEntity = (value: Row): boolean =>
+  value["entityType"] === "adr"
+    ? value["status"] === "accepted"
+    : value["status"] === "active";
+
 export const isDelegatedAudit = (audit: NonNullable<Scope["audit"]>): boolean =>
   Boolean(audit.runId || audit.issuedBy || audit.causedBy || audit.effectivePrincipal.scope.allowedOperations);
 
@@ -59,6 +64,22 @@ export function isAutomationScope(scope: Scope): boolean {
   const audit = scope.audit;
   if (!audit || isDelegatedAudit(audit) || AUTOMATION_ACTOR_KINDS.has(audit.actor.kind)) return true;
   return AUTOMATION_VIAS.has(audit.via) || audit.via.startsWith("automation:");
+}
+
+const TRUSTED_IMPORT_ACTORS = new Set(["user", "system"]);
+const isTrustedImportAudit = (audit: NonNullable<Scope["audit"]>): boolean =>
+  TRUSTED_IMPORT_ACTORS.has(audit.actor.kind) &&
+  !AUTOMATION_VIAS.has(audit.via) &&
+  !audit.via.startsWith("automation:");
+
+export function isTrustedDeterministicImport(scope: Scope, value: Row): boolean {
+  if (!scope.audit || scope.trustedDeterministicImport !== true) return false;
+  return (
+    isTrustedImportAudit(scope.audit) &&
+    value["fillMode"] === "deterministic" &&
+    !isStmt(value) &&
+    validSourceEvidence(obj(value["evidence"]))
+  );
 }
 
 export function authorizedOwner(scope: Scope): boolean {
@@ -304,6 +325,7 @@ export interface InvalidationPolicy {
   readonly groundingBlocks?: readonly GroundableBlockRule[];
   readonly supportsNeedsReview?: boolean;
   readonly reviewStatusField?: string;
+  readonly published?: boolean;
 }
 
 const bumpedVersion = (value: Row): number =>
@@ -331,6 +353,9 @@ function markStatementNeedsReview(
   return { id: row.id, fact: nextFact, validFrom: row.validFrom };
 }
 
+const cardIsPublished = (policy: InvalidationPolicy | undefined, value: Row, statusField = "status"): boolean =>
+  policy?.published ?? value[statusField] === "active";
+
 function markCardNeedsReview(
   row: Justification,
   policy: InvalidationPolicy | undefined,
@@ -339,7 +364,7 @@ function markCardNeedsReview(
 ): Justification | undefined {
   const value = bodyOf(row);
   const statusField = policy?.reviewStatusField ?? "status";
-  if (!policy?.supportsNeedsReview || value[statusField] !== "active") return undefined;
+  if (!policy?.supportsNeedsReview || !cardIsPublished(policy, value, statusField)) return undefined;
   return {
     id: row.id,
     fact: {
@@ -460,12 +485,13 @@ async function markAffectedStatements(ctx: InvCtx, id: string, changed: Readonly
 }
 
 async function scanEntityBlockEdit(ctx: InvCtx, prev: Row, next: Row, id: string): Promise<void> {
-  const blocks = ctx.getPolicy?.(next)?.groundingBlocks;
+  const nextPolicy = ctx.getPolicy?.(next);
+  const blocks = nextPolicy?.groundingBlocks;
   if (!blocks?.length) return;
   const changed = await changedBlockFields(prev, next, blocks);
   if (!changed.size) return;
   await markAffectedStatements(ctx, id, changed);
-  if (next["status"] === "active") ctx.staleCards.add(id);
+  if (cardIsPublished(nextPolicy, next)) ctx.staleCards.add(id);
 }
 
 const sourceContentKeys = ["content", "code", "body", "text", "decision", "title", "evidence", "sourceLineStart"];

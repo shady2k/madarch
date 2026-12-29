@@ -24,7 +24,7 @@ export const schema = {
     },
     status: {
       type: "value-set-value",
-      values: ["active", "retired"],
+      values: ["active", "retired", "needs-review"],
     },
   },
   authoringGuide: {
@@ -56,7 +56,7 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
-    out: ["based-on", "enforced-by", "partOf", "appliesTo"],
+    out: ["based-on", "enforced-by", "partOf", "appliesTo", "has-statement"],
     in: ["verifies", "decides", "describes", "documents", "rule-check-rule"],
     keyOnly: ["rule-check-rule"],
     endpoints: {
@@ -88,6 +88,17 @@ export const schema = {
   presentation: {
     version: "1.0.0",
     acceptsBlocks: true,
-    bodyFields: [{ field: "rationale", format: "markdown" }],
+    bodyFields: [
+      { field: "statement", format: "markdown" },
+      { field: "rationale", format: "markdown" },
+    ],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    supportsNeedsReview: true,
+    blocks: [
+      { field: "statement", kind: "field", required: true },
+      { field: "rationale", kind: "field", required: true },
+    ],
   },
 } as const;

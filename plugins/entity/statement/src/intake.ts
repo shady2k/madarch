@@ -9,11 +9,25 @@ type Intake = {
   sourceId: string;
   evidence: Readonly<Record<string, unknown>>;
   validFrom: string;
+  fragmentField?: string;
+  fragmentId?: string;
+  fragmentDigest?: string;
 };
 
-async function proposal({ author, language, text, requestId, sourceId, evidence }: Intake) {
+async function proposal({
+  author,
+  language,
+  text,
+  requestId,
+  sourceId,
+  evidence,
+  fragmentField,
+  fragmentId,
+  fragmentDigest,
+}: Intake) {
   const locator = [sourceId, ...["path", "commitSha", "lineStart", "lineEnd", "digest"].map((key) => evidence[key])];
-  const payload = JSON.stringify([text, locator]);
+  const anchor = fragmentField ? [fragmentField, fragmentId ?? fragmentField, fragmentDigest ?? null] : undefined;
+  const payload = JSON.stringify(anchor ? [text, locator, anchor] : [text, locator]);
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
   const digest = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
   return {
@@ -31,6 +45,13 @@ async function proposal({ author, language, text, requestId, sourceId, evidence 
     acceptance: "proposed",
     freshness: "fresh",
     staleReason: null,
+    ...(fragmentField
+      ? {
+          fragmentField,
+          fragmentId: fragmentId ?? fragmentField,
+          ...(fragmentDigest ? { fragmentDigest } : {}),
+        }
+      : {}),
   };
 }
 

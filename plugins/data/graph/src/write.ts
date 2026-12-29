@@ -4,6 +4,7 @@ import {
   authorizedOwner,
   markCoverageGaps,
   needsEvidence,
+  validateDependentCards,
   validateEvidence,
   validateReferences,
   verifiedGroundBinding,
@@ -433,15 +434,16 @@ async function checkedBatch(
 ) {
   const applied = batch(changes, prior, allows);
   if (!("rows" in applied)) return applied;
+  const priorMap = new Map(prior.map((row) => [row.id, row]));
   const owned = await applyOwnerChecks(tx, scope, applied.rows, approval, policy);
   const rows = await markCoverageGaps(tx, owned.rows, policy);
   const gaps = [
     ...owned.gaps,
     ...(await validateReferences(tx, rows, policy, scope, deferredStatements)),
+    ...(await validateDependentCards(tx, rows, priorMap, policy)),
     ...(await validateEvidence(tx, scope, rows, deferredStatements, policy)),
   ];
   if (gaps.length) return { outcome: "rolled_back", gaps } as const;
-  const priorMap = new Map(prior.map((row) => [row.id, row]));
   const extra = await collectGroundingInvalidations(tx, rows, priorMap, policy, Date.now());
   if (!extra.length) return { rows };
   const merged = new Map(rows.map((row) => [row.id, row]));

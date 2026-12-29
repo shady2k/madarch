@@ -28,5 +28,13 @@
   "value-active": "Active",
   "value-archived": "Archived",
   "value-draft": "Draft",
-  "value-paused": "Paused"
+  "value-paused": "Paused",
+  "rel-milestone-product:forward": "Product",
+  "rel-milestone-product:inverse": "Milestones",
+  "rel-appliesTo:forward": "Applies to",
+  "rel-appliesTo:inverse": "Incoming: Applies to",
+  "rel-affects:forward": "Affects",
+  "rel-affects:inverse": "Affected by",
+  "rel-known-issue-scope:forward": "Applies to",
+  "rel-known-issue-scope:inverse": "Known issues"
 }

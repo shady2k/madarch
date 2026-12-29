@@ -29,5 +29,7 @@
   "value-active": "Активна",
   "value-cancelled": "Отменена",
   "value-missed": "Не достигнута",
-  "value-planned": "Запланирована"
+  "value-planned": "Запланирована",
+  "rel-appliesTo:forward": "Применимо к",
+  "rel-appliesTo:inverse": "Входящая: Применимо к"
 }

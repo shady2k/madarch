@@ -69,6 +69,9 @@ export const schema = {
       "arc42.runtime-scenario-system",
       "doc.adr-system",
       "hasSystem",
+      "service-system",
+      "affects",
+      "known-issue-scope",
     ],
     keyOnly: ["doc.use-case-system", "arc42.runtime-scenario-system"],
     endpoints: {
@@ -78,6 +81,8 @@ export const schema = {
       "arc42.runtime-scenario-system": [["runtime-scenario"], ["software-system"]],
       "doc.adr-system": [["adr"], ["software-system"]],
       hasSystem: [["product"], ["software-system"]],
+      "service-system": [["service"], ["software-system"]],
+      "known-issue-scope": [["known-issue"], ["product", "software-system"]],
     },
   },
   presentation: {

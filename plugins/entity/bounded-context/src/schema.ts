@@ -1,7 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "bounded-context",
   sources: ["ddd.reference"],
   catalogId: "ddd.bounded-context",
@@ -45,13 +45,27 @@ export const schema = {
     },
   },
   key: ["name"],
+  legacyUnscopedId: true,
+  keyEdge: {
+    role: "ddd.context-domain",
+    relationType: "ddd.context-domain",
+    side: "from",
+    target: "domain",
+  },
   relations: {
-    out: ["hasPart", "partOf"],
+    out: ["hasPart", "partOf", "ddd.context-domain", "has-statement"],
     in: ["partOf", "hasPart", "contains"],
+    endpoints: {
+      "ddd.context-domain": [["bounded-context"], ["domain"]],
+    },
   },
   presentation: {
     version: "1.0.0",
     acceptsBlocks: false,
     bodyFields: [{ field: "description", format: "markdown" }],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    blocks: [{ field: "description", kind: "field" }],
   },
 } as const;

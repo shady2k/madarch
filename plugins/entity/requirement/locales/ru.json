@@ -21,5 +21,7 @@
   "rel-verifies:forward": "Проверяет",
   "rel-verifies:inverse": "Входящая: Проверяет",
   "space": "Сущности",
-  "title": "Требование"
+  "title": "Требование",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

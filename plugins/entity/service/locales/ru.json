@@ -30,5 +30,9 @@
   "rel-subscribes:forward": "Подписано на",
   "rel-subscribes:inverse": "Входящая: Подписано на",
   "space": "Сущности",
-  "title": "Сервис"
+  "title": "Сервис",
+  "rel-service-system:forward": "Система",
+  "rel-service-system:inverse": "Содержит сервис",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

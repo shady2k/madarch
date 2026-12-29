@@ -23,5 +23,7 @@
   "rel-work.depends-on:forward": "Зависит от",
   "rel-work.depends-on:inverse": "Требуется для",
   "space": "Сущности",
-  "title": "Дефект"
+  "title": "Дефект",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

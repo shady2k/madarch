@@ -50,7 +50,7 @@ export const schema = {
   },
   relations: {
     out: ["partOf", "hasPart", "ownedBy", "relatesTo"],
-    in: ["hasGoal", "delivers", "owns", "documents", "relatesTo"],
+    in: ["hasGoal", "delivers", "owns", "documents", "relatesTo", "appliesTo"],
     endpoints: {
       hasGoal: [["product"], ["goal"]],
       delivers: [["feature"], ["goal"]],

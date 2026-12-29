@@ -20,7 +20,7 @@ import { makeMdFixture } from "./fill-md-fixture.ts";
 
 type LogItem = { id: string; workspaceId: string; topic: string; payload: unknown; occurredAt: string; seq: number };
 const WS = "ai-accept-ws";
-const PREFIXES = ["service", "symbol", "repository", "file", "statement"] as const;
+const PREFIXES = ["service", "symbol", "repository", "file", "statement", "software-system"] as const;
 const ALLOW = [
   "fill.run",
   "graph.schema",
@@ -122,14 +122,37 @@ const proposalJson = (promptText: string, docId: string) => {
     inventory: { kinds: { kind: string; schema: { prefix: string } }[] };
   };
   const svc = init.inventory.kinds.find((k) => k.schema.prefix === "service");
+  const sys = init.inventory.kinds.find((k) => k.schema.prefix === "software-system");
   assert.ok(svc);
+  const citation = { id: docId, lineStart: 1, lineEnd: 1 };
   return JSON.stringify({
     status: "complete",
     proposals: [
       {
-        fact: { intent: "entity", ref: "svc-a", entityKind: svc.kind, fields: { name: "Chunked Service" } },
-        citation: { id: docId, lineStart: 1, lineEnd: 1 },
+        fact: {
+          intent: "entity",
+          ref: "svc-a",
+          entityKind: svc.kind,
+          fields: { name: "Chunked Service", purpose: "Provides chunked service" },
+        },
+        citation,
       },
+      ...(sys
+        ? [
+            {
+              fact: {
+                intent: "relation",
+                relationType: "service-system",
+                fromRef: "svc-a",
+                fromKind: svc.kind,
+                toRef: "sys-a",
+                toKind: sys.kind,
+                toWhere: { name: "Core system" },
+              },
+              citation,
+            },
+          ]
+        : []),
     ],
   });
 };

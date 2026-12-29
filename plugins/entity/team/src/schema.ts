@@ -26,7 +26,7 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    out: ["partOf", "hasPart", "owns", "memberOf", "relatesTo"],
+    out: ["partOf", "hasPart", "owns", "memberOf", "relatesTo", "has-statement"],
     in: ["memberOf", "ownedBy", "hasPart", "documents", "relatesTo"],
   },
   presentation: {
@@ -35,6 +35,16 @@ export const schema = {
     bodyFields: [
       { field: "summary", format: "markdown" },
       { field: "purpose", format: "markdown" },
+    ],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    blocks: [
+      { field: "summary", kind: "field" },
+      { field: "purpose", kind: "field" },
+    ],
+    requiredRelations: [
+      { relation: "memberOf", targets: ["organization"], count: 1, minCount: true, requiredFor: ["active"] },
     ],
   },
 } as const;

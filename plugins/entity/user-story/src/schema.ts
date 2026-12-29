@@ -46,7 +46,7 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
-    out: ["partOf", "refines", "forPersona"],
+    out: ["partOf", "refines", "forPersona", "has-statement"],
     in: ["verifies", "documents", "implements", "refines"],
     endpoints: {
       verifies: [["requirement", "test-case"], ["user-story"]],
@@ -61,6 +61,18 @@ export const schema = {
       { field: "asA", format: "markdown" },
       { field: "iWant", format: "markdown" },
       { field: "soThat", format: "markdown" },
+    ],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    blocks: [
+      { field: "summary", kind: "field" },
+      { field: "asA", kind: "field" },
+      { field: "iWant", kind: "field" },
+      { field: "soThat", kind: "field" },
+    ],
+    requiredRelations: [
+      { relation: "partOf", targets: ["product", "software-system"], count: 1, minCount: true, requiredFor: ["active"] },
     ],
   },
   authoringGuide: {

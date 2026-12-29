@@ -39,6 +39,7 @@ export const schema = {
       "contains",
       "product.uses-repository",
       "code.file-repository",
+      "code.module-repository",
       "code.directory-repository",
       "code.database-repository",
       "code.contract-repository",
@@ -50,6 +51,7 @@ export const schema = {
     ],
     keyOnly: [
       "code.file-repository",
+      "code.module-repository",
       "code.directory-repository",
       "code.database-repository",
       "code.contract-repository",
@@ -59,6 +61,7 @@ export const schema = {
       "pr-repository",
     ],
     endpoints: {
+      "code.module-repository": [["module"], ["repository"]],
       "code.contains": [
         ["repository", "directory"],
         ["directory", "file", "gitlink"],

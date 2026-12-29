@@ -15,5 +15,7 @@
   "rel-targets:forward": "Относится к",
   "rel-targets:inverse": "Имеет замечание",
   "space": "Сущности",
-  "title": "Замечание ревью"
+  "title": "Замечание ревью",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

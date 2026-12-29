@@ -47,5 +47,9 @@
   "value-completed": "Завершено",
   "value-in_progress": "В работе",
   "value-planned": "Запланировано",
-  "work-tab": "Ход работ"
+  "work-tab": "Ход работ",
+  "rel-milestone-product:forward": "Продукт",
+  "rel-milestone-product:inverse": "Вехи",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

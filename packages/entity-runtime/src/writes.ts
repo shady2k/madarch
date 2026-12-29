@@ -32,6 +32,11 @@ function parseRequired(s: S.EntitySchema, raw: unknown) {
   if (raw !== undefined) throw new Error("Unexpected requiredRelations");
   return undefined;
 }
+async function legacyIdsFor(s: S.EntitySchema, keys: readonly unknown[], ro?: string) {
+  const legacyId = s.legacyUnscopedId && ro ? await entityId(s.prefix, [...keys, null]) : undefined;
+  const legacyOwnerEdgeId = legacyId && ro ? await keyEid(s, legacyId, ro) : undefined;
+  return { legacyId, legacyOwnerEdgeId };
+}
 async function parseWrite(s: S.EntitySchema, input: RecordData) {
   const { ownerId, ownerEvidence, requiredRelations, ...rest } = input;
   const required = parseRequired(s, requiredRelations);
@@ -41,9 +46,10 @@ async function parseWrite(s: S.EntitySchema, input: RecordData) {
   if (!ro && s.keyEdge?.requiredForFill && prov["fillMode"] !== undefined) throw new Error("Fill requires an owner");
   const keys = s.key.map((k) => fields[k]);
   const id = await keyId(s, keys, ro);
-  const legacyId = s.legacyUnscopedId ? await entityId(s.prefix, [...keys, null]) : undefined;
+  const { legacyId, legacyOwnerEdgeId } = await legacyIdsFor(s, keys, ro);
   return {
     legacyId,
+    legacyOwnerEdgeId,
     ro,
     ownerEvidence,
     required,
@@ -88,9 +94,10 @@ const mkNode = (s: S.EntitySchema, p: PW, id: string, cand: RecordData, meta: Me
   createdBy: cur ? (cur["createdBy"] ?? null) : meta.updatedBy,
   version: cur ? Number(cur["version"] ?? 0) + 1 : 1,
 });
-const idsOf = ({ id, ro, keyEdgeId, legacyKeyEdgeIds, legacyId }: PW) => [
+const idsOf = ({ id, ro, keyEdgeId, legacyKeyEdgeIds, legacyId, legacyOwnerEdgeId }: PW) => [
   `node:${id}`,
   ...(legacyId ? [`node:${legacyId}`] : []),
+  ...(legacyOwnerEdgeId ? [`edge:${legacyOwnerEdgeId}`] : []),
   ...(ro ? [`node:${ro}`] : []),
   ...(keyEdgeId ? [`edge:${keyEdgeId}`] : []),
   ...legacyKeyEdgeIds.map((eid) => `edge:${eid}`),
@@ -98,9 +105,21 @@ const idsOf = ({ id, ro, keyEdgeId, legacyKeyEdgeIds, legacyId }: PW) => [
 const det = (c: Node | undefined, v: unknown) => (c?.["fillMode"] === "deterministic" && v === "agent" ? c : undefined);
 const sameNode = (s: S.EntitySchema, p: PW, cur: Node | undefined, cand: RecordData): cur is Node =>
   cur !== undefined && S.sameProps(cur, cand, [...Object.keys(s.fields), ...Object.keys(p.prov)]);
+const hasActiveEdge = (snap: Snapshot, eid?: string): boolean => Boolean(eid && snap.edges.get(eid)?.active);
+const legacyMatch = (legacy: Node, p: PW, snap: Snapshot): boolean =>
+  legacy["reconciledOwnerId"] === p.ro && hasActiveEdge(snap, p.legacyOwnerEdgeId);
+const legacyOwnedByOther = (legacy: Node, ro?: string): boolean =>
+  typeof legacy["reconciledOwnerId"] === "string" && legacy["reconciledOwnerId"] !== ro;
+function resolvedLegacyTarget(p: PW, snap: Snapshot): { id: string; cur: Node; keyEdgeId?: string } | undefined {
+  const legacyId = p.legacyId;
+  const legacy = legacyId && legacyId !== p.id ? snap.nodes.get(legacyId) : undefined;
+  if (!legacy || !legacyId) return undefined;
+  if (legacyMatch(legacy, p, snap))
+    return { id: legacyId, cur: legacy, ...(p.legacyOwnerEdgeId ? { keyEdgeId: p.legacyOwnerEdgeId } : {}) };
+  if (legacyOwnedByOther(legacy, p.ro)) return undefined;
+  throw new Error(`Unscoped entity requires owner reconciliation: ${legacyId}`);
+}
 function checkedOwner(s: S.EntitySchema, p: PW, snap: Snapshot, cur?: Node) {
-  if (p.legacyId && snap.nodes.has(p.legacyId))
-    throw new Error(`Unscoped entity requires owner reconciliation: ${p.legacyId}`);
   if (cur && cur.entityType !== s.prefix) checkCur(s, cur, p.id, true);
   return s.keyEdge ? keyOwner(snap, s.keyEdge, p.ro) : undefined;
 }
@@ -129,6 +148,12 @@ const isUnchanged = (
   edgeOk: boolean,
   hasExtraChanges: boolean,
 ): cur is Node => edgeOk && !hasExtraChanges && sameNode(s, p, cur, cand);
+function effectiveTarget(p: PW, snap: Snapshot, id: string, cur: Node | undefined) {
+  const hit = id === p.id ? resolvedLegacyTarget(p, snap) : undefined;
+  if (!hit) return { targetId: id, targetCur: cur, effectiveP: p };
+  const effectiveP: PW = hit.keyEdgeId ? { ...p, id: hit.id, keyEdgeId: hit.keyEdgeId } : p;
+  return { targetId: hit.id, targetCur: hit.cur, effectiveP };
+}
 function prepare(
   s: S.EntitySchema,
   p: PW,
@@ -139,20 +164,21 @@ function prepare(
   cur = snap.nodes.get(id),
   plan?: Awaited<ReturnType<typeof planRequired>>,
 ): Prepared {
-  const owner = checkedOwner(s, p, snap, cur);
-  const kept = retained(upsert, cur, p.prov["fillMode"]);
-  if (kept) return { changes: [], item: { id, changed: false }, value: { entity: kept, unchanged: true } };
-  const required = requiredChanges(plan, snap, id, owner, meta, p.prov);
-  const legacyDeactivations = owner ? deactivateLegacyEdges(p, snap, meta) : [];
-  const [links, cand] = [ownerLink(s, p, owner, meta), { ...p.fields, ...p.prov }];
-  const ok = sameEdge(allowsUnchanged(s, upsert), snap, links[0], p.prov);
-  if (isUnchanged(s, p, cur, cand, ok, required.length > 0 || legacyDeactivations.length > 0))
-    return { changes: [], item: { id, changed: false }, value: { entity: cur, unchanged: true } };
-  checkCur(s, cur, id, upsert);
-  const entity = mkNode(s, p, id, cand, meta, cur);
-  S.checkStatusSnapshot(s, entity, cur);
+  const { targetId, targetCur, effectiveP } = effectiveTarget(p, snap, id, cur);
+  const owner = checkedOwner(s, effectiveP, snap, targetCur);
+  const kept = retained(upsert, targetCur, effectiveP.prov["fillMode"]);
+  if (kept) return { changes: [], item: { id: targetId, changed: false }, value: { entity: kept, unchanged: true } };
+  const required = requiredChanges(plan, snap, targetId, owner, meta, effectiveP.prov);
+  const legacyDeactivations = owner ? deactivateLegacyEdges(effectiveP, snap, meta) : [];
+  const [links, cand] = [ownerLink(s, effectiveP, owner, meta), { ...effectiveP.fields, ...effectiveP.prov }];
+  const ok = sameEdge(allowsUnchanged(s, upsert), snap, links[0], effectiveP.prov);
+  if (isUnchanged(s, effectiveP, targetCur, cand, ok, Boolean(required.length || legacyDeactivations.length)))
+    return { changes: [], item: { id: targetId, changed: false }, value: { entity: targetCur, unchanged: true } };
+  checkCur(s, targetCur, targetId, upsert);
+  const entity = mkNode(s, effectiveP, targetId, cand, meta, targetCur);
+  S.checkStatusSnapshot(s, entity, targetCur);
   const changes = [{ kind: "node", value: entity }, ...(ok ? [] : links), ...legacyDeactivations, ...required];
-  return { changes, item: { id, changed: true }, value: { entity, unchanged: false } };
+  return { changes, item: { id: targetId, changed: true }, value: { entity, unchanged: false } };
 }
 const writeMeta = (rt: Runtime, c: OperationContext) => ({ updatedAt: rt.now(), updatedBy: operationActor(c) });
 const identifierText = (value: unknown): string | undefined =>

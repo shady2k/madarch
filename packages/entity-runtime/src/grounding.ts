@@ -10,10 +10,21 @@ export interface GroundedRelationRule {
   readonly relation: string;
   readonly targets: readonly string[];
   readonly count: number;
+  readonly minCount?: true;
+  readonly incoming?: true;
+  readonly parent?: true;
+  readonly requirePublished?: true;
   readonly requiredFor: readonly ("active" | "fill")[];
 }
 
+export interface PublicationPolicy {
+  readonly field?: string;
+  readonly values: readonly string[];
+  readonly defaultPublished?: true;
+}
+
 export interface GroundingPolicy {
+  readonly publication?: PublicationPolicy;
   readonly blocks: readonly GroundableBlockRule[];
   readonly referenceFields?: readonly string[];
   readonly requiredReferenceFields?: readonly string[];
@@ -21,6 +32,36 @@ export interface GroundingPolicy {
   readonly requiredRelations?: readonly GroundedRelationRule[];
   readonly strictAutomationDraft?: true;
   readonly supportsNeedsReview?: true;
+}
+
+const UNPUBLISHED_STATUSES = new Set([
+  "draft",
+  "proposed",
+  "needs-review",
+  "rejected",
+  "retired",
+  "superseded",
+  "deprecated",
+  "inactive",
+]);
+
+function matchesPublication(pub: PublicationPolicy, node: Readonly<Record<string, unknown>>): boolean {
+  const value = node[pub.field ?? "status"];
+  if (value === undefined || value === null) return pub.defaultPublished === true;
+  return typeof value === "string" && pub.values.includes(value);
+}
+
+const isStatusPublished = (status: unknown): boolean =>
+  status == null || (typeof status === "string" && !UNPUBLISHED_STATUSES.has(status));
+
+export function isEntityPublished(
+  schema: GroundableSchema | undefined,
+  node: Readonly<Record<string, unknown>>,
+): boolean {
+  const pub = schema?.grounding?.publication;
+  if (pub) return matchesPublication(pub, node);
+  if (schema?.fields && Object.hasOwn(schema.fields, "status")) return node["status"] === "active";
+  return isStatusPublished(node["status"]);
 }
 
 type GroundableSchema = {
@@ -48,7 +89,15 @@ export function checkGroundingPolicy(s: GroundableSchema): void {
 function activeRelationRules(rules: readonly GroundedRelationRule[], active: boolean, fill: boolean) {
   return rules
     .filter((r) => (active && r.requiredFor.includes("active")) || (fill && r.requiredFor.includes("fill")))
-    .map(({ relation, targets, count }) => ({ relation, targets, count }));
+    .map(({ relation, targets, count, minCount, incoming, parent, requirePublished }) => ({
+      relation,
+      targets,
+      count,
+      ...(minCount ? { minCount: true } : {}),
+      ...(incoming ? { incoming: true } : {}),
+      ...(parent ? { parent: true } : {}),
+      ...(requirePublished ? { requirePublished: true } : {}),
+    }));
 }
 
 function supportsReviewStatus(schema: GroundableSchema | undefined): boolean {
@@ -72,13 +121,11 @@ const policyLists = (g: GroundingPolicy | undefined) => ({
 export function resolveGroundingPolicy(schema: GroundableSchema | undefined, node: Readonly<Record<string, unknown>>) {
   const g = schema?.grounding;
   const supportsNeedsReview = supportsReviewStatus(schema);
-  const relations = activeRelationRules(
-    g?.requiredRelations ?? [],
-    node["status"] === "active",
-    node["fillMode"] !== undefined,
-  );
+  const published = isEntityPublished(schema, node);
+  const relations = activeRelationRules(g?.requiredRelations ?? [], published, node["fillMode"] !== undefined);
   return {
     ...policyLists(g),
+    published,
     strictAutomationDraft: g?.strictAutomationDraft === true,
     supportsNeedsReview,
     requiredRelations: relations,

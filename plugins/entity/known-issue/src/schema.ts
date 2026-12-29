@@ -30,8 +30,11 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    out: ["refines", "documents"],
+    out: ["refines", "documents", "known-issue-scope", "has-statement"],
     in: ["refines", "documents"],
+    endpoints: {
+      "known-issue-scope": [["known-issue"], ["product", "software-system"]],
+    },
   },
   presentation: {
     version: "1.0.0",
@@ -39,6 +42,22 @@ export const schema = {
     bodyFields: [
       { field: "symptom", format: "markdown" },
       { field: "fix", format: "markdown" },
+    ],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    blocks: [
+      { field: "symptom", kind: "field" },
+      { field: "fix", kind: "field" },
+    ],
+    requiredRelations: [
+      {
+        relation: "known-issue-scope",
+        targets: ["product", "software-system"],
+        count: 1,
+        minCount: true,
+        requiredFor: ["active"],
+      },
     ],
   },
 } as const;

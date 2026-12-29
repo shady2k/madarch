@@ -29,5 +29,7 @@
   "value-active": "Active",
   "value-cancelled": "Cancelled",
   "value-missed": "Missed",
-  "value-planned": "Planned"
+  "value-planned": "Planned",
+  "rel-appliesTo:forward": "Applies to",
+  "rel-appliesTo:inverse": "Incoming: Applies to"
 }

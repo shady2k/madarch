@@ -59,6 +59,16 @@ export const entityDeleteInput = closed({ id: nonBlank, requestId, expectedVersi
   "requestId",
   "expectedVersion",
 ]);
+export const entityReconcileInput = closed(
+  {
+    id: nonBlank,
+    requestId,
+    ownerId: nonBlank,
+    expectedVersion,
+    ownerEvidence: evidenceInput,
+  },
+  ["id", "requestId", "ownerId", "expectedVersion"],
+);
 const nodeMetadata = {
   id: nonBlank,
   title: text,
@@ -155,5 +165,6 @@ export function entityInputs(s: EntitySchema) {
     upsertBatch: batchInput(write),
     update: closed({ id: nonBlank, requestId, expectedVersion, patch }, ["id", "requestId", "patch"]),
     delete: entityDeleteInput,
+    reconcile: entityReconcileInput,
   };
 }

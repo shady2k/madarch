@@ -18,5 +18,7 @@
   "rel-verifies:forward": "Проверяет",
   "rel-verifies:inverse": "Проверяется",
   "space": "Сущности",
-  "title": "Гипотеза"
+  "title": "Гипотеза",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

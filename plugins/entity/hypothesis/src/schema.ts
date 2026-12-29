@@ -41,7 +41,7 @@ export const schema = {
     endpoints: {
       verifies: [["requirement", "test-case"], ["hypothesis"]],
     },
-    out: ["refines", "appliesTo", "dependsOn"],
+    out: ["refines", "appliesTo", "dependsOn", "has-statement"],
     in: ["verifies", "documents", "refines"],
   },
   presentation: {
@@ -51,6 +51,17 @@ export const schema = {
       { field: "statement", format: "markdown" },
       { field: "successCriterion", format: "markdown" },
       { field: "result", format: "markdown" },
+    ],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    blocks: [
+      { field: "statement", kind: "field" },
+      { field: "successCriterion", kind: "field" },
+      { field: "result", kind: "field" },
+    ],
+    requiredRelations: [
+      { relation: "appliesTo", targets: ["product", "goal"], count: 1, minCount: true, requiredFor: ["active"] },
     ],
   },
   authoringGuide: {

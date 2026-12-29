@@ -9,6 +9,12 @@ export interface Scope {
   readonly audit?: Audit;
   readonly subject: string;
   readonly revision: string;
+  /**
+   * Positive server-only grant allowing a trusted deterministic importer to bypass automation
+   * evidence checks for non-statement deterministic nodes with valid source locators.
+   * Never derive from request payloads or raw fillMode.
+   */
+  readonly trustedDeterministicImport?: boolean;
 }
 export interface Justification {
   readonly id: string;
