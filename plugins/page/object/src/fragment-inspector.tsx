@@ -25,6 +25,7 @@ export interface FragmentAddress {
 
 const isAbsent = (value: unknown) => value === undefined || value === null;
 const nonBlank = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+const isHex64 = (value: unknown): value is string => typeof value === "string" && /^[a-f\d]{64}$/i.test(value);
 
 function matchFragmentId(storedId: unknown, wanted: string | undefined, field: string): boolean {
   if (wanted === undefined) return storedId === undefined;
@@ -73,11 +74,26 @@ function sourceLabel(ground: unknown): string | undefined {
   return (evidence ? formatEvidencePath(evidence) : undefined) ?? safeHttpUrl(evidence?.url) ?? fallbackSourceLabel(g);
 }
 
+interface SourceApprovalBinding {
+  readonly sourceId: string;
+  readonly sourceLocator: string;
+  readonly sourceDigest: string;
+}
+
+interface ExpectedApprovalPayload extends SourceApprovalBinding {
+  readonly entityId: string;
+  readonly fragmentField: string;
+  readonly fragmentId: string;
+  readonly fragmentDigest: string;
+  readonly statementVersion: number;
+}
+
 interface FragmentSource {
   readonly label: string;
   readonly targetId?: string;
   readonly url?: string;
   readonly quote?: string;
+  readonly approvalBinding?: SourceApprovalBinding;
   readonly excerpt?: { path: string; commitSha: string; sourceId: string; statementId: string };
 }
 
@@ -91,14 +107,27 @@ function buildExcerpt(evidence: Readonly<Record<string, unknown>> | undefined, t
   return { path: evidence.path, commitSha: evidence.commitSha, sourceId: targetId, statementId };
 }
 
+function parseApprovalBinding(raw: unknown): SourceApprovalBinding | undefined {
+  const b = record(raw);
+  if (!b || !nonBlank(b.sourceId) || !nonBlank(b.sourceLocator) || !isHex64(b.sourceDigest)) return undefined;
+  return { sourceId: b.sourceId, sourceLocator: b.sourceLocator, sourceDigest: b.sourceDigest.toLowerCase() };
+}
+
+const optionalStr = (value: unknown): string | undefined => (nonBlank(value) ? value : undefined);
 function baseSourceFields(
   ground: Record<string, unknown> | undefined,
   evidence: Record<string, unknown> | undefined,
   label: string,
 ) {
   const targetId = typeof ground?.toId === "string" ? ground.toId : undefined;
-  const quote = nonBlank(evidence?.quote) ? evidence.quote : undefined;
-  return { label, ...(targetId ? { targetId } : {}), ...(quote ? { quote } : {}) };
+  const quote = optionalStr(evidence?.quote);
+  const approvalBinding = parseApprovalBinding(ground?.approvalBinding);
+  return {
+    label,
+    ...(targetId ? { targetId } : {}),
+    ...(quote ? { quote } : {}),
+    ...(approvalBinding ? { approvalBinding } : {}),
+  };
 }
 
 function describeSource(raw: unknown, row: unknown, label: string): FragmentSource {
@@ -140,7 +169,26 @@ function matchingStatements(rows: readonly unknown[], address: FragmentAddress):
 const isStaleStatement = (s: Record<string, unknown>) =>
   s.acceptance === "needs-review" || s.freshness === "stale" || s.acceptance === "rejected";
 
-const matchesOrUnset = (stored: unknown, expected: string): boolean => !nonBlank(stored) || stored === expected;
+function sourceMatchesBinding(src: FragmentSource, b: Record<string, unknown>): boolean {
+  const ab = src.approvalBinding;
+  return Boolean(
+    ab &&
+    typeof b.sourceId === "string" &&
+    typeof b.sourceLocator === "string" &&
+    isHex64(b.sourceDigest) &&
+    ab.sourceId === b.sourceId &&
+    ab.sourceLocator === b.sourceLocator &&
+    ab.sourceDigest === b.sourceDigest.toLowerCase(),
+  );
+}
+
+const fragmentDigestMatches = (stored: string, stmtDigest: unknown): boolean =>
+  !isHex64(stmtDigest) || stored.toLowerCase() === stmtDigest.toLowerCase();
+
+const bindingIdentityMatches = (b: Record<string, unknown>, ownerId: string, address: FragmentAddress): boolean =>
+  b.entityId === ownerId &&
+  b.fragmentField === address.field &&
+  b.fragmentId === (address.fragmentId ?? address.step ?? address.field);
 
 function bindingMatchesPair(
   s: Record<string, unknown>,
@@ -149,15 +197,41 @@ function bindingMatchesPair(
   sources: readonly FragmentSource[],
 ): boolean {
   const b = record(s.ownerApprovalBinding);
-  if (!b) return true;
-  const wantedId = address.fragmentId ?? address.step ?? address.field;
+  if (!b || !isHex64(b.fragmentDigest)) return false;
   return (
-    matchesOrUnset(b.entityId, ownerRef.id) &&
-    matchesOrUnset(b.fragmentField, address.field) &&
-    matchesOrUnset(b.fragmentId, wantedId) &&
-    typeof b.sourceId === "string" &&
-    sources.some((src) => src.targetId === b.sourceId)
+    bindingIdentityMatches(b, ownerRef.id, address) &&
+    fragmentDigestMatches(b.fragmentDigest, s.fragmentDigest) &&
+    sources.some((src) => sourceMatchesBinding(src, b))
   );
+}
+
+const validStmtVersion = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
+function readStatementAnchor(statement: Record<string, unknown>) {
+  const field = statement.fragmentField;
+  const fragId = statement.fragmentId ?? statement.fragmentStepId ?? field;
+  const digest = statement.fragmentDigest;
+  if (!nonBlank(field) || !nonBlank(fragId) || !isHex64(digest) || !validStmtVersion(statement.version))
+    return undefined;
+  return { field, fragId, digest: digest.toLowerCase(), version: statement.version };
+}
+function buildExpectedApproval(
+  ownerRef: UiObjectModel["ref"],
+  statement: Record<string, unknown>,
+  source: FragmentSource,
+): ExpectedApprovalPayload | undefined {
+  const ab = source.approvalBinding;
+  const anchor = readStatementAnchor(statement);
+  if (!ab || !anchor) return undefined;
+  return {
+    entityId: ownerRef.id,
+    fragmentField: anchor.field,
+    fragmentId: anchor.fragId,
+    fragmentDigest: anchor.digest,
+    sourceId: ab.sourceId,
+    sourceLocator: ab.sourceLocator,
+    sourceDigest: ab.sourceDigest,
+    statementVersion: anchor.version,
+  };
 }
 
 const isVerifiedStatement = (
@@ -262,17 +336,20 @@ function FragmentEvidence({
   sources,
   label = t("fragment-evidence"),
   collapsible = true,
+  renderSourceAction,
 }: {
   readonly context: UiComponentContext;
   readonly sources: readonly FragmentSource[];
   readonly label?: string;
   readonly collapsible?: boolean;
+  readonly renderSourceAction?: ((source: FragmentSource) => ReactElement | null) | undefined;
 }) {
   const body = sources.length ? (
     <ul>
       {sources.map((source) => (
-        <li key={JSON.stringify(source)}>
+        <li key={JSON.stringify(source)} className="flex flex-col items-start gap-1">
           <SourceLink context={context} source={source} />
+          {renderSourceAction?.(source)}
         </li>
       ))}
     </ul>
@@ -403,7 +480,13 @@ function ApproveError({
   return <Alert variant="problem">{error}</Alert>;
 }
 
-function useApproveAction(context: UiComponentContext, stmtId: string, version: number, onChanged?: () => void) {
+function useApproveAction(
+  context: UiComponentContext,
+  stmtId: string,
+  version: number,
+  expectedApproval: ExpectedApprovalPayload,
+  onChanged?: () => void,
+) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const approve = async () => {
@@ -413,6 +496,7 @@ function useApproveAction(context: UiComponentContext, stmtId: string, version: 
       const payload = {
         id: stmtId,
         expectedVersion: version,
+        expectedApproval,
         patch: { acceptance: "accepted" },
         requestId: createRequestId(),
       };
@@ -435,14 +519,16 @@ function ApproveButton({
   context,
   stmtId,
   version,
+  expectedApproval,
   onChanged,
 }: {
   readonly context: UiComponentContext;
   readonly stmtId: string;
   readonly version: number;
+  readonly expectedApproval: ExpectedApprovalPayload;
   readonly onChanged?: (() => void) | undefined;
 }) {
-  const { busy, error, approve } = useApproveAction(context, stmtId, version, onChanged);
+  const { busy, error, approve } = useApproveAction(context, stmtId, version, expectedApproval, onChanged);
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <div className="flex flex-col gap-2">
@@ -460,21 +546,47 @@ function ApproveButton({
   );
 }
 
+function canApproveStatus(
+  context: UiComponentContext,
+  status: VerificationStatus,
+  statement?: Record<string, unknown>,
+) {
+  const canUpdate = context.operations.some((op) => op.name === "statement.update");
+  return Boolean(
+    statement &&
+    canUpdate &&
+    status !== "verified" &&
+    status !== "ungrounded" &&
+    typeof statement.id === "string" &&
+    typeof statement.version === "number",
+  );
+}
+
 function ApprovalControl({
   context,
   status,
   statement,
+  expectedApprovals,
   onChanged,
 }: {
   readonly context: UiComponentContext;
   readonly status: VerificationStatus;
   readonly statement?: Record<string, unknown> | undefined;
+  readonly expectedApprovals: readonly ExpectedApprovalPayload[];
   readonly onChanged?: (() => void) | undefined;
 }) {
-  const canUpdate = context.operations.some((op) => op.name === "statement.update");
-  if (!statement || status === "verified" || status === "ungrounded" || !canUpdate) return null;
-  if (typeof statement.id !== "string" || typeof statement.version !== "number") return null;
-  return <ApproveButton context={context} stmtId={statement.id} version={statement.version} onChanged={onChanged} />;
+  if (!canApproveStatus(context, status, statement) || expectedApprovals.length !== 1) return null;
+  const pair = expectedApprovals[0];
+  if (!pair || typeof statement?.id !== "string" || typeof statement.version !== "number") return null;
+  return (
+    <ApproveButton
+      context={context}
+      stmtId={statement.id}
+      version={statement.version}
+      expectedApproval={pair}
+      onChanged={onChanged}
+    />
+  );
 }
 
 function FragmentText({ context, text }: { readonly context: UiComponentContext; readonly text?: string | undefined }) {
@@ -500,6 +612,58 @@ type FragmentInspectorProps = {
   readonly onChanged?: (() => void) | undefined;
 };
 
+function collectExpectedApprovals(
+  ownerRef: UiObjectModel["ref"],
+  statement: Record<string, unknown> | undefined,
+  sources: readonly FragmentSource[],
+): ExpectedApprovalPayload[] {
+  if (!statement) return [];
+  return sources.flatMap((src) => {
+    const pair = buildExpectedApproval(ownerRef, statement, src);
+    return pair ? [pair] : [];
+  });
+}
+
+function sourceApproveRenderer(
+  context: UiComponentContext,
+  ownerRef: UiObjectModel["ref"],
+  statement: Record<string, unknown> | undefined,
+  onChanged?: () => void,
+) {
+  return (source: FragmentSource) => {
+    if (!statement || typeof statement.id !== "string" || typeof statement.version !== "number") return null;
+    const pair = buildExpectedApproval(ownerRef, statement, source);
+    return pair ? (
+      <ApproveButton
+        context={context}
+        stmtId={statement.id}
+        version={statement.version}
+        expectedApproval={pair}
+        onChanged={onChanged}
+      />
+    ) : null;
+  };
+}
+
+function useMobileInspectorFocus(address: FragmentAddress) {
+  const backButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!window.matchMedia("(width < 741px)").matches) return;
+    backButton.current?.focus({ preventScroll: true });
+    backButton.current?.scrollIntoView({ block: "start" });
+  }, [address]);
+  return backButton;
+}
+
+function inspectorState(context: UiComponentContext, model: UiObjectModel, address: FragmentAddress) {
+  const rows = model.fragmentStatements ?? [];
+  const sources = fragmentSources(rows, address);
+  const { status, statement } = verificationStatus(rows, model.ref, address, sources);
+  const expectedApprovals = collectExpectedApprovals(model.ref, statement, sources);
+  const multiApprove = canApproveStatus(context, status, statement) && expectedApprovals.length > 1;
+  return { sources, status, statement, expectedApprovals, multiApprove };
+}
+
 export function FragmentInspector({
   context,
   model,
@@ -509,15 +673,9 @@ export function FragmentInspector({
 }: FragmentInspectorProps): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const backButton = useRef<HTMLButtonElement>(null);
-  const rows = model.fragmentStatements ?? [];
-  const sources = fragmentSources(rows, address);
-  const { status, statement } = verificationStatus(rows, model.ref, address, sources);
-  useEffect(() => {
-    if (!window.matchMedia("(width < 741px)").matches) return;
-    backButton.current?.focus({ preventScroll: true });
-    backButton.current?.scrollIntoView({ block: "start" });
-  }, [address]);
+  const backButton = useMobileInspectorFocus(address);
+  const { sources, status, statement, expectedApprovals, multiApprove } = inspectorState(context, model, address);
+  const renderAction = multiApprove ? sourceApproveRenderer(context, model.ref, statement, onChanged) : undefined;
   return (
     <section data-region="fragment-inspector" className="flex flex-col gap-3">
       <Button ref={backButton} variant="ghost" onClick={onBack}>
@@ -526,10 +684,16 @@ export function FragmentInspector({
       <Header variant="section" title={inspectorHeading(address)} />
       <div className="flex flex-col items-start gap-2" data-verification-status={status}>
         <StatusBadge context={context} status={status} />
-        <ApprovalControl context={context} status={status} statement={statement} onChanged={onChanged} />
+        <ApprovalControl
+          context={context}
+          status={status}
+          statement={statement}
+          expectedApprovals={expectedApprovals}
+          onChanged={onChanged}
+        />
       </div>
       <FragmentText context={context} text={address.text} />
-      <FragmentEvidence context={context} sources={sources} collapsible={false} />
+      <FragmentEvidence context={context} sources={sources} collapsible={false} renderSourceAction={renderAction} />
       <FragmentReferences context={context} model={model} address={address} />
     </section>
   );

@@ -271,6 +271,16 @@ export interface BatchTranslationTarget {
   readonly version: number;
 }
 
+interface ExpectedApproval {
+  readonly entityId?: string;
+  readonly fragmentField?: string;
+  readonly fragmentId?: string;
+  readonly fragmentDigest?: string;
+  readonly sourceId: string;
+  readonly sourceLocator: string;
+  readonly sourceDigest: string;
+  readonly statementVersion: number;
+}
 export interface Graph {
   /** Execute graph operations as one unit. A rejected callback rolls back all enclosed writes. */
   atomic?(scope: Scope, signal: AbortSignal, work: () => Promise<void>): Promise<ApplyOutcome>;
@@ -286,7 +296,11 @@ export interface Graph {
       | { readonly ordered: OrderedEdge }
       | OverlayCondition
       | ({ readonly id: string; readonly expectedVersion: number } & (
-          | { readonly observedVersion: number | undefined; readonly patch: unknown }
+          | {
+              readonly observedVersion: number | undefined;
+              readonly patch: unknown;
+              readonly expectedApproval?: ExpectedApproval;
+            }
           | {
               readonly entityType: string;
               readonly ownedEdge?: { readonly relationType: string; readonly side: "from" | "to" };

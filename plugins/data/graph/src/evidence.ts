@@ -480,17 +480,25 @@ async function verifyGroundEdge(
   return { sourceId: edge["toId"], ...verified };
 }
 
+export type ExpectedSourceBinding = Readonly<{
+  sourceId: string;
+  sourceLocator: string;
+  sourceDigest: string;
+}>;
+
 export async function verifiedGroundBinding(
   tx: GraphTransaction,
   rows: readonly Justification[],
   statementId: string,
   at: number,
   allowHumanExternal = false,
+  expected?: ExpectedSourceBinding,
 ): Promise<GroundBinding | undefined> {
   const state: ProofState = { tx, rows: new Map(rows.map((r) => [r.id, r])), at };
   for (const row of await proofEdges(state, statementId)) {
     const binding = await verifyGroundEdge(state, row, statementId, allowHumanExternal);
-    if (binding) return binding;
+    if (!binding) continue;
+    if (!expected || bindingMatchesApproval(binding, expected)) return binding;
   }
   return undefined;
 }
@@ -516,17 +524,17 @@ async function proofEdges(state: ProofState, id: string) {
   return edges.values();
 }
 
-const fieldMatchesOrUnset = (stored: unknown, expected: string): boolean => !nonBlank(stored) || stored === expected;
+const exactNonBlank = (value: unknown, expected: string): boolean => nonBlank(value) && value === expected;
+const digestMatches = (saved: unknown, expected: string): boolean =>
+  isHex64(saved) && saved.toLowerCase() === expected.toLowerCase();
 
 function approvalMatchesFragment(approval: Row, fragCtx?: FragmentContext): boolean {
   if (!fragCtx) return true;
-  const savedDigest = approval["fragmentDigest"];
-  const digestOk = !isHex64(savedDigest) || savedDigest.toLowerCase() === fragCtx.digest.toLowerCase();
   return (
-    digestOk &&
-    fieldMatchesOrUnset(approval["entityId"], fragCtx.entityId) &&
-    fieldMatchesOrUnset(approval["fragmentField"], fragCtx.field) &&
-    fieldMatchesOrUnset(approval["fragmentId"], fragCtx.id)
+    digestMatches(approval["fragmentDigest"], fragCtx.digest) &&
+    exactNonBlank(approval["entityId"], fragCtx.entityId) &&
+    exactNonBlank(approval["fragmentField"], fragCtx.field) &&
+    exactNonBlank(approval["fragmentId"], fragCtx.id)
   );
 }
 

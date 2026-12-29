@@ -478,7 +478,7 @@ async function seedGroundedProof(
   const ground = (id: string) => edge(id, "grounded-in", "doc-1", { evidence: { ...ev, digest: srcDigest } });
   assert.deepEqual(
     await write(
-      node("doc-1", "document", { fillMode: "deterministic", content: srcText, evidence: ev }),
+      node("doc-1", "file", { fillMode: "deterministic", content: srcText, evidence: ev }),
       node("role-1", "role"),
       node("system-1", "software-system"),
       node("goal-proof", "statement", {
@@ -510,25 +510,88 @@ async function seedGroundedProof(
   );
 }
 
+async function readApprovalPair(ops: Operations, stmtId: string, entityId: string) {
+  const detail = (await ops.invoke("statement.get", { id: stmtId })) as {
+    entity: {
+      version: number;
+      fragmentField: string;
+      fragmentId?: string | null;
+      fragmentStepId?: string | null;
+      fragmentDigest: string;
+    };
+    outgoing: { approvalBinding?: { sourceId: string; sourceLocator: string; sourceDigest: string } }[];
+  };
+  const binding = detail.outgoing.find((e) => e.approvalBinding)?.approvalBinding;
+  assert.ok(binding, "expected server-computed approvalBinding on grounded-in edge");
+  return {
+    entityId,
+    fragmentField: detail.entity.fragmentField,
+    fragmentId: detail.entity.fragmentId ?? detail.entity.fragmentStepId ?? detail.entity.fragmentField,
+    fragmentDigest: detail.entity.fragmentDigest,
+    ...binding,
+    statementVersion: detail.entity.version,
+  };
+}
 async function verifyVersionedApproval(ops: Operations) {
   const { node, edge, write, activate } = evidenceFixture(ops);
   await seedGroundedProof(node, edge, write);
-  const review = (expectedVersion: number, patch: Record<string, unknown>) =>
+  const review = (
+    expectedVersion: number,
+    patch: Record<string, unknown>,
+    expectedApproval?: Record<string, unknown>,
+  ) =>
     ops.invoke("statement.update", {
       requestId: crypto.randomUUID(),
       id: "proof-1",
       expectedVersion,
       patch,
+      ...(expectedApproval ? { expectedApproval } : {}),
     });
+  // Approving standalone statement BEFORE has-statement MUST NOT verify a card after attaching
   assert.match(JSON.stringify(await review(1, { acceptance: "accepted" })), /committed/);
+  assert.match(JSON.stringify(await activate("reviewed-step", "reviewed")), /unverified_evidence/);
+  // Seed reviewed-step as draft linked to proof-1, then approve with exact expectedApproval pair
+  assert.deepEqual(
+    await write(
+      node("reviewed-step", "use-case", {
+        version: 1,
+        identifier: "UC-reviewed-step",
+        name: "reviewed-step",
+        status: "draft",
+        goal: "Reviewed goal",
+        participants: JSON.stringify([{ id: "actor", label: "Role", targetRef: "role-1" }]),
+        steps: JSON.stringify([{ id: "reviewed", label: "reviewed" }]),
+      }),
+      edge("reviewed-step", "primaryActor", "role-1"),
+      edge("reviewed-step", "doc.use-case-system", "system-1"),
+      edge("reviewed-step", "has-statement", "goal-proof"),
+      edge("reviewed-step", "has-statement", "proof-1"),
+    ),
+    { outcome: "committed" },
+  );
+  const pair1 = await readApprovalPair(ops, "proof-1", "reviewed-step");
+  assert.match(JSON.stringify(await review(2, { acceptance: "accepted" }, pair1)), /committed/);
   assert.match(JSON.stringify(await activate("wrong-step", "other")), /unverified_evidence/);
-  assert.deepEqual(await activate("reviewed-step", "reviewed"), { outcome: "committed" });
-  assert.match(JSON.stringify(await review(2, { text: "Edited after approval" })), /committed/);
-  assert.match(JSON.stringify(await activate("edited-step", "reviewed")), /unverified_evidence/);
-  assert.match(JSON.stringify(await review(3, { acceptance: "accepted", freshness: "fresh" })), /committed/);
   // Cross-card reuse of an approval stamped for reviewed-step MUST be rejected
   assert.match(JSON.stringify(await activate("approved-again", "reviewed")), /unverified_evidence/);
-  // Re-activating the bound card itself succeeds with the renewed approval
+  // Activating the bound draft card succeeds
+  assert.match(
+    JSON.stringify(
+      await ops.invoke("use-case.update", {
+        requestId: crypto.randomUUID(),
+        id: "reviewed-step",
+        expectedVersion: 1,
+        patch: { status: "active" },
+      }),
+    ),
+    /committed/,
+  );
+  // Editing proof text invalidates approval; renewing with exact pair re-enables reviewed-step only
+  assert.match(JSON.stringify(await review(3, { text: "Edited after approval" })), /committed/);
+  assert.match(JSON.stringify(await activate("edited-step", "reviewed")), /unverified_evidence/);
+  const pair2 = await readApprovalPair(ops, "proof-1", "reviewed-step");
+  assert.match(JSON.stringify(await review(4, { acceptance: "accepted", freshness: "fresh" }, pair2)), /committed/);
+  assert.match(JSON.stringify(await activate("approved-again-2", "reviewed")), /unverified_evidence/);
   const current = (await ops.invoke("use-case.get", { id: "reviewed-step" })) as { entity: { version: number } };
   assert.match(
     JSON.stringify(
@@ -541,6 +604,43 @@ async function verifyVersionedApproval(ops: Operations) {
     ),
     /committed/,
   );
+  // Replace grounded-in evidence after reading pair -> stale expectedApproval MUST roll back on PG
+  const stalePair = await readApprovalPair(ops, "proof-1", "reviewed-step");
+  const src2 = "Replacement source excerpt";
+  const ev2 = { source: "repo", path: "docs/b.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+  const d2 = await sha256Hex(src2);
+  assert.deepEqual(
+    await ops.invoke("graph.apply", {
+      requestId: crypto.randomUUID(),
+      changes: [
+        { kind: "revoke", value: { id: "edge:proof-1:grounded-in:doc-1", revokedAt: new Date().toISOString() } },
+        {
+          kind: "support",
+          value: {
+            id: "node:doc-2",
+            fact: node("doc-2", "file", { fillMode: "deterministic", content: src2, evidence: ev2 }),
+            validFrom: new Date().toISOString(),
+          },
+        },
+        {
+          kind: "support",
+          value: {
+            id: "edge:proof-1:grounded-in:doc-2",
+            fact: edge("proof-1", "grounded-in", "doc-2", { evidence: { ...ev2, digest: d2 } }),
+            validFrom: new Date().toISOString(),
+          },
+        },
+      ],
+    }),
+    { outcome: "committed" },
+  );
+  const staleAfter = (await ops.invoke("statement.get", { id: "proof-1" })) as { entity: { version: number } };
+  const staleRes = (await review(
+    staleAfter.entity.version,
+    { acceptance: "accepted", freshness: "fresh" },
+    stalePair,
+  )) as { outcome: string };
+  assert.equal(staleRes.outcome, "rolled_back");
 }
 void test("owner approval applies only to the statement step and its approved version", { timeout: 20000 }, () =>
   withRoot(async () => {
@@ -858,14 +958,19 @@ async function verifyTypedAgentBatch(
 async function verifyOwnerApprovesAgentStatement(ops: Operations, roleProofId: string) {
   const before = (await ops.invoke("statement.get", { id: roleProofId })) as {
     entity: { version: number; acceptance: string; authorKind: string; ownerApproved: boolean };
+    incoming: { relationType?: string; fromId?: string }[];
   };
   assert.equal(before.entity.acceptance, "proposed");
   assert.equal(before.entity.authorKind, "agent");
   assert.equal(before.entity.ownerApproved, false);
+  const cardId = before.incoming.find((e) => e.relationType === "has-statement")?.fromId;
+  assert.ok(cardId, "expected incoming has-statement card");
+  const expectedApproval = await readApprovalPair(ops, roleProofId, cardId);
   const reviewed = (await ops.invoke("statement.update", {
     requestId: "owner-approve-agent",
     id: roleProofId,
     expectedVersion: before.entity.version,
+    expectedApproval,
     patch: { acceptance: "accepted" },
   })) as { outcome: string };
   assert.equal(reviewed.outcome, "committed", JSON.stringify(reviewed));

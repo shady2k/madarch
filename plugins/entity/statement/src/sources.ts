@@ -75,24 +75,33 @@ const hasSameFileLocator = (edgeEv: Data, srcEv: Data): boolean =>
   Number.isSafeInteger(edgeEv["lineStart"]) &&
   Number.isSafeInteger(edgeEv["lineEnd"]);
 
-async function matchesFileSlice(source: Node, edgeEv: Data, offset: number, target: string): Promise<boolean> {
+async function matchesFileSlice(
+  source: Node,
+  edgeEv: Data,
+  offset: number,
+  target?: string,
+): Promise<string | undefined> {
   const [s, e] = [Number(edgeEv["lineStart"]) - offset, Number(edgeEv["lineEnd"]) - offset];
   for (const field of ["content", "code", "body", "text"]) {
     const raw = source[field];
     const slice = typeof raw === "string" ? lineSlice(raw, s, e) : undefined;
-    if (slice?.trim() && (await sha256(slice)) === target) return true;
+    if (!slice?.trim()) continue;
+    const rawHex = await sha256(slice);
+    const normHex = await sha256(normText(slice));
+    if (!target || rawHex === target || normHex === target) return rawHex;
   }
-  return false;
+  return undefined;
 }
 
-async function verifyFileBinding(source: Node, edgeEv: Data, locator: string, target: string): Promise<boolean> {
+async function computeFileBinding(source: Node, edgeEv: Data): Promise<Data | undefined> {
   const srcEv = asData(source["evidence"]);
-  if (!isFileLikeSource(source) || !hasSameFileLocator(edgeEv, srcEv)) return false;
-  const fileLoc = `file:${String(edgeEv["source"])}|${String(edgeEv["path"])}|${String(edgeEv["commitSha"])}|${String(edgeEv["lineStart"])}-${String(edgeEv["lineEnd"])}`;
+  if (!isFileLikeSource(source) || !hasSameFileLocator(edgeEv, srcEv) || !isHex64(edgeEv["digest"])) return undefined;
   const offset = source["sourceLineStart"] ?? srcEv["lineStart"];
-  return fileLoc === locator && Number.isSafeInteger(offset)
-    ? matchesFileSlice(source, edgeEv, Number(offset), target)
-    : false;
+  if (!Number.isSafeInteger(offset)) return undefined;
+  const rawHex = await matchesFileSlice(source, edgeEv, Number(offset), edgeEv["digest"].toLowerCase());
+  if (!rawHex) return undefined;
+  const sourceLocator = `file:${String(edgeEv["source"])}|${String(edgeEv["path"])}|${String(edgeEv["commitSha"])}|${String(edgeEv["lineStart"])}-${String(edgeEv["lineEnd"])}`;
+  return { sourceId: source.id, sourceLocator, sourceDigest: rawHex };
 }
 
 function parseHttpUrl(raw: unknown): URL | undefined {
@@ -105,29 +114,32 @@ function parseHttpUrl(raw: unknown): URL | undefined {
   }
 }
 
-async function verifyExternalBinding(source: Node, edgeEv: Data, locator: string, target: string): Promise<boolean> {
+async function computeExternalBinding(source: Node, edgeEv: Data): Promise<Data | undefined> {
   const url = externalTypes.has(source.entityType) ? parseHttpUrl(edgeEv["url"]) : undefined;
-  if (!url || !nonBlank(edgeEv["quote"]) || !isHex64(edgeEv["digest"])) return false;
+  if (!url || !nonBlank(edgeEv["quote"]) || !isHex64(edgeEv["digest"])) return undefined;
   const qd = await sha256(normText(edgeEv["quote"]));
-  return `external:${url.href}` === locator && qd === edgeEv["digest"].toLowerCase() && qd === target;
+  if (qd !== edgeEv["digest"].toLowerCase()) return undefined;
+  return { sourceId: source.id, sourceLocator: `external:${url.href}`, sourceDigest: qd };
 }
 
-const isAcceptedDecision = (source: Node): boolean =>
-  source.entityType === "adr"
-    ? source["status"] === "accepted"
-    : source["acceptance"] === "accepted" && source["freshness"] !== "stale";
+// Step 1 forbids statement -> statement grounding chains to avoid transitive cascades.
+const isAcceptedDecision = (source: Node): boolean => source.entityType === "adr" && source["status"] === "accepted";
 
-async function verifyDecisionBinding(source: Node, sourceRaw: Data, locator: string, target: string): Promise<boolean> {
+async function computeDecisionBinding(source: Node, sourceRaw: Data): Promise<Data | undefined> {
   const srcApproval = asData(asData(sourceRaw["fact"])["ownerApproval"]);
-  if (!isAcceptedDecision(source) || typeof source["version"] !== "number") return false;
-  if (srcApproval["version"] !== source["version"]) return false;
+  if (!isAcceptedDecision(source) || typeof source["version"] !== "number") return undefined;
+  if (srcApproval["version"] !== source["version"]) return undefined;
   const td = await sha256(normText(decisionText(source)));
   const saved = srcApproval["textDigest"];
+  if (!isHex64(saved) || saved.toLowerCase() !== td) return undefined;
+  return { sourceId: source.id, sourceLocator: `decision:${source.id}@${String(source["version"])}`, sourceDigest: td };
+}
+
+async function computeGroundBinding(source: Node, sourceRaw: Data, edgeEv: Data): Promise<Data | undefined> {
   return (
-    `decision:${source.id}@${String(source["version"])}` === locator &&
-    isHex64(saved) &&
-    saved.toLowerCase() === td &&
-    td === target
+    (await computeFileBinding(source, edgeEv)) ??
+    (await computeDecisionBinding(source, sourceRaw)) ??
+    (await computeExternalBinding(source, edgeEv))
   );
 }
 
@@ -135,11 +147,12 @@ async function verifySourceBinding(source: Node, sourceRaw: Data, edgeEv: Data, 
   const locator = approval["sourceLocator"];
   const digest = approval["sourceDigest"];
   if (!nonBlank(locator) || !isHex64(digest)) return false;
-  const target = digest.toLowerCase();
-  return (
-    (await verifyFileBinding(source, edgeEv, locator, target)) ||
-    (await verifyExternalBinding(source, edgeEv, locator, target)) ||
-    (await verifyDecisionBinding(source, sourceRaw, locator, target))
+  const computed = await computeGroundBinding(source, sourceRaw, edgeEv);
+  return Boolean(
+    computed &&
+    computed["sourceId"] === source.id &&
+    computed["sourceLocator"] === locator &&
+    computed["sourceDigest"] === digest.toLowerCase(),
   );
 }
 function safeBinding(approval: Data): Data | undefined {
@@ -208,6 +221,22 @@ async function verifiedApproval(
   const ok = await matchesAnyGroundEdge(edgesByStmt.get(id) ?? [], id, targetId, source, sourceRaw, approval);
   return ok ? { id, binding } : undefined;
 }
+async function loadRawNodesByIds(a: Access, ids: readonly string[]): Promise<Map<string, Data>> {
+  const out = new Map<string, Data>();
+  const uniq = [...new Set(ids)];
+  for (let i = 0; i < uniq.length; i += 200) {
+    const page = await a.graph.read(
+      a.scope,
+      { ids: uniq.slice(i, i + 200).map((id) => `node:${id}`), includeJustifications: true, limit: 200 },
+      a.signal,
+    );
+    for (const raw of page.items) {
+      const id = asData(asData(asData(raw)["fact"])["value"])["id"];
+      if (typeof id === "string") out.set(id, asData(raw));
+    }
+  }
+  return out;
+}
 async function loadApprovalContext(a: Access, rows: readonly Data[]) {
   const edgesByStmt = new Map<string, Edge[]>();
   const srcIds = new Set<string>();
@@ -221,19 +250,7 @@ async function loadApprovalContext(a: Access, rows: readonly Data[]) {
     edgesByStmt.set(id, [...snap.edges.values()]);
   }
   const srcNodes = await sourceNodes(a, [...srcIds]);
-  const srcRaws = new Map<string, Data>();
-  const ids = [...srcIds];
-  for (let i = 0; i < ids.length; i += 200) {
-    const page = await a.graph.read(
-      a.scope,
-      { ids: ids.slice(i, i + 200).map((id) => `node:${id}`), includeJustifications: true, limit: 200 },
-      a.signal,
-    );
-    for (const raw of page.items) {
-      const id = asData(asData(asData(raw)["fact"])["value"])["id"];
-      if (typeof id === "string") srcRaws.set(id, asData(raw));
-    }
-  }
+  const srcRaws = await loadRawNodesByIds(a, [...srcIds]);
   return { edgesByStmt, srcNodes, srcRaws };
 }
 export async function ownerApprovalBindings(a: Access, ids: readonly string[]): Promise<Map<string, Data>> {
@@ -258,30 +275,61 @@ export async function ownerApprovalBindings(a: Access, ids: readonly string[]): 
 export async function ownerApprovedIds(a: Access, ids: readonly string[]): Promise<Set<string>> {
   return new Set((await ownerApprovalBindings(a, ids)).keys());
 }
+async function enrichOutgoingEdge(
+  e: Edge,
+  nodeId: string,
+  nodes: ReadonlyMap<string, Node>,
+  raws: ReadonlyMap<string, Data>,
+  allowed: ReadonlySet<string>,
+) {
+  const peer = nodes.get(other(e, nodeId));
+  if (!canRead(allowed, peer) || !peer) return restricted;
+  const enriched = enrichEdgeLabel(e, peer);
+  if (e.relationType !== "grounded-in" || e.fromId !== nodeId || !e.active) return enriched;
+  const raw = raws.get(peer.id);
+  const approvalBinding = raw ? await computeGroundBinding(peer, raw, asData(e["evidence"])) : undefined;
+  return approvalBinding ? { ...enriched, approvalBinding } : enriched;
+}
 export async function details(a: Access, rows: readonly { node: Node; edges: readonly Edge[] }[]) {
   const nodes = await sourceNodes(
     a,
     rows.flatMap(({ node, edges }) => edges.map((e) => other(e, node.id))),
   );
   const allowed = visibleTypes(a, [...nodes.values()]);
-  const safe = (e: Edge, id: string) => {
-    const peer = nodes.get(other(e, id));
-    return canRead(allowed, peer) ? enrichEdgeLabel(e, peer) : restricted;
-  };
+  const groundIds = rows.flatMap(({ node, edges }) =>
+    edges
+      .filter(
+        (e) =>
+          e.active && e.relationType === "grounded-in" && e.fromId === node.id && canRead(allowed, nodes.get(e.toId)),
+      )
+      .map((e) => e.toId),
+  );
+  const groundRaws = groundIds.length ? await loadRawNodesByIds(a, groundIds) : new Map<string, Data>();
   const bindings = await ownerApprovalBindings(
     a,
     rows.map(({ node }) => node.id),
   );
-  return rows.map(({ node, edges }) => {
-    const binding = bindings.get(node.id);
-    return {
-      entity: publicNode({
-        ...node,
-        ownerApproved: Boolean(binding),
-        ...(binding ? { ownerApprovalBinding: binding } : {}),
-      }),
-      outgoing: edges.filter((e) => e.fromId === node.id).map((e) => safe(e, node.id)),
-      incoming: edges.filter((e) => e.toId === node.id).map((e) => safe(e, node.id)),
-    };
-  });
+  const safeIn = (e: Edge, id: string) => {
+    const peer = nodes.get(other(e, id));
+    return canRead(allowed, peer) ? enrichEdgeLabel(e, peer) : restricted;
+  };
+  return Promise.all(
+    rows.map(async ({ node, edges }) => {
+      const binding = bindings.get(node.id);
+      const outgoing = await Promise.all(
+        edges
+          .filter((e) => e.fromId === node.id)
+          .map((e) => enrichOutgoingEdge(e, node.id, nodes, groundRaws, allowed)),
+      );
+      return {
+        entity: publicNode({
+          ...node,
+          ownerApproved: Boolean(binding),
+          ...(binding ? { ownerApprovalBinding: binding } : {}),
+        }),
+        outgoing,
+        incoming: edges.filter((e) => e.toId === node.id).map((e) => safeIn(e, node.id)),
+      };
+    }),
+  );
 }

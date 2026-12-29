@@ -179,10 +179,8 @@ function isHttpUrl(value: unknown): value is string {
 }
 
 const externalTypes = new Set(["document", "research", "note", "external-system"]);
-const acceptedDecision = (value: Row) =>
-  isStmt(value)
-    ? value["acceptance"] === "accepted" && value["freshness"] !== "stale"
-    : value["entityType"] === "adr" && value["status"] === "accepted";
+// Step 1 forbids statement -> statement grounding chains to avoid transitive cascades.
+const acceptedDecision = (value: Row) => value["entityType"] === "adr" && value["status"] === "accepted";
 
 export const decisionText = (value: Row): string =>
   nonBlank(value["text"]) ? value["text"] : nonBlank(value["decision"]) ? value["decision"] : str(value["title"]);
@@ -441,19 +439,34 @@ async function scanSourceEdit(ctx: InvCtx, prev: Justification, next: Justificat
 }
 
 const fragmentAnchorKeys = ["fragmentField", "fragmentId", "fragmentStepId", "fragmentDigest"];
+const anchorChanged = (prev: Row, next: Row): boolean =>
+  fragmentAnchorKeys.some((key) => canonicalValue(prev[key]) !== canonicalValue(next[key]));
+const becameStaleOrRejected = (prev: Row, next: Row): boolean =>
+  (prev["freshness"] !== "stale" && next["freshness"] === "stale") ||
+  (prev["acceptance"] !== "rejected" && next["acceptance"] === "rejected") ||
+  (prev["acceptance"] !== "needs-review" && next["acceptance"] === "needs-review");
+
+const wasApprovedRow = (row: Justification, value: Row): boolean =>
+  value["acceptance"] === "accepted" || Boolean(obj(row.fact)["ownerApproval"]);
+
+async function textDigestChanged(prev: Row, next: Row): Promise<boolean> {
+  const [prevText, nextText] = [str(prev["text"]), str(next["text"])];
+  return Boolean(prevText && nextText && (await fragmentTextDigest(prevText)) !== (await fragmentTextDigest(nextText)));
+}
 
 async function scanStatementEdit(ctx: InvCtx, prevRow: Justification, next: Row, id: string): Promise<void> {
   const prev = bodyOf(prevRow);
-  const wasApproved = prev["acceptance"] === "accepted" || Boolean(obj(prevRow.fact)["ownerApproval"]);
-  if (!wasApproved) return;
-  if (fragmentAnchorKeys.some((key) => canonicalValue(prev[key]) !== canonicalValue(next[key]))) {
+  if (anchorChanged(prev, next)) {
     ctx.staleStatements.set(id, "statement_edited");
     return;
   }
-  const [prevText, nextText] = [str(prev["text"]), str(next["text"])];
-  if (prevText && nextText && (await fragmentTextDigest(prevText)) !== (await fragmentTextDigest(nextText))) {
-    ctx.staleStatements.set(id, "statement_edited");
+  const wasApproved = wasApprovedRow(prevRow, prev);
+  if (becameStaleOrRejected(prev, next)) {
+    await queueDependentCards(ctx, id);
+    if (wasApproved) ctx.staleStatements.set(id, "statement_edited");
+    return;
   }
+  if (wasApproved && (await textDigestChanged(prev, next))) ctx.staleStatements.set(id, "statement_edited");
 }
 
 async function scanRow(ctx: InvCtx, row: Justification, prev?: Justification): Promise<void> {

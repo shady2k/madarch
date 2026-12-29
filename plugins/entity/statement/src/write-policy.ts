@@ -1,5 +1,6 @@
 import type { OperationSpec } from "@madarch/contract-operations";
 import { entityId } from "@madarch/entity-runtime";
+import { schema } from "./schema.ts";
 import {
   canRead,
   visibleTypes,
@@ -31,7 +32,7 @@ const isAgent = (a: Access, f: Data) =>
   Boolean(
     a.context.runPrincipal || isDelegatedOrAutomation(a) || f["authorKind"] === "agent" || f["fillMode"] === "agent",
   );
-const isVer = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
+const isVer = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
 function assertReviewAllowed(a: Access, acceptance: unknown, version: unknown) {
   if (acceptance === undefined || acceptance === "proposed") return;
   if (a.context.runPrincipal || isDelegatedOrAutomation(a)) {
@@ -46,11 +47,83 @@ function validateFields(a: Access, f: Data, v: unknown) {
   if (isAgent(a, f) && f["acceptance"] !== "proposed") throw new Error("Agent changes must be proposed");
   assertReviewAllowed(a, f["acceptance"], v);
 }
+const fieldRuleValid = (
+  rule: { type: string; nullable?: boolean; values?: readonly string[] },
+  v: unknown,
+): boolean => {
+  if (v === null) return rule.nullable === true;
+  if (rule.type === "text") return typeof v === "string";
+  if (rule.type === "integer") return typeof v === "number" && Number.isSafeInteger(v);
+  if (rule.type === "value-set-value") return typeof v === "string" && Boolean(rule.values?.includes(v));
+  return false;
+};
+function validateStatementPatch(patch: Data): Data {
+  const fields = schema.fields as Readonly<
+    Record<string, { type: string; nullable?: boolean; values?: readonly string[] }>
+  >;
+  for (const [key, value] of Object.entries(patch)) {
+    const rule = Object.hasOwn(fields, key) ? fields[key] : undefined;
+    if (!rule || !fieldRuleValid(rule, value)) throw new Error(`Invalid field: ${key}`);
+    if (schema.key.includes(key as (typeof schema.key)[number])) throw new Error(`Immutable key: ${key}`);
+  }
+  return patch;
+}
+function parseExpectedApproval(raw: unknown) {
+  const r = record(raw);
+  const version = r["statementVersion"];
+  if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) {
+    throw new Error("Expected positive safe integer statementVersion");
+  }
+  const opt = (k: string) => (r[k] === undefined ? {} : { [k]: string(r[k]) });
+  return {
+    sourceId: string(r["sourceId"]),
+    sourceLocator: string(r["sourceLocator"]),
+    sourceDigest: string(r["sourceDigest"]),
+    statementVersion: version,
+    ...opt("entityId"),
+    ...opt("fragmentField"),
+    ...opt("fragmentId"),
+    ...opt("fragmentDigest"),
+  };
+}
+async function updateWithExpectedApproval(a: Access, i: Data) {
+  const [id, requestId, patch] = [string(i["id"]), string(i["requestId"]), record(i["patch"])];
+  const expected = i["expectedVersion"];
+  if (!isVer(expected)) throw new Error("Expected positive safe integer expectedVersion");
+  const expectedApproval = parseExpectedApproval(i["expectedApproval"]);
+  const cur = (await sourceNodes(a, [id])).get(id);
+  if (cur?.["version"] !== expected) {
+    return a.graph.apply(a.scope, requestId, [], a.signal, {
+      id,
+      expectedVersion: expected,
+      observedVersion: typeof cur?.["version"] === "number" ? cur["version"] : undefined,
+      patch,
+      expectedApproval,
+    });
+  }
+  const patched = validateStatementPatch(patch);
+  const next = {
+    ...cur,
+    ...patched,
+    updatedAt: a.now(),
+    updatedBy: a.context.principal.id,
+    version: expected + 1,
+    title: string({ ...cur, ...patched }["name"]),
+  };
+  return a.graph.apply(a.scope, requestId, [{ kind: "node", value: next }], a.signal, {
+    id,
+    expectedVersion: expected,
+    observedVersion: expected,
+    patch,
+    expectedApproval,
+  });
+}
 export const guardStatementWrite = (op: OperationSpec) => async (a: Access, i: Data) => {
   const upd = op.name === "statement.update";
   validateFields(a, upd ? record(i["patch"]) : i, upd ? i["expectedVersion"] : undefined);
   if (!upd) await rejectLegacyName(a, string(i["name"]));
   a.signal.throwIfAborted();
+  if (upd && i["expectedApproval"] !== undefined) return updateWithExpectedApproval(a, i);
   return op.handler(i, { ...a.context, signal: a.signal });
 };
 function prepLink(i: Data, now: () => string) {

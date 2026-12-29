@@ -599,7 +599,7 @@ test("human owner can approve saved agent-authored proposed statement without ov
       );
       assert.equal(sysTry.outcome, "rolled_back");
 
-      // Interactive human owner approves WITHOUT overwriting authorKind/fillMode
+      // Interactive human owner approves WITHOUT overwriting authorKind/fillMode (with exact expectedApproval pair)
       const approved = await g.apply(
         makeScope(ownerAudit),
         "approve-owner",
@@ -623,7 +623,22 @@ test("human owner can approve saved agent-authored proposed statement without ov
           },
         ],
         sig,
-        { id: "st-agent", expectedVersion: 1, observedVersion: 1, patch: { acceptance: "accepted" } },
+        {
+          id: "st-agent",
+          expectedVersion: 1,
+          observedVersion: 1,
+          patch: { acceptance: "accepted" },
+          expectedApproval: {
+            entityId: "role-1",
+            fragmentField: "summary",
+            fragmentId: "summary",
+            fragmentDigest: sumDigest,
+            sourceId: "doc-1",
+            sourceLocator: `file:${ev.source}|${ev.path}|${ev.commitSha}|${String(ev.lineStart)}-${String(ev.lineEnd)}`,
+            sourceDigest: srcDigest,
+            statementVersion: 1,
+          },
+        },
       );
       assert.equal(approved.outcome, "committed");
 
@@ -763,6 +778,9 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
     assert.ok(ungrounded.includes("Нет основания"));
     assert.ok(!ungrounded.includes("Подтвердить"));
 
+    const dFrag = "a".repeat(64);
+    const dSrc = "b".repeat(64);
+    const dSrc2 = "c".repeat(64);
     // 2. grounded — exact wording + Confirm button + external link
     const grounded = render([
       {
@@ -771,10 +789,21 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
           version: 1,
           fragmentField: "summary",
           fragmentId: "summary",
+          fragmentDigest: dFrag,
           acceptance: "proposed",
           freshness: "fresh",
         },
-        grounds: [{ toId: "ext-1", evidence: { url: "https://example.org/doc", quote: "Цитата источника" } }],
+        grounds: [
+          {
+            toId: "ext-1",
+            evidence: { url: "https://example.org/doc", quote: "Цитата источника" },
+            approvalBinding: {
+              sourceId: "ext-1",
+              sourceLocator: "external:https://example.org/doc",
+              sourceDigest: dSrc,
+            },
+          },
+        ],
         references: [],
       },
     ]);
@@ -783,7 +812,7 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
     assert.ok(grounded.includes("https://example.org/doc"));
     assert.ok(grounded.includes("Цитата источника"));
 
-    // 3. verified — hides Confirm button
+    // 3. verified — hides Confirm button (requires strict matching ownerApprovalBinding)
     const verified = render([
       {
         statement: {
@@ -791,14 +820,106 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
           version: 2,
           fragmentField: "summary",
           fragmentId: "summary",
+          fragmentDigest: dFrag,
           acceptance: "accepted",
           ownerApproved: true,
+          ownerApprovalBinding: {
+            entityId: "role-1",
+            fragmentField: "summary",
+            fragmentId: "summary",
+            fragmentDigest: dFrag,
+            sourceId: "doc-1",
+            sourceLocator: "file:repo|README.md|abc1234|1-1",
+            sourceDigest: dSrc,
+          },
           freshness: "fresh",
         },
-        grounds: [{ toId: "doc-1", evidence: { path: "README.md", lineStart: 1, commitSha: "abc1234" } }],
+        grounds: [
+          {
+            toId: "doc-1",
+            evidence: { path: "README.md", lineStart: 1, commitSha: "abc1234" },
+            approvalBinding: {
+              sourceId: "doc-1",
+              sourceLocator: "file:repo|README.md|abc1234|1-1",
+              sourceDigest: dSrc,
+            },
+          },
+        ],
         references: [],
       },
     ]);
+    // 3b. verified WITHOUT entityId in ownerApprovalBinding MUST NOT show verified
+    const missingEntity = render([
+      {
+        statement: {
+          id: "s2b",
+          version: 2,
+          fragmentField: "summary",
+          fragmentId: "summary",
+          fragmentDigest: dFrag,
+          acceptance: "accepted",
+          ownerApproved: true,
+          ownerApprovalBinding: {
+            fragmentField: "summary",
+            fragmentId: "summary",
+            fragmentDigest: dFrag,
+            sourceId: "doc-1",
+            sourceLocator: "file:repo|README.md|abc1234|1-1",
+            sourceDigest: dSrc,
+          },
+          freshness: "fresh",
+        },
+        grounds: [
+          {
+            toId: "doc-1",
+            evidence: { path: "README.md", lineStart: 1, commitSha: "abc1234" },
+            approvalBinding: {
+              sourceId: "doc-1",
+              sourceLocator: "file:repo|README.md|abc1234|1-1",
+              sourceDigest: dSrc,
+            },
+          },
+        ],
+        references: [],
+      },
+    ]);
+    assert.ok(!missingEntity.includes("Проверено человеком"));
+    // 3c. multi-source grounded statement renders one Confirm button per verifiable source
+    const multiSource = render([
+      {
+        statement: {
+          id: "s2c",
+          version: 1,
+          fragmentField: "summary",
+          fragmentId: "summary",
+          fragmentDigest: dFrag,
+          acceptance: "proposed",
+          freshness: "fresh",
+        },
+        grounds: [
+          {
+            toId: "doc-1",
+            evidence: { path: "README.md", lineStart: 1, commitSha: "abc1234" },
+            approvalBinding: {
+              sourceId: "doc-1",
+              sourceLocator: "file:repo|README.md|abc1234|1-1",
+              sourceDigest: dSrc,
+            },
+          },
+          {
+            toId: "doc-2",
+            evidence: { path: "docs/a.md", lineStart: 1, commitSha: "abc1234" },
+            approvalBinding: {
+              sourceId: "doc-2",
+              sourceLocator: "file:repo|docs/a.md|abc1234|1-1",
+              sourceDigest: dSrc2,
+            },
+          },
+        ],
+        references: [],
+      },
+    ]);
+    assert.equal(multiSource.split("Подтвердить").length - 1, 2);
     assert.ok(verified.includes("Проверено человеком"));
     assert.ok(!verified.includes("Подтвердить"));
 
@@ -810,10 +931,17 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
           version: 3,
           fragmentField: "summary",
           fragmentId: "summary",
+          fragmentDigest: dFrag,
           acceptance: "needs-review",
           freshness: "stale",
         },
-        grounds: [{ toId: "adr-1", targetLabel: "ADR-001" }],
+        grounds: [
+          {
+            toId: "adr-1",
+            targetLabel: "ADR-001",
+            approvalBinding: { sourceId: "adr-1", sourceLocator: "decision:adr-1@2", sourceDigest: dSrc },
+          },
+        ],
         references: [],
       },
     ]);
@@ -901,4 +1029,442 @@ test("BodyRegion renders clickable blocks for role summary and responsibilities 
   assert.ok(html.includes("Утверждать решения"));
   assert.ok(html.includes("Проверять карточки"));
   assert.ok(!html.includes("Разобрать фрагмент"));
+});
+
+test("approving standalone statement before has-statement does NOT verify card after attaching", async () => {
+  const plugins = [createMemoryGraphStorage(), createGraph(undefined, policy)];
+  const grants = Object.fromEntries(
+    plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
+  );
+  const kernel = createKernel({ plugins, grants });
+  await kernel.start();
+  try {
+    await kernel.use(graph, async (g) => {
+      const sig = new AbortController().signal;
+      const text = "Standalone approved claim";
+      const ev = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+      const [srcDigest, sumDigest] = await Promise.all([sha256Hex(text), fragmentTextDigest(text)]);
+
+      // Seed source + standalone statement (with fragment fields, NO has-statement edge yet)
+      assert.equal(
+        (
+          await g.apply(
+            makeScope(ownerAudit),
+            "seed-standalone",
+            [
+              {
+                kind: "node",
+                value: { id: "doc-1", entityType: "document", fillMode: "deterministic", content: text, evidence: ev },
+              },
+              {
+                kind: "node",
+                value: {
+                  id: "st-solo",
+                  entityType: "statement",
+                  version: 1,
+                  text,
+                  acceptance: "proposed",
+                  freshness: "fresh",
+                  fragmentField: "summary",
+                  fragmentId: "summary",
+                  fragmentDigest: sumDigest,
+                },
+              },
+              {
+                kind: "edge",
+                value: {
+                  id: "e-ground-solo",
+                  fromId: "st-solo",
+                  toId: "doc-1",
+                  relationType: "grounded-in",
+                  active: true,
+                  evidence: { ...ev, digest: srcDigest },
+                },
+              },
+            ],
+            sig,
+          )
+        ).outcome,
+        "committed",
+      );
+
+      // Owner approves standalone statement BEFORE any has-statement link
+      const approved = await g.apply(
+        makeScope(ownerAudit),
+        "approve-solo",
+        [
+          {
+            kind: "node",
+            value: {
+              id: "st-solo",
+              entityType: "statement",
+              version: 2,
+              text,
+              acceptance: "accepted",
+              freshness: "fresh",
+              fragmentField: "summary",
+              fragmentId: "summary",
+              fragmentDigest: sumDigest,
+            },
+          },
+        ],
+        sig,
+        { id: "st-solo", expectedVersion: 1, observedVersion: 1, patch: { acceptance: "accepted" } },
+      );
+      assert.equal(approved.outcome, "committed");
+
+      // Standalone approval MUST NOT carry entityId/fragment fields
+      const read = await g.read(makeScope(ownerAudit), { ids: ["node:st-solo"], includeJustifications: true }, sig);
+      const approval = (read.items[0] as { fact: { ownerApproval: Record<string, unknown> } }).fact.ownerApproval;
+      assert.equal(approval.entityId, undefined);
+      assert.equal(approval.fragmentField, undefined);
+      assert.equal(approval.fragmentId, undefined);
+      assert.equal(approval.fragmentDigest, undefined);
+
+      // Later attaching st-solo to an active card MUST fail validation (NOT verified!)
+      const attach = await g.apply(
+        makeScope(agentAudit),
+        "attach-solo",
+        [
+          {
+            kind: "node",
+            value: { id: "role-late", entityType: "role", version: 1, name: "Late", summary: text, status: "active" },
+          },
+          {
+            kind: "edge",
+            value: {
+              id: "e-has-late",
+              fromId: "role-late",
+              toId: "st-solo",
+              relationType: "has-statement",
+              active: true,
+              evidence: "st-solo",
+            },
+          },
+        ],
+        sig,
+      );
+      assert.equal(attach.outcome, "rolled_back");
+      assert.equal(attach.gaps?.[0]?.code, "unverified_evidence");
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+test("two sources and two cards: only exact expectedApproval pair is accepted; stale ground replacement fails", async () => {
+  const plugins = [createMemoryGraphStorage(), createGraph(undefined, policy)];
+  const grants = Object.fromEntries(
+    plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
+  );
+  const kernel = createKernel({ plugins, grants });
+  await kernel.start();
+  try {
+    await kernel.use(graph, async (g) => {
+      const sig = new AbortController().signal;
+      const text = "Shared exact-pair claim";
+      const ev1 = { source: "repo", path: "a.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+      const ev2 = { source: "repo", path: "b.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+      const src1Text = "Source one excerpt";
+      const src2Text = "Source two excerpt";
+      const [d1, d2, sumDigest] = await Promise.all([
+        sha256Hex(src1Text),
+        sha256Hex(src2Text),
+        fragmentTextDigest(text),
+      ]);
+      const loc1 = `file:${ev1.source}|${ev1.path}|${ev1.commitSha}|1-1`;
+      const loc2 = `file:${ev2.source}|${ev2.path}|${ev2.commitSha}|1-1`;
+
+      const seeded = await g.apply(
+        makeScope(ownerAudit),
+        "seed-two",
+        [
+          {
+            kind: "node",
+            value: { id: "doc-1", entityType: "document", fillMode: "deterministic", content: src1Text, evidence: ev1 },
+          },
+          {
+            kind: "node",
+            value: { id: "doc-2", entityType: "document", fillMode: "deterministic", content: src2Text, evidence: ev2 },
+          },
+          {
+            kind: "node",
+            value: { id: "role-1", entityType: "role", version: 1, name: "R1", summary: text, status: "draft" },
+          },
+          {
+            kind: "node",
+            value: { id: "role-2", entityType: "role", version: 1, name: "R2", summary: text, status: "draft" },
+          },
+          {
+            kind: "node",
+            value: {
+              id: "st-2",
+              entityType: "statement",
+              version: 1,
+              text,
+              acceptance: "proposed",
+              freshness: "fresh",
+              fragmentField: "summary",
+              fragmentId: "summary",
+              fragmentDigest: sumDigest,
+            },
+          },
+          {
+            kind: "edge",
+            value: {
+              id: "eg-1",
+              fromId: "st-2",
+              toId: "doc-1",
+              relationType: "grounded-in",
+              active: true,
+              evidence: { ...ev1, digest: d1 },
+            },
+          },
+          {
+            kind: "edge",
+            value: {
+              id: "eg-2",
+              fromId: "st-2",
+              toId: "doc-2",
+              relationType: "grounded-in",
+              active: true,
+              evidence: { ...ev2, digest: d2 },
+            },
+          },
+          {
+            kind: "edge",
+            value: { id: "eh-1", fromId: "role-1", toId: "st-2", relationType: "has-statement", active: true },
+          },
+          {
+            kind: "edge",
+            value: { id: "eh-2", fromId: "role-2", toId: "st-2", relationType: "has-statement", active: true },
+          },
+        ],
+        sig,
+      );
+      assert.equal(seeded.outcome, "committed");
+
+      const approveNode = (version: number) => ({
+        kind: "node",
+        value: {
+          id: "st-2",
+          entityType: "statement",
+          version,
+          text,
+          acceptance: "accepted",
+          freshness: "fresh",
+          fragmentField: "summary",
+          fragmentId: "summary",
+          fragmentDigest: sumDigest,
+        },
+      });
+
+      // Incomplete expectedApproval (missing entityId) MUST roll back
+      const incomplete = await g.apply(makeScope(ownerAudit), "approve-incomplete", [approveNode(2)], sig, {
+        id: "st-2",
+        expectedVersion: 1,
+        observedVersion: 1,
+        patch: { acceptance: "accepted" },
+        expectedApproval: {
+          sourceId: "doc-2",
+          sourceLocator: loc2,
+          sourceDigest: d2,
+          statementVersion: 1,
+        },
+      });
+      assert.equal(incomplete.outcome, "rolled_back");
+
+      // Exact pair for (role-2, doc-2) commits and binds strictly to role-2 + doc-2
+      const exact = await g.apply(makeScope(ownerAudit), "approve-exact-2", [approveNode(2)], sig, {
+        id: "st-2",
+        expectedVersion: 1,
+        observedVersion: 1,
+        patch: { acceptance: "accepted" },
+        expectedApproval: {
+          entityId: "role-2",
+          fragmentField: "summary",
+          fragmentId: "summary",
+          fragmentDigest: sumDigest,
+          sourceId: "doc-2",
+          sourceLocator: loc2,
+          sourceDigest: d2,
+          statementVersion: 1,
+        },
+      });
+      assert.equal(exact.outcome, "committed");
+      const after = await g.read(makeScope(ownerAudit), { ids: ["node:st-2"], includeJustifications: true }, sig);
+      const oa = (after.items[0] as { fact: { ownerApproval: Record<string, unknown> } }).fact.ownerApproval;
+      assert.equal(oa.entityId, "role-2");
+      assert.equal(oa.sourceId, "doc-2");
+      assert.equal(oa.sourceLocator, loc2);
+      assert.equal(oa.sourceDigest, d2);
+
+      // role-2 activates cleanly; role-1 is rejected (bound to role-2 only)
+      const act2 = await g.apply(
+        makeScope(ownerAudit),
+        "act-role-2",
+        [
+          {
+            kind: "node",
+            value: { id: "role-2", entityType: "role", version: 2, name: "R2", summary: text, status: "active" },
+          },
+        ],
+        sig,
+      );
+      assert.equal(act2.outcome, "committed");
+      const act1 = await g.apply(
+        makeScope(ownerAudit),
+        "act-role-1",
+        [
+          {
+            kind: "node",
+            value: { id: "role-1", entityType: "role", version: 2, name: "R1", summary: text, status: "active" },
+          },
+        ],
+        sig,
+      );
+      assert.equal(act1.outcome, "rolled_back");
+      assert.equal(act1.gaps?.[0]?.code, "unverified_evidence");
+
+      // Replace grounded-in doc-1 edge with different evidence between read and approve -> server rejects stale pair
+      const replaced = await g.apply(
+        makeScope(ownerAudit),
+        "replace-eg-1",
+        [
+          {
+            kind: "edge",
+            value: {
+              id: "eg-1",
+              fromId: "st-2",
+              toId: "doc-1",
+              relationType: "grounded-in",
+              active: true,
+              evidence: { ...ev1, lineStart: 2, lineEnd: 2, digest: "f".repeat(64) },
+            },
+          },
+        ],
+        sig,
+      );
+      assert.equal(replaced.outcome, "committed");
+      const readAfterReplace = await g.read(
+        makeScope(ownerAudit),
+        { ids: ["node:st-2"], includeJustifications: true },
+        sig,
+      );
+      const curVer = (readAfterReplace.items[0] as { fact: { value: { version: number } } }).fact.value.version;
+      const staleApprove = await g.apply(makeScope(ownerAudit), "approve-stale-eg-1", [approveNode(curVer + 1)], sig, {
+        id: "st-2",
+        expectedVersion: curVer,
+        observedVersion: curVer,
+        patch: { acceptance: "accepted" },
+        expectedApproval: {
+          entityId: "role-1",
+          fragmentField: "summary",
+          fragmentId: "summary",
+          fragmentDigest: sumDigest,
+          sourceId: "doc-1",
+          sourceLocator: loc1,
+          sourceDigest: d1,
+          statementVersion: curVer,
+        },
+      });
+      assert.equal(staleApprove.outcome, "rolled_back");
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+test("editing anchor or freshness on proposed statement invalidates dependent active card; statement cannot ground statement", async () => {
+  const prevStmt = nodeRow("st-prop", {
+    entityType: "statement",
+    version: 1,
+    text: "Proposed claim",
+    acceptance: "proposed",
+    freshness: "fresh",
+    fragmentField: "summary",
+    fragmentId: "summary",
+    fragmentDigest: "a".repeat(64),
+  });
+  const nextAnchorStmt = nodeRow("st-prop", {
+    entityType: "statement",
+    version: 2,
+    text: "Proposed claim",
+    acceptance: "proposed",
+    freshness: "fresh",
+    fragmentField: "summary",
+    fragmentId: "summary",
+    fragmentDigest: "b".repeat(64),
+  });
+  const nextStaleStmt = nodeRow("st-prop", {
+    entityType: "statement",
+    version: 2,
+    text: "Proposed claim",
+    acceptance: "proposed",
+    freshness: "stale",
+    fragmentField: "summary",
+    fragmentId: "summary",
+    fragmentDigest: "a".repeat(64),
+  });
+  const card = nodeRow("role-prop", {
+    entityType: "role",
+    version: 1,
+    name: "Editor",
+    status: "active",
+    summary: "Proposed claim",
+  });
+  const has = edgeRow("role-prop", "has-statement", "st-prop");
+
+  const anchorInv = await collectGroundingInvalidations(
+    memTx([nextAnchorStmt, card, has]),
+    [nextAnchorStmt],
+    new Map([[prevStmt.id, prevStmt]]),
+    policy,
+    Date.now(),
+  );
+  assert.equal(
+    (anchorInv.find((r) => r.id === "node:role-prop")?.fact as { value?: { status?: string } })?.value?.status,
+    "needs-review",
+  );
+
+  const staleInv = await collectGroundingInvalidations(
+    memTx([nextStaleStmt, card, has]),
+    [nextStaleStmt],
+    new Map([[prevStmt.id, prevStmt]]),
+    policy,
+    Date.now(),
+  );
+  assert.equal(
+    (staleInv.find((r) => r.id === "node:role-prop")?.fact as { value?: { status?: string } })?.value?.status,
+    "needs-review",
+  );
+
+  // Accepted statement CANNOT serve as a grounded-in decision source for another statement in Step 1
+  const text = "Upstream statement";
+  const d = await fragmentTextDigest(text);
+  const upstreamStmt = nodeRow(
+    "st-up",
+    { entityType: "statement", version: 2, text, acceptance: "accepted", freshness: "fresh" },
+    { ownerApproval: { version: 2, textDigest: d, sourceDigest: d } },
+  );
+  const downstreamStmt = nodeRow("st-down", {
+    entityType: "statement",
+    version: 1,
+    text,
+    acceptance: "proposed",
+    freshness: "fresh",
+    fragmentField: "summary",
+    fragmentId: "summary",
+    fragmentDigest: d,
+  });
+  const chainGround = edgeRow("st-down", "grounded-in", "st-up", { evidence: { sourceKind: "decision" } });
+  const chainHas = edgeRow("role-chain", "has-statement", "st-down");
+  const chainCard = nodeRow("role-chain", { entityType: "role", name: "Chain", summary: text, status: "active" });
+  const chainGaps = await validateReferences(
+    memTx([upstreamStmt, downstreamStmt, chainGround, chainHas, chainCard]),
+    [chainCard],
+    policy,
+    makeScope(agentAudit),
+  );
+  assert.equal(chainGaps[0]?.code, "unverified_evidence");
 });

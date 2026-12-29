@@ -57,7 +57,9 @@ export function checkScope({ graphId, subject, revision }: G.Scope) {
 }
 const body = (r?: J) => (r?.fact as Fact)?.value;
 const intent = (g: Guard, actor: string) =>
-  "patch" in g ? [actor, g.id, g.expectedVersion, g.patch] : ["delete", actor, g.entityType, g.id, g.expectedVersion];
+  "patch" in g
+    ? [actor, g.id, g.expectedVersion, g.patch, ...(g.expectedApproval !== undefined ? [g.expectedApproval] : [])]
+    : ["delete", actor, g.entityType, g.id, g.expectedVersion];
 function ids(cs: Action[], g?: Guard) {
   if (!g) return [...new Set(cs.flatMap((c) => [c.id, ...endpoints(c)]))];
   const [id, c] = [`node:${g.id}`, cs[0]] as const;
@@ -160,20 +162,78 @@ const mergeEdgeRows = (existing: readonly J[], allRows: readonly J[]): J[] => {
   return [...merged.values()];
 };
 
-async function incomingCardId(tx: Tx, allRows: readonly J[], statementId: string): Promise<string | undefined> {
-  const existing = (await tx.liveEdges?.(statementId, new Date().toISOString())) ?? [];
-  const cardId = body(mergeEdgeRows(existing, allRows).find((edge) => isHasStatementEdge(edge, statementId)))?.fromId;
-  return typeof cardId === "string" ? cardId : undefined;
+const expectedApprovalKeys = new Set([
+  "entityId",
+  "fragmentField",
+  "fragmentId",
+  "fragmentDigest",
+  "sourceId",
+  "sourceLocator",
+  "sourceDigest",
+  "statementVersion",
+]);
+
+type ParsedExpectedApproval = Readonly<{
+  sourceId: string;
+  sourceLocator: string;
+  sourceDigest: string;
+  statementVersion: number;
+  fragment?: Readonly<{ entityId: string; fragmentField: string; fragmentId: string; fragmentDigest: string }>;
+}>;
+
+const expectedApprovalGap = (entityId: string, fix: string): { gap: G.WriteGap } => ({
+  gap: { code: "unverified_evidence", entityId, field: "expectedApproval", fix },
+});
+
+function parseExpectedFragment(raw: Rec): ParsedExpectedApproval["fragment"] | "invalid" {
+  const vals = [raw.entityId, raw.fragmentField, raw.fragmentId, raw.fragmentDigest];
+  if (vals.every((v) => v === undefined)) return undefined;
+  const [entityId, fragmentField, fragmentId, fragmentDigest] = vals;
+  if (!nonBlank(entityId) || !nonBlank(fragmentField) || !nonBlank(fragmentId) || !isHex64(fragmentDigest)) {
+    return "invalid";
+  }
+  return { entityId, fragmentField, fragmentId, fragmentDigest: fragmentDigest.toLowerCase() };
 }
 
-function fallbackFragmentBinding(field: unknown, value: Rec): Rec {
-  if (!nonBlank(field) || !isHex64(value.fragmentDigest)) return {};
-  const rawId = value.fragmentId ?? value.fragmentStepId ?? field;
-  return {
-    fragmentField: field,
-    fragmentId: typeof rawId === "string" ? rawId : field,
-    fragmentDigest: value.fragmentDigest.toLowerCase(),
-  };
+const isPosSafeInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
+const asApprovalRec = (raw: unknown): Rec | undefined =>
+  raw && typeof raw === "object" && !Array.isArray(raw) && Object.keys(raw).every((k) => expectedApprovalKeys.has(k))
+    ? (raw as Rec)
+    : undefined;
+function parseExpectedSource(rec: Rec) {
+  const { sourceId, sourceLocator, sourceDigest, statementVersion } = rec;
+  if (!nonBlank(sourceId) || !nonBlank(sourceLocator) || !isHex64(sourceDigest) || !isPosSafeInt(statementVersion)) {
+    return undefined;
+  }
+  return { sourceId, sourceLocator, sourceDigest: sourceDigest.toLowerCase(), statementVersion };
+}
+function parseExpectedApproval(raw: unknown): ParsedExpectedApproval | undefined {
+  const rec = asApprovalRec(raw);
+  const source = rec ? parseExpectedSource(rec) : undefined;
+  const fragment = rec ? parseExpectedFragment(rec) : "invalid";
+  return source && fragment !== "invalid" ? { ...source, ...(fragment ? { fragment } : {}) } : undefined;
+}
+
+async function incomingCardEdges(tx: Tx, allRows: readonly J[], statementId: string): Promise<string[]> {
+  const existing = (await tx.liveEdges?.(statementId, new Date().toISOString())) ?? [];
+  return mergeEdgeRows(existing, allRows).flatMap((edge) => {
+    const ev = body(edge);
+    return isHasStatementEdge(edge, statementId) && typeof ev?.fromId === "string" ? [ev.fromId] : [];
+  });
+}
+
+async function hasBoundCardEdge(
+  tx: Tx,
+  allRows: readonly J[],
+  statementId: string,
+  policy?: NodeWritePolicy,
+): Promise<boolean> {
+  for (const cardId of await incomingCardEdges(tx, allRows, statementId)) {
+    const key = `node:${cardId}`;
+    const cardVal = liveNodeBody(allRows.find((r) => r.id === key) ?? (await tx.getByIds([key]))[0]);
+    if (cardVal && policy?.(cardVal)?.groundingBlocks?.length) return true;
+  }
+  return false;
 }
 
 function staleDigestGap(statementId: string, field: string, digest: string): { gap: G.WriteGap } {
@@ -187,58 +247,94 @@ function staleDigestGap(statementId: string, field: string, digest: string): { g
   };
 }
 
-async function resolveCardFragment(
-  tx: Tx,
-  allRows: readonly J[],
-  cardId: string,
-  value: Rec,
-  policy?: NodeWritePolicy,
-) {
-  const key = `node:${cardId}`;
+async function loadCardBlocks(tx: Tx, allRows: readonly J[], entityId: string, policy?: NodeWritePolicy) {
+  const key = `node:${entityId}`;
   const cardVal = liveNodeBody(allRows.find((r) => r.id === key) ?? (await tx.getByIds([key]))[0]);
   const blocks = cardVal ? policy?.(cardVal)?.groundingBlocks : undefined;
-  return cardVal && blocks?.length
-    ? {
-        found: true as const,
-        frag: extractDeclaredFragments(cardVal, blocks).find((f) => statementMatchesFragment(value, f)),
-      }
-    : { found: false as const, frag: undefined };
+  return cardVal && blocks?.length ? { cardVal, blocks } : undefined;
 }
-
-async function cardFragmentBinding(
-  tx: Tx,
-  allRows: readonly J[],
-  cardId: string,
+function anchorMatchesExpected(value: Rec, fragExp: NonNullable<ParsedExpectedApproval["fragment"]>): boolean {
+  const stmtId = value.fragmentId ?? value.fragmentStepId ?? value.fragmentField;
+  return value.fragmentField === fragExp.fragmentField && stmtId === fragExp.fragmentId;
+}
+function checkFragmentDigests(
   statementId: string,
-  value: Rec,
-  policy?: NodeWritePolicy,
-): Promise<{ binding: Rec } | { gap: G.WriteGap } | undefined> {
-  const { found, frag } = await resolveCardFragment(tx, allRows, cardId, value, policy);
-  if (!found) return undefined;
-  if (!frag) return { gap: approvalGap(statementId) };
-  const digest = await fragmentTextDigest(frag.text);
-  if (isHex64(value.fragmentDigest) && value.fragmentDigest.toLowerCase() !== digest) {
-    return staleDigestGap(statementId, frag.field, digest);
-  }
-  return { binding: { entityId: cardId, fragmentField: frag.field, fragmentId: frag.id, fragmentDigest: digest } };
+  field: string,
+  digest: string,
+  expDigest: string,
+  stmtDigest: unknown,
+): { gap: G.WriteGap } | undefined {
+  if (digest !== expDigest) return staleDigestGap(statementId, field, digest);
+  return isHex64(stmtDigest) && stmtDigest.toLowerCase() !== digest
+    ? staleDigestGap(statementId, field, digest)
+    : undefined;
 }
-
-async function resolveFragmentApprovalBinding(
+async function resolveExpectedCardBinding(
   tx: Tx,
   allRows: readonly J[],
   statementId: string,
   value: Rec,
+  fragExp: NonNullable<ParsedExpectedApproval["fragment"]>,
   policy?: NodeWritePolicy,
 ): Promise<{ binding: Rec } | { gap: G.WriteGap }> {
-  const field = value.fragmentField;
-  const cardId = nonBlank(field) ? await incomingCardId(tx, allRows, statementId) : undefined;
-  const cardBinding = cardId ? await cardFragmentBinding(tx, allRows, cardId, statementId, value, policy) : undefined;
-  return cardBinding ?? { binding: fallbackFragmentBinding(field, value) };
+  if (!(await incomingCardEdges(tx, allRows, statementId)).includes(fragExp.entityId)) {
+    return expectedApprovalGap(statementId, "Statement is not linked to the expected card via has-statement.");
+  }
+  const card = await loadCardBlocks(tx, allRows, fragExp.entityId, policy);
+  if (!card) return expectedApprovalGap(statementId, "Expected card does not declare grounding blocks.");
+  if (!anchorMatchesExpected(value, fragExp)) {
+    return expectedApprovalGap(statementId, "Statement fragment anchor does not match the expected approval pair.");
+  }
+  const frag = extractDeclaredFragments(card.cardVal, card.blocks).find((f) => statementMatchesFragment(value, f));
+  if (!frag) return { gap: approvalGap(statementId) };
+  const digest = await fragmentTextDigest(frag.text);
+  const gap = checkFragmentDigests(statementId, frag.field, digest, fragExp.fragmentDigest, value.fragmentDigest);
+  if (gap) return gap;
+  return {
+    binding: { entityId: fragExp.entityId, fragmentField: frag.field, fragmentId: frag.id, fragmentDigest: digest },
+  };
+}
+
+async function resolveExpectedBinding(
+  tx: Tx,
+  allRows: readonly J[],
+  statementId: string,
+  value: Rec,
+  expected: ParsedExpectedApproval | undefined,
+  policy?: NodeWritePolicy,
+): Promise<{ binding: Rec } | { gap: G.WriteGap }> {
+  if (expected?.fragment) {
+    return resolveExpectedCardBinding(tx, allRows, statementId, value, expected.fragment, policy);
+  }
+  if (await hasBoundCardEdge(tx, allRows, statementId, policy)) {
+    return expectedApprovalGap(
+      statementId,
+      "Card-bound approval requires complete expectedApproval (entityId, fragmentField, fragmentId, fragmentDigest, sourceId, sourceLocator, sourceDigest, statementVersion).",
+    );
+  }
+  // Standalone approval carries no entityId/fragment fields, so attaching it to a card later cannot verify the card.
+  return { binding: {} };
 }
 
 const withApproval = (row: J, ownerApproval: Rec): { row: J } => ({
   row: { ...row, fact: { ...obj(row.fact), ownerApproval } },
 });
+
+function parseGuardExpected(id: string, approval?: Guard): { expected?: ParsedExpectedApproval } | { gap: G.WriteGap } {
+  const raw = approval && "patch" in approval ? approval.expectedApproval : undefined;
+  if (raw === undefined) return {};
+  const expected = parseExpectedApproval(raw);
+  if (!expected) {
+    return expectedApprovalGap(
+      id,
+      "expectedApproval is incomplete or invalid; include sourceId, sourceLocator, sourceDigest, statementVersion and all 4 fragment fields for card approval.",
+    );
+  }
+  if (approval && expected.statementVersion !== approval.expectedVersion) {
+    return expectedApprovalGap(id, "expectedApproval.statementVersion does not match the reviewed statement version.");
+  }
+  return { expected };
+}
 
 async function stampApproval(
   tx: Tx,
@@ -246,6 +342,7 @@ async function stampApproval(
   scope: G.Scope,
   row: J,
   value: Rec,
+  approval?: Guard,
   policy?: NodeWritePolicy,
 ): Promise<{ row: J } | { gap: G.WriteGap }> {
   const id = text(value.id) ? value.id : row.id;
@@ -262,9 +359,11 @@ async function stampApproval(
       ...meta,
     });
   }
-  const ground = await verifiedGroundBinding(tx, allRows, id, Date.now(), true);
+  const parsed = parseGuardExpected(id, approval);
+  if ("gap" in parsed) return parsed;
+  const ground = await verifiedGroundBinding(tx, allRows, id, Date.now(), true, parsed.expected);
   if (!ground) return { gap: approvalGap(id) };
-  const fragRes = await resolveFragmentApprovalBinding(tx, allRows, id, value, policy);
+  const fragRes = await resolveExpectedBinding(tx, allRows, id, value, parsed.expected, policy);
   if ("gap" in fragRes) return fragRes;
   return withApproval(row, {
     version: value.version,
@@ -289,7 +388,7 @@ async function ownerFact(
 ): Promise<{ row: J } | { gap: G.WriteGap }> {
   const value = liveNodeBody(row);
   if (!value) return { row };
-  if (ownerApprovalTarget(row, value, approval)) return stampApproval(tx, allRows, scope, row, value, policy);
+  if (ownerApprovalTarget(row, value, approval)) return stampApproval(tx, allRows, scope, row, value, approval, policy);
   if (!stampableNode(row)) return { row };
   if (value.entityType !== "statement" && value.fillMode !== "deterministic" && !needsEvidence(scope, row))
     return { row: { ...row, fact: { ...obj(row.fact), ownerCreated: true } } };
