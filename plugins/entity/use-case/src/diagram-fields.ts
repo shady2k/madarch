@@ -20,8 +20,15 @@ function validStep(item: Record<string, unknown>): boolean {
 
 function validItem(item: unknown, field: DiagramField): item is Record<string, unknown> & { id: string } {
   if (!isRecord(item) || !requiredText(item["id"]) || !requiredText(item["label"])) return false;
+  if (field === "participants") {
+    if (!requiredText(item["targetRef"]))
+      throw new Error(
+        "Each participant must include a nonblank targetRef pointing to an existing role, persona, or software-system.",
+      );
+    return true;
+  }
   if (item["targetRef"] !== undefined && !requiredText(item["targetRef"])) return false;
-  return field === "participants" || validStep(item);
+  return validStep(item);
 }
 
 function parseItems(value: unknown, field: DiagramField): readonly (Record<string, unknown> & { id: string })[] {
