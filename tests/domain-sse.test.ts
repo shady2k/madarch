@@ -161,3 +161,127 @@ function batchResult(input: unknown, count: number) {
   assert.ok(collections.length <= 256);
   return { revision: String(count), counts: collections.includes("item-256.list") ? { "item.list": count } : {} };
 }
+
+function fanoutFixture(topic: string, version: string) {
+  let subscribeCalls = 0;
+  let unsubscribeCalls = 0;
+  const ephemeralFlags: Array<boolean | undefined> = [];
+  let emit: Parameters<PlatformEvents["subscribe"]>[1] | undefined;
+  const bus: PlatformEvents = {
+    listEvents: () => [{ topic, eventVersion: version, owner: "fill", triggerable: false, locales: {} }],
+    emit: () => Promise.resolve(),
+    stage: () => Promise.resolve(),
+    subscribe(spec, handler) {
+      subscribeCalls++;
+      ephemeralFlags.push(spec.ephemeral);
+      emit = handler;
+      return () => {
+        unsubscribeCalls++;
+        emit = undefined;
+      };
+    },
+  };
+  const ops: Operations = {
+    list: () => [],
+    invoke: () => Promise.resolve(null),
+    describe: (name) => ({ name, owner: "fill", description: "Read fill" }),
+  };
+  const domain = subscribeDomain({ ...domainHost(topic, version), eventSource: () => bus }, ops);
+  assert.ok(domain);
+  return {
+    domain,
+    ephemeralFlags,
+    subscribeCalls: () => subscribeCalls,
+    unsubscribeCalls: () => unsubscribeCalls,
+    emit: (payload: string) =>
+      emit?.({ id: "e1", workspaceId: "workspace", topic, version, payload }, new AbortController().signal),
+  };
+}
+
+void test("concurrent SSE clients share one ephemeral subscription and detach when the last closes", async () => {
+  const fx = fanoutFixture("fill.changed", "1.0.0");
+  const seenA: unknown[] = [];
+  const seenB: unknown[] = [];
+  const stopA = fx.domain(
+    (frame) => seenA.push(frame.payload),
+    () => assert.fail("A closed"),
+  );
+  const stopB = fx.domain(
+    (frame) => seenB.push(frame.payload),
+    () => assert.fail("B closed"),
+  );
+  assert.equal(fx.subscribeCalls(), 1);
+  assert.deepEqual(fx.ephemeralFlags, [true]);
+  await fx.emit("ok");
+  assert.deepEqual(seenA, ["ok"]);
+  assert.deepEqual(seenB, ["ok"]);
+  stopA();
+  assert.equal(fx.unsubscribeCalls(), 0);
+  stopB();
+  assert.equal(fx.unsubscribeCalls(), 1);
+});
+
+const FILL_EVENT = {
+  topic: "fill.changed",
+  eventVersion: "1.0.0",
+  owner: "fill",
+  locales: { en: { title: "Fill" } },
+  triggerable: false,
+} as const;
+const FILL_SUB = {
+  owner: "page.catalog",
+  extension: { slot: "event.subscription", id: "fill.changed", eventVersion: "1.0.0", accessOperation: "op" },
+} as const;
+
+function wrappedBusHost() {
+  let subscribeCalls = 0;
+  let emit: Parameters<PlatformEvents["subscribe"]>[1] | undefined;
+  const host: Parameters<typeof subscribeDomain>[0] = {
+    eventWorkspace: () => "workspace",
+    eventSource: () => ({
+      listEvents: () => [FILL_EVENT],
+      emit: () => Promise.resolve(),
+      stage: () => Promise.resolve(),
+      subscribe: (_sub, fn) => {
+        if (++subscribeCalls > 1) throw new Error("Duplicate event subscription");
+        emit = fn;
+        return () => {};
+      },
+    }),
+    eventSubscriptions: [FILL_SUB],
+  };
+  const ops = { describe: () => ({ name: "op" }) } as unknown as Operations;
+  return {
+    host,
+    ops,
+    subscribeCalls: () => subscribeCalls,
+    emit: () =>
+      emit?.(
+        { id: "e1", workspaceId: "workspace", topic: "fill.changed", version: "1.0.0", payload: {} },
+        new AbortController().signal,
+      ),
+  };
+}
+
+void test("concurrent SSE clients share one subscription even when eventSource returns a new wrapper per call", async () => {
+  const fx = wrappedBusHost();
+  const domainA = subscribeDomain(fx.host, fx.ops);
+  const domainB = subscribeDomain(fx.host, fx.ops);
+  assert.ok(domainA && domainB);
+  const seenA: unknown[] = [];
+  const seenB: unknown[] = [];
+  const stopA = domainA(
+    (frame) => seenA.push(frame.payload),
+    () => assert.fail("A closed"),
+  );
+  const stopB = domainB(
+    (frame) => seenB.push(frame.payload),
+    () => assert.fail("B closed"),
+  );
+  assert.equal(fx.subscribeCalls(), 1);
+  await fx.emit();
+  assert.equal(seenA.length, 1);
+  assert.equal(seenB.length, 1);
+  stopA();
+  stopB();
+});

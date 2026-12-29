@@ -1,12 +1,13 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "dependencies",
   prefix: "deployment",
+  sources: ["dora.delivery-metrics"],
   catalogId: "local.deployment",
   kind: "ops.deployment",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "deployment-",
   summaryField: "checkResult",
   titleField: "releaseVersion",
   fields: {
@@ -39,7 +40,6 @@ export const schema = {
     relationType: "deployedTo",
     side: "from",
     target: "environment",
-    optional: true,
   },
   relations: {
     out: ["deployedTo", "authoredBy", "executedBy", "ownedBy", "partOf", "contains", "deploysRelease", "deploysCommit"],

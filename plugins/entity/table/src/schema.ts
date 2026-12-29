@@ -1,14 +1,39 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "dependencies",
   prefix: "table",
+  sources: ["postgresql.documentation"],
   catalogId: "local.table",
   kind: "code.table",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "table-",
   titleField: "name",
   fields: {
+    columns: {
+      type: "record-list",
+      nullable: true,
+      recordFields: {
+        name: { type: "text" },
+        type: { type: "text" },
+        nullable: { type: "boolean" },
+        primaryKey: { type: "boolean" },
+        references: { type: "text", nullable: true },
+        default: { type: "text", nullable: true },
+        constraints: { type: "text-list" },
+      },
+    },
+    indexes: {
+      type: "record-list",
+      nullable: true,
+      recordFields: {
+        name: { type: "text" },
+        columns: { type: "text-list" },
+        unique: { type: "boolean" },
+      },
+    },
+    erDiagram: { type: "text", nullable: true },
+
     name: {
       type: "text",
     },
@@ -40,5 +65,13 @@ export const schema = {
       "code.writes-table": [["file", "symbol"], ["table"]],
     },
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "columns", format: "record-list" },
+      { field: "indexes", format: "record-list" },
+      { field: "erDiagram", format: "mermaid" },
+    ],
+  },
 } as const;

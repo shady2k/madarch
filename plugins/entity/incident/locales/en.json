@@ -2,6 +2,7 @@
   "description": "Unplanned event that degrades or threatens a service and needs a response",
   "field-acknowledged_at": "Acknowledged at",
   "field-detected_at": "Detected at",
+  "field-identifier": "Identifier",
   "field-mitigated_at": "Mitigated at",
   "field-name": "Name",
   "field-resolved_at": "Resolved at",

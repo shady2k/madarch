@@ -37,6 +37,7 @@
       "data-query",
       "saved-view",
       "task",
+      "requirement",
       "adr",
       "diagram",
       "component",

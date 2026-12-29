@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
   "description": "Callable action declared by an interface contract",
   "field-httpMethod": "HTTP method",
   "field-name": "Name",
