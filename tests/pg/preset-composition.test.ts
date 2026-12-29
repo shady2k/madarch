@@ -86,7 +86,9 @@ async function checkDeveloperPages(page: Awaited<ReturnType<typeof launchCdpPage
   ] as const) {
     await page.setViewport(width, height);
     if (width === 1440)
-      await page.waitFor(`Array.from(document.querySelectorAll("aside#app-nav .nav-scroll-groups a")).some(a => a.textContent.includes("Требования"))`);
+      await page.waitFor(
+        `Array.from(document.querySelectorAll("aside#app-nav .nav-scroll-groups a")).some(a => a.textContent.includes("Требования"))`,
+      );
     await page.waitFor(`Boolean(document.querySelector('header a[href$="/fill-from-sources/run"]'))`);
     await page.waitFor(
       `document.body.innerText.includes("Fill from sources") || document.body.innerText.includes("Заполнение из источников")`,
