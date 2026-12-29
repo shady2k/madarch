@@ -31,6 +31,8 @@ const GATES: Record<string, GateFn> = {
   checkAiBoundary: async (root) => (await import("./ai-policy.ts")).checkAiBoundary(root, walkFiles(root, TS_EXTS)),
   checkMermaidBoundary: async (root) =>
     (await import("./mermaid-boundary.ts")).checkMermaidBoundary(root, walkFiles(root, TS_EXTS)),
+  checkArchifyNormalize: async (root) =>
+    (await import("./archify-normalize.ts")).checkArchifyNormalize(root, walkFiles(root, TS_EXTS)),
   checkTokenBoundary: async (root) => (await import("./token-boundary.ts")).checkTokenBoundary(root),
   checkEntityRuntimeBoundary: async (root) =>
     (await import("./entity-runtime-boundary.ts")).checkEntityRuntimeBoundary(root),
