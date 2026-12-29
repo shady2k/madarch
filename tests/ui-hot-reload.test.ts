@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import type { UiContribution } from "../packages/contracts/ui/src/index.ts";
 import { buildPrebuiltUiAssets } from "../plugins/interface/web/src/build-prebuilt.ts";
+import { IMMUTABLE_CACHE, REVALIDATE_CACHE } from "../plugins/interface/web/src/http-cache.ts";
 import { handler, type Assets, type WebHost } from "../plugins/interface/web/src/http.ts";
 import type { UiSlotValue } from "../plugins/interface/web/src/prebuilt-assets.ts";
 import { uiAssets } from "../plugins/interface/web/src/ui-assets.ts";
@@ -67,7 +68,7 @@ async function readSseUntil(
   return buf;
 }
 
-function startSseServer(ui: ReturnType<typeof uiAssets>) {
+function startSseServer(ui: ReturnType<typeof uiAssets>, prebuilt?: WebHost["prebuilt"]) {
   const assets: Assets = {
     javascript: new Blob([""], { type: "text/javascript" }),
     html: new Blob(["<html></html>"], { type: "text/html" }),
@@ -83,6 +84,7 @@ function startSseServer(ui: ReturnType<typeof uiAssets>) {
         health: () => ({ live: true, ready: true }),
         plugins: () => [],
         port: Number(parsed.port),
+        ...(prebuilt ? { prebuilt } : {}),
       };
       return handler(host, assets, ops, parsed.origin, ui)(req);
     },
@@ -275,6 +277,57 @@ void test("idle UI refreshes reuse bundles and an imported edit rebuilds only it
   } finally {
     Bun.build = build;
     ui.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+async function getPrebuiltResponses(
+  files: ReturnType<typeof writeModuleFiles>,
+  slot: UiSlotValue,
+  color: string,
+  staleModule?: string,
+  staleCss?: string,
+) {
+  const slots = [slot, themeSlot(`.v1 { color: ${color}; }`)];
+  const prebuilt = await buildPrebuiltUiAssets(slots, { shellEntry: files.shell });
+  const ui = uiAssets(() => slots, [], prebuilt);
+  const server = startSseServer(ui, prebuilt);
+  const call = (p: string, options?: RequestInit) => fetch(new URL(p, server.url), options);
+  try {
+    const url = findComp(ui.list(), "ui.a").url;
+    assert.match(url, /\?v=[0-9a-f]{12}$/);
+    const js = await call(url, { headers: { "if-none-match": "*" } });
+    assert.equal(js.status, 200);
+    assert.equal(js.headers.get("cache-control"), IMMUTABLE_CACHE);
+    const changed = await call(staleModule ?? url.replace(/v=.+$/, "v=invalid"));
+    assert.equal(changed.headers.get("cache-control"), REVALIDATE_CACHE);
+    const redirect = await call(staleCss ?? "/web.css", { redirect: "manual" });
+    assert.equal(redirect.status, 307);
+    assert.equal(redirect.headers.get("cache-control"), "no-store");
+    const cssUrl = redirect.headers.get("location");
+    assert.ok(cssUrl);
+    const css = await call(cssUrl);
+    assert.equal(css.headers.get("cache-control"), IMMUTABLE_CACHE);
+    assert.match(await css.text(), new RegExp(`color: ${color}`));
+    return { url, cssUrl, body: await js.text() };
+  } finally {
+    await server.stop(true);
+    ui.close();
+  }
+}
+
+void test("prebuilt HTTP caches only matching content versions and changes URLs after a rebuild", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-immutable-"));
+  try {
+    const files = writeModuleFiles(dir);
+    const slot = compSlot("ui.a", "ui.a", files.compA);
+    const before = await getPrebuiltResponses(files, slot, "red");
+    fs.writeFileSync(files.helper, 'export const label = "HELPER_V2_IMPORTED";\n');
+    const after = await getPrebuiltResponses(files, slot, "blue", before.url, before.cssUrl);
+    assert.notEqual(after.url, before.url);
+    assert.notEqual(after.cssUrl, before.cssUrl);
+    assert.match(after.body, /HELPER_V2_IMPORTED/);
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

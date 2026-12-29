@@ -1,15 +1,26 @@
 import type { Audit } from "@madarch/contract-audit";
-import { catalogTitle, localization, metadataTitle, missingLabel, recordTitle } from "@madarch/contract-i18n";
+import {
+  catalogTitle,
+  localization,
+  lookupLabel,
+  metadataTitle,
+  missingLabel,
+  recordTitle,
+} from "@madarch/contract-i18n";
 import {
   hashHref,
   objectHrefForOperation,
+  ownerPresentation,
   record,
+  relationSources,
+  resolveRelationLabel,
   type UiBadgeVariant,
   type UiComponentContext,
+  type UiPresentation,
 } from "@madarch/contract-ui";
 import { parseReceipt } from "./receipt.ts";
 import { actorKindLabel, outcomeLabel, viaLabel, t } from "./messages.ts";
-import { edgeOf } from "./names.ts";
+import { edgeOf, isRelation } from "./names.ts";
 
 type Seq = number | string;
 export type EventItem = {
@@ -95,12 +106,82 @@ function topicTitle(topic: string, catalog?: EventCatalog): string {
   return missingLabel("page.logs", topic, "title", true);
 }
 
-function edgeTitle(i: EventItem, names?: Names) {
+function lookupPresentation(source: UiPresentation, key: string): string | undefined {
+  return lookupLabel(source.namespace, source.locales, key);
+}
+
+type RelationLabelResolver = {
+  readonly sources: ReturnType<typeof relationSources>;
+  readonly owners: readonly UiPresentation[];
+  readonly resolved: Map<string, string | undefined>;
+};
+
+const relationCache = new WeakMap<UiComponentContext["operations"], Map<string, RelationLabelResolver>>();
+
+function getRelationResolver(operations: UiComponentContext["operations"]): RelationLabelResolver {
+  const lang = localization()?.language() ?? "";
+  let byLang = relationCache.get(operations);
+  if (!byLang) {
+    byLang = new Map();
+    relationCache.set(operations, byLang);
+  }
+  let resolver = byLang.get(lang);
+  if (!resolver) {
+    const owners: UiPresentation[] = [];
+    for (const op of operations) {
+      const source = ownerPresentation(op);
+      if (source) owners.push(source);
+    }
+    resolver = {
+      sources: relationSources(operations),
+      owners,
+      resolved: new Map(),
+    };
+    byLang.set(lang, resolver);
+  }
+  return resolver;
+}
+
+function relationLabel(ctx: UiComponentContext, rel: string | undefined): string | undefined {
+  if (!rel) return undefined;
+  const resolver = getRelationResolver(ctx.operations);
+  if (resolver.resolved.has(rel)) return resolver.resolved.get(rel);
+  const unique = resolveRelationLabel(rel, lookupPresentation, {
+    direction: "forward",
+    sources: resolver.sources,
+    missing: () => "",
+  });
+  let label: string | undefined = unique || undefined;
+  if (!label) {
+    const key = `rel-${encodeURIComponent(rel)}:forward`;
+    const labels = new Set<string>();
+    for (const source of resolver.owners) {
+      const candidate = lookupPresentation(source, key);
+      if (candidate) labels.add(candidate);
+    }
+    if (labels.size === 1) label = [...labels][0];
+  }
+  resolver.resolved.set(rel, label);
+  return label;
+}
+
+function edgeEndpointsTitle(edge: { fromId: string; toId: string }, names?: Names): string {
+  return t("relation-summary", {
+    from: recordTitle("page.logs", names?.get(edge.fromId), edge.fromId, true),
+    to: recordTitle("page.logs", names?.get(edge.toId), edge.toId, true),
+  });
+}
+
+function hasBothEndpoints(edge: { fromId: string; toId: string }, names?: Names): boolean {
+  return Boolean(nonEmpty(names?.get(edge.fromId)) && nonEmpty(names?.get(edge.toId)));
+}
+
+function edgeTitle(ctx: UiComponentContext, i: EventItem, names?: Names, catalog?: EventCatalog) {
+  if (!isRelation(i.topic)) return undefined;
   const edge = edgeOf(i);
-  if (!edge) return undefined;
-  const from = recordTitle("page.logs", names?.get(edge.fromId), edge.fromId, true);
-  const to = recordTitle("page.logs", names?.get(edge.toId), edge.toId, true);
-  return t("relation-summary", { from, to });
+  if (edge && hasBothEndpoints(edge, names)) return edgeEndpointsTitle(edge, names);
+  const rel = edge ? edge.rel : nonEmpty(record(i.payload)?.relationType);
+  return relationLabel(ctx, rel) ?? topicTitle(i.topic, catalog);
 }
 function eventRecordTitle(id: string, raw: string | undefined, names?: Names) {
   const summary = nonEmpty(raw);
@@ -112,7 +193,7 @@ function entityTitle(ctx: UiComponentContext, i: EventItem, names?: Names, catal
     const operation = parseReceipt(i)?.operation;
     return operation ? operationTitle(ctx, operation) : topicTitle(i.topic, catalog);
   }
-  const relation = edgeTitle(i, names);
+  const relation = edgeTitle(ctx, i, names, catalog);
   if (relation) return relation;
   if (i.entityId) return eventRecordTitle(i.entityId, i.summary, names);
   const summary = nonEmpty(i.summary);
@@ -227,7 +308,7 @@ function fillProgress(item: EventItem) {
 function progressLabel(progress?: Record<string, unknown>) {
   const [processed, total] = [progress?.processed, progress?.total];
   if (typeof processed !== "number" || typeof total !== "number") return undefined;
-  return t("fill-progress").replace("{processed}", String(processed)).replace("{total}", String(total));
+  return t("fill-progress", { processed, total });
 }
 function eventOrigin(item: EventItem) {
   return {

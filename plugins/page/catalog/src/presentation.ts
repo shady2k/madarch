@@ -12,12 +12,17 @@ export type OpDesc = UiComponentContext["operations"][number];
 export type Presentation = UiPresentation;
 export { ownerPresentation, relationSources };
 export type RelationRole = "required" | "managed" | "key-only";
+export interface CatalogRelationTarget {
+  readonly prefix: string;
+  readonly label: string;
+}
 export interface CatalogRelation {
   readonly id: string;
   readonly label: string;
   readonly direction: "forward" | "inverse";
   readonly role?: RelationRole;
   readonly targetTypes?: readonly string[];
+  readonly targets?: readonly CatalogRelationTarget[];
 }
 
 export interface CatalogRelationGroup {
@@ -93,26 +98,37 @@ export interface RelationTypeIndex {
   readonly inByRel: ReadonlyMap<string, readonly string[]>;
 }
 
-function resolveTargetTypeLabels(
+function mapPrefixesToTargets(
+  prefixes: readonly string[],
+  typeIndex: RelationTypeIndex,
+): readonly CatalogRelationTarget[] {
+  const seen = new Set<string>();
+  const out: CatalogRelationTarget[] = [];
+  for (const prefix of prefixes) {
+    const label = typeIndex.labels.get(prefix);
+    if (!label || seen.has(prefix)) continue;
+    seen.add(prefix);
+    out.push({ prefix, label });
+  }
+  return out;
+}
+
+function resolveRelationTargets(
   raw: Record<string, unknown>,
   selfPrefix: string | undefined,
   relId: string,
   direction: "forward" | "inverse",
   typeIndex: RelationTypeIndex | undefined,
-): readonly string[] | undefined {
+): readonly CatalogRelationTarget[] | undefined {
   if (!typeIndex) return undefined;
-  const explicit = explicitTargetPrefixes(raw, selfPrefix, relId, direction);
-  const resolvedExplicit = explicit
-    .map((prefix) => typeIndex.labels.get(prefix))
-    .filter((label): label is string => label !== undefined);
-  if (resolvedExplicit.length > 0) return [...new Set(resolvedExplicit)];
+  const explicit = mapPrefixesToTargets(explicitTargetPrefixes(raw, selfPrefix, relId, direction), typeIndex);
+  if (explicit.length > 0) return explicit;
   const oppositeMap = direction === "forward" ? typeIndex.inByRel : typeIndex.outByRel;
-  const inferred = (oppositeMap.get(relId) ?? []).filter((prefix) => prefix !== selfPrefix);
-  const labels = inferred
-    .map((prefix) => typeIndex.labels.get(prefix))
-    .filter((label): label is string => label !== undefined);
-  const unique = [...new Set(labels)];
-  return unique.length > 0 ? unique : undefined;
+  const inferred = mapPrefixesToTargets(
+    (oppositeMap.get(relId) ?? []).filter((prefix) => prefix !== selfPrefix),
+    typeIndex,
+  );
+  return inferred.length > 0 ? inferred : undefined;
 }
 
 export function parseRelations(
@@ -134,12 +150,14 @@ export function parseRelations(
     const direction = side === "out" ? "forward" : "inverse";
     return [...new Set(stringItems(rel[side]))].map((id) => {
       const role = relationRole(id, direction, required, managed, keyOnly);
-      const targetTypes = resolveTargetTypeLabels(raw, selfPrefix, id, direction, typeIndex);
+      const targets = resolveRelationTargets(raw, selfPrefix, id, direction, typeIndex);
+      const targetTypes = targets ? [...new Set(targets.map((target) => target.label))] : undefined;
       return {
         id,
         direction,
         ...(role ? { role } : {}),
         ...(targetTypes ? { targetTypes } : {}),
+        ...(targets ? { targets } : {}),
         label: resolveRelationLabel(id, lookup, {
           direction,
           sources,

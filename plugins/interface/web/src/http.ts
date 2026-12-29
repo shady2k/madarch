@@ -15,6 +15,7 @@ import {
   type Operations,
 } from "@madarch/contract-operations";
 import type { PluginContext, PluginManifest } from "@madarch/plugin-api";
+import { contentHash } from "./prebuilt-assets.ts";
 import { importMapHash, workspaceModule } from "./shell.ts";
 import { createUiEventsResponse } from "./workspace-loader.ts";
 import type { McpRoute } from "./mcp-route.ts";
@@ -277,6 +278,8 @@ function routeOperations(
     ...(auth && { session: { auth, scope: host.ownerScope } }),
   });
 }
+const isPrebuiltHost = (host: WebHost): boolean => Boolean(host.prebuilt && !host.uiInputStamp);
+
 function read(
   url: URL,
   host: WebHost,
@@ -285,16 +288,23 @@ function read(
   ui: ReturnType<typeof uiAssets>,
   hasLocalization: () => boolean,
 ): Response | Promise<Response> {
-  if (url.pathname === "/web.css") return themeAsset(ui, assetHeaders(url));
-  if (url.pathname.startsWith("/ui/")) return uiAsset(ui, `${url.pathname}${url.search}`, assetHeaders(url));
+  const production = isPrebuiltHost(host);
+  if (url.pathname === "/web.css") return themeAsset(ui, url, production);
+  if (url.pathname.startsWith("/ui/")) return uiAsset(ui, `${url.pathname}${url.search}`);
   if (url.pathname === "/workspace.js")
-    return workspaceModule(ui.workspaceItems, host, hasLocalization, mutableHeaders, url.search);
+    return workspaceModule(ui.workspaceItems, host, hasLocalization, mutableHeaders, url.search, production);
   if (url.pathname === localizationAssetPath && !hasLocalization()) return error("Not found", 404);
   if (url.pathname === "/api/locales") return localeOverlay(host.localeOverlay, headers);
   if (url.pathname === "/api/ui") return uiList(ui);
-  return readStatic(url, host, ops, file);
+  return readStatic(url, host, ops, file, ui);
 }
-function readStatic(url: URL, host: WebHost, ops: Operations, file: (path: string) => Blob | undefined): Response {
+function readStatic(
+  url: URL,
+  host: WebHost,
+  ops: Operations,
+  file: (path: string) => Blob | undefined,
+  ui: ReturnType<typeof uiAssets>,
+): Response | Promise<Response> {
   switch (url.pathname) {
     case "/health": {
       const state = host.health();
@@ -307,10 +317,21 @@ function readStatic(url: URL, host: WebHost, ops: Operations, file: (path: strin
     case "/api/operations/describe":
       return describe(url, ops);
     default: {
-      const asset = file(url.pathname);
-      return asset ? new Response(asset, { headers: mutableHeaders }) : error("Not found", 404);
+      return staticAssetResponse(url.pathname, file, host, ui);
     }
   }
+}
+function staticAssetResponse(
+  path: string,
+  file: (path: string) => Blob | undefined,
+  host: WebHost,
+  ui: ReturnType<typeof uiAssets>,
+) {
+  const asset = file(path);
+  return path === "/" && isPrebuiltHost(host) ? themedShell(asset, ui) : staticAsset(asset);
+}
+function staticAsset(asset: Blob | undefined): Response {
+  return asset ? new Response(asset, { headers: mutableHeaders }) : error("Not found", 404);
 }
 function describeAll(ops: Operations): Response {
   if (ops.describeAll) return json(ops.describeAll());
@@ -336,26 +357,37 @@ const immutableHeaders = {
   ...headers,
   "cache-control": IMMUTABLE_CACHE,
 };
-function assetHeaders(url: URL): typeof headers {
-  if (url.pathname === "/web.css" && url.searchParams.get("v")) return immutableHeaders;
-  if (url.pathname.startsWith("/ui/theme/") && url.pathname.endsWith(".woff2")) return immutableHeaders;
-  return mutableHeaders;
+async function themedShell(html: Blob | undefined, ui: ReturnType<typeof uiAssets>): Promise<Response> {
+  if (!html) return error("Not found", 404);
+  const theme = ui.list().find((item) => item.slot === "theme");
+  if (!theme?.url) return staticAsset(html);
+  const source = (await html.text()).replace('href="/web.css"', `href="${theme.url}"`);
+  return new Response(source, { headers: { ...mutableHeaders, "content-type": html.type } });
 }
-async function themeAsset(ui: ReturnType<typeof uiAssets>, responseHeaders: typeof headers): Promise<Response> {
+const cssVersions = new WeakMap<Blob, Promise<string>>();
+async function themeAsset(ui: ReturnType<typeof uiAssets>, url: URL, prebuilt: boolean): Promise<Response> {
   try {
-    return new Response(await ui.css(), { headers: responseHeaders });
+    const css = await ui.css();
+    if (!prebuilt) return new Response(css, { headers: mutableHeaders });
+    let version = cssVersions.get(css);
+    if (!version) {
+      version = css.text().then(contentHash);
+      cssVersions.set(css, version);
+    }
+    const search = `?v=${await version}`;
+    if (url.search !== search)
+      return new Response(null, { status: 307, headers: { ...headers, location: `/web.css${search}` } });
+    return new Response(css, { headers: immutableHeaders });
   } catch {
     return error("Theme CSS unavailable", 503);
   }
 }
-async function uiAsset(
-  ui: ReturnType<typeof uiAssets>,
-  path: string,
-  responseHeaders: typeof headers,
-): Promise<Response> {
+async function uiAsset(ui: ReturnType<typeof uiAssets>, path: string): Promise<Response> {
   try {
-    const asset = await ui.asset(path);
-    return asset ? new Response(asset, { headers: responseHeaders }) : error("Not found", 404);
+    const asset = await ui.readAsset(path);
+    return asset
+      ? new Response(asset.blob, { headers: asset.immutable ? immutableHeaders : mutableHeaders })
+      : error("Not found", 404);
   } catch {
     return error("UI module unavailable", 503);
   }

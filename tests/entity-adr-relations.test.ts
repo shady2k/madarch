@@ -1,5 +1,5 @@
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
-import { entityId } from "../packages/entity-runtime/src/index.ts";
+import { entityExtensions, entityId } from "../packages/entity-runtime/src/index.ts";
 import { allowsEntityRelation } from "../apps/madarch/src/entities.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -142,7 +142,7 @@ async function withLegacyRelation(run: (invoke: Invoke) => Promise<void>) {
   const grants = Object.fromEntries(
     plugins.map(({ manifest }) => [manifest.id, { read: manifest.requires, provide: manifest.provides }]),
   );
-  const kernel = createKernel({ plugins, grants });
+  const kernel = createKernel({ plugins, grants, inspectExtensions: inspectEntity });
   await kernel.start();
   try {
     await run(
@@ -168,15 +168,14 @@ void test("new invalid ADR links are rejected from the document side; the old li
     );
     const { newer, milestone } = await targets(invoke);
     const wrongTarget = { ...legacy, fromId: newer, requestId: "wrong-target" };
-    assert.deepEqual(await invoke("document.relation.link", wrongTarget), { outcome: "rolled_back" });
-    assert.deepEqual(
+    assertEdgeBlocked(await invoke("document.relation.link", wrongTarget));
+    assertEdgeBlocked(
       await invoke("document.relation.link", {
         ...wrongTarget,
         fromId: legacy.toId,
         toId: newer,
         requestId: "reverse",
       }),
-      { outcome: "rolled_back" },
     );
     assert.equal(
       (
@@ -190,3 +189,11 @@ void test("new invalid ADR links are rejected from the document side; the old li
     );
     assert.deepEqual(await invoke("adr.delete", { ...input, requestId: "delete" }), committed);
   }));
+
+function assertEdgeBlocked(raw: unknown) {
+  const res = raw as { outcome: string; reason?: string; gaps?: { code: string }[] };
+  assert.equal(res.outcome, "rolled_back");
+  assert.equal(res.reason, "edge_blocked");
+  assert.equal(res.gaps?.[0]?.code, "edge_blocked");
+}
+const inspectEntity = ({ name }: { name: string }) => (name.startsWith("entity.") ? entityExtensions : undefined);

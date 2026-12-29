@@ -197,12 +197,12 @@ function RelationRows({ context, items, badge, list }: RelationRowsProps) {
           ) : idx === 0 && badge ? (
             <Badge variant="outline">{badge}</Badge>
           ) : null}
-          <a
-            href={targetHref({ kind: "object", ref: rel.target })}
-            className="min-w-0 flex-1 text-ink underline underline-offset-2 [overflow-wrap:anywhere]"
-          >
-            {rel.label}
-          </a>
+          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+            <a href={targetHref({ kind: "object", ref: rel.target })} className="text-ink underline underline-offset-2">
+              {rel.label}
+            </a>
+            {rel.note ? <p className="m-0 text-muted">{rel.note}</p> : null}
+          </div>
         </li>
       ))}
     </ul>
@@ -243,10 +243,13 @@ function AroundDiagram({
   readonly groups: readonly RelationGroup[];
 }) {
   const DiagramFrame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const mermaid = useMemo(() => buildAroundMermaid(title, groups), [title, groups]);
+  const diagramTitle = t("around-diagram");
   return (
-    <div className="min-w-0" data-around-diagram="1">
-      <DiagramFrame title={t("around-diagram")} format="mermaid" source={mermaid} />
+    <div className="min-w-0" data-around-diagram="1" tabIndex={-1}>
+      <Header variant="section" title={diagramTitle} />
+      <DiagramFrame title={diagramTitle} format="mermaid" source={mermaid} hideTitle />
     </div>
   );
 }
@@ -342,23 +345,58 @@ function AroundDirectionRows({
   );
 }
 
+function useAroundGroups(context: UiComponentContext, model: UiObjectModel) {
+  const sources = useMemo(() => relationSources(context.operations), [context.operations]);
+  const preset = useMemo(() => readPresentation(context.props?.presentation), [context.props?.presentation]);
+  return useMemo(() => groupRelations(context, model, sources, preset), [context, model, sources, preset]);
+}
+
+export function ObjectRelationsDiagram({
+  context,
+  model,
+}: {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+}) {
+  if (!model.relations.length || context.hasReactComponent?.("ui.diagram-frame") !== true) return null;
+  return <ObjectRelationsDiagramContent context={context} model={model} />;
+}
+
+function ObjectRelationsDiagramContent({
+  context,
+  model,
+}: {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+}) {
+  const groups = useAroundGroups(context, model);
+  return groups.length ? <AroundDiagram context={context} title={model.title} groups={groups} /> : null;
+}
+
 export function AroundRelations({
   context,
   model,
   queryHrefs: initialQueryHrefs,
   linkAction,
+  showDiagramJump = true,
 }: {
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
   readonly queryHrefs?: ReadonlyMap<string, string>;
+  readonly showDiagramJump?: boolean;
   readonly linkAction?: ReactElement | undefined;
 }): ReactElement | null {
-  const sources = useMemo(() => relationSources(context.operations), [context.operations]);
-  const preset = useMemo(() => readPresentation(context.props?.presentation), [context.props?.presentation]);
-  const groups = useMemo(() => groupRelations(context, model, sources, preset), [context, model, sources, preset]);
+  const groups = useAroundGroups(context, model);
   const queryHrefs = useAroundQueryHrefs(context, groups.length, initialQueryHrefs);
   return (
-    <AroundPanel context={context} model={model} groups={groups} queryHrefs={queryHrefs} linkAction={linkAction} />
+    <AroundPanel
+      context={context}
+      model={model}
+      groups={groups}
+      queryHrefs={queryHrefs}
+      linkAction={linkAction}
+      showDiagramJump={showDiagramJump}
+    />
   );
 }
 
@@ -367,17 +405,26 @@ interface AroundPanelProps {
   readonly model: UiObjectModel;
   readonly groups: readonly RelationGroup[];
   readonly queryHrefs: ReadonlyMap<string, string>;
+  readonly showDiagramJump?: boolean;
   readonly linkAction?: ReactElement | undefined;
 }
 
-function AroundPanel({ context, model, groups, queryHrefs, linkAction }: AroundPanelProps) {
-  const [graphOpen, setGraphOpen] = useState(false);
+function jumpToAroundDiagram(event: unknown): void {
+  if (!(event instanceof Object && "currentTarget" in event)) return;
+  if (!(event.currentTarget instanceof HTMLElement)) return;
+  const page = event.currentTarget.closest(".ui-object-page");
+  const diagram = Array.from(page?.querySelectorAll<HTMLElement>("[data-around-diagram]") ?? []).find(
+    (element) => element.closest(".ui-object-page") === page,
+  );
+  if (!diagram) return;
+  diagram.focus({ preventScroll: true });
+  diagram.scrollIntoView({ block: "start" });
+}
+
+function AroundPanel({ context, model, groups, queryHrefs, linkAction, showDiagramJump }: AroundPanelProps) {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const canDiagram = groups.length > 0 && context.hasReactComponent?.("ui.diagram-frame") === true;
-  const toggle = () => {
-    setGraphOpen((open) => !open);
-  };
-  const diagramAction = canDiagram ? <DiagramAction context={context} open={graphOpen} onToggle={toggle} /> : null;
+  const Button = context.component<UiButtonProps>("ui.button");
+  const canJump = showDiagramJump && groups.length > 0 && context.hasReactComponent?.("ui.diagram-frame") === true;
   return (
     <section data-region="relations" data-around="1" className="flex flex-col gap-3">
       <Header
@@ -385,12 +432,15 @@ function AroundPanel({ context, model, groups, queryHrefs, linkAction }: AroundP
         title={t("around")}
         actions={
           <>
-            {diagramAction}
+            {canJump ? (
+              <Button type="button" variant="ghost" size="content" onClick={jumpToAroundDiagram}>
+                {t("jump-to-around-diagram")}
+              </Button>
+            ) : null}
             {linkAction}
           </>
         }
       />
-      {canDiagram && graphOpen ? <AroundDiagram context={context} title={model.title} groups={groups} /> : null}
       {!groups.length ? <p className="m-0 text-small text-muted">{t("no-relations")}</p> : null}
       <AroundGroupRows
         sections={model.schema.relationSections}
@@ -400,22 +450,5 @@ function AroundPanel({ context, model, groups, queryHrefs, linkAction }: AroundP
         origin={model.ref}
       />
     </section>
-  );
-}
-
-function DiagramAction({
-  context,
-  open,
-  onToggle,
-}: {
-  readonly context: UiComponentContext;
-  readonly open: boolean;
-  readonly onToggle: () => void;
-}) {
-  const Button = context.component<UiButtonProps>("ui.button");
-  return (
-    <Button variant="ghost" size="content" aria-expanded={open} onClick={onToggle}>
-      {t("around-diagram")}
-    </Button>
   );
 }

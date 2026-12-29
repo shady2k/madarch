@@ -286,6 +286,7 @@
         "@madarch/plugin-ui-workspace-navigation": "workspace:*",
         "@madarch/plugin-ui-workspace-settings": "workspace:*",
         "@madarch/plugin-use-case": "workspace:*",
+        "@madarch/plugin-user-journey": "workspace:*",
         "@madarch/plugin-user-story": "workspace:*",
         "@madarch/plugin-web": "workspace:*",
         "@madarch/plugin-webhooks": "workspace:*",
@@ -1092,6 +1093,13 @@
         "@madarch/entity-runtime": "workspace:*",
       },
     },
+    "plugins/entity/user-journey": {
+      "name": "@madarch/plugin-user-journey",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/entity-runtime": "workspace:*",
+      },
+    },
     "plugins/entity/user-story": {
       "name": "@madarch/plugin-user-story",
       "dependencies": {
@@ -1104,6 +1112,7 @@
       "version": "1.0.0",
       "dependencies": {
         "@madarch/contract-fill": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1202,6 +1211,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -3148,6 +3158,8 @@
     "@madarch/plugin-ui-workspace-settings": ["@madarch/plugin-ui-workspace-settings@workspace:plugins/ui/workspace-settings"],
 
     "@madarch/plugin-use-case": ["@madarch/plugin-use-case@workspace:plugins/entity/use-case"],
+
+    "@madarch/plugin-user-journey": ["@madarch/plugin-user-journey@workspace:plugins/entity/user-journey"],
 
     "@madarch/plugin-user-story": ["@madarch/plugin-user-story@workspace:plugins/entity/user-story"],
 

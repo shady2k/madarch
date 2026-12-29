@@ -7,6 +7,8 @@ export type NodeWritePolicy = (node: Row) =>
       requirementCoverage?: boolean;
       fragmentField?: string | undefined;
       referenceFields: readonly string[];
+      requiredReferenceFields?: readonly string[];
+      allowedReferenceTargets?: Readonly<Record<string, readonly string[]>>;
       registeredTarget: (type: unknown) => boolean;
       requiredRelations: readonly {
         relation: string;
@@ -42,20 +44,49 @@ const invalidReference = (entityId: string, field: string, fix: string): WriteGa
   field,
   fix,
 });
+function allowedTargetFix(allowed: readonly string[] | undefined): string {
+  return allowed
+    ? `Choose an existing ${allowed.join(", ")} in this workspace.`
+    : "Choose an existing entity of a registered type in this workspace.";
+}
+
+function targetTypeGap(id: string, field: string, path: string, target: Row | undefined, rules: Rules) {
+  const allowed = rules.allowedReferenceTargets?.[field];
+  if (!target || !rules.registeredTarget(target["entityType"]))
+    return invalidReference(id, path, allowedTargetFix(allowed));
+  if (allowed && !allowed.some((type) => type === target["entityType"]))
+    return invalidReference(
+      id,
+      path,
+      `Entity type "${String(target["entityType"])}" is not allowed for ${field}. ${allowedTargetFix(allowed)}`,
+    );
+  return undefined;
+}
+
+async function itemTargetGap(
+  state: ProofState,
+  id: string,
+  field: string,
+  index: number,
+  ref: unknown,
+  rules: Rules,
+): Promise<WriteGap | undefined> {
+  const path = `${field}[${String(index)}].targetRef`;
+  const allowed = rules.allowedReferenceTargets?.[field];
+  if (ref === undefined)
+    return rules.requiredReferenceFields?.includes(field)
+      ? invalidReference(id, path, `Provide targetRef. ${allowedTargetFix(allowed)}`)
+      : undefined;
+  if (typeof ref !== "string" || !ref.trim())
+    return invalidReference(id, path, `Provide a nonblank targetRef. ${allowedTargetFix(allowed)}`);
+  return targetTypeGap(id, field, path, await node(state, ref), rules);
+}
+
 async function fieldGaps(state: ProofState, id: string, field: string, items: readonly unknown[], rules: Rules) {
   const gaps: WriteGap[] = [];
   for (const [index, item] of items.entries()) {
-    const ref = object(item)["targetRef"];
-    if (ref === undefined) continue;
-    const target = await node(state, ref);
-    if (!target || !rules.registeredTarget(target["entityType"]))
-      gaps.push(
-        invalidReference(
-          id,
-          `${field}[${String(index)}].targetRef`,
-          "Choose an existing entity of a registered type in this workspace.",
-        ),
-      );
+    const gap = await itemTargetGap(state, id, field, index, object(item)["targetRef"], rules);
+    if (gap) gaps.push(gap);
   }
   return gaps;
 }
@@ -125,6 +156,68 @@ async function verifiedFragmentSteps(state: ProofState, id: string, field: strin
   return steps;
 }
 
+const STATEMENT_ID_HINT =
+  'compute <statementId> as "statement-" + SHA-256 hex of UTF-8 JSON.stringify([name, null]) (see madarch agent-guide)';
+const EXAMPLE_GROUND_EVIDENCE = {
+  source: "<source>",
+  path: "<path>",
+  commitSha: "<sha>",
+  verifiedAt: "<iso-timestamp>",
+  lineStart: 1,
+  lineEnd: 1,
+  digest: "<sha256>",
+};
+const EXAMPLE_STATEMENT_BASE = {
+  requestId: "proof-1",
+  name: "proof-1",
+  page: "fill",
+  section: null,
+  order: 0,
+  text: "The source describes this step",
+  language: "en",
+  author: "agent",
+  authorKind: "agent",
+  availability: "available",
+  support: "supported",
+  acceptance: "proposed",
+  freshness: "fresh",
+  staleReason: null,
+};
+
+function fragmentFix(id: string, field: string, step: unknown): string {
+  const stepId = typeof step === "string" ? step : null;
+  const target = stepId ? `${field} step ${stepId}` : field;
+  const example = JSON.stringify({
+    writes: [
+      {
+        operation: "statement.upsert",
+        input: { ...EXAMPLE_STATEMENT_BASE, fragmentField: field, fragmentStepId: stepId },
+      },
+      {
+        operation: "statement.relation.link",
+        input: {
+          requestId: "proof-1-source",
+          relationType: "grounded-in",
+          fromId: "<statementId>",
+          toId: "<sourceId>",
+          evidence: EXAMPLE_GROUND_EVIDENCE,
+        },
+      },
+      {
+        operation: "statement.relation.link",
+        input: {
+          requestId: "proof-1-link",
+          relationType: "has-statement",
+          fromId: id,
+          toId: "<statementId>",
+          evidence: "<statementId>",
+        },
+      },
+    ],
+  });
+  return `Use graph.apply-evidence (the single atomic write path) to link a fresh source-grounded or owner-approved statement to ${target}: statement -> grounded-in -> entity/relations (${STATEMENT_ID_HINT}, or reuse an already confirmed statement ID). Example: ${example}.`;
+}
+
 async function fragmentGaps(state: ProofState, id: string, field: string, value: Row): Promise<WriteGap[]> {
   const verified = await verifiedFragmentSteps(state, id, field);
   const items = referenceItems(value[field]) ?? [];
@@ -135,7 +228,7 @@ async function fragmentGaps(state: ProofState, id: string, field: string, value:
       code: "unverified_evidence",
       entityId: id,
       field,
-      fix: `Link a fresh source-grounded or owner-approved statement to ${typeof step === "string" ? `${field} step ${step}` : field} before activation.`,
+      fix: fragmentFix(id, field, step),
     }));
 }
 
@@ -369,7 +462,7 @@ export async function validateEvidence(
   const gap = (entityId: string): WriteGap => ({
     code: "unverified_evidence",
     entityId,
-    fix: "Link a statement for this fact to a verified source using grounded-in before writing it.",
+    fix: `Use graph.apply-evidence (the single atomic write path): create statement -> link grounded-in to a verified source -> write entities/relations with evidence set to that statement ID (${STATEMENT_ID_HINT}, or reuse an already confirmed statement ID). Example: {"writes":[{"operation":"statement.upsert","input":{"requestId":"proof-1","name":"proof-1","page":"fill","section":null,"order":0,"text":"The source describes a service","language":"en","author":"agent","authorKind":"agent","availability":"available","support":"supported","acceptance":"proposed","freshness":"fresh","staleReason":null}},{"operation":"statement.relation.link","input":{"requestId":"proof-1-source","relationType":"grounded-in","fromId":"<statementId>","toId":"<sourceId>","evidence":{"source":"<source>","path":"<path>","commitSha":"<sha>","verifiedAt":"<iso-timestamp>","lineStart":1,"lineEnd":1,"digest":"<sha256>"}}},{"operation":"service.upsert","input":{"requestId":"proof-1-parent","name":"proof-1","evidence":"<statementId>"}}]}.`,
   });
   if (!rows.some((row) => needsEvidence(scope, row))) return gaps;
   const state: ProofState = { tx, rows: new Map(), at: Date.now() };

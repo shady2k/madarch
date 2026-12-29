@@ -383,7 +383,7 @@ void it("ALX-5582: implements and doc.adr-system compute matching edge ids from 
         ownerId: sys.value.entity.id,
         name: "Link feature",
         goal: "Connect feature to UC",
-        participants: JSON.stringify([{ id: "actor", label: "User" }]),
+        participants: JSON.stringify([{ id: "actor", label: "User", targetRef: sys.value.entity.id }]),
       })) as CreateRes;
       const adr = (await api.invoke("adr.create", {
         requestId: "a1",
@@ -566,7 +566,7 @@ void it("ALX-5582: implements endpoints reject mismatched pairs on use-case and 
         ownerId: sys.value.entity.id,
         name: "Link feature",
         goal: "Connect feature to UC",
-        participants: JSON.stringify([{ id: "actor", label: "User" }]),
+        participants: JSON.stringify([{ id: "actor", label: "User", targetRef: sys.value.entity.id }]),
       })) as CreateRes;
       const rs = (await api.invoke("runtime-scenario.create", {
         requestId: "rs1",

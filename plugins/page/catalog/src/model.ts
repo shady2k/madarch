@@ -1,5 +1,7 @@
-import { lookupLabel } from "@madarch/contract-i18n";
+import { localizeAuthoringGuide, type AuthoringGuideText } from "@madarch/contract-operations";
+import { localization, lookupLabel } from "@madarch/contract-i18n";
 import {
+  catalogTypeLocation,
   loadCollectionCounts,
   loadQueryHrefs,
   schemaPresentation,
@@ -47,6 +49,7 @@ export interface CatalogEntry {
   readonly openLabel: string;
   readonly section: string;
   readonly about: string;
+  readonly authoringGuide?: AuthoringGuideText;
   readonly count?: number;
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
@@ -179,10 +182,12 @@ async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<Rec
 
 function passportMeta(schema: Record<string, unknown> | undefined) {
   if (!schema) return {};
+  const authoringGuide = localizeAuthoringGuide(schema.authoringGuide, localization()?.language() ?? "en");
   const keyFields = stringItems(schema.key);
   const idPrefix = typeof schema.idPrefix === "string" ? schema.idPrefix : undefined;
   return {
     catalogSources: readCatalogSources(schema.catalogSources),
+    ...(authoringGuide ? { authoringGuide } : {}),
     ...(keyFields.length > 0 ? { keyFields } : {}),
     ...(idPrefix ? { idPrefix } : {}),
   };
@@ -447,4 +452,12 @@ export function formatAreaCounts(items: readonly CatalogEntry[]): string {
 
 export function entryHref(entry: CatalogEntry): string | undefined {
   return entry.pageId ? hashHref(entry.pageId) : entry.queryHref;
+}
+
+export function catalogTypeHref(
+  pages: UiComponentContext["pages"],
+  entry: Pick<CatalogEntry, "enabled" | "listOp"> | undefined,
+): string | undefined {
+  if (!entry?.enabled || !entry.listOp) return undefined;
+  return catalogTypeLocation(pages, entry.listOp)?.typeHref;
 }
