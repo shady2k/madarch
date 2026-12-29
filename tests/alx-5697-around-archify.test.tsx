@@ -4,9 +4,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { installLocalization } from "../packages/contracts/i18n/src/index.ts";
 import type { UiComponentContext, UiDiagramFrameProps, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
-import { renderArchifyDocument } from "../plugins/renderer/archify/src/engine.ts";
+import { archifyRenderer } from "../packages/contracts/renderer/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createArchify } from "../plugins/renderer/archify/src/index.ts";
 import {
   AROUND_GROUP_COLLAPSE_THRESHOLD,
+  buildAroundArchify,
   buildAroundDiagramEngines,
 } from "../plugins/page/object/src/around-diagram.ts";
 import { ObjectRelationsDiagram } from "../plugins/page/object/src/around.tsx";
@@ -185,37 +188,38 @@ test("buildAroundDiagramEngines collapses only overloaded groups above threshold
   }
 });
 
-test("renderArchifyDocument renders RU around graph with concrete entities", async () => {
+test("renderer.archify renders the role graph with long Russian relationship labels", async () => {
+  const kernel = createKernel({
+    plugins: [createArchify()],
+    grants: { archify: { read: [], provide: [archifyRenderer] } },
+  });
+  await kernel.start();
   installRuLocale();
   try {
-    const engines = buildAroundDiagramEngines("Оформление заказа", "Диаграмма связей", [
+    const source = buildAroundArchify("Владелец пространства", "Диаграмма связей", [
       {
         direction: "in",
         label: "Сценарии использования",
         count: 2,
-        relationLabel: "включает",
+        relationLabel: "Ответственный за подключение репозитория к рабочему пространству",
         items: [
-          { id: "product.use-case:uc-5", label: "UC-005 Подключить Git-репозиторий" },
-          { id: "product.use-case:uc-6", label: "UC-006 Заполнить граф" },
+          { id: "uc-5", label: "UC-005 Подключение репозитория" },
+          { id: "uc-6", label: "UC-006 Заполнение пространства" },
         ],
       },
-      {
-        direction: "out",
-        label: "Программные системы",
-        count: 1,
-        relationLabel: "относится к",
-        items: [{ id: "arch.system:madarch", label: "madarch" }],
-      },
     ]);
-    const archifyEngine = engines.find((e) => e.id === "archify");
-    assert.ok(archifyEngine);
-    const doc = JSON.parse(archifyEngine.source) as Record<string, unknown>;
-    const rendered = await renderArchifyDocument(doc);
-    assert.ok(rendered.svg?.includes("<svg"), "Archify renderer must produce SVG");
-    assert.ok(rendered.html.includes("Оформление заказа"));
-    assert.ok(rendered.html.includes("UC-005 Подключить Git-репозиторий"));
+    await kernel.use(archifyRenderer, async (service) => {
+      const rendered = await service.render({ format: "archify", source, timeoutMs: 5000 });
+      assert.equal(rendered.status, "ok", JSON.stringify(rendered.diagnostics));
+      assert.doesNotMatch(rendered.html ?? "", /data-diagram-error=['"]1['"]/);
+      assert.match(rendered.svg ?? "", /<svg\b/);
+      assert.match(rendered.svg ?? "", /Владелец пространства/);
+      assert.match(rendered.svg ?? "", /UC-005/);
+      assert.match(rendered.svg ?? "", /UC-006/);
+    });
   } finally {
     installLocalization(undefined);
+    await kernel.stop();
   }
 });
 

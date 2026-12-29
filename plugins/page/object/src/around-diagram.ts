@@ -20,15 +20,9 @@ export interface AroundDiagramGroup {
 
 export const AROUND_GROUP_COLLAPSE_THRESHOLD = 10;
 
-const NODE_WIDTH = 260;
-const NODE_HEIGHT = 64;
-const COL_STEP = 380;
-const ROW_STEP = 110;
-
 interface DiagramNode {
   readonly id: string;
   readonly label: string;
-  readonly side: "in" | "out";
 }
 
 interface DiagramEdge {
@@ -68,11 +62,11 @@ function buildDiagramGraph(groups: readonly AroundDiagramGroup[]): DiagramGraph 
   const edges: DiagramEdge[] = [];
   let nextNodeIndex = 0;
 
-  const ensureNode = (key: string, label: string, side: "in" | "out"): string => {
+  const ensureNode = (key: string, label: string): string => {
     const existing = nodeMap.get(key);
     if (existing) return existing.id;
     const id = `n${String(nextNodeIndex++)}`;
-    nodeMap.set(key, { id, label, side });
+    nodeMap.set(key, { id, label });
     return id;
   };
 
@@ -88,12 +82,12 @@ function buildDiagramGraph(groups: readonly AroundDiagramGroup[]): DiagramGraph 
     if (shouldExpandGroup(group)) {
       for (const item of group.items ?? []) {
         const label = item.label.trim() || item.id;
-        const nodeId = ensureNode(`item:${item.id}`, label, group.direction);
+        const nodeId = ensureNode(`item:${item.id}`, label);
         pushEdge(nodeId, group.direction, item.relationLabel ?? group.relationLabel);
       }
       continue;
     }
-    const nodeId = ensureNode(`group:${String(groupIndex)}`, groupLabel(group, numberFmt), group.direction);
+    const nodeId = ensureNode(`group:${String(groupIndex)}`, groupLabel(group, numberFmt));
     pushEdge(nodeId, group.direction, group.relationLabel);
   }
 
@@ -145,35 +139,12 @@ export function buildAroundLikeC4(title: string, groups: readonly AroundDiagramG
   ].join("\n");
 }
 
-function columnY(row: number, columnSize: number, maxRows: number): number {
-  const offset = ((maxRows - columnSize) * ROW_STEP) / 2;
-  return Math.round(offset + row * ROW_STEP);
-}
-
-function archifyNode(id: string, type: string, label: string, x: number, y: number): Record<string, unknown> {
-  return { id, type, label, pos: [x, y], size: [NODE_WIDTH, NODE_HEIGHT] };
-}
-
-function buildArchifyComponents(title: string, graph: DiagramGraph): Record<string, unknown>[] {
-  const incoming = graph.nodes.filter((node) => node.side === "in");
-  const outgoing = graph.nodes.filter((node) => node.side === "out");
-  const maxRows = Math.max(1, incoming.length, outgoing.length);
-  const centerX = incoming.length > 0 ? COL_STEP : 0;
-  const outgoingX = centerX + COL_STEP;
-  return [
-    archifyNode("center", "cloud", title, centerX, columnY(0, 1, maxRows)),
-    ...incoming.map((node, row) =>
-      archifyNode(node.id, "backend", node.label, 0, columnY(row, incoming.length, maxRows)),
-    ),
-    ...outgoing.map((node, row) =>
-      archifyNode(node.id, "backend", node.label, outgoingX, columnY(row, outgoing.length, maxRows)),
-    ),
-  ];
-}
-
 export function buildAroundArchify(title: string, diagramTitle: string, groups: readonly AroundDiagramGroup[]): string {
   const graph = buildDiagramGraph(groups);
-  const components = buildArchifyComponents(title, graph);
+  const components = [
+    { id: "center", type: "cloud", label: title },
+    ...graph.nodes.map(({ id, label }) => ({ id, type: "backend", label })),
+  ];
   const connections = graph.edges.map((edge) => ({
     id: edge.id,
     from: edge.direction === "out" ? "center" : edge.nodeId,
@@ -186,6 +157,7 @@ export function buildAroundArchify(title: string, diagramTitle: string, groups: 
     {
       schema_version: 1,
       diagram_type: "architecture",
+      layout: { mode: "auto" },
       meta: {
         title: diagramTitle,
         subtitle: t("around-diagram-subtitle", {
