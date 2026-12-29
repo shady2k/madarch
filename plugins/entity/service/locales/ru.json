@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
   "description": "Сервисы и точки входа",
   "field-frameworks": "Фреймворки",
   "field-language": "Язык",

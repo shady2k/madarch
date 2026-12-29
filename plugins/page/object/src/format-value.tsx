@@ -1,17 +1,35 @@
-import type { ReactElement } from "react";
-import type { JsonValue, UiComponentContext, UiInlineContentProps, UiStackProps } from "@madarch/contract-ui";
+import type { ReactElement, ReactNode } from "react";
+import {
+  targetHref,
+  type JsonValue,
+  type UiBadgeProps,
+  type UiButtonProps,
+  type UiCodeFrameProps,
+  type UiComponentContext,
+  type UiInlineContentProps,
+  type UiDefinitionListProps,
+  type UiStackProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
+import { readableRelationTarget } from "./relations.ts";
 
-export function safeText(value: JsonValue): string {
+function isPlainObject(value: unknown): value is Record<string, JsonValue> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export function safeText(value: JsonValue, columnLabel?: (key: string) => string): string {
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   if (value === null) return "—";
-  if (Array.isArray(value)) return value.map((v: JsonValue) => safeText(v)).join(", ");
-  return t("unavailable");
+  if (Array.isArray(value)) return value.map((v: JsonValue) => safeText(v, columnLabel)).join(", ");
+  const entries = Object.entries(value)
+    .filter(([, v]) => v !== null && v !== "")
+    .map(([k, v]) => `${columnLabel ? columnLabel(k) : k}: ${safeText(v, columnLabel)}`);
+  return entries.length ? entries.join(" · ") : "—";
 }
 
 function renderReading(context: UiComponentContext, format: string, source: string): ReactElement {
-  if (context.hasReactComponent?.("ui.reading-content")) {
+  if (context.rendererFormats?.has(format) !== false && context.hasReactComponent?.("ui.reading-content")) {
     const ReadingContent = context.component("ui.reading-content");
     return <ReadingContent source={source} format={format} />;
   }
@@ -27,21 +45,30 @@ function renderMarkdown(
   format: string,
   source: string,
   title: string | undefined,
+  titleAction?: ReactNode,
 ): ReactElement {
-  const reading = renderReading(context, format, source);
+  return withSectionTitle(context, renderReading(context, format, source), title, titleAction);
+}
+
+function withSectionTitle(
+  context: UiComponentContext,
+  reading: ReactElement,
+  title: string | undefined,
+  titleAction?: ReactNode,
+): ReactElement {
   if (!title || (context.hasReactComponent && !context.hasReactComponent("ui.page-header"))) return reading;
   const PageHeader = context.component("ui.page-header");
   const Stack = context.hasReactComponent?.("ui.stack") ? context.component<UiStackProps>("ui.stack") : undefined;
   if (Stack)
     return (
       <Stack gap={1.5}>
-        <PageHeader variant="section" title={title} />
+        <PageHeader variant="section" title={title} actions={titleAction} />
         {reading}
       </Stack>
     );
   return (
     <section className="flex flex-col gap-1.5">
-      <PageHeader variant="section" title={title} />
+      <PageHeader variant="section" title={title} actions={titleAction} />
       {reading}
     </section>
   );
@@ -58,36 +85,610 @@ function checkComponent(
   return false;
 }
 
-export function FormatValue({
+function parseJsonArray(source: string): readonly Record<string, unknown>[] | undefined {
+  try {
+    const parsed: unknown = JSON.parse(source);
+    if (!Array.isArray(parsed)) return undefined;
+    return parsed.filter(
+      (item): item is Record<string, unknown> => item !== null && typeof item === "object" && !Array.isArray(item),
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+function stringField(row: Record<string, unknown>, key: string): string {
+  const val = row[key];
+  return typeof val === "string" ? val : "";
+}
+
+function escapeMdText(value: string): string {
+  return value.replaceAll("\n", " ").trim();
+}
+
+interface ParticipantEntry {
+  readonly id: string;
+  readonly label: string;
+  readonly targetRef?: string;
+  readonly note?: string;
+}
+
+interface ResolvedTarget {
+  readonly href: string;
+  readonly badge?: string;
+  readonly entityLabel?: string;
+}
+
+function collectionForKind(context: UiComponentContext, entityKind: string) {
+  return context.operations.find((op) => op.entityKind === entityKind && op.collection)?.collection;
+}
+
+function resolveTarget(context: UiComponentContext, targetRef: string | undefined): ResolvedTarget | undefined {
+  const ref = targetRef ? readableRelationTarget(context.operations, targetRef) : undefined;
+  if (!ref) return undefined;
+  const collection = collectionForKind(context, ref.entityKind);
+  const entityLabel = collection?.label;
+  const badge = collection?.idPrefix ?? entityLabel;
+  return {
+    href: targetHref({ kind: "object", ref }),
+    ...(badge ? { badge } : {}),
+    ...(entityLabel ? { entityLabel } : {}),
+  };
+}
+
+function parseParticipantRows(source: JsonValue | undefined): readonly Record<string, unknown>[] {
+  if (typeof source === "string") return parseJsonArray(source) ?? [];
+  if (!Array.isArray(source)) return [];
+  return source.filter(
+    (item): item is Record<string, unknown> => item !== null && typeof item === "object" && !Array.isArray(item),
+  );
+}
+
+function participantIndex(source: JsonValue | undefined): ReadonlyMap<string, ParticipantEntry> {
+  const map = new Map<string, ParticipantEntry>();
+  for (const row of parseParticipantRows(source)) {
+    const id = stringField(row, "id");
+    const label = stringField(row, "label");
+    if (!id || !label) continue;
+    const targetRef = stringField(row, "targetRef");
+    const note = stringField(row, "note");
+    map.set(id, {
+      id,
+      label,
+      ...(targetRef ? { targetRef } : {}),
+      ...(note ? { note } : {}),
+    });
+  }
+  return map;
+}
+
+function renderTargetAnchor(context: UiComponentContext, href: string, label: string): ReactElement {
+  if (context.hasReactComponent?.("ui.button") === false) {
+    return <span className="text-ink">{label}</span>;
+  }
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <Button variant="link" size="content" href={href}>
+      {label}
+    </Button>
+  );
+}
+
+function renderTargetBadge(context: UiComponentContext, badge: string | undefined, show: boolean): ReactElement | null {
+  if (!show || !badge || context.hasReactComponent?.("ui.badge") === false) return null;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return <Badge variant="outline">{badge}</Badge>;
+}
+
+function TargetLink({
   context,
-  format,
-  value,
-  title,
-  strict,
-  onMissingComponent,
+  label,
+  targetRef,
+  showBadge = false,
 }: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+  readonly targetRef?: string | undefined;
+  readonly showBadge?: boolean;
+}): ReactElement {
+  const target = resolveTarget(context, targetRef);
+  if (!target) return <span className="text-ink">{label}</span>;
+  return (
+    <span className="inline-flex min-w-0 items-baseline gap-1.5">
+      {renderTargetBadge(context, target.badge, showBadge)}
+      {renderTargetAnchor(context, target.href, label)}
+    </span>
+  );
+}
+
+function formatLabelListMarkdown(source: string): string | undefined {
+  const rows = parseJsonArray(source);
+  if (!rows?.length) return undefined;
+  const lines = rows.flatMap((row) => {
+    const label = escapeMdText(stringField(row, "label"));
+    if (!label) return [];
+    const note = escapeMdText(stringField(row, "note"));
+    return [note ? `- **${label}** — ${note}` : `- ${label}`];
+  });
+  return lines.length ? lines.join("\n") : undefined;
+}
+
+function stepOrder(row: Record<string, unknown>): number {
+  return typeof row["order"] === "number" ? row["order"] : 0;
+}
+
+function participantName(id: string, participants: ReadonlyMap<string, ParticipantEntry>): string {
+  return id ? (participants.get(id)?.label ?? id) : "";
+}
+
+function stepActorsLabel(
+  row: Record<string, unknown>,
+  participants: ReadonlyMap<string, ParticipantEntry>,
+): string | undefined {
+  const parts = [
+    participantName(stringField(row, "from"), participants),
+    participantName(stringField(row, "to"), participants),
+  ].filter(Boolean);
+  return parts.length ? parts.join(" → ") : undefined;
+}
+
+function formatStepLine(
+  row: Record<string, unknown>,
+  index: number,
+  participants: ReadonlyMap<string, ParticipantEntry>,
+): string[] {
+  const label = escapeMdText(stringField(row, "label"));
+  if (!label) return [];
+  const note = escapeMdText(stringField(row, "note"));
+  const actors = stepActorsLabel(row, participants);
+  const head = actors ? `${actors}: ${label}` : label;
+  return [`${String(index + 1)}. ${head}${note ? ` — ${note}` : ""}`];
+}
+
+function formatStepListMarkdown(
+  source: string,
+  participants: ReadonlyMap<string, ParticipantEntry>,
+): string | undefined {
+  const rows = parseJsonArray(source);
+  if (!rows?.length) return undefined;
+  const sorted = [...rows].sort((a, b) => stepOrder(a) - stepOrder(b));
+  const lines = sorted.flatMap((row, idx) => formatStepLine(row, idx, participants));
+  return lines.length ? lines.join("\n") : undefined;
+}
+
+function LabelListView({
+  context,
+  rows,
+}: {
+  readonly context: UiComponentContext;
+  readonly rows: readonly Record<string, unknown>[];
+}): ReactElement {
+  return (
+    <ul className="record-labels m-0 flex list-none flex-col gap-1.5 p-0" data-slot="record-labels">
+      {rows.map((row, index) => {
+        const id = stringField(row, "id");
+        const label = stringField(row, "label");
+        if (!label) return null;
+        const note = stringField(row, "note");
+        const targetRef = stringField(row, "targetRef");
+        return (
+          <li key={id || index} className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-small">
+            <TargetLink context={context} label={label} targetRef={targetRef || undefined} showBadge />
+            {note ? <span className="text-muted">— {note}</span> : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function hasAnyTargetRef(rows: readonly Record<string, unknown>[]): boolean {
+  return rows.some((row) => Boolean(stringField(row, "targetRef")));
+}
+
+function canRenderInteractiveLabels(context: UiComponentContext, rows: readonly Record<string, unknown>[]): boolean {
+  return hasAnyTargetRef(rows) || context.hasReactComponent?.("ui.button") === true;
+}
+
+function renderStructuredList(
+  context: UiComponentContext,
+  format: string,
+  rows: readonly Record<string, unknown>[],
+  title: string | undefined,
+  onStep: ((id: string, order: number) => void) | undefined,
+  activeStep: string | undefined,
+  titleAction: ReactNode,
+  participants: ReadonlyMap<string, ParticipantEntry>,
+): ReactElement | undefined {
+  if (format === "step-list" && onStep) {
+    const view = (
+      <SelectableSteps
+        context={context}
+        rows={rows}
+        participants={participants}
+        onStep={onStep}
+        activeStep={activeStep}
+      />
+    );
+    return withSectionTitle(context, view, title);
+  }
+  if (format === "label-list" && canRenderInteractiveLabels(context, rows)) {
+    return withSectionTitle(context, <LabelListView context={context} rows={rows} />, title, titleAction);
+  }
+  return undefined;
+}
+
+function renderListValue(
+  context: UiComponentContext,
+  format: string,
+  source: string,
+  title: string | undefined,
+  onStep?: (id: string, order: number) => void,
+  activeStep?: string,
+  titleAction?: ReactNode,
+  participants: ReadonlyMap<string, ParticipantEntry> = new Map(),
+): ReactElement {
+  const rows = parseJsonArray(source);
+  const structured = rows?.length
+    ? renderStructuredList(context, format, rows, title, onStep, activeStep, titleAction, participants)
+    : undefined;
+  if (structured) return structured;
+  const md = format === "label-list" ? formatLabelListMarkdown(source) : formatStepListMarkdown(source, participants);
+  return renderMarkdown(context, "markdown", md ?? source, title, titleAction);
+}
+
+const EMBEDDED_FORMATS = ["mermaid", "archify", "likec4", "sequence"] as const;
+type EmbeddedFormat = (typeof EMBEDDED_FORMATS)[number];
+
+function isEmbeddedFormat(format: string): format is EmbeddedFormat {
+  return EMBEDDED_FORMATS.some((candidate) => candidate === format);
+}
+
+function renderEmbeddedValue(
+  context: UiComponentContext,
+  format: EmbeddedFormat,
+  source: string,
+  title: string | undefined,
+  strict: boolean | undefined,
+  onMissingComponent?: (reason: string) => void,
+  titleAction?: ReactNode,
+): ReactElement {
+  const componentId = format === "sequence" ? "ui.sequence-view" : "ui.diagram-frame";
+  if (!checkComponent(context, componentId, strict, onMissingComponent)) {
+    return withSectionTitle(context, <p className="m-0 text-small text-muted">{source}</p>, title, titleAction);
+  }
+  const Comp = context.component(componentId);
+  const hasSectionHeader =
+    Boolean(title) && (!context.hasReactComponent || context.hasReactComponent("ui.page-header"));
+  const frame =
+    format !== "sequence" ? (
+      <Comp title={title ?? t("body")} hideTitle={hasSectionHeader} format={format} source={source} />
+    ) : (
+      <Comp source={source} />
+    );
+  return withSectionTitle(context, frame, title, titleAction);
+}
+
+function sequenceList(
+  context: UiComponentContext,
+  list: ReactElement,
+  participants: JsonValue | undefined,
+  steps: string,
+) {
+  if (participants === undefined || !context.hasReactComponent?.("ui.sequence-view")) return list;
+  const Sequence = context.component("ui.sequence-view");
+  return (
+    <Sequence participants={participants} steps={steps}>
+      {list}
+    </Sequence>
+  );
+}
+
+function recordCell(value: unknown, columnLabel?: (key: string) => string): string {
+  if (typeof value === "boolean") return t(value ? "record-yes" : "record-no");
+  if (Array.isArray(value))
+    return (value as unknown[])
+      .map((v) => recordCell(v, columnLabel))
+      .filter(Boolean)
+      .join(", ");
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (isPlainObject(value)) {
+    return Object.entries(value)
+      .map(([key, val]) => [key, recordCell(val, columnLabel)] as const)
+      .filter(([, text]) => text !== "")
+      .map(([key, text]) => `${columnLabel ? columnLabel(key) : key}: ${text}`)
+      .join(" · ");
+  }
+  return "";
+}
+function recordRows(value: JsonValue, columnLabel?: (key: string) => string): Record<string, string>[] {
+  const rows: readonly unknown[] = Array.isArray(value) ? value : isPlainObject(value) ? [value] : [];
+  return rows.flatMap((row) =>
+    isPlainObject(row)
+      ? [Object.fromEntries(Object.entries(row).map(([key, val]) => [key, recordCell(val, columnLabel)]))]
+      : [],
+  );
+}
+export function renderRecordList(
+  context: UiComponentContext,
+  value: JsonValue,
+  title?: string,
+  columnLabel?: (key: string) => string,
+  titleAction?: ReactNode,
+): ReactElement {
+  const rows = recordRows(value, columnLabel);
+  const DefinitionList = context.component<UiDefinitionListProps>("ui.definition-list");
+  const Stack = context.hasReactComponent?.("ui.stack") ? context.component<UiStackProps>("ui.stack") : undefined;
+  const body = rows.map((row, index) => (
+    <DefinitionList
+      key={index}
+      variant="compact"
+      items={Object.entries(row)
+        .filter(([, val]) => val !== "")
+        .map(([key, val]) => ({ id: key, label: columnLabel?.(key) ?? key, value: val }))}
+    />
+  ));
+  const content = Stack ? <Stack gap={1.5}>{body}</Stack> : <div className="flex flex-col gap-1.5">{body}</div>;
+  return withSectionTitle(context, content, title, titleAction);
+}
+
+const isRecordValue = (value: JsonValue): boolean =>
+  isPlainObject(value) || (Array.isArray(value) && value.length > 0 && value.every(isPlainObject));
+
+const isRecordList = (format: string, value: JsonValue, context: UiComponentContext) =>
+  context.hasReactComponent?.("ui.definition-list") === true &&
+  (format === "record-list" || (format !== "label-list" && format !== "step-list" && isRecordValue(value)));
+
+interface FormatValueProps {
   readonly context: UiComponentContext;
   readonly format: string;
   readonly value: JsonValue;
   readonly title?: string;
+  readonly titleAction?: ReactNode;
+  readonly language?: string | undefined;
   readonly strict?: boolean;
+  readonly onStep?: ((id: string, order: number) => void) | undefined;
+  readonly activeStep?: string | undefined;
+  readonly columnLabel?: (key: string) => string;
+  readonly sequenceParticipants?: JsonValue | undefined;
   readonly onMissingComponent?: (reason: string) => void;
+}
+
+function renderCodeValue(
+  context: UiComponentContext,
+  source: string,
+  title: string | undefined,
+  language: string | undefined,
+  strict: boolean | undefined,
+  onMissingComponent?: (reason: string) => void,
+): ReactElement {
+  if (
+    !checkComponent(context, "ui.code-frame", strict, onMissingComponent) ||
+    context.hasReactComponent?.("ui.code-frame") === false
+  ) {
+    return withSectionTitle(context, renderReading(context, "plain", source), title);
+  }
+  const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
+  return (
+    <CodeFrame code={source} title={title ?? t("body")} copy={source} lineNumbers {...(language ? { language } : {})} />
+  );
+}
+
+export function FormatValue(p: FormatValueProps): ReactElement {
+  const { context, format, value, title, titleAction, language, strict, onMissingComponent, columnLabel } = p;
+  if (isRecordList(format, value, context)) return renderRecordList(context, value, title, columnLabel, titleAction);
+  const source = typeof value === "string" ? value : safeText(value, columnLabel);
+  if (format === "code") return renderCodeValue(context, source, title, language, strict, onMissingComponent);
+  if (isEmbeddedFormat(format)) {
+    return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent, titleAction);
+  }
+  if (format === "label-list" || format === "step-list") return renderSequenceListValue({ ...p, source });
+  return renderMarkdown(context, format, source, title, titleAction);
+}
+
+function stepText(row: Record<string, unknown>): string {
+  const label = stringField(row, "label");
+  const note = stringField(row, "note");
+  return note ? `${label} — ${note}` : label;
+}
+
+function renderSequenceListValue(p: {
+  readonly context: UiComponentContext;
+  readonly format: string;
+  readonly source: string;
+  readonly title?: string | undefined;
+  readonly onStep?: ((id: string, order: number) => void) | undefined;
+  readonly activeStep?: string | undefined;
+  readonly titleAction?: ReactNode;
+  readonly sequenceParticipants?: JsonValue | undefined;
 }): ReactElement {
-  const source = typeof value === "string" ? value : safeText(value);
-  if (format === "mermaid") {
-    if (!checkComponent(context, "ui.diagram-frame", strict, onMissingComponent)) {
-      return <p className="m-0 text-small text-muted">{source}</p>;
-    }
-    const DiagramFrame = context.component("ui.diagram-frame");
-    return <DiagramFrame title={title ?? t("body")} format={format} source={source} />;
-  }
-  if (format === "sequence") {
-    if (!checkComponent(context, "ui.sequence-view", strict, onMissingComponent)) {
-      return <p className="m-0 text-small text-muted">{source}</p>;
-    }
-    const SequenceView = context.component("ui.sequence-view");
-    return <SequenceView source={source} />;
-  }
-  if (format === "markdown") return renderMarkdown(context, format, source, title);
-  return renderReading(context, format, source);
+  const hasTabs = p.sequenceParticipants !== undefined && p.context.hasReactComponent?.("ui.sequence-view") === true;
+  const participants = participantIndex(p.sequenceParticipants);
+  const list = renderListValue(
+    p.context,
+    p.format,
+    p.source,
+    hasTabs ? undefined : p.title,
+    p.onStep,
+    p.activeStep,
+    p.titleAction,
+    participants,
+  );
+  return sequenceList(p.context, list, p.sequenceParticipants, p.source);
+}
+
+function hasTextSelection(): boolean {
+  return typeof window !== "undefined" && Boolean(window.getSelection()?.toString());
+}
+
+function ActorRefLink({
+  context,
+  id,
+  participants,
+}: {
+  readonly context: UiComponentContext;
+  readonly id: string;
+  readonly participants: ReadonlyMap<string, ParticipantEntry>;
+}): ReactElement {
+  const entry = participants.get(id);
+  const targetRef = entry?.targetRef;
+  return (
+    <TargetLink context={context} label={entry?.label ?? id} targetRef={targetRef} showBadge={Boolean(targetRef)} />
+  );
+}
+
+function StepActors({
+  context,
+  fromId,
+  toId,
+  participants,
+}: {
+  readonly context: UiComponentContext;
+  readonly fromId: string;
+  readonly toId: string;
+  readonly participants: ReadonlyMap<string, ParticipantEntry>;
+}): ReactElement | null {
+  if (!fromId && !toId) return null;
+  return (
+    <span className="inline-flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+      {fromId ? <ActorRefLink context={context} id={fromId} participants={participants} /> : null}
+      {fromId && toId ? <span aria-hidden="true">→</span> : null}
+      {toId ? <ActorRefLink context={context} id={toId} participants={participants} /> : null}
+    </span>
+  );
+}
+
+function isActorTarget(
+  targetRef: string,
+  fromId: string,
+  toId: string,
+  participants: ReadonlyMap<string, ParticipantEntry>,
+): boolean {
+  if (!targetRef) return false;
+  return participants.get(fromId)?.targetRef === targetRef || participants.get(toId)?.targetRef === targetRef;
+}
+
+function extraStepTarget(
+  context: UiComponentContext,
+  row: Record<string, unknown>,
+  fromId: string,
+  toId: string,
+  participants: ReadonlyMap<string, ParticipantEntry>,
+): { readonly ref: string; readonly target: ResolvedTarget } | undefined {
+  const targetRef = stringField(row, "targetRef");
+  if (!targetRef || isActorTarget(targetRef, fromId, toId, participants)) return undefined;
+  const target = resolveTarget(context, targetRef);
+  return target ? { ref: targetRef, target } : undefined;
+}
+
+function StepMeta({
+  context,
+  row,
+  participants,
+}: {
+  readonly context: UiComponentContext;
+  readonly row: Record<string, unknown>;
+  readonly participants: ReadonlyMap<string, ParticipantEntry>;
+}): ReactElement | null {
+  const fromId = stringField(row, "from");
+  const toId = stringField(row, "to");
+  const extra = extraStepTarget(context, row, fromId, toId, participants);
+  if (!fromId && !toId && !extra) return null;
+  return (
+    <div className="record-step-meta flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-small text-muted">
+      <StepActors context={context} fromId={fromId} toId={toId} participants={participants} />
+      {extra ? (
+        <TargetLink
+          context={context}
+          label={extra.target.entityLabel ?? extra.ref}
+          targetRef={extra.ref}
+          showBadge={Boolean(extra.target.badge && extra.target.badge !== extra.target.entityLabel)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+interface StepRowProps {
+  readonly context: UiComponentContext;
+  readonly row: Record<string, unknown>;
+  readonly participants: ReadonlyMap<string, ParticipantEntry>;
+  readonly id: string;
+  readonly order: number;
+  readonly text: string;
+  readonly active: boolean;
+  readonly onStep: (id: string, order: number) => void;
+}
+
+function StepRow({ context, row, participants, id, order, text, active, onStep }: StepRowProps): ReactElement {
+  const inner = (
+    <>
+      <span className="record-step-number" aria-hidden="true">
+        {String(order)}.
+      </span>
+      <span className="record-step-text">{text}</span>
+    </>
+  );
+  const meta = <StepMeta context={context} row={row} participants={participants} />;
+  if (!id)
+    return (
+      <li>
+        <div className="record-step-row">{inner}</div>
+        {meta}
+      </li>
+    );
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <li data-current={active ? "step" : undefined}>
+      <Button
+        variant="ghost"
+        size="content"
+        selectable
+        className="record-step-row"
+        {...(active ? { "aria-current": "step" as const } : {})}
+        onClick={() => {
+          if (!hasTextSelection()) onStep(id, order);
+        }}
+      >
+        {inner}
+      </Button>
+      {meta}
+    </li>
+  );
+}
+
+function SelectableSteps({
+  context,
+  rows,
+  participants,
+  onStep,
+  activeStep,
+}: {
+  readonly context: UiComponentContext;
+  readonly rows: readonly Record<string, unknown>[];
+  readonly participants: ReadonlyMap<string, ParticipantEntry>;
+  readonly onStep: (id: string, order: number) => void;
+  readonly activeStep?: string | undefined;
+}): ReactElement {
+  const sorted = [...rows].sort((a, b) => stepOrder(a) - stepOrder(b));
+  return (
+    <ol data-slot="record-steps">
+      {sorted.map((row, index) => {
+        const id = stringField(row, "id");
+        return (
+          <StepRow
+            key={id || index}
+            context={context}
+            row={row}
+            participants={participants}
+            id={id}
+            order={index + 1}
+            text={stepText(row)}
+            active={Boolean(id && id === activeStep)}
+            onStep={onStep}
+          />
+        );
+      })}
+    </ol>
+  );
 }

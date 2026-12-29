@@ -17,6 +17,7 @@ const lookup = createComponentLookup(
     ["ui.form", { render: FormPlugin, framework: "react" }],
     ["ui.field-label", { render: FormPlugin, framework: "react" }],
     ["ui.form-actions", { render: FormPlugin, framework: "react" }],
+    ["ui.form-layout", { render: FormPlugin, framework: "react" }],
   ]),
 );
 
@@ -70,6 +71,23 @@ void test("ui.form keeps its UI Kit hook and ui.button carries the button class"
   assert.ok(button.classList.contains("ui-button"));
 });
 
+void test("ui.form embedded and field-action layout expose their UI Kit hooks", () => {
+  const form = mount("ui.form", { embedded: true, children: "fields" }).querySelector("form.ui-form");
+  assert.ok(form);
+  assert.ok(form.classList.contains("ui-form-embedded"));
+  assert.equal(form.classList.contains("my-4"), false);
+  const layout = mount("ui.form-layout", { variant: "field-action", children: "row" }).querySelector(".ui-form-layout");
+  assert.ok(layout);
+  assert.equal(layout.getAttribute("data-variant"), "field-action");
+  const button = mount(
+    "ui.button",
+    { size: "field", children: "Verify" },
+    ButtonPlugin as UiReactComponent,
+  ).querySelector("button[data-size=field]");
+  assert.ok(button);
+  assert.match(button.className, /h-\[var\(--control-page\)\]/);
+});
+
 void test("theme CSS guarantees button spacing and responsive form actions", () => {
   const css = fs.readFileSync("plugins/ui/theme-default/src/styles/index.css", "utf8");
   assert.match(
@@ -81,4 +99,13 @@ void test("theme CSS guarantees button spacing and responsive form actions", () 
   assert.match(css, /:where\([\s\S]*\[role="group"\][\s\S]*\.ui-button \+ \.ui-button[\s\S]*margin-inline-start:\s*0/);
   assert.match(css, /@media \(max-width: 440px\)\s*\{[\s\S]*?\.ui-form-actions\s*\{[^}]*flex-direction:\s*column/s);
   assert.match(css, /@container \(max-width: 440px\)\s*\{[\s\S]*?\.ui-form-actions\s*\{[^}]*flex-direction:\s*column/s);
+  assert.match(
+    css,
+    /\.ui-form-layout\[data-variant="field-action"\]\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto/s,
+  );
+  assert.match(
+    css,
+    /@container \(max-width: 560px\)\s*\{[\s\S]*?\.ui-form-layout\[data-variant="field-action"\]\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s,
+  );
+  assert.match(css, /\.ui-form\.ui-form-embedded\s*\{[^}]*max-width:\s*none/s);
 });

@@ -1,3 +1,5 @@
+import { entityId } from "../../packages/entity-runtime/src/index.ts";
+import { makeMdFixture } from "../fill-md-fixture.ts";
 import { withMcpProcess } from "../mcp.test.ts";
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -14,7 +16,7 @@ const payload = {
   identifier: "UC-1",
   name: "First flight",
   goal: "Book a flight",
-  participants: JSON.stringify([{ id: "traveller", label: "Traveller" }]),
+  participants: JSON.stringify([{ id: "traveller", label: "Traveller", targetRef: "role:traveller" }]),
   requestId: "create",
 };
 const parse = (raw: string): unknown => JSON.parse(raw);
@@ -38,6 +40,14 @@ async function pair(
   const prompt = await stream.read();
   const code = new TextDecoder().decode(prompt.value).match(/code: ([\w.-]+)/)?.[1];
   assert.ok(code);
+  const pending = await post(
+    "/api/operations/invoke?name=auth.pairing.pending",
+    {},
+    { cookie: auth, origin, "x-madarch-request": "invoke" },
+  );
+  assert.equal(pending.status, 200);
+  const snapshot = (await pending.json()) as { value: { code: string } };
+  assert.equal(snapshot.value.code, code);
   assert.equal((await post("/api/pairing/approve", { code }, { origin })).status, 403);
   assert.equal((await post("/api/pairing/approve", { code }, { cookie: auth })).status, 403);
   assert.equal(
@@ -47,19 +57,109 @@ async function pair(
   assert.equal((await post("/api/pairing/approve", { code, name: "Test CLI" }, { origin, cookie: auth })).status, 200);
   assert.equal(await pairing.exited, 0);
 }
-async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: string, env: NodeJS.ProcessEnv) {
-  const descriptions = await call(["list"]);
-  assert.ok(
-    Array.isArray(descriptions) &&
-      descriptions.includes("use-case.delete") &&
-      !descriptions.includes("workspace.create"),
-  );
-  const made = (await call(["invoke", "use-case.create", JSON.stringify({ ...payload, ownerId })])) as {
-    value: { entity: { id: string; version: number } };
+function assertEvidenceRefusal(result: unknown) {
+  const refusal = result as { outcome?: string; gaps?: { code: string }[] };
+  assert.equal(refusal.outcome, "rolled_back", JSON.stringify(result));
+  assert.equal(refusal.gaps?.[0]?.code, "unverified_evidence");
+}
+
+async function verifyEvidenceIntake(call: (args: string[]) => Promise<unknown>, env: NodeJS.ProcessEnv) {
+  const name = "service.upsert";
+  const input = { name: "Unsupported service", requestId: "unsupported-cli" };
+  assertEvidenceRefusal(await call(["invoke", name, JSON.stringify(input)]));
+  const write = { operation: name, input: { ...input, evidence: "@local:proof:statement" } };
+  const batchName = "graph.apply-evidence";
+  const batch = { writes: [write] };
+  const expected = {
+    outcome: "rolled_back",
+    failure: { index: 0, operation: name, code: "unresolved_local_reference" },
   };
-  const { id, version } = made.value.entity;
-  assert.ok(await call(["ls", "--json"]));
-  assert.ok(await call(["show", id, "--json"]));
+  assert.deepEqual(await call(["invoke", batchName, JSON.stringify(batch)]), expected);
+  await withMcpProcess([binary], env, async (request) => {
+    const invoke = async (name: string, input: object) => {
+      const result = await request("tools/call", { name: "operations.invoke", arguments: { name, input } });
+      return (result as { structuredContent?: unknown }).structuredContent;
+    };
+    assertEvidenceRefusal(await invoke(name, { ...input, requestId: "unsupported-mcp" }));
+    assert.deepEqual(await invoke(batchName, batch), expected);
+  });
+}
+async function seedSourceEvidence(post: Post, auth: string) {
+  const invoke = async (name: string, input: unknown) => {
+    const res = await post(`/api/operations/invoke?name=${name}`, input, {
+      cookie: auth,
+      origin,
+      "x-madarch-request": "invoke",
+    });
+    assert.equal(res.status, 200, `${name}: ${await res.clone().text()}`);
+    return ((await res.json()) as { value: unknown }).value;
+  };
+  await invoke("fill.run", { source: { kind: "git-repo", revision: "HEAD" } });
+  const search = (await invoke("graph.search", { type: "symbol", fields: { name: "search" } })) as {
+    items: Array<{ id: string }>;
+  };
+  const sourceId = search.items[0]?.id;
+  assert.ok(sourceId, "expected seeded source symbol");
+  const found = (await invoke("graph.text", { id: sourceId, lineStart: 1, lineEnd: 1 })) as {
+    text: string;
+    evidence: Record<string, unknown>;
+  };
+  return {
+    sourceId,
+    evidence: {
+      source: found.evidence["source"],
+      path: found.evidence["path"],
+      commitSha: found.evidence["commitSha"],
+      verifiedAt: found.evidence["verifiedAt"],
+      lineStart: found.evidence["lineStart"],
+      lineEnd: found.evidence["lineStart"],
+      digest: new Bun.CryptoHasher("sha256").update(found.text).digest("hex"),
+    },
+  };
+}
+function statementWrites(name: string, statementId: string, sourceId: string, evidence: object) {
+  return [
+    {
+      operation: "statement.upsert",
+      input: {
+        requestId: "statement-flight",
+        name,
+        page: "fill",
+        section: null,
+        order: 0,
+        text: "Traveller books a flight",
+        language: "en",
+        author: "cli",
+        authorKind: "agent",
+        availability: "available",
+        support: "supported",
+        acceptance: "proposed",
+        freshness: "fresh",
+        staleReason: null,
+      },
+    },
+    {
+      operation: "statement.relation.link",
+      input: {
+        requestId: "statement-flight-ground",
+        relationType: "grounded-in",
+        fromId: statementId,
+        toId: sourceId,
+        evidence,
+      },
+    },
+  ];
+}
+async function groundStatement(call: (args: string[]) => Promise<unknown>, post: Post, auth: string) {
+  const { sourceId, evidence } = await seedSourceEvidence(post, auth);
+  const name = "First flight";
+  const statementId = await entityId("statement", [name, null]);
+  const writes = statementWrites(name, statementId, sourceId, evidence);
+  const batch = (await call(["invoke", "graph.apply-evidence", JSON.stringify({ writes })])) as { outcome: string };
+  assert.equal(batch.outcome, "committed", JSON.stringify(batch));
+  return statementId;
+}
+async function deleteViaMcp(env: NodeJS.ProcessEnv, id: string, version: number) {
   await withMcpProcess([binary], env, async (request) => {
     const result = await request("tools/call", {
       name: "operations.invoke",
@@ -71,6 +171,42 @@ async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: s
       JSON.stringify(result),
     );
   });
+}
+async function verifyCrud(
+  call: (args: string[]) => Promise<unknown>,
+  ownerId: string,
+  post: Post,
+  auth: string,
+  env: NodeJS.ProcessEnv,
+) {
+  const { operations: descriptions } = (await call(["list", "--prefix", "use-case."])) as { operations: string[] };
+  const { operations: systemOps } = (await call(["list", "--prefix", "software-system."])) as { operations: string[] };
+  assert.ok(
+    Array.isArray(descriptions) &&
+      descriptions.includes("use-case.delete") &&
+      Array.isArray(systemOps) &&
+      systemOps.includes("software-system.list") &&
+      !descriptions.includes("workspace.create"),
+  );
+  const systems = (await call(["invoke", "software-system.list", "{}"])) as { items: Array<{ id: string }> };
+  assert.ok(systems.items.some(({ id }) => id === ownerId));
+  const statementId = await groundStatement(call, post, auth);
+  const made = (await call([
+    "invoke",
+    "use-case.create",
+    JSON.stringify({
+      ...payload,
+      ownerId,
+      evidence: statementId,
+      participants: JSON.stringify([{ id: "traveller", label: "Traveller", targetRef: ownerId }]),
+    }),
+  ])) as {
+    value: { entity: { id: string; version: number } };
+  };
+  const { id, version } = made.value.entity;
+  assert.ok(await call(["ls", "--json"]));
+  assert.ok(await call(["show", id, "--json"]));
+  await deleteViaMcp(env, id, version);
   assert.equal(await call(["invoke", "use-case.get", JSON.stringify({ id })]), null);
 }
 async function rePair(
@@ -154,7 +290,13 @@ async function verifyRevocation(post: Post, auth: string, machine: Record<string
   assert.equal((await fetch(origin + "/api/operations", { headers: machine })).status, 401);
   assert.equal(await auditAgent(post, auth), actorId);
 }
-async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
+async function verifyMissingOwner(env: NodeJS.ProcessEnv) {
+  const invalid = pairCommand(env, ["invoke", "use-case.create", JSON.stringify(payload)]);
+  const diagnostic = await new Response(invalid.stdout).text();
+  assert.equal(await invalid.exited, 1);
+  assert.deepEqual(parse(diagnostic), { error: "Invalid input: ownerId is required" });
+}
+async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post, evidenceOnly: boolean) {
   const command = (args: string[]) => pairCommand(env, args);
   const call = async (args: string[]) => {
     const proc = command(args);
@@ -178,7 +320,9 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const machine = { authorization: `Bearer ${second}`, "x-madarch-request": "invoke" };
   assert.equal((await post("/api/operations/invoke?name=workspace.create", { name: "Denied" }, machine)).status, 404);
   await pairMcp(env, auth, post);
-  await verifyCrud(call, await createSystem(post, auth), env);
+  if (evidenceOnly) return verifyEvidenceIntake(call, env);
+  await verifyMissingOwner(env);
+  await verifyCrud(call, await createSystem(post, auth), post, auth, env);
   await verifyRevocation(post, auth, machine);
   assert.equal(
     (
@@ -218,8 +362,9 @@ async function ownerLogin(approval: string | undefined, post: Post) {
   );
   return auth;
 }
-async function verifyPairing(approval: string | undefined) {
+async function verifyPairing(approval: string | undefined, evidenceOnly = false) {
   const root = mkdtempSync(join(tmpdir(), "madarch-pairing-"));
+  const fixture = approval === undefined ? makeMdFixture() : undefined;
   const env = {
     ...process.env,
     MADARCH_HOME: root,
@@ -229,6 +374,7 @@ async function verifyPairing(approval: string | undefined) {
     MADARCH_WEB_HOST: hostname,
     MADARCH_ALLOW_INSECURE_HTTP: undefined,
     MADARCH_WEB_ORIGIN: origin,
+    ...(fixture ? { MADARCH_FILL_SOURCE_ROOT: fixture.dir } : {}),
   };
   const server = Bun.spawn([binary, "serve", "--no-open"], {
     env: { ...env, MADARCH_PG_URL: db },
@@ -243,10 +389,11 @@ async function verifyPairing(approval: string | undefined) {
     });
   try {
     const auth = await ownerLogin(approval, post);
-    if (approval === undefined) await verifyServer(env, auth, post);
+    if (approval === undefined) await verifyServer(env, auth, post, evidenceOnly);
   } finally {
     server.kill();
     await server.exited;
+    fixture?.cleanup();
     rmSync(root, { recursive: true, force: true });
   }
 }
@@ -260,3 +407,7 @@ for (const approval of [undefined, crypto.randomUUID()]) {
     () => verifyPairing(approval),
   );
 }
+
+void test("paired CLI and MCP report evidence and local-reference failures", { skip: !db, timeout: 60_000 }, () =>
+  verifyPairing(undefined, true),
+);
