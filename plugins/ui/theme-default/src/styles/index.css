@@ -1709,7 +1709,7 @@ likec4-view,
     .messageLine1,
     .actor-line,
     .loopLine
-  ) {
+  ):not([style*="stroke"]) {
   stroke: var(--text) !important;
 }
 

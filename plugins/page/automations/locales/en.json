@@ -206,5 +206,14 @@
   "actor-kind-system": "System",
   "actor-local-owner": "Local owner",
   "step-summary": "Nodes: {{nodes}}, edges: {{edges}}",
-  "run-step-fallback": "Data processing step"
+  "run-step-fallback": "Data processing step",
+  "diagram-view": "Diagram",
+  "list-view": "List",
+  "plan-views": "Plan view mode",
+  "plan-reason-selected": "selected",
+  "plan-legend": "Solid green arrows mark completed dependencies. Dashed violet arrows mark active transitions. Dashed border marks a step added during the run.",
+  "rule-revision-short": "rule rev {{value}}",
+  "plan-diagram-dependency": "dependency",
+  "plan-diagram-gap": "gap",
+  "plan-diagram-split": "split"
 }

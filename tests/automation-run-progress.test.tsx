@@ -88,6 +88,8 @@ test("shows active metadata, all usage columns, missing and zero values, and exp
   ]) {
     expect(html).toContain(value);
   }
+  expect(html).toContain("Queued at");
+  expect(html).not.toContain("Started");
   expect(html).toContain(new Date(running.run.queuedAt).toLocaleString("en", { timeZone: "Europe/Moscow" }));
   expect(html).not.toContain("Token limit");
   expect(html).not.toContain("<details");
@@ -371,4 +373,118 @@ test("localizes step counter summaries in RU without leaving English labels", ()
   } finally {
     installLocalization(previous);
   }
+});
+
+test("builds valid Mermaid flowchart from dependency nodes and renders via ui.diagram-frame", async () => {
+  const { buildPlanMermaid } = await import("../plugins/page/automations/src/run-plan-diagram.ts");
+  const nodes = [
+    {
+      id: "repo:files:uuid-1",
+      title: "Files",
+      kind: "code.file",
+      unit: "",
+      pluginId: "repo",
+      pluginName: "Repo",
+      dependsOn: [],
+      reason: "selected" as const,
+      status: "done" as const,
+      counters: {},
+      summary: "created 10",
+    },
+    {
+      id: "gap:deps",
+      title: 'Check "deps" <all>',
+      kind: "code.module",
+      unit: "",
+      pluginId: "agent",
+      pluginName: "Agent",
+      dependsOn: ["repo:files:uuid-1"],
+      reason: "gap" as const,
+      status: "running" as const,
+      counters: {},
+    },
+  ];
+  const diagram = buildPlanMermaid(nodes, {
+    status: {
+      pending: "Pending",
+      waiting: "Waiting",
+      running: "Running",
+      done: "Done",
+      skipped: "Skipped",
+      failed: "Failed",
+    },
+    reason: { selected: "selected", dependency: "dependency", gap: "gap", split: "split" },
+  });
+  expect(diagram).toContain("flowchart LR");
+  expect(diagram).toContain('n0["Done · selected\nFiles\ncreated 10"]:::planDone');
+  expect(diagram).toContain("n1[\"Running · gap\nCheck 'deps' ‹all›\"]:::planGap");
+  expect(diagram).toContain("n0 -.-> n1");
+  expect(diagram).not.toContain("uuid-1");
+
+  let receivedFormat = "";
+  let receivedSource = "";
+  const diagramContext: typeof context = {
+    ...context,
+    hasReactComponent: (id) => id === "ui.diagram-frame" || id === "ui.dependency-view",
+    component: (id) => {
+      if (id !== "ui.diagram-frame") return context.component(id);
+      return (props) => {
+        const frame = props as { readonly format: string; readonly source: string };
+        receivedFormat = frame.format;
+        receivedSource = frame.source;
+        return null;
+      };
+    },
+  };
+  const html = renderProgress({ context: diagramContext, snapshot: { ...plan, nodes }, runsHref: "#/runs" });
+  expect(receivedFormat).toBe("mermaid");
+  expect(receivedSource).toContain("flowchart LR");
+  expect(html).toContain('data-testid="plan-view-diagram"');
+  expect(html).toContain('data-testid="plan-view-list"');
+});
+
+test("applies semantic tones and + prefix on created counter card", () => {
+  const snapshot = {
+    ...running,
+    run: { ...running.run, status: "partial" as const },
+    counters: { created: 12, updated: 3, deleted: 1, fresh: 0, skipped: 2, failed: 1 },
+  } satisfies RunProgressSnapshot;
+  const html = renderProgress({ context, snapshot, runsHref: "#/runs", onRestart: noop });
+  expect(html).toContain("+12");
+  expect(html).toContain("text-[var(--facet-code)]");
+  expect(html).toContain("text-[var(--facet-proc)]");
+  expect(html).toContain("text-[var(--facet-risk)]");
+  expect(html).toContain("gap-3");
+});
+
+test("localizes automation actor without leaking raw rule name as initiator", async () => {
+  const { buildRunProgressSnapshot } = await import("../plugins/page/automations/src/run-progress-snapshot.ts");
+  const snapshot = buildRunProgressSnapshot({
+    run: {
+      id: "run-123",
+      status: "running",
+      name: "Fill from sources",
+      audit: { actor: { kind: "automation", name: "Fill from sources" }, via: "automation:manual" },
+    },
+    progress: [],
+    b: {
+      operations: {},
+      runFields: { id: "id", status: "status", name: "name" },
+    } as unknown as Parameters<typeof buildRunProgressSnapshot>[0]["b"],
+    runId: "run-123",
+  });
+  expect(snapshot.run?.initiator).toBe("Manual automation run");
+  expect(snapshot.run?.initiator).not.toContain("Fill from sources");
+});
+
+test("preserves full rule revision copy action and segmented choice view switch", () => {
+  const fullRevision = "a3d2b412-1111-2222-3333-444455556666";
+  const snapshot = {
+    ...running,
+    run: { ...running.run, ruleRevision: fullRevision },
+  } satisfies RunProgressSnapshot;
+  const html = renderProgress({ context, snapshot, runsHref: "#/runs", onStop: noop });
+  expect(html).toContain("a3d2b412");
+  expect(html).toContain(`title="${fullRevision}"`);
+  expect(html).toContain('aria-label="Copy rule revision"');
 });

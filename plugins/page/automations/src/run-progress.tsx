@@ -1,20 +1,26 @@
 import { localization, messages } from "@madarch/contract-i18n";
-import type { ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import {
   ownerPresentation,
   staticCollection,
+  type UiBadgeProps,
+  type UiBadgeVariant,
   type UiButtonProps,
   type UiCollectionViewProps,
   type UiComponentContext,
-  type UiComponentType,
-  type UiDependencyViewProps,
   type UiDependencyNode,
+  type UiDependencyViewProps,
+  type UiDiagramFrameProps,
+  type UiMetadataLineItem,
+  type UiMetadataLineProps,
+  type UiPageHeaderProps,
   type UiProgressBreakdownProps,
-  type UiProgressMetric,
   type UiProgressSegment,
-  type UiRecordInspectorProps,
+  type UiProgressSegmentTone,
+  type UiSegmentedChoiceProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
+import { buildPlanMermaid } from "./run-plan-diagram.ts";
 import type { RunProgressSnapshot, TokenUsageRow } from "./run-progress-model.ts";
 
 interface RunProgressProps {
@@ -24,6 +30,34 @@ interface RunProgressProps {
   readonly onStart?: () => void;
   readonly onStop?: () => void;
   readonly onRestart?: () => void;
+}
+
+type RunStatus = NonNullable<RunProgressSnapshot["run"]>["status"];
+type PlanView = "diagram" | "list";
+
+const STATUS_BADGE_VARIANT: Readonly<Record<RunStatus, UiBadgeVariant>> = {
+  queued: "neutral",
+  running: "proc",
+  completed: "code",
+  partial: "key",
+  failed: "attention",
+  cancelled: "neutral",
+  skipped: "neutral",
+  denied: "attention",
+  revoked: "attention",
+  unknown: "neutral",
+};
+
+const opaqueId = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
+
+function compactId(value: string): string {
+  return opaqueId.test(value) ? value.slice(0, 8) : value;
+}
+
+function isMobileViewport(): boolean {
+  if (typeof window === "undefined") return false;
+  const query = "(max-width: 699px)";
+  return typeof window.matchMedia === "function" ? window.matchMedia(query).matches : window.innerWidth < 700;
 }
 
 function tokenFields() {
@@ -49,7 +83,7 @@ function snapshotIsActive({ run }: RunProgressSnapshot): boolean {
   return run?.status === "queued" || run?.status === "running";
 }
 
-function InspectorActions(props: RunProgressProps): ReactElement {
+function HeaderActions(props: RunProgressProps): ReactElement {
   const { context, runsHref } = props;
   const Button = context.component<UiButtonProps>("ui.button");
   const { callback, label } = runAction(props);
@@ -67,14 +101,36 @@ function InspectorActions(props: RunProgressProps): ReactElement {
   );
 }
 
+function StatusBadge({
+  context,
+  status,
+}: {
+  readonly context: UiComponentContext;
+  readonly status: RunStatus;
+}): ReactElement {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return (
+    <Badge variant={STATUS_BADGE_VARIANT[status]} status>
+      <span className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+      {t(status)}
+    </Badge>
+  );
+}
+
+function pickLabelKey(dict: Readonly<Record<string, string>> | undefined): "label" | "menu" | undefined {
+  if (dict?.["label"] !== undefined) return "label";
+  return dict?.["menu"] !== undefined ? "menu" : undefined;
+}
+
 function presentationLabel(op: Parameters<typeof ownerPresentation>[0]): string | undefined {
   const source = ownerPresentation(op);
-  if (!source) return op.collection?.label;
+  const fallback = op.collection?.label;
+  if (!source) return fallback;
   const lang = localization()?.language().split("-")[0] ?? "en";
-  const dict = source.locales[lang] ?? source.locales.en;
-  const key = dict?.["label"] !== undefined ? "label" : dict?.["menu"] !== undefined ? "menu" : undefined;
-  return key ? messages(source.namespace, source.locales)(key) : op.collection?.label;
+  const key = pickLabelKey(source.locales[lang] ?? source.locales.en);
+  return key ? messages(source.namespace, source.locales)(key) : fallback;
 }
+
 function localizedEntityLabel(ctx: UiComponentContext, kind: string): string | undefined {
   if (!kind) return undefined;
   const op =
@@ -82,84 +138,123 @@ function localizedEntityLabel(ctx: UiComponentContext, kind: string): string | u
     ctx.operations.find((item) => item.entityKind === kind && item.collection);
   return op ? presentationLabel(op) : undefined;
 }
+
 const cleanSourceLabel = (value: string) =>
   value
     .split(" · ")
     .filter((part) => !opaqueId.test(part) && !part.startsWith("/"))
     .join(" · ")
     .trim();
+
 const triggerLabel = (trigger: string | undefined) =>
   trigger ? t(trigger === "manual" ? "row-manual" : trigger) : undefined;
-function runMetadata(context: UiComponentContext, { run, selectedTypes, sources }: RunProgressSnapshot) {
-  const typeLabels = selectedTypes
-    ?.map((kind) => localizedEntityLabel(context, kind) ?? (kind.includes(".") ? undefined : kind))
-    .filter((value): value is string => Boolean(value));
-  const sourceLabels = sources?.map(cleanSourceLabel).filter(Boolean);
-  return [
-    ["initiator", t("initiator"), run?.initiator],
-    ["trigger", t("trigger"), triggerLabel(run?.trigger)],
-    ["types-group", t("types-group"), typeLabels?.join(", ")],
-    ["run-sources", t("run-sources"), sourceLabels?.join(", ")],
-  ] as const;
-}
 
-function runDates(run: RunProgressSnapshot["run"]) {
+function formatTimestamp(at: string | undefined): string | undefined {
+  if (!at || !Number.isFinite(Date.parse(at))) return undefined;
   const locale = localization()?.language() ?? "en";
-  const date = (at: string | undefined) =>
-    at && Number.isFinite(Date.parse(at))
-      ? new Date(at).toLocaleString(locale, { timeZone: "Europe/Moscow" })
-      : undefined;
-  return [
-    ["queued-at", t("queued-at"), date(run?.queuedAt)],
-    ["started", t("started"), date(run?.startedAt)],
-    ["finished-at", t("finished-at"), date(run?.finishedAt)],
-  ] as const;
+  return new Date(at).toLocaleString(locale, { timeZone: "Europe/Moscow" });
 }
 
-function runFacts(context: UiComponentContext, snapshot: RunProgressSnapshot): UiProgressMetric[] {
-  const { run } = snapshot;
+function identityMetadata(context: UiComponentContext, run: RunProgressSnapshot["run"]): UiMetadataLineItem[] {
   const Button = context.component<UiButtonProps>("ui.button");
-  const facts = [...runMetadata(context, snapshot), ...runDates(run)].flatMap(([id, label, value]) =>
-    value ? [{ id, label, value }] : [],
+  const items: UiMetadataLineItem[] = [];
+  if (run?.runId) {
+    items.push({
+      id: "run-id",
+      label: "",
+      value: (
+        <span className="inline-flex items-center gap-1 font-mono text-meta text-secondary">
+          {compactId(run.runId)}
+          <Button variant="ghost" size="icon-sm" copyValue={run.runId} aria-label={t("copy-run-id")} />
+        </span>
+      ),
+    });
+  }
+  if (run?.ruleRevision) {
+    items.push({
+      id: "rule-revision",
+      label: "",
+      value: (
+        <span className="inline-flex items-center gap-1" title={run.ruleRevision}>
+          {t("rule-revision-short", { value: compactId(run.ruleRevision) })}
+          <Button variant="ghost" size="icon-sm" copyValue={run.ruleRevision} aria-label={t("copy-rule-revision")} />
+        </span>
+      ),
+    });
+  }
+  return items;
+}
+
+function timingMetadata(run: RunProgressSnapshot["run"]): UiMetadataLineItem[] {
+  const items: UiMetadataLineItem[] = [];
+  const started = formatTimestamp(run?.startedAt);
+  const queued = !started ? formatTimestamp(run?.queuedAt) : undefined;
+  if (started) items.push({ id: "started", label: t("started"), value: started });
+  if (queued) items.push({ id: "queued-at", label: t("queued-at"), value: queued });
+  const finished = formatTimestamp(run?.finishedAt);
+  if (finished) items.push({ id: "finished-at", label: t("finished-at"), value: finished });
+  return items;
+}
+
+function typeLabelList(context: UiComponentContext, selectedTypes: RunProgressSnapshot["selectedTypes"]): string[] {
+  return (
+    selectedTypes
+      ?.map((kind) => localizedEntityLabel(context, kind) ?? (kind.includes(".") ? undefined : kind))
+      .filter((value): value is string => Boolean(value)) ?? []
   );
-  if (!run) return facts;
+}
+
+function optionalItem(id: string, label: string, value: string | undefined): UiMetadataLineItem[] {
+  return value ? [{ id, label, value }] : [];
+}
+
+function triggerItems(run: RunProgressSnapshot["run"]): UiMetadataLineItem[] {
+  const trigger = triggerLabel(run?.trigger);
+  const initiator = run?.initiator;
+  const redundant = Boolean(trigger && initiator?.toLowerCase().includes(trigger.toLowerCase()));
   return [
-    identifierFact(Button, "run-id", "copy-run-id", run.runId),
-    ...facts,
-    ...(run.ruleRevision ? [identifierFact(Button, "rule-revision", "copy-rule-revision", run.ruleRevision)] : []),
+    ...optionalItem("trigger", t("trigger"), redundant ? undefined : trigger),
+    ...optionalItem("initiator", "", initiator !== trigger ? initiator : undefined),
   ];
 }
 
-const opaqueId = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
-
-function identifierFact(
-  Button: UiComponentType<UiButtonProps>,
-  id: "run-id" | "rule-revision",
-  label: "copy-run-id" | "copy-rule-revision",
-  value: string,
-): UiProgressMetric {
-  return {
-    id,
-    label: t(id),
-    value: (
-      <span className="inline-flex flex-wrap items-center gap-1">
-        {opaqueId.test(value) ? null : value}
-        <Button variant="ghost" size="icon-sm" copyValue={value} aria-label={t(label)} />
-      </span>
-    ),
-  };
+function contextMetadata(context: UiComponentContext, snapshot: RunProgressSnapshot): UiMetadataLineItem[] {
+  const sourceText = snapshot.sources?.map(cleanSourceLabel).filter(Boolean).join(", ") || undefined;
+  const typeText = typeLabelList(context, snapshot.selectedTypes).join(", ") || undefined;
+  return [
+    ...triggerItems(snapshot.run),
+    ...optionalItem("run-sources", t("run-sources"), sourceText),
+    ...optionalItem("types-group", t("types-group"), typeText),
+  ];
 }
 
-function RunInspector(props: RunProgressProps): ReactElement {
+function buildMetadataItems(context: UiComponentContext, snapshot: RunProgressSnapshot): UiMetadataLineItem[] {
+  return [
+    ...identityMetadata(context, snapshot.run),
+    ...timingMetadata(snapshot.run),
+    ...contextMetadata(context, snapshot),
+  ];
+}
+
+function RunHeader(props: RunProgressProps): ReactElement {
   const { context, snapshot } = props;
-  const Inspector = context.component<UiRecordInspectorProps>("ui.record-inspector");
-  const run = snapshot.run;
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const items = buildMetadataItems(context, snapshot);
+  const MetadataLine = context.component<UiMetadataLineProps>("ui.metadata-line");
+  const metadata = items.length ? (
+    <MetadataLine
+      items={items}
+      className="text-meta text-muted [&_.ui-metadata-line-item:not(:last-child)]:after:ml-3 [&_.ui-metadata-line-item:not(:last-child)]:after:content-['·'] [&_.ui-metadata-line-item:not(:last-child)]:after:opacity-50"
+    />
+  ) : undefined;
+
   return (
-    <Inspector
+    <PageHeader
+      className="!mb-0"
       title={snapshot.title}
-      {...(run ? { badge: t(run.status) } : {})}
-      facts={runFacts(context, snapshot)}
-      actions={<InspectorActions {...props} />}
+      {...(snapshot.run ? { badge: <StatusBadge context={context} status={snapshot.run.status} /> } : {})}
+      {...(metadata ? { metadata } : {})}
+      actions={<HeaderActions {...props} />}
     />
   );
 }
@@ -191,7 +286,7 @@ function TokenUsage({ context, snapshot }: RunProgressProps): ReactElement | nul
   );
 }
 
-function planStatusLabels() {
+function planStatusLabels(): Readonly<Record<UiDependencyNode["status"], string>> {
   return {
     pending: t("plan-pending"),
     waiting: t("plan-waiting"),
@@ -199,6 +294,15 @@ function planStatusLabels() {
     done: t("plan-done"),
     skipped: t("plan-skipped"),
     failed: t("plan-failed"),
+  };
+}
+
+function planReasonLabels(): Readonly<Record<UiDependencyNode["reason"], string>> {
+  return {
+    selected: t("plan-reason-selected"),
+    dependency: t("plan-diagram-dependency"),
+    gap: t("plan-diagram-gap"),
+    split: t("plan-diagram-split"),
   };
 }
 
@@ -218,6 +322,7 @@ const SUMMARY_COUNTER_KEYS = {
   failed: "count-failed",
 } as const;
 const SUMMARY_COUNTER_ITEM = /^(created|updated|deleted|fresh|skipped|failed)\s*:?\s+(\d+)$/i;
+
 function localizeCounterList(summary: string): string | undefined {
   const parts = summary
     .split(",")
@@ -234,16 +339,20 @@ function localizeCounterList(summary: string): string | undefined {
   }
   return translated.join(", ");
 }
+
 function localizeSummary(summary: string): string {
   const match = COUNTS_SUMMARY.exec(summary);
   if (match) return t("step-summary", { nodes: match[1] ?? "0", edges: match[2] ?? "0" });
   return localizeCounterList(summary) ?? summary;
 }
+
 const isRawStepTitle = (node: UiDependencyNode): boolean =>
   opaqueId.test(node.title) ||
   (Boolean(node.kind) && node.kind.includes(".") && node.title.includes(node.kind)) ||
   (Boolean(node.pluginName) && node.title.includes(" · ") && node.title.includes(node.pluginName));
+
 const cleanUnit = (unit: string | undefined) => (unit && !opaqueId.test(unit) && !unit.includes("/") ? unit : "");
+
 function nodePresentation(context: UiComponentContext, node: UiDependencyNode) {
   const kindLabel = localizedEntityLabel(context, node.kind);
   if (kindLabel) return { title: kindLabel, kind: "", unit: "", pluginName: "" };
@@ -251,6 +360,15 @@ function nodePresentation(context: UiComponentContext, node: UiDependencyNode) {
   if (isRawStepTitle(node)) return { title: t("run-step-fallback"), kind: "", unit, pluginName: "" };
   return unit !== node.unit ? { unit } : {};
 }
+
+function nodeOutcome(summary?: string, error?: string, skipReason?: string) {
+  if (error) return { error: explainRunError(error, "run-step-error") };
+  if (skipReason) {
+    return { skipReason: t(skipReason === "cancelled" ? "step-cancelled" : "step-dependency-unavailable") };
+  }
+  return summary ? { summary } : {};
+}
+
 function localizePlanNode(context: UiComponentContext, node: UiDependencyNode): UiDependencyNode {
   const { summary, error, skipReason, ...rest } = node;
   const localizedSummary = summary ? localizeSummary(summary) : undefined;
@@ -268,27 +386,66 @@ function localizePlanNode(context: UiComponentContext, node: UiDependencyNode): 
   return { ...rest, ...nodePresentation(context, node), ...outcome };
 }
 
-function nodeOutcome(summary?: string, error?: string, skipReason?: string) {
-  if (error) return { error: explainRunError(error, "run-step-error") };
-  if (skipReason) {
-    return { skipReason: t(skipReason === "cancelled" ? "step-cancelled" : "step-dependency-unavailable") };
-  }
-  return summary ? { summary } : {};
+const PLAN_MODES: readonly { readonly id: PlanView; readonly key: "diagram-view" | "list-view" }[] = [
+  { id: "diagram", key: "diagram-view" },
+  { id: "list", key: "list-view" },
+];
+
+function PlanViewSwitch({
+  context,
+  view,
+  onChange,
+}: {
+  readonly context: UiComponentContext;
+  readonly view: PlanView;
+  readonly onChange: (next: PlanView) => void;
+}): ReactElement {
+  const Segmented = context.component<UiSegmentedChoiceProps>("ui.segmented-choice");
+  return (
+    <Segmented
+      label={t("plan-views")}
+      value={view}
+      options={PLAN_MODES.map(({ id, key }) => ({ value: id, label: t(key) }))}
+      onChange={(next) => {
+        if (next === "diagram" || next === "list") onChange(next);
+      }}
+      size="compact"
+      testId="plan-view"
+      className="shrink-0"
+    />
+  );
 }
 
-function RunPlan({ context, snapshot }: RunProgressProps): ReactElement {
-  const Card = context.component("ui.card");
-  const nodes = (snapshot.nodes ?? []).map((node) => localizePlanNode(context, node));
-  const status = snapshot.run?.status;
-  const title = t(status && status !== "queued" && status !== "running" ? "run-final-plan" : "run-plan");
-  if (context.hasReactComponent?.("ui.dependency-view")) {
-    const DependencyView = context.component<UiDependencyViewProps>("ui.dependency-view");
-    return <Card title={title} content={<DependencyView nodes={nodes} />} />;
-  }
+function RunPlanBody({
+  context,
+  title,
+  nodes,
+  showDiagram,
+}: {
+  readonly context: UiComponentContext;
+  readonly title: string;
+  readonly nodes: readonly UiDependencyNode[];
+  readonly showDiagram: boolean;
+}): ReactElement {
   const labels = planStatusLabels();
+  if (showDiagram) {
+    const DiagramFrame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
+    const source = buildPlanMermaid(nodes, { status: labels, reason: planReasonLabels() });
+    return (
+      <div className="flex min-w-0 flex-col gap-2" data-testid="run-plan-diagram">
+        <DiagramFrame title={title} format="mermaid" source={source} />
+        <p className="m-0 text-meta text-muted">{t("plan-legend")}</p>
+      </div>
+    );
+  }
+  const Card = context.component("ui.card");
+  if (!nodes.length) return <Card description={t("no-data")} />;
+  if (context.hasReactComponent?.("ui.dependency-view") === true) {
+    const DependencyView = context.component<UiDependencyViewProps>("ui.dependency-view");
+    return <Card content={<DependencyView nodes={nodes} />} />;
+  }
   return (
     <Card
-      title={title}
       items={nodes.map((node) => ({
         label: node.title,
         meta: node.pluginName,
@@ -300,26 +457,72 @@ function RunPlan({ context, snapshot }: RunProgressProps): ReactElement {
   );
 }
 
-function counterLabels() {
-  return {
-    created: t("count-created"),
-    updated: t("count-updated"),
-    deleted: t("count-deleted"),
-    skipped: t("count-skipped"),
-    failed: t("count-failed"),
-  } as const;
+function planTitle(status: RunStatus | undefined): string {
+  const finished = Boolean(status && status !== "queued" && status !== "running");
+  return t(finished ? "run-final-plan" : "run-plan");
+}
+
+function RunPlan({ context, snapshot }: RunProgressProps): ReactElement {
+  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const nodes = (snapshot.nodes ?? []).map((node) => localizePlanNode(context, node));
+  const title = planTitle(snapshot.run?.status);
+  const canToggle = context.hasReactComponent?.("ui.diagram-frame") === true && nodes.length > 0;
+  const [view, setView] = useState<PlanView>(() => (isMobileViewport() ? "list" : "diagram"));
+  useEffect(() => {
+    if (isMobileViewport()) setView("list");
+  }, []);
+  const actions = canToggle ? <PlanViewSwitch context={context} view={view} onChange={setView} /> : undefined;
+  return (
+    <section className="flex min-w-0 flex-col gap-3" data-testid="run-plan-section">
+      <PageHeader
+        variant="section"
+        titleStyle="sans"
+        title={title}
+        className="!mb-0"
+        {...(actions ? { actions } : {})}
+      />
+      <RunPlanBody context={context} title={title} nodes={nodes} showDiagram={canToggle && view === "diagram"} />
+    </section>
+  );
+}
+
+type CounterKey = "created" | "updated" | "deleted" | "skipped" | "failed";
+
+function counterTone(key: CounterKey, value: number | undefined): UiProgressSegmentTone {
+  if (!value || value <= 0) return "neutral";
+  if (key === "created") return "positive";
+  if (key === "updated") return "accent";
+  if (key === "deleted" || key === "failed") return "danger";
+  return "neutral";
+}
+
+function counterDisplayValue(key: CounterKey, raw: number | undefined, isQueued: boolean): string {
+  if (raw === undefined) return isQueued ? "0" : t("no-data");
+  if (key === "created" && raw > 0) return `+${String(raw)}`;
+  return String(raw);
 }
 
 function RunCounters({ context, snapshot }: RunProgressProps): ReactElement | null {
   const Breakdown = context.component<UiProgressBreakdownProps>("ui.progress-breakdown");
   const { counters } = snapshot;
   if (!snapshot.run && !counters) return null;
-  const labels = counterLabels();
-  const segments: UiProgressSegment[] = (Object.keys(labels) as (keyof typeof labels)[]).map((key) => ({
-    id: key,
-    label: labels[key],
-    value: String(counters?.[key] ?? (snapshot.run?.status === "queued" ? 0 : t("no-data"))),
-  }));
+  const isQueued = snapshot.run?.status === "queued";
+  const labels: Readonly<Record<CounterKey, string>> = {
+    created: t("count-created"),
+    updated: t("count-updated"),
+    deleted: t("count-deleted"),
+    skipped: t("count-skipped"),
+    failed: t("count-failed"),
+  };
+  const segments: UiProgressSegment[] = (Object.keys(labels) as CounterKey[]).map((key) => {
+    const raw = counters?.[key];
+    return {
+      id: key,
+      label: labels[key],
+      value: counterDisplayValue(key, raw, isQueued),
+      tone: counterTone(key, raw),
+    };
+  });
   return <Breakdown segments={segments} />;
 }
 
@@ -331,8 +534,8 @@ export function RunProgress(props: RunProgressProps): ReactElement {
   const logRows = snapshot.logs?.map((entry) => ({ ...entry })) ?? [];
   const journal = staticCollection({ entityKind: "page", id: "run-log" }, logRows, []);
   return (
-    <>
-      <RunInspector {...props} />
+    <div className="flex min-w-0 flex-col gap-6" data-testid="run-progress">
+      <RunHeader {...props} />
       {snapshot.run?.error ? <Alert variant="problem">{explainRunError(snapshot.run.error, "run-error")}</Alert> : null}
       <RunCounters {...props} />
       <RunPlan {...props} />
@@ -342,6 +545,6 @@ export function RunProgress(props: RunProgressProps): ReactElement {
         content={logRows.length ? <LogCollection {...journal} presentation="log" /> : undefined}
         description={logRows.length ? undefined : t("no-data")}
       />
-    </>
+    </div>
   );
 }

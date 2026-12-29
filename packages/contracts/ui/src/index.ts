@@ -397,6 +397,7 @@ export type {
   UiProgressLink,
   UiProgressMetric,
   UiProgressSegment,
+  UiProgressSegmentTone,
   UiProgressSummaryProps,
   UiProgressValue,
   UiRecordInspectorProps,
