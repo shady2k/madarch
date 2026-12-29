@@ -1,5 +1,7 @@
 import {
+  parseIdPrefixes,
   parseNavigation,
+  type IdPrefixMap,
   type RawWorkspaceRecord,
   type WorkspaceDiskState,
   type WorkspaceNavigation,
@@ -26,6 +28,7 @@ export interface WorkspaceRecord {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly navigation?: WorkspaceNavigation;
+  readonly idPrefixes?: IdPrefixMap;
   readonly compositionVersion?: 1;
   readonly disabledPlugins?: readonly string[];
 }
@@ -38,6 +41,7 @@ export interface CreateWorkspaceInput {
   readonly translationLanguages?: readonly string[];
   readonly timeZone?: string;
   readonly navigation?: WorkspaceNavigation;
+  readonly idPrefixes?: IdPrefixMap;
   readonly plugins?: readonly string[];
 }
 
@@ -53,6 +57,7 @@ export interface UpdateSettingsInput {
   readonly translationLanguages?: readonly string[];
   readonly timeZone?: string;
   readonly navigation?: WorkspaceNavigation;
+  readonly idPrefixes?: IdPrefixMap;
 }
 
 export interface WorkspaceStore {
@@ -60,9 +65,13 @@ export interface WorkspaceStore {
   get(id: string): WorkspaceRecord | undefined;
   lastWorkspaceId(): string | null;
   create(input: CreateWorkspaceInput): WorkspaceRecord;
+  createAsync(input: CreateWorkspaceInput, signal?: AbortSignal): Promise<WorkspaceRecord>;
   open(workspaceId: string): WorkspaceRecord;
+  openAsync(workspaceId: string, signal?: AbortSignal): Promise<WorkspaceRecord>;
   updatePlugins(workspaceId: string, update: PluginUpdate): WorkspaceRecord;
+  updatePluginsAsync(workspaceId: string, update: PluginUpdate, signal?: AbortSignal): Promise<WorkspaceRecord>;
   updateSettings(workspaceId: string, update: UpdateSettingsInput): WorkspaceRecord;
+  updateSettingsAsync(workspaceId: string, update: UpdateSettingsInput, signal?: AbortSignal): Promise<WorkspaceRecord>;
 }
 
 type PluginUpdate = UpdatePluginsInput | ((current: WorkspaceRecord) => UpdatePluginsInput);
@@ -84,7 +93,10 @@ function frozenOptOuts(ids: readonly string[] | undefined) {
   return { disabledPlugins: Object.freeze([...ids]) };
 }
 
-function freezeRecord(r: RawWorkspaceRecord, strict: boolean): WorkspaceRecord {
+function frozenIdPrefixes(idPrefixes: RawWorkspaceRecord["idPrefixes"]) {
+  return idPrefixes === undefined ? {} : { idPrefixes: parseIdPrefixes(idPrefixes) };
+}
+export function freezeRecord(r: RawWorkspaceRecord, strict: boolean): WorkspaceRecord {
   if (!Array.isArray(r.plugins) || !r.plugins.every((p) => typeof p === "string")) {
     throw new Error("Invalid workspace plugins");
   }
@@ -106,6 +118,7 @@ function freezeRecord(r: RawWorkspaceRecord, strict: boolean): WorkspaceRecord {
     plugins: Object.freeze([...r.plugins]),
     ...frozenOptOuts(r.disabledPlugins),
     ...(r.navigation !== undefined ? { navigation: parseNavigation(r.navigation) } : {}),
+    ...frozenIdPrefixes(r.idPrefixes),
   });
 }
 
@@ -190,6 +203,12 @@ export function createWorkspaceStore(
 ): WorkspaceStore {
   const storage = () => (typeof source === "function" ? source() : source);
   const read = () => storage().read(stateFile);
+  const transactAsync = <T>(change: (state: WorkspaceDiskState) => T, signal?: AbortSignal): Promise<T> => {
+    const store = storage();
+    return store.transactAsync
+      ? store.transactAsync(stateFile, change, signal)
+      : Promise.resolve().then(() => store.transact(stateFile, change));
+  };
   return {
     list: () => Object.freeze(read().workspaces.map((w) => freezeRecord(w, false))),
     get: (id) => {
@@ -203,10 +222,16 @@ export function createWorkspaceStore(
         : null;
     },
     create: (input) => storage().transact(stateFile, (state) => createRecord(state, input, now)),
+    createAsync: (input, signal) => transactAsync((state) => createRecord(state, input, now), signal),
     open: (workspaceId) => storage().transact(stateFile, (state) => openRecord(state, workspaceId)),
+    openAsync: (workspaceId, signal) => transactAsync((state) => openRecord(state, workspaceId), signal),
     updatePlugins: (workspaceId, update) =>
       storage().transact(stateFile, (state) => updateRecord(state, workspaceId, update, now)),
+    updatePluginsAsync: (workspaceId, update, signal) =>
+      transactAsync((state) => updateRecord(state, workspaceId, update, now), signal),
     updateSettings: (workspaceId, update) =>
       storage().transact(stateFile, (state) => updateSettings(state, workspaceId, update, now)),
+    updateSettingsAsync: (workspaceId, update, signal) =>
+      transactAsync((state) => updateSettings(state, workspaceId, update, now), signal),
   };
 }

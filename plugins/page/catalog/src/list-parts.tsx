@@ -3,12 +3,12 @@ import {
   catalogTypeLocation,
   DEFAULT_COLLECTION_VIEW,
   type UiButtonProps,
+  type UiCollectionMessageProps,
   type UiComponentContext,
-  type UiDropdownMenuProps,
   type UiInputProps,
   type UiPluginDirectoryItem,
   type UiPluginDirectoryProps,
-  type UiTextProps,
+  type UiTabsProps,
   type UiTooltipProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -33,7 +33,7 @@ function entryCount(context: UiComponentContext, entry: CatalogEntry): ReactElem
   const Tooltip = context.component<UiTooltipProps>("ui.tooltip");
   const Button = context.component<UiButtonProps>("ui.button");
   const control = href ? (
-    <Button href={href} variant="link" size="content" aria-label={label} className="tabular-nums">
+    <Button href={href} variant="link" underline="hover" size="content" aria-label={label} className="tabular-nums">
       {count}
     </Button>
   ) : (
@@ -77,7 +77,6 @@ function directoryItem(
   labels: ReadonlyMap<string, string>,
 ): UiPluginDirectoryItem {
   const plugin = p.plugins.get(entry.pluginId);
-  const href = entryHref(entry);
   const aboutHref = catalogTypeLocation(p.context.pages, entry.listOp)?.typeHref;
   const enabled = entry.enabled ? enabledItem(p, entry, aboutHref) : {};
   return {
@@ -85,7 +84,6 @@ function directoryItem(
     label: entry.label,
     description: entry.about,
     testId: `catalog-row-${entry.prefix}`,
-    ...(href ? { href } : {}),
     ...enabled,
     ...(p.admin && plugin?.entity ? switchProps(plugin, entry.enabled, p.update.pending !== "", labels) : {}),
   };
@@ -98,7 +96,16 @@ export function CatalogDirectory(p: DirectoryProps): ReactElement {
   return (
     <Directory
       groups={[{ id: "catalog", items: p.entries.map((entry) => directoryItem(p, entry, labels)) }]}
-      metaLabel={t("records")}
+      metaLabel={t("column-records")}
+      columns={{
+        type: t("column-type"),
+        description: t("column-description"),
+        meta: t("column-records"),
+        enabled: t("column-enabled"),
+      }}
+      hideAbout
+      plainLinks
+      detailsOnRequest
       onChange={(op, enabled) => {
         const entry = p.entries.find((item) => item.listOp === op);
         if (entry) p.update.change(entry.pluginId, enabled);
@@ -108,7 +115,13 @@ export function CatalogDirectory(p: DirectoryProps): ReactElement {
   );
 }
 
-function ServiceFilter({ context, state }: { readonly context: UiComponentContext; readonly state: CatalogState }) {
+export function CatalogServiceFilter({
+  context,
+  state,
+}: {
+  readonly context: UiComponentContext;
+  readonly state: CatalogState;
+}): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Button
@@ -116,6 +129,7 @@ function ServiceFilter({ context, state }: { readonly context: UiComponentContex
       size="sm"
       aria-pressed={state.showingService}
       data-testid="catalog-service"
+      className="h-[var(--control-page)] shrink-0 whitespace-nowrap min-[1180px]:w-full min-[1180px]:justify-start"
       onClick={state.toggleService}
     >
       {t("service-types")}
@@ -126,60 +140,81 @@ function ServiceFilter({ context, state }: { readonly context: UiComponentContex
 const statusLabel = (value: string) =>
   t(value === "active" ? "status-active" : value === "available" ? "status-available" : "status-all");
 
-function CatalogSummary({
+export function CatalogSummary({
   context,
   summary,
 }: {
   readonly context: UiComponentContext;
   readonly summary: string;
 }): ReactElement {
-  const Text = context.hasReactComponent?.("ui.text") ? context.component<UiTextProps>("ui.text") : undefined;
-  if (Text)
-    return (
-      <Text size="small" tone="secondary" tabular pushed className="whitespace-nowrap" data-testid="catalog-summary">
-        {summary}
-      </Text>
-    );
+  const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
   return (
-    <span className="ml-auto whitespace-nowrap tabular-nums text-small text-secondary" data-testid="catalog-summary">
-      {summary}
-    </span>
+    <Message
+      kind="count"
+      text={summary}
+      className="shrink-0 whitespace-nowrap tabular-nums text-small text-secondary"
+      testId="catalog-summary"
+    />
+  );
+}
+
+export function CatalogSearch({
+  context,
+  state,
+}: {
+  readonly context: UiComponentContext;
+  readonly state: CatalogState;
+}): ReactElement {
+  const Input = context.component<UiInputProps>("ui.input");
+  return (
+    <Input
+      type="search"
+      aria-label={t("search-placeholder")}
+      placeholder={t("search-placeholder")}
+      value={state.query}
+      className="min-w-0 flex-1 min-[1180px]:max-w-[460px]"
+      onChange={(event) => {
+        state.setQuery(event.target.value);
+      }}
+    />
+  );
+}
+
+export function CatalogStatusTabs({
+  context,
+  state,
+}: {
+  readonly context: UiComponentContext;
+  readonly state: CatalogState;
+}): ReactElement {
+  const Tabs = context.component<UiTabsProps>("ui.tabs");
+  return (
+    <Tabs
+      label={t("status-label")}
+      testId="catalog-status"
+      activeId={state.selected}
+      fullWidth
+      className="w-full shrink-0 min-[1180px]:w-auto"
+      items={state.statuses.map((value) => ({ id: value, label: statusLabel(value) }))}
+      onSelect={state.pickStatus}
+    />
   );
 }
 
 export function CatalogToolbar({
   context,
   state,
-  showServiceFilter,
 }: {
   readonly context: UiComponentContext;
   readonly state: CatalogState;
-  readonly showServiceFilter: boolean;
 }): ReactElement {
-  const Input = context.component<UiInputProps>("ui.input");
-  const Dropdown = context.component<UiDropdownMenuProps>("ui.dropdown-menu");
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-      <Input
-        type="search"
-        aria-label={t("search-placeholder")}
-        placeholder={t("search-placeholder")}
-        value={state.query}
-        className="w-full min-w-0 min-[741px]:max-w-[460px] min-[741px]:flex-1"
-        onChange={(event) => {
-          state.setQuery(event.target.value);
-        }}
-      />
-      <Dropdown
-        label={t("status-label")}
-        labelled
-        testId="catalog-status"
-        value={state.selected}
-        items={state.statuses.map((value) => ({ id: value, label: statusLabel(value) }))}
-        onSelect={state.pickStatus}
-      />
-      {showServiceFilter ? <ServiceFilter context={context} state={state} /> : null}
-      <CatalogSummary context={context} summary={formatAreaCounts(state.visible)} />
+    <div className="flex min-w-0 flex-col gap-3 min-[1180px]:flex-row min-[1180px]:items-center min-[1180px]:justify-between min-[1180px]:gap-4">
+      <div className="flex min-w-0 items-center gap-2 min-[640px]:gap-2.5 min-[1180px]:flex-1">
+        <CatalogSearch context={context} state={state} />
+        <CatalogSummary context={context} summary={formatAreaCounts(state.visible)} />
+      </div>
+      <CatalogStatusTabs context={context} state={state} />
     </div>
   );
 }

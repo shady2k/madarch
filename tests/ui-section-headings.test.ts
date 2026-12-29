@@ -123,7 +123,7 @@ void test("ui.page-header section variant renders h2 with text-h2 and descriptio
     assert.ok(h2.classList.contains("text-h2"));
     assert.ok(h2.classList.contains("font-semibold"));
     assert.ok(h2.className.includes("leading-[var(--fs-h2-line)]"));
-    assert.ok(h2.className.includes("[font-family:var(--font-serif)]"));
+    assert.ok(h2.className.includes("[font-family:var(--font-sans)]"));
     const desc = header.querySelector("p");
     assert.ok(desc, "expected description paragraph");
     assert.equal(desc.textContent.trim(), "Личные параметры отображения.");

@@ -1,7 +1,8 @@
-import { declaredValueLabel, lookupLabel, missingLabel } from "@madarch/contract-i18n";
+import { declaredValueLabel, localization, lookupLabel, missingLabel } from "@madarch/contract-i18n";
 import {
   record,
   schemaPresentation,
+  text,
   type JsonValue,
   type UiBadgeVariant,
   type UiCollectionRowControls,
@@ -25,10 +26,14 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
 
 export interface TablePresentation {
   readonly badgeColumns: ReadonlySet<string>;
+  readonly labelListFields?: ReadonlySet<string>;
   readonly mobileColumns: ReadonlySet<string>;
+  readonly mobileHeaderColumns?: ReadonlySet<string>;
+  readonly mobileFooterColumns?: ReadonlySet<string>;
   readonly statusIcons: boolean;
   readonly showStatusLabels: boolean;
   readonly statusVariants: Readonly<Record<string, UiBadgeVariant>>;
+  readonly columnWidths?: Readonly<Record<string, string>>;
   readonly titleField?: string;
 }
 
@@ -57,6 +62,59 @@ export interface TableRowActions {
   readonly onOpen?: (id: string) => void;
 }
 
+function itemDisplayLabel(item: unknown): string | undefined {
+  const obj = record(item);
+  if (!obj) return undefined;
+  for (const key of ["label", "name", "title"] as const) {
+    const val = obj[key];
+    if (typeof val === "string" && val.trim().length > 0) return val.trim();
+  }
+  return undefined;
+}
+
+export function isLabelListColumn(
+  context: Pick<UiComponentContext, "operations">,
+  operation: string | undefined,
+  column: string,
+  fields?: ReadonlySet<string>,
+): boolean {
+  if (fields) return fields.has(column.toLowerCase());
+  if (!operation) return false;
+  const descriptor = context.operations.find(({ name }) => name === operation);
+  return descriptor?.collection?.labelListFields?.includes(column) === true;
+}
+
+function parseLabelList(raw: string): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!Array.isArray(parsed)) return undefined;
+    const labels = parsed.map(itemDisplayLabel);
+    return labels.every((label): label is string => label !== undefined) ? labels.join(", ") : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+function formatIsoDate(raw: string): string | undefined {
+  if (!ISO_DATETIME.test(raw)) return undefined;
+  const ms = Date.parse(raw);
+  if (!Number.isFinite(ms)) return undefined;
+  return new Intl.DateTimeFormat(localization()?.language() || undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(ms);
+}
+
+export function formatCellValue(value: unknown, formatLabels = false): string {
+  const raw = text(value);
+  if (formatLabels) return parseLabelList(raw) ?? raw;
+  return formatIsoDate(raw) ?? raw;
+}
+
 export function recordId(row: Record<string, unknown>, idField?: string): string | undefined {
   const id = idField ? row[idField] : undefined;
   return typeof id === "string" && id ? id : undefined;
@@ -80,6 +138,7 @@ interface TableConfig extends TableRowActions {
   readonly presentation: TablePresentation;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
   readonly compact: boolean;
+  readonly summaryList: boolean;
   readonly actionsLabel?: string;
 }
 
@@ -97,14 +156,25 @@ function parseVariants(raw: unknown): Readonly<Record<string, UiBadgeVariant>> {
   return Object.fromEntries(entries.map(([k, v]) => [k.toLowerCase(), v]));
 }
 
+function parseWidths(raw: unknown): Readonly<Record<string, string>> {
+  const map = record(raw);
+  if (!map) return {};
+  const entries = Object.entries(map).filter((entry): entry is [string, string] => typeof entry[1] === "string");
+  return entries.length ? Object.fromEntries(entries) : {};
+}
+
 function parsePresentation(props: Readonly<Record<string, unknown>>): TablePresentation {
   const titleField = optStr(props.titleField);
   return {
     badgeColumns: parseStringSet(props.badgeColumns),
+    ...(Array.isArray(props.labelListFields) ? { labelListFields: parseStringSet(props.labelListFields) } : {}),
     mobileColumns: parseStringSet(props.mobileColumns),
+    mobileHeaderColumns: parseStringSet(props.mobileHeaderColumns),
+    mobileFooterColumns: parseStringSet(props.mobileFooterColumns),
     statusIcons: props.statusIcons === true,
     showStatusLabels: props.showStatusLabels === true,
     statusVariants: parseVariants(props.statusVariants),
+    columnWidths: parseWidths(props.columnWidths),
     ...(titleField ? { titleField } : {}),
   };
 }
@@ -185,6 +255,7 @@ function parseControlProps(props: Readonly<Record<string, unknown>>) {
     ...(rowControls ? { rowControls } : {}),
     ...(actionsLabel ? { actionsLabel } : {}),
     compact: props.compact === true,
+    summaryList: props.summaryList === true,
   };
 }
 

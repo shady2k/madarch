@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { operations, PublicOperationError } from "../packages/contracts/operations/src/index.ts";
 import type { OperationProvider } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { runCli } from "../plugins/interface/cli/src/index.ts";
@@ -120,7 +120,7 @@ void test("empty registry and CLI are ready without graph or db and log diagnost
     const st = await run([]);
     assert.equal(st.exitCode, 0);
     assert.deepEqual(st.output, { live: true, ready: true, metrics: { "activation.cleanup_failure": 0 } });
-    assert.deepEqual(await run(["list"]), { exitCode: 0, output: [] });
+    assert.deepEqual(await run(["list"]), { exitCode: 0, output: { operations: [] } });
     assert.equal((await run(["describe", "graph.read"])).exitCode, 1);
     assert.equal((await run(["invoke", "graph.read", "{}"])).exitCode, 1);
     assert.equal((await run(["unknown"])).exitCode, 1);
@@ -155,10 +155,25 @@ void test("CLI runs arbitrary provider strictly through operations and handles e
   await kernel.start();
   await kernel.use(operations, async (ops) => {
     const run = (args: string[]) => runCli(args, { ...makeDiag(() => kernel), operations: ops });
-    assert.deepEqual(await run(["list"]), { exitCode: 0, output: ["echo.read"] });
+    assert.deepEqual(await run(["list", "--type", "echo", "--mode", "read", "--query", "text", "--limit", "1"]), {
+      exitCode: 0,
+      output: { operations: ["echo.read"] },
+    });
     assert.deepEqual(await run(["describe", "echo.read"]), {
       exitCode: 0,
-      output: { name: "echo.read", owner: "echo", description: "Echo text" },
+      output: {
+        name: "echo.read",
+        owner: "echo",
+        description: "Echo text",
+        mode: "read",
+        inputSchema: {
+          type: "object",
+          additionalProperties: false,
+          required: ["text"],
+          properties: { text: { type: "string" } },
+        },
+        inputFields: { required: ["text"], optional: [], allowed: ["text"] },
+      },
     });
     assert.deepEqual(await run(["invoke", "echo.read", '{"text":"hi"}']), {
       exitCode: 0,
@@ -166,7 +181,7 @@ void test("CLI runs arbitrary provider strictly through operations and handles e
     });
     assert.equal((await run(["invoke", "echo.read", "{bad"])).exitCode, 1);
     h.revoke();
-    assert.deepEqual(await run(["list"]), { exitCode: 0, output: [] });
+    assert.deepEqual(await run(["list"]), { exitCode: 0, output: { operations: [] } });
     assert.equal((await run(["invoke", "echo.read", '{"text":"hi"}'])).exitCode, 1);
   });
   await kernel.stop();
@@ -196,4 +211,26 @@ cliTest("entrypoint explains how to connect without starting a second kernel", (
   const status = run(["status", "--api-url", "http://127.0.0.1:1"]);
   assert.equal(status.status, 1);
   assert.deepEqual(JSON.parse(status.stdout), { error: "Cannot reach the madarch server" });
+});
+
+void test("CLI returns structured validation issues and fixes", async () => {
+  const issues = [
+    {
+      path: "$.requestId",
+      code: "required",
+      message: 'missing required field "requestId"',
+      fix: 'add the required field "requestId"',
+    },
+  ] as const;
+  const error = new PublicOperationError("validation", 'Invalid input: missing required field "requestId"', issues);
+  const result = await runCli(["invoke", "use-case.create", "{}"], {
+    operations: { list: () => ["use-case.create"], describe: () => undefined, invoke: () => Promise.reject(error) },
+  });
+  assert.equal(result.exitCode, 1);
+  const output = result.output as { error: string; issues: readonly { path: string; fix: string }[] };
+  assert.equal(output.error, 'Invalid input: missing required field "requestId"');
+  const first = output.issues[0];
+  assert.ok(first);
+  assert.equal(first.path, "$.requestId");
+  assert.equal(first.fix, 'add the required field "requestId"');
 });

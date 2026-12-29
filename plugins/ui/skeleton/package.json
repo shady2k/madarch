@@ -11,6 +11,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui.skeleton"
+    "id": "ui.skeleton",
+    "provides": [
+      {
+        "name": "ui.skeleton",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

@@ -234,3 +234,60 @@ void test("browser renderer retries a failed import and keeps hot reload lazy", 
     await server.stop(true);
   }
 });
+
+function startDeferredComponentServer(requests: string[]) {
+  const script = workspaceLoaderScript(
+    [
+      { slot: "component", componentId: "root", framework: "react", url: "/ui/root.js" },
+      { slot: "component", componentId: "later", framework: "react", url: "/ui/later.js" },
+    ],
+    "root",
+    false,
+    undefined,
+    true,
+  );
+  const js = { headers: { "content-type": "text/javascript; charset=utf-8" } };
+  return Bun.serve({
+    port: 0,
+    fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path === "/")
+        return new Response('<script type="module" src="/workspace.js"></script>', {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      if (path === "/workspace.js") return new Response(script, js);
+      if (path === "/web.js")
+        return new Response(
+          `
+        export function deferReactComponent(_id, load) { return load; }
+        export function boot(items) { window.items = items; }
+      `,
+          js,
+        );
+      if (!path.startsWith("/ui/")) return new Response(null, { status: 404 });
+      requests.push(path);
+      return new Response('export default () => "loaded";', js);
+    },
+  });
+}
+
+void test(
+  "prebuilt workspace imports the root at boot and React components only on demand",
+  { timeout: 60_000 },
+  async () => {
+    const requests: string[] = [];
+    const server = startDeferredComponentServer(requests);
+    let page: Awaited<ReturnType<typeof launchCdpPage>> | undefined;
+    try {
+      page = await launchCdpPage();
+      await page.navigate(server.url.href);
+      await page.waitFor("window.items?.length === 2");
+      assert.deepEqual(requests, ["/ui/root.js"]);
+      assert.equal(await page.evalJs("window.items[1].render().then((render) => render())"), "loaded");
+      assert.deepEqual(requests, ["/ui/root.js", "/ui/later.js"]);
+    } finally {
+      await page?.close();
+      await server.stop(true);
+    }
+  },
+);

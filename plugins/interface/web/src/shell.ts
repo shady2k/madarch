@@ -35,13 +35,20 @@ export async function workspaceModule(
   hasLocalization: () => boolean,
   headers: Readonly<Record<string, string>>,
   search = "",
+  deferComponents = false,
 ): Promise<Response> {
   const js = { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } };
   if (`/workspace.js${search}` === UI_HOST_RELOAD_MODULE)
     return new Response("location.reload(); export default () => null;", js);
   let source: string;
   try {
-    source = workspaceLoaderScript(await load(), host.rootComponentId, hasLocalization(), host.buildSha);
+    source = workspaceLoaderScript(
+      await load(),
+      host.rootComponentId,
+      hasLocalization(),
+      host.buildSha,
+      deferComponents,
+    );
   } catch (err: unknown) {
     const diagnostic = err instanceof Error ? err.message : "UI registry error";
     source = `import { boot } from "/web.js";\nboot([], null, ${JSON.stringify(diagnostic)});\n`;

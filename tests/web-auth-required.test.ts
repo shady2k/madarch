@@ -33,3 +33,29 @@ test("operation routes require credentials even without pairing configuration", 
     }
   }
 });
+
+test("operation route 401 responses record anonymous rejections through the auth audit", async () => {
+  const entries: { topic: string; payload: unknown }[] = [];
+  const url = new URL("/api/operations", origin);
+  const request = new Request(url, { method: "GET", headers: { origin } });
+  const response = await clientRoute(request, url, {
+    origin,
+    pairing: undefined,
+    ops,
+    invoke: () => Promise.resolve(new Response(null, { status: 204 })),
+    audit: {
+      workspace: () => "ws-1",
+      log: {
+        append: (items) => {
+          for (const item of items) entries.push({ topic: item.topic, payload: item.payload });
+          return Promise.resolve();
+        },
+      },
+    },
+  });
+  assert.ok(response instanceof Response);
+  assert.equal(response.status, 401);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.topic, "auth.request.rejected");
+  assert.equal((entries[0].payload as Record<string, unknown>).count, 1);
+});

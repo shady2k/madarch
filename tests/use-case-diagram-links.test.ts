@@ -2,6 +2,27 @@ import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mermaidRenderer, type RenderInput } from "../packages/contracts/renderer/src/index.ts";
+import {
+  authoringGuideBytes,
+  MAX_AUTHORING_GUIDE_BYTES,
+  localizeAuthoringGuide,
+  readAuthoringGuide,
+} from "../packages/contracts/operations/src/index.ts";
+import { validateSchema } from "../packages/entity-runtime/src/schema.ts";
+import { schema as roleSchema } from "../plugins/entity/role/src/schema.ts";
+import { schema as requirementSchema } from "../plugins/entity/requirement/src/schema.ts";
+import { schema as acceptanceSchema } from "../plugins/entity/acceptance-criterion/src/schema.ts";
+import { ADR_TYPE_RULE as adrSchema } from "../plugins/entity/adr/src/spec.ts";
+import { schema as domainSchema } from "../plugins/entity/domain/src/schema.ts";
+import { schema as boundedSchema } from "../plugins/entity/bounded-context/src/schema.ts";
+import { schema as softwareSchema } from "../plugins/entity/software-system/src/schema.ts";
+import { COMPONENT_TYPE_RULE as componentSchema } from "../plugins/entity/component/src/spec.ts";
+import { schema as runtimeSchema } from "../plugins/entity/runtime-scenario/src/schema.ts";
+import { schema as crosscuttingSchema } from "../plugins/entity/crosscutting-concept/src/schema.ts";
+import { schema as ruleSchema } from "../plugins/entity/rule/src/schema.ts";
+import { schema } from "../plugins/entity/use-case/src/schema.ts";
+import { authoringGuideProjection } from "../plugins/fill/agent/src/prompt.ts";
+import { runCli } from "../plugins/interface/cli/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
@@ -10,14 +31,36 @@ import { resolveScope, withOperations } from "./wiki-data-operations.ts";
 
 const unsafeLabel = 'Read "#lt;" <value> |\nend; %% comment :';
 const participants = [
-  { id: "a-b", label: unsafeLabel, href: "/entities/caller" },
-  { id: "a_b", label: "Service" },
+  { id: "a-b", label: unsafeLabel, href: "/entities/caller", targetRef: "role:caller" },
+  { id: "a_b", label: "Service", targetRef: "software-system:service" },
 ];
 const steps = [
   { id: "reply", order: 20, from: "a_b", to: "a-b", label: "Reply", href: "javascript:invalid" },
   { id: "request", order: 10, from: "a-b", to: "a_b", label: unsafeLabel, href: "/operation/read", title: "Read" },
 ];
-type Write = { value: { entity: { id: string; participants?: string; steps?: string } } };
+const renamed = [
+  ...steps.map((step) => ({ ...step, label: `Renamed ${step.label}` })),
+  { id: "plain", order: 30, label: "Open the saved scenario" },
+];
+type Write = {
+  value: { entity: { id: string; participants?: string; steps?: string; status?: string | null; version: number } };
+};
+
+async function verifyLegacyStatus(
+  invoke: <T = unknown>(name: string, input: unknown) => Promise<T>,
+  entity: Write["value"]["entity"],
+) {
+  assert.equal(entity.status, undefined);
+  await invoke("use-case.update", {
+    requestId: "set-status",
+    id: entity.id,
+    expectedVersion: entity.version,
+    patch: { status: "active" },
+  });
+  const updated = await invoke<Write["value"]>("use-case.get", { id: entity.id });
+  assert.equal(updated.entity.status, "active");
+  assert.equal(updated.entity.steps, entity.steps);
+}
 
 void test("use-case writes accept scenarios without steps and preserve validated diagram IDs across renames", async () => {
   await withOperations(
@@ -43,17 +86,34 @@ void test("use-case writes accept scenarios without steps and preserve validated
       await assert.rejects(invoke("use-case.create", { ...data, unexpected: true }), /Invalid input/);
       const fresh = await invoke<Write>("use-case.create", data);
       const { id } = fresh.value.entity;
-      const renamed = steps.map((step) => ({ ...step, label: `Renamed ${step.label}` }));
       await invoke("use-case.update", { requestId: "rename", id, patch: { steps: JSON.stringify(renamed) } });
       const result = await invoke<Write["value"]>("use-case.get", { id });
       assert.equal(result.entity.steps, JSON.stringify(renamed));
       assert.equal(result.entity.participants, data.participants);
+      await verifyLegacyStatus(invoke, result.entity);
       await assert.rejects(
         invoke("use-case.update", { requestId: "bad", id, patch: { steps: JSON.stringify([steps[0], steps[0]]) } }),
         /Invalid input/,
       );
       await assert.rejects(
         invoke("use-case.upsert", { ...data, requestId: "bad-upsert", participants: "{" }),
+        /Invalid input/,
+      );
+      await assert.rejects(
+        invoke("use-case.create", {
+          ...data,
+          requestId: "missing-target-ref",
+          identifier: "NO-REF",
+          participants: JSON.stringify([{ id: "actor", label: "Actor" }]),
+        }),
+        /Invalid input/,
+      );
+      await assert.rejects(
+        invoke("use-case.update", {
+          requestId: "blank-target-ref",
+          id,
+          patch: { participants: JSON.stringify([{ id: "actor", label: "Actor", targetRef: "   " }]) },
+        }),
         /Invalid input/,
       );
     },
@@ -105,5 +165,112 @@ void test("Mermaid renders safe, stable flowchart and sequence bindings", { time
     }
   } finally {
     await kernel.stop();
+  }
+});
+
+void test("use-case.schema and software-system.schema publish their own guides", async () => {
+  await withOperations(
+    [
+      ["use-case", entityUseCase, createEntityUseCase({ resolveScope })],
+      ["software-system", entitySoftwareSystem, createEntitySoftwareSystem({ resolveScope })],
+    ],
+    async (invoke) => {
+      const result = await runCli(["invoke", "use-case.schema", "{}"], {
+        operations: { list: () => ["use-case.schema"], describe: () => undefined, invoke },
+      });
+      assert.equal(result.exitCode, 0);
+      const pilot = result.output as { authoringGuide?: unknown };
+      const system = await invoke<{ authoringGuide?: unknown }>("software-system.schema", {});
+      assert.ok(pilot.authoringGuide);
+      const guide = readAuthoringGuide(pilot.authoringGuide);
+      assert.ok(guide?.locales.en.hints["steps[].label"]);
+      assert.ok(guide.locales.ru.hints["steps[].label"]);
+      assert.ok(readAuthoringGuide(system.authoringGuide)?.locales.ru.hints.description);
+    },
+  );
+});
+
+void test("authoring guide enforces matching declared paths, complete locales and a byte limit", () => {
+  const { authoringGuide } = validateSchema(schema);
+  assert.ok(authoringGuide);
+  assert.equal(localizeAuthoringGuide(authoringGuide, "ru-RU"), authoringGuide.locales.ru);
+  assert.equal(localizeAuthoringGuide(authoringGuide, "pt-BR"), authoringGuide.locales.en);
+  const { en, ru } = authoringGuide.locales;
+  const invalid = { "steps[].unknown": "Incorrect path" };
+  assert.throws(
+    () =>
+      validateSchema({
+        ...schema,
+        authoringGuide: {
+          fallback: "en",
+          locales: {
+            en: { ...en, hints: invalid },
+            ru: { ...ru, hints: invalid },
+          },
+        },
+      }),
+    /field paths/,
+  );
+  assert.equal(readAuthoringGuide({ fallback: "en", locales: { en } }), undefined);
+  assert.throws(
+    () =>
+      validateSchema({
+        ...schema,
+        authoringGuide: {
+          fallback: "en",
+          locales: {
+            en,
+            ru: { ...ru, example: "я".repeat(3000) },
+          },
+        },
+      }),
+    /bounded/,
+  );
+});
+
+void test("fill projects one locale and caps the total added guide payload", () => {
+  const { authoringGuide } = validateSchema(schema);
+  assert.ok(authoringGuide);
+  const project = authoringGuideProjection("ru");
+  const raw = { kind: schema.kind, authoringGuide };
+  const results = Array.from({ length: 8 }, () => project(raw));
+  const first = results[0];
+  assert.deepEqual(first?.authoringGuide, {
+    hints: authoringGuide.locales.ru.hints,
+    avoid: authoringGuide.locales.ru.avoid,
+  });
+  assert.ok(results.some((result) => !Object.hasOwn(result, "authoringGuide")));
+  assert.ok(
+    results
+      .filter((result) => Object.hasOwn(result, "authoringGuide"))
+      .reduce((bytes, result) => bytes + authoringGuideBytes({ authoringGuide: result.authoringGuide }), 0) <= 4096,
+  );
+  assert.deepEqual(project({ kind: "doc.software-system" }), { kind: "doc.software-system" });
+});
+
+void test("all eleven wave-two schemas publish bounded, bilingual guidance for declared fields", () => {
+  for (const descriptor of [
+    roleSchema,
+    requirementSchema,
+    acceptanceSchema,
+    adrSchema,
+    domainSchema,
+    boundedSchema,
+    softwareSchema,
+    componentSchema,
+    runtimeSchema,
+    crosscuttingSchema,
+    ruleSchema,
+  ]) {
+    const raw: unknown = Reflect.get(descriptor, "authoringGuide");
+    const guide = readAuthoringGuide(raw);
+    assert.ok(guide, descriptor.kind);
+    assert.ok(authoringGuideBytes(raw) <= MAX_AUTHORING_GUIDE_BYTES, descriptor.kind);
+    const paths = Object.keys(guide.locales.en.hints).sort();
+    assert.deepEqual(paths, Object.keys(guide.locales.ru.hints).sort(), descriptor.kind);
+    const fields: readonly string[] = Array.isArray(descriptor.fields)
+      ? descriptor.fields
+      : Object.keys(descriptor.fields);
+    for (const path of paths) assert.ok(fields.includes(path), `${descriptor.kind}: ${path}`);
   }
 });

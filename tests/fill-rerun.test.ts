@@ -184,9 +184,9 @@ const grants = {
   },
   operations: { read: ENT.map(([, , t]) => t), provide: [operations, operationRegistry] },
 };
-function makeK(now: () => string) {
+function makeHost() {
   const perms = ["graph.read", "fill.read", "fill.write", ...ENT.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
-  const host = {
+  return {
     current: () => ({
       principal: { id: "alice" },
       workspaceId: "g-fill",
@@ -197,6 +197,9 @@ function makeK(now: () => string) {
     }),
     subscribe: () => () => {},
   };
+}
+function makeK(now: () => string) {
+  const host = makeHost();
   const spy = spyStorage();
   const plugins = [
     spy.plugin,
@@ -249,6 +252,14 @@ async function assertChunkHistory(k: ReturnType<typeof createKernel>, items1: Ro
   const events = page?.items.filter((event) => (event.payload as { runId: string }).runId === "r2") ?? [];
   assert.ok(events.length > 0 && events.length < 20);
   assert.equal(new Set(events.map((event) => event.id)).size, events.length);
+  for (const event of events) {
+    await k.use(graph, async (g) => {
+      const requestId = event.id.slice(0, -":progress".length);
+      const targets = await g.listBatchTranslationTargets?.(scope, requestId, 0, 1, new AbortController().signal);
+      assert.deepEqual(targets, { items: [] });
+    });
+  }
+
   const dirs = items1.filter((row) => row.value["entityType"] === "directory");
   assert.ok(dirs.length > 0);
   const ids = new Set(items1.filter((row) => row.kind === "node").map((row) => row.value["id"]));
@@ -260,6 +271,14 @@ async function assertChunkHistory(k: ReturnType<typeof createKernel>, items1: Ro
   assert.equal(items1.filter(({ value }) => value["relationType"] === "code.directory-repository").length, dirs.length);
   assert.deepEqual(vers(await readAll(k)), vers(items1));
 }
+function assertOwnerChunks(counts: ReadonlyMap<string, number>) {
+  const other = [...counts].filter(([owner]) => owner !== "account" && owner !== "commit");
+  assert.ok(other.reduce((sum, [, count]) => sum + count, 0) < 20);
+  for (const owner of ["account", "commit"]) {
+    const count = counts.get(owner) ?? 0;
+    assert.ok(count > 0 && count <= 2, `${owner}: expected 1–2 chunks, got ${String(count)}`);
+  }
+}
 void test("fill.run writes via entity ops and rerun has zero fact writes and version bumps", async () => {
   const fx = makeFixture();
   let tick = 0;
@@ -267,26 +286,13 @@ void test("fill.run writes via entity ops and rerun has zero fact writes and ver
   await k.start();
   try {
     const src = { kind: "git-repo", path: fx.dir };
-    const snapshotOwners = () => new Map(stats.byOwner);
-    const prevOwnersTx = (snap: Map<string, number>) => {
-      let sum = 0;
-      for (const [owner, count] of snap) {
-        if (owner !== "account" && owner !== "commit") sum += count;
-      }
-      return sum;
-    };
     const r1 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r1" }))) as Env;
     assert.deepEqual(
       [r1.outcome, r1.value.status, r1.value.commitSha, stats.reads],
       ["committed", "completed", fx.sha, 0],
     );
-    const r1Owners = snapshotOwners();
-    const r1Prev = prevOwnersTx(r1Owners);
-    const r1Account = r1Owners.get("account") ?? 0;
-    const r1Commit = r1Owners.get("commit") ?? 0;
-    assert.ok(r1Prev < 20, `expected previous owner chunks < 20, got ${String(r1Prev)}`);
-    assert.ok(r1Account > 0 && r1Account <= 2, `expected account chunks 1..2, got ${String(r1Account)}`);
-    assert.ok(r1Commit > 0 && r1Commit <= 2, `expected commit chunks 1..2, got ${String(r1Commit)}`);
+    const r1Owners = new Map(stats.byOwner);
+    assertOwnerChunks(r1Owners);
     const items1 = await readAll(k);
     const readsBefore = stats.reads;
     const r2 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r2" }))) as Env;
@@ -294,13 +300,8 @@ void test("fill.run writes via entity ops and rerun has zero fact writes and ver
       [r2.outcome, r2.value.nodesWritten, r2.value.edgesWritten, stats.reads],
       ["committed", 0, 0, readsBefore],
     );
-    const r2Owners = snapshotOwners();
-    const r2Prev = prevOwnersTx(r2Owners) - r1Prev;
-    const r2Account = (r2Owners.get("account") ?? 0) - r1Account;
-    const r2Commit = (r2Owners.get("commit") ?? 0) - r1Commit;
-    assert.ok(r2Prev < 20, `expected rerun previous owner chunks < 20, got ${String(r2Prev)}`);
-    assert.ok(r2Account > 0 && r2Account <= 2, `expected rerun account chunks 1..2, got ${String(r2Account)}`);
-    assert.ok(r2Commit > 0 && r2Commit <= 2, `expected rerun commit chunks 1..2, got ${String(r2Commit)}`);
+    const r2Owners = new Map([...stats.byOwner].map(([owner, count]) => [owner, count - (r1Owners.get(owner) ?? 0)]));
+    assertOwnerChunks(r2Owners);
     const r3 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r2" }))) as Env;
     assert.deepEqual([r3.outcome, r3.value.nodesWritten, r3.value.edgesWritten], ["committed", 0, 0]);
     assert.deepEqual(vers(await readAll(k)), vers(items1));

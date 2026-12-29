@@ -1,16 +1,21 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "incident",
+  sources: ["google.sre.postmortem"],
   catalogId: "sre.incident",
   kind: "ops.incident",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "inc-",
+  idPrefix: "INC",
   titleField: "name",
   summaryField: "summary",
   fields: {
+    identifier: {
+      type: "text",
+    },
     name: {
       type: "text",
     },
@@ -47,5 +52,10 @@ export const schema = {
   relations: {
     out: ["affects", "hasPart"],
     in: ["affects"],
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "summary", format: "markdown" }],
   },
 } as const;
