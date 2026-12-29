@@ -130,3 +130,5 @@ function liveHandle(
     },
   };
 }
+
+export { deferReactComponent } from "./react-registry.tsx";

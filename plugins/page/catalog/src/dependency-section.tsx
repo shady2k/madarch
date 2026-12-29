@@ -8,7 +8,7 @@ import type {
 } from "@madarch/contract-ui";
 import { buildDependencyPages, type DependencyGraphPage } from "./dependency-diagram.ts";
 import { t } from "./messages.ts";
-import type { CatalogEntry } from "./model.ts";
+import { catalogTypeHref, type CatalogEntry } from "./model.ts";
 
 interface Props {
   readonly context: UiComponentContext;
@@ -73,9 +73,28 @@ function Pager(p: {
   );
 }
 
+function useDependencyPages(
+  entries: readonly CatalogEntry[],
+  allEntries: readonly CatalogEntry[],
+  pages: UiComponentContext["pages"],
+): readonly DependencyGraphPage[] {
+  const typeHrefs = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const entry of allEntries) {
+      const href = catalogTypeHref(pages, entry);
+      if (href) map.set(entry.prefix, href);
+    }
+    return map;
+  }, [allEntries, pages]);
+  return useMemo(
+    () => buildDependencyPages(entries, allEntries, (prefix) => typeHrefs.get(prefix)),
+    [entries, allEntries, typeHrefs],
+  );
+}
+
 export function CatalogDependencySection(p: Props): ReactElement | null {
   const { context } = p;
-  const pages = useMemo(() => buildDependencyPages(p.entries, p.allEntries), [p.entries, p.allEntries]);
+  const pages = useDependencyPages(p.entries, p.allEntries, context.pages);
   const [cursor, setCursor] = useState({ key: p.scopeKey, index: 0 });
   const index = cursor.key === p.scopeKey ? Math.min(cursor.index, Math.max(pages.length - 1, 0)) : 0;
   const page = pages[index];

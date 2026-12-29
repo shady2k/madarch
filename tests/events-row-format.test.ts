@@ -1,5 +1,7 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
@@ -334,7 +336,8 @@ void test("Event rows use compact time, rounded durations and outcome-specific r
 void test("EventsView retries name lookup after the page is reloaded", async () => {
   const [failRef, calls] = [{ fail: true }, [] as Array<[string, unknown]>];
   const el = await mountEvents(makeInvoke(calls, failRef));
-  assert.match(el.textContent, /Label unavailable → Graph Core/);
+  assert.doesNotMatch(el.textContent, /Label unavailable|Название недоступно/);
+  assert.match(el.textContent, /Relation added|Связь добавлена/);
   el.remove();
   failRef.fail = false;
   const reloaded = await mountEvents(makeInvoke(calls, failRef));
@@ -427,6 +430,153 @@ void test("EventsView reports missing translation and shows historical title for
     }
   } finally {
     console.error = origError;
+    document.body.innerHTML = "";
+    installLocalization(prior);
+    document.documentElement.lang = lang;
+    if (pref === null) localStorage.removeItem("madarch.language");
+    else localStorage.setItem("madarch.language", pref);
+  }
+});
+
+const loadEntityOp = (name: string) => {
+  const dir = join(import.meta.dir, "..", "plugins", "entity", name, "locales");
+  return {
+    name: `${name}.list`,
+    owner: name,
+    description: name,
+    collection: {
+      space: "Entities",
+      label: name,
+      columns: ["id"],
+      locales: {
+        en: JSON.parse(readFileSync(join(dir, "en.json"), "utf8")) as Record<string, string>,
+        ru: JSON.parse(readFileSync(join(dir, "ru.json"), "utf8")) as Record<string, string>,
+      },
+    },
+  };
+};
+
+const REL_FALLBACK_ITEMS = [
+  {
+    seq: 10,
+    id: "rel-1",
+    topic: "relation.created",
+    entityId: "grounded-in:stmt-1:file-1",
+    summary: "grounded-in:stmt-1:file-1",
+    occurredAt: "2026-12-28T10:00:00Z",
+  },
+  {
+    seq: 11,
+    id: "rel-2",
+    topic: "relation.updated",
+    entityId: "partOf:task-1:ms-1",
+    summary: "partOf:task-1:ms-1",
+    occurredAt: "2026-12-28T10:01:00Z",
+  },
+  {
+    seq: 12,
+    id: "rel-3",
+    topic: "relation.deleted",
+    entityId: "doc.use-case-system:uc-1:sys-1",
+    summary: "doc.use-case-system:uc-1:sys-1",
+    occurredAt: "2026-12-28T10:02:00Z",
+  },
+  {
+    seq: 13,
+    id: "rel-4",
+    topic: "relation.created",
+    entityId: "primaryActor:uc-1:actor-1",
+    summary: "primaryActor:uc-1:actor-1",
+    occurredAt: "2026-12-28T10:03:00Z",
+  },
+  {
+    seq: 14,
+    id: "rel-5",
+    topic: "relation.created",
+    entityId: "00000000-0000-4000-8000-000000000005",
+    summary: "00000000-0000-4000-8000-000000000005",
+    occurredAt: "2026-12-28T10:04:00Z",
+    payload: { kind: "edge", relationType: "grounded-in" },
+  },
+  {
+    seq: 15,
+    id: "rel-6",
+    topic: "relation.updated",
+    entityId: "partOf:task-known:ms-deleted",
+    summary: "partOf:task-known:ms-deleted",
+    occurredAt: "2026-12-28T10:05:00Z",
+    labels: { "task-known": "Задача 1" },
+  },
+  {
+    seq: 16,
+    id: "rel-7",
+    topic: "relation.created",
+    entityId: "unknown_rel:task-known:ms-deleted",
+    summary: "unknown_rel:task-known:ms-deleted",
+    occurredAt: "2026-12-28T10:06:00Z",
+    labels: { "task-known": "Задача 1" },
+  },
+];
+
+async function mountRelationEvents(operations: UiComponentContext["operations"]): Promise<HTMLElement> {
+  let el: HTMLElement | undefined;
+  await SharedReact.act(async () => {
+    el = mountReactComponent(EventsView, {
+      instanceId: "ev-rel-ru",
+      componentId: "page.events",
+      operations,
+      invoke: (name) => {
+        if (name === "events.list") return Promise.resolve({ items: REL_FALLBACK_ITEMS });
+        if (name === "events.catalog") return Promise.resolve({ items: CATALOG });
+        if (name === "graph.show") return Promise.resolve({ status: "unknown" });
+        return Promise.resolve({ items: [] });
+      },
+      signal: new AbortController().signal,
+      renderBlock: () => document.createElement("div"),
+      renderComponent: () => Promise.resolve(document.createElement("div")),
+      component: lookup,
+    });
+    await flush();
+  });
+  assert.ok(el);
+  document.body.appendChild(el);
+  return el;
+}
+
+const REL_ENTITY_TYPES = [
+  "statement",
+  "use-case",
+  "software-system",
+  "role",
+  "task",
+  "milestone",
+  "handoff",
+  "technical-debt",
+  "user-story",
+] as const;
+
+void test("EventsView formats relation events using canonical relation and catalog labels instead of unavailable placeholder", async () => {
+  const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
+  const relOps = [...OPS, ...REL_ENTITY_TYPES.map(loadEntityOp)];
+  try {
+    localStorage.setItem("madarch.language", "ru");
+    await bootLocalization({});
+    const el = await mountRelationEvents(relOps);
+    const titles = [...el.querySelectorAll('[data-testid="event-row"] td:nth-child(2) > div > div > :first-child')].map(
+      (n) => n.textContent,
+    );
+    assert.deepEqual(titles, [
+      "Связь добавлена",
+      "Является частью",
+      "Основано на",
+      "Основной актёр",
+      "Принадлежит программной системе",
+      "Является частью",
+      "Основано на",
+    ]);
+    assert.doesNotMatch(el.textContent, /Название недоступно/);
+    el.remove();
+  } finally {
     document.body.innerHTML = "";
     installLocalization(prior);
     document.documentElement.lang = lang;

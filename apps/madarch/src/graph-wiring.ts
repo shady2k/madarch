@@ -90,7 +90,12 @@ function buildGraphOps(
 ) {
   const baseOps = { resolveScope, onAccessChange: (listener: () => void) => host.subscribe(listener) };
   return [
-    createGraphOperations({ ...baseOps, atomicWrites: true, ownerPrefixes: owners }),
+    createGraphOperations({
+      ...baseOps,
+      atomicWrites: true,
+      ownerPrefixes: owners,
+      evidenceReferenceFields: (entityType) => entityReferencePolicy({ entityType }).referenceFields,
+    }),
     createGraphOperations({
       ...baseOps,
       mode: "events",

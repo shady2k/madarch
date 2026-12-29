@@ -8,12 +8,17 @@
   },
   "dependencies": {
     "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
     "react": "19.3.0"
   },
   "madarch": {
     "id": "page.catalog",
     "requires": [
+      {
+        "name": "ui.definition-list",
+        "version": "1.0.0"
+      },
       {
         "name": "ui.plugin-directory",
         "version": "1.0.0"

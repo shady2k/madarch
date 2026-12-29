@@ -118,12 +118,12 @@ function webHandler() {
     ],
     workspaceItems: () => Promise.resolve([]),
     css: () => Promise.resolve(css),
-    asset: (path: string) =>
+    readAsset: (path: string) =>
       Promise.resolve(
         path.startsWith("/ui/component.js")
-          ? module
+          ? { blob: module, immutable: false }
           : path.endsWith(".woff2")
-            ? new Blob(["font"], { type: "font/woff2" })
+            ? { blob: new Blob(["font"], { type: "font/woff2" }), immutable: true }
             : undefined,
       ),
   } as unknown as Parameters<typeof handler>[4];
@@ -167,9 +167,9 @@ void test("handler revalidates versioned UI modules and compresses css and ui li
   assert.equal(mutableCss.headers.get("content-encoding"), "br");
   assert.equal(await decode(mutableCss, "br"), "body {}");
 
-  const immutableCss = await call("/web.css?v=hash", { "accept-encoding": "br" });
-  assert.equal(immutableCss.headers.get("cache-control"), IMMUTABLE_CACHE);
-  assert.equal(immutableCss.headers.get("content-encoding"), "br");
+  const devCss = await call("/web.css?v=hash", { "accept-encoding": "br" });
+  assert.equal(devCss.headers.get("cache-control"), REVALIDATE_CACHE);
+  assert.equal(devCss.headers.get("content-encoding"), "br");
 
   const versionedModule = await call("/ui/component.js?v=hash", { "accept-encoding": "br" });
   assert.equal(versionedModule.headers.get("cache-control"), REVALIDATE_CACHE);
