@@ -286,7 +286,7 @@ function EngineSwitch(p: {
   const menuOptions = p.engines.map(({ id, label }) => ({ value: id, label }));
   return (
     <>
-      <div className="shrink-0 sm:hidden">
+      <div className="dg-switch-compact shrink-0">
         <ChoiceMenu
           label={t("engine-label")}
           value={p.activeEngine.id}
@@ -296,13 +296,12 @@ function EngineSwitch(p: {
           testId="diagram-engine-menu"
         />
       </div>
-      <div className="hidden items-center gap-2 sm:inline-flex">{segmented}</div>
+      <div className="dg-switch-wide items-center gap-2">{segmented}</div>
     </>
   );
 }
 
-const MODE_SWITCH_CLASS =
-  "hidden shrink-0 sm:block sm:[&_.dg-seg-options]:flex-nowrap sm:[&_.dg-seg-options>button]:px-2.5";
+const MODE_SWITCH_CLASS = "dg-switch-wide shrink-0 [&_.dg-seg-options]:flex-nowrap [&_.dg-seg-options>button]:px-2.5";
 
 function ModeSwitch(p: {
   readonly context: Ui.UiComponentContext;
@@ -330,7 +329,7 @@ function ModeSwitch(p: {
   const ChoiceMenu = p.context.component<Ui.UiChoiceMenuProps>("ui.choice-menu");
   return (
     <>
-      <div className="sm:hidden">
+      <div className="dg-switch-compact">
         <ChoiceMenu
           label={t("mode-label")}
           value={p.mode}
@@ -362,7 +361,7 @@ function EngineAndModeSwitches(p: {
         onEngineSelect={p.onEngineSelect}
       />
       {p.engines.length > 1 ? (
-        <div className="hidden sm:flex">
+        <div className="dg-switch-wide">
           <ToolbarDivider />
         </div>
       ) : null}
@@ -681,17 +680,13 @@ function EngineNotice({
   );
 }
 
-function FrameBody({
-  context,
-  props,
-  allowFullscreen,
-  fullscreen = false,
-}: {
+function FrameBody(p: {
   readonly context: Ui.UiComponentContext;
   readonly props: Ui.UiDiagramFrameProps;
   readonly allowFullscreen: boolean;
   readonly fullscreen?: boolean;
 }): ReactElement {
+  const { context, props, allowFullscreen, fullscreen = false } = p;
   const boxRef = useRef<HTMLDivElement | null>(null);
   const s = useFrameState(props);
   const showZoom = s.mode !== "code" && s.activeError === undefined;
@@ -701,8 +696,9 @@ function FrameBody({
   useInitialActualScroll(boxRef, s.renderKey, props.defaultZoom, s.mode, s.activeError);
   useErrorToast(context, s.activeError, s.mode, s.renderKey);
   const viewport = <FrameViewport {...buildViewportProps(context, props, s)} boxRef={boxRef} fullscreen={fullscreen} />;
+  const boxClass = cn("dg-zoom-box overflow-auto p-3", fullscreen ? "max-h-[calc(100dvh-10rem)]" : "max-h-[72vh]");
   return (
-    <div className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">
+    <div className="dg-frame-container min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">
       <FrameHeader
         context={context}
         props={props}
@@ -713,12 +709,7 @@ function FrameBody({
       />
       {s.activeEngine.notice ? <EngineNotice context={context} notice={s.activeEngine.notice} /> : null}
       {showZoom ? (
-        <div
-          key={s.renderKey}
-          ref={boxRef}
-          className={cn("dg-zoom-box overflow-auto p-3", fullscreen ? "max-h-[calc(100dvh-10rem)]" : "max-h-[72vh]")}
-          data-diagram-mode={s.zoomState.mode}
-        >
+        <div key={s.renderKey} ref={boxRef} className={boxClass} data-diagram-mode={s.zoomState.mode}>
           {viewport}
         </div>
       ) : (

@@ -27,6 +27,7 @@ interface RelationGroup {
   readonly direction: "out" | "in";
   readonly relationKey: string;
   readonly relationLabel: string;
+  readonly diagramRelationLabel: string;
   readonly entityKind: string;
   readonly label: string;
   readonly items: readonly UiObjectRelation[];
@@ -37,37 +38,40 @@ function collectionLabel(context: UiComponentContext, entityKind: string): strin
   return op?.collection?.label;
 }
 
+function createRelationGroup(
+  context: UiComponentContext,
+  rel: UiObjectRelation,
+  sources: UiRelationSourceMap,
+  preset: UiPresentation | undefined,
+  owner?: string,
+): Omit<RelationGroup, "id"> & { items: UiObjectRelation[] } {
+  const direction = rel.direction === "out" ? "forward" : "inverse";
+  const relationTitle = relationLabel(rel.key, direction, sources, preset, owner);
+  const diagramRelationLabel =
+    direction === "forward" ? relationTitle : relationLabel(rel.key, "forward", sources, preset, owner);
+  return {
+    direction: rel.direction,
+    relationKey: rel.key,
+    relationLabel: relationTitle,
+    diagramRelationLabel,
+    entityKind: rel.target.entityKind,
+    label: collectionLabel(context, rel.target.entityKind) ?? relationTitle,
+    items: [],
+  };
+}
+
 function groupRelations(
   context: UiComponentContext,
   model: UiObjectModel,
   sources: UiRelationSourceMap,
   preset: UiPresentation | undefined,
 ): readonly RelationGroup[] {
-  const map = new Map<
-    string,
-    {
-      direction: "out" | "in";
-      relationKey: string;
-      relationLabel: string;
-      entityKind: string;
-      label: string;
-      items: UiObjectRelation[];
-    }
-  >();
+  const map = new Map<string, Omit<RelationGroup, "id"> & { items: UiObjectRelation[] }>();
   for (const rel of model.relations) {
     const id = `${rel.direction}:${rel.key}:${rel.target.entityKind}`;
     let group = map.get(id);
     if (!group) {
-      const direction = rel.direction === "out" ? "forward" : "inverse";
-      const relationTitle = relationLabel(rel.key, direction, sources, preset, model.owner);
-      group = {
-        direction: rel.direction,
-        relationKey: rel.key,
-        relationLabel: relationTitle,
-        entityKind: rel.target.entityKind,
-        label: collectionLabel(context, rel.target.entityKind) ?? relationTitle,
-        items: [],
-      };
+      group = createRelationGroup(context, rel, sources, preset, model.owner);
       map.set(id, group);
     }
     group.items.push(rel);
@@ -227,11 +231,11 @@ function toAroundDiagramGroup(group: RelationGroup): AroundDiagramGroup {
     direction: group.direction,
     label: group.label,
     count: group.items.length,
-    relationLabel: group.relationLabel,
+    relationLabel: group.diagramRelationLabel,
     items: group.items.map((rel) => ({
       id: `${rel.target.entityKind}:${rel.target.id}`,
       label: rel.label.trim() || rel.target.id,
-      relationLabel: group.relationLabel,
+      relationLabel: group.diagramRelationLabel,
     })),
   };
 }

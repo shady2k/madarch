@@ -3959,6 +3959,21 @@ a.graph-diagram-element-label:hover {
   overflow-x: auto;
 }
 /* Let the browser scroll the diagram at the selected zoom, including touch gestures. */
+.dg-frame-container {
+  container: dg-frame / inline-size;
+}
+.dg-switch-wide {
+  display: none;
+}
+@container dg-frame (min-width: 520px) {
+  .dg-switch-compact {
+    display: none;
+  }
+  .dg-switch-wide {
+    display: flex;
+  }
+}
+
 .dg-zoom-box {
   overflow: auto;
   max-height: 72vh;

@@ -250,3 +250,71 @@ test("ObjectRelationsDiagram renders nothing when empty and passes unified likec
   assert.ok(capture.props.source.includes("UC-005 Подключить Git-репозиторий"));
   assert.ok(capture.props.source.includes("madarch"));
 });
+
+function makeIncomingFeatureContext(capture: CapturedFrame): UiComponentContext {
+  return {
+    ...mockContext(capture),
+    props: {
+      presentation: {
+        namespace: "entity.feature",
+        locales: {
+          en: { "rel-hasPart:forward": "Has part", "rel-hasPart:inverse": "Part of" },
+          ru: { "rel-hasPart:forward": "Содержит часть", "rel-hasPart:inverse": "Является частью" },
+        },
+      },
+    },
+    operations: [
+      {
+        name: "feature.list",
+        entityKind: "product.feature",
+        collection: { space: "Entities", label: "Фичи", columns: ["name"] },
+      },
+    ],
+  } as unknown as UiComponentContext;
+}
+
+function makeIncomingFeatureModel(): UiObjectModel {
+  return {
+    ref: { entityKind: "product.feature", id: "feat-b" },
+    title: "Фича B",
+    owner: "feature",
+    schema: { fields: [] },
+    fields: {},
+    relations: [
+      { direction: "in", key: "hasPart", target: { entityKind: "product.feature", id: "feat-a" }, label: "Фича A" },
+    ],
+  } as unknown as UiObjectModel;
+}
+
+function assertIncomingForwardLabel(props: UiDiagramFrameProps): void {
+  const engines = props.engines ?? [];
+  const likec4 = engines.find((e) => e.id === "likec4")?.source ?? "";
+  const mermaid = engines.find((e) => e.id === "mermaid")?.source ?? "";
+  const archify = JSON.parse(engines.find((e) => e.id === "archify")?.source ?? "{}") as ArchifyDoc;
+  assert.ok(likec4.includes(`n0 -> center "Содержит часть"`), likec4);
+  assert.ok(!likec4.includes("Является частью"), likec4);
+  assert.ok(mermaid.includes(`n0 -->|"Содержит часть"| center`), mermaid);
+  assert.ok(!mermaid.includes("Является частью"), mermaid);
+  const conn = archify.connections[0];
+  assert.ok(conn);
+  assert.equal(conn.from, "n0");
+  assert.equal(conn.to, "center");
+  assert.equal(conn.label, "Содержит часть");
+}
+
+test("ObjectRelationsDiagram uses forward label for incoming edge arrow across all three engines", () => {
+  const capture: CapturedFrame = {};
+  installRuLocale();
+  try {
+    renderToStaticMarkup(
+      createElement(ObjectRelationsDiagram, {
+        context: makeIncomingFeatureContext(capture),
+        model: makeIncomingFeatureModel(),
+      }),
+    );
+    assert.ok(capture.props);
+    assertIncomingForwardLabel(capture.props);
+  } finally {
+    installLocalization(undefined);
+  }
+});
