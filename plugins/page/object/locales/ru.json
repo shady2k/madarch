@@ -94,5 +94,6 @@
   "confirmation-failed": "Не удалось подтвердить версию.",
   "fragment-references": "Термины и роли из фрагмента",
   "no-fragment-references": "Нет связанных терминов или ролей.",
-  "fragment-all-roles": "Все роли"
+  "fragment-all-roles": "Все роли",
+  "around-diagram-subtitle": "Узлы: {{nodes}} · Связи: {{edges}}"
 }

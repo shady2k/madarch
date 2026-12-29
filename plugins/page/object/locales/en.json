@@ -94,5 +94,6 @@
   "confirmation-failed": "Could not confirm the version.",
   "fragment-references": "Terms and roles in this fragment",
   "no-fragment-references": "No linked terms or roles.",
-  "fragment-all-roles": "All roles"
+  "fragment-all-roles": "All roles",
+  "around-diagram-subtitle": "Nodes: {{nodes}} · Relations: {{edges}}"
 }

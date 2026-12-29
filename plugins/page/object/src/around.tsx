@@ -15,6 +15,7 @@ import {
   type UiPresentation,
   type UiRelationSourceMap,
 } from "@madarch/contract-ui";
+import { buildAroundDiagramEngines, type AroundDiagramGroup } from "./around-diagram.ts";
 import { relationLabel, t } from "./messages.ts";
 
 type UiObjectRelation = UiObjectModel["relations"][number];
@@ -25,18 +26,38 @@ interface RelationGroup {
   readonly id: string;
   readonly direction: "out" | "in";
   readonly relationKey: string;
+  readonly relationLabel: string;
+  readonly diagramRelationLabel: string;
   readonly entityKind: string;
   readonly label: string;
   readonly items: readonly UiObjectRelation[];
 }
 
-function escapeMermaid(value: string): string {
-  return value.replaceAll("\\", "\\\\").replaceAll('"', "'").replaceAll("\n", " ").trim();
-}
-
 function collectionLabel(context: UiComponentContext, entityKind: string): string | undefined {
   const op = context.operations.find((item) => item.entityKind === entityKind && item.collection?.label);
   return op?.collection?.label;
+}
+
+function createRelationGroup(
+  context: UiComponentContext,
+  rel: UiObjectRelation,
+  sources: UiRelationSourceMap,
+  preset: UiPresentation | undefined,
+  owner?: string,
+): Omit<RelationGroup, "id"> & { items: UiObjectRelation[] } {
+  const direction = rel.direction === "out" ? "forward" : "inverse";
+  const relationTitle = relationLabel(rel.key, direction, sources, preset, owner);
+  const diagramRelationLabel =
+    direction === "forward" ? relationTitle : relationLabel(rel.key, "forward", sources, preset, owner);
+  return {
+    direction: rel.direction,
+    relationKey: rel.key,
+    relationLabel: relationTitle,
+    diagramRelationLabel,
+    entityKind: rel.target.entityKind,
+    label: collectionLabel(context, rel.target.entityKind) ?? relationTitle,
+    items: [],
+  };
 }
 
 function groupRelations(
@@ -45,29 +66,12 @@ function groupRelations(
   sources: UiRelationSourceMap,
   preset: UiPresentation | undefined,
 ): readonly RelationGroup[] {
-  const map = new Map<
-    string,
-    {
-      direction: "out" | "in";
-      relationKey: string;
-      entityKind: string;
-      label: string;
-      items: UiObjectRelation[];
-    }
-  >();
+  const map = new Map<string, Omit<RelationGroup, "id"> & { items: UiObjectRelation[] }>();
   for (const rel of model.relations) {
     const id = `${rel.direction}:${rel.key}:${rel.target.entityKind}`;
     let group = map.get(id);
     if (!group) {
-      const direction = rel.direction === "out" ? "forward" : "inverse";
-      const relationTitle = relationLabel(rel.key, direction, sources, preset, model.owner);
-      group = {
-        direction: rel.direction,
-        relationKey: rel.key,
-        entityKind: rel.target.entityKind,
-        label: collectionLabel(context, rel.target.entityKind) ?? relationTitle,
-        items: [],
-      };
+      group = createRelationGroup(context, rel, sources, preset, model.owner);
       map.set(id, group);
     }
     group.items.push(rel);
@@ -75,20 +79,6 @@ function groupRelations(
   return [...map.entries()]
     .map(([id, g]) => ({ id, ...g }))
     .sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label));
-}
-
-function buildAroundMermaid(title: string, groups: readonly RelationGroup[]): string {
-  const lines = ["graph LR", `  center["${escapeMermaid(title)}"]`];
-  const numberFmt = new Intl.NumberFormat();
-  for (const [index, group] of groups.entries()) {
-    const nodeId = `g${String(index)}`;
-    const count = numberFmt.format(group.items.length);
-    const label = `${escapeMermaid(group.label)} · ${count}`;
-    lines.push(`  ${nodeId}["${label}"]`);
-    if (group.direction === "out") lines.push(`  center --> ${nodeId}`);
-    else lines.push(`  ${nodeId} --> center`);
-  }
-  return lines.join("\n");
 }
 
 export function groupListHref(
@@ -236,6 +226,20 @@ function useAroundQueryHrefs(
   return initialQueryHrefs ?? loadedQueryHrefs;
 }
 
+function toAroundDiagramGroup(group: RelationGroup): AroundDiagramGroup {
+  return {
+    direction: group.direction,
+    label: group.label,
+    count: group.items.length,
+    relationLabel: group.diagramRelationLabel,
+    items: group.items.map((rel) => ({
+      id: `${rel.target.entityKind}:${rel.target.id}`,
+      label: rel.label.trim() || rel.target.id,
+      relationLabel: group.diagramRelationLabel,
+    })),
+  };
+}
+
 function AroundDiagram({
   context,
   title,
@@ -247,12 +251,23 @@ function AroundDiagram({
 }) {
   const DiagramFrame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const mermaid = useMemo(() => buildAroundMermaid(title, groups), [title, groups]);
   const diagramTitle = t("around-diagram");
+  const engines = useMemo(
+    () => buildAroundDiagramEngines(title, diagramTitle, groups.map(toAroundDiagramGroup)),
+    [title, diagramTitle, groups],
+  );
+  const mermaidSource = engines.find((engine) => engine.id === "mermaid")?.source ?? "";
   return (
     <div className="min-w-0" data-around-diagram="1" tabIndex={-1}>
       <Header variant="section" title={diagramTitle} />
-      <DiagramFrame title={diagramTitle} format="mermaid" source={mermaid} hideTitle />
+      <DiagramFrame
+        title={diagramTitle}
+        format="mermaid"
+        source={mermaidSource}
+        engines={engines}
+        defaultEngine="mermaid"
+        hideTitle
+      />
     </div>
   );
 }

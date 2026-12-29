@@ -576,7 +576,7 @@ test("base object card renders the relation diagram at the end of the document o
   });
   assert.match(
     html,
-    /<main>.*data-diagram-frame="mermaid"[^>]*data-source="[^"]*Files · 1[^>]*><\/div><\/div><\/main>/,
+    /<main>.*data-diagram-frame="mermaid"[^>]*data-source="[^"]*src\/entry\.ts[^>]*><\/div><\/div><\/main>/,
   );
   assert.match(html, /<aside>(?:(?!data-around-diagram)[\s\S])*Relation graph/);
 });
