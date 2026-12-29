@@ -29,8 +29,8 @@ export async function seedScreens(origin: string) {
     const result = await callApp(origin, ["invoke", operation, args], cookie);
     assert.equal(result.status, 0, `${operation}: ${JSON.stringify(result.output)}`);
     if (saveId) {
-      const output = result.output as { value?: { entity?: { id?: string } } };
-      const id = output.value?.entity?.id;
+      const output = result.output as { value?: { entity?: { id?: string }; id?: string } };
+      const id = output.value?.entity?.id ?? output.value?.id;
       assert.ok(id, `${operation} did not return a record ID`);
       ids.set(saveId, id);
     }

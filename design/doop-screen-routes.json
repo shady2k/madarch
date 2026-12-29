@@ -177,7 +177,8 @@
       {
         "id": "connect",
         "route": "/#onboarding",
-        "frameIds": ["RbKjEsn-et", "-K0bM0yglp"]
+        "frameIds": ["RbKjEsn-et", "-K0bM0yglp"],
+        "ready": "[data-testid=onboarding-source-location]"
       }
     ]
   },
@@ -186,8 +187,9 @@
     "fixtures": [
       {
         "id": "connected",
-        "route": "/#onboarding",
-        "frameIds": ["tzKhr1xwR7", "uB3MkQRKuG"]
+        "route": "/#onboarding?connected={source}",
+        "frameIds": ["tzKhr1xwR7", "uB3MkQRKuG"],
+        "ready": ".ui-onboarding-summary"
       }
     ]
   },

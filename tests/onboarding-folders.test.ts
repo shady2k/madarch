@@ -1,7 +1,11 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseServerFolderListing, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import {
+  createServerFolderPickerController,
+  parseServerFolderListing,
+  type UiComponentContext,
+} from "../packages/contracts/ui/src/index.ts";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { SourceStep } from "../plugins/page/onboarding/src/source-step.tsx";
@@ -243,4 +247,45 @@ void test("onboarding connect submits optional name and renders FillOffer summar
   } finally {
     host.remove();
   }
+});
+
+void test("createServerFolderPickerController preserves previous listing on navigation error and resets on close", async () => {
+  const rootListing = {
+    path: "/srv",
+    parent: null,
+    roots: ["/srv"],
+    items: [{ name: "notes", path: "/srv/notes" }],
+  };
+  const signals: AbortSignal[] = [];
+  const invoke: UiComponentContext["invoke"] = (_op, input, signal) => {
+    signals.push(signal);
+    const req = input as { path?: string };
+    if (req.path === "/srv/forbidden")
+      return Promise.reject(Object.assign(new Error("forbidden"), { code: "source_root_not_allowed" }));
+    return Promise.resolve(rootListing);
+  };
+  const controller = createServerFolderPickerController({
+    context: { invoke, signal: new AbortController().signal },
+    formatError: (code) => code ?? "folders-error",
+  });
+  controller.setOpen(true);
+  assert.equal(controller.getSnapshot().busy, true);
+  await flush();
+  assert.deepEqual(controller.getSnapshot().listing, rootListing);
+  assert.equal(controller.getSnapshot().error, undefined);
+  assert.equal(controller.getSnapshot().busy, false);
+
+  controller.setPath("/srv/forbidden");
+  assert.equal(controller.getSnapshot().busy, true);
+  assert.deepEqual(controller.getSnapshot().listing, rootListing);
+  await flush();
+  assert.deepEqual(controller.getSnapshot().listing, rootListing);
+  assert.equal(controller.getSnapshot().error, "source_root_not_allowed");
+  assert.equal(controller.getSnapshot().busy, false);
+
+  controller.setOpen(false);
+  assert.equal(controller.getSnapshot().listing, undefined);
+  assert.equal(controller.getSnapshot().error, undefined);
+  assert.equal(controller.getSnapshot().path, undefined);
+  assert.ok(signals.length >= 2);
 });

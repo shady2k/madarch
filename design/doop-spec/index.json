@@ -587,13 +587,14 @@
       {
         "id": "connect",
         "route": "/#onboarding",
-        "frameIds": ["RbKjEsn-et", "-K0bM0yglp"]
+        "frameIds": ["RbKjEsn-et", "-K0bM0yglp"],
+        "ready": "[data-testid=onboarding-source-location]"
       }
     ],
     "frames": [
       {
         "frameId": "RbKjEsn-et",
-        "revision": "2026-12-29T17:42:25Z",
+        "revision": "2026-12-24T16:35:29.865Z",
         "viewport": {
           "width": 1440,
           "height": 900
@@ -601,7 +602,7 @@
       },
       {
         "frameId": "-K0bM0yglp",
-        "revision": "2026-12-29T17:42:25Z",
+        "revision": "2026-12-24T16:35:29.902Z",
         "viewport": {
           "width": 390,
           "height": 844
@@ -613,14 +614,15 @@
     "fixtures": [
       {
         "id": "connected",
-        "route": "/#onboarding",
-        "frameIds": ["tzKhr1xwR7", "uB3MkQRKuG"]
+        "route": "/#onboarding?connected={source}",
+        "frameIds": ["tzKhr1xwR7", "uB3MkQRKuG"],
+        "ready": ".ui-onboarding-summary"
       }
     ],
     "frames": [
       {
         "frameId": "tzKhr1xwR7",
-        "revision": "2026-12-29T17:42:25Z",
+        "revision": "2026-12-24T16:35:29.944Z",
         "viewport": {
           "width": 1440,
           "height": 900
@@ -628,7 +630,7 @@
       },
       {
         "frameId": "uB3MkQRKuG",
-        "revision": "2026-12-29T17:42:25Z",
+        "revision": "2026-12-24T16:35:29.984Z",
         "viewport": {
           "width": 390,
           "height": 844
@@ -647,7 +649,7 @@
     "frames": [
       {
         "frameId": "3tJc-LgMnv",
-        "revision": "2026-12-29T17:42:25Z",
+        "revision": "2026-12-24T16:35:30.027Z",
         "viewport": {
           "width": 1440,
           "height": 900
@@ -655,7 +657,7 @@
       },
       {
         "frameId": "odsYDoKd_z",
-        "revision": "2026-12-29T17:42:25Z",
+        "revision": "2026-12-24T16:35:30.078Z",
         "viewport": {
           "width": 390,
           "height": 844
@@ -673,8 +675,8 @@
           {
             "name": "Выбрать папку…",
             "role": "button",
-            "selector": "[data-testid='source-folder-picker-trigger']",
-            "waitFor": "[data-testid='source-folder-picker']"
+            "selector": "[data-testid=source-folder-picker-trigger]",
+            "waitFor": "[data-testid=source-folder-picker]"
           }
         ]
       }
@@ -682,7 +684,7 @@
     "frames": [
       {
         "frameId": "Kg7fIYJfsm",
-        "revision": "2026-12-29T17:42:25Z",
+        "revision": "2026-12-24T16:35:40.441Z",
         "viewport": {
           "width": 1440,
           "height": 900
@@ -690,7 +692,7 @@
       },
       {
         "frameId": "liskNOeKq1",
-        "revision": "2026-12-29T17:42:25Z",
+        "revision": "2026-12-24T16:35:40.515Z",
         "viewport": {
           "width": 390,
           "height": 844

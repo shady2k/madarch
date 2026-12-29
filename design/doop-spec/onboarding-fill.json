@@ -11,21 +11,51 @@
   "frames": [
     {
       "frameId": "3tJc-LgMnv",
-      "revision": "2026-12-29T17:42:25Z",
+      "revision": "2026-12-24T16:35:30.027Z",
       "viewport": {
         "width": 1440,
         "height": 900
       },
-      "instances": []
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "preview": "launch"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
     },
     {
       "frameId": "odsYDoKd_z",
-      "revision": "2026-12-29T17:42:25Z",
+      "revision": "2026-12-24T16:35:30.078Z",
       "viewport": {
         "width": 390,
         "height": 844
       },
-      "instances": []
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "preview": "launch"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": []
+        }
+      ]
     }
   ]
 }

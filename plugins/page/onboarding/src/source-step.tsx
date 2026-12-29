@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import {
   hashHref,
   record,
@@ -13,7 +13,7 @@ import { FillOffer } from "./fill-offer.tsx";
 import { goHash } from "./hash.ts";
 import { t } from "./messages.ts";
 import { OnboardingCard } from "./shell.tsx";
-import { useSourceTypes, type SourceTypesState } from "./source-types.ts";
+import { localized, useSourceTypes, type SourceTypeOption, type SourceTypesState } from "./source-types.ts";
 
 interface ConnectedSource {
   readonly id: string;
@@ -32,6 +32,13 @@ interface Connection {
 
 const str = (value: unknown) => (typeof value === "string" ? value : "");
 
+function connectedQueryId(): string | undefined {
+  const query = location.hash.split("?")[1];
+  if (!query) return undefined;
+  const value = new URLSearchParams(query).get("connected")?.trim();
+  return value || undefined;
+}
+
 function sourceOf(raw: unknown, submitted: ConnectSourceInput): ConnectedSource {
   const reply = record(raw);
   const value = reply?.outcome === "committed" ? record(reply.value) : undefined;
@@ -45,10 +52,68 @@ function sourceOf(raw: unknown, submitted: ConnectSourceInput): ConnectedSource 
   };
 }
 
-function useConnection(context: UiComponentContext): Connection {
+function resolveTypeLabel(types: readonly SourceTypeOption[] | undefined, typeId: string): string {
+  const matched = types?.find((item) => item.id === typeId);
+  return matched ? localized(matched.displayNames) || matched.id : typeId;
+}
+
+function firstText(...values: readonly unknown[]): string {
+  for (const value of values) {
+    const text = str(value);
+    if (text) return text;
+  }
+  return "";
+}
+
+function findConnectedSource(
+  raw: unknown,
+  id: string,
+  types: readonly SourceTypeOption[] | undefined,
+): ConnectedSource | undefined {
+  const items = record(raw)?.items;
+  if (!Array.isArray(items)) return undefined;
+  const match = items.map(record).find((item) => item && str(item.id) === id);
+  if (!match) return undefined;
+  const typeId = firstText(match.connectorId, match.type);
+  return {
+    id,
+    name: firstText(match.displayName, match.name),
+    typeLabel: resolveTypeLabel(types, typeId),
+    location: firstText(match.remoteAddress, match.location, match.path),
+  };
+}
+
+function useInitialConnected(
+  context: UiComponentContext,
+  types: readonly SourceTypeOption[] | undefined,
+  connected: ConnectedSource | undefined,
+  setConnected: (next: ConnectedSource) => void,
+) {
+  useEffect(() => {
+    const id = connectedQueryId();
+    if (!id || connected) return;
+    if (!context.operations.some(({ name }) => name === "connections.list")) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, context.signal]);
+    void context.invoke("connections.list", {}, signal).then(
+      (raw) => {
+        if (signal.aborted) return;
+        const found = findConnectedSource(raw, id, types);
+        if (found) setConnected(found);
+      },
+      () => undefined,
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [context, types, connected, setConnected]);
+}
+
+function useConnection(context: UiComponentContext, types: readonly SourceTypeOption[] | undefined): Connection {
   const [busy, setBusy] = useState(false);
   const [fieldError, setFieldError] = useState<string>();
   const [connected, setConnected] = useState<ConnectedSource>();
+  useInitialConnected(context, types, connected, setConnected);
   const connect = (input: ConnectSourceInput) => {
     setBusy(true);
     setFieldError(undefined);
@@ -62,6 +127,7 @@ function useConnection(context: UiComponentContext): Connection {
       .then((raw) => sourceOf(raw, input))
       .then((next) => {
         setConnected(next);
+        history.replaceState(null, "", "#onboarding?connected=" + encodeURIComponent(next.id));
       })
       .catch((failure: unknown) => {
         if (context.signal.aborted) return;
@@ -113,7 +179,7 @@ export function SourceStep({
   readonly workspaceName?: string;
 }): ReactElement {
   const state = useSourceTypes(context);
-  const connection = useConnection(context);
+  const connection = useConnection(context, state.types);
   if (connection.connected) {
     return (
       <FillOffer

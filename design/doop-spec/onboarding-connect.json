@@ -5,27 +5,54 @@
     {
       "id": "connect",
       "route": "/#onboarding",
-      "frameIds": ["RbKjEsn-et", "-K0bM0yglp"]
+      "frameIds": ["RbKjEsn-et", "-K0bM0yglp"],
+      "ready": "[data-testid=onboarding-source-location]"
     }
   ],
   "frames": [
     {
       "frameId": "RbKjEsn-et",
-      "revision": "2026-12-29T17:42:25Z",
+      "revision": "2026-12-24T16:35:29.865Z",
       "viewport": {
         "width": 1440,
         "height": 900
       },
-      "instances": []
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {},
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
     },
     {
       "frameId": "-K0bM0yglp",
-      "revision": "2026-12-29T17:42:25Z",
+      "revision": "2026-12-24T16:35:29.902Z",
       "viewport": {
         "width": 390,
         "height": 844
       },
-      "instances": []
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {},
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": []
+        }
+      ]
     }
   ]
 }
