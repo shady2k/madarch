@@ -15,6 +15,7 @@ import {
 } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { buildReceipt, redactResponseValue, safeArgsFrom } from "../packages/operation-scope/src/index.ts";
+import { evidenceBatchSchema } from "../plugins/data/graph-operations/src/graph-operations.operation-schemas.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
@@ -259,6 +260,56 @@ function assertReceiptSpans(seen: OperationReceipt[]) {
   }
   assert.equal(new Set(seen.map((receipt) => receipt.spanId)).size, seen.length);
 }
+
+void test("audit retains safe inputs from graph.apply-evidence writes", () => {
+  const input = {
+    name: "Service",
+    note: "Bearer testcredential",
+    api_key: "hidden",
+    evidence: { lines: [1, 2], verified: true, token: "hidden" },
+  };
+  const operation = "service.upsert";
+  assert.deepEqual(
+    safeArgsFrom(evidenceBatchSchema, undefined, {
+      writes: [
+        { operation, input },
+        { operation, input },
+      ],
+    }),
+    {
+      writes: Array.from({ length: 2 }, () => ({
+        operation,
+        input: { name: "Service", note: "[REDACTED]", evidence: { lines: [1, 2], verified: true } },
+      })),
+    },
+  );
+});
+
+void test("audit omits unresolved, cyclic and overly deep reference branches", () => {
+  const ref = (name: string) => ({ $ref: "#/definitions/" + name });
+  const definitions = Object.fromEntries(
+    Array.from({ length: 25 }, (_, depth) => [
+      "step" + String(depth),
+      depth === 0 ? { type: "string" } : ref("step" + String(depth - 1)),
+    ]),
+  );
+  const schema = {
+    type: "object",
+    additionalProperties: false,
+    definitions: { ...definitions, cycle: ref("loop"), loop: ref("cycle") },
+    properties: {
+      shallow: ref("step22"),
+      deep: ref("step23"),
+      cyclic: ref("cycle"),
+      missing: ref("missing"),
+      external: { $ref: "https://example.test/schema" },
+    },
+  } as const;
+  assert.deepEqual(
+    safeArgsFrom(schema, undefined, { shallow: "ok", deep: "omit", cyclic: "omit", missing: "omit", external: "omit" }),
+    { shallow: "ok" },
+  );
+});
 
 void test("receipts retain only safe response summaries and distinguish client cancellation", async () => {
   const seen: OperationReceipt[] = [];

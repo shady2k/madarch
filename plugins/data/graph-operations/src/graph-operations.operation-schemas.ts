@@ -132,6 +132,7 @@ export const evidenceBatchSchema = {
         required: ["operation", "input"],
         properties: {
           operation: { type: "string", pattern: "^[a-z][a-z0-9-]*\\.(create|upsert|update|relation\\.link)$" },
+          label: { type: "string", pattern: "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$" },
           input: jsonValueRef(payloadDepth),
         },
       },

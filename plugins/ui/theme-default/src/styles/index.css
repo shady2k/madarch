@@ -4829,6 +4829,15 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   outline-offset: 2px;
 }
 
+.diagram-mermaid-browser > svg a:has(.node) {
+  cursor: pointer;
+}
+
+.diagram-mermaid-browser > svg a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .dg-zoom-box .diagram-mermaid-browser > details {
   display: none;
 }
@@ -5174,6 +5183,21 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
+}
+
+.ui-form[data-dialog="true"] > .ui-form-layout,
+.ui-form[data-dialog="true"] > [data-ui-inspect="ui.form-layout"] > .ui-form-layout {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ui-form[data-dialog="true"] > .ui-form-actions,
+.ui-form[data-dialog="true"] > [data-ui-inspect="ui.form-actions"] > .ui-form-actions {
+  flex-shrink: 0;
+  margin-block-start: 12px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border);
 }
 
 /* Server folder picker (ALX-5499): one fixed dialog whose only scrolling

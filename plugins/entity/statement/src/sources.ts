@@ -1,6 +1,6 @@
 import type { Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
-import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
+import { enrichEdgeLabel, readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
 import { schema } from "./schema.ts";
 export type Data = Readonly<Record<string, unknown>>;
 export const object = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -44,7 +44,10 @@ export async function details(a: Access, rows: readonly { node: Node; edges: rea
     rows.flatMap(({ node, edges }) => edges.map((e) => other(e, node.id))),
   );
   const allowed = visibleTypes(a, [...nodes.values()]);
-  const safe = (e: Edge, id: string) => (canRead(allowed, nodes.get(other(e, id))) ? e : restricted);
+  const safe = (e: Edge, id: string) => {
+    const peer = nodes.get(other(e, id));
+    return canRead(allowed, peer) ? enrichEdgeLabel(e, peer) : restricted;
+  };
   return rows.map(({ node, edges }) => ({
     entity: publicNode(node),
     outgoing: edges.filter((e) => e.fromId === node.id).map((e) => safe(e, node.id)),

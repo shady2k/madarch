@@ -236,7 +236,7 @@ void test("use-case.create without ownerId returns owner_id_required and keeps s
       identifier: "UC-1",
       name: "Book a flight",
       goal: "Reserve a seat",
-      participants: JSON.stringify([{ id: "traveller", label: "Traveller", targetRef: "role-traveller" }]),
+      participants: JSON.stringify([{ id: "traveller", label: "Traveller", targetRef: "role:traveller" }]),
       secretToken: "must-not-leak",
     };
     await assert.rejects(

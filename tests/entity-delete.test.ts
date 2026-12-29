@@ -18,7 +18,7 @@ const useCases = [
 ] as const;
 const fields = {
   goal: "Complete check-in",
-  participants: JSON.stringify([{ id: "guest", label: "Guest", targetRef: "role-guest" }]),
+  participants: JSON.stringify([{ id: "guest", label: "Guest", targetRef: "role:guest" }]),
 };
 type Created = { value: { entity: { id: string } } };
 
@@ -36,8 +36,6 @@ void test("use-case.create rejects an unscoped scenario", () =>
       { goal: "  " },
       { participants: undefined },
       { participants: "[]" },
-      { participants: JSON.stringify([{ id: "guest", label: "Guest" }]) },
-      { participants: JSON.stringify([{ id: "guest", label: "Guest", targetRef: "   " }]) },
     ]) {
       await assert.rejects(() => invoke("use-case.create", { ...data, ...patch }), /Invalid input/);
     }

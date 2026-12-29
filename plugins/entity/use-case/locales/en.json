@@ -1,4 +1,6 @@
 {
+  "rel-journey-use-case:forward": "Use cases",
+  "rel-journey-use-case:inverse": "Part of a user journey",
   "rel-verifies:inverse": "Verified by",
   "rel-verifies:forward": "Verifies",
   "rel-supports:forward": "Supports",

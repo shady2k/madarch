@@ -207,6 +207,14 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
     const entityId = [v.id, id].find(text) ?? id;
     const name = act === "move" ? "relation.updated" : topic(kind, !!revokedAt || act === "unlink", live.has(id));
     const summary = [v.title, v.name].find(text) ?? entityId;
+    const edgeFields =
+      kind === "edge"
+        ? {
+            relationType: [v.relationType].find(text),
+            fromId: [v.fromId].find(text),
+            toId: [v.toId].find(text),
+          }
+        : undefined;
     const payload = {
       id,
       ownerApproval: obj(row.fact).ownerApproval,
@@ -215,6 +223,7 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
       entityType,
       version: v.version,
       revokedAt,
+      ...edgeFields,
     };
     const fields = Object.fromEntries(Object.entries(payload).filter(([, x]) => x !== undefined));
     const entry = { ...base, id: `${req}:${String(i)}`, topic: name, entityId, summary, payload: fields };

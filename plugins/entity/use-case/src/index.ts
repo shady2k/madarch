@@ -14,7 +14,7 @@ export { entityUseCase };
 type Provider = NonNullable<typeof entityUseCase.type>;
 
 const DIAGRAM_INPUT =
-  "Participants and optional steps are JSON arrays encoded as text. The first participant is the primary actor. Participants have id, label and required targetRef (role, persona or software-system). Steps have id, order and label, with optional targetRef and note. Provide both from and to only for steps shown in the sequence diagram.";
+  "Participants and optional steps are JSON arrays encoded as text. The first participant is the primary actor. Participants have id, label and required targetRef (referencing an existing role, persona, or software-system). Steps have id, order and label, with optional targetRef and note. Provide both from and to only for steps shown in the sequence diagram.";
 
 function withDiagramValidation(operation: Provider["operations"][number]): Provider["operations"][number] {
   const { name } = operation;

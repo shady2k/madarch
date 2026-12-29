@@ -153,17 +153,22 @@ export function createGitSource(directory?: string, options: GitConnectionOption
       const provider: SourceConnector = {
         type: {
           title: { en: "Git repository", ru: "Git-репозиторий" },
-          field: { en: "Repository path or HTTPS/SSH URL", ru: "Путь к репозиторию или HTTPS/SSH URL" },
+          field: { en: "Repository path or HTTPS/SSH URL", ru: "Путь к репозиторию или HTTPS-/SSH-адрес" },
         },
         supportsRevision: true,
+        supportsRemote: true,
         snapshot(selection, signal) {
           if (!directory) throw new Error("No configured Git source");
           return snapshot(resolve(directory), selection, signal);
         },
-        async inspect(location, cache, signal) {
+        async previewLocal(location, signal) {
+          const root = await connection.prepareLocal(location, signal);
+          return metadata(root, await commit(root, "HEAD", signal), signal);
+        },
+        async inspect(location, cache, signal, branch) {
           const root = await connection.prepare(location, cache, signal, true);
-          const info = await metadata(root, await commit(root, "HEAD", signal), signal);
-          return { ...info, title: connection.title(location, root) };
+          const info = await metadata(root, await commit(root, branch ?? "HEAD", signal), signal);
+          return { ...info, ...(branch ? { branch } : {}), title: connection.title(location, root) };
         },
         async snapshotAt(location, cache, selection, signal) {
           const root = await connection.prepare(location, cache, signal, false, !selection.cachedOnly);

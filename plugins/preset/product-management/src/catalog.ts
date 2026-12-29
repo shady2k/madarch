@@ -15,7 +15,9 @@ export const catalogAreas = [
     coordination: listOps("open-question note handoff"),
   }),
   area("requirements", {
-    statements: listOps("requirement user-story use-case rule glossary-term statement acceptance-criterion"),
+    statements: listOps(
+      "requirement user-story use-case user-journey rule glossary-term statement acceptance-criterion",
+    ),
     quality: listOps("test-case test-result defect known-issue rule-check"),
   }),
   area("rnd", { rnd: listOps("idea research adr hypothesis risk technical-debt") }),

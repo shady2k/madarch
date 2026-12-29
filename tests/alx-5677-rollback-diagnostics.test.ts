@@ -186,7 +186,7 @@ async function assertAdapterRefusals(ops: Operations, revision: string, via: "cl
     identifier: `UC-${via.toUpperCase()}`,
     name: "Unbacked use case",
     goal: "Check rollback diagnostics",
-    participants: '[{"id":"p1","label":"User","targetRef":"sys-1"}]',
+    participants: '[{"id":"p1","label":"User"}]',
   };
   const single = (await runViaAdapter(client, via, "use-case.create", input)) as SingleView;
   assert.equal(single.outcome, "rolled_back");
@@ -227,7 +227,7 @@ async function assertRevokedUseCaseVia(ops: Operations, revision: string, statem
     identifier: `UC-REV-${via.toUpperCase()}`,
     name: "Revoked use case",
     goal: "Verify revoked_node through adapter",
-    participants: '[{"id":"p1","label":"User","targetRef":"sys-1"}]',
+    participants: '[{"id":"p1","label":"User"}]',
   };
   const created = (await ops.invoke("use-case.create", input)) as {
     outcome: string;
@@ -293,7 +293,7 @@ const seedItems = [
         name: "Step activation",
         goal: "Check fragment gap fix",
         status: "draft",
-        participants: '[{"id":"p1","label":"User","targetRef":"sys-1"}]',
+        participants: '[{"id":"p1","label":"User"}]',
       },
     },
   })),

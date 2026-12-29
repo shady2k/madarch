@@ -7,7 +7,8 @@ export type NodeWritePolicy = (node: Row) =>
       requirementCoverage?: boolean;
       fragmentField?: string | undefined;
       referenceFields: readonly string[];
-      fieldReferenceRules?: Readonly<Record<string, { required?: boolean; targets: readonly string[] }>>;
+      requiredReferenceFields?: readonly string[];
+      allowedReferenceTargets?: Readonly<Record<string, readonly string[]>>;
       registeredTarget: (type: unknown) => boolean;
       requiredRelations: readonly {
         relation: string;
@@ -43,46 +44,48 @@ const invalidReference = (entityId: string, field: string, fix: string): WriteGa
   field,
   fix,
 });
-type FieldReferenceRule = NonNullable<Rules["fieldReferenceRules"]>[string];
-const isBlankRef = (ref: unknown) => ref === undefined || (typeof ref === "string" && ref.trim() === "");
-const targetAllowed = (target: Row | undefined, rules: Rules, fieldRule?: FieldReferenceRule) =>
-  Boolean(
-    target &&
-    (fieldRule
-      ? fieldRule.targets.some((t) => t === target["entityType"])
-      : rules.registeredTarget(target["entityType"])),
-  );
-async function fieldTargetGap(
+function allowedTargetFix(allowed: readonly string[] | undefined): string {
+  return allowed
+    ? `Choose an existing ${allowed.join(", ")} in this workspace.`
+    : "Choose an existing entity of a registered type in this workspace.";
+}
+
+function targetTypeGap(id: string, field: string, path: string, target: Row | undefined, rules: Rules) {
+  const allowed = rules.allowedReferenceTargets?.[field];
+  if (!target || !rules.registeredTarget(target["entityType"]))
+    return invalidReference(id, path, allowedTargetFix(allowed));
+  if (allowed && !allowed.some((type) => type === target["entityType"]))
+    return invalidReference(
+      id,
+      path,
+      `Entity type "${String(target["entityType"])}" is not allowed for ${field}. ${allowedTargetFix(allowed)}`,
+    );
+  return undefined;
+}
+
+async function itemTargetGap(
   state: ProofState,
   id: string,
-  path: string,
+  field: string,
+  index: number,
   ref: unknown,
   rules: Rules,
-  fieldRule?: FieldReferenceRule,
 ): Promise<WriteGap | undefined> {
-  if (isBlankRef(ref)) {
-    return fieldRule?.required
-      ? invalidReference(id, path, `Provide an existing ${fieldRule.targets.join(", ")} entity ID.`)
+  const path = `${field}[${String(index)}].targetRef`;
+  const allowed = rules.allowedReferenceTargets?.[field];
+  if (ref === undefined)
+    return rules.requiredReferenceFields?.includes(field)
+      ? invalidReference(id, path, `Provide targetRef. ${allowedTargetFix(allowed)}`)
       : undefined;
-  }
-  if (targetAllowed(await node(state, ref), rules, fieldRule)) return undefined;
-  const fix = fieldRule
-    ? `Choose an existing ${fieldRule.targets.join(", ")} entity in this workspace.`
-    : "Choose an existing entity of a registered type in this workspace.";
-  return invalidReference(id, path, fix);
+  if (typeof ref !== "string" || !ref.trim())
+    return invalidReference(id, path, `Provide a nonblank targetRef. ${allowedTargetFix(allowed)}`);
+  return targetTypeGap(id, field, path, await node(state, ref), rules);
 }
+
 async function fieldGaps(state: ProofState, id: string, field: string, items: readonly unknown[], rules: Rules) {
   const gaps: WriteGap[] = [];
-  const fieldRule = rules.fieldReferenceRules?.[field];
   for (const [index, item] of items.entries()) {
-    const gap = await fieldTargetGap(
-      state,
-      id,
-      `${field}[${String(index)}].targetRef`,
-      object(item)["targetRef"],
-      rules,
-      fieldRule,
-    );
+    const gap = await itemTargetGap(state, id, field, index, object(item)["targetRef"], rules);
     if (gap) gaps.push(gap);
   }
   return gaps;
