@@ -219,6 +219,7 @@ export interface UiReadingContentProps {
   readonly compact?: boolean;
   readonly toc?: readonly { readonly id: string; readonly label: string }[];
   readonly onActivate?: UiRenderOptions["onActivate"];
+  readonly activeFragmentId?: string;
   readonly children?: unknown;
 }
 export interface UiDiagramFrameProps {

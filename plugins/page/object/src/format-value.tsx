@@ -7,6 +7,7 @@ import {
   type UiCodeFrameProps,
   type UiComponentContext,
   type UiInlineContentProps,
+  type UiRenderOptions,
   type UiInlineMention,
   type UiDefinitionListProps,
   type UiStackProps,
@@ -46,10 +47,19 @@ function renderReading(
   source: string,
   mentions?: readonly UiInlineMention[],
   onMentionClick?: (mention: UiInlineMention) => void,
+  onActivate?: UiRenderOptions["onActivate"],
+  activeFragmentId?: string,
 ): ReactElement {
   if (canUseReadingContent(context, format, Boolean(mentions?.length))) {
     const ReadingContent = context.component("ui.reading-content");
-    return <ReadingContent source={source} format={format} />;
+    return (
+      <ReadingContent
+        source={source}
+        format={format}
+        {...(onActivate ? { onActivate } : {})}
+        {...(activeFragmentId !== undefined ? { activeFragmentId } : {})}
+      />
+    );
   }
   if (context.hasReactComponent?.("ui.inline-content")) {
     const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
@@ -74,8 +84,15 @@ function renderMarkdown(
   titleAction?: ReactNode,
   mentions?: readonly UiInlineMention[],
   onMentionClick?: (mention: UiInlineMention) => void,
+  onActivate?: UiRenderOptions["onActivate"],
+  activeFragmentId?: string,
 ): ReactElement {
-  return withSectionTitle(context, renderReading(context, format, source, mentions, onMentionClick), title, titleAction);
+  return withSectionTitle(
+    context,
+    renderReading(context, format, source, mentions, onMentionClick, onActivate, activeFragmentId),
+    title,
+    titleAction,
+  );
 }
 
 function withSectionTitle(
@@ -499,6 +516,8 @@ interface FormatValueProps {
   readonly mentions?: readonly UiInlineMention[] | undefined;
   readonly onMentionClick?: ((mention: UiInlineMention) => void) | undefined;
   readonly stepMentions?: ((stepId: string) => readonly UiInlineMention[]) | undefined;
+  readonly onActivate?: UiRenderOptions["onActivate"];
+  readonly activeFragmentId?: string | undefined;
   readonly onMissingComponent?: (reason: string) => void;
 }
 
@@ -531,7 +550,7 @@ export function FormatValue(p: FormatValueProps): ReactElement {
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent, titleAction);
   }
   if (format === "label-list" || format === "step-list") return renderSequenceListValue({ ...p, source });
-  return renderMarkdown(context, format, source, title, titleAction, p.mentions, p.onMentionClick);
+  return renderMarkdown(context, format, source, title, titleAction, p.mentions, p.onMentionClick, p.onActivate, p.activeFragmentId);
 }
 
 function stepText(row: Record<string, unknown>): string {

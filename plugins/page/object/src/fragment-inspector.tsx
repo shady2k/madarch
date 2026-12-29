@@ -735,11 +735,31 @@ function useMobileInspectorFocus(address: FragmentAddress) {
   return backButton;
 }
 
+function propertyEvidenceSource(model: UiObjectModel): FragmentSource | undefined {
+  const ev = record(model.evidence ?? model.properties.evidence);
+  const label = ev ? formatEvidencePath(ev) : undefined;
+  if (!label) return undefined;
+  return { label, resolvedKind: "file" };
+}
+
+function resolveEffectiveAddress(rows: readonly unknown[], address: FragmentAddress): FragmentAddress | undefined {
+  if (matchingStatements(rows, address).length > 0) return address;
+  const fieldAddr: FragmentAddress = { field: address.field, fragmentId: address.field };
+  if (address.fragmentId !== address.field && matchingStatements(rows, fieldAddr).length > 0) return fieldAddr;
+  if (rows.some((row) => matches(row, undefined))) return undefined;
+  return address;
+}
+
 function inspectorState(context: UiComponentContext, model: UiObjectModel, address: FragmentAddress) {
   const rows = model.fragmentStatements ?? [];
-  const sources = fragmentSources(rows, address);
-  const { status, statement } = verificationStatus(rows, model.ref, address, sources);
-  const expectedApprovals = collectExpectedApprovals(model.ref, statement, sources);
+  const effectiveAddr = resolveEffectiveAddress(rows, address);
+  const statementSources = fragmentSources(rows, effectiveAddr);
+  const fallbackSource = statementSources.length === 0 ? propertyEvidenceSource(model) : undefined;
+  const sources = fallbackSource ? [fallbackSource] : statementSources;
+  const { status, statement } = effectiveAddr
+    ? verificationStatus(rows, model.ref, effectiveAddr, statementSources)
+    : { status: (statementSources.length ? "grounded" : "ungrounded") as VerificationStatus, statement: undefined };
+  const expectedApprovals = collectExpectedApprovals(model.ref, statement, statementSources);
   const multiApprove = canApproveStatus(context, status, statement) && expectedApprovals.length > 1;
   return { sources, status, statement, expectedApprovals, multiApprove };
 }

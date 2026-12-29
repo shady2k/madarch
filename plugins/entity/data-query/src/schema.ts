@@ -35,4 +35,9 @@ export const schema = {
     layout: OBJECT_LIST_LAYOUT,
     navigationSourceField: "sourceOperation",
   },
+  grounding: {
+    blocks: [
+      { field: "description", kind: "field" },
+    ],
+  },
 } as const;

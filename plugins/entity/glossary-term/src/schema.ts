@@ -89,4 +89,12 @@ export const schema = {
       },
     },
   },
+  grounding: {
+    blocks: [
+      { field: "definition", kind: "field" },
+      { field: "context", kind: "field" },
+      { field: "ambiguous", kind: "field" },
+      { field: "synonyms", kind: "text-list" },
+    ],
+  },
 } as const;
