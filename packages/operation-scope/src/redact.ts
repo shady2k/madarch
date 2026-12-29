@@ -46,11 +46,26 @@ function safeJsonString(v: string, parsed: unknown, ctx: RedactCtx): SafeJson {
 function isJsonContainer(t: string): boolean {
   return (t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"));
 }
+type RawJsonValue = { readonly rawJSON: string };
+type JsonApiWithRaw = {
+  parse: (text: string, reviver?: (key: string, value: unknown, context?: { source?: string }) => unknown) => unknown;
+  rawJSON?: (text: string) => RawJsonValue;
+  isRawJSON?: (value: unknown) => boolean;
+};
+const jsonApi = JSON as unknown as JsonApiWithRaw;
+const isRawJsonValue = (v: unknown): boolean => typeof jsonApi.isRawJSON === "function" && jsonApi.isRawJSON(v);
+const parseJsonPreservingNumbers = (text: string): unknown => {
+  const rawJson = jsonApi.rawJSON;
+  if (typeof rawJson !== "function") return JSON.parse(text);
+  return jsonApi.parse(text, (_k, v, ctx) =>
+    typeof v === "number" && ctx?.source !== undefined ? rawJson(ctx.source) : v,
+  );
+};
 function safeString(v: string, ctx: RedactCtx): SafeJson {
   const t = v.trim();
   if (isJsonContainer(t)) {
     try {
-      return safeJsonString(v, JSON.parse(t), ctx);
+      return safeJsonString(v, parseJsonPreservingNumbers(t), ctx);
     } catch {
       // fall through to regex redaction
     }
@@ -66,12 +81,9 @@ const safeObj = (v: object, ctx: RedactCtx): SafeJson => {
     for (const [k, i] of Object.entries(v as Record<string, unknown>)) {
       if (i === undefined) continue;
       const key = sanitizeNullChar(k, ctx);
-      if (ctx.matchKey(k)) {
-        out[key] = "[REDACTED]";
-        ctx.changed = true;
-      } else {
-        out[key] = toSafeJson(i, ctx);
-      }
+      const safeVal = ctx.matchKey(k) ? "[REDACTED]" : toSafeJson(i, ctx);
+      if (ctx.matchKey(k)) ctx.changed = true;
+      Object.defineProperty(out, key, { value: safeVal, enumerable: true, writable: true, configurable: true });
     }
     return out;
   } finally {
@@ -89,6 +101,7 @@ function toSafeJson(
   ctx: RedactCtx = { seen: new WeakSet(), matchKey: isSecretKey, exactResponse: false, changed: false },
 ): SafeJson {
   if (typeof v === "string") return safeString(v, ctx);
+  if (isRawJsonValue(v)) return v as SafeJson;
   return v && typeof v === "object" ? safeObj(v, ctx) : safeScalar(v);
 }
 export const digestAuditValue = async (v: unknown): Promise<string> => {

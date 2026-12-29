@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { formatEventJson, formatNestedJson } from "../plugins/page/logs/src/json-format.ts";
+import { installLocalization, localization, type Localization } from "../packages/contracts/i18n/src/index.ts";
+import { redactAuditValue } from "../packages/operation-scope/src/redact.ts";
+import { formatEventJson } from "../plugins/page/logs/src/json-format.ts";
 import { receiptResponseDetail } from "../plugins/page/logs/src/messages.ts";
 
-void test("formatNestedJson expands valid JSON object and array strings inside safeArgs", () => {
+void test("formatEventJson expands valid JSON object and array strings inside safeArgs", () => {
   const input = {
     operation: "archify.preview",
     args: {
@@ -16,27 +18,18 @@ void test("formatNestedJson expands valid JSON object and array strings inside s
       plain: "hello world",
     },
   };
-  const out = formatNestedJson(input) as {
-    args: { source: unknown; tags: unknown; broken: string; scalar: string; plain: string };
-  };
-  assert.deepEqual(JSON.parse(JSON.stringify(out.args.source)), {
-    schema_version: 1,
-    title: "Demo",
-    nodes: [{ id: "a" }],
-  });
-  assert.deepEqual(out.args.tags, ["one", "two"]);
-  assert.equal(out.args.broken, "{not-json");
-  assert.equal(out.args.scalar, "42");
-  assert.equal(out.args.plain, "hello world");
-
   const formatted = formatEventJson(input);
   assert.equal(formatted.hasExpanded, true);
   assert.match(formatted.formatted, /"schema_version": 1/);
   assert.doesNotMatch(formatted.formatted, /\\"schema_version\\"/);
   assert.match(formatted.raw, /\\"schema_version\\"/);
+  assert.match(formatted.formatted, /"tags": \[\n\s+"one",\n\s+"two"\n\s+\]/);
+  assert.match(formatted.formatted, /"broken": "\{not-json"/);
+  assert.match(formatted.formatted, /"scalar": "42"/);
+  assert.match(formatted.formatted, /"plain": "hello world"/);
 });
 
-void test("formatNestedJson handles deeply nested, padded, malformed, and primitive JSON strings", () => {
+void test("formatEventJson handles deeply nested, padded, malformed, and primitive JSON strings", () => {
   const inner = JSON.stringify({ level: 3, escaped: 'a"b', unicode: "привет" });
   const mid = JSON.stringify({ level: 2, inner, arr: [JSON.stringify({ x: 1 }), "plain", 5] });
   const input = {
@@ -65,8 +58,8 @@ void test("formatNestedJson handles deeply nested, padded, malformed, and primit
   assert.match(formatted.formatted, /"malformedArr": "\[1,2"/);
 });
 
-void test("formatNestedJson preserves prototype-named keys as data without polluting prototypes", () => {
-  const protoPayload = JSON.parse(`{"constructor":"demo","prototype":true,"__proto__":null}`) as Record<
+void test("formatEventJson preserves prototype-named keys as data without polluting prototypes", () => {
+  const protoPayload = JSON.parse('{"constructor":"demo","prototype":true,"__proto__":null}') as Record<
     string,
     unknown
   >;
@@ -77,8 +70,8 @@ void test("formatNestedJson preserves prototype-named keys as data without pollu
 
   const nestedWithProto = {
     ok: true,
-    list: [JSON.parse(`{"constructor":"item","__proto__":{"polluted":true}}`)],
-    nested: `{"constructor":"demo","prototype":true,"__proto__":null}`,
+    list: [JSON.parse('{"constructor":"item","__proto__":{"polluted":true}}')],
+    nested: '{"constructor":"demo","prototype":true,"__proto__":null}',
   };
   const expanded = formatEventJson(nestedWithProto);
   assert.equal(expanded.hasExpanded, true);
@@ -97,35 +90,82 @@ void test("formatNestedJson preserves prototype-named keys as data without pollu
   assert.ok(reparsed.list[0]);
   assert.equal(Object.hasOwn(reparsed.list[0], "__proto__"), true);
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
-
-  const cleaned = formatNestedJson(nestedWithProto) as { nested: Record<string, unknown> };
-  assert.equal(Object.getPrototypeOf(cleaned.nested), null);
-  assert.ok(["__proto__", "constructor", "prototype"].every((k) => Object.hasOwn(cleaned.nested, k)));
 });
 
-void test("formatNestedJson caps recursion depth and preserves raw", () => {
+void test("formatEventJson caps nested string and container depth without stack overflow or quadratic growth", () => {
   const plainOut = formatEventJson({ operation: "op.get", args: { id: "abc", count: 2 } });
   assert.equal(plainOut.hasExpanded, false);
   assert.equal(plainOut.formatted, plainOut.raw);
-  let deep = JSON.stringify({ leaf: true });
-  for (let i = 0; i < 20; i++) deep = JSON.stringify({ wrap: deep });
-  const deepOut = formatEventJson({ args: { deep } });
-  assert.equal(deepOut.hasExpanded, true);
-  assert.equal(deepOut.raw, JSON.stringify({ args: { deep } }, null, 2));
+
+  let deepStrings = JSON.stringify({ leaf: true });
+  for (let i = 0; i < 20; i++) deepStrings = JSON.stringify({ wrap: deepStrings });
+  const deepStringOut = formatEventJson({ args: { deepStrings } });
+  assert.equal(deepStringOut.hasExpanded, true);
+  assert.equal(deepStringOut.raw, JSON.stringify({ args: { deepStrings } }, null, 2));
+
+  const deepArrays = "[".repeat(5000) + "]".repeat(5000);
+  const deepObjects = '{"a":'.repeat(5000) + "1" + "}".repeat(5000);
+  const containerInput = { args: { deepArrays, deepObjects } };
+  const containerOut = formatEventJson(containerInput);
+  assert.equal(containerOut.hasExpanded, false);
+  assert.equal(containerOut.formatted, containerOut.raw);
+  assert.equal(containerOut.raw, JSON.stringify(containerInput, null, 2));
 });
 
-void test("receiptResponseDetail extracts label, code, and message for failed receipts", () => {
-  const detail = receiptResponseDetail({
-    topic: "operation.receipt",
-    payload: {
-      outcome: "failed",
-      response: { kind: "internal", code: "E_RENDER", message: "Archify renderer failed: component-label-overflow" },
-    },
-  });
-  assert.ok(detail);
-  assert.equal(detail.code, "E_RENDER");
-  assert.equal(detail.message, "Archify renderer failed: component-label-overflow");
-  assert.ok(detail.label);
+void test("receipt write through redactAuditValue to formatEventJson preserves large integers and redacts secrets", () => {
+  const input = {
+    source:
+      '{"meta":{"record_id":9007199254740993,"neg":-9007199254740993,"big":123456789012345678901234567890,"dec":1.50},"api_key":"sk-12345678901234567890","note":"Bearer abcdef1234567890"}',
+  };
+  const redacted = redactAuditValue(input);
+  const ui = formatEventJson(redacted);
+  assert.equal(ui.hasExpanded, true);
+  assert.match(ui.formatted, /"record_id": 9007199254740993/);
+  assert.doesNotMatch(ui.formatted, /9007199254740992/);
+  assert.match(ui.formatted, /"neg": -9007199254740993/);
+  assert.match(ui.formatted, /"big": 123456789012345678901234567890/);
+  assert.match(ui.formatted, /"dec": 1\.50/);
+  assert.match(ui.raw, /9007199254740993/);
+  assert.doesNotMatch(ui.raw, /9007199254740992/);
+  assert.doesNotMatch(ui.formatted, /sk-12345678901234567890/);
+  assert.doesNotMatch(ui.raw, /sk-12345678901234567890/);
+  assert.doesNotMatch(ui.formatted, /abcdef1234567890/);
+  assert.match(ui.formatted, /"api_key": "\[REDACTED\]"/);
+});
+
+const makeLocale = (language: string): Localization => ({
+  language: () => language,
+  languages: () => [language],
+  select: () => undefined,
+  subscribe: () => () => undefined,
+  translate: (_namespace, dicts, key) => dicts[language]?.[key] ?? dicts.en?.[key] ?? key,
+});
+
+const archifyReceipt = (message: string) => ({
+  topic: "operation.receipt",
+  payload: { outcome: "failed", response: { kind: "internal", code: "render_failed", message } },
+});
+
+void test("receiptResponseDetail localizes known Archify diagnostics in ru and en", () => {
+  const previous = localization();
+  try {
+    installLocalization(makeLocale("ru"));
+    assert.equal(
+      receiptResponseDetail(archifyReceipt("Component label does not fit inside its box"))?.message,
+      "Подпись компонента не помещается в блок",
+    );
+    assert.equal(
+      receiptResponseDetail(archifyReceipt("Archify rendering failed"))?.message,
+      "Не удалось отрендерить диаграмму Archify",
+    );
+    installLocalization(makeLocale("en"));
+    const enDetail = receiptResponseDetail(archifyReceipt("Component label does not fit inside its box"));
+    assert.ok(enDetail);
+    assert.equal(enDetail.code, "render_failed");
+    assert.equal(enDetail.message, "Component label does not fit inside its box");
+  } finally {
+    installLocalization(previous);
+  }
 });
 
 void test("receiptResponseDetail handles all receipt response kinds and ignores non-receipt or blank fields", () => {
@@ -167,8 +207,9 @@ void test("formatEventJson preserves out-of-range numeric literals and raw sourc
   const input = {
     operation: "records.sync",
     args: {
-      nested: `{"id":9007199254740993,"neg":-9007199254740993,"big":123456789012345678901234567890,"dec":1.50,"sci":1e+30,"ids":[9007199254740993,9007199254740995]}`,
-      deep: JSON.stringify({ inner: `{"exact":9007199254740993}` }),
+      nested:
+        '{"id":9007199254740993,"neg":-9007199254740993,"big":123456789012345678901234567890,"dec":1.50,"sci":1e+30,"ids":[9007199254740993,9007199254740995]}',
+      deep: JSON.stringify({ inner: '{"exact":9007199254740993}' }),
     },
   };
   const out = formatEventJson(input);

@@ -149,5 +149,19 @@
   "kpi-caused-by": "On behalf of: {{name}}",
   "kpi-via": "Run via",
   "kpi-time": "Time",
-  "error-code": "Error code"
+  "error-code": "Error code",
+  "diag-archify-label-overflow": "Component label does not fit inside its box",
+  "diag-archify-geometry": "Invalid component geometry in Archify diagram",
+  "diag-archify-size": "Invalid component size in Archify diagram",
+  "diag-archify-header-capacity": "Header text does not fit inside ERD element",
+  "diag-archify-attribute-capacity": "Attribute text does not fit inside ERD element",
+  "diag-archify-domain-layout": "ERD domain could not be laid out",
+  "diag-archify-repo-evidence": "Repository evidence is not supported by diagram previews",
+  "diag-archify-no-output": "Archify renderer produced no output file",
+  "diag-archify-unavailable": "Archify renderer is unavailable",
+  "diag-archify-invalid-source": "Archify source must be a valid JSON object",
+  "diag-archify-source-required": "Archify source is required",
+  "diag-archify-timeout": "Archify rendering timed out",
+  "diag-archify-aborted": "Archify rendering was aborted",
+  "diag-archify-failed": "Archify rendering failed"
 }

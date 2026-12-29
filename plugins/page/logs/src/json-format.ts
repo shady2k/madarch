@@ -1,168 +1,143 @@
-const MAX_DEPTH = 12;
-const INDENT = "  ";
+const MAX_STRING_DEPTH = 12;
+const MAX_CONTAINER_DEPTH = 32;
+
+type RawJsonValue = { readonly rawJSON: string };
+type JsonApiWithRaw = {
+  parse: (text: string, reviver?: (key: string, value: unknown, context?: { source?: string }) => unknown) => unknown;
+  rawJSON?: (text: string) => RawJsonValue;
+  isRawJSON?: (value: unknown) => boolean;
+};
+
+const jsonApi = JSON as unknown as JsonApiWithRaw;
+
+const isRawJsonValue = (value: unknown): boolean => typeof jsonApi.isRawJSON === "function" && jsonApi.isRawJSON(value);
 
 const isJsonContainer = (trimmed: string): boolean =>
   (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"));
 
-function isValidJsonContainer(trimmed: string): boolean {
-  if (!isJsonContainer(trimmed)) return false;
-  try {
-    const parsed: unknown = JSON.parse(trimmed);
-    return parsed !== null && typeof parsed === "object";
-  } catch {
-    return false;
+const OPEN_BRACKETS = new Set([0x7b, 0x5b]);
+const CLOSE_BRACKETS = new Set([0x7d, 0x5d]);
+
+/** Advances index past a double-quoted JSON string literal without recursion. */
+function skipJsonString(text: string, start: number): number {
+  let i = start + 1;
+  while (i < text.length) {
+    const ch = text.charCodeAt(i);
+    if (ch === 0x5c) {
+      i += 2;
+      continue;
+    }
+    if (ch === 0x22) return i;
+    i += 1;
   }
+  return text.length;
 }
 
-function parseNestedJsonString(value: string): object | null {
+/** Iterative linear scan guarding nested container depth without recursion. */
+function exceedsContainerDepth(text: string, maxDepth: number): boolean {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text.charCodeAt(i);
+    if (ch === 0x22) {
+      i = skipJsonString(text, i);
+    } else if (OPEN_BRACKETS.has(ch)) {
+      depth += 1;
+      if (depth > maxDepth) return true;
+    } else if (CLOSE_BRACKETS.has(ch)) {
+      depth = Math.max(0, depth - 1);
+    }
+  }
+  return false;
+}
+
+function parseJsonPreservingNumbers(text: string): unknown {
+  const rawJson = jsonApi.rawJSON;
+  if (typeof rawJson !== "function") return JSON.parse(text);
+  return jsonApi.parse(text, (_key, value, context) =>
+    typeof value === "number" && context?.source !== undefined ? rawJson(context.source) : value,
+  );
+}
+
+function parseNestedJsonString(value: string, depth: number): object | null {
+  if (depth >= MAX_STRING_DEPTH) return null;
   const trimmed = value.trim();
-  if (!isJsonContainer(trimmed)) return null;
+  if (!isJsonContainer(trimmed) || exceedsContainerDepth(trimmed, MAX_CONTAINER_DEPTH)) return null;
   try {
-    const parsed: unknown = JSON.parse(trimmed);
-    return parsed !== null && typeof parsed === "object" ? parsed : null;
+    const parsed = parseJsonPreservingNumbers(trimmed);
+    return parsed !== null && typeof parsed === "object" && !isRawJsonValue(parsed) ? parsed : null;
   } catch {
     return null;
   }
 }
 
-function formatObject(value: object, depth: number): Record<string, unknown> {
-  const out = Object.create(null) as Record<string, unknown>;
-  for (const [key, item] of Object.entries(value)) {
-    Object.defineProperty(out, key, {
-      value: formatNestedJson(item, depth + 1),
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  }
-  return out;
+function defineOwnDataProperty(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
 }
 
-export function formatNestedJson(value: unknown, depth = 0): unknown {
-  if (depth >= MAX_DEPTH) return value;
+type WorkFrame =
+  | { readonly kind: "array"; readonly source: readonly unknown[]; readonly target: unknown[]; readonly depth: number }
+  | {
+      readonly kind: "object";
+      readonly source: Record<string, unknown>;
+      readonly target: Record<string, unknown>;
+      readonly depth: number;
+    };
+
+function cloneContainer(value: object, depth: number, stack: WorkFrame[], active: WeakSet<object>): unknown {
+  if (isRawJsonValue(value) || depth >= MAX_CONTAINER_DEPTH || active.has(value)) return value;
+  active.add(value);
+  if (Array.isArray(value)) {
+    const target: unknown[] = new Array(value.length);
+    stack.push({ kind: "array", source: value, target, depth });
+    return target;
+  }
+  const target = Object.create(null) as Record<string, unknown>;
+  stack.push({ kind: "object", source: value as Record<string, unknown>, target, depth });
+  return target;
+}
+
+function expandChild(value: unknown, depth: number, stack: WorkFrame[], active: WeakSet<object>): unknown {
   if (typeof value === "string") {
-    const parsed = parseNestedJsonString(value);
-    return parsed ? formatNestedJson(parsed, depth + 1) : value;
+    const parsed = parseNestedJsonString(value, depth);
+    return parsed ? cloneContainer(parsed, depth + 1, stack, active) : value;
   }
-  if (Array.isArray(value)) return value.map((item) => formatNestedJson(item, depth + 1));
-  return value !== null && typeof value === "object" ? formatObject(value, depth) : value;
-}
-
-interface JsonCursor {
-  readonly text: string;
-  pos: number;
-}
-
-function skipWs(cursor: JsonCursor): void {
-  while (cursor.pos < cursor.text.length && /\s/.test(cursor.text[cursor.pos] ?? "")) {
-    cursor.pos += 1;
+  if (value !== null && typeof value === "object") {
+    return cloneContainer(value, depth + 1, stack, active);
   }
+  return value;
 }
 
-function readStringToken(cursor: JsonCursor): string {
-  const start = cursor.pos;
-  cursor.pos += 1;
-  while (cursor.pos < cursor.text.length) {
-    const ch = cursor.text[cursor.pos];
-    cursor.pos += 1;
-    if (ch === "\\") {
-      cursor.pos += 1;
-    } else if (ch === '"') {
-      break;
-    }
-  }
-  return cursor.text.slice(start, cursor.pos);
-}
-
-function readPrimitiveToken(cursor: JsonCursor): string {
-  const start = cursor.pos;
-  while (cursor.pos < cursor.text.length && !/[\s,\]}:]/.test(cursor.text[cursor.pos] ?? "")) {
-    cursor.pos += 1;
-  }
-  return cursor.text.slice(start, cursor.pos);
-}
-
-function pad(level: number): string {
-  return INDENT.repeat(level);
-}
-
-function formatStringToken(rawToken: string, depth: number, indentLevel: number): string {
-  if (depth >= MAX_DEPTH) return rawToken;
-  const unescaped = JSON.parse(rawToken) as string;
-  const trimmed = unescaped.trim();
-  if (!isValidJsonContainer(trimmed)) return rawToken;
-  const nested: JsonCursor = { text: trimmed, pos: 0 };
-  return formatJsonValue(nested, depth + 1, indentLevel);
-}
-
-function formatJsonArray(cursor: JsonCursor, depth: number, indentLevel: number): string {
-  cursor.pos += 1;
-  skipWs(cursor);
-  if (cursor.text[cursor.pos] === "]") {
-    cursor.pos += 1;
-    return "[]";
-  }
-  const items: string[] = [];
-  const childIndent = pad(indentLevel + 1);
-  while (cursor.pos < cursor.text.length) {
-    skipWs(cursor);
-    items.push(`${childIndent}${formatJsonValue(cursor, depth + 1, indentLevel + 1)}`);
-    skipWs(cursor);
-    if (cursor.text[cursor.pos] === ",") {
-      cursor.pos += 1;
+function expandJsonIterative(root: unknown): unknown {
+  const stack: WorkFrame[] = [];
+  const active = new WeakSet();
+  const result = expandChild(root, 0, stack, active);
+  for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
+    if (frame.kind === "array") {
+      for (let i = 0; i < frame.source.length; i++) {
+        frame.target[i] = expandChild(frame.source[i], frame.depth, stack, active);
+      }
     } else {
-      cursor.pos += 1;
-      break;
+      for (const [key, item] of Object.entries(frame.source)) {
+        defineOwnDataProperty(frame.target, key, expandChild(item, frame.depth, stack, active));
+      }
     }
   }
-  return `[\n${items.join(",\n")}\n${pad(indentLevel)}]`;
+  return result;
 }
 
-function formatJsonObject(cursor: JsonCursor, depth: number, indentLevel: number): string {
-  cursor.pos += 1;
-  skipWs(cursor);
-  if (cursor.text[cursor.pos] === "}") {
-    cursor.pos += 1;
-    return "{}";
-  }
-  const entries: string[] = [];
-  const childIndent = pad(indentLevel + 1);
-  while (cursor.pos < cursor.text.length) {
-    skipWs(cursor);
-    const keyToken = readStringToken(cursor);
-    skipWs(cursor);
-    cursor.pos += 1;
-    skipWs(cursor);
-    const valueText = formatJsonValue(cursor, depth + 1, indentLevel + 1);
-    entries.push(`${childIndent}${keyToken}: ${valueText}`);
-    skipWs(cursor);
-    if (cursor.text[cursor.pos] === ",") {
-      cursor.pos += 1;
-    } else {
-      cursor.pos += 1;
-      break;
-    }
-  }
-  return `{\n${entries.join(",\n")}\n${pad(indentLevel)}}`;
-}
-
-function formatJsonValue(cursor: JsonCursor, depth: number, indentLevel: number): string {
-  skipWs(cursor);
-  const ch = cursor.text[cursor.pos];
-  if (ch === "{") return formatJsonObject(cursor, depth, indentLevel);
-  if (ch === "[") return formatJsonArray(cursor, depth, indentLevel);
-  if (ch === '"') return formatStringToken(readStringToken(cursor), depth, indentLevel);
-  return readPrimitiveToken(cursor);
-}
-
-/** Expands nested JSON object/array strings in pretty-printed JSON while preserving raw numeric literals and prototype-named keys verbatim. */
+/** Expands nested JSON object/array strings via native JSON.parse/rawJSON/stringify while bounding depth iteratively. */
 export function formatEventJson(value: unknown): {
   readonly formatted: string;
   readonly raw: string;
   readonly hasExpanded: boolean;
 } {
   const raw = JSON.stringify(value, null, 2);
-  const cursor: JsonCursor = { text: raw, pos: 0 };
-  const formatted = formatJsonValue(cursor, 0, 0);
+  const expanded = expandJsonIterative(value);
+  const formatted = JSON.stringify(expanded, null, 2);
   return { formatted, raw, hasExpanded: formatted !== raw };
 }

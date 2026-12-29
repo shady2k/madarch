@@ -72,10 +72,33 @@ const responseKindLabel = (kind: unknown): string | undefined =>
     ? responseLabels[kind as keyof typeof responseLabels]()
     : undefined;
 
+const DIAGNOSTIC_MESSAGE_KEYS: Readonly<Record<string, keyof typeof en>> = {
+  "Component label does not fit inside its box": "diag-archify-label-overflow",
+  "Invalid component geometry in Archify diagram": "diag-archify-geometry",
+  "Invalid component size in Archify diagram": "diag-archify-size",
+  "Header text does not fit inside ERD element": "diag-archify-header-capacity",
+  "Attribute text does not fit inside ERD element": "diag-archify-attribute-capacity",
+  "ERD domain could not be laid out": "diag-archify-domain-layout",
+  "Repository evidence is not supported by diagram previews": "diag-archify-repo-evidence",
+  "Archify renderer produced no output file": "diag-archify-no-output",
+  "Archify renderer is unavailable": "diag-archify-unavailable",
+  "Archify source must be a valid JSON object": "diag-archify-invalid-source",
+  "Archify source is required": "diag-archify-source-required",
+  "Archify rendering timed out": "diag-archify-timeout",
+  "Archify rendering was aborted": "diag-archify-aborted",
+  "Archify rendering failed": "diag-archify-failed",
+};
+
+const localizedDiagnosticMessage = (message: string | undefined): string | undefined => {
+  if (!message) return undefined;
+  const key = Object.hasOwn(DIAGNOSTIC_MESSAGE_KEYS, message) ? DIAGNOSTIC_MESSAGE_KEYS[message] : undefined;
+  return key ? t(key) : message;
+};
+
 function buildResponseDetail(response: Record<string, unknown>): ReceiptResponseDetail | undefined {
   const label = responseKindLabel(response.kind);
   const code = trimmedField(response.code);
-  const message = trimmedField(response.message);
+  const message = localizedDiagnosticMessage(trimmedField(response.message));
   const detail: ReceiptResponseDetail = {
     ...(label ? { label } : {}),
     ...(code ? { code } : {}),

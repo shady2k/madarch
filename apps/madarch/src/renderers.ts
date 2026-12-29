@@ -144,6 +144,11 @@ function validatePreviewSource(source: string): void {
   }
 }
 
+const ARCHIFY_PREVIEW_LOCALES = {
+  en: { title: "Archify diagram preview" },
+  ru: { title: "Предпросмотр диаграммы Archify" },
+};
+
 export function archifyPreview(): Plugin {
   const binding = { owner: "archify-preview", prefix: "archify" };
   return {
@@ -159,6 +164,7 @@ export function archifyPreview(): Plugin {
             {
               name: "archify.preview",
               description: "Render an Archify diagram preview",
+              locales: ARCHIFY_PREVIEW_LOCALES,
               permission: "diagram.read",
               scope: "workspace",
               mode: "read",
