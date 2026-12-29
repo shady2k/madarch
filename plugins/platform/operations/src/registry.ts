@@ -1,5 +1,6 @@
 import type { ServiceToken } from "@madarch/plugin-api";
 import type { OperationRegistry, OperationProvider as Prov } from "@madarch/contract-operations";
+import { isLocaleOverlay } from "@madarch/contract-i18n";
 import { assertBindingId, compileSpec, type CompiledOperation, type OperationBase } from "@madarch/operation-spec";
 export type { CompiledOperation };
 export type ProviderBinding = { token: ServiceToken<Prov>; owner: string; prefix: string };
@@ -26,6 +27,8 @@ const readLocaleTitle = (dicts: Record<string, unknown>, lang: string): string =
 };
 function assertOperationLocales(name: string, locales: unknown): void {
   if (!isRecord(locales)) throw new Error(`Invalid operation locales for ${name}: missing locales`);
+  if (!isLocaleOverlay({ [`operation.${name}:${name}`]: locales }))
+    throw new Error(`Invalid operation locales for ${name}: invalid locale dictionary shape`);
   for (const lang of REQUIRED_LOCALES) {
     const title = readLocaleTitle(locales, lang);
     if (!title) throw new Error(`Invalid operation locales for ${name}: missing ${lang}.title`);

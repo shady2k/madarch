@@ -61,7 +61,7 @@ const PLUGINS = [
   `plugin-graph-boundary|plugins/data/graph|${API}|${GR}|${NM}fractional-indexing/src/index\\.js$`,
   `plugin-graph-operations-boundary|plugins/data/graph-operations|${API}|${C("(graph|operations|i18n)")}|${P("graph-query")}|${NM}zod($|/)`,
   `plugin-translation-boundary|plugins/platform/translation|${API}|${AI}`,
-  `plugin-operations-boundary|plugins/platform/operations|${API}|${OP}|${C("operation-receipt")}|${P("operation-spec")}|${P("operation-scope")}`,
+  `plugin-operations-boundary|plugins/platform/operations|${API}|${OP}|${C("(operation-receipt|i18n)")}|${P("operation-spec")}|${P("operation-scope")}`,
   `plugin-pg-boss-boundary|plugins/queue/pg-boss|${API}|${C("(queue|storage)")}|${NM}pg-boss($|/)`,
   `automation-operations-boundary|plugins/platform/automation-operations|${API}|${OP}|${C("automation")}|${NM}cron-parser($|/)`,
   `automation-runtime-boundary|plugins/platform/automation|${API}|${C("(automation|queue|operations)")}|${NM}cron-parser($|/)`,

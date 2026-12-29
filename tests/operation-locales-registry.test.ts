@@ -42,6 +42,18 @@ const INVALID_CASES: ReadonlyArray<{ label: string; name: string; locales: unkno
     locales: { en: { title: "Fixture" }, ru: { title: "Название недоступно" } },
     expected: "Invalid operation locales for fixture.ru-fallback: ru.title must not use fallback placeholder",
   },
+  {
+    label: "non-string extra key in ru dictionary",
+    name: "fixture.bad-shape",
+    locales: { en: { title: "Fixture" }, ru: { title: "Фикстура", description: 42 } },
+    expected: "Invalid operation locales for fixture.bad-shape: invalid locale dictionary shape",
+  },
+  {
+    label: "invalid extra locale tag",
+    name: "fixture.bad-tag",
+    locales: { en: { title: "Fixture" }, ru: { title: "Фикстура" }, bad_tag: { title: "Invalid" } },
+    expected: "Invalid operation locales for fixture.bad-tag: invalid locale dictionary shape",
+  },
 ];
 
 function makeSpec(name: string, locales: unknown): OperationSpec {
