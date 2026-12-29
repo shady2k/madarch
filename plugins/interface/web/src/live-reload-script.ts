@@ -41,7 +41,8 @@ export const HOT_RELOAD_LINES = [
             immediate.push(it);
           } else {
             pending.set(key, it);
-            batch.push(loadItem(it));
+            // Validate replacements before publishing them; new registrations can remain lazy.
+            batch.push(loadItem(it, applied.has(key)));
           }
         }
         if (immediate.length || removed.length) handle.applyUpdate(immediate, removed);

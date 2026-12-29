@@ -272,7 +272,7 @@ function startDeferredComponentServer(requests: string[]) {
       if (path === "/web.js")
         return new Response(
           `
-        export function deferReactComponent(_id, load) { return load; }
+        export function deferReactComponent(_id, load) { let result; return () => result ??= load(); }
         window.EventSource = class extends EventTarget { constructor() { super(); window.events = this; } };
         export function boot(items) {
           window.items = items;
@@ -283,10 +283,19 @@ function startDeferredComponentServer(requests: string[]) {
         );
       if (!path.startsWith("/ui/")) return new Response(null, { status: 404 });
       requests.push(path + search);
+      if (search === "?v=invalid") return new Response("export default 42;", js);
       return new Response(`export default () => ${JSON.stringify(search || "loaded")};`, js);
     },
   });
   return { server, items };
+}
+
+async function sendComponentUpdate(page: Awaited<ReturnType<typeof launchCdpPage>>, url: string) {
+  const changed = [{ ...deferredComponentItems()[1], url }];
+  await page.evalJs(`{
+    console.error = () => { window.invalidRejected = true; };
+    window.events.dispatchEvent(new MessageEvent("ui-update", { data: ${JSON.stringify(JSON.stringify({ changed }))} }));
+  }`);
 }
 
 void test(
@@ -310,14 +319,21 @@ void test(
       assert.deepEqual(requests, ["/ui/root.js", "/ui/component-1.js"]);
       assert.equal(await page.evalJs("window.changed"), undefined);
 
+      await sendComponentUpdate(page, "/ui/component-1.js?v=invalid");
+      await page.waitFor("window.invalidRejected || window.changed");
+      assert.equal(await page.evalJs("window.changed"), undefined);
+      assert.equal(await page.evalJs("window.items[1].render().then((render) => render())"), "loaded");
+
       const changed = { ...items[1], url: "/ui/component-1.js?v=edited" };
-      await page.evalJs(`window.events.dispatchEvent(new MessageEvent("ui-update", {
-        data: ${JSON.stringify(JSON.stringify({ changed: [changed] }))}
-      }))`);
+      await sendComponentUpdate(page, changed.url);
       await page.waitFor("window.changed?.[0]?.url.endsWith('?v=edited')");
-      assert.deepEqual(requests, ["/ui/root.js", "/ui/component-1.js"]);
-      assert.equal(await page.evalJs("window.changed[0].render().then((render) => render())"), "?v=edited");
-      assert.deepEqual(requests, ["/ui/root.js", "/ui/component-1.js", "/ui/component-1.js?v=edited"]);
+      assert.equal(await page.evalJs("window.changed[0].render()"), "?v=edited");
+      assert.deepEqual(requests, [
+        "/ui/root.js",
+        "/ui/component-1.js",
+        "/ui/component-1.js?v=invalid",
+        "/ui/component-1.js?v=edited",
+      ]);
     } finally {
       await page?.close();
       await server.stop(true);
