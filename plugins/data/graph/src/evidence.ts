@@ -5,20 +5,25 @@ import {
   decisionText,
   extractDeclaredFragments,
   fragmentDigestMatches,
+  fragmentDigestWithRefs,
   fragmentTextDigest,
   isAutomationScope,
   isHex64,
   isLive,
+  isPublishedEntity,
   isStmt,
   isTrustedDeterministicImport,
   kindOf,
   nonBlank,
+  normalizeFragmentText,
   obj,
+  parseFragmentRefs,
   validSourceEvidence,
   verifyDecisionSource,
   verifySourceForApproval,
   verifySourceRow,
   type FragmentContext,
+  type FragmentEntityRef,
   type FragmentEntry,
   type GroundBinding,
   type GroundableBlockRule,
@@ -339,40 +344,94 @@ async function declaredBlockGaps(
   return gaps;
 }
 
+async function checkFragmentRefList(
+  state: ProofState,
+  entityId: string,
+  frag: FragmentEntry,
+  refs: readonly FragmentEntityRef[] | undefined,
+): Promise<WriteGap | undefined> {
+  if (!refs)
+    return invalidReference(entityId, `${frag.field}.fragmentRefs`, "Supply valid [{targetId, surface}] refs.");
+  const normText = normalizeFragmentText(frag.text);
+  for (const ref of refs) {
+    if (!normText.includes(normalizeFragmentText(ref.surface)))
+      return invalidReference(
+        entityId,
+        `${frag.field}.fragmentRefs`,
+        `Surface "${ref.surface}" is absent in fragment.`,
+      );
+    const target = await node(state, ref.targetId);
+    if (!target || !isPublishedEntity(target))
+      return invalidReference(
+        entityId,
+        `${frag.field}.fragmentRefs`,
+        `Referenced entity "${ref.targetId}" must exist and be published.`,
+      );
+  }
+  return undefined;
+}
+
+const stmtMatchesFrag = (stmt: Row, frag: FragmentEntry): boolean => {
+  if (stmt["fragmentField"] !== frag.field) return false;
+  const storedId = stmt["fragmentId"] ?? stmt["fragmentStepId"];
+  return storedId == null ? frag.id === frag.field : storedId === frag.id;
+};
+
+async function evaluateMatchedStatement(
+  state: ProofState,
+  id: string,
+  frag: FragmentEntry,
+  stmt: Row,
+): Promise<{ ok?: true; refGap?: WriteGap; expectedDigest: string; matchedDigest: boolean }> {
+  const refs = parseFragmentRefs(stmt["fragmentRefs"]);
+  const refGap = await checkFragmentRefList(state, id, frag, refs);
+  const expectedDigest = await fragmentDigestWithRefs(frag.text, refs);
+  if (refGap) return { refGap, expectedDigest, matchedDigest: false };
+  if (!(await fragmentDigestMatches(stmt, frag))) return { expectedDigest, matchedDigest: false };
+  const fragCtx: FragmentContext = { entityId: id, field: frag.field, id: frag.id, digest: expectedDigest };
+  const ok = typeof stmt["id"] === "string" && (await grounded(state, stmt["id"], fragCtx));
+  return ok ? { ok: true, expectedDigest, matchedDigest: true } : { expectedDigest, matchedDigest: true };
+}
+
+function pickFragmentGap(
+  id: string,
+  frag: FragmentEntry,
+  state: { refGap?: WriteGap | undefined; digestMatched: boolean; expected: string },
+): WriteGap {
+  if (state.refGap) return state.refGap;
+  if (!state.digestMatched) {
+    return {
+      code: "stale_fragment_digest",
+      entityId: id,
+      field: frag.field,
+      fix: `Update statement.fragmentDigest to ${state.expected} for ${frag.field} (${frag.id}) to match the normalized fragment text and refs.`,
+    };
+  }
+  return { code: "unverified_evidence", entityId: id, field: frag.field, fix: fragmentFix(id, frag.field, frag.id) };
+}
+
 async function checkSingleFragment(
   state: ProofState,
   id: string,
   frag: FragmentEntry,
   linked: readonly Row[],
 ): Promise<WriteGap | undefined> {
-  if (!frag.text.trim()) {
-    return { code: "unverified_evidence", entityId: id, field: frag.field, fix: fragmentFix(id, frag.field, frag.id) };
-  }
-  const matching = linked.filter((stmt) => {
-    if (stmt["fragmentField"] !== frag.field) return false;
-    const storedId = stmt["fragmentId"] ?? stmt["fragmentStepId"];
-    return storedId == null ? frag.id === frag.field : storedId === frag.id;
-  });
+  const matching = frag.text.trim() ? linked.filter((stmt) => stmtMatchesFrag(stmt, frag)) : [];
   if (!matching.length) {
     return { code: "unverified_evidence", entityId: id, field: frag.field, fix: fragmentFix(id, frag.field, frag.id) };
   }
-  const expected = await fragmentTextDigest(frag.text);
-  const fragCtx: FragmentContext = { entityId: id, field: frag.field, id: frag.id, digest: expected };
-  let digestMatched = false;
+  const agg: { refGap?: WriteGap | undefined; digestMatched: boolean; expected: string } = {
+    digestMatched: false,
+    expected: await fragmentTextDigest(frag.text),
+  };
   for (const stmt of matching) {
-    if (!(await fragmentDigestMatches(stmt, frag))) continue;
-    digestMatched = true;
-    if (typeof stmt["id"] === "string" && (await grounded(state, stmt["id"], fragCtx))) return undefined;
+    const res = await evaluateMatchedStatement(state, id, frag, stmt);
+    if (res.ok) return undefined;
+    agg.expected = res.expectedDigest;
+    if (res.refGap) agg.refGap = res.refGap;
+    if (res.matchedDigest) agg.digestMatched = true;
   }
-  if (!digestMatched) {
-    return {
-      code: "stale_fragment_digest",
-      entityId: id,
-      field: frag.field,
-      fix: `Update statement.fragmentDigest to ${expected} for ${frag.field} (${frag.id}) to match the normalized fragment text.`,
-    };
-  }
-  return { code: "unverified_evidence", entityId: id, field: frag.field, fix: fragmentFix(id, frag.field, frag.id) };
+  return pickFragmentGap(id, frag, agg);
 }
 
 const hasEvidenceRef = (value: Row): boolean => nonBlank(value["evidence"]);
@@ -668,6 +727,16 @@ function bindingMatchesApproval(binding: GroundBinding | undefined, expected: Ap
   );
 }
 
+async function allRefsPublished(state: ProofState, statement: Row): Promise<boolean> {
+  const refs = parseFragmentRefs(statement["fragmentRefs"]);
+  if (!refs) return false;
+  for (const ref of refs) {
+    const target = await node(state, ref.targetId);
+    if (!target || !isPublishedEntity(target)) return false;
+  }
+  return true;
+}
+
 async function approvedStatementValid(
   state: ProofState,
   id: string,
@@ -678,7 +747,7 @@ async function approvedStatementValid(
   const approval = object(object(stmtRow.fact)["ownerApproval"]);
   const expected = readApprovalSource(approval);
   if (!expected || !(await approvalVersionAndTextOk(approval, statement))) return false;
-  if (!approvalMatchesFragment(approval, fragCtx)) return false;
+  if (!approvalMatchesFragment(approval, fragCtx) || !(await allRefsPublished(state, statement))) return false;
   for (const row of await proofEdges(state, id)) {
     if (bindingMatchesApproval(await verifyGroundEdge(state, row, id, true), expected)) return true;
   }

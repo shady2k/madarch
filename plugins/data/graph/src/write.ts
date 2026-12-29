@@ -15,7 +15,9 @@ import {
   decisionSourceLocator,
   decisionText,
   extractDeclaredFragments,
+  fragmentDigestWithRefs,
   fragmentTextDigest,
+  parseFragmentRefs,
   isHex64,
   nonBlank,
   statementMatchesFragment,
@@ -288,7 +290,9 @@ async function resolveExpectedCardBinding(
   }
   const frag = extractDeclaredFragments(card.cardVal, card.blocks).find((f) => statementMatchesFragment(value, f));
   if (!frag) return { gap: approvalGap(statementId) };
-  const digest = await fragmentTextDigest(frag.text);
+  const refs = parseFragmentRefs(value.fragmentRefs);
+  if (!refs) return expectedApprovalGap(statementId, "statement.fragmentRefs is malformed.");
+  const digest = await fragmentDigestWithRefs(frag.text, refs);
   const gap = checkFragmentDigests(statementId, frag.field, digest, fragExp.fragmentDigest, value.fragmentDigest);
   if (gap) return gap;
   return {

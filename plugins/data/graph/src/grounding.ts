@@ -4,6 +4,7 @@ import { isVisible } from "./placement.ts";
 export type Row = Readonly<Record<string, unknown>>;
 export type GroundableBlockKind = "field" | "step-list" | "text-list";
 export type GroundableBlockRule = Readonly<{ field: string; kind: GroundableBlockKind; required?: boolean }>;
+export type FragmentEntityRef = Readonly<{ targetId: string; surface: string }>;
 export type FragmentEntry = Readonly<{ field: string; id: string; text: string; required: boolean }>;
 export type FragmentContext = Readonly<{ entityId: string; field: string; id: string; digest: string }>;
 export type VerifiedSource = Readonly<{
@@ -47,6 +48,43 @@ export async function sha256Hex(text: string): Promise<string> {
 
 export function fragmentTextDigest(raw: string): Promise<string> {
   return sha256Hex(normalizeFragmentText(raw));
+}
+
+function parseRefsArray(value: unknown): FragmentEntityRef[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: FragmentEntityRef[] = [];
+  for (const item of value) {
+    const r = obj(item);
+    const [targetId, surface] = [r["targetId"], r["surface"]];
+    if (!nonBlank(targetId) || !nonBlank(surface)) return undefined;
+    out.push({ targetId: targetId.trim(), surface: surface.trim() });
+  }
+  return out.sort((a, b) =>
+    a.targetId === b.targetId ? a.surface.localeCompare(b.surface) : a.targetId.localeCompare(b.targetId),
+  );
+}
+
+/** Parses canonical fragmentRefs (JSON string or array). Returns undefined if raw is malformed. */
+export function parseFragmentRefs(raw: unknown): readonly FragmentEntityRef[] | undefined {
+  if (raw === undefined || raw === null || raw === "") return [];
+  if (Array.isArray(raw)) return parseRefsArray(raw);
+  if (typeof raw !== "string") return undefined;
+  try {
+    return parseRefsArray(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Includes sorted entity refs in fragmentDigest when present; backwards-compatible when refs is empty. */
+export function fragmentDigestWithRefs(raw: string, refs?: readonly FragmentEntityRef[]): Promise<string> {
+  const text = normalizeFragmentText(raw);
+  if (!refs?.length) return sha256Hex(text);
+  const canonical = refs.map((r) => ({ targetId: r.targetId, surface: normalizeFragmentText(r.surface) }));
+  canonical.sort((a, b) =>
+    a.targetId === b.targetId ? a.surface.localeCompare(b.surface) : a.targetId.localeCompare(b.targetId),
+  );
+  return sha256Hex(canonicalValue({ text, refs: canonical }));
 }
 
 export const isPublishedEntity = (value: Row): boolean =>
@@ -318,7 +356,9 @@ export function statementMatchesFragment(statement: Row, frag: FragmentEntry): b
 
 export async function fragmentDigestMatches(statement: Row, frag: FragmentEntry): Promise<boolean> {
   const digest = statement["fragmentDigest"];
-  return isHex64(digest) && digest.toLowerCase() === (await fragmentTextDigest(frag.text));
+  const refs = parseFragmentRefs(statement["fragmentRefs"]);
+  if (!isHex64(digest) || !refs) return false;
+  return digest.toLowerCase() === (await fragmentDigestWithRefs(frag.text, refs));
 }
 
 export interface InvalidationPolicy {
@@ -430,9 +470,9 @@ type InvCtx = {
 async function scanSourceRevoke(ctx: InvCtx, sourceId: string): Promise<void> {
   for (const edge of await liveIncidentEdges(ctx.tx, sourceId, ctx.atIso, ctx.overrides)) {
     const v = bodyOf(edge);
-    if (v["relationType"] === "grounded-in" && v["toId"] === sourceId && typeof v["fromId"] === "string") {
-      ctx.staleStatements.set(v["fromId"], "source_revoked");
-    }
+    if (v["toId"] !== sourceId || typeof v["fromId"] !== "string") continue;
+    if (v["relationType"] === "grounded-in") ctx.staleStatements.set(v["fromId"], "source_revoked");
+    else if (v["relationType"] === "about") ctx.staleStatements.set(v["fromId"], "reference_revoked");
   }
 }
 
@@ -501,19 +541,33 @@ function sourceContentChanged(prev: Row, next: Row): boolean {
   return sourceContentKeys.some((key) => canonicalValue(prev[key]) !== canonicalValue(next[key]));
 }
 
+const editReason = (pv: Row, nv: Row): string =>
+  pv["entityType"] === "adr" || nv["entityType"] === "adr" ? "decision_changed" : "source_changed";
+
+function recordEditedSourceEdge(
+  ctx: InvCtx,
+  edge: Justification,
+  sourceId: string,
+  reason: string,
+  becameUnpublished: boolean,
+): void {
+  const ev = bodyOf(edge);
+  if (ev["toId"] !== sourceId || typeof ev["fromId"] !== "string") return;
+  if (ev["relationType"] === "grounded-in") ctx.staleStatements.set(ev["fromId"], reason);
+  else if (becameUnpublished && ev["relationType"] === "about")
+    ctx.staleStatements.set(ev["fromId"], "reference_unpublished");
+}
+
 async function scanSourceEdit(ctx: InvCtx, prev: Justification, next: Justification, sourceId: string): Promise<void> {
-  const pv = bodyOf(prev);
-  const nv = bodyOf(next);
+  const [pv, nv] = [bodyOf(prev), bodyOf(next)];
   if (!sourceContentChanged(pv, nv)) return;
-  const reason = pv["entityType"] === "adr" || nv["entityType"] === "adr" ? "decision_changed" : "source_changed";
+  const [reason, becameUnpublished] = [editReason(pv, nv), isPublishedEntity(pv) && !isPublishedEntity(nv)];
   for (const edge of await liveIncidentEdges(ctx.tx, sourceId, ctx.atIso, ctx.overrides)) {
-    const ev = bodyOf(edge);
-    if (ev["relationType"] !== "grounded-in" || ev["toId"] !== sourceId || typeof ev["fromId"] !== "string") continue;
-    ctx.staleStatements.set(ev["fromId"], reason);
+    recordEditedSourceEdge(ctx, edge, sourceId, reason, becameUnpublished);
   }
 }
 
-const fragmentAnchorKeys = ["fragmentField", "fragmentId", "fragmentStepId", "fragmentDigest"];
+const fragmentAnchorKeys = ["fragmentField", "fragmentId", "fragmentStepId", "fragmentDigest", "fragmentRefs"];
 const anchorChanged = (prev: Row, next: Row): boolean =>
   fragmentAnchorKeys.some((key) => canonicalValue(prev[key]) !== canonicalValue(next[key]));
 const becameStaleOrRejected = (prev: Row, next: Row): boolean =>

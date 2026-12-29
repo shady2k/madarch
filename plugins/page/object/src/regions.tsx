@@ -24,7 +24,12 @@ import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, renderRecordList, safeText } from "./format-value.tsx";
 import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
-import { CardEvidence, type FragmentAddress } from "./fragment-inspector.tsx";
+import {
+  CardEvidence,
+  fragmentReferences,
+  type FragmentAddress,
+  type ParsedFragmentReference,
+} from "./fragment-inspector.tsx";
 import { Confirmation } from "./confirmation.tsx";
 import { StatusControl } from "./status-control.tsx";
 import { fieldLabel, t } from "./messages.ts";
@@ -423,25 +428,119 @@ function GroundableTextList(props: {
   );
 }
 
-function GroundableField({
-  context,
-  field,
-  label,
-  value,
-  selectedFragment,
-  onFragment,
-  children,
-}: {
+function findFirstMention(text: string, mentions: readonly ParsedFragmentReference[], from: number) {
+  let best: { index: number; surface: string; ref: ParsedFragmentReference } | undefined;
+  for (const ref of mentions) {
+    if (!ref.surface) continue;
+    const idx = text.indexOf(ref.surface, from);
+    if (idx < 0) continue;
+    if (!best || idx < best.index || (idx === best.index && ref.surface.length > best.surface.length)) {
+      best = { index: idx, surface: ref.surface, ref };
+    }
+  }
+  return best;
+}
+
+function renderInlineMentions(
+  context: UiComponentContext,
+  text: string,
+  mentions: readonly ParsedFragmentReference[],
+  onInspect: () => void,
+): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const nodes: ReactNode[] = [];
+  const used = new Set<string>();
+  let cursor = 0;
+  while (cursor < text.length) {
+    const remaining = mentions.filter((m) => m.surface && !used.has(m.href));
+    const hit = findFirstMention(text, remaining, cursor);
+    if (!hit) break;
+    if (hit.index > cursor) nodes.push(text.slice(cursor, hit.index));
+    used.add(hit.ref.href);
+    nodes.push(
+      <Button
+        key={`${hit.ref.href}:${String(hit.index)}`}
+        variant="link"
+        size="content"
+        href={hit.ref.href}
+        data-mention={hit.ref.entityKind}
+        data-target={hit.ref.id}
+        title={hit.ref.label}
+        className="ep-mention inline p-0 text-inherit underline decoration-dotted underline-offset-[3px]"
+        onClick={(ev) => {
+          if (ev && typeof ev === "object" && "stopPropagation" in ev && typeof ev.stopPropagation === "function")
+            ev.stopPropagation();
+          onInspect();
+        }}
+      >
+        {hit.surface}
+      </Button>,
+    );
+    cursor = hit.index + hit.surface.length;
+  }
+  if (cursor < text.length) nodes.push(text.slice(cursor));
+  return <p className="m-0 whitespace-pre-wrap text-body text-ink">{nodes}</p>;
+}
+
+const matchingMentions = (mentions: readonly ParsedFragmentReference[] | undefined, text: string) =>
+  mentions?.filter((m) => m.surface && text.includes(m.surface)) ?? [];
+
+const isMentionClick = (target: EventTarget | null): boolean =>
+  typeof Element !== "undefined" && target instanceof Element && Boolean(target.closest("a"));
+
+function MentionAwareField(props: {
+  readonly context: UiComponentContext;
+  readonly field: string;
+  readonly text: string;
+  readonly active: boolean;
+  readonly mentions: readonly ParsedFragmentReference[];
+  readonly onOpen: () => void;
+}) {
+  const { context, field, text, active, mentions, onOpen } = props;
+  return (
+    <div
+      data-body-item={field}
+      data-groundable-field={field}
+      data-current={active ? "fragment" : undefined}
+      role="button"
+      tabIndex={0}
+      aria-current={active ? "true" : undefined}
+      className="cursor-pointer rounded-[var(--radius-control)] text-left outline-none focus-visible:ring-2 focus-visible:ring-ink"
+      onClick={(ev) => {
+        if (!isMentionClick(ev.target)) onOpen();
+      }}
+      onKeyDown={(ev) => {
+        if (ev.target === ev.currentTarget && (ev.key === "Enter" || ev.key === " ")) {
+          ev.preventDefault();
+          onOpen();
+        }
+      }}
+    >
+      {renderInlineMentions(context, text, mentions, onOpen)}
+    </div>
+  );
+}
+
+function GroundableField(props: {
   readonly context: UiComponentContext;
   readonly field: string;
   readonly label: string;
   readonly value: JsonValue;
+  readonly mentions?: readonly ParsedFragmentReference[] | undefined;
   readonly selectedFragment?: FragmentAddress | undefined;
   readonly onFragment: (address: FragmentAddress) => void;
   readonly children: ReactElement;
 }) {
+  const { context, field, label, value, mentions, selectedFragment, onFragment, children } = props;
   const text = typeof value === "string" ? value : safeText(value);
   const active = selectedFragment?.field === field && selectedFragment.fragmentId === field;
+  const open = () => {
+    if (!hasSelection()) onFragment({ field, fragmentId: field, label, text });
+  };
+  const inlineMentions = matchingMentions(mentions, text);
+  if (inlineMentions.length) {
+    return <MentionAwareField {...{ context, field, text, active, mentions: inlineMentions, onOpen: open }} />;
+  }
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <div data-body-item={field} data-groundable-field={field} data-current={active ? "fragment" : undefined}>
@@ -450,9 +549,7 @@ function GroundableField({
         size="content"
         selectable
         {...(active ? { "aria-current": "true" as const } : {})}
-        onClick={() => {
-          if (!hasSelection()) onFragment({ field, fragmentId: field, label, text });
-        }}
+        onClick={open}
       >
         {children}
       </Button>
@@ -521,8 +618,11 @@ function BodyValue(
   }
   const content = renderBodyContent({ ...p, label });
   if (kind === "field" && canGroundClick(context, onFragment)) {
+    const mentions = fragmentReferences(model.fragmentStatements ?? [], { field: item.id, fragmentId: item.id });
     return (
-      <GroundableField {...{ context, field: item.id, label, value: item.value, selectedFragment, onFragment }}>
+      <GroundableField
+        {...{ context, field: item.id, label, value: item.value, mentions, selectedFragment, onFragment }}
+      >
         {content}
       </GroundableField>
     );
