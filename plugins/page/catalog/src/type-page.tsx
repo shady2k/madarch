@@ -6,7 +6,7 @@ import {
   type UiComponentContext,
   type UiDefinitionListItem,
   type UiDefinitionListProps,
-  type UiDiagramFrameProps,
+  type UiSchemaViewProps,
   type UiInlineContentProps,
   type UiPageHeaderProps,
   type UiRecordHeaderProps,
@@ -292,29 +292,6 @@ function RelationGroups({
   );
 }
 
-function SchemaDiagram({
-  context,
-  entry,
-}: {
-  readonly context: UiComponentContext;
-  readonly entry: CatalogEntry;
-}): ReactElement | null {
-  if (!entry.schemaDiagram || context.hasReactComponent?.("ui.diagram-frame") !== true) return null;
-  const Frame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
-  return (
-    <section className="flex min-w-0 flex-col gap-2" data-testid="type-schema-diagram">
-      <Frame
-        title={t("schema-diagram")}
-        format="mermaid"
-        source={entry.schemaDiagram}
-        {...(entry.schemaDiagrams && entry.schemaDiagrams.length > 0
-          ? { engines: entry.schemaDiagrams, defaultEngine: "mermaid" }
-          : {})}
-      />
-    </section>
-  );
-}
-
 function TypeTabs({
   context,
   entry,
@@ -457,6 +434,27 @@ function TypeAuthoringGuide({
   );
 }
 
+function TypeSchemaSection({
+  context,
+  entry,
+}: {
+  readonly context: UiComponentContext;
+  readonly entry: CatalogEntry;
+}): ReactElement | null {
+  if (!entry.schemaDiagram || context.hasReactComponent?.("ui.schema-view") !== true) return null;
+  const SchemaView = context.component<UiSchemaViewProps>("ui.schema-view");
+  return (
+    <SchemaView
+      diagram={entry.schemaDiagram}
+      diagramTitle={t("schema-diagram")}
+      diagramFormat="mermaid"
+      {...(entry.schemaDiagrams && entry.schemaDiagrams.length > 0
+        ? { diagramEngines: entry.schemaDiagrams, diagramDefaultEngine: "mermaid" }
+        : {})}
+    />
+  );
+}
+
 export function CatalogTypePage({
   context,
   entry,
@@ -489,7 +487,7 @@ export function CatalogTypePage({
       </section>
       {entry.authoringGuide ? <TypeAuthoringGuide context={context} guide={entry.authoringGuide} /> : null}
       <TypeSources context={context} entry={entry} />
-      {entry.schemaDiagram ? <SchemaDiagram context={context} entry={entry} /> : null}
+      <TypeSchemaSection context={context} entry={entry} />
     </section>
   );
 }

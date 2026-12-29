@@ -42,6 +42,18 @@ function Section({
   );
 }
 
+function diagramFrameProps(raw: UiSchemaViewProps, source: string): UiDiagramFrameProps {
+  const engines = raw.diagramEngines?.length ? raw.diagramEngines : undefined;
+  const defaultEngine = str(raw.diagramDefaultEngine);
+  return {
+    title: str(raw.diagramTitle) ?? "",
+    format: str(raw.diagramFormat) ?? "mermaid",
+    source,
+    ...(engines ? { engines } : {}),
+    ...(engines && defaultEngine ? { defaultEngine } : {}),
+  };
+}
+
 function SchemaDiagram({
   context,
   raw,
@@ -51,10 +63,11 @@ function SchemaDiagram({
 }): ReactNode {
   const source = str(raw.diagram);
   if (!source) return null;
+  if (context.hasReactComponent && !context.hasReactComponent("ui.diagram-frame")) return null;
   const Frame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
   return (
     <section data-slot="diagram" className="flex min-w-0 flex-col gap-2" data-testid="type-schema-diagram">
-      <Frame title={str(raw.diagramTitle) ?? ""} format={str(raw.diagramFormat) ?? "mermaid"} source={source} />
+      <Frame {...diagramFrameProps(raw, source)} />
     </section>
   );
 }
@@ -82,6 +95,35 @@ function SchemaColumns({
   );
 }
 
+function hasSchemaColumns(raw: UiSchemaViewProps): boolean {
+  return Boolean(
+    raw.fields !== undefined ||
+    raw.children !== undefined ||
+    raw.relations !== undefined ||
+    str(raw.fieldsTitle) ||
+    str(raw.relationsTitle) ||
+    str(raw.emptyFields),
+  );
+}
+
+function AboutSection({
+  context,
+  about,
+  title,
+}: {
+  readonly context: UiComponentContext;
+  readonly about: unknown;
+  readonly title: string | undefined;
+}): ReactNode {
+  if (about === undefined) return null;
+  return (
+    <section data-slot="about" className="flex min-w-0 flex-col gap-2">
+      <SectionTitle context={context} title={title} />
+      {about as ReactNode}
+    </section>
+  );
+}
+
 export default function SchemaViewPlugin({ context, props }: UiReactComponentProps<UiSchemaViewProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiSchemaViewProps;
   return (
@@ -94,13 +136,8 @@ export default function SchemaViewPlugin({ context, props }: UiReactComponentPro
           {raw.record as ReactNode}
         </div>
       ) : null}
-      {raw.about !== undefined ? (
-        <section data-slot="about" className="flex min-w-0 flex-col gap-2">
-          {str(raw.aboutTitle) ? <SectionTitle context={context} title={str(raw.aboutTitle) ?? ""} /> : null}
-          {raw.about as ReactNode}
-        </section>
-      ) : null}
-      <SchemaColumns context={context} raw={raw} />
+      <AboutSection context={context} about={raw.about} title={str(raw.aboutTitle)} />
+      {hasSchemaColumns(raw) ? <SchemaColumns context={context} raw={raw} /> : null}
       <SchemaDiagram context={context} raw={raw} />
     </div>
   );
