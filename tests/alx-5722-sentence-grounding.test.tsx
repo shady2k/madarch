@@ -4,7 +4,7 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { UiComponentContext, UiObjectBinding, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
 import { BodyRegion } from "../plugins/page/object/src/regions.tsx";
-import { FragmentInspector } from "../plugins/page/object/src/fragment-inspector.tsx";
+import { FragmentInspector, resolveFileHrefByPath } from "../plugins/page/object/src/fragment-inspector.tsx";
 import { attachInteractiveFragments, splitSentences } from "../plugins/renderer/markdown/src/fragments.ts";
 import InlineContentComponent from "../plugins/ui/inline-content/src/browser.tsx";
 
@@ -40,8 +40,10 @@ function renderMock(
   }
   if (id === "ui.button") return renderButton(props);
   if (id === "ui.page-header") return createElement("header", {}, String(props.title));
-  if (id === "ui.disclosure") return createElement("section", { "data-disclosure": String(props.label) }, props.children as ReactElement);
-  if (id === "ui.badge") return createElement("span", { "data-badge": String(props.variant) }, props.children as ReactElement);
+  if (id === "ui.disclosure")
+    return createElement("section", { "data-disclosure": String(props.label) }, props.children as ReactElement);
+  if (id === "ui.badge")
+    return createElement("span", { "data-badge": String(props.variant) }, props.children as ReactElement);
   return createElement("div", {}, props.children as ReactElement);
 }
 
@@ -67,7 +69,10 @@ const makeContext = (captured: {
         "ui.badge",
         "ui.stack",
       ].includes(id),
-    component: (id: string) => (props: Record<string, unknown>): ReactElement => renderMock(id, props, captured),
+    component:
+      (id: string) =>
+      (props: Record<string, unknown>): ReactElement =>
+        renderMock(id, props, captured),
   }) as unknown as UiComponentContext;
 
 const adrModel: UiObjectModel = {
@@ -103,7 +108,12 @@ const binding = {
   listOperation: "adr.list",
   schemaOperation: "adr.schema",
   detail: { operation: "adr.get", inputField: "id", idField: "id" },
-  collection: { locales: { en: { fields: { context: "Context", outcome: "Outcome" } }, ru: { fields: { context: "Контекст", outcome: "Результат" } } } },
+  collection: {
+    locales: {
+      en: { fields: { context: "Context", outcome: "Outcome" } },
+      ru: { fields: { context: "Контекст", outcome: "Результат" } },
+    },
+  },
   canUpdate: false,
 } as unknown as UiObjectBinding;
 
@@ -285,4 +295,48 @@ test("FragmentInspector shows file evidence fallback for deterministically impor
   );
   expect(html).toContain("docs/adr/ADR-0008.md:1–42");
   expect(html).toContain("Первое.");
+});
+
+test("splitSentences splits after closing quotes and parentheses while keeping abbreviations intact", () => {
+  expect(splitSentences("«Сделано!» Дальше проверим.")).toEqual(["«Сделано!» ", "Дальше проверим."]);
+  expect(splitSentences('"Done." Next.')).toEqual(['"Done." ', "Next."]);
+  expect(splitSentences("(См. выше.) Продолжим.")).toEqual(["(См. выше.) ", "Продолжим."]);
+  expect(splitSentences("«См. рис. 1.» Дальше.")).toEqual(["«См. рис. 1.» ", "Дальше."]);
+  expect(splitSentences("Он сказал (т.д.) и ушёл.")).toEqual(["Он сказал (т.д.) и ушёл."]);
+});
+
+const pathOp = (name: string, entityKind: string, fieldKeys: readonly string[]) => ({
+  name,
+  entityKind,
+  collection: { titleField: "path", detail: { idField: "id" }, fieldKeys },
+});
+
+const pathLookupHits: Readonly<Record<string, readonly unknown[]>> = {
+  "directory.list": [],
+  "ci-workflow.list": [{ id: "wf-1", path: "docs/adr/ADR-0008.md" }],
+  "file.list": [{ id: "file-adr-0008", path: "docs/adr/ADR-0008.md" }],
+};
+
+test("resolveFileHrefByPath queries every path collection with exact where filter and prefers file-like hit", async () => {
+  const calls: { name: string; input: unknown }[] = [];
+  const ctx = {
+    signal: new AbortController().signal,
+    operations: [
+      pathOp("directory.list", "code.directory", ["id", "title"]),
+      pathOp("ci-workflow.list", "code.ci-workflow", ["id", "name"]),
+      pathOp("file.list", "code.file", ["id", "bytes", "lines"]),
+    ],
+    invoke: (name: string, input: unknown) => {
+      calls.push({ name, input });
+      return Promise.resolve({ items: pathLookupHits[name] ?? [] });
+    },
+  } as unknown as UiComponentContext;
+
+  const href = await resolveFileHrefByPath(ctx, "docs/adr/ADR-0008.md");
+  expect(href).toBe("#object/code.file/file-adr-0008");
+  expect(calls).toEqual([
+    { name: "directory.list", input: { where: { path: "docs/adr/ADR-0008.md" }, limit: 1 } },
+    { name: "ci-workflow.list", input: { where: { path: "docs/adr/ADR-0008.md" }, limit: 1 } },
+    { name: "file.list", input: { where: { path: "docs/adr/ADR-0008.md" }, limit: 1 } },
+  ]);
 });

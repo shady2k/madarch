@@ -1,6 +1,6 @@
 const ABBREVIATION_RE =
   /(?:^|[\s(["\x27«])(?:e\.g|i\.e|etc|vs|cf|mr|mrs|ms|dr|т\.д|т\.п|т\.е|т\.к|см|стр|рис|др|пр|г|гг|ул|д|в|н\.э)\.$/i;
-const BOUNDARY_RE = /([.!?…]+)(\s+)/gu;
+const BOUNDARY_RE = /([.!?…]+)([»"\x27\u201d\u2019)\]]*)(\s+)/gu;
 
 export interface SentenceRange {
   readonly start: number;
@@ -21,9 +21,11 @@ export function splitSentenceRanges(text: string): readonly SentenceRange[] {
   for (const match of text.matchAll(BOUNDARY_RE)) {
     const idx = match.index;
     const punct = match[1] ?? "";
-    const space = match[2] ?? "";
-    const end = idx + punct.length;
-    if (!isRealBoundary(text.slice(start, end), punct, text.slice(end + space.length))) continue;
+    const closing = match[2] ?? "";
+    const space = match[3] ?? "";
+    const punctEnd = idx + punct.length;
+    const end = punctEnd + closing.length;
+    if (!isRealBoundary(text.slice(start, punctEnd), punct, text.slice(end + space.length))) continue;
     ranges.push({ start, end: end + space.length });
     start = end + space.length;
   }

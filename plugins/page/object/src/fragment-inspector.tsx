@@ -369,10 +369,8 @@ function SourceWithQuote({
   );
 }
 
-function findPathCollectionOp(operations: UiComponentContext["operations"]) {
-  return operations.find(
-    (op) => op.entityKind && op.collection?.detail && op.collection.titleField === "path",
-  );
+function findPathCollectionOps(operations: UiComponentContext["operations"]) {
+  return operations.filter((op) => op.entityKind && op.collection?.detail && op.collection.titleField === "path");
 }
 
 function readRowId(row: unknown, idField: string): string | undefined {
@@ -402,6 +400,46 @@ function extractListRows(raw: unknown): readonly unknown[] {
   return [];
 }
 
+interface PathMatch {
+  readonly entityKind: string;
+  readonly id: string;
+  readonly isFileLike: boolean;
+}
+
+function readDetailIdField(collection: NonNullable<UiComponentContext["operations"][number]["collection"]>): string {
+  const detail = record(collection.detail);
+  return typeof detail?.idField === "string" ? detail.idField : "id";
+}
+
+async function lookupPathMatch(
+  context: UiComponentContext,
+  op: UiComponentContext["operations"][number],
+  filePath: string,
+): Promise<PathMatch | undefined> {
+  const { entityKind, collection } = op;
+  if (!entityKind || !collection) return undefined;
+  const pathField = collection.titleField ?? "path";
+  const raw = await context.invoke(op.name, { where: { [pathField]: filePath }, limit: 1 }, context.signal);
+  const hit = extractListRows(raw).find((row) => readRowPath(row, pathField) === filePath);
+  const id = hit ? readRowId(hit, readDetailIdField(collection)) : undefined;
+  return id ? { entityKind, id, isFileLike: collection.fieldKeys?.includes("bytes") ?? false } : undefined;
+}
+
+export async function resolveFileHrefByPath(
+  context: UiComponentContext,
+  filePath: string,
+): Promise<string | undefined> {
+  const ops = findPathCollectionOps(context.operations);
+  if (!ops.length) return undefined;
+  const results = await Promise.allSettled(ops.map((op) => lookupPathMatch(context, op, filePath)));
+  const matches = results
+    .filter((r): r is PromiseFulfilledResult<PathMatch | undefined> => r.status === "fulfilled")
+    .map((r) => r.value)
+    .filter((v): v is PathMatch => v !== undefined);
+  const best = matches.find((m) => m.isFileLike) ?? matches[0];
+  return best ? targetHref({ kind: "object", ref: { entityKind: best.entityKind, id: best.id } }) : undefined;
+}
+
 function EvidenceFileLink({
   context,
   label,
@@ -412,26 +450,15 @@ function EvidenceFileLink({
   readonly filePath: string;
 }) {
   const [href, setHref] = useState<string>();
-  const op = findPathCollectionOp(context.operations);
   useEffect(() => {
-    if (!op?.entityKind || !op.collection) return;
-    const { entityKind, collection } = op;
     let cancelled = false;
-    void context
-      .invoke(op.name, { limit: 200 }, context.signal)
-      .then((raw) => {
-        if (cancelled) return;
-        const hit = extractListRows(raw).find((row) => readRowPath(row, collection.titleField ?? "path") === filePath);
-        const detail = record(collection.detail);
-        const idField = typeof detail?.idField === "string" ? detail.idField : "id";
-        const id = hit ? readRowId(hit, idField) : undefined;
-        if (id) setHref(targetHref({ kind: "object", ref: { entityKind, id } }));
-      })
-      .catch(() => {});
+    void resolveFileHrefByPath(context, filePath).then((next) => {
+      if (!cancelled && next) setHref(next);
+    });
     return () => {
       cancelled = true;
     };
-  }, [context, op, filePath]);
+  }, [context, filePath]);
   return <SourceWithQuote context={context} label={label} href={href} />;
 }
 
@@ -813,7 +840,8 @@ function useMobileInspectorFocus(address: FragmentAddress) {
 
 function matchingFileRelation(model: UiObjectModel, filePath: string, candidateId?: string) {
   return model.relations.find(
-    (r) => r.direction === "out" && (r.label === filePath || (candidateId !== undefined && r.target.id === candidateId)),
+    (r) =>
+      r.direction === "out" && (r.label === filePath || (candidateId !== undefined && r.target.id === candidateId)),
   );
 }
 
@@ -825,7 +853,11 @@ function fileEvidenceSource(model: UiObjectModel, ev: Record<string, unknown>): 
   return {
     label,
     resolvedKind: "file",
-    ...(rel ? { targetId: rel.target.id, href: targetHref({ kind: "object", ref: rel.target }) } : candidateId ? { targetId: candidateId } : {}),
+    ...(rel
+      ? { targetId: rel.target.id, href: targetHref({ kind: "object", ref: rel.target }) }
+      : candidateId
+        ? { targetId: candidateId }
+        : {}),
     filePath: ev.path,
   };
 }
@@ -834,7 +866,9 @@ function propertyEvidenceSource(model: UiObjectModel): FragmentSource | undefine
   const ev = record(model.evidence ?? model.properties.evidence);
   if (!ev) return undefined;
   const externalUrl = safeHttpUrl(ev.url);
-  return externalUrl ? { label: externalUrl, resolvedKind: "external", url: externalUrl } : fileEvidenceSource(model, ev);
+  return externalUrl
+    ? { label: externalUrl, resolvedKind: "external", url: externalUrl }
+    : fileEvidenceSource(model, ev);
 }
 
 function resolveEffectiveAddress(rows: readonly unknown[], address: FragmentAddress): FragmentAddress | undefined {
