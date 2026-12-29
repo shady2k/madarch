@@ -5,6 +5,7 @@ import { runtimePluginPolicy } from "../apps/madarch/src/plugin-policy.ts";
 import { essentialUiIds, uiPluginIds } from "../apps/madarch/src/web-plugins.ts";
 import { checkUiLoadingPolicy } from "../gates/ui-loading-policy.ts";
 import { readBuiltinCatalog } from "../plugins/platform/marketplace/src/index.ts";
+import { resolveComposition } from "../plugins/platform/workspace/src/composition.ts";
 import { contractGraph, effectivePlugins, unmetContracts } from "../plugins/platform/workspace/src/plugin-policy.ts";
 import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
 
@@ -51,4 +52,54 @@ void test("ui-loading-policy reports zero violations including no deleted ui.ske
     [],
     violations.map((v) => `[${v.rule}] ${v.file}:${String(v.line)} ${v.message}`).join("\n"),
   );
+});
+
+function loadCatalogSelection() {
+  const policy = runtimePluginPolicy("postgres", true);
+  const catalog = readBuiltinCatalog(path.join(REPO_ROOT, "plugins"), createMarketplaceStorage().storage);
+  const available = new Set(catalog.plugins.map((item) => item.id));
+  return { policy, catalog, selection: { catalog, available, policy } };
+}
+
+void test("resolveComposition rejects disabling ui.page-loading", () => {
+  const { selection } = loadCatalogSelection();
+  assert.throws(
+    () =>
+      resolveComposition(
+        selection,
+        { plugins: ["web", "i18n"], template: "product-management", disabledPlugins: [] },
+        { enable: [], disable: ["ui.page-loading"] },
+      ),
+    /Cannot disable ui\.page-loading:.*requires contract/,
+  );
+  assert.throws(
+    () =>
+      resolveComposition(
+        selection,
+        {
+          plugins: ["web", "i18n"],
+          template: "product-management",
+          disabledPlugins: ["page.catalog", "ui.page-loading"],
+        },
+        { enable: [], disable: ["ui.page-loading"] },
+      ),
+    /Cannot disable ui\.page-loading:.*requires contract/,
+  );
+});
+
+void test("resolveComposition preserves page.catalog and ui.page-loading on unrelated legacy workspace update", () => {
+  const { policy, catalog, selection } = loadCatalogSelection();
+  const repaired = resolveComposition(
+    selection,
+    {
+      plugins: ["web", "i18n"],
+      template: "product-management",
+      disabledPlugins: ["page.catalog", "ui.page-loading"],
+    },
+    { enable: [], disable: [] },
+  );
+  const graph = contractGraph(catalog);
+  const active = effectivePlugins(repaired.enable ?? [], new Set(repaired.disabledPlugins ?? []), graph, policy);
+  assert.ok(active.has("page.catalog"), "page.catalog stays active on legacy workspace update");
+  assert.ok(active.has("ui.page-loading"), "ui.page-loading stays active on legacy workspace update");
 });
