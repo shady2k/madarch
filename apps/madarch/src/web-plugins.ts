@@ -391,6 +391,7 @@ export const essentialUiIds = [
   settingsUi,
   shellUi,
   sidebarUi,
+  catalogUi,
   buttonUi,
   iconUi,
   sheetUi,
