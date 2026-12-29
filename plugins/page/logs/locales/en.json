@@ -31,6 +31,7 @@
   "actor-local": "Local",
   "actor-translation": "Translation system",
   "actor-local-owner": "Local owner",
+  "actor-automation-caused-by": "{{initiator}} ({{automation}})",
   "cause-event": "Cause",
   "entity-automation-run": "Automation run",
   "loading": "Loading events…",

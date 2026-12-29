@@ -31,6 +31,7 @@
   "actor-local": "Локально",
   "actor-translation": "Система перевода",
   "actor-local-owner": "Локальный владелец",
+  "actor-automation-caused-by": "{{initiator}} ({{automation}})",
   "cause-event": "Причина",
   "entity-automation-run": "Запуск автоматизации",
   "loading": "Загрузка событий…",

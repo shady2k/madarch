@@ -19,7 +19,7 @@ import {
   type UiTypographyProps,
   type TraceTreeProps,
 } from "@madarch/contract-ui";
-import { toFeedItem, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
+import { toFeedItem, type AutomationTitles, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
 import { asRows } from "./feed-types.ts";
 import { parseReceipt } from "./receipt.ts";
 import {
@@ -1017,15 +1017,17 @@ function EventCard({
   names,
   back,
   catalog,
+  automations,
 }: {
   context: UiComponentContext;
   event: EventItem;
   names: ReadonlyMap<string, string>;
   back: ReactElement;
   catalog: EventCatalog | undefined;
+  automations?: AutomationTitles | undefined;
 }) {
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
-  const item = toFeedItem(context, event, names, catalog);
+  const item = toFeedItem(context, event, names, catalog, automations);
   const operationId = operationIdOf(event);
   const duration = item.duration ?? t("not-measured");
   return (
@@ -1048,21 +1050,18 @@ function EventCard({
   );
 }
 
-export function EventDetail({
-  context,
-  id,
-  operation,
-  catalog,
-}: {
+type EventDetailProps = {
   context: UiComponentContext;
   id: string;
   operation: string;
   catalog: EventCatalog | undefined;
-}) {
+  automations?: AutomationTitles | undefined;
+};
+export function EventDetail({ context, id, operation, catalog, automations }: EventDetailProps) {
   const items = useEvent(context, operation, id);
   const names = useMemo(() => entityNames(items ?? EMPTY), [items]);
   const event = items?.[0];
-  const item = event ? toFeedItem(context, event, names, catalog) : undefined;
+  const item = event ? toFeedItem(context, event, names, catalog, automations) : undefined;
   const title = item?.title ?? t("details");
   const tabKey = tabKeyOf(context);
   useEffect(() => {
@@ -1085,5 +1084,7 @@ export function EventDetail({
         <Alert>{t("event-unavailable")}</Alert>
       </>
     );
-  return <EventCard context={context} event={event} names={names} back={back} catalog={catalog} />;
+  return (
+    <EventCard context={context} event={event} names={names} back={back} catalog={catalog} automations={automations} />
+  );
 }
