@@ -67,20 +67,20 @@ function InspectorActions(props: RunProgressProps): ReactElement {
   );
 }
 
+function presentationLabel(op: Parameters<typeof ownerPresentation>[0]): string | undefined {
+  const source = ownerPresentation(op);
+  if (!source) return op.collection?.label;
+  const lang = localization()?.language().split("-")[0] ?? "en";
+  const dict = source.locales[lang] ?? source.locales.en;
+  const key = dict?.["label"] !== undefined ? "label" : dict?.["menu"] !== undefined ? "menu" : undefined;
+  return key ? messages(source.namespace, source.locales)(key) : op.collection?.label;
+}
 function localizedEntityLabel(ctx: UiComponentContext, kind: string): string | undefined {
   if (!kind) return undefined;
   const op =
     ctx.operations.find((item) => item.entityKind === kind && item.name.endsWith(".list")) ??
     ctx.operations.find((item) => item.entityKind === kind && item.collection);
-  if (!op) return undefined;
-  const source = ownerPresentation(op);
-  if (source) {
-    const lang = localization()?.language().split("-")[0] ?? "en";
-    const dict = source.locales[lang] ?? source.locales.en;
-    const key = dict?.["label"] !== undefined ? "label" : dict?.["menu"] !== undefined ? "menu" : undefined;
-    if (key) return messages(source.namespace, source.locales)(key);
-  }
-  return op.collection?.label;
+  return op ? presentationLabel(op) : undefined;
 }
 const cleanSourceLabel = (value: string) =>
   value
@@ -88,12 +88,16 @@ const cleanSourceLabel = (value: string) =>
     .filter((part) => !opaqueId.test(part) && !part.startsWith("/"))
     .join(" · ")
     .trim();
+const triggerLabel = (trigger: string | undefined) =>
+  trigger ? t(trigger === "manual" ? "row-manual" : trigger) : undefined;
 function runMetadata(context: UiComponentContext, { run, selectedTypes, sources }: RunProgressSnapshot) {
-  const typeLabels = selectedTypes?.map((kind) => localizedEntityLabel(context, kind) ?? kind);
+  const typeLabels = selectedTypes
+    ?.map((kind) => localizedEntityLabel(context, kind) ?? (kind.includes(".") ? undefined : kind))
+    .filter((value): value is string => Boolean(value));
   const sourceLabels = sources?.map(cleanSourceLabel).filter(Boolean);
   return [
     ["initiator", t("initiator"), run?.initiator],
-    ["trigger", t("trigger"), run?.trigger && t(run.trigger === "manual" ? "row-manual" : run.trigger)],
+    ["trigger", t("trigger"), triggerLabel(run?.trigger)],
     ["types-group", t("types-group"), typeLabels?.join(", ")],
     ["run-sources", t("run-sources"), sourceLabels?.join(", ")],
   ] as const;
@@ -209,6 +213,18 @@ function localizeSummary(summary: string): string {
   const match = COUNTS_SUMMARY.exec(summary);
   return match ? t("step-summary", { nodes: match[1] ?? "0", edges: match[2] ?? "0" }) : summary;
 }
+const isRawStepTitle = (node: UiDependencyNode): boolean =>
+  opaqueId.test(node.title) ||
+  (Boolean(node.kind) && node.kind.includes(".") && node.title.includes(node.kind)) ||
+  (Boolean(node.pluginName) && node.title.includes(" · ") && node.title.includes(node.pluginName));
+const cleanUnit = (unit: string | undefined) => (unit && !opaqueId.test(unit) && !unit.includes("/") ? unit : "");
+function nodePresentation(context: UiComponentContext, node: UiDependencyNode) {
+  const kindLabel = localizedEntityLabel(context, node.kind);
+  if (kindLabel) return { title: kindLabel, kind: "", unit: "", pluginName: "" };
+  const unit = cleanUnit(node.unit);
+  if (isRawStepTitle(node)) return { title: t("run-step-fallback"), kind: "", unit, pluginName: "" };
+  return unit !== node.unit ? { unit } : {};
+}
 function localizePlanNode(context: UiComponentContext, node: UiDependencyNode): UiDependencyNode {
   const { summary, error, skipReason, ...rest } = node;
   if (node.reason === "gap" && node.pluginName === "Agent gap fill") {
@@ -221,18 +237,8 @@ function localizePlanNode(context: UiComponentContext, node: UiDependencyNode): 
       ...nodeOutcome(summary, error, skipReason),
     };
   }
-  const kindLabel = localizedEntityLabel(context, node.kind);
-  const unitClean = node.unit && !opaqueId.test(node.unit) && !node.unit.includes("/") ? node.unit : "";
-  const presentation = kindLabel
-    ? { title: kindLabel, kind: "", unit: "", pluginName: "" }
-    : unitClean !== node.unit
-      ? { unit: unitClean }
-      : {};
-  return {
-    ...rest,
-    ...presentation,
-    ...nodeOutcome(summary ? localizeSummary(summary) : undefined, error, skipReason),
-  };
+  const outcome = nodeOutcome(summary ? localizeSummary(summary) : undefined, error, skipReason);
+  return { ...rest, ...nodePresentation(context, node), ...outcome };
 }
 
 function nodeOutcome(summary?: string, error?: string, skipReason?: string) {

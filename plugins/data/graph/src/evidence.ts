@@ -485,6 +485,9 @@ async function nodeGroundingGaps(
   policy?: NodeWritePolicy,
 ): Promise<WriteGap[]> {
   if (rules.groundingBlocks?.length && requiresGroundingCheck(scope, value, rules)) {
+    if (isTrustedDeterministicImport(scope, value) && !rules.groundingBlocks.some((b) => nonBlank(value[b.field]))) {
+      return [];
+    }
     return canDeferNode(deferred, value, rules)
       ? []
       : declaredBlockGaps(state, scope, id, value, rules.groundingBlocks, policy);

@@ -1,7 +1,6 @@
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -34,42 +33,7 @@ const ENT = [
   ["commit", commitKind, entityCommit, createEntityCommit],
 ] as const;
 
-const detScope = new AsyncLocalStorage<boolean>();
-const runDeterministic = <T>(fn: () => Promise<T>): Promise<T> => detScope.run(true, fn);
-const isDetAudit = (audit: NonNullable<OperationContext["audit"]>) =>
-  (audit.actor.kind === "user" || audit.actor.kind === "system") &&
-  audit.via !== "cli" &&
-  audit.via !== "mcp" &&
-  audit.via !== "webhook" &&
-  !audit.via.startsWith("automation:");
-const scopeOf = (c: {
-  workspaceId: string;
-  principal: { id: string };
-  revision: string;
-  audit?: OperationContext["audit"];
-}) => {
-  const trusted = detScope.getStore() === true;
-  const audit =
-    c.audit && trusted && !isDetAudit(c.audit)
-      ? {
-          ...c.audit,
-          actor: { id: "system", kind: "system" as const, name: "System" },
-          via: "system" as const,
-          causedBy: c.audit.causedBy ?? {
-            eventId: c.audit.runId ?? "fill.run",
-            actor: c.audit.actor,
-            via: c.audit.via,
-          },
-        }
-      : c.audit;
-  return {
-    graphId: c.workspaceId,
-    ...(audit && { audit }),
-    ...(trusted && audit ? { trustedDeterministicImport: true } : {}),
-    subject: c.principal.id,
-    revision: c.revision,
-  };
-};
+import { resolveScope as scopeOf, runDeterministic } from "../apps/madarch/src/graph-wiring.ts";
 
 void test("deterministic fill.run commits code.repository and code.module under automation:manual scope", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-alx5703-"));
@@ -167,4 +131,53 @@ void test("deterministic fill.run commits code.repository and code.module under 
     await k.stop();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+void test("resolveScope grants trustedDeterministicImport only for built-in deterministic extractors and non-external audits", async () => {
+  const base = {
+    workspaceId: "g-5703-scope",
+    principal: { id: "alice" },
+    revision: "1",
+  };
+  const autoAudit: NonNullable<OperationContext["audit"]> = {
+    actor: { id: "rule-1", kind: "automation", name: "Fill" },
+    via: "automation:manual",
+    runId: "run-1",
+  };
+
+  // Positive: built-in deterministic extractor under automation:* gets trustedDeterministicImport and preserves causedBy
+  await runDeterministic("repo", async () => {
+    const scope = scopeOf({ ...base, audit: autoAudit });
+    assert.equal(scope.trustedDeterministicImport, true);
+    assert.equal(scope.audit?.via, "system");
+    assert.equal(scope.audit?.actor.kind, "system");
+    assert.equal(scope.audit?.causedBy?.via, "automation:manual");
+    assert.equal(scope.audit?.causedBy?.actor.id, "rule-1");
+  });
+
+  // Negative: AI/unknown producer ID never gets trustedDeterministicImport
+  await runDeterministic("agent", async () => {
+    const scope = scopeOf({ ...base, audit: autoAudit });
+    assert.equal((scope as { trustedDeterministicImport?: boolean }).trustedDeterministicImport, undefined);
+    assert.equal(scope.audit?.via, "automation:manual");
+  });
+
+  // Negative: cli/mcp/webhook audits never get trustedDeterministicImport or rewritten audit even inside scope
+  for (const via of ["cli", "mcp", "webhook"] as const) {
+    await runDeterministic("repo", async () => {
+      const extAudit: NonNullable<OperationContext["audit"]> = {
+        actor: { id: "ext", kind: "user", name: "External" },
+        via,
+      };
+      const scope = scopeOf({ ...base, audit: extAudit });
+      assert.equal((scope as { trustedDeterministicImport?: boolean }).trustedDeterministicImport, undefined);
+      assert.equal(scope.audit?.via, via);
+      assert.equal(scope.audit?.actor.id, "ext");
+    });
+  }
+
+  // Negative: outside runDeterministic scope, automation:* never gets trustedDeterministicImport
+  const outside = scopeOf({ ...base, audit: autoAudit });
+  assert.equal((outside as { trustedDeterministicImport?: boolean }).trustedDeterministicImport, undefined);
+  assert.equal(outside.audit?.via, "automation:manual");
 });

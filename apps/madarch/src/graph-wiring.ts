@@ -38,18 +38,21 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { buildFillWiring } from "./fill.ts";
 import type { Host } from "./host.ts";
 
-const deterministicImportScope = new AsyncLocalStorage<boolean>();
-const runDeterministic = <T>(fn: () => Promise<T>): Promise<T> => deterministicImportScope.run(true, fn);
+const DETERMINISTIC_EXTRACTOR_IDS = new Set(["repo", "markdown", "db-schema"]);
+const deterministicImportScope = new AsyncLocalStorage<string>();
+export const runDeterministic = <T>(producerId: string, fn: () => Promise<T>): Promise<T> =>
+  DETERMINISTIC_EXTRACTOR_IDS.has(producerId) ? deterministicImportScope.run(producerId, fn) : fn();
 const isDetImportAudit = (audit: NonNullable<import("@madarch/contract-operations").OperationContext["audit"]>) =>
   (audit.actor.kind === "user" || audit.actor.kind === "system") &&
   audit.via !== "cli" &&
   audit.via !== "mcp" &&
   audit.via !== "webhook" &&
   !audit.via.startsWith("automation:");
+const isAutomationAudit = (audit: NonNullable<import("@madarch/contract-operations").OperationContext["audit"]>) =>
+  audit.actor.kind === "automation" || audit.via.startsWith("automation:");
 const deterministicAudit = (audit: NonNullable<import("@madarch/contract-operations").OperationContext["audit"]>) =>
-  isDetImportAudit(audit)
-    ? audit
-    : {
+  isAutomationAudit(audit)
+    ? {
         ...audit,
         actor: { id: "system", kind: "system" as const, name: "System" },
         via: "system" as const,
@@ -58,19 +61,31 @@ const deterministicAudit = (audit: NonNullable<import("@madarch/contract-operati
           actor: audit.actor,
           via: audit.via,
         },
-      };
-const resolveScope = (
+      }
+    : audit;
+const isTrustedDeterministicAudit = (
+  audit: import("@madarch/contract-operations").OperationContext["audit"],
+): audit is NonNullable<import("@madarch/contract-operations").OperationContext["audit"]> => {
+  const producerId = deterministicImportScope.getStore();
+  return Boolean(
+    audit &&
+    producerId &&
+    DETERMINISTIC_EXTRACTOR_IDS.has(producerId) &&
+    (isAutomationAudit(audit) || isDetImportAudit(audit)),
+  );
+};
+export const resolveScope = (
   ctx: Pick<
     import("@madarch/contract-operations").OperationContext,
     "workspaceId" | "principal" | "revision" | "audit"
   >,
 ) => {
-  const trusted = deterministicImportScope.getStore() === true;
-  const audit = ctx.audit && trusted ? deterministicAudit(ctx.audit) : ctx.audit;
+  const trusted = isTrustedDeterministicAudit(ctx.audit);
+  const audit = trusted ? deterministicAudit(ctx.audit) : ctx.audit;
   return {
     graphId: ctx.workspaceId,
     ...(audit && { audit }),
-    ...(trusted && audit ? { trustedDeterministicImport: true } : {}),
+    ...(trusted ? { trustedDeterministicImport: true } : {}),
     subject: ctx.principal.id,
     revision: ctx.revision,
   };

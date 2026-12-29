@@ -59,7 +59,7 @@ const FILL_EXTRACTORS = [
   },
 ];
 
-type ActiveExtractor = { readonly token: ServiceToken<FillProducer>; readonly plugin: Plugin };
+type ActiveExtractor = { readonly id: string; readonly token: ServiceToken<FillProducer>; readonly plugin: Plugin };
 
 const parseDisabled = (raw?: string): Set<string> =>
   new Set(
@@ -230,7 +230,7 @@ function fillPluginOptions(args: {
   resolveContentLanguage: ((workspaceId: string) => string | undefined) | undefined;
   sourceRoot: string | undefined;
   useAgent: boolean;
-  runDeterministic?: (<T>(fn: () => Promise<T>) => Promise<T>) | undefined;
+  runDeterministic?: (<T>(producerId: string, fn: () => Promise<T>) => Promise<T>) | undefined;
 }): Parameters<typeof createFill>[0] {
   const {
     active,
@@ -256,7 +256,12 @@ function fillPluginOptions(args: {
     ...producerGate(pluginEnabled),
     ...(useAgent ? { agentToken: fillAgent, ground: groundProposedStatement } : {}),
     ...(resolveContentLanguage ? { resolveContentLanguage } : {}),
-    ...(runDeterministic ? { runDeterministic } : {}),
+    ...(runDeterministic
+      ? {
+          runDeterministic: <T>(producerId: string, fn: () => Promise<T>): Promise<T> =>
+            active.some((entry) => entry.id === producerId) ? runDeterministic(producerId, fn) : fn(),
+        }
+      : {}),
   };
 }
 function fillWiringResult(
@@ -290,12 +295,13 @@ export function buildFillWiring(
   pluginEnabled?: (workspaceId: string, id: string) => boolean,
   live = false,
   progressSink?: Map<string, (event: FillPlanEvent) => Promise<void>>,
-  runDeterministic?: <T>(fn: () => Promise<T>) => Promise<T>,
+  runDeterministic?: <T>(producerId: string, fn: () => Promise<T>) => Promise<T>,
 ) {
   const { sourceRoot, connections, plugins } = sourceWiring(env, stateDir, store, pluginEnabled ?? (() => true));
   const disabled = parseDisabled(env.MADARCH_FILL_DISABLED);
   const useAgent = !disabled.has("agent");
-  const active = FILL_EXTRACTORS.filter((entry) => !disabled.has(entry.id)).map(({ token, create }) => ({
+  const active = FILL_EXTRACTORS.filter((entry) => !disabled.has(entry.id)).map(({ id, token, create }) => ({
+    id,
     token,
     plugin: create(),
   }));

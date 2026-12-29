@@ -205,5 +205,6 @@
   "actor-kind-automation": "Automation",
   "actor-kind-system": "System",
   "actor-local-owner": "Local owner",
-  "step-summary": "Nodes: {{nodes}}, edges: {{edges}}"
+  "step-summary": "Nodes: {{nodes}}, edges: {{edges}}",
+  "run-step-fallback": "Data processing step"
 }
