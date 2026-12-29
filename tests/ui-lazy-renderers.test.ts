@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { UiSlots } from "../packages/contracts/ui/src/index.ts";
+import { workspaceModule } from "../plugins/interface/web/src/shell.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { uiAssets } from "../plugins/interface/web/src/ui-assets.ts";
 import { workspaceLoaderScript } from "../plugins/interface/web/src/workspace-loader.ts";
@@ -186,6 +187,7 @@ function startRetryServer(requests: string[]) {
     "/web.js": () =>
       new Response(
         `window.EventSource = class extends EventTarget { constructor() { super(); window.__events = this; } };
+        export function deferReactComponent(_id, load) { return load; }
         export function boot(items) { window.__items = items; return { applyUpdate(items) { window.__updates = items; } }; }`,
         js,
       ),
@@ -235,56 +237,87 @@ void test("browser renderer retries a failed import and keeps hot reload lazy", 
   }
 });
 
+function deferredComponentItems() {
+  return Array.from({ length: 129 }, (_, index) => {
+    const componentId = index === 0 ? "root" : `component-${String(index)}`;
+    return {
+      slot: "component",
+      componentId,
+      framework: "react",
+      version: "1.0.0",
+      url: `/ui/${componentId}.js`,
+    } as const;
+  });
+}
+
 function startDeferredComponentServer(requests: string[]) {
-  const script = workspaceLoaderScript(
-    [
-      { slot: "component", componentId: "root", framework: "react", url: "/ui/root.js" },
-      { slot: "component", componentId: "later", framework: "react", url: "/ui/later.js" },
-    ],
-    "root",
-    false,
-    undefined,
-    true,
-  );
+  const items = deferredComponentItems();
   const js = { headers: { "content-type": "text/javascript; charset=utf-8" } };
-  return Bun.serve({
+  const server = Bun.serve({
     port: 0,
     fetch(request) {
-      const path = new URL(request.url).pathname;
+      const { pathname: path, search } = new URL(request.url);
       if (path === "/")
         return new Response('<script type="module" src="/workspace.js"></script>', {
           headers: { "content-type": "text/html; charset=utf-8" },
         });
-      if (path === "/workspace.js") return new Response(script, js);
+      if (path === "/workspace.js")
+        return workspaceModule(
+          () => Promise.resolve(items),
+          { rootComponentId: "root" },
+          () => false,
+          {},
+          search,
+        );
       if (path === "/web.js")
         return new Response(
           `
         export function deferReactComponent(_id, load) { return load; }
-        export function boot(items) { window.items = items; }
+        window.EventSource = class extends EventTarget { constructor() { super(); window.events = this; } };
+        export function boot(items) {
+          window.items = items;
+          return { applyUpdate(changed) { window.changed = changed; } };
+        }
       `,
           js,
         );
       if (!path.startsWith("/ui/")) return new Response(null, { status: 404 });
-      requests.push(path);
-      return new Response('export default () => "loaded";', js);
+      requests.push(path + search);
+      return new Response(`export default () => ${JSON.stringify(search || "loaded")};`, js);
     },
   });
+  return { server, items };
 }
 
 void test(
-  "prebuilt workspace imports the root at boot and React components only on demand",
+  "source workspace keeps 128 React components lazy at boot, on SSE ready and on file update",
   { timeout: 60_000 },
   async () => {
     const requests: string[] = [];
-    const server = startDeferredComponentServer(requests);
+    const { server, items } = startDeferredComponentServer(requests);
     let page: Awaited<ReturnType<typeof launchCdpPage>> | undefined;
     try {
       page = await launchCdpPage();
       await page.navigate(server.url.href);
-      await page.waitFor("window.items?.length === 2");
+      const script = await fetch(new URL("/workspace.js", server.url)).then((response) => response.text());
+      await page.waitFor("window.items?.length === 129 && window.events");
       assert.deepEqual(requests, ["/ui/root.js"]);
+      assert.match(script, /import \{ boot, deferReactComponent \}/);
+      await page.evalJs(`window.events.dispatchEvent(new MessageEvent("ready", {
+        data: ${JSON.stringify(JSON.stringify({ changed: items }))}
+      }))`);
       assert.equal(await page.evalJs("window.items[1].render().then((render) => render())"), "loaded");
-      assert.deepEqual(requests, ["/ui/root.js", "/ui/later.js"]);
+      assert.deepEqual(requests, ["/ui/root.js", "/ui/component-1.js"]);
+      assert.equal(await page.evalJs("window.changed"), undefined);
+
+      const changed = { ...items[1], url: "/ui/component-1.js?v=edited" };
+      await page.evalJs(`window.events.dispatchEvent(new MessageEvent("ui-update", {
+        data: ${JSON.stringify(JSON.stringify({ changed: [changed] }))}
+      }))`);
+      await page.waitFor("window.changed?.[0]?.url.endsWith('?v=edited')");
+      assert.deepEqual(requests, ["/ui/root.js", "/ui/component-1.js"]);
+      assert.equal(await page.evalJs("window.changed[0].render().then((render) => render())"), "?v=edited");
+      assert.deepEqual(requests, ["/ui/root.js", "/ui/component-1.js", "/ui/component-1.js?v=edited"]);
     } finally {
       await page?.close();
       await server.stop(true);

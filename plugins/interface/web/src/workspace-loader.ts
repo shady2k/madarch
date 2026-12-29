@@ -160,11 +160,10 @@ export function workspaceLoaderScript(
   rootComponentId?: string,
   localization = false,
   buildSha?: string,
-  deferComponents = false,
 ): string {
   const bootExtra = bootBuildShaArg(buildSha);
   return [
-    deferComponents ? `import { boot, deferReactComponent } from "/web.js";` : `import { boot } from "/web.js";`,
+    `import { boot, deferReactComponent } from "/web.js";`,
     localization ? `import { startLocalization } from "@madarch/contract-localization";` : "",
     localization
       ? `await startLocalization(await fetch("/api/locales").then((r) => r.ok ? r.json() : {}).catch(() => ({}))).catch(() => undefined);`
@@ -181,7 +180,7 @@ export function workspaceLoaderScript(
         }
         if (item.slot === "object-extension") return { ok: true, source: item, item };
         if (item.slot === "renderer") return { ok: true, source: item, item: { slot: "renderer", declaration: item, handler: { load: lazyLoader(item.url) } } };
-        if (${String(deferComponents)} && item.slot === "component" && item.framework === "react" && item.componentId !== rootId)
+        if (item.slot === "component" && item.framework === "react" && item.componentId !== rootId)
           return { ok: true, source: item, item: { ...item, render: deferReactComponent(item.componentId, lazyLoader(item.url)) } };
         const mod = await import(item.url);
         if (badExport(item, mod)) throw new Error("Invalid UI module export");
