@@ -41,6 +41,11 @@ const inlineMentionProps = (
 const canUseReadingContent = (context: UiComponentContext, format: string, hasMentions: boolean): boolean =>
   !hasMentions && context.rendererFormats?.has(format) !== false && Boolean(context.hasReactComponent?.("ui.reading-content"));
 
+const activationProps = (onActivate?: UiRenderOptions["onActivate"], activeFragmentId?: string) => ({
+  ...(onActivate ? { onActivate } : {}),
+  ...(activeFragmentId !== undefined ? { activeFragmentId } : {}),
+});
+
 function renderReading(
   context: UiComponentContext,
   format: string,
@@ -50,16 +55,10 @@ function renderReading(
   onActivate?: UiRenderOptions["onActivate"],
   activeFragmentId?: string,
 ): ReactElement {
+  const act = activationProps(onActivate, activeFragmentId);
   if (canUseReadingContent(context, format, Boolean(mentions?.length))) {
     const ReadingContent = context.component("ui.reading-content");
-    return (
-      <ReadingContent
-        source={source}
-        format={format}
-        {...(onActivate ? { onActivate } : {})}
-        {...(activeFragmentId !== undefined ? { activeFragmentId } : {})}
-      />
-    );
+    return <ReadingContent source={source} format={format} {...act} />;
   }
   if (context.hasReactComponent?.("ui.inline-content")) {
     const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
@@ -70,6 +69,7 @@ function renderReading(
         as="p"
         className="m-0 whitespace-pre-wrap text-ink"
         {...inlineMentionProps(mentions, onMentionClick)}
+        {...act}
       />
     );
   }

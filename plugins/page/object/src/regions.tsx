@@ -564,6 +564,14 @@ const blockKindFor = (model: UiObjectModel, id: string) => {
   return schema?.grounding?.blocks.find((b) => b.field === id)?.kind;
 };
 
+const TEXT_GROUND_FORMATS = new Set(["markdown", "plain", "text"]);
+
+const hasReadingMarkdown = (context: UiComponentContext, format: string, hasMentions: boolean): boolean =>
+  format === "markdown" &&
+  !hasMentions &&
+  context.rendererFormats?.has(format) !== false &&
+  Boolean(context.hasReactComponent?.("ui.reading-content"));
+
 const canSentenceGround = (
   context: UiComponentContext,
   format: string,
@@ -572,10 +580,8 @@ const canSentenceGround = (
 ): onFragment is (address: FragmentAddress) => void =>
   Boolean(
     onFragment &&
-    format === "markdown" &&
-    !hasMentions &&
-    context.rendererFormats?.has(format) !== false &&
-    context.hasReactComponent?.("ui.reading-content"),
+    TEXT_GROUND_FORMATS.has(format) &&
+    (hasReadingMarkdown(context, format, hasMentions) || context.hasReactComponent?.("ui.inline-content")),
   );
 
 const fragmentActivator = (

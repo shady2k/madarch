@@ -5,93 +5,135 @@ import path from "node:path";
 const TEXT_FORMATS = new Set(["markdown", "text", "plain"]);
 const ENTITY_ROOT = path.resolve(import.meta.dir, "..", "plugins", "entity");
 
-function collectEntityFiles(): readonly { readonly entity: string; readonly source: string }[] {
+interface BodyFieldDecl {
+  readonly field: string;
+  readonly format: string;
+}
+
+interface GroundingBlockDecl {
+  readonly field: string;
+  readonly kind: string;
+}
+
+interface LoadedEntitySchema {
+  readonly fields?: Record<string, { readonly type?: string }>;
+  readonly presentation?: { readonly bodyFields?: readonly BodyFieldDecl[] };
+  readonly grounding?: { readonly blocks?: readonly GroundingBlockDecl[] };
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const hasSchemaShape = (rec: Record<string, unknown>): boolean =>
+  isRecord(rec.presentation) || isRecord(rec.fields) || isRecord(rec.grounding);
+
+function isSchemaObject(value: unknown): value is LoadedEntitySchema {
+  if (!isRecord(value)) return false;
+  return (typeof value.prefix === "string" || typeof value.kind === "string") && hasSchemaShape(value);
+}
+
+function pickExportedSchemas(mod: Record<string, unknown>): readonly LoadedEntitySchema[] {
+  const out: LoadedEntitySchema[] = [];
+  const seen = new Set<object>();
+  for (const val of Object.values(mod)) {
+    if (!isSchemaObject(val) || seen.has(val)) continue;
+    seen.add(val);
+    out.push(val);
+  }
+  return out;
+}
+
+async function loadEntitySchemas(): Promise<readonly { readonly entity: string; readonly schema: LoadedEntitySchema }[]> {
   const dirs = fs
     .readdirSync(ENTITY_ROOT)
     .filter((name) => fs.statSync(path.join(ENTITY_ROOT, name)).isDirectory())
     .sort();
-  return dirs.flatMap((entity) => {
+  const loaded: { entity: string; schema: LoadedEntitySchema }[] = [];
+  const unrecognized: string[] = [];
+
+  for (const entity of dirs) {
     const srcDir = path.join(ENTITY_ROOT, entity, "src");
-    if (!fs.existsSync(srcDir)) return [];
+    if (!fs.existsSync(srcDir)) continue;
     const schemaPath = ["schema.ts", "spec.ts"]
       .map((file) => path.join(srcDir, file))
       .find((candidate) => fs.existsSync(candidate));
-    if (!schemaPath) return [];
-    return [{ entity, source: fs.readFileSync(schemaPath, "utf8") }];
-  });
-}
-
-function matchBodyFieldsBlock(source: string): string | undefined {
-  const inline = source.match(/bodyFields\s*:\s*(?:Object\.freeze\()?\s*\[([^\]]*)\]/s);
-  if (inline?.[1]) return inline[1];
-  const ref = source.match(/bodyFields\s*:\s*([A-Z_][A-Z0-9_]*)/);
-  if (!ref?.[1]) return undefined;
-  return source.match(new RegExp(`const\\s+${ref[1]}\\s*=\\s*(?:Object\\.freeze\\()?\\s*\\[([^\\]]*)\\]`, "s"))?.[1];
-}
-
-function extractBodyFields(source: string): readonly { readonly field: string; readonly format: string }[] {
-  const block = matchBodyFieldsBlock(source);
-  if (!block) return [];
-  const seen = new Set<string>();
-  const out: { field: string; format: string }[] = [];
-  for (const m of block.matchAll(/field:\s*"([^"]+)"[^}]*?format:\s*"([^"]+)"/g)) {
-    const field = m[1] ?? "";
-    const format = m[2] ?? "";
-    if (!field || seen.has(field)) continue;
-    seen.add(field);
-    out.push({ field, format });
+    if (!schemaPath) continue;
+    const mod = (await import(schemaPath)) as Record<string, unknown>;
+    const schemas = pickExportedSchemas(mod);
+    if (!schemas.length) {
+      unrecognized.push(`${entity} (${path.basename(schemaPath)})`);
+      continue;
+    }
+    for (const schema of schemas) loaded.push({ entity, schema });
   }
-  return out;
+
+  expect(unrecognized).toEqual([]);
+  return loaded;
 }
 
-function extractGroundingBlocks(source: string): ReadonlyMap<string, string> {
-  const out = new Map<string, string>();
-  const gIdx = source.indexOf("grounding:");
-  if (gIdx < 0) return out;
-  const bm = source.slice(gIdx).match(/blocks\s*:\s*(?:Object\.freeze\()?\s*\[([^\]]*)\]/s);
-  if (!bm?.[1]) return out;
-  for (const m of bm[1].matchAll(/field:\s*"([^"]+)"[^}]*?kind:\s*"([^"]+)"/g)) {
-    const field = m[1];
-    const kind = m[2];
-    if (field && kind) out.set(field, kind);
+function groundingKindMap(schema: LoadedEntitySchema): Map<string, string> {
+  const blocks = new Map<string, string>();
+  for (const block of schema.grounding?.blocks ?? []) {
+    if (typeof block.field === "string" && typeof block.kind === "string") blocks.set(block.field, block.kind);
   }
-  return out;
+  return blocks;
 }
 
-function isTextListField(source: string, field: string): boolean {
-  const re = new RegExp(`\\b${field}\\s*:\\s*\\{([^}]*)\\}`, "s");
-  const match = source.match(re);
-  return Boolean(match?.[1] && /type\s*:\s*"text-list"/.test(match[1]));
+function checkBodyField(
+  entity: string,
+  schema: LoadedEntitySchema,
+  blocks: ReadonlyMap<string, string>,
+  entry: BodyFieldDecl,
+  out: { missing: string[]; wrongKind: string[] },
+): void {
+  if (!TEXT_FORMATS.has(entry.format)) return;
+  const declaredKind = blocks.get(entry.field);
+  if (!declaredKind) {
+    out.missing.push(`${entity}.${entry.field} (${entry.format})`);
+    return;
+  }
+  if (schema.fields?.[entry.field]?.type === "text-list" && declaredKind !== "text-list") {
+    out.wrongKind.push(`${entity}.${entry.field}: expected text-list, got ${declaredKind}`);
+  }
 }
 
-test("all textual entity bodyFields declare grounding.blocks with matching kind", () => {
-  const entries = collectEntityFiles();
-  expect(entries.length).toBeGreaterThanOrEqual(77);
-  const missing: string[] = [];
-  const wrongKind: string[] = [];
-
-  for (const { entity, source } of entries) {
-    const blocks = extractGroundingBlocks(source);
-    for (const { field, format } of extractBodyFields(source)) {
-      if (!TEXT_FORMATS.has(format)) continue;
-      const declaredKind = blocks.get(field);
-      if (!declaredKind) {
-        missing.push(`${entity}.${field} (${format})`);
-        continue;
-      }
-      if (isTextListField(source, field) && declaredKind !== "text-list") {
-        wrongKind.push(`${entity}.${field}: expected text-list, got ${declaredKind}`);
-      }
+function validateSchemas(
+  entries: readonly { readonly entity: string; readonly schema: LoadedEntitySchema }[],
+): { readonly missing: readonly string[]; readonly wrongKind: readonly string[] } {
+  const out = { missing: [] as string[], wrongKind: [] as string[] };
+  for (const { entity, schema } of entries) {
+    const blocks = groundingKindMap(schema);
+    for (const entry of schema.presentation?.bodyFields ?? []) {
+      checkBodyField(entity, schema, blocks, entry, out);
     }
   }
+  return out;
+}
 
+test("all textual entity bodyFields declare grounding.blocks with matching kind", async () => {
+  const entries = await loadEntitySchemas();
+  expect(entries.length).toBeGreaterThanOrEqual(77);
+  const { missing, wrongKind } = validateSchemas(entries);
   expect(missing).toEqual([]);
   expect(wrongKind).toEqual([]);
 });
 
-test("adr declares grounding.blocks for context, decision, consequences, body", () => {
-  const adrSpec = fs.readFileSync(path.join(ENTITY_ROOT, "adr", "src", "spec.ts"), "utf8");
-  const blocks = extractGroundingBlocks(adrSpec);
+test("gate catches spread and reversed-key bodyFields without grounding", () => {
+  const sharedFields = [{ field: "summary", format: "plain" }] as const;
+  const fixture: LoadedEntitySchema = {
+    fields: { summary: { type: "text" }, details: { type: "text" } },
+    presentation: {
+      bodyFields: [...sharedFields, { format: "markdown", field: "details" }],
+    },
+    grounding: { blocks: [{ field: "summary", kind: "field" }] },
+  };
+  const { missing } = validateSchemas([{ entity: "fixture", schema: fixture }]);
+  expect(missing).toEqual(["fixture.details (markdown)"]);
+});
+
+test("adr declares grounding.blocks for context, decision, consequences, body", async () => {
+  const mod = (await import(path.join(ENTITY_ROOT, "adr", "src", "spec.ts"))) as Record<string, unknown>;
+  const adr = pickExportedSchemas(mod)[0];
+  expect(adr).toBeDefined();
+  const blocks = new Map((adr?.grounding?.blocks ?? []).map((b) => [b.field, b.kind]));
   for (const field of ["context", "decision", "consequences", "body"]) {
     expect(blocks.get(field)).toBe("field");
   }

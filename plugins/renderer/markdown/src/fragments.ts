@@ -1,34 +1,9 @@
-import type { UiRenderOptions } from "@madarch/contract-ui";
+import { splitSentenceRanges, splitSentences, type UiRenderOptions } from "@madarch/contract-ui";
+
+export { splitSentences };
 
 const BLOCK_SELECTOR = "p, li, blockquote, h1, h2, h3, h4, h5, h6";
 const NESTED_BLOCK_SELECTOR = "p, ul, ol, li, blockquote, pre, table, h1, h2, h3, h4, h5, h6";
-const ABBREVIATION_RE =
-  /(?:^|[\s(["\x27«])(?:e\.g|i\.e|etc|vs|cf|mr|mrs|ms|dr|т\.д|т\.п|т\.е|т\.к|см|стр|рис|др|пр|г|гг|ул|д|в|н\.э)\.$/i;
-const BOUNDARY_RE = /([.!?…]+)(\s+)/gu;
-
-function isRealBoundary(candidate: string, punct: string, rest: string): boolean {
-  if (!rest.trim()) return false;
-  if (ABBREVIATION_RE.test(candidate.trim())) return false;
-  return !(punct === "." && /^\d/.test(rest));
-}
-
-/** Split plain text into non-empty sentence slices, preserving trailing delimiters and keeping abbreviations intact. */
-export function splitSentences(text: string): readonly string[] {
-  if (!text) return [];
-  const parts: string[] = [];
-  let start = 0;
-  for (const match of text.matchAll(BOUNDARY_RE)) {
-    const idx = match.index;
-    const punct = match[1] ?? "";
-    const space = match[2] ?? "";
-    const end = idx + punct.length;
-    if (!isRealBoundary(text.slice(start, end), punct, text.slice(end + space.length))) continue;
-    parts.push(text.slice(start, end + space.length));
-    start = end + space.length;
-  }
-  if (start < text.length) parts.push(text.slice(start));
-  return parts;
-}
 
 const hasTextSelection = (): boolean => Boolean(window.getSelection()?.toString().trim());
 
@@ -66,27 +41,142 @@ function createFragmentSpan(
   return span;
 }
 
-function pushTextSlices(groups: Node[][], slices: readonly string[]): void {
-  const first = groups[groups.length - 1];
-  if (first && slices[0] !== undefined) first.push(document.createTextNode(slices[0]));
-  for (let i = 1; i < slices.length; i += 1) {
-    groups.push([document.createTextNode(slices[i] ?? "")]);
+const isBlockElement = (node: Node): node is Element =>
+  node.nodeType === Node.ELEMENT_NODE && (node as Element).matches(NESTED_BLOCK_SELECTOR);
+
+const groupIndexFor = (offset: number, boundaries: readonly number[], len: number): number => {
+  const idx = boundaries.findIndex((b) => offset < b);
+  return idx >= 0 ? idx : len - 1;
+};
+
+const groupSpan = (offset: number, end: number, boundaries: readonly number[], len: number): [number, number] => {
+  const startGroup = groupIndexFor(offset, boundaries, len);
+  const lastIdx = boundaries.findIndex((b) => end <= b);
+  return [startGroup, lastIdx >= 0 ? lastIdx : len - 1];
+};
+
+function sliceTextNode(
+  node: Node,
+  offset: number,
+  boundaries: readonly number[],
+  groups: Node[][],
+): number {
+  const text = node.textContent ?? "";
+  const end = offset + text.length;
+  let cursor = offset;
+  for (let g = 0; g < groups.length; g += 1) {
+    const gStart = g === 0 ? 0 : (boundaries[g - 1] ?? end);
+    const gEnd = boundaries[g] ?? Number.POSITIVE_INFINITY;
+    const from = Math.max(cursor, gStart);
+    const to = Math.min(end, gEnd);
+    if (to > from) {
+      groups[g]?.push(document.createTextNode(text.slice(from - offset, to - offset)));
+      cursor = to;
+    }
+  }
+  return end;
+}
+
+function splitElementNode(
+  node: Node,
+  offset: number,
+  boundaries: readonly number[],
+  groups: Node[][],
+  span: [number, number],
+): void {
+  const childGroups: Node[][] = groups.map(() => []);
+  let childOffset = offset;
+  for (const child of [...node.childNodes]) {
+    childOffset = sliceNodeIntoGroups(child, childOffset, boundaries, childGroups);
+  }
+  for (let g = span[0]; g <= span[1]; g += 1) {
+    const slice = childGroups[g];
+    if (!slice?.length) continue;
+    const clone = node.cloneNode(false);
+    for (const part of slice) clone.appendChild(part);
+    groups[g]?.push(clone);
   }
 }
 
-function groupBlockNodes(nodes: readonly Node[], splitText: boolean): Node[][] {
-  const groups: Node[][] = [[]];
-  for (const node of nodes) {
-    if (splitText && node.nodeType === Node.TEXT_NODE) {
-      const slices = splitSentences(node.textContent ?? "");
-      if (slices.length > 1) {
-        pushTextSlices(groups, slices);
-        continue;
-      }
-    }
-    groups[groups.length - 1]?.push(node);
+function sliceNodeIntoGroups(
+  node: Node,
+  offset: number,
+  boundaries: readonly number[],
+  groups: Node[][],
+): number {
+  if (node.nodeType === Node.TEXT_NODE) return sliceTextNode(node, offset, boundaries, groups);
+  const textLen = (node.textContent ?? "").length;
+  const end = offset + textLen;
+  if (textLen === 0) {
+    groups[groupIndexFor(offset, boundaries, groups.length)]?.push(node);
+    return end;
   }
+  const span = groupSpan(offset, end, boundaries, groups.length);
+  if (span[0] === span[1]) {
+    groups[span[0]]?.push(node);
+    return end;
+  }
+  splitElementNode(node, offset, boundaries, groups, span);
+  return end;
+}
+
+function partitionNodesBySentence(nodes: readonly Node[], splitText: boolean): Node[][] {
+  const fullText = nodes.map((n) => n.textContent ?? "").join("");
+  const ranges = splitText ? splitSentenceRanges(fullText) : [{ start: 0, end: fullText.length }];
+  if (ranges.length <= 1) return [[...nodes]];
+  const groups: Node[][] = ranges.map(() => []);
+  const boundaries = ranges.map((r) => r.end);
+  let offset = 0;
+  for (const node of nodes) offset = sliceNodeIntoGroups(node, offset, boundaries, groups);
   return groups;
+}
+
+function buildFragmentForNodes(
+  nodes: readonly Node[],
+  splitText: boolean,
+  nextId: () => string,
+  onActivate: NonNullable<UiRenderOptions["onActivate"]>,
+): DocumentFragment {
+  const groups = partitionNodesBySentence(nodes, splitText);
+  const fragment = document.createDocumentFragment();
+  for (const group of groups) {
+    const hasContent = group.some((n) => (n.textContent ?? "").trim().length > 0);
+    if (!hasContent) {
+      for (const n of group) fragment.append(n);
+      continue;
+    }
+    const span = createFragmentSpan(nextId(), onActivate);
+    for (const n of group) span.append(n);
+    fragment.append(span);
+  }
+  return fragment;
+}
+
+function wrapListItemInlineRuns(
+  li: Element,
+  nextId: () => string,
+  onActivate: NonNullable<UiRenderOptions["onActivate"]>,
+): void {
+  const nodes = [...li.childNodes];
+  const out = document.createDocumentFragment();
+  let run: Node[] = [];
+  const flush = () => {
+    if (!run.length) return;
+    const hasText = run.some((n) => (n.textContent ?? "").trim().length > 0);
+    if (hasText) out.append(buildFragmentForNodes(run, true, nextId, onActivate));
+    else for (const n of run) out.append(n);
+    run = [];
+  };
+  for (const node of nodes) {
+    if (isBlockElement(node)) {
+      flush();
+      out.append(node);
+    } else {
+      run.push(node);
+    }
+  }
+  flush();
+  li.replaceChildren(out);
 }
 
 function wrapBlockSentences(
@@ -96,15 +186,8 @@ function wrapBlockSentences(
 ): void {
   const nodes = [...block.childNodes];
   if (!nodes.length || !block.textContent.trim()) return;
-  const groups = groupBlockNodes(nodes, !/^H[1-6]$/i.test(block.tagName));
-  const fragment = document.createDocumentFragment();
-  for (const group of groups) {
-    const hasContent = group.some((n) => (n.textContent ?? "").trim().length > 0);
-    const target = hasContent ? createFragmentSpan(nextId(), onActivate) : fragment;
-    for (const n of group) target.append(n);
-    if (hasContent) fragment.append(target);
-  }
-  block.replaceChildren(fragment);
+  const splitText = !/^H[1-6]$/i.test(block.tagName);
+  block.replaceChildren(buildFragmentForNodes(nodes, splitText, nextId, onActivate));
 }
 
 /** Make every leaf sentence and list item inside a rendered Markdown root clickable for fragment inspection. */
@@ -116,7 +199,10 @@ export function attachInteractiveFragments(
   const nextId = () => `s-${String(index++)}`;
   for (const block of root.querySelectorAll(BLOCK_SELECTOR)) {
     if (block.closest("pre")) continue;
-    if (block.querySelector(NESTED_BLOCK_SELECTOR)) continue;
+    if (block.querySelector(NESTED_BLOCK_SELECTOR)) {
+      if (block.tagName === "LI") wrapListItemInlineRuns(block, nextId, onActivate);
+      continue;
+    }
     wrapBlockSentences(block, nextId, onActivate);
   }
 }
