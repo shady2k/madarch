@@ -5,6 +5,7 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
+  type UiPageLoadingProps,
   type UiReactComponentProps,
   type UiWorkspaceSettingsProps,
 } from "@madarch/contract-ui";
@@ -304,7 +305,7 @@ function SectionLoading({
   readonly className?: string;
 }): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const Skeleton = context.component("ui.skeleton");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   return (
     <>
       <PageHeader
@@ -313,7 +314,7 @@ function SectionLoading({
         {...(description !== undefined ? { description } : {})}
         {...(className !== undefined ? { className } : {})}
       />
-      <Skeleton label={t("loading")} />
+      <PageLoading label={t("loading")} variant="strip" />
     </>
   );
 }

@@ -6,7 +6,7 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
-  type UiSkeletonProps,
+  type UiPageLoadingProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { useRunEvents } from "./run-events.ts";
@@ -139,7 +139,7 @@ function PendingDetails(props: {
   readonly id: string;
   readonly state: PendingState;
 }): ReactElement {
-  const Skeleton = props.ctx.component<UiSkeletonProps>("ui.skeleton");
+  const PageLoading = props.ctx.component<UiPageLoadingProps>("ui.page-loading");
   const Alert = props.ctx.component<UiAlertProps>("ui.alert");
   const message =
     props.state.phase === "loading"
@@ -150,7 +150,7 @@ function PendingDetails(props: {
   return (
     <>
       <DetailsHeader ctx={props.ctx} title={props.title} id={props.id} />
-      {props.state.phase === "loading" ? <Skeleton label={t("loading")} /> : null}
+      {props.state.phase === "loading" ? <PageLoading label={t("loading")} variant="strip" /> : null}
       {message ? <Alert variant={props.state.phase === "missing" ? "warning" : "problem"}>{message}</Alert> : null}
     </>
   );

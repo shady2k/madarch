@@ -291,7 +291,14 @@ export type {
   ViewSpec,
 } from "@madarch/contract-object";
 export { staticCollection } from "./collection-view.ts";
+export {
+  LIST_SERVER_FOLDERS,
+  createServerFolderPickerController,
+  parseServerFolderListing,
+} from "./server-folder-picker.ts";
 export type {
+  ServerFolderPickerController,
+  ServerFolderPickerState,
   UiServerFolderPickerItem,
   UiServerFolderPickerListing,
   UiServerFolderPickerProps,

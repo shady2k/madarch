@@ -16,36 +16,10 @@ afterEach(() => {
     });
   }
   document.body.innerHTML = "";
-  window.matchMedia = matchMedia;
 });
-
-const originalMatchMedia = window.matchMedia.bind(window);
-const matchMedia = window.matchMedia;
-function stubMobile(mobile: boolean): void {
-  window.matchMedia = (query) =>
-    Object.defineProperty(originalMatchMedia.call(window, query), "matches", { value: mobile });
-}
 
 const components: Record<string, (p: Record<string, unknown>) => ReactElement> = {
   "ui.badge": (p) => createElement("span", { "data-badge": String(p.variant) }, p.children as ReactElement),
-  "ui.button": (p) =>
-    createElement(
-      "button",
-      {
-        type: "button",
-        "aria-pressed": p["aria-pressed"],
-        "data-testid": p["data-testid"],
-        onClick: p.onClick as () => void,
-      },
-      p.children as ReactElement,
-    ),
-  "ui.card": (p) =>
-    createElement(
-      "div",
-      { className: typeof p.className === "string" ? p.className : "", "data-card": "" },
-      p.content as ReactElement,
-    ),
-  "ui.icon": (p) => createElement("span", { "data-icon": String(p.name) }),
 };
 
 function makeContext(): UiComponentContext {
@@ -114,36 +88,25 @@ function mount(props: UiDependencyViewProps): HTMLElement {
   return host;
 }
 
-test("dependency view switches between diagram and list", () => {
-  stubMobile(false);
-  const host = mount({ nodes, defaultView: "responsive" });
-  expect(host.querySelector("[data-testid='dependency-view']")?.getAttribute("data-view")).toBe("structure");
-  expect(host.querySelector("[data-testid='dependency-diagram']")?.querySelectorAll("[data-node-id]").length).toBe(3);
+test("dependency view renders status list without pseudo-diagram mode or switcher", () => {
+  const host = mount({ nodes });
+  expect(host.querySelector("[data-testid='dependency-view']")?.getAttribute("data-view")).toBe("list");
+  expect(host.querySelector("[data-testid='dependency-list']")?.querySelectorAll("[data-node-id]").length).toBe(3);
+  expect(host.querySelector("[data-testid='dependency-diagram']")).toBeNull();
+  expect(host.querySelector("[data-testid='dependency-view-diagram']")).toBeNull();
+  expect(host.querySelector("[data-testid='dependency-view-list']")).toBeNull();
   expect(host.textContent).toContain("Pending");
   expect(host.textContent).toContain("Depends on: Graph");
   expect(host.textContent).toContain("Depends on: Selected plugin");
-  act(() => {
-    host.querySelector<HTMLButtonElement>("[data-testid='dependency-view-list']")?.click();
-  });
-  expect(host.querySelector("[data-testid='dependency-view']")?.getAttribute("data-view")).toBe("list");
-  expect(host.querySelector("[data-testid='dependency-list']")).not.toBeNull();
-  expect(host.querySelector("[data-testid='dependency-diagram']")).toBeNull();
-  act(() => {
-    host.querySelector<HTMLButtonElement>("[data-testid='dependency-view-diagram']")?.click();
-  });
-  expect(host.querySelector("[data-testid='dependency-diagram']")).not.toBeNull();
 });
 
-test("dependency view defaults to list on mobile and shows empty state", () => {
-  stubMobile(true);
-  const host = mount({ nodes, defaultView: "responsive" });
-  expect(host.querySelector("[data-testid='dependency-view']")?.getAttribute("data-view")).toBe("list");
-  const emptyHost = mount({ nodes: [], defaultView: "responsive" });
+test("dependency view shows empty state", () => {
+  const emptyHost = mount({ nodes: [] });
+  expect(emptyHost.querySelector("[data-testid='dependency-view']")?.getAttribute("data-view")).toBe("list");
   expect(emptyHost.querySelector("[data-testid='dependency-view']")?.textContent).toContain("No dependencies.");
 });
 
 test("dependency view hides opaque IDs and filesystem paths from visible card text", () => {
-  stubMobile(false);
   const uuid = "fc3d0953-1111-4222-8333-444455556666";
   const rawNodes: UiDependencyViewProps["nodes"] = [
     {
@@ -171,7 +134,7 @@ test("dependency view hides opaque IDs and filesystem paths from visible card te
       counters: {},
     },
   ];
-  const host = mount({ nodes: rawNodes, defaultView: "responsive" });
+  const host = mount({ nodes: rawNodes });
   expect(host.textContent).toContain("Depends on: Repositories");
   expect(host.textContent).not.toContain("/tmp/demo");
   expect(host.textContent).not.toContain(uuid);
@@ -179,7 +142,6 @@ test("dependency view hides opaque IDs and filesystem paths from visible card te
 });
 
 test("dependency view hides raw plugin, kind, and unit metadata while keeping readable details", () => {
-  stubMobile(false);
   const metaNodes: UiDependencyViewProps["nodes"] = [
     {
       id: "people",
@@ -207,7 +169,7 @@ test("dependency view hides raw plugin, kind, and unit metadata while keeping re
       counters: {},
     },
   ];
-  const host = mount({ nodes: metaNodes, defaultView: "responsive" });
+  const host = mount({ nodes: metaNodes });
   expect(host.textContent).toContain("Участники");
   expect(host.textContent).toContain("Документация");
   expect(host.textContent).toContain("Готово к запуску");

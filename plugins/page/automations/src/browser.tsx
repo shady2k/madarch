@@ -5,7 +5,7 @@ import {
   type JsonValue,
   type UiAlertProps,
   type UiAutomationWorkspaceProps,
-  type UiSkeletonProps,
+  type UiPageLoadingProps,
   type UiButtonProps,
   type UiCollectionRowControls,
   type UiCollectionViewProps,
@@ -207,8 +207,11 @@ function ListBody({
 }
 function Rows({ ctx, b, page }: ViewProps) {
   const data = page.data;
-  const [Skel, Alert] = [ctx.component<UiSkeletonProps>("ui.skeleton"), ctx.component<UiAlertProps>("ui.alert")];
-  if (data === undefined) return <Skel label={t("loading")} />;
+  const [PageLoading, Alert] = [
+    ctx.component<UiPageLoadingProps>("ui.page-loading"),
+    ctx.component<UiAlertProps>("ui.alert"),
+  ];
+  if (data === undefined) return <PageLoading label={t("loading")} variant="strip" />;
   if (data === null) return <Alert variant="problem">{t("load-error")}</Alert>;
   const [all, isRule] = [data[page.tab], page.tab === "rules"];
   const reset = () => {

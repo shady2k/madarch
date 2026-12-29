@@ -47,6 +47,7 @@ const GATES: Record<string, GateFn> = {
   runUiKitReuse: async (root) => (await import("./ui-kit-reuse.ts")).runUiKitReuse(root),
   runUiLocaleFormat: async (root) => (await import("./ui-locale-format.ts")).runUiLocaleFormat(root),
   runUiTypography: async (root) => (await import("./ui-typography.ts")).runUiTypography(root),
+  checkUiLoadingPolicy: async (root) => (await import("./ui-loading-policy.ts")).checkUiLoadingPolicy(root),
   runSdkBoundary: async (root) => (await import("./sdk-boundary.ts")).runSdkBoundary(root),
   runI18n: async (root) => (await import("./i18n.ts")).runI18n(root),
   runG6: async (root, base) => (await import("./g6.ts")).runG6(root, resolveBaseRef(root, base)),

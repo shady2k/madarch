@@ -4,11 +4,12 @@ import { parseArgs } from "node:util";
 import type { Writer } from "./cli-commands.ts";
 import type { Box, Instance, Reference, Route, ScreenContract, ScreenIndex } from "./screen-model.ts";
 
-const help = `Usage: bun tools/doop-sync/run.ts screen-spec --snapshot FILE [--snapshot FILE ...] [--routes FILE] [--out DIR] [--write]
+const help = `Usage: bun tools/doop-sync/run.ts screen-spec --snapshot FILE [--snapshot FILE ...] [--routes FILE] [--out DIR] [--include-draft] [--write]
 
 Import a local batch of Doop inspections or frame exports. A route binding
 groups reference frame IDs into a screen and defines its live fixtures.
-Unbound frames get a contract of their own. Use --write to save contracts
+Routed drafts are always included. Use --include-draft to import unbound
+drafts as standalone contracts. Use --write to save contracts
 and index.json. By default the generated index is printed to stdout.`;
 type JsonObject = Record<string, unknown>;
 
@@ -67,7 +68,11 @@ function readExport(path: string) {
     const raw = record(value);
     return { componentId: id(raw.componentId), frameId: id(raw.frameId), revision: String(raw.revision) };
   });
-  return { canvasId: id(data.canvasId), frames: array(data.frames ?? [data]).map(reference), components };
+  const frames = array(data.frames ?? [data]).map((value) => ({
+    frame: reference(value),
+    draft: record(value).statusCategory === "draft",
+  }));
+  return { canvasId: id(data.canvasId), frames, components };
 }
 function bindRoute(route: Route, canvasId: string, frames: Map<string, Reference>): ScreenContract {
   const frameIds = [...new Set(route.fixtures.flatMap((fixture) => fixture.frameIds))];
@@ -87,10 +92,17 @@ function singleCanvas(exports: ReturnType<typeof readExport>[]): string {
     throw new Error("Exports must share a canvas");
   return canvasId;
 }
-function buildContracts(paths: readonly string[], routes: readonly Route[]) {
+function buildContracts(paths: readonly string[], routes: readonly Route[], includeDraft: boolean) {
   const exports = paths.map(readExport);
   const canvasId = singleCanvas(exports);
-  const frames = new Map(exports.flatMap((snapshot) => snapshot.frames.map((frame) => [frame.frameId, frame])));
+  const routed = new Set(routes.flatMap((route) => route.fixtures.flatMap((fixture) => fixture.frameIds)));
+  const frames = new Map(
+    exports.flatMap((snapshot) =>
+      snapshot.frames
+        .filter(({ frame, draft }) => !draft || includeDraft || routed.has(frame.frameId))
+        .map(({ frame }) => [frame.frameId, frame]),
+    ),
+  );
   const contracts = routes.map((route) => bindRoute(route, canvasId, frames));
   const components = new Map(
     exports.flatMap((snapshot) => snapshot.components.map((component) => [component.componentId, component])),
@@ -125,6 +137,7 @@ export function runScreenSpec(args: readonly string[], out: Writer): number {
       routes: { type: "string" },
       out: { type: "string", default: "design/doop-spec" },
       write: { type: "boolean" },
+      "include-draft": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -134,7 +147,7 @@ export function runScreenSpec(args: readonly string[], out: Writer): number {
   }
   if (!values.snapshot?.length) throw new Error(help);
   const routes = values.routes ? (array(JSON.parse(readFileSync(values.routes, "utf8"))) as readonly Route[]) : [];
-  const contracts = buildContracts(values.snapshot, routes);
+  const contracts = buildContracts(values.snapshot, routes, values["include-draft"] ?? false);
   const index = Object.fromEntries(
     contracts.map(({ screenId, fixtures, frames }) => [
       screenId,

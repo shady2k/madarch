@@ -76,13 +76,16 @@
   "archify-self-relations-notice": "Archify ERD does not support self-relationships, so they are omitted from the diagram: {{relations}}. Switch to Mermaid to view all relationships.",
   "dependency-diagram": "Type dependency diagram",
   "dependency-summary": "{{kinds}} · {{links}} · {{layers}}",
-  "dependency-prev": "Previous",
-  "dependency-next": "Next",
-  "dependency-page": "{{current}} / {{total}}",
   "dependency-kinds_one": "{{count}} type",
   "dependency-kinds_other": "{{count}} types",
   "dependency-links_one": "{{count}} link",
   "dependency-links_other": "{{count}} links",
   "dependency-layers_one": "{{count}} layer",
-  "dependency-layers_other": "{{count}} layers"
+  "dependency-layers_other": "{{count}} layers",
+  "view-mode-label": "Catalog view mode",
+  "view-list": "List",
+  "view-schema": "Schema",
+  "dependency-loading": "Loading dependency diagram…",
+  "dependency-load-failed": "Could not build the type dependency diagram.",
+  "dependency-empty": "No type dependencies found for the selected area."
 }

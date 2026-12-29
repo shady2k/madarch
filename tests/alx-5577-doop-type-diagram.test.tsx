@@ -12,6 +12,7 @@ import { groupRelations } from "../plugins/page/catalog/src/presentation.ts";
 import { buildSchemaDiagramEngines } from "../plugins/page/catalog/src/schema-diagram.ts";
 import { FieldsView } from "../plugins/ui/collection-view/src/fields.tsx";
 import DiagramFrame from "../plugins/ui/diagram-frame/src/browser.tsx";
+import SchemaViewPlugin from "../plugins/ui/schema-view/src/browser.tsx";
 
 type StubProps = Readonly<Record<string, unknown>>;
 type StubComponent = ComponentType<StubProps>;
@@ -534,6 +535,7 @@ test("CatalogTypePage passes multi-engine schemaDiagrams to DiagramFrame", () =>
   });
   const captured: { props?: StubProps | undefined } = {};
   const registry = catalogRegistry();
+  registry["ui.schema-view"] = (p) => createElement(SchemaViewPlugin, { context, props: p } as never);
   registry["ui.diagram-frame"] = (p) => {
     captured.props = p;
     return createElement("div", { "data-testid": "stub-diagram-frame" });

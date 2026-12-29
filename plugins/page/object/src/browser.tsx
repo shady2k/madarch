@@ -3,6 +3,7 @@ import {
   selectLayout,
   type LayoutAvailable,
   type UiAlertProps,
+  type UiPageLoadingProps,
   type UiComponentContext,
   type UiObjectCardContext,
   type UiReactComponentProps,
@@ -152,7 +153,10 @@ export default function ObjectPage({ context }: UiReactComponentProps): ReactEle
     const Alert = context.component<UiAlertProps>("ui.alert");
     return <Alert variant="problem">{error ?? t("object-unavailable")}</Alert>;
   }
-  if (!loaded) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  if (!loaded) {
+    const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
+    return <PageLoading label={t("loading")} variant="strip" />;
+  }
   return (
     <>
       <DependencyWarning context={context} loaded={loaded} />

@@ -201,6 +201,33 @@ export function CatalogStatusTabs({
   );
 }
 
+export function CatalogViewModeTabs({
+  context,
+  state,
+  fullWidth,
+}: {
+  readonly context: UiComponentContext;
+  readonly state: CatalogState;
+  readonly fullWidth?: boolean;
+}): ReactElement {
+  const Tabs = context.component<UiTabsProps>("ui.tabs");
+  return (
+    <Tabs
+      label={t("view-mode-label")}
+      testId="catalog-view-mode"
+      activeId={state.viewMode}
+      {...(fullWidth ? { fullWidth: true, className: "w-full" } : {})}
+      items={[
+        { id: "list", label: t("view-list") },
+        { id: "schema", label: t("view-schema") },
+      ]}
+      onSelect={(value) => {
+        if (value === "list" || value === "schema") state.setViewMode(value);
+      }}
+    />
+  );
+}
+
 export function CatalogToolbar({
   context,
   state,
@@ -214,7 +241,9 @@ export function CatalogToolbar({
         <CatalogSearch context={context} state={state} />
         <CatalogSummary context={context} summary={formatAreaCounts(state.visible)} />
       </div>
-      <CatalogStatusTabs context={context} state={state} />
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <CatalogStatusTabs context={context} state={state} />
+      </div>
     </div>
   );
 }

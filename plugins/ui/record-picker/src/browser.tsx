@@ -320,7 +320,7 @@ interface EmptyState {
 function emptyStateOf(raw: UiRecordPickerProps, testId: string): EmptyState {
   const loading = raw.loading === true;
   const suffix = loading ? "loading" : "empty";
-  const text = loading ? (raw.loadingText ?? t("loading")) : (raw.emptyText ?? t("empty"));
+  const text = loading ? "" : (raw.emptyText ?? t("empty"));
   const kind: UiCollectionMessageKind = loading ? "message" : raw.query ? "filter" : "empty";
   return { loading, kind, text, testId: `${testId}-${suffix}` };
 }

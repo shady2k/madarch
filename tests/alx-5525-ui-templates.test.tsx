@@ -212,7 +212,6 @@ test("wave 3 template slot defaults resolve to builtin catalog ids", () => {
     "ui.field-heading",
     "ui.action-binding",
     "ui.badge",
-    "ui.skeleton",
     "ui.plugin-directory",
     "ui.plugin-switch",
     "ui.card",

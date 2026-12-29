@@ -283,7 +283,7 @@ function RunPlan({ context, snapshot }: RunProgressProps): ReactElement {
   const title = t(status && status !== "queued" && status !== "running" ? "run-final-plan" : "run-plan");
   if (context.hasReactComponent?.("ui.dependency-view")) {
     const DependencyView = context.component<UiDependencyViewProps>("ui.dependency-view");
-    return <Card title={title} content={<DependencyView nodes={nodes} defaultView="responsive" />} />;
+    return <Card title={title} content={<DependencyView nodes={nodes} />} />;
   }
   const labels = planStatusLabels();
   return (

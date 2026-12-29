@@ -260,7 +260,6 @@
         "@madarch/plugin-ui-server-folder-picker": "workspace:*",
         "@madarch/plugin-ui-sheet": "workspace:*",
         "@madarch/plugin-ui-shell": "workspace:*",
-        "@madarch/plugin-ui-skeleton": "workspace:*",
         "@madarch/plugin-ui-stack": "workspace:*",
         "@madarch/plugin-ui-stage-item": "workspace:*",
         "@madarch/plugin-ui-stage-list": "workspace:*",
@@ -1411,6 +1410,7 @@
     "plugins/preset/dev-workspace": {
       "name": "@madarch/plugin-dev-workspace",
       "dependencies": {
+        "@madarch/contract-automation": "workspace:*",
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
@@ -1420,6 +1420,7 @@
     "plugins/preset/product-management": {
       "name": "@madarch/plugin-product-management",
       "dependencies": {
+        "@madarch/contract-automation": "workspace:*",
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
@@ -2247,14 +2248,6 @@
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
-        "@madarch/contract-ui": "workspace:*",
-        "react": "19.3.0",
-      },
-    },
-    "plugins/ui/skeleton": {
-      "name": "@madarch/plugin-ui-skeleton",
-      "version": "0.1.0",
-      "dependencies": {
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
       },
@@ -3105,8 +3098,6 @@
     "@madarch/plugin-ui-sheet": ["@madarch/plugin-ui-sheet@workspace:plugins/ui/sheet"],
 
     "@madarch/plugin-ui-shell": ["@madarch/plugin-ui-shell@workspace:plugins/ui/shell"],
-
-    "@madarch/plugin-ui-skeleton": ["@madarch/plugin-ui-skeleton@workspace:plugins/ui/skeleton"],
 
     "@madarch/plugin-ui-stack": ["@madarch/plugin-ui-stack@workspace:plugins/ui/stack"],
 

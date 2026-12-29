@@ -16,6 +16,8 @@ export interface Reference {
 }
 export interface Action {
   name: string;
+  key?: string;
+  fill?: string;
   selector?: string;
   role?: "button" | "radio" | "menuitemradio" | "tab" | "link";
   prefix?: boolean;
@@ -27,6 +29,7 @@ export interface Fixture {
   id: string;
   route: string;
   frameIds: string[];
+  prepare?: { operation: string; input: object }[];
   ready?: string;
   setup?: Action[];
   actions?: Action[];

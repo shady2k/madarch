@@ -33,6 +33,7 @@ export { authorizedOwner, isAutomationScope };
 
 export type NodeWritePolicy = (node: Row) =>
   | Readonly<{
+      systemConfig?: boolean;
       requirementCoverage?: boolean;
       published?: boolean;
       groundingBlocks?: readonly GroundableBlockRule[];
@@ -880,8 +881,23 @@ const isOwnerApprovedStatement = (scope: Scope, row: Justification, value: Row, 
   value["acceptance"] === "accepted" &&
   matchesApprovalBinding(row, value);
 
+function isInternalSystemScope(scope: Scope) {
+  const audit = scope.audit;
+  return (
+    audit?.via === "system" &&
+    audit.actor.kind === "system" &&
+    !audit.issuedBy &&
+    !audit.runId &&
+    !audit.effectivePrincipal.scope.allowedOperations
+  );
+}
+
+const isSystemConfiguration = (scope: Scope, row: Justification, value: Row, policy?: NodeWritePolicy) =>
+  isInternalSystemScope(scope) && kindOf(row) === "node" && policy?.(value)?.systemConfig === true;
+
 const isExemptRow = (scope: Scope, row: Justification, value: Row, policy?: NodeWritePolicy) =>
   !needsEvidence(scope, row) ||
+  isSystemConfiguration(scope, row, value, policy) ||
   Boolean(row.revokedAt) ||
   value["active"] === false ||
   handledByBlockPolicy(row, value, policy);

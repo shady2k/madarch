@@ -1,3 +1,5 @@
+import { fillWorkflow } from "@madarch/contract-automation";
+import { views } from "./views.ts";
 import manifest from "../package.json";
 import { graph } from "@madarch/contract-graph";
 import type { OperationProvider } from "@madarch/contract-operations";
@@ -45,6 +47,9 @@ const entityGrants = Object.fromEntries(
 
 export const DEV_WORKSPACE_PRESET = Object.freeze({
   id: manifest.madarch.id,
+  title: manifest.madarch.title,
+  workflows: [fillWorkflow],
+  views,
   pluginIds: manifest.madarch.plugins,
   plugins: ENTITY_PLUGIN_PRESET,
   providerBindings: Object.freeze([

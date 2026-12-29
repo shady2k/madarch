@@ -158,15 +158,8 @@ function renderTrigger(
       {...triggerA11yProps(raw)}
       {...meta.testAttr}
     >
-      <span className="min-w-0 flex-1 truncate text-left">{raw.loadingLabel ?? meta.triggerText}</span>
-      {raw.loadingLabel ? (
-        <span
-          aria-hidden="true"
-          className="size-3 shrink-0 rounded-full border border-current border-t-transparent motion-safe:animate-spin"
-        />
-      ) : (
-        <Icon name="chevron-down" size={15} className="shrink-0 text-muted" />
-      )}
+      <span className="min-w-0 flex-1 truncate text-left">{meta.triggerText}</span>
+      <Icon name="chevron-down" size={15} className="shrink-0 text-muted" />
     </Button>
   );
 }

@@ -1,3 +1,4 @@
+import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
@@ -25,7 +26,6 @@ import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
-import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
 import WorkspaceSettingsPlugin from "../plugins/ui/workspace-settings/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
@@ -56,7 +56,7 @@ const WIDGETS = Object.entries({
   "ui.icon": IconPlugin,
   "ui.input": InputPlugin,
   "ui.page-header": PageHeaderPlugin,
-  "ui.skeleton": SkeletonPlugin,
+  "ui.page-loading": PageLoadingPlugin,
   "ui.textarea": TextareaPlugin,
   "ui.workspace-settings": WorkspaceSettingsPlugin,
   "page.settings": SettingsView,

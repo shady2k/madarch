@@ -13,6 +13,7 @@ import {
   type UiFormProps,
   type UiInputProps,
   type UiObjectBinding,
+  type UiPageLoadingProps,
   type UiRecordPickerProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -236,7 +237,6 @@ function OwnerPickerControl(p: {
       onQueryChange={p.owner.onQueryChange}
       onSelect={p.onChange}
       loading={p.owner.loading}
-      loadingText={t("loading")}
       emptyText={ownerEmptyText(p.owner, p.ownerLabel)}
       searchLabel={t("owner-select", { owner: p.ownerLabel })}
       searchPlaceholder={p.owner.searchable ? t("target-search") : t("owner-select", { owner: p.ownerLabel })}
@@ -391,10 +391,17 @@ function CreateRecordBody(p: CreateProps & { readonly state: ReturnType<typeof u
 export function CreateRecordForm(p: CreateProps): ReactElement {
   const state = useCreateRecord(p);
   const Alert = p.context.component<UiAlertProps>("ui.alert");
+  const PageLoading = p.context.component<UiPageLoadingProps>("ui.page-loading");
   return (
     <>
       {state.failed ? <Alert variant="problem">{t("create-failed")}</Alert> : null}
-      {state.schema ? <CreateRecordBody {...p} state={state} /> : !state.failed ? t("loading") : null}
+      {state.schema ? (
+        <CreateRecordBody {...p} state={state} />
+      ) : !state.failed ? (
+        <div className="relative min-h-2">
+          <PageLoading label={t("loading")} variant="strip" />
+        </div>
+      ) : null}
     </>
   );
 }

@@ -114,7 +114,7 @@ test("passes unchanged dependency data to the registered UI Kit component", () =
     component: (id) => {
       if (id !== "ui.dependency-view") return context.component(id);
       return (props) => {
-        expect(props as UiDependencyViewProps).toEqual({ nodes: plan.nodes, defaultView: "responsive" });
+        expect(props as UiDependencyViewProps).toEqual({ nodes: plan.nodes });
         return null;
       };
     },

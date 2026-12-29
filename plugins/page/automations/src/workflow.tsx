@@ -6,7 +6,7 @@ import {
   type UiButtonProps,
   type UiCollectionViewProps,
   type UiPageHeaderProps,
-  type UiSkeletonProps,
+  type UiPageLoadingProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import {
@@ -150,8 +150,8 @@ function LoadedWorkflow({ props, rule, schema, operation, mode }: LoadedProps) {
 function WorkflowContent({ props, rule, mode }: { props: ViewProps; rule: Row | undefined; mode: Mode }) {
   const { ctx, b, page } = props;
   const Alert = ctx.component<UiAlertProps>("ui.alert");
-  const Skeleton = ctx.component<UiSkeletonProps>("ui.skeleton");
-  if (page.data === undefined) return <Skeleton label={t("loading")} />;
+  const PageLoading = ctx.component<UiPageLoadingProps>("ui.page-loading");
+  if (page.data === undefined) return <PageLoading label={t("loading")} variant="strip" />;
   if (page.data === null) return <Alert variant="problem">{t("load-error")}</Alert>;
   const operation = fText(rule, b.ruleFields?.operation);
   const schema: OperationDispatch | undefined = ctx.operations.find((op) => op.name === operation)?.dispatch;

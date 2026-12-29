@@ -223,7 +223,7 @@ export default function HomeView({
   return state ? (
     <HomePage context={context} config={config} {...state} role={role} />
   ) : (
-    <PageLoading label={t("loading")} />
+    <PageLoading label={t("loading")} variant="strip" />
   );
 }
 
