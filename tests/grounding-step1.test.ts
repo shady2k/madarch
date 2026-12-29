@@ -153,6 +153,26 @@ test("server principal fails closed for missing audit and local system actor", (
   }
 });
 
+test("only declared configuration nodes bypass evidence for internal system writes", async () => {
+  const system: Audit = { ...ownerAudit, via: "system", actor: { ...ownerAudit.actor, kind: "system" } };
+  const config = nodeRow("config", { entityType: "fixture-config" });
+  const domain = nodeRow("domain", { entityType: "fixture-domain", systemConfig: true });
+  const rule: NodeWritePolicy = (value) => {
+    const base = policy(value);
+    return base && { ...base, systemConfig: value.entityType === "fixture-config" };
+  };
+  assert.deepEqual(await validateEvidence(memTx([]), makeScope(system), [config], false, rule), []);
+  for (const audit of [system, agentAudit, { ...ownerAudit, via: "cli" }, { ...ownerAudit, via: "mcp" }] as const) {
+    const gaps = await validateEvidence(memTx([]), makeScope(audit), [domain], false, rule);
+    assert.equal(gaps[0]?.code, "unverified_evidence");
+  }
+  const delegated = { ...system, issuedBy: "delegate" };
+  for (const audit of [delegated, agentAudit]) {
+    const gaps = await validateEvidence(memTx([]), makeScope(audit), [config], false, rule);
+    assert.equal(gaps[0]?.code, "unverified_evidence");
+  }
+});
+
 test("role and persona declare user-journey in reverse endpoints.primaryActor", () => {
   assert.ok(roleSchema.relations.endpoints.primaryActor[0].includes("user-journey"));
   assert.ok(personaSchema.relations.endpoints.primaryActor[0].includes("user-journey"));

@@ -268,6 +268,7 @@ export function entityReferencePolicy(node: Readonly<Record<string, unknown>>) {
   const grounding = resolveGroundingPolicy(effectiveSchema, node);
   const enforceParents = Boolean(schema && (schema.grounding ? published : node["status"] === "active"));
   return {
+    systemConfig: schema?.systemConfig === true,
     requirementCoverage: isCodeSchema(schema),
     ...grounding,
     published,

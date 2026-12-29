@@ -85,6 +85,8 @@ async function checkDeveloperPages(page: Awaited<ReturnType<typeof launchCdpPage
     [390, 844],
   ] as const) {
     await page.setViewport(width, height);
+    if (width === 1440)
+      await page.waitFor(`Array.from(document.querySelectorAll("aside#app-nav .nav-scroll-groups a")).some(a => a.textContent.includes("Требования"))`);
     await page.waitFor(`Boolean(document.querySelector('header a[href$="/fill-from-sources/run"]'))`);
     await page.waitFor(
       `document.body.innerText.includes("Fill from sources") || document.body.innerText.includes("Заполнение из источников")`,
@@ -133,7 +135,16 @@ void test("developer workspace exposes its navigation and Fill workflow", { time
     await server.invoke("workspace.create", { name: "Developer workspace", template: "dev-workspace" });
     const { navigation } = await server.invoke("workspace.navigation", {});
     assert.match(JSON.stringify(navigation), /task\.list/);
-    await server.invoke("automation.rule.list", {});
+    const rules = await server.invoke("automation.rule.list", {});
+    assert.match(JSON.stringify(rules.items), /fill-from-sources/);
+    const queries = await server.invoke("data-query.list", {});
+    assert.match(JSON.stringify(queries.items), /requirement\.list/);
+    const requirement = await server.invoke("requirement.create", {
+      requestId: "developer-sidebar-requirement",
+      identifier: "FR-DEV-SIDEBAR",
+      statement: "Developer navigation fixture",
+    });
+    assert.equal(requirement.outcome, "committed");
     await checkDeveloperPages(page, server.url);
     await checkDeveloperOnboarding(page, source);
   } finally {
