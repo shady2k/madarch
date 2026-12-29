@@ -18,6 +18,7 @@ import { localized, useSourceTypes, type SourceTypeOption, type SourceTypesState
 interface ConnectedSource {
   readonly id: string;
   readonly name: string;
+  readonly typeId?: string;
   readonly typeLabel: string;
   readonly location: string;
 }
@@ -78,6 +79,7 @@ function findConnectedSource(
   return {
     id,
     name: firstText(match.displayName, match.name),
+    ...(typeId ? { typeId } : {}),
     typeLabel: resolveTypeLabel(types, typeId),
     location: firstText(match.remoteAddress, match.location, match.path),
   };
@@ -187,7 +189,11 @@ export function SourceStep({
         {...(workspaceName ? { workspaceName } : {})}
         sourceId={connection.connected.id}
         sourceName={connection.connected.name}
-        sourceTypeLabel={connection.connected.typeLabel}
+        sourceTypeLabel={
+          connection.connected.typeId
+            ? resolveTypeLabel(state.types, connection.connected.typeId)
+            : connection.connected.typeLabel
+        }
         sourceLocation={connection.connected.location}
       />
     );
