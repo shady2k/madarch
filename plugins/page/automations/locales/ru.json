@@ -210,5 +210,14 @@
   "actor-kind-agent": "Агент",
   "actor-kind-automation": "Автоматизация",
   "actor-kind-system": "Система",
-  "actor-local-owner": "Локальный владелец"
+  "actor-local-owner": "Локальный владелец",
+  "diagram-view": "Диаграмма",
+  "list-view": "Список",
+  "plan-views": "Режим отображения плана",
+  "plan-reason-selected": "выбрано",
+  "plan-legend": "Сплошные зелёные стрелки — зависимости выполнены. Пунктирные фиолетовые — активные переходы. Пунктирная рамка — шаг добавлен по ходу.",
+  "rule-revision-short": "правило rev {{value}}",
+  "plan-diagram-dependency": "зависимость",
+  "plan-diagram-gap": "пробел",
+  "plan-diagram-split": "часть шага"
 }

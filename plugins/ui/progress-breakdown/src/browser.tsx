@@ -6,9 +6,18 @@ import {
   type UiProgressBreakdownProps,
   type UiProgressLink,
   type UiProgressSegment,
+  type UiProgressSegmentTone,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
+
+const TONE_CLASSES: Readonly<Record<UiProgressSegmentTone, string>> = {
+  neutral: "text-ink",
+  positive: "text-[var(--facet-code)]",
+  accent: "text-[var(--facet-proc)]",
+  warning: "text-[var(--facet-key)]",
+  danger: "text-[var(--facet-risk)]",
+};
 
 function SegmentCard({
   context,
@@ -18,11 +27,33 @@ function SegmentCard({
   readonly segment: UiProgressSegment;
 }): ReactElement {
   const Card = context.component("ui.card");
+  const toneClass = TONE_CLASSES[segment.tone ?? "neutral"];
+  const caption = segment.hint ? `${segment.label} · ${segment.hint}` : segment.label;
   return (
     <Card
       variant="tile"
-      title={String(segment.value)}
-      description={segment.hint ? `${segment.label} · ${segment.hint}` : segment.label}
+      className="rounded-[var(--radius-card)] p-4"
+      content={
+        <div className="flex min-w-0 flex-col gap-1">
+          {(() => {
+            const text = String(segment.value);
+            const numeric = /^[+-]?\d/.test(text);
+            return (
+              <div
+                className={cn(
+                  numeric
+                    ? "text-[22px] font-semibold leading-tight tabular-nums"
+                    : "text-body font-medium leading-tight",
+                  numeric ? toneClass : "text-muted",
+                )}
+              >
+                {text}
+              </div>
+            );
+          })()}
+          <div className="text-small text-muted [overflow-wrap:anywhere]">{caption}</div>
+        </div>
+      }
     />
   );
 }
@@ -77,7 +108,7 @@ export default function ProgressBreakdownPlugin({
     >
       <BreakdownHeader context={context} raw={raw} />
       {segments.length ? (
-        <div className={cn("grid grid-cols-2 gap-2", segments.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-6")}>
+        <div className={cn("grid grid-cols-2 gap-3", segments.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-6")}>
           {segments.map((segment, index) => (
             <SegmentCard key={segment.id ?? String(index)} context={context} segment={segment} />
           ))}

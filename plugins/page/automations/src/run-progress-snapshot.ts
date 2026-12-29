@@ -49,13 +49,16 @@ function actorLabel(run: Row): string | undefined {
   if (!actor) return undefined;
   if (isLocalActor(actor)) return t("actor-local-owner");
   const kind = rowText(actor, "kind");
+  if (kind === "automation") return t("actor-kind-automation");
   const name = rowText(actor, "name");
   return name || (kind ? actorKindLabel(kind) : undefined);
 }
 function initiatorOf(run: Row): string | undefined {
   const actor = actorLabel(run);
   const via = rowText(record(rowValue(run, "audit")), "via");
-  const parts = [actor, via ? viaLabel(via) : undefined].filter((part): part is string => part !== undefined);
+  const viaText = via ? viaLabel(via) : undefined;
+  if (actor === t("actor-kind-automation") && via?.startsWith("automation:") && viaText) return viaText;
+  const parts = [actor, viaText].filter((part): part is string => part !== undefined);
   return parts.length ? parts.join(" · ") : undefined;
 }
 function triggerOf(run: Row): SnapshotRun["trigger"] | undefined {

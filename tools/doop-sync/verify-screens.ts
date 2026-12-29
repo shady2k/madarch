@@ -255,7 +255,7 @@ async function runMatrix(launch: () => Promise<Browser>, contracts: ScreenContra
   mkdirSync(sourcePath);
   mkdirSync(secondSourcePath);
   const screens = await withAppServer(
-    { MADARCH_PG_URL: pg, MADARCH_SOURCE_LOCAL_ROOTS: sourceRoot },
+    { MADARCH_PG_URL: pg, MADARCH_SOURCE_LOCAL_ROOTS: [sourceRoot, process.cwd()].join(",") },
     async ({ origin }) => {
       const seed = await seedScreens(origin);
       seed.ids.set("local-source-path", sourcePath);

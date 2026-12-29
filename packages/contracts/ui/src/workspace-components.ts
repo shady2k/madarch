@@ -27,11 +27,14 @@ export interface UiProgressSummaryProps extends UiHtmlProps {
   readonly testId?: string;
 }
 
+export type UiProgressSegmentTone = "neutral" | "positive" | "accent" | "warning" | "danger";
+
 export interface UiProgressSegment {
   readonly id?: string;
   readonly label: string;
   readonly value: unknown;
   readonly hint?: string;
+  readonly tone?: UiProgressSegmentTone;
 }
 
 export interface UiProgressLink {
