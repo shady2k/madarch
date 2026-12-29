@@ -209,8 +209,10 @@ function LoadingConsent({
   const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   return (
     <main className="oauth-consent relative mx-auto flex w-full max-w-[var(--prose)] flex-col gap-2 p-6">
-      {error && !toastAvailable ? (
-        <p role="alert">{errorText(error)}</p>
+      {error ? (
+        toastAvailable ? null : (
+          <p role="alert">{errorText(error)}</p>
+        )
       ) : (
         <PageLoading label={t("loading")} variant="strip" />
       )}

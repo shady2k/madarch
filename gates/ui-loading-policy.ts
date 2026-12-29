@@ -31,12 +31,13 @@ function isDirectLoadingKeyCall(node: ts.Node): boolean {
   return arg !== undefined && ts.isStringLiteralLike(arg) && /loading/i.test(arg.text);
 }
 
-function isLoadingKeyCall(node: ts.Node): boolean {
-  if (ts.isParenthesizedExpression(node)) return isLoadingKeyCall(node.expression);
-  if (ts.isConditionalExpression(node)) return isLoadingKeyCall(node.whenTrue) || isLoadingKeyCall(node.whenFalse);
+function isLoadingExpr(node: ts.Node): boolean {
+  if (ts.isParenthesizedExpression(node)) return isLoadingExpr(node.expression);
+  if (ts.isConditionalExpression(node)) return isLoadingExpr(node.whenTrue) || isLoadingExpr(node.whenFalse);
   if (ts.isBinaryExpression(node) && LOGICAL_OPS.has(node.operatorToken.kind)) {
-    return isLoadingKeyCall(node.left) || isLoadingKeyCall(node.right);
+    return isLoadingExpr(node.left) || isLoadingExpr(node.right);
   }
+  if (ts.isStringLiteralLike(node)) return VISIBLE_LOADING_LITERAL_RE.test(node.text);
   return isDirectLoadingKeyCall(node);
 }
 
@@ -70,7 +71,7 @@ function checkJsxText(node: ts.JsxText, source: ts.SourceFile, rel: string, out:
 }
 
 function checkJsxExpr(node: ts.JsxExpression, source: ts.SourceFile, rel: string, out: Violation[]): void {
-  if (!node.expression || !isLoadingKeyCall(node.expression) || !ts.isJsxElement(node.parent)) return;
+  if (!node.expression || !isLoadingExpr(node.expression) || !ts.isJsxElement(node.parent)) return;
   const tag = node.parent.openingElement.tagName.getText();
   if (tag === "PageLoading" || hasHiddenClass(node.parent.openingElement)) return;
   pushTextViolation(
@@ -82,7 +83,7 @@ function checkJsxExpr(node: ts.JsxExpression, source: ts.SourceFile, rel: string
 }
 
 function checkEmptyTitle(node: ts.PropertyAssignment, source: ts.SourceFile, rel: string, out: Violation[]): void {
-  if (node.name.getText() !== "title" || !isLoadingKeyCall(node.initializer)) return;
+  if (node.name.getText() !== "title" || !isLoadingExpr(node.initializer)) return;
   const grand = node.parent.parent;
   if (!ts.isPropertyAssignment(grand) || grand.name.getText() !== "empty") return;
   pushTextViolation(

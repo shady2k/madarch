@@ -97,6 +97,29 @@ void test("ui-loading-policy rejects plain Loading literal and conditional t(loa
       (v) => v.rule === "ui-loading/no-visible-loading-text",
     ),
   );
+});
+
+void test("ui-loading-policy rejects string literals in JSX expressions", () => {
+  const badJsxStringLiteral = `export function View() { return <p>{"Loading"}</p>; }`;
+  assert.ok(
+    scanLoadingSource("plugins/page/demo/src/browser.tsx", badJsxStringLiteral).some(
+      (v) => v.rule === "ui-loading/no-visible-loading-text",
+    ),
+  );
+
+  const badConditionalLiteral = `export function View({ busy }: any) { return <p>{busy ? "Загрузка…" : null}</p>; }`;
+  assert.ok(
+    scanLoadingSource("plugins/page/demo/src/browser.tsx", badConditionalLiteral).some(
+      (v) => v.rule === "ui-loading/no-visible-loading-text",
+    ),
+  );
+
+  const badLogicalLiteral = `export function View({ busy }: any) { return <p>{busy && "Загрузка"}</p>; }`;
+  assert.ok(
+    scanLoadingSource("plugins/page/demo/src/browser.tsx", badLogicalLiteral).some(
+      (v) => v.rule === "ui-loading/no-visible-loading-text",
+    ),
+  );
 
   const badEmptyTitle = `const opts = { empty: { title: t("loading") } };`;
   assert.ok(

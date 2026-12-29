@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { localization } from "@madarch/contract-i18n";
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { record, type UiComponentContext, type UiPageLoadingProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 type PreviewProps = {
@@ -61,15 +61,16 @@ function OccurrenceList({ items, timeZone }: { readonly items: readonly string[]
 export function SchedulePreview(props: PreviewProps): ReactElement | null {
   const state = useOccurrences(props);
   if (!props.cron.trim() || !props.timeZone.trim()) return null;
+  const PageLoading = props.ctx.component<UiPageLoadingProps>("ui.page-loading");
   return (
-    <div className="grid gap-1" data-testid="schedule-preview">
+    <div className="relative grid gap-1" data-testid="schedule-preview">
       <p className="m-0 text-small font-medium text-ink">{t("next-runs")}</p>
       {state.error ? (
         <p className="m-0 text-small text-secondary">{t("preview-error")}</p>
       ) : state.items ? (
         <OccurrenceList items={state.items} timeZone={props.timeZone} />
       ) : (
-        <span className="ui-visually-hidden">{t("loading")}</span>
+        <PageLoading label={t("loading")} variant="strip" />
       )}
     </div>
   );
