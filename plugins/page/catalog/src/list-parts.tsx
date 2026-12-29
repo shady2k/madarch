@@ -204,16 +204,19 @@ export function CatalogStatusTabs({
 export function CatalogViewModeTabs({
   context,
   state,
+  fullWidth,
 }: {
   readonly context: UiComponentContext;
   readonly state: CatalogState;
+  readonly fullWidth?: boolean;
 }): ReactElement {
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   return (
     <Tabs
       label={t("view-mode-label")}
-      data-testid="catalog-view-mode"
+      testId="catalog-view-mode"
       activeId={state.viewMode}
+      {...(fullWidth ? { fullWidth: true, className: "w-full" } : {})}
       items={[
         { id: "list", label: t("view-list") },
         { id: "schema", label: t("view-schema") },
@@ -239,7 +242,6 @@ export function CatalogToolbar({
         <CatalogSummary context={context} summary={formatAreaCounts(state.visible)} />
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <CatalogViewModeTabs context={context} state={state} />
         <CatalogStatusTabs context={context} state={state} />
       </div>
     </div>

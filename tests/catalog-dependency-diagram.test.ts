@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  buildCatalogDependenciesHandler,
   buildCatalogDependencyDiagram,
   formatGroupLabel,
   type CatalogDependencyTypeInput,
 } from "../apps/madarch/src/catalog-dependencies.ts";
+import { catalogDependenciesInput } from "../apps/madarch/src/catalog-dependencies.operation-schemas.ts";
+import type { OperationContext, OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import { parseEndpoints } from "../plugins/page/catalog/src/dependency-diagram.ts";
 
 function makeType(
@@ -112,6 +115,68 @@ void test("expanding a collapsed external group in specific area reveals its ind
   assert.equal(expanded.nodes.some((n) => n.prefix === "story"), true);
   const groupMeta = expanded.groups.find((g) => g.areaId === "requirements");
   assert.equal(groupMeta?.expanded, true);
+  const mermaid = expanded.engines.find((e) => e.id === "mermaid")?.source ?? "";
+  assert.match(mermaid, /subgraph\s+g_requirements\[/);
+  const likec4 = expanded.engines.find((e) => e.id === "likec4")?.source ?? "";
+  assert.match(likec4, /g_requirements\s*=\s*area\s+'[^']+'\s*\{/);
+});
+
+void test("empty visiblePrefixes returns empty diagram instead of full catalog", () => {
+  const result = buildCatalogDependencyDiagram(sampleCodeTypes(), {
+    scope: "",
+    locale: "ru",
+    visiblePrefixes: [],
+  });
+  assert.equal(result.nodes.length, 0);
+  assert.equal(result.edges.length, 0);
+  assert.equal(result.summary.nodeCount, 0);
+  assert.equal("maxItems" in catalogDependenciesInput.properties.visiblePrefixes, false);
+  assert.equal("maxItems" in catalogDependenciesInput.properties.expandedGroups, false);
+});
+
+function sampleHandlerDescriptors(): OperationDescriptor[] {
+  return [
+    {
+      name: "svc.list",
+      description: "List services",
+      owner: "svc",
+      mode: "read",
+      collection: { label: "Services", space: "code", columns: [], schemaOperation: "svc.schema" },
+    },
+    { name: "svc.schema", description: "Service schema", owner: "svc", mode: "read" },
+    {
+      name: "secret.list",
+      description: "List secret",
+      owner: "secret",
+      mode: "read",
+      collection: { label: "Secret", space: "code", columns: [], schemaOperation: "secret.schema" },
+    },
+  ];
+}
+
+void test("operation handler uses caller context and caches schemas per workspace revision", async () => {
+  const descriptors = sampleHandlerDescriptors();
+  const calls: string[] = [];
+  const handler = buildCatalogDependenciesHandler(() => undefined);
+  const makeCtx = (revision: string): OperationContext => ({
+    principal: { id: "u1" },
+    workspaceId: "ws-1",
+    revision,
+    opaque: {},
+    signal: new AbortController().signal,
+    describeWorkspaceReads: () => descriptors,
+    invoke: (name) => {
+      calls.push(name);
+      return Promise.resolve({ relations: { endpoints: {} } });
+    },
+  });
+
+  await handler({ scope: "", expandedGroups: [], locale: "ru" }, makeCtx("rev-1"));
+  await handler({ scope: "", expandedGroups: ["space:code"], locale: "ru" }, makeCtx("rev-1"));
+  assert.deepEqual(calls, ["svc.schema"]);
+
+  await handler({ scope: "", expandedGroups: [], locale: "ru" }, makeCtx("rev-2"));
+  assert.deepEqual(calls, ["svc.schema", "svc.schema"]);
 });
 
 void test("all-areas mode renders area groups with aggregated edges and expands requested groups on server", () => {

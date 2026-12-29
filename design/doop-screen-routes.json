@@ -67,7 +67,7 @@
           "VE3ic1JAHY",
           "BpDXQkx1GB"
         ],
-        "ready": "[data-testid='catalog-dependency-diagram']"
+        "ready": "[data-testid='catalog-dependency-diagram'][data-state='ready'] .dg-zoom-box svg"
       }
     ]
   },

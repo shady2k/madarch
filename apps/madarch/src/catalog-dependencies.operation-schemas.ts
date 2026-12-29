@@ -5,13 +5,11 @@ export const catalogDependenciesInput = {
     expandedGroups: {
       type: "array",
       items: { type: "string", maxLength: 120 },
-      maxItems: 100,
     },
     locale: { type: "string", enum: ["ru", "en"] },
     visiblePrefixes: {
       type: "array",
       items: { type: "string", maxLength: 120 },
-      maxItems: 500,
     },
   },
   additionalProperties: false,

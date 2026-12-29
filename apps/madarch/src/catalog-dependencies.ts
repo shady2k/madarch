@@ -1,6 +1,6 @@
 import {
   operationRegistry,
-  operations,
+  type OperationContext,
   type OperationDescriptor,
 } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
@@ -316,17 +316,16 @@ function aggregateEdges(
     .sort((a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
 }
 
-function expandedGroupsMap(groups: readonly CatalogDependencyGroup[], isAllAreas: boolean) {
-  return new Map(isAllAreas ? groups.filter((g) => g.expanded).map((g) => [g.areaId, g]) : []);
+function expandedGroupsMap(groups: readonly CatalogDependencyGroup[]) {
+  return new Map(groups.filter((g) => g.expanded).map((g) => [g.areaId, g]));
 }
 
 function buildMermaidSource(
   nodes: readonly CatalogDependencyNode[],
   groups: readonly CatalogDependencyGroup[],
   edges: readonly CatalogDependencyEdge[],
-  isAllAreas: boolean,
 ): string {
-  const expanded = expandedGroupsMap(groups, isAllAreas);
+  const expanded = expandedGroupsMap(groups);
   const lines = ["flowchart LR"];
   const emitted = new Set<string>();
   for (const group of expanded.values()) {
@@ -376,9 +375,8 @@ function buildLikeC4Source(
   groups: readonly CatalogDependencyGroup[],
   edges: readonly CatalogDependencyEdge[],
   title: string,
-  isAllAreas: boolean,
 ): string {
-  const expanded = expandedGroupsMap(groups, isAllAreas);
+  const expanded = expandedGroupsMap(groups);
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const refOf = (nodeId: string, renderId: string) => {
     const node = byId.get(nodeId);
@@ -587,7 +585,7 @@ export function buildCatalogDependencyDiagram(
   const scope = normalizeScope(options.scope);
   const isAllAreas = scope === "";
   const expandedSet = normalizeExpandedSet(options.expandedGroups);
-  const filter = options.visiblePrefixes?.length ? new Set(options.visiblePrefixes) : undefined;
+  const filter = options.visiblePrefixes !== undefined ? new Set(options.visiblePrefixes) : undefined;
   const scopedPool = filter ? allTypes.filter((t) => filter.has(t.prefix)) : allTypes;
   const draft: GraphDraft = { usedIds: new Set(), nodes: [], groups: [], prefixToNodeId: new Map() };
   const rawEdges = collectRawEdges(allTypes);
@@ -604,8 +602,8 @@ export function buildCatalogDependencyDiagram(
     locale,
     summary: { nodeCount: draft.nodes.length, typeCount, groupCount: draft.nodes.length - typeCount, edgeCount: edges.length, layers: countLayers(draft.nodes, edges) },
     engines: [
-      { id: "likec4", label: "LikeC4", format: "likec4", source: buildLikeC4Source(draft.nodes, draft.groups, edges, title, isAllAreas) },
-      { id: "mermaid", label: "Mermaid", format: "mermaid", source: buildMermaidSource(draft.nodes, draft.groups, edges, isAllAreas) },
+      { id: "likec4", label: "LikeC4", format: "likec4", source: buildLikeC4Source(draft.nodes, draft.groups, edges, title) },
+      { id: "mermaid", label: "Mermaid", format: "mermaid", source: buildMermaidSource(draft.nodes, draft.groups, edges) },
       { id: "archify", label: "Archify", format: "archify", source: buildArchifySource(draft.nodes, edges, title, locale) },
     ],
     nodes: draft.nodes,
@@ -692,18 +690,55 @@ export function descriptorsToDependencyTypes(
     });
 }
 
+const MAX_SCHEMA_CACHE_SNAPSHOTS = 8;
+
+type SchemaSnapshot = Map<string, Record<string, unknown> | undefined>;
+
+function createSchemaCache() {
+  const snapshots = new Map<string, SchemaSnapshot>();
+  return {
+    getSnapshot(key: string): SchemaSnapshot {
+      let snapshot = snapshots.get(key);
+      if (snapshot) return snapshot;
+      if (snapshots.size >= MAX_SCHEMA_CACHE_SNAPSHOTS) {
+        const oldest = snapshots.keys().next().value;
+        if (oldest !== undefined) snapshots.delete(oldest);
+      }
+      snapshot = new Map();
+      snapshots.set(key, snapshot);
+      return snapshot;
+    },
+  };
+}
+
 async function loadSchemasByOp(
-  ops: { describeAll?: () => readonly OperationDescriptor[]; list: () => readonly string[]; describe: (name: string) => OperationDescriptor | undefined; invoke: (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown> },
+  context: Pick<OperationContext, "workspaceId" | "revision" | "signal" | "invoke">,
+  readableNames: ReadonlySet<string>,
   listOps: readonly OperationDescriptor[],
-  signal: AbortSignal,
+  cache: ReturnType<typeof createSchemaCache>,
 ): Promise<Map<string, Record<string, unknown> | undefined>> {
   const schemasByOp = new Map<string, Record<string, unknown> | undefined>();
+  const invoke = context.invoke;
+  if (!invoke) return schemasByOp;
+  const snapshot = cache.getSnapshot(`${context.workspaceId}\0${context.revision}`);
+  const missing: OperationDescriptor[] = [];
+  for (const op of listOps) {
+    const schemaOp = op.collection?.schemaOperation;
+    if (!schemaOp || !readableNames.has(schemaOp)) continue;
+    if (snapshot.has(schemaOp)) {
+      schemasByOp.set(op.name, snapshot.get(schemaOp));
+    } else {
+      missing.push(op);
+    }
+  }
   await Promise.all(
-    listOps.map(async (op) => {
+    missing.map(async (op) => {
       const schemaOp = op.collection?.schemaOperation;
       if (!schemaOp) return;
       try {
-        schemasByOp.set(op.name, asRecord(await ops.invoke(schemaOp, {}, signal)));
+        const parsed = asRecord(await invoke(schemaOp, {}, context.signal));
+        snapshot.set(schemaOp, parsed);
+        schemasByOp.set(op.name, parsed);
       } catch {
         // Skip individual schema failures without breaking the full diagram.
       }
@@ -712,32 +747,34 @@ async function loadSchemasByOp(
   return schemasByOp;
 }
 
-function buildOperationHandler(ops: Parameters<typeof loadSchemasByOp>[0], getTemplate: () => string | undefined) {
-  return async (input: unknown, context: { readonly signal: AbortSignal }) => {
+export function buildCatalogDependenciesHandler(getTemplate: () => string | undefined) {
+  const cache = createSchemaCache();
+  return async (input: unknown, context: OperationContext) => {
     const payload = (input ?? {}) as CatalogDependencyOptions;
     const locale = payload.locale === "en" ? "en" : "ru";
-    const descriptors = ops.describeAll
-      ? ops.describeAll()
-      : ops.list().map((name) => ops.describe(name)).filter((d): d is OperationDescriptor => d !== undefined);
+    const descriptors = context.describeWorkspaceReads?.() ?? [];
+    const readableNames = new Set(descriptors.map((op) => op.name));
     const listOps = descriptors.filter((op) => op.name.endsWith(".list") && op.collection !== undefined);
-    const schemasByOp = await loadSchemasByOp(ops, listOps, context.signal);
+    const schemasByOp = await loadSchemasByOp(context, readableNames, listOps, cache);
     const catalogConfig = (presetViews(getTemplate())?.catalog ?? {}) as CatalogPresetConfig;
-    return buildCatalogDependencyDiagram(descriptorsToDependencyTypes(descriptors, catalogConfig, locale, schemasByOp), payload);
+    return buildCatalogDependencyDiagram(
+      descriptorsToDependencyTypes(descriptors, catalogConfig, locale, schemasByOp),
+      payload,
+    );
   };
 }
 
 export const catalogDependenciesGrants = {
-  "catalog-dependencies": { read: [operationRegistry, operations], provide: [] },
+  "catalog-dependencies": { read: [operationRegistry], provide: [] },
 };
 
 export function createCatalogDependenciesPlugin(getTemplate: () => string | undefined): Plugin {
   const binding = { owner: "catalog-dependencies", prefix: "catalog" };
   return {
-    manifest: { id: binding.owner, version: "0.1.0", requires: [operationRegistry, operations], provides: [] },
+    manifest: { id: binding.owner, version: "0.1.0", requires: [operationRegistry], provides: [] },
     setup(ctx) {
       const registry = ctx.get(operationRegistry);
-      const ops = ctx.get(operations);
-      if (!registry || !ops) throw new Error("Catalog dependency services unavailable");
+      if (!registry) throw new Error("Catalog dependency services unavailable");
       const off = registry.register(
         {
           ...binding,
@@ -749,7 +786,7 @@ export function createCatalogDependenciesPlugin(getTemplate: () => string | unde
               scope: "workspace",
               mode: "read",
               inputSchema: catalogDependenciesInput,
-              handler: buildOperationHandler(ops, getTemplate),
+              handler: buildCatalogDependenciesHandler(getTemplate),
             },
           ],
         },

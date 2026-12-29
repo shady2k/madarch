@@ -145,7 +145,7 @@ function buildFetchInput(scopeKey: string, expandedKey: string, visibleKey: stri
     scope: scopeKey,
     expandedGroups: expandedKey ? expandedKey.split(",") : [],
     locale,
-    ...(visibleKey ? { visiblePrefixes: visibleKey.split(",") } : {}),
+    visiblePrefixes: visibleKey ? visibleKey.split(",") : [],
   };
 }
 
@@ -241,26 +241,25 @@ function useExpandedGroups(scopeKey: string) {
   return { expandedKey: useMemo(() => [...expandedGroups].sort().join(","), [expandedGroups]), toggleGroup };
 }
 
-function DiagramCanvas({
-  context,
-  response,
-  title,
-  activeEngine,
-  onEngineChange,
-  onActivate,
-}: {
+type DiagramCanvasProps = {
   readonly context: UiComponentContext;
   readonly response: ServerDiagramResponse;
   readonly title: string;
   readonly activeEngine: string;
   readonly onEngineChange: (engine: string) => void;
   readonly onActivate: (binding: ActivateBinding) => void;
-}): ReactElement | null {
+};
+
+function DiagramCanvas({ context, response, title, activeEngine, onEngineChange, onActivate }: DiagramCanvasProps): ReactElement | null {
   const fallback = response.engines[0];
   if (!fallback || response.nodes.length === 0) return null;
   const Frame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
   return (
-    <section className="flex min-h-[65vh] min-w-0 flex-1 flex-col gap-2" data-testid="catalog-dependency-diagram">
+    <section
+      className="flex min-h-[65vh] min-w-0 flex-1 flex-col gap-2"
+      data-testid="catalog-dependency-diagram"
+      data-state="ready"
+    >
       <SummaryLine context={context} summary={response.summary} />
       <div className="min-h-0 min-w-0 flex-1">
         <Frame
@@ -280,6 +279,16 @@ function DiagramCanvas({
   );
 }
 
+function placeholderState(error: boolean, loading: boolean, hasResponse: boolean): "error" | "loading" | "empty" {
+  if (error) return "error";
+  if (loading && !hasResponse) return "loading";
+  return "empty";
+}
+
+function isDiagramReady(error: boolean, response: ServerDiagramResponse | undefined): response is ServerDiagramResponse {
+  return Boolean(!error && response && response.nodes.length > 0 && response.engines[0]);
+}
+
 export function CatalogDependencySection(p: Props): ReactElement | null {
   const { context, scopeKey, allEntries, entries, onInspect } = p;
   const [activeEngine, setActiveEngine] = useState<string>("likec4");
@@ -292,8 +301,7 @@ export function CatalogDependencySection(p: Props): ReactElement | null {
     [response, toggleGroup, navigateToType],
   );
   if (context.hasReactComponent?.("ui.diagram-frame") !== true) return null;
-  const ready = !error && response && response.nodes.length > 0 && response.engines[0];
-  if (ready) {
+  if (isDiagramReady(error, response)) {
     return (
       <DiagramCanvas
         context={context}
@@ -306,7 +314,11 @@ export function CatalogDependencySection(p: Props): ReactElement | null {
     );
   }
   return (
-    <section className="flex min-w-0 flex-1 flex-col gap-2" data-testid="catalog-dependency-diagram">
+    <section
+      className="flex min-w-0 flex-1 flex-col gap-2"
+      data-testid="catalog-dependency-diagram"
+      data-state={placeholderState(error, loading, Boolean(response))}
+    >
       <EmptyOrStatus context={context} error={error} loading={loading && !response} />
     </section>
   );
