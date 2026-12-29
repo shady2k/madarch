@@ -200,7 +200,7 @@ function RelationRows({ context, items, badge, list }: RelationRowsProps) {
           <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
             <a
               href={targetHref({ kind: "object", ref: rel.target })}
-              className="border-b-0 text-ink hover:underline underline-offset-2 [overflow-wrap:anywhere]"
+              className="min-w-0 border-b-0 text-ink hover:underline underline-offset-2 [overflow-wrap:anywhere]"
             >
               {rel.label}
             </a>
