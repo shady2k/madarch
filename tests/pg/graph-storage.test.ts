@@ -869,3 +869,51 @@ void test("postgres idPrefix lookup uses the C-collated B-tree range index under
     });
   });
 });
+
+async function seedObservedGraph(graphId: string, signal: AbortSignal) {
+  await withStorage("graph_observe_seed", 1, async (store) => {
+    const result = await store.transaction(signal, async (tx) => {
+      await tx.query(
+        `INSERT INTO madarch_graph_justifications (graph_id,id,fact,valid_from)
+          SELECT $1, 'node:' || id, jsonb_build_object('kind','node','value',jsonb_build_object(
+            'id',id,'entityType',CASE WHEN i = 13000 THEN 'private' ELSE 'item' END,
+            'fields',jsonb_build_object('path','./src/example.ts','body','Needle ' || i,'flag',true),
+            'evidence',jsonb_build_object('verifiedAt','2026-01-01T00:00:00Z','commitSha','test'))),
+            '2026-01-01T00:00:00Z'
+          FROM generate_series(1,13000) AS i CROSS JOIN LATERAL (SELECT lpad(i::text,5,'0') AS id) ids`,
+        [graphId],
+      );
+    });
+    assert.equal(result.outcome, "committed");
+  });
+}
+
+void test("Postgres observes 13,000 nodes without returning their bodies and pages scoped search", async () => {
+  const sc = scope(`observed_${crypto.randomUUID()}`);
+  const signal = NO_ABORT();
+  await withGraph("graph_observe", 2, async (g) => {
+    await seedObservedGraph(sc.graphId, signal);
+    const start = performance.now();
+    const observation = await g.observe?.(sc, ["item"], signal);
+    const elapsed = performance.now() - start;
+    assert.deepEqual(observation?.types, [
+      { type: "item", count: 12999, fields: ["entityType", "evidence", "fields", "id"], kinds: [] },
+    ]);
+    assert.deepEqual(observation.freshness, { verifiedAt: "2026-01-01T00:00:00Z", commitSha: "test" });
+    assert.ok(elapsed < 1000, `observe: ${elapsed.toFixed(2)} ms`);
+    console.info(`Graph observation: ${elapsed.toFixed(2)} ms`);
+    const filter = { allowed: ["item"], type: "item", path: "src", fields: { flag: true }, query: "needle", limit: 2 };
+    const first = await g.search?.(sc, filter, signal);
+    assert.equal(first?.total, 12999);
+    assert.deepEqual(
+      first.items.map(({ id }) => id),
+      ["node:00001", "node:00002"],
+    );
+    const next = await g.search?.(sc, { ...filter, after: "00002" }, signal);
+    assert.ok(next);
+    assert.deepEqual(
+      next.items.map(({ id }) => id),
+      ["node:00003", "node:00004"],
+    );
+  });
+});

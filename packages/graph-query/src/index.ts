@@ -1,5 +1,5 @@
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
-import type { Page, Query, Scope } from "@madarch/contract-graph";
+import type { GraphObservation, GraphSearch, GraphSearchPage, Page, Query, Scope } from "@madarch/contract-graph";
 import {
   batchSchema,
   emptySchema,
@@ -10,7 +10,7 @@ import {
 } from "./graph-query.operation-schemas.ts";
 import { DEFAULT_SHOW_LIMIT, MAX_SHOW_LIMIT, readText, schemaFor, showNode } from "./inspect.ts";
 import { batchGet, neighborEdges, pathMatches, type BatchInput, type NeighborsInput } from "./navigation.ts";
-import { record, snapshotOf, summary, type Snapshot } from "./snapshot.ts";
+import { record, snapshotOf, summary, type Entry, type Snapshot } from "./snapshot.ts";
 interface CursorStore {
   resolve(query: Query, scope: Scope): Query;
   save(page: Page, scope: Scope, signal: AbortSignal): Page;
@@ -20,7 +20,12 @@ interface Access {
   readonly scope: Scope;
   readonly signal: AbortSignal;
 }
-type Load = (context: OperationContext, target?: string) => Promise<Access>;
+export type Lookup = {
+  readonly ids: readonly string[];
+  readonly depth?: number;
+  readonly direction?: "in" | "out" | "both";
+};
+type Load = (context: OperationContext, lookup?: Lookup) => Promise<Access>;
 type SearchInput = {
   query?: string;
   path?: string;
@@ -95,6 +100,15 @@ function snippet(text: string, query: string): string {
   const fragment = text.slice(start, start + 120);
   return (start ? "…" : "") + fragment + (start + fragment.length < text.length ? "…" : "");
 }
+function searchItem(node: Entry, text: string | undefined, query: string) {
+  const item = summary(node);
+  return { ...item, snippet: snippet(text ?? String(item.title), query) };
+}
+function searchText(data: Readonly<Record<string, unknown>>, query: string) {
+  return Object.values(data).find(
+    (value): value is string => typeof value === "string" && value.toLowerCase().includes(query),
+  );
+}
 function matches(snapshot: Snapshot, input: SearchInput) {
   const query = input.query?.toLowerCase() ?? "";
   const filters = Object.entries(input.fields ?? {});
@@ -104,28 +118,89 @@ function matches(snapshot: Snapshot, input: SearchInput) {
     const data = { ...record(node.fields.fields), ...node.fields };
     if (!pathMatches(input.path, data.path, node.evidence.path)) return [];
     if (!filters.every(([key, expected]) => Object.hasOwn(data, key) && data[key] === expected)) return [];
-    const values = Object.values(data).filter((value): value is string => typeof value === "string");
-    const matching = values.find((value) => value.toLowerCase().includes(query));
+    const matching = searchText(data, query);
     if (query && matching === undefined) return [];
-    return [{ ...item, snippet: snippet(matching ?? String(item.title), query) }];
+    return [searchItem(node, matching, query)];
   });
 }
 const compareId = (a: string, b: string): number => (a < b ? -1 : Number(a !== b));
 
-function continuation(access: Access, cursor: string | undefined, filter: unknown, cursors: CursorStore) {
+function continuation(
+  access: Omit<Access, "snapshot">,
+  cursor: string | undefined,
+  filter: unknown,
+  cursors: CursorStore,
+) {
   const token = cursors.resolve(cursor === undefined ? {} : { cursor }, access.scope).cursor;
   const prefix = JSON.stringify(filter) + ":";
   if (token !== undefined && !token.startsWith(prefix)) throw new Error("Invalid cursor");
   return { prefix, after: token?.slice(prefix.length) };
 }
 
-function search(access: Access, input: SearchInput, cursors: CursorStore) {
-  const { cursor, query, type, fields, path } = input;
+function searchFilter(input: SearchInput) {
+  const { query, type, fields, path } = input;
   const filter = [query, type, Object.entries(fields ?? {}).sort(([a], [b]) => a.localeCompare(b))];
   if (path !== undefined) filter.push(path);
-  const page = paginate(access, matches(access.snapshot, input), cursor, filter, input.limit ?? 20, cursors);
-  const { hasMore, ...result } = page;
-  return { ...result, count: page.items.length, coverage: hasMore ? "partial" : "complete" };
+  return filter;
+}
+function searchResult(page: Page, total: number, more: boolean) {
+  return { ...page, total, count: page.items.length, coverage: more ? "partial" : "complete" };
+}
+interface ReadSource {
+  access(context: OperationContext): Omit<Access, "snapshot">;
+  observe(context: OperationContext): Promise<GraphObservation | undefined>;
+  search(context: OperationContext, query: GraphSearch): Promise<GraphSearchPage | undefined>;
+}
+function renderSearchPage(page: GraphSearchPage, input: SearchInput) {
+  const snapshot = snapshotOf(page.items);
+  const query = input.query?.toLowerCase() ?? "";
+  const items = [...snapshot.nodes.values()].map((node) =>
+    searchItem(node, searchText({ ...record(node.fields.fields), ...node.fields }, query), query),
+  );
+  return { snapshot, items, total: page.total };
+}
+async function fallbackSearch(load: Load, context: OperationContext, input: SearchInput, after?: string) {
+  const { snapshot } = await load(context);
+  const found = matches(snapshot, input);
+  const items = found.filter((item) => after === undefined || compareId(String(item.id), after) > 0);
+  items.sort((a, b) => compareId(String(a.id), String(b.id)));
+  return { snapshot, items, total: found.length };
+}
+function saveSearch(
+  access: Omit<Access, "snapshot">,
+  cursors: CursorStore,
+  prefix: string,
+  limit: number,
+  result: ReturnType<typeof renderSearchPage>,
+) {
+  const items = result.items.slice(0, limit);
+  const last = items.at(-1);
+  const more = result.items.length > items.length;
+  const saved = cursors.save(
+    { items, ...(more && last ? { cursor: `${prefix}${String(last.id)}` } : {}) },
+    access.scope,
+    access.signal,
+  );
+  return { ...searchResult(saved, result.total, more), freshness: freshness(result.snapshot) };
+}
+function searchOperation(load: Load, cursors: CursorStore, source?: ReadSource): OperationSpec {
+  const op = readOp<SearchInput>(load, READS.search, searchSchema, () => ({}));
+  return {
+    ...op,
+    async handler(raw, context) {
+      const { cursor, ...input } = raw as SearchInput;
+      const limit = input.limit ?? 20;
+      const access = source?.access(context) ?? (await load(context));
+      const { prefix, after } = continuation(access, cursor, searchFilter(input), cursors);
+      const page = await source?.search(context, {
+        ...input,
+        limit: limit + 1,
+        ...(after === undefined ? {} : { after }),
+      });
+      const result = page ? renderSearchPage(page, input) : await fallbackSearch(load, context, input, after);
+      return saveSearch(access, cursors, prefix, limit, result);
+    },
+  };
 }
 
 function paginate(
@@ -184,7 +259,7 @@ function readOp<T>(
   { name, description, locales }: ReadMeta,
   inputSchema: OperationSpec["inputSchema"],
   run: (access: Access, input: T) => object,
-  opts?: { parse?: (input: unknown) => T; validate?: (input: unknown) => boolean; target?: (input: T) => string },
+  opts?: { parse?: (input: unknown) => T; validate?: (input: unknown) => boolean; target?: (input: T) => Lookup },
 ): OperationSpec {
   return Object.freeze({
     name,
@@ -225,32 +300,12 @@ function validTextLines(raw: unknown): boolean {
   const value = raw as { lineStart?: number; lineEnd?: number; columnStart?: number };
   return value.lineEnd === undefined || value.lineEnd >= (value.lineStart ?? 1);
 }
-function showOperation(load: Load): OperationSpec {
-  const operation = readOp(load, READS.show, showSchema, ({ snapshot }, input) => showNode(snapshot, input), {
-    parse: normalizeShow,
-  });
-  return Object.freeze({
-    ...operation,
-    async handler(raw: unknown, context: OperationContext) {
-      const input = normalizeShow(raw);
-      if (
-        input.depth === undefined &&
-        !input.include.some((section) => section === "edges" || section === "backlinks")
-      ) {
-        const { snapshot } = await load(context, input.id);
-        if (snapshot.nodes.has(input.id)) return { ...showNode(snapshot, input), freshness: freshness(snapshot) };
-      }
-      const { snapshot } = await load(context);
-      return { ...showNode(snapshot, input), freshness: freshness(snapshot) };
-    },
-  });
-}
-export function progressiveReads(load: Load, cursors: CursorStore): OperationSpec[] {
-  return [
-    readOp(load, READS.schema, emptySchema, ({ snapshot }) => schemaFor(snapshot)),
-    readOp<SearchInput>(load, READS.search, searchSchema, (access, input) => search(access, input, cursors)),
-    showOperation(load),
-    readOp<NeighborsInput>(load, READS.neighbors, neighborsSchema, (access, input) => {
+function neighborsOperation(load: Load, cursors: CursorStore) {
+  return readOp<NeighborsInput>(
+    load,
+    READS.neighbors,
+    neighborsSchema,
+    (access, input) => {
       const {
         id,
         direction = "both",
@@ -270,14 +325,38 @@ export function progressiveReads(load: Load, cursors: CursorStore): OperationSpe
       ];
       const edges = neighborEdges(access.snapshot, input);
       return { status: edges ? "found" : "unknown", ...paginate(access, edges ?? [], cursor, filter, limit, cursors) };
+    },
+    { target: (input) => ({ ids: [input.id], depth: 1, direction: input.direction ?? "both" }) },
+  );
+}
+export function progressiveReads(load: Load, cursors: CursorStore, source?: ReadSource): OperationSpec[] {
+  const schema = readOp(load, READS.schema, emptySchema, ({ snapshot }) => schemaFor(snapshot));
+  return [
+    {
+      ...schema,
+      async handler(input, context) {
+        return (await source?.observe(context)) ?? schema.handler(input, context);
+      },
+    },
+    searchOperation(load, cursors, source),
+    readOp(load, READS.show, showSchema, ({ snapshot }, input) => showNode(snapshot, input), {
+      parse: normalizeShow,
+      target: (input) => ({
+        ids: [input.id],
+        depth: input.depth ?? Number(input.include.some((section) => section === "edges" || section === "backlinks")),
+        direction: input.include.includes("edges") || input.include.includes("backlinks") ? "both" : input.direction,
+      }),
     }),
-    readOp<BatchInput>(load, READS.batch, batchSchema, ({ snapshot }, input) => batchGet(snapshot, input)),
+    neighborsOperation(load, cursors),
+    readOp<BatchInput>(load, READS.batch, batchSchema, ({ snapshot }, input) => batchGet(snapshot, input), {
+      target: (input) => ({ ids: input.ids }),
+    }),
     readOp(load, READS.text, textSchema, ({ snapshot }, input) => readText(snapshot, input), {
       parse: normalizeText,
       validate: validTextLines,
-      target: (input) => input.id,
+      target: (input) => ({ ids: [input.id] }),
     }),
   ];
 }
 
-export { snapshotOf };
+export { findNode, snapshotOf } from "./snapshot.ts";

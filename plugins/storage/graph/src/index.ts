@@ -1,4 +1,10 @@
-import { graphStorage, type GraphStorage, type GraphTransaction, type Justification } from "@madarch/contract-graph";
+import {
+  graphStorage,
+  type GraphObservation,
+  type GraphStorage,
+  type GraphTransaction,
+  type Justification,
+} from "@madarch/contract-graph";
 import { MigrationChecksumMismatchError, storage, type Storage } from "@madarch/contract-storage";
 import { platformEvents, queue, type PlatformEvents, type Queue } from "@madarch/contract-queue";
 import type { Plugin } from "@madarch/plugin-api";
@@ -218,8 +224,8 @@ function readUntypedNodes(
   fields: Parameters<NonNullable<GraphStorage["readNodes"]>>[3],
 ) {
   const key = fields?.[0];
-  return fields?.length === 1 && key && ["id", "key", "identifier"].includes(key.field) && !key.ignoreCase
-    ? read(signal, SQL.SELECT_NODES_BY_KEY, [scope.graphId, key.value.trim(), key.field])
+  return fields?.length === 1 && key && SQL.isIdentityField(key.field) && !key.ignoreCase
+    ? read(signal, SQL.selectNodeIdentity(key.field), [scope.graphId, key.value.trim()])
     : createSnapshotReader(svc)(scope, signal);
 }
 function prefixUpperBound(prefix: string): string | null {
@@ -231,6 +237,47 @@ function prefixUpperBound(prefix: string): string | null {
     return chars.slice(0, i).join("") + String.fromCodePoint(next);
   }
   return null;
+}
+const permittedTypes = (types: readonly string[] | undefined) => (!types || types.includes("*") ? null : [...types]);
+function searchParams(graphId: string, input: Parameters<NonNullable<GraphStorage["search"]>>[1]) {
+  const { type = null, fields = {}, query = "", path, after = null, allowed, limit } = input;
+  const root = path?.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "") ?? null;
+  return [
+    graphId,
+    new Date().toISOString(),
+    permittedTypes(allowed),
+    type,
+    JSON.stringify(fields),
+    query.toLowerCase(),
+    root,
+    after,
+    limit,
+  ];
+}
+function progressiveQueries(svc: Storage): Pick<GraphStorage, "observe" | "search"> {
+  return {
+    async observe({ graphId }, allowed, signal) {
+      const [row] = await query(svc, signal, SQL.OBSERVE_GRAPH, [
+        graphId,
+        new Date().toISOString(),
+        permittedTypes(allowed),
+      ]);
+      if (!row || !Array.isArray(row.types) || !Array.isArray(row.relations))
+        throw new Error("Invalid graph observation");
+      return {
+        types: row.types as GraphObservation["types"],
+        relations: row.relations,
+        freshness: {
+          verifiedAt: typeof row.verified_at === "string" ? row.verified_at : null,
+          commitSha: typeof row.commit_sha === "string" ? row.commit_sha : null,
+        },
+      };
+    },
+    search: async ({ graphId }, input, signal) => {
+      const rows = await query(svc, signal, SQL.SEARCH_GRAPH, searchParams(graphId, input));
+      return { total: Number(rows[0]?.total ?? 0), items: rows.filter((row) => row.id !== null).map(toJustification) };
+    },
+  };
 }
 function createPgGraphStorage(
   svc: Storage,
@@ -253,6 +300,7 @@ function createPgGraphStorage(
     },
     read: createSnapshotReader(svc),
     ...countMethods(svc),
+    ...progressiveQueries(svc),
     readNodes: nodeReader(svc, readTx),
     readNodePage: (scope, q, at, signal) =>
       runNodePageQuery(
@@ -264,7 +312,7 @@ function createPgGraphStorage(
         SQL_DATE,
         signal,
       ),
-    readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_EDGES, [graphId, endpointId]),
+    readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_ENDPOINT_EDGES, [graphId, endpointId]),
     getByIds: (scope, ids, signal) =>
       ids.length ? readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]) : Promise.resolve([]),
     getByIdPrefix: (scope, prefix, signal, page) => {
@@ -307,6 +355,7 @@ export function createPostgresGraphStorage(
       await run(SQL.REVISION_MIGRATION_ID, SQL.REVISION_MIGRATION_CHECKSUM, SQL.REVISION_DDL);
       await run(SQL.LOOKUP_INDEX_MIGRATION_ID, SQL.LOOKUP_INDEX_MIGRATION_CHECKSUM, SQL.LOOKUP_DDL);
       await run(SQL.ID_PREFIX_INDEX_MIGRATION_ID, SQL.ID_PREFIX_INDEX_MIGRATION_CHECKSUM, SQL.ID_PREFIX_INDEX_DDL);
+      await run(SQL.IDENTITY_INDEX_MIGRATION_ID, SQL.IDENTITY_INDEX_MIGRATION_CHECKSUM, SQL.IDENTITY_INDEX_DDL);
     } catch (error) {
       throw migrationFailed(error);
     }

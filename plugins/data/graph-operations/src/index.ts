@@ -23,7 +23,7 @@ import {
 } from "@madarch/contract-operations";
 import { z } from "zod";
 import { CursorStore, type CursorChange } from "./cursors.ts";
-import { progressiveReads, snapshotOf } from "@madarch/graph-query";
+import { findNode, progressiveReads, snapshotOf, type Lookup } from "@madarch/graph-query";
 import {
   evidenceBatchSchema,
   countsSchema,
@@ -343,28 +343,85 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
   };
   return { runtime, stop };
 }
-async function readAliases(target: string, read: (query: Query) => Promise<ReturnType<typeof snapshotOf>>) {
-  const byId = await read({ nodeFields: [{ field: "id", value: target }] });
-  if (byId.nodes.has(target)) return byId;
-  const [keys, identifiers] = await Promise.all(
-    ["key", "identifier"].map((field) => read({ nodeFields: [{ field, value: target }] })),
-  );
-  if (!keys || !identifiers) throw new Error("Incomplete alias lookup");
-  return { nodes: new Map([...identifiers.nodes, ...keys.nodes]), edges: keys.edges };
+type Snapshot = ReturnType<typeof snapshotOf>;
+type ReadSnapshot = (query: Query, withEdges?: boolean) => Promise<Snapshot>;
+async function resolveNodes(ids: readonly string[], read: ReadSnapshot) {
+  if (!ids.length) return snapshotOf([]);
+  const snapshot = await read({ ids: ids.map((id) => `node:${id}`) });
+  const missing = [...new Set(ids)].filter((id) => !snapshot.nodes.has(id));
+  for (const id of missing) {
+    const direct = await read({ nodeFields: [{ field: "id", value: id }] });
+    const node = direct.nodes.get(id);
+    if (node) {
+      snapshot.nodes.set(id, node);
+      continue;
+    }
+    for (const field of ["key", "identifier"]) {
+      const aliases = await read({ nodeFields: [{ field, value: id }] });
+      for (const [key, alias] of aliases.nodes) snapshot.nodes.set(key, alias);
+    }
+  }
+  return snapshot;
+}
+function edgeTarget(fields: Readonly<Record<string, unknown>>, id: string, direction: Lookup["direction"]) {
+  if (id === fields.fromId && direction !== "in") return String(fields.toId);
+  if (id === fields.toId && direction !== "out") return String(fields.fromId);
+  return undefined;
+}
+async function expandFrontier(
+  snapshot: Snapshot,
+  frontier: readonly string[],
+  direction: Lookup["direction"],
+  read: ReadSnapshot,
+) {
+  const next = new Set<string>();
+  for (const id of frontier) {
+    const { edges } = await read({ edgeEndpointId: id }, true);
+    for (const [key, edge] of edges) {
+      const target = edgeTarget(edge.fields, id, direction);
+      if (target === undefined) continue;
+      snapshot.edges.set(key, edge);
+      next.add(target);
+    }
+  }
+  const ids = [...next].filter((id) => !snapshot.nodes.has(id));
+  const nodes = await resolveNodes(ids, read);
+  for (const [id, node] of nodes.nodes) {
+    if (next.has(id)) snapshot.nodes.set(id, node);
+  }
+  return next;
+}
+async function expandLookup(snapshot: Snapshot, lookup: Lookup, read: ReadSnapshot) {
+  if (!lookup.depth) return;
+  const node = findNode(snapshot, lookup.ids[0] ?? "");
+  if (!node) return;
+  const visited = new Set<string>();
+  let frontier = [String(node.fields.id)];
+  for (let depth = 0; depth < lookup.depth && frontier.length; depth++) {
+    for (const id of frontier) visited.add(id);
+    const next = await expandFrontier(snapshot, frontier, lookup.direction, read);
+    frontier = [...next].filter((id) => !visited.has(id) && snapshot.nodes.has(id));
+  }
 }
 function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
-  return async (context: OperationContext, target?: string) => {
+  return async (context: OperationContext, lookup?: Lookup) => {
     const { scope, signal } = readAccess(rt, context);
-    const read = async (query: Query) => {
-      const items = await readAllItems(rt.backend, scope, { ...query, includeJustifications: true }, signal);
-      return snapshotOf(items, context.principal.types);
-    };
-    const snapshot = await read(target === undefined ? {} : { ids: [`node:${target}`] });
-    return {
-      snapshot: target !== undefined && !snapshot.nodes.has(target) ? await readAliases(target, read) : snapshot,
-      scope,
-      signal,
-    };
+    const asOf = new Date().toISOString();
+    const types = context.principal.types;
+    const read: ReadSnapshot = async (query, withEdges) =>
+      snapshotOf(
+        await readAllItems(rt.backend, scope, { ...query, asOf, includeJustifications: true }, signal),
+        withEdges ? undefined : types,
+      );
+    const snapshot = lookup ? await resolveNodes(lookup.ids, read) : await read({});
+    if (lookup) await expandLookup(snapshot, lookup, read);
+    if (types && !types.includes("*")) {
+      for (const [id, { fields }] of snapshot.edges) {
+        if (!snapshot.nodes.has(String(fields.fromId)) || !snapshot.nodes.has(String(fields.toId)))
+          snapshot.edges.delete(id);
+      }
+    }
+    return { snapshot, scope, signal };
   };
 }
 function setupGraphOperations(
@@ -382,7 +439,18 @@ function setupGraphOperations(
   }
   const { runtime: rt, stop } = wireRuntime(backend, options, maxCursors);
   ctx.effect(() => stop);
-  const reads = progressiveReads(snapshotLoader(rt), rt.searchCursors);
+  const reads = progressiveReads(snapshotLoader(rt), rt.searchCursors, {
+    access: (context) => readAccess(rt, context),
+    observe: async (context) => {
+      const { scope, signal } = readAccess(rt, context);
+      return rt.backend.observe?.(scope, context.principal.types, signal);
+    },
+    search: async (context, query) => {
+      const { scope, signal } = readAccess(rt, context);
+      const allowed = context.principal.types;
+      return rt.backend.search?.(scope, { ...query, ...(allowed === undefined ? {} : { allowed }) }, signal);
+    },
+  });
   const ops = Object.freeze([
     buildReadOp(rt),
     buildCountsOp(rt),
