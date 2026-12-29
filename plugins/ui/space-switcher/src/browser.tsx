@@ -206,7 +206,7 @@ export default function SpaceSwitcherComponent({
   const raw = (props ?? context.props ?? {}) as UiSpaceSwitcherProps;
   const spaces = resolveSpaces(context, raw);
   const workspaceName = useWorkspaceName(context);
-  const canManage = !Array.isArray(raw.spaces) && context.operations.some((op) => op.name === "workspace.open");
+  const canManage = context.operations.some((op) => op.name === "workspace.open");
   const wsList = useWorkspaceList(context, canManage);
   const labelText = strProp(raw, "label", t("space"));
   const allLabel = workspaceName ?? strProp(raw, "allLabel", t("all-spaces"));
