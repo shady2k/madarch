@@ -110,13 +110,16 @@ const NODES: Readonly<Record<string, string>> = {
 };
 
 const flush = () => new Promise((r) => setTimeout(r, 20));
-async function mountEvents(invoke: UiComponentContext["invoke"]): Promise<HTMLElement> {
+async function mountEvents(
+  invoke: UiComponentContext["invoke"],
+  operations: UiComponentContext["operations"] = OPS,
+): Promise<HTMLElement> {
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
     el = mountReactComponent(EventsView, {
       instanceId: "ev-format",
       componentId: "page.events",
-      operations: OPS,
+      operations,
       invoke,
       signal: new AbortController().signal,
       renderBlock: () => document.createElement("div"),
@@ -290,7 +293,7 @@ const resultVariant = (row: Element): string | null =>
 function checkReceiptRow(row: Element): void {
   assert.equal(cellText(row, 3), "Запись");
   assert.equal(resultVariant(row), "code");
-  assert.equal(cellText(row, 6), "55 мс");
+  assert.equal(cellText(row, 7), "55 мс");
   assert.doesNotMatch(cellText(row, 1), /\./);
 }
 
@@ -299,7 +302,8 @@ function checkAuthRow(row: Element): void {
   assert.equal(resultVariant(row), "attention");
   assert.equal(cellText(row, 4), "—");
   assert.equal(cellText(row, 5), "—");
-  assert.equal(cellText(row, 6), "не измерено");
+  assert.equal(cellText(row, 6), "—");
+  assert.equal(cellText(row, 7), "не измерено");
 }
 
 void test("Event rows use compact time, rounded durations and outcome-specific results", async () => {
@@ -576,6 +580,119 @@ void test("EventsView formats relation events using canonical relation and catal
     ]);
     assert.doesNotMatch(el.textContent, /Название недоступно/);
     el.remove();
+  } finally {
+    document.body.innerHTML = "";
+    installLocalization(prior);
+    document.documentElement.lang = lang;
+    if (pref === null) localStorage.removeItem("madarch.language");
+    else localStorage.setItem("madarch.language", pref);
+  }
+});
+
+const AUTOMATION_TEST_ITEMS = [
+  {
+    seq: 10,
+    id: "automation-queued:run-manual",
+    topic: "automation.queued",
+    entityType: "automation.run",
+    entityId: "run-manual",
+    summary: "Fill from sources",
+    occurredAt: "2026-12-29T12:00:00Z",
+    audit: {
+      actor: { kind: "automation", id: "fill-from-sources", name: "Fill from sources" },
+      via: "automation:manual",
+      causedBy: { eventId: "ev-root", actor: { kind: "user", id: "local", name: "local" }, via: "web" },
+      runId: "run-manual",
+    },
+    payload: { ruleId: "fill-from-sources" },
+  },
+  {
+    seq: 9,
+    id: "automation-queued:run-schedule",
+    topic: "automation.queued",
+    entityType: "automation.run",
+    entityId: "run-schedule",
+    summary: "Fill from sources",
+    occurredAt: "2026-12-29T11:00:00Z",
+    audit: {
+      actor: { kind: "automation", id: "fill-from-sources", name: "Fill from sources" },
+      via: "automation:schedule",
+      runId: "run-schedule",
+    },
+    payload: { ruleId: "fill-from-sources" },
+  },
+];
+
+const automationTestInvoke: UiComponentContext["invoke"] = (name) => {
+  if (name === "events.list") return Promise.resolve({ items: AUTOMATION_TEST_ITEMS });
+  if (name === "events.catalog") {
+    return Promise.resolve({
+      items: [
+        {
+          topic: "automation.queued",
+          owner: "automation-storage-postgres",
+          triggerable: false,
+          locales: { en: { title: "Automation queued" }, ru: { title: "Автоматизация поставлена в очередь" } },
+        },
+      ],
+    });
+  }
+  if (name === "automation.rule.list") {
+    return Promise.resolve({
+      items: [
+        {
+          ruleId: "fill-from-sources",
+          name: "Fill from sources",
+          titles: { en: "Fill from sources", ru: "Заполнение из источников" },
+        },
+      ],
+    });
+  }
+  return Promise.resolve({ items: [] });
+};
+
+function assertAutomationRows(
+  el: HTMLElement,
+  title: string,
+  executor: string,
+  manualCausedBy: string,
+  scheduleCausedBy: string,
+) {
+  const rows = el.querySelectorAll('[data-testid="event-row"]');
+  assert.equal(rows.length, 2);
+  const [first, second] = rows;
+  assert.ok(first && second);
+  assert.equal(first.querySelector("td:nth-child(2) > div > div > :first-child")?.textContent, title);
+  assert.equal(first.querySelector("td:nth-child(4)")?.textContent, executor);
+  assert.equal(first.querySelector("td:nth-child(5)")?.textContent, manualCausedBy);
+  assert.equal(second.querySelector("td:nth-child(4)")?.textContent, executor);
+  assert.equal(second.querySelector("td:nth-child(5)")?.textContent, scheduleCausedBy);
+}
+
+void test("EventsView splits executor and causedBy columns with localized automation labels on RU and EN", async () => {
+  const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
+  const ops = [
+    ...OPS,
+    { name: "automation.rule.list", owner: "automation-operations", description: "List automation rules" },
+  ];
+  try {
+    localStorage.setItem("madarch.language", "ru");
+    await bootLocalization({});
+    const ruEl = await mountEvents(automationTestInvoke, ops);
+    assertAutomationRows(
+      ruEl,
+      "Заполнение из источников",
+      "Автоматизация «Заполнение из источников»",
+      "Локальный владелец",
+      "—",
+    );
+    assert.ok(!ruEl.textContent.includes("Fill from sources"));
+    ruEl.remove();
+    localStorage.setItem("madarch.language", "en");
+    await bootLocalization({});
+    const enEl = await mountEvents(automationTestInvoke, ops);
+    assertAutomationRows(enEl, "Fill from sources", "Automation “Fill from sources”", "Local owner", "—");
+    enEl.remove();
   } finally {
     document.body.innerHTML = "";
     installLocalization(prior);

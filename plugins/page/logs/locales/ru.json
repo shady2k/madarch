@@ -31,6 +31,7 @@
   "actor-local": "Локально",
   "actor-translation": "Система перевода",
   "actor-local-owner": "Локальный владелец",
+  "actor-automation-typed": "Автоматизация «{{name}}»",
   "cause-event": "Причина",
   "entity-automation-run": "Запуск автоматизации",
   "loading": "Загрузка событий…",
@@ -41,7 +42,8 @@
   "column-time": "Дата и время",
   "column-event": "Событие",
   "column-result": "Результат",
-  "column-author": "Инициатор",
+  "column-author": "Исполнитель",
+  "column-caused-by": "По поручению",
   "column-via": "Способ запуска",
   "events-more-error": "Не удалось загрузить ещё события. Попробуйте снова.",
   "filters": "Фильтры",
@@ -145,7 +147,8 @@
   "trace-reason-not-receipt": "Трасса записывается только для чеков операций (operation.receipt).",
   "trace-reason-no-link": "В чеке операции нет идентификатора спана или трассы — запись трассы не привязана к событию.",
   "trace-reason-empty-buffer": "Буфер трасс не содержит спанов для этой операции: они могли быть вытеснены из ограниченного буфера или ещё не записаны.",
-  "kpi-author": "Автор",
+  "kpi-author": "Исполнитель",
+  "kpi-caused-by": "По поручению: {{name}}",
   "kpi-via": "Способ запуска",
   "kpi-time": "Время"
 }

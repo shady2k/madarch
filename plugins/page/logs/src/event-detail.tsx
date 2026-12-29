@@ -19,7 +19,7 @@ import {
   type UiTypographyProps,
   type TraceTreeProps,
 } from "@madarch/contract-ui";
-import { toFeedItem, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
+import { toFeedItem, type AutomationTitles, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
 import { asRows } from "./feed-types.ts";
 import { parseReceipt } from "./receipt.ts";
 import {
@@ -152,16 +152,23 @@ function tabKeyOf(context: UiComponentContext): string | undefined {
 
 function KpiCards({ context, item, event }: { context: UiComponentContext; item: FeedItem; event: EventItem }) {
   const Card = context.component("ui.card");
+  const causedBy = item.causedBy !== "—" ? t("kpi-caused-by", { name: item.causedBy }) : undefined;
   const cards = [
-    [t("column-duration"), item.duration ?? t("not-measured")],
-    [t("kpi-author"), item.author || t("not-measured")],
-    [t("kpi-via"), item.via || t("via-unknown")],
-    [t("kpi-time"), preciseTime(event.occurredAt) ?? item.time],
-  ] as const;
+    { label: t("column-duration"), value: item.duration ?? t("not-measured") },
+    { label: t("kpi-author"), value: item.author || t("not-measured"), note: causedBy },
+    { label: t("kpi-via"), value: item.via || t("via-unknown") },
+    { label: t("kpi-time"), value: preciseTime(event.occurredAt) ?? item.time },
+  ];
   return (
     <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" data-testid="event-kpi">
-      {cards.map(([label, value]) => (
-        <Card key={label} variant="tile" title={label} description={value} />
+      {cards.map(({ label, value, note }) => (
+        <Card
+          key={label}
+          variant="tile"
+          title={label}
+          description={value}
+          {...(note ? { content: <span className="text-caption text-secondary">{note}</span> } : {})}
+        />
       ))}
     </div>
   );
@@ -281,8 +288,23 @@ function principalRow(event: EventItem, context: UiComponentContext): Definition
   };
 }
 
-function identityRows(event: EventItem, context: UiComponentContext): DefinitionRow[] {
-  const rows: DefinitionRow[] = [];
+function actorRowValue(event: EventItem, context: UiComponentContext, item: FeedItem): ReactNode {
+  const actor = event.audit?.actor;
+  if (!actor) return item.author;
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      <span>{item.author}</span>
+      <PrincipalPill context={context} value={actor.kind} />
+      <PrincipalPill context={context} value={actor.kind + ":" + actor.id} />
+    </span>
+  );
+}
+
+function identityRows(event: EventItem, context: UiComponentContext, item: FeedItem): DefinitionRow[] {
+  const rows: DefinitionRow[] = [
+    { id: "actor", label: t("column-author"), value: actorRowValue(event, context, item) },
+    { id: "caused-by", label: t("column-caused-by"), value: item.causedBy },
+  ];
   if (event.workspaceId) {
     rows.push({
       id: "workspace",
@@ -316,15 +338,17 @@ function payloadRows(event: EventItem, payload: Record<string, unknown>): Defini
 function ReceiptContext({
   context,
   event,
+  item,
   payload,
 }: {
   context: UiComponentContext;
   event: EventItem;
+  item: FeedItem;
   payload: Record<string, unknown>;
 }) {
   const List = context.component<UiDefinitionListProps>("ui.definition-list");
   const Button = context.component<UiButtonProps>("ui.button");
-  const rows = [...identityRows(event, context), ...payloadRows(event, payload)];
+  const rows = [...identityRows(event, context, item), ...payloadRows(event, payload)];
   const showSpan = typeof payload.spanId === "string" && context.operations.some(({ name }) => name === "events.trace");
   return (
     <>
@@ -367,10 +391,12 @@ function RequestCard({
 function ContextCard({
   context,
   event,
+  item,
   payload,
 }: {
   context: UiComponentContext;
   event: EventItem;
+  item: FeedItem;
   payload: Record<string, unknown>;
 }) {
   const Card = context.component("ui.card");
@@ -380,9 +406,21 @@ function ContextCard({
       badges={[{ label: "audit", variant: "neutral" }]}
       content={
         <div className="flex min-w-0 flex-col gap-3">
-          <ReceiptContext context={context} event={event} payload={payload} />
+          <ReceiptContext context={context} event={event} item={item} payload={payload} />
         </div>
       }
+    />
+  );
+}
+
+function AuditContextCard({ context, event, item }: { context: UiComponentContext; event: EventItem; item: FeedItem }) {
+  const Card = context.component("ui.card");
+  const List = context.component<UiDefinitionListProps>("ui.definition-list");
+  return (
+    <Card
+      title={t("context")}
+      badges={[{ label: "audit", variant: "neutral" }]}
+      content={<List variant="rows" items={identityRows(event, context, item)} />}
     />
   );
 }
@@ -563,7 +601,7 @@ function nonEmptyString(value: unknown): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
-function ReceiptSections({ context, event }: { context: UiComponentContext; event: EventItem }) {
+function ReceiptSections({ context, event, item }: { context: UiComponentContext; event: EventItem; item: FeedItem }) {
   if (event.topic !== "operation.receipt") return null;
   const payload = record(event.payload);
   if (!payload) return null;
@@ -576,7 +614,7 @@ function ReceiptSections({ context, event }: { context: UiComponentContext; even
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <RequestCard context={context} operation={receiptOperation(event, payload)} args={args} />
-      <ContextCard context={context} event={event} payload={payload} />
+      <ContextCard context={context} event={event} item={item} payload={payload} />
       <ReceiptResponseCard
         context={context}
         event={event}
@@ -1011,21 +1049,36 @@ function EventCardHeader({
   );
 }
 
+function EventContextSections({
+  context,
+  event,
+  item,
+}: {
+  context: UiComponentContext;
+  event: EventItem;
+  item: FeedItem;
+}) {
+  if (event.topic === "operation.receipt") return <ReceiptSections context={context} event={event} item={item} />;
+  return event.audit ? <AuditContextCard context={context} event={event} item={item} /> : null;
+}
+
 function EventCard({
   context,
   event,
   names,
   back,
   catalog,
+  automations,
 }: {
   context: UiComponentContext;
   event: EventItem;
   names: ReadonlyMap<string, string>;
   back: ReactElement;
   catalog: EventCatalog | undefined;
+  automations?: AutomationTitles | undefined;
 }) {
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
-  const item = toFeedItem(context, event, names, catalog);
+  const item = toFeedItem(context, event, names, catalog, automations);
   const operationId = operationIdOf(event);
   const duration = item.duration ?? t("not-measured");
   return (
@@ -1039,7 +1092,7 @@ function EventCard({
         back={back}
       />
       <KpiCards context={context} item={item} event={event} />
-      <ReceiptSections context={context} event={event} />
+      <EventContextSections context={context} event={event} item={item} />
       <EventLinks context={context} event={event} item={item} names={names} />
       <Disclosure label={t("technical-json")}>
         <EventPayload context={context} event={event} />
@@ -1048,21 +1101,18 @@ function EventCard({
   );
 }
 
-export function EventDetail({
-  context,
-  id,
-  operation,
-  catalog,
-}: {
+type EventDetailProps = {
   context: UiComponentContext;
   id: string;
   operation: string;
   catalog: EventCatalog | undefined;
-}) {
+  automations?: AutomationTitles | undefined;
+};
+export function EventDetail({ context, id, operation, catalog, automations }: EventDetailProps) {
   const items = useEvent(context, operation, id);
   const names = useMemo(() => entityNames(items ?? EMPTY), [items]);
   const event = items?.[0];
-  const item = event ? toFeedItem(context, event, names, catalog) : undefined;
+  const item = event ? toFeedItem(context, event, names, catalog, automations) : undefined;
   const title = item?.title ?? t("details");
   const tabKey = tabKeyOf(context);
   useEffect(() => {
@@ -1085,5 +1135,7 @@ export function EventDetail({
         <Alert>{t("event-unavailable")}</Alert>
       </>
     );
-  return <EventCard context={context} event={event} names={names} back={back} catalog={catalog} />;
+  return (
+    <EventCard context={context} event={event} names={names} back={back} catalog={catalog} automations={automations} />
+  );
 }
