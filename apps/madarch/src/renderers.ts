@@ -1,5 +1,9 @@
 import { archifyPreviewInput } from "./archify-preview.operation-schemas.ts";
-import { OperationDiagnosticError, operationRegistry } from "@madarch/contract-operations";
+import {
+  OperationDiagnosticError,
+  operationRegistry,
+  type OperationDiagnosticCode,
+} from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
 import { archifyRenderer, likec4Renderer, mermaidRenderer, renderer } from "@madarch/contract-renderer";
 import { createArchify } from "@madarch/plugin-archify";
@@ -30,6 +34,96 @@ export const rendererGrants = {
   },
 };
 
+export interface ArchifyDiagnosticSummary {
+  readonly code: OperationDiagnosticCode;
+  readonly message: string;
+}
+
+const ARCHIFY_DIAGNOSTIC_RULES: readonly {
+  readonly match: string;
+  readonly summary: ArchifyDiagnosticSummary;
+}[] = [
+  {
+    match: "component-label-overflow",
+    summary: { code: "render_failed", message: "Component label does not fit inside its box" },
+  },
+  {
+    match: "non-finite-component-geometry",
+    summary: { code: "render_failed", message: "Invalid component geometry in Archify diagram" },
+  },
+  {
+    match: "invalid-component-size",
+    summary: { code: "render_failed", message: "Invalid component size in Archify diagram" },
+  },
+  {
+    match: "header-text-capacity",
+    summary: { code: "render_failed", message: "Header text does not fit inside ERD element" },
+  },
+  {
+    match: "attribute-text-capacity",
+    summary: { code: "render_failed", message: "Attribute text does not fit inside ERD element" },
+  },
+  {
+    match: "domain-not-drawn",
+    summary: { code: "render_failed", message: "ERD domain could not be laid out" },
+  },
+  {
+    match: "repository-evidence",
+    summary: {
+      code: "preview_source_rejected",
+      message: "Repository evidence is not supported by diagram previews",
+    },
+  },
+  {
+    match: "Archify renderer produced no output file",
+    summary: { code: "render_output_missing", message: "Archify renderer produced no output file" },
+  },
+  {
+    match: "Vendored archify renderer not found",
+    summary: { code: "render_unavailable", message: "Archify renderer is unavailable" },
+  },
+  {
+    match: "Archify renderer entry not found",
+    summary: { code: "render_unavailable", message: "Archify renderer is unavailable" },
+  },
+  {
+    match: "Archify JSON source must be an object",
+    summary: { code: "preview_source_rejected", message: "Archify source must be a valid JSON object" },
+  },
+  {
+    match: "Archify input requires",
+    summary: { code: "preview_source_rejected", message: "Archify source is required" },
+  },
+  {
+    match: "timed out",
+    summary: { code: "render_timeout", message: "Archify rendering timed out" },
+  },
+];
+
+const ARCHIFY_CODE_SUMMARIES: Readonly<Record<string, ArchifyDiagnosticSummary>> = {
+  RENDERER_STOPPED: { code: "render_unavailable", message: "Archify renderer is unavailable" },
+  ABORTED: { code: "render_timeout", message: "Archify rendering was aborted" },
+};
+
+const DEFAULT_ARCHIFY_FAILURE: ArchifyDiagnosticSummary = {
+  code: "render_failed",
+  message: "Archify rendering failed",
+};
+
+/** Maps raw renderer diagnostics to fixed safe messages without leaking stderr, labels, or IDs. */
+export function classifyArchifyRenderFailure(diagnostic?: {
+  readonly code?: string;
+  readonly message?: string;
+}): ArchifyDiagnosticSummary {
+  const byCode = diagnostic?.code ? ARCHIFY_CODE_SUMMARIES[diagnostic.code] : undefined;
+  if (byCode) return byCode;
+  const rawMessage = diagnostic?.message ?? "";
+  for (const rule of ARCHIFY_DIAGNOSTIC_RULES) {
+    if (rawMessage.includes(rule.match)) return rule.summary;
+  }
+  return DEFAULT_ARCHIFY_FAILURE;
+}
+
 function validatePreviewSource(source: string): void {
   const model = JSON.parse(source) as {
     meta?: { repository?: unknown };
@@ -50,7 +144,7 @@ function validatePreviewSource(source: string): void {
   }
 }
 
-function archifyPreview(): Plugin {
+export function archifyPreview(): Plugin {
   const binding = { owner: "archify-preview", prefix: "archify" };
   return {
     manifest: { id: binding.owner, version: "0.1.0", requires: [operationRegistry, archifyRenderer], provides: [] },
@@ -74,8 +168,8 @@ function archifyPreview(): Plugin {
                 validatePreviewSource(source);
                 const result = await engine.render({ format: "archify", source, timeoutMs: 5000 }, context.signal);
                 if (result.status !== "ok" || !result.html) {
-                  const firstDiag = result.diagnostics[0];
-                  throw new OperationDiagnosticError("render_failed", firstDiag?.message ?? "Archify rendering failed");
+                  const summary = classifyArchifyRenderFailure(result.diagnostics[0]);
+                  throw new OperationDiagnosticError(summary.code, summary.message);
                 }
                 return { html: result.html };
               },

@@ -162,3 +162,24 @@ void test("event-detail locale keys exist in both en.json and ru.json", () => {
     assert.ok(typeof ru[key] === "string" && ru[key].trim().length > 0, `missing ru.json key: ${key}`);
   }
 });
+
+void test("formatEventJson preserves out-of-range numeric literals and raw source verbatim", () => {
+  const input = {
+    operation: "records.sync",
+    args: {
+      nested: `{"id":9007199254740993,"neg":-9007199254740993,"big":123456789012345678901234567890,"dec":1.50,"sci":1e+30,"ids":[9007199254740993,9007199254740995]}`,
+      deep: JSON.stringify({ inner: `{"exact":9007199254740993}` }),
+    },
+  };
+  const out = formatEventJson(input);
+  assert.equal(out.hasExpanded, true);
+  assert.equal(out.raw, JSON.stringify(input, null, 2));
+  assert.match(out.formatted, /"id": 9007199254740993/);
+  assert.doesNotMatch(out.formatted, /9007199254740992/);
+  assert.match(out.formatted, /"neg": -9007199254740993/);
+  assert.match(out.formatted, /"big": 123456789012345678901234567890/);
+  assert.match(out.formatted, /"dec": 1\.50/);
+  assert.match(out.formatted, /"sci": 1e\+30/);
+  assert.match(out.formatted, /9007199254740995/);
+  assert.match(out.formatted, /"exact": 9007199254740993/);
+});
