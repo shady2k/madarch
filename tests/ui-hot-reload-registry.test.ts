@@ -353,7 +353,6 @@ void test("successive SSE replacements can change the hooks of a mounted React c
       "1",
       deferReactComponent("ui.editor", () => Promise.resolve(makeEditor(() => {}))),
     );
-    const source = { ...initial, render: undefined };
     const slots = loadSlots([initial]);
     rt.attachLiveReload(
       {
@@ -361,11 +360,11 @@ void test("successive SSE replacements can change the hooks of a mounted React c
           slots.update(items);
         },
       },
-      [source],
+      [initial],
     );
     await mountEditorForReplacement(root, slots);
     assert.ok(host.querySelector('[data-testid="editor"]'));
-    await assertHookReplacements(dir, events, source, host);
+    await assertHookReplacements(dir, events, initial, host);
   } finally {
     await act(() => {
       root.unmount();
