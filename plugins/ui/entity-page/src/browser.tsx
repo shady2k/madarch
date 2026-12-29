@@ -149,7 +149,7 @@ function asideControls(
     header: disclosure.renderHeader(
       <div className="ms-auto hidden min-[741px]:block">
         <Button
-          variant="ghost"
+          variant="outline"
           size="sm"
           aria-controls={id}
           aria-expanded={preference.open}
