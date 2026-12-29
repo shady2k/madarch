@@ -1,0 +1,31 @@
+{
+  "screenId": "onboarding-fill",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "fill",
+      "route": "/#automations/fill-from-sources/run?onboarding=1",
+      "frameIds": ["3tJc-LgMnv", "odsYDoKd_z"]
+    }
+  ],
+  "frames": [
+    {
+      "frameId": "3tJc-LgMnv",
+      "revision": "2026-12-29T17:42:25Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": []
+    },
+    {
+      "frameId": "odsYDoKd_z",
+      "revision": "2026-12-29T17:42:25Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": []
+    }
+  ]
+}

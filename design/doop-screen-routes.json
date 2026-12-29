@@ -170,5 +170,53 @@
         "frameIds": []
       }
     ]
+  },
+  {
+    "screenId": "onboarding-connect",
+    "fixtures": [
+      {
+        "id": "connect",
+        "route": "/#onboarding",
+        "frameIds": ["RbKjEsn-et", "-K0bM0yglp"]
+      }
+    ]
+  },
+  {
+    "screenId": "onboarding-connected",
+    "fixtures": [
+      {
+        "id": "connected",
+        "route": "/#onboarding",
+        "frameIds": ["tzKhr1xwR7", "uB3MkQRKuG"]
+      }
+    ]
+  },
+  {
+    "screenId": "onboarding-fill",
+    "fixtures": [
+      {
+        "id": "fill",
+        "route": "/#automations/fill-from-sources/run?onboarding=1",
+        "frameIds": ["3tJc-LgMnv", "odsYDoKd_z"]
+      }
+    ]
+  },
+  {
+    "screenId": "onboarding-folder-picker",
+    "fixtures": [
+      {
+        "id": "folder-picker",
+        "route": "/#onboarding",
+        "frameIds": ["Kg7fIYJfsm", "liskNOeKq1"],
+        "setup": [
+          {
+            "name": "Выбрать папку…",
+            "role": "button",
+            "selector": "[data-testid='source-folder-picker-trigger']",
+            "waitFor": "[data-testid='source-folder-picker']"
+          }
+        ]
+      }
+    ]
   }
 ]

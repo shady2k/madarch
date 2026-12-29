@@ -582,6 +582,122 @@
       }
     ]
   },
+  "onboarding-connect": {
+    "fixtures": [
+      {
+        "id": "connect",
+        "route": "/#onboarding",
+        "frameIds": ["RbKjEsn-et", "-K0bM0yglp"]
+      }
+    ],
+    "frames": [
+      {
+        "frameId": "RbKjEsn-et",
+        "revision": "2026-12-29T17:42:25Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "-K0bM0yglp",
+        "revision": "2026-12-29T17:42:25Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
+  "onboarding-connected": {
+    "fixtures": [
+      {
+        "id": "connected",
+        "route": "/#onboarding",
+        "frameIds": ["tzKhr1xwR7", "uB3MkQRKuG"]
+      }
+    ],
+    "frames": [
+      {
+        "frameId": "tzKhr1xwR7",
+        "revision": "2026-12-29T17:42:25Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "uB3MkQRKuG",
+        "revision": "2026-12-29T17:42:25Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
+  "onboarding-fill": {
+    "fixtures": [
+      {
+        "id": "fill",
+        "route": "/#automations/fill-from-sources/run?onboarding=1",
+        "frameIds": ["3tJc-LgMnv", "odsYDoKd_z"]
+      }
+    ],
+    "frames": [
+      {
+        "frameId": "3tJc-LgMnv",
+        "revision": "2026-12-29T17:42:25Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "odsYDoKd_z",
+        "revision": "2026-12-29T17:42:25Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
+  "onboarding-folder-picker": {
+    "fixtures": [
+      {
+        "id": "folder-picker",
+        "route": "/#onboarding",
+        "frameIds": ["Kg7fIYJfsm", "liskNOeKq1"],
+        "setup": [
+          {
+            "name": "Выбрать папку…",
+            "role": "button",
+            "selector": "[data-testid='source-folder-picker-trigger']",
+            "waitFor": "[data-testid='source-folder-picker']"
+          }
+        ]
+      }
+    ],
+    "frames": [
+      {
+        "frameId": "Kg7fIYJfsm",
+        "revision": "2026-12-29T17:42:25Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "liskNOeKq1",
+        "revision": "2026-12-29T17:42:25Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
   "relations-diagram": {
     "fixtures": [
       {

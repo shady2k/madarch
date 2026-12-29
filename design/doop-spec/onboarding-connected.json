@@ -1,0 +1,31 @@
+{
+  "screenId": "onboarding-connected",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "connected",
+      "route": "/#onboarding",
+      "frameIds": ["tzKhr1xwR7", "uB3MkQRKuG"]
+    }
+  ],
+  "frames": [
+    {
+      "frameId": "tzKhr1xwR7",
+      "revision": "2026-12-29T17:42:25Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": []
+    },
+    {
+      "frameId": "uB3MkQRKuG",
+      "revision": "2026-12-29T17:42:25Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": []
+    }
+  ]
+}

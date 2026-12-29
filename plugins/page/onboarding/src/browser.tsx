@@ -10,6 +10,7 @@ import {
 } from "./cards.tsx";
 import { hasTemplateSources, useOnboardingData, type OnboardingData } from "./data.ts";
 import { goHash } from "./hash.ts";
+import { OnboardingCard } from "./shell.tsx";
 import { SourceStep } from "./source-step.tsx";
 
 function useRunAction() {
@@ -51,21 +52,23 @@ function CreationView({ context, busy, error, runAction, created, templates, wor
   const Alert = context.component<UiAlertProps>("ui.alert");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
-    <div className="ui-onboarding-view flex flex-col gap-4">
-      <PageHeader title={t("how-would-you-like-to-start")} />
-      {error ? <Alert variant="problem">{error}</Alert> : null}
-      <div className="flex flex-col gap-3">
-        <PageHeader variant="section" title={t("create-a-workspace")} />
-        <TemplateWorkspaceCard
-          templates={templates}
-          busy={busy}
-          onRun={runAction}
-          onCreated={created}
-          context={context}
-        />
-        <BlankWorkspaceCard busy={busy} onRun={runAction} onCreated={created} context={context} />
-      </div>
-      <ExistingWorkspacesCard workspaces={workspaces} busy={busy} onRun={runAction} context={context} />
+    <div className="ui-onboarding-view">
+      <OnboardingCard context={context} wide>
+        <PageHeader title={t("how-would-you-like-to-start")} />
+        {error ? <Alert variant="problem">{error}</Alert> : null}
+        <div className="flex flex-col gap-3">
+          <PageHeader variant="section" title={t("create-a-workspace")} />
+          <TemplateWorkspaceCard
+            templates={templates}
+            busy={busy}
+            onRun={runAction}
+            onCreated={created}
+            context={context}
+          />
+          <BlankWorkspaceCard busy={busy} onRun={runAction} onCreated={created} context={context} />
+        </div>
+        <ExistingWorkspacesCard workspaces={workspaces} busy={busy} onRun={runAction} context={context} />
+      </OnboardingCard>
     </div>
   );
 }
@@ -76,8 +79,8 @@ export default function OnboardingView({ context }: UiReactComponentProps): Reac
   if (data === null) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
   if (data.current && context.route?.[0] === "onboarding" && hasTemplateSources(data, data.current.template)) {
     return (
-      <div className="ui-onboarding-view flex flex-col gap-4">
-        <SourceStep context={context} />
+      <div className="ui-onboarding-view">
+        <SourceStep context={context} workspaceName={data.current.name} />
       </div>
     );
   }

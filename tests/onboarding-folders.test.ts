@@ -130,10 +130,10 @@ void test("onboarding local folder step opens server folder picker, sets path an
   try {
     const input = host.querySelector<HTMLInputElement>('[data-testid="onboarding-source-location"]');
     assert.ok(input);
-    await clickButton(host, /^Connect$/);
+    await clickButton(host, /^Verify and connect$/);
     await flush();
     assert.equal(input.getAttribute("aria-invalid"), "true");
-    assert.match(host.textContent, /Enter a path or address\./);
+    assert.match(host.textContent, /Enter a path or URL\./);
 
     const trigger = host.querySelector<HTMLButtonElement>('[data-testid="source-folder-picker-trigger"]');
     assert.ok(trigger);
@@ -149,7 +149,7 @@ void test("onboarding local folder step opens server folder picker, sets path an
 
     assert.equal(input.value, "/srv/sources/project");
     assert.notEqual(input.getAttribute("aria-invalid"), "true");
-    assert.doesNotMatch(host.textContent, /Enter a path or address\./);
+    assert.doesNotMatch(host.textContent, /Enter a path or URL\./);
     assert.equal(document.querySelector('[data-testid="source-folder-picker"]'), null);
 
     await setInputValue(input, "/srv/sources/manual");
@@ -184,5 +184,33 @@ void test("onboarding keeps picker available for git repository matching sources
     assert.equal(withoutPicker.querySelector('[data-testid="source-folder-picker-trigger"]'), null);
   } finally {
     withoutPicker.remove();
+  }
+});
+
+void test("onboarding connect submits optional name and renders FillOffer summary card", async () => {
+  const calls: { op: string; input: unknown }[] = [];
+  const host = await mountStep(makeInvoke(calls), true);
+  try {
+    const nameInput = host.querySelector<HTMLInputElement>('[data-testid="onboarding-source-name"]');
+    const locInput = host.querySelector<HTMLInputElement>('[data-testid="onboarding-source-location"]');
+    assert.ok(nameInput);
+    assert.ok(locInput);
+    await setInputValue(nameInput, "Knowledge base");
+    await setInputValue(locInput, "/srv/sources/notes");
+    await clickButton(host, /^Verify and connect$/);
+    await flush();
+    const connectCall = calls.find((c) => c.op === "connections.connect");
+    assert.deepEqual(connectCall?.input, {
+      type: "source.worktree",
+      location: "/srv/sources/notes",
+      name: "Knowledge base",
+    });
+    assert.match(host.textContent, /Fill this workspace\?/);
+    assert.match(host.textContent, /Knowledge base/);
+    assert.match(host.textContent, /Connected/);
+    assert.match(host.textContent, /Local folder/);
+    assert.match(host.textContent, /\/srv\/sources\/notes/);
+  } finally {
+    host.remove();
   }
 });
