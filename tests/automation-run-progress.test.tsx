@@ -88,6 +88,8 @@ test("shows active metadata, all usage columns, missing and zero values, and exp
   ]) {
     expect(html).toContain(value);
   }
+  expect(html).toContain("Queued at");
+  expect(html).not.toContain("Started");
   expect(html).toContain(new Date(running.run.queuedAt).toLocaleString("en", { timeZone: "Europe/Moscow" }));
   expect(html).not.toContain("Token limit");
   expect(html).not.toContain("<details");
@@ -473,4 +475,16 @@ test("localizes automation actor without leaking raw rule name as initiator", as
   });
   expect(snapshot.run?.initiator).toBe("Manual automation run");
   expect(snapshot.run?.initiator).not.toContain("Fill from sources");
+});
+
+test("preserves full rule revision copy action and segmented choice view switch", () => {
+  const fullRevision = "a3d2b412-1111-2222-3333-444455556666";
+  const snapshot = {
+    ...running,
+    run: { ...running.run, ruleRevision: fullRevision },
+  } satisfies RunProgressSnapshot;
+  const html = renderProgress({ context, snapshot, runsHref: "#/runs", onStop: noop });
+  expect(html).toContain("a3d2b412");
+  expect(html).toContain(`title="${fullRevision}"`);
+  expect(html).toContain('aria-label="Copy rule revision"');
 });

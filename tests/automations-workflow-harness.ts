@@ -29,7 +29,9 @@ import Icon from "../plugins/ui/icon/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
+import MetadataLine from "../plugins/ui/metadata-line/src/browser.tsx";
 import ProgressBreakdown from "../plugins/ui/progress-breakdown/src/browser.tsx";
+import SegmentedChoice from "../plugins/ui/segmented-choice/src/browser.tsx";
 import RecordInspector from "../plugins/ui/record-inspector/src/browser.tsx";
 import ServerFolderPicker from "../plugins/ui/server-folder-picker/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
@@ -85,7 +87,9 @@ const lookup = createComponentLookup(
     ["ui.input", { render: TestInput, framework: "react" as const }],
     ["ui.page-header", { render: Header, framework: "react" as const }],
     ["ui.plugin-directory", { render: PluginDirectory, framework: "react" as const }],
+    ["ui.metadata-line", { render: MetadataLine, framework: "react" as const }],
     ["ui.progress-breakdown", { render: ProgressBreakdown, framework: "react" as const }],
+    ["ui.segmented-choice", { render: SegmentedChoice, framework: "react" as const }],
     ["ui.record-inspector", { render: RecordInspector, framework: "react" as const }],
     ["ui.page-loading", { render: PageLoading, framework: "react" as const }],
     ["ui.server-folder-picker", { render: ServerFolderPicker, framework: "react" as const }],

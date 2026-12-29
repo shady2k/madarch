@@ -17,6 +17,7 @@ import {
   type UiProgressBreakdownProps,
   type UiProgressSegment,
   type UiProgressSegmentTone,
+  type UiSegmentedChoiceProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { buildPlanMermaid } from "./run-plan-diagram.ts";
@@ -173,7 +174,12 @@ function identityMetadata(context: UiComponentContext, run: RunProgressSnapshot[
     items.push({
       id: "rule-revision",
       label: "",
-      value: t("rule-revision-short", { value: compactId(run.ruleRevision) }),
+      value: (
+        <span className="inline-flex items-center gap-1" title={run.ruleRevision}>
+          {t("rule-revision-short", { value: compactId(run.ruleRevision) })}
+          <Button variant="ghost" size="icon-sm" copyValue={run.ruleRevision} aria-label={t("copy-rule-revision")} />
+        </span>
+      ),
     });
   }
   return items;
@@ -181,8 +187,10 @@ function identityMetadata(context: UiComponentContext, run: RunProgressSnapshot[
 
 function timingMetadata(run: RunProgressSnapshot["run"]): UiMetadataLineItem[] {
   const items: UiMetadataLineItem[] = [];
-  const started = formatTimestamp(run?.startedAt) ?? formatTimestamp(run?.queuedAt);
+  const started = formatTimestamp(run?.startedAt);
+  const queued = !started ? formatTimestamp(run?.queuedAt) : undefined;
   if (started) items.push({ id: "started", label: t("started"), value: started });
+  if (queued) items.push({ id: "queued-at", label: t("queued-at"), value: queued });
   const finished = formatTimestamp(run?.finishedAt);
   if (finished) items.push({ id: "finished-at", label: t("finished-at"), value: finished });
   return items;
@@ -232,27 +240,12 @@ function RunHeader(props: RunProgressProps): ReactElement {
   const { context, snapshot } = props;
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const items = buildMetadataItems(context, snapshot);
+  const MetadataLine = context.component<UiMetadataLineProps>("ui.metadata-line");
   const metadata = items.length ? (
-    context.hasReactComponent?.("ui.metadata-line") ? (
-      (() => {
-        const MetadataLine = context.component<UiMetadataLineProps>("ui.metadata-line");
-        return (
-          <MetadataLine
-            items={items}
-            className="text-meta text-muted [&_.ui-metadata-line-item:not(:last-child)]:after:ml-3 [&_.ui-metadata-line-item:not(:last-child)]:after:content-['·'] [&_.ui-metadata-line-item:not(:last-child)]:after:opacity-50"
-          />
-        );
-      })()
-    ) : (
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-meta text-muted">
-        {items.map((item) => (
-          <span key={item.id ?? item.label} className="inline-flex items-baseline gap-1">
-            {item.label ? <span>{item.label}</span> : null}
-            {item.value as React.ReactNode}
-          </span>
-        ))}
-      </div>
-    )
+    <MetadataLine
+      items={items}
+      className="text-meta text-muted [&_.ui-metadata-line-item:not(:last-child)]:after:ml-3 [&_.ui-metadata-line-item:not(:last-child)]:after:content-['·'] [&_.ui-metadata-line-item:not(:last-child)]:after:opacity-50"
+    />
   ) : undefined;
 
   return (
@@ -407,29 +400,19 @@ function PlanViewSwitch({
   readonly view: PlanView;
   readonly onChange: (next: PlanView) => void;
 }): ReactElement {
-  const Button = context.component<UiButtonProps>("ui.button");
+  const Segmented = context.component<UiSegmentedChoiceProps>("ui.segmented-choice");
   return (
-    <div
-      className="inline-flex shrink-0 items-center rounded-[var(--radius-control)] border border-line bg-[var(--surface-card)] p-0.5"
-      role="group"
-      aria-label={t("plan-views")}
-    >
-      {PLAN_MODES.map(({ id, key }) => (
-        <Button
-          key={id}
-          type="button"
-          size="sm"
-          variant={view === id ? "outline" : "ghost"}
-          aria-pressed={view === id}
-          data-testid={`plan-view-${id}`}
-          onClick={() => {
-            onChange(id);
-          }}
-        >
-          {t(key)}
-        </Button>
-      ))}
-    </div>
+    <Segmented
+      label={t("plan-views")}
+      value={view}
+      options={PLAN_MODES.map(({ id, key }) => ({ value: id, label: t(key) }))}
+      onChange={(next) => {
+        if (next === "diagram" || next === "list") onChange(next);
+      }}
+      size="compact"
+      testId="plan-view"
+      className="shrink-0"
+    />
   );
 }
 

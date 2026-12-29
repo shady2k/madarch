@@ -16,7 +16,7 @@ async function seedWorkflowRuns(origin: string, cookie: string, ids: Map<string,
   // Persist the lifecycle snapshots without putting jobs on the worker queue.
   await withStorage("doop_screen_fixtures", 1, async (storage) => {
     const response = await storage.transaction(NO_ABORT(), async (tx) => {
-      for (const status of ["queued", "running", "completed"] as const) {
+      for (const status of ["queued", "running", "completed", "partial"] as const) {
         const runId = crypto.randomUUID();
         const { workspaceId, ruleId, revision, principalId } = rule;
         const record = {
@@ -27,8 +27,9 @@ async function seedWorkflowRuns(origin: string, cookie: string, ids: Map<string,
           runId,
           name: ruleId,
           status,
-          startedAt,
-          ...(status === "completed" ? { finishedAt: startedAt } : {}),
+          ...(status === "queued" ? { queuedAt: startedAt } : { startedAt }),
+          ...(status === "completed" || status === "partial" ? { finishedAt: startedAt } : {}),
+          ...(status === "partial" ? { error: "Dependency failed" } : {}),
           trigger: { kind: "manual" },
         };
         await tx.query(

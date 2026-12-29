@@ -9,8 +9,8 @@
       "ready": "[aria-label=\"Копировать ID запуска\"]"
     },
     {
-      "id": "run-completed",
-      "route": "/#automations/fill-from-sources/runs/{fill-completed}",
+      "id": "run-partial",
+      "route": "/#automations/fill-from-sources/runs/{fill-partial}",
       "frameIds": ["twNbANSez8"],
       "ready": "[aria-label=\"Копировать ID запуска\"]"
     },
