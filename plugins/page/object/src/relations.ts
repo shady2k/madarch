@@ -18,7 +18,13 @@ function collectDirection(
   for (const item of rawList) {
     const meta = extractRelationMeta(item, direction, kindByType, kindById);
     if (!meta || !accessibleKinds.has(meta.entityKind)) continue;
-    out.push({ direction, key: meta.key, target: { entityKind: meta.entityKind, id: meta.id }, label: meta.label });
+    out.push({
+      direction,
+      key: meta.key,
+      target: { entityKind: meta.entityKind, id: meta.id },
+      label: meta.label,
+      ...(meta.note ? { note: meta.note } : {}),
+    });
   }
   return out;
 }
