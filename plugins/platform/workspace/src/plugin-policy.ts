@@ -242,7 +242,12 @@ export function unmetContracts(
 
 function category(item: CatalogItem): WorkspacePlugin["category"] {
   if (item.category === "entity") return "entities";
-  if (["fill", "source"].includes(item.category) || item.id === "fill" || item.id === "source-excerpt")
+  if (
+    ["fill", "source"].includes(item.category) ||
+    item.id === "fill" ||
+    item.id === "source-excerpt" ||
+    item.id === "file-source"
+  )
     return "fill-and-sources";
   if (["interface", "nav", "page", "renderer", "theme", "ui"].includes(item.category)) return "interface-and-pages";
   return "platform-and-storage";

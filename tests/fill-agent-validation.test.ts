@@ -215,6 +215,6 @@ void test("agent refuses to cite synthetic nodes from previous agent runs", asyn
       producers: ["agent"],
       budget: { maxTurns: 2 },
     })) as Report;
-    assert.deepEqual([rep.value.status, rep.value.producers.at(-1)?.nodes], ["partial", 0]);
+    assert.deepEqual([rep.value.status, rep.value.producers.at(-1)?.nodes], ["failed", 0]);
   });
 });

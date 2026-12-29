@@ -107,6 +107,9 @@ function relationEntityKind(
 const relationKey = (raw: Readonly<Record<string, unknown>>) =>
   nonEmptyString(raw.relationType) ?? nonEmptyString(raw.type);
 
+const orderedRelationNote = (raw: Readonly<Record<string, unknown>>) =>
+  typeof raw.order === "number" ? nonEmptyString(raw.note) : undefined;
+
 export function extractRelationMeta(
   raw: unknown,
   direction: "in" | "out",
@@ -119,5 +122,11 @@ export function extractRelationMeta(
   if (!id || !key) return undefined;
   const entityKind = relationEntityKind(raw, kindByType) ?? kindById?.(id);
   if (!entityKind) return undefined;
-  return { id, key, entityKind, label: nonEmptyString(raw.label) ?? id };
+  return {
+    id,
+    key,
+    entityKind,
+    label: nonEmptyString(raw.label) ?? id,
+    note: orderedRelationNote(raw),
+  };
 }
