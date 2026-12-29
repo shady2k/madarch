@@ -142,6 +142,7 @@ void test("resolveScope grants trustedDeterministicImport only for built-in dete
   const autoAudit: NonNullable<OperationContext["audit"]> = {
     actor: { id: "rule-1", kind: "automation", name: "Fill" },
     via: "automation:manual",
+    effectivePrincipal: { id: "alice", revision: "1", scope: { permissions: [] } },
     runId: "run-1",
   };
 
@@ -168,6 +169,7 @@ void test("resolveScope grants trustedDeterministicImport only for built-in dete
       const extAudit: NonNullable<OperationContext["audit"]> = {
         actor: { id: "ext", kind: "user", name: "External" },
         via,
+        effectivePrincipal: { id: "alice", revision: "1", scope: { permissions: [] } },
       };
       const scope = scopeOf({ ...base, audit: extAudit });
       assert.equal((scope as { trustedDeterministicImport?: boolean }).trustedDeterministicImport, undefined);

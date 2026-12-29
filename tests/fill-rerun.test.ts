@@ -36,6 +36,7 @@ import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
 import { createFill } from "../plugins/platform/fill/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import { resolveScope as scopeOf, runDeterministic } from "../apps/madarch/src/graph-wiring.ts";
 type Row = { kind: "node" | "edge"; value: Record<string, unknown> };
 type Env = {
   outcome: string;
@@ -75,36 +76,6 @@ const ENT = [
   ["database", databaseKind, entityDatabase, createEntityDatabase],
   ["table", tableKind, entityTable, createEntityTable],
 ] as const;
-const deterministicImportScope = new AsyncLocalStorage<boolean>();
-const runDeterministic = <T>(fn: () => Promise<T>): Promise<T> => deterministicImportScope.run(true, fn);
-const scopeOf = (c: {
-  workspaceId: string;
-  principal: { id: string };
-  revision: string;
-  audit?: import("../packages/contracts/operations/src/index.ts").OperationContext["audit"];
-}) => {
-  const trusted = deterministicImportScope.getStore() === true;
-  const audit =
-    c.audit && trusted
-      ? {
-          ...c.audit,
-          actor: { id: "system", kind: "system" as const, name: "System" },
-          via: "system" as const,
-          causedBy: c.audit.causedBy ?? {
-            eventId: c.audit.runId ?? "fill.run",
-            actor: c.audit.actor,
-            via: c.audit.via,
-          },
-        }
-      : c.audit;
-  return {
-    graphId: c.workspaceId,
-    ...(audit && { audit }),
-    ...(trusted && audit ? { trustedDeterministicImport: true } : {}),
-    subject: c.principal.id,
-    revision: c.revision,
-  };
-};
 const activeOwner = new AsyncLocalStorage<string>();
 function spyStorage() {
   const stats = { tx: 0, reads: 0, byOwner: new Map<string, number>() };
@@ -214,6 +185,8 @@ function makeHost() {
   return {
     current: () => ({
       principal: { id: "alice" },
+      actor: { id: "alice", kind: "user" as const, name: "Alice" },
+      via: "automation:manual" as const,
       workspaceId: "g-fill",
       revision: "1",
       permissions: perms,
