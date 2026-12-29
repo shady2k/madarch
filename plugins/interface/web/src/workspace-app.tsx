@@ -135,6 +135,8 @@ function useWorkspaceCore(slots: Slots, access: ReturnType<typeof createVersionB
   const [reloadTick, setReloadTick] = useState(0);
   const reload = useCallback(() => {
     setReloadTick((n) => n + 1);
+    // The registry read publishes a diff over the existing UI event stream.
+    void fetch("/api/ui", { cache: "no-store" }).catch(() => undefined);
   }, []);
   const accessKey =
     reloadTick + useSyncExternalStore(access?.subscribe ?? emptySubscribe, access?.version ?? zero, zero);
@@ -239,7 +241,7 @@ function WorkspacePairing({
 }
 export function WorkspaceApp({ slots, access, rootComponentId, buildSha }: WorkspaceAppProps): ReactElement {
   const s = useWorkspaceBundle(slots, access);
-  const pageState = useActiveRoute(slots, s.opsState, s.extra, s.hashState.malformed, s.activeTab);
+  const pageState = useActiveRoute(slots, s.opsState, s.extra, s.hashState.malformed, s.activeTab, s.pagesVersion);
   const activePage = useActivePage(pageState, s.language);
   const rootCtx = buildRootContext(slots, rootComponentId, s.opsState, invoke, { ...s.extra, activeTab: s.activeTab });
   const Root = slots.component<UiShellProps>(rootComponentId);

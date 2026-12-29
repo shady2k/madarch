@@ -4,7 +4,7 @@ export const UI_HOST_RELOAD_MODULE = `/workspace.js?reload=${UI_HOST_PROTOCOL}`;
 export const HOT_RELOAD_LINES = [
   `const itemId = (it) => it.extensionId ?? it.componentId ?? it.pageId ?? (it.formats || []).join(",");`,
   `const itemKey = (it) => it.slot + ":" + itemId(it);`,
-  `const fingerprint = (it) => it.slot === "object-extension" ? JSON.stringify(it) : it.url;`,
+  `const fingerprint = (it) => JSON.stringify(it);`,
   `const swapCss = (url) => { const cur = document.querySelector('link[rel="stylesheet"][href^="/web.css"]'); if (!cur || cur.getAttribute("href") === url) return; const next = document.createElement("link"); next.rel = "stylesheet"; next.href = url; next.onload = () => cur.remove(); next.onerror = () => { next.remove(); console.error("[madarch:hot-reload] Theme CSS failed:", url); }; cur.after(next); };`,
   `const attachLiveReload = (handle, loaded) => {
     if (!handle || typeof handle.applyUpdate !== "function" || typeof EventSource !== "function") return;
