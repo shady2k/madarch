@@ -878,18 +878,19 @@ const isOwnerApprovedStatement = (scope: Scope, row: Justification, value: Row, 
   value["acceptance"] === "accepted" &&
   matchesApprovalBinding(row, value);
 
-function isSystemConfiguration(scope: Scope, row: Justification, value: Row, policy?: NodeWritePolicy) {
+function isInternalSystemScope(scope: Scope) {
   const audit = scope.audit;
   return (
     audit?.via === "system" &&
     audit.actor.kind === "system" &&
     !audit.issuedBy &&
     !audit.runId &&
-    !audit.effectivePrincipal.scope.allowedOperations &&
-    kindOf(row) === "node" &&
-    policy?.(value)?.systemConfig === true
+    !audit.effectivePrincipal.scope.allowedOperations
   );
 }
+
+const isSystemConfiguration = (scope: Scope, row: Justification, value: Row, policy?: NodeWritePolicy) =>
+  isInternalSystemScope(scope) && kindOf(row) === "node" && policy?.(value)?.systemConfig === true;
 
 const isExemptRow = (scope: Scope, row: Justification, value: Row, policy?: NodeWritePolicy) =>
   !needsEvidence(scope, row) ||

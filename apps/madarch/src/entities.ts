@@ -259,6 +259,7 @@ const ADR_PUBLICATION = {
   },
   grounding: { blocks: [], publication: { field: "status", values: ["accepted"] } },
 } as const;
+const isSystemConfigSchema = (schema: ReturnType<typeof declaredEntitySchema>) => schema?.systemConfig === true;
 export function entityReferencePolicy(node: Readonly<Record<string, unknown>>) {
   const type = node["entityType"];
   const entry = [...registrations].find(([id]) => id === type)?.[1];
@@ -268,7 +269,7 @@ export function entityReferencePolicy(node: Readonly<Record<string, unknown>>) {
   const grounding = resolveGroundingPolicy(effectiveSchema, node);
   const enforceParents = Boolean(schema && (schema.grounding ? published : node["status"] === "active"));
   return {
-    systemConfig: schema?.systemConfig === true,
+    systemConfig: isSystemConfigSchema(schema),
     requirementCoverage: isCodeSchema(schema),
     ...grounding,
     published,
