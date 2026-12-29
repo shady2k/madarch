@@ -136,7 +136,6 @@ export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
     <RelationsRegion context={context} model={model} {...extra} />
   );
   const EntityPage = context.component<UiEntityPageProps>("ui.entity-page");
-  const count = model.relations.length;
   return (
     <div
       className="ui-object-page flex min-w-0 flex-col gap-4"
@@ -145,7 +144,7 @@ export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
     >
       <EntityPage
         asideDisclosure={{
-          label: `${t("relations")} (${String(count)})`,
+          label: `${t("relations")} (${String(model.relations.length)})`,
           returnLabel: t("return-to-reading"),
           renderHeader: (trailing) => (
             <TitleRegion context={context} model={model} binding={binding} trailing={trailing} {...extra} />
@@ -159,7 +158,7 @@ export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
           </>
         }
         relations={relations}
-        asideJumpLabel={`${t("jump-to-relations")} (${String(count)})`}
+        asideJumpLabel={`${t("jump-to-relations")} (${String(model.relations.length)})`}
       />
     </div>
   );
