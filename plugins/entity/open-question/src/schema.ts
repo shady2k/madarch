@@ -61,4 +61,43 @@ export const schema = {
       { field: "recommendation", format: "markdown" },
     ],
   },
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          identifier: "Assign a stable question ID.",
+          title: "Ask one question whose answer changes a decision or next step.",
+          context: "Explain who depends on the answer and what is already known.",
+          status: "Track whether the question is open, resolved or deferred.",
+          options: "Describe the options and the consequence of each.",
+          recommendation: "If you have a preferred answer, give the reason.",
+          owner: "Identify who can get the answer or make the decision.",
+        },
+        avoid: [
+          "Link the decision record after resolution when one exists.",
+          "Weak question: “What about imports?” hides the decision and its impact.",
+        ],
+        example:
+          "Should a CSV import save valid rows when others fail? Operations needs an answer before defining retry behavior.",
+      },
+      ru: {
+        hints: {
+          identifier: "Задайте постоянный код вопроса.",
+          title: "Задайте один вопрос, ответ на который повлияет на решение или следующий шаг.",
+          context: "Объясните, кому нужен ответ и что уже известно.",
+          status: "Отметьте, открыт вопрос, решён или отложен.",
+          options: "Опишите варианты и последствие каждого.",
+          recommendation: "Если предпочитаете один из вариантов, объясните почему.",
+          owner: "Укажите, кто может получить ответ или принять решение.",
+        },
+        avoid: [
+          "После решения свяжите вопрос с записью решения, если она есть.",
+          "Слабый вопрос: «Что с импортом?» скрывает и сам выбор, и его последствия.",
+        ],
+        example:
+          "Сохранять ли корректные строки CSV, если другие строки содержат ошибки? Команде нужен ответ, чтобы описать поведение при повторном импорте.",
+      },
+    },
+  },
 } as const;

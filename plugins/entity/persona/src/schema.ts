@@ -51,4 +51,37 @@ export const schema = {
       { field: "pains", format: "plain" },
     ],
   },
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          name: "Name the user group by its work context. Link it to its product, system or organization.",
+          summary: "Describe the context and behaviors you have observed.",
+          goals: "List outcomes this group regularly pursues.",
+          pains: "Record recurring obstacles and their consequences.",
+        },
+        avoid: [
+          "Use a role to describe responsibilities or permissions. Use a persona for observed goals and behaviors.",
+          "Weak persona: “Alex, 35, likes technology” says nothing about the work.",
+        ],
+        example:
+          "Operations analyst — imports supplier spreadsheets each week and needs to catch mismatched column names before updating stock.",
+      },
+      ru: {
+        hints: {
+          name: "Назовите группу пользователей по контексту её работы. Свяжите персону с продуктом, системой или организацией.",
+          summary: "Опишите условия работы и наблюдаемое поведение.",
+          goals: "Перечислите результаты, которых эта группа регулярно добивается.",
+          pains: "Укажите повторяющиеся препятствия и их последствия.",
+        },
+        avoid: [
+          "Роль описывает обязанности или права. Персона описывает наблюдаемые цели и поведение.",
+          "Слабая персона: «Алексей, 35 лет, любит технологии» ничего не говорит о работе.",
+        ],
+        example:
+          "Аналитик по остаткам каждую неделю импортирует таблицы поставщиков и проверяет названия колонок перед обновлением остатков.",
+      },
+    },
+  },
 } as const;

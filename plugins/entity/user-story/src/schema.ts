@@ -63,4 +63,39 @@ export const schema = {
       { field: "soThat", format: "markdown" },
     ],
   },
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          identifier: "Assign a stable story ID.",
+          title: "Give the need a short name in the user’s language.",
+          asA: "Identify the role or link an existing persona.",
+          iWant: "Describe what the user needs to do.",
+          soThat: "Explain the value they get from doing it.",
+        },
+        avoid: [
+          "Use a use case for the sequence of interactions and alternative flows.",
+          "Weak story: “As a user, I want a green button” gives no context or benefit.",
+        ],
+        example:
+          "As a data analyst, I want to preview imported rows so I can spot incorrect column mappings before saving.",
+      },
+      ru: {
+        hints: {
+          identifier: "Задайте постоянный код истории.",
+          title: "Кратко назовите потребность словами пользователя.",
+          asA: "Укажите роль или свяжите историю с существующей персоной.",
+          iWant: "Опишите, что пользователю нужно сделать.",
+          soThat: "Объясните, какую пользу он получит.",
+        },
+        avoid: [
+          "Шаги взаимодействия и альтернативные ветки описывайте в сценарии использования.",
+          "Слабая история: «Как пользователь, хочу зелёную кнопку» не объясняет ни контекст, ни пользу.",
+        ],
+        example:
+          "Как аналитик данных, я хочу увидеть предпросмотр строк перед импортом, чтобы заметить ошибки сопоставления колонок до сохранения.",
+      },
+    },
+  },
 } as const;

@@ -61,4 +61,37 @@ export const schema = {
     acceptsBlocks: true,
     bodyFields: [{ field: "summary", format: "markdown" }],
   },
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          identifier: "Assign a stable goal ID.",
+          name: "Name the outcome for the product or its users.",
+          metric: "Specify what to measure and over which period.",
+          target: "Set a threshold and a date for reaching it.",
+        },
+        avoid: [
+          "Keep system obligations in requirements. Use a goal to explain the outcome they serve.",
+          "Weak goal: “Add an import button” describes a solution and gives no measure of success.",
+        ],
+        example:
+          "By 30 June, raise the share of new workspaces that complete their first import within one day from 40% to 60%.",
+      },
+      ru: {
+        hints: {
+          identifier: "Задайте постоянный код цели.",
+          name: "Назовите результат для продукта или его пользователей.",
+          metric: "Укажите, что и за какой период измерять.",
+          target: "Задайте порог и срок его достижения.",
+        },
+        avoid: [
+          "Обязательства системы фиксируйте в требованиях. Цель объясняет, ради какого результата они нужны.",
+          "Слабая цель: «Добавить кнопку импорта» описывает решение и не даёт меры успеха.",
+        ],
+        example:
+          "К 30 июня повысить долю новых рабочих пространств, в которых первый импорт завершён за сутки, с 40 до 60%.",
+      },
+    },
+  },
 } as const;
