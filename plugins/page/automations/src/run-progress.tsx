@@ -209,9 +209,35 @@ function explainRunError(error: string, fallback: "run-error" | "run-step-error"
 }
 
 const COUNTS_SUMMARY = /^(\d+)\s+nodes?,\s+(\d+)\s+edges?$/i;
+const SUMMARY_COUNTER_KEYS = {
+  created: "count-created",
+  updated: "count-updated",
+  deleted: "count-deleted",
+  fresh: "count-fresh",
+  skipped: "count-skipped",
+  failed: "count-failed",
+} as const;
+const SUMMARY_COUNTER_ITEM = /^(created|updated|deleted|fresh|skipped|failed)\s*:?\s+(\d+)$/i;
+function localizeCounterList(summary: string): string | undefined {
+  const parts = summary
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (!parts.length) return undefined;
+  const translated: string[] = [];
+  for (const part of parts) {
+    const match = SUMMARY_COUNTER_ITEM.exec(part);
+    const rawKey = match?.[1]?.toLowerCase() as keyof typeof SUMMARY_COUNTER_KEYS | undefined;
+    const count = match?.[2];
+    if (!rawKey || !count) return undefined;
+    translated.push(`${t(SUMMARY_COUNTER_KEYS[rawKey])}: ${count}`);
+  }
+  return translated.join(", ");
+}
 function localizeSummary(summary: string): string {
   const match = COUNTS_SUMMARY.exec(summary);
-  return match ? t("step-summary", { nodes: match[1] ?? "0", edges: match[2] ?? "0" }) : summary;
+  if (match) return t("step-summary", { nodes: match[1] ?? "0", edges: match[2] ?? "0" });
+  return localizeCounterList(summary) ?? summary;
 }
 const isRawStepTitle = (node: UiDependencyNode): boolean =>
   opaqueId.test(node.title) ||
@@ -227,6 +253,7 @@ function nodePresentation(context: UiComponentContext, node: UiDependencyNode) {
 }
 function localizePlanNode(context: UiComponentContext, node: UiDependencyNode): UiDependencyNode {
   const { summary, error, skipReason, ...rest } = node;
+  const localizedSummary = summary ? localizeSummary(summary) : undefined;
   if (node.reason === "gap" && node.pluginName === "Agent gap fill") {
     return {
       ...rest,
@@ -234,10 +261,10 @@ function localizePlanNode(context: UiComponentContext, node: UiDependencyNode): 
       kind: "",
       unit: "",
       pluginName: "",
-      ...nodeOutcome(summary, error, skipReason),
+      ...nodeOutcome(localizedSummary, error, skipReason),
     };
   }
-  const outcome = nodeOutcome(summary ? localizeSummary(summary) : undefined, error, skipReason);
+  const outcome = nodeOutcome(localizedSummary, error, skipReason);
   return { ...rest, ...nodePresentation(context, node), ...outcome };
 }
 

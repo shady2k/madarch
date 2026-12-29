@@ -319,3 +319,56 @@ test("uses safe fallback title for historical steps without catalog operations",
   expect(html).not.toContain("code.commit");
   expect(html).not.toContain(uuid);
 });
+
+const ruCounterI18n: Localization = {
+  language: () => "ru",
+  languages: () => ["ru", "en"],
+  select: () => undefined,
+  subscribe: () => () => undefined,
+  translate: (_ns, dicts, key, values) =>
+    (dicts.ru?.[key] ?? dicts.en?.[key] ?? key).replace(/\{\{(\w+)\}\}/g, (_m, k: string) => String(values?.[k] ?? "")),
+};
+test("localizes step counter summaries in RU without leaving English labels", () => {
+  const previous = localization();
+  installLocalization(ruCounterI18n);
+  try {
+    const base = {
+      kind: "code.repository",
+      unit: "",
+      pluginId: "repo",
+      pluginName: "",
+      dependsOn: [],
+      status: "done" as const,
+      counters: {},
+    };
+    const html = renderProgress({
+      context,
+      snapshot: {
+        ...plan,
+        nodes: [
+          {
+            ...base,
+            id: "repo:code.repository",
+            title: "Репозитории",
+            reason: "selected",
+            summary: "created 86, updated 12, deleted 2",
+          },
+          {
+            ...base,
+            id: "gap:adr",
+            title: "Agent gap fill",
+            pluginName: "Agent gap fill",
+            reason: "gap",
+            summary: "fresh: 4, skipped: 1, failed: 0",
+          },
+        ],
+      },
+      runsHref: "#/runs",
+    });
+    expect(html).toContain("Создано: 86, Изменено: 12, Удалено: 2");
+    expect(html).toContain("Актуально: 4, Пропущено: 1, С ошибкой: 0");
+    expect(html).not.toContain("created 86");
+  } finally {
+    installLocalization(previous);
+  }
+});
