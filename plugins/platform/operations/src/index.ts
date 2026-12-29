@@ -177,17 +177,13 @@ const publicCode = (error: unknown) =>
 const wasAborted = (error: unknown, signal?: AbortSignal) => signal?.aborted && hasMessage(error, A.ERR_ABORTED);
 
 function internalFailureResponse(source: unknown) {
-  if (source instanceof O.OperationDiagnosticError) {
-    const errCode = O.isOperationDiagnosticCode(source.code) ? source.code : undefined;
-    const message = S.sanitizeErrorMessage(source);
+  if (source instanceof O.OperationDiagnosticError && O.isOperationDiagnosticId(source.diagnosticId)) {
+    const entry = O.operationDiagnosticMessages[source.diagnosticId];
     return {
       kind: "internal",
-      ...(errCode ? { code: errCode } : {}),
-      ...(message ? { message } : {}),
+      code: entry.code,
+      message: entry.message,
     } as const;
-  }
-  if (source instanceof SyntaxError) {
-    return { kind: "internal", code: "invalid_syntax", message: "Invalid input syntax" } as const;
   }
   return { kind: "internal" } as const;
 }

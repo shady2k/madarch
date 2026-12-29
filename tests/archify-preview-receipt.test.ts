@@ -136,6 +136,7 @@ void test("classifyArchifyRenderFailure returns fixed messages and never echoes 
     );
   }
   assert.deepEqual(classifyArchifyRenderFailure(undefined), {
+    diagnosticId: "render_failed",
     code: "render_failed",
     message: "Archify rendering failed",
   });

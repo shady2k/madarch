@@ -475,10 +475,9 @@ function makeRenderErrorKernel(seen: OperationReceipt[]) {
   const errTok: ServiceToken<OperationProvider> = { name: "pol.err", version: "1.0.0" };
   const handler = () =>
     Promise.reject(
-      new OperationDiagnosticError(
-        "render_failed",
-        "Archify renderer failed: component-label-overflow token=super-secret-value Bearer abcdef123456 /home/dev/.ssh/id_rsa",
-      ),
+      Object.assign(new OperationDiagnosticError("render_label_overflow"), {
+        message: "Private diagram title unprefixed-secret-value token=super-secret-value /home/dev/.ssh/id_rsa",
+      }),
     );
   const op = {
     name: "err.render",
@@ -519,11 +518,8 @@ void test("internal handler failures keep sanitized message and safe code in ope
     assert.ok(receipt.response);
     assert.equal(receipt.response.kind, "internal");
     assert.equal(receipt.response.code, "render_failed");
-    const message = receipt.response.message ?? "";
-    assert.match(message, /Archify renderer failed: component-label-overflow/);
-    assert.match(message, /\[REDACTED\]/);
-    assert.match(message, /\[REDACTED_PATH\]/);
-    assert.doesNotMatch(message, /super-secret-value|abcdef123456|id_rsa/);
+    assert.equal(receipt.response.message, "Component label does not fit inside its box");
+    assert.doesNotMatch(receipt.response.message ?? "", /Private diagram|unprefixed-secret|super-secret-value|id_rsa/);
   } finally {
     await k.stop();
   }
@@ -743,7 +739,9 @@ const FAILURE_CASES: readonly (FailureCase & { readonly trusted?: boolean })[] =
     label: "trusted-diagnostic-read",
     mode: "read",
     trusted: true,
-    thrown: new OperationDiagnosticError("render_failed", "Archify renderer failed: component-label-overflow"),
+    thrown: Object.assign(new OperationDiagnosticError("render_label_overflow"), {
+      message: "Private diagram title unprefixed-secret-read",
+    }),
     expectedCode: "render_failed",
     expectedOutcome: "failed",
   },
@@ -751,24 +749,34 @@ const FAILURE_CASES: readonly (FailureCase & { readonly trusted?: boolean })[] =
     label: "trusted-diagnostic-write",
     mode: "write",
     trusted: true,
-    thrown: new OperationDiagnosticError("render_timeout", "Render timed out token=xyz987"),
+    thrown: Object.assign(new OperationDiagnosticError("render_timeout"), {
+      message: "Render timed out token=xyz987 unprefixed-secret-write",
+    }),
     expectedCode: "render_timeout",
     expectedOutcome: "rolled_back",
   },
   {
-    label: "syntax-error-read",
+    label: "forged-diagnostic-id",
     mode: "read",
-    trusted: true,
-    thrown: new SyntaxError('Unexpected token in JSON near "topsecret"'),
-    expectedCode: "invalid_syntax",
+    thrown: new OperationDiagnosticError("not_in_closed_set" as never),
     expectedOutcome: "failed",
   },
   {
-    label: "syntax-error-write",
+    label: "prototype-diagnostic-id",
+    mode: "read",
+    thrown: new OperationDiagnosticError("__proto__" as never),
+    expectedOutcome: "failed",
+  },
+  {
+    label: "syntax-error-dependency-read",
+    mode: "read",
+    thrown: new SyntaxError('Unexpected token in upstream JSON near "topsecret"'),
+    expectedOutcome: "failed",
+  },
+  {
+    label: "syntax-error-dependency-write",
     mode: "write",
-    trusted: true,
-    thrown: new SyntaxError('Unexpected token in JSON near "dummy-password"'),
-    expectedCode: "invalid_syntax",
+    thrown: new SyntaxError('Unexpected token in upstream JSON near "dummy-password"'),
     expectedOutcome: "rolled_back",
   },
 ];
@@ -814,7 +822,6 @@ void test("safeErrorCode accepts only allowlisted operation and diagnostic codes
     "validation",
     "access_denied",
     "internal",
-    "invalid_syntax",
     "render_failed",
     "render_output_missing",
     "render_unavailable",
@@ -828,6 +835,7 @@ void test("safeErrorCode accepts only allowlisted operation and diagnostic codes
     "render_failed",
     {},
     { code: "" },
+    { code: "invalid_syntax" },
     { code: "ghp_1234567890abcdef1234" },
     { code: "github_pat_11ABCDEF0123456789_xyz" },
     { code: "sk-1234567890abcdef" },

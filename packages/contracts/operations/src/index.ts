@@ -336,7 +336,6 @@ export function readOperationErrorCode(error: unknown): OperationErrorCode | und
 
 const diagnosticErrorCodes = [
   "internal",
-  "invalid_syntax",
   "render_failed",
   "render_output_missing",
   "render_unavailable",
@@ -355,13 +354,78 @@ export function readOperationDiagnosticCode(error: unknown): OperationDiagnostic
   return isOperationDiagnosticCode(code) ? code : undefined;
 }
 
-/** Trusted structured internal failure whose allowlisted code and sanitized detail may be stored in operation.receipt. */
+export const operationDiagnosticMessages = {
+  render_label_overflow: {
+    code: "render_failed",
+    message: "Component label does not fit inside its box",
+  },
+  render_invalid_geometry: {
+    code: "render_failed",
+    message: "Invalid component geometry in Archify diagram",
+  },
+  render_invalid_size: {
+    code: "render_failed",
+    message: "Invalid component size in Archify diagram",
+  },
+  render_header_capacity: {
+    code: "render_failed",
+    message: "Header text does not fit inside ERD element",
+  },
+  render_attribute_capacity: {
+    code: "render_failed",
+    message: "Attribute text does not fit inside ERD element",
+  },
+  render_domain_layout: {
+    code: "render_failed",
+    message: "ERD domain could not be laid out",
+  },
+  preview_repo_evidence_rejected: {
+    code: "preview_source_rejected",
+    message: "Repository evidence is not supported by diagram previews",
+  },
+  render_output_missing: {
+    code: "render_output_missing",
+    message: "Archify renderer produced no output file",
+  },
+  render_unavailable: {
+    code: "render_unavailable",
+    message: "Archify renderer is unavailable",
+  },
+  preview_invalid_source: {
+    code: "preview_source_rejected",
+    message: "Archify source must be a valid JSON object",
+  },
+  preview_source_required: {
+    code: "preview_source_rejected",
+    message: "Archify source is required",
+  },
+  render_timeout: {
+    code: "render_timeout",
+    message: "Archify rendering timed out",
+  },
+  render_aborted: {
+    code: "render_timeout",
+    message: "Archify rendering was aborted",
+  },
+  render_failed: {
+    code: "render_failed",
+    message: "Archify rendering failed",
+  },
+} as const satisfies Record<string, { readonly code: OperationDiagnosticCode; readonly message: string }>;
+
+export type OperationDiagnosticId = keyof typeof operationDiagnosticMessages;
+
+export function isOperationDiagnosticId(value: unknown): value is OperationDiagnosticId {
+  return typeof value === "string" && Object.hasOwn(operationDiagnosticMessages, value);
+}
+
+/** Trusted structured internal failure identified strictly by a closed-set diagnostic ID. */
 export class OperationDiagnosticError extends Error {
-  constructor(
-    readonly code: OperationDiagnosticCode,
-    message: string,
-  ) {
-    super(message);
+  readonly code: OperationDiagnosticCode;
+  constructor(readonly diagnosticId: OperationDiagnosticId) {
+    const entry = isOperationDiagnosticId(diagnosticId) ? operationDiagnosticMessages[diagnosticId] : undefined;
+    super(entry?.message ?? "Operation failed");
+    this.code = entry?.code ?? "internal";
     this.name = "OperationDiagnosticError";
   }
 }

@@ -163,6 +163,5 @@
   "diag-archify-source-required": "Archify source is required",
   "diag-archify-timeout": "Archify rendering timed out",
   "diag-archify-aborted": "Archify rendering was aborted",
-  "diag-invalid-syntax": "Invalid input syntax",
   "diag-archify-failed": "Archify rendering failed"
 }

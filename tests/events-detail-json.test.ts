@@ -158,16 +158,6 @@ void test("receiptResponseDetail localizes known Archify diagnostics in ru and e
       receiptResponseDetail(archifyReceipt("Archify rendering failed"))?.message,
       "Не удалось отрендерить диаграмму Archify",
     );
-    assert.equal(
-      receiptResponseDetail({
-        topic: "operation.receipt",
-        payload: {
-          outcome: "failed",
-          response: { kind: "internal", code: "invalid_syntax", message: "Invalid input syntax" },
-        },
-      })?.message,
-      "Некорректный синтаксис входных данных",
-    );
     installLocalization(makeLocale("en"));
     const enDetail = receiptResponseDetail(archifyReceipt("Component label does not fit inside its box"));
     assert.ok(enDetail);
