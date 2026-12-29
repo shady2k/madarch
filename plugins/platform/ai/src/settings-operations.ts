@@ -149,14 +149,21 @@ type PolicyBody = {
   maxTurns: number | null;
 };
 
-async function requireSelectableProfile(list: ListFn, id: string, signal: AbortSignal): Promise<Profile> {
+async function requireSelectableProfile(
+  list: ListFn,
+  id: string,
+  signal: AbortSignal,
+  requireAvailable = false,
+): Promise<Profile> {
   const profile = (await list(signal, false)).find((entry) => entry.id === id);
-  if (!profile || profile.status === "not_installed") throw new Error("ACP profile unavailable");
+  if (!profile || profile.status === "not_installed" || (requireAvailable && profile.status === "unavailable"))
+    throw new Error("ACP profile unavailable");
   return profile;
 }
 
 async function commitPolicy(store: AiStore, list: ListFn, v: PolicyBody, c: OperationContext) {
-  const profile = await requireSelectableProfile(list, v.profileId, c.signal);
+  const applyingPreset = Boolean(v.presetId && text(v.presetId));
+  const profile = await requireSelectableProfile(list, v.profileId, c.signal, applyingPreset);
   const {
     maxTurns: prevTurns,
     presetId: prevPreset,

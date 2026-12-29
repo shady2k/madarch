@@ -203,3 +203,42 @@ test("policy.update rejects selecting a preset whose provider is not_installed w
   expect(policy).toMatchObject({ profileId: "a", timeoutMs: 900000, maxTurns: 50 });
   expect((policy as { presetId?: string }).presetId).toBeUndefined();
 });
+
+test("policy.update rejects selecting a preset whose provider is unavailable without mutating policy", async () => {
+  let failB = false;
+  const mock = createMockAcpSpawner(() => Promise.reject(new Error("Unexpected prompt")));
+  const spawn: AcpProcessSpawner = (cmd, args, opts) => {
+    if (failB && cmd === "/usr/bin/mock-b") throw new Error("handshake failed");
+    return mock.spawn(cmd, args, opts);
+  };
+  const { call } = await createSettingsHarness(
+    [
+      { id: "a", command: "/usr/bin/mock-a" },
+      { id: "b", command: "/usr/bin/mock-b" },
+    ],
+    spawn,
+    (cmd) => cmd,
+  );
+  const preset = (await call("ai.settings.presets.create", {
+    name: "Preset B",
+    profileId: "b",
+    timeoutMs: 300000,
+    maxTurns: 10,
+  })) as { id: string };
+  await call("ai.settings.policy.update", { profileId: "a", enabled: true, timeoutMs: 900000, maxTurns: 50 });
+  failB = true;
+  const refreshed = (await call("ai.settings.profiles.refresh")) as Array<{ id: string; status: string }>;
+  expect(refreshed.find((p) => p.id === "b")?.status).toBe("unavailable");
+  const bad = () =>
+    call("ai.settings.policy.update", {
+      profileId: "b",
+      presetId: preset.id,
+      enabled: true,
+      timeoutMs: 300000,
+      maxTurns: 10,
+    });
+  expect(bad()).rejects.toThrow("ACP profile unavailable");
+  const policy = await call("ai.settings.policy.get");
+  expect(policy).toMatchObject({ profileId: "a", timeoutMs: 900000, maxTurns: 50 });
+  expect((policy as { presetId?: string }).presetId).toBeUndefined();
+});

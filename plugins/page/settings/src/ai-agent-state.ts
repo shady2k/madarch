@@ -48,7 +48,7 @@ export const selectedValue = (choices: Options["model"] = [], selected: string) 
   (choices.find(({ value }) => value === selected) ?? choices[0])?.value ?? "";
 export const isSelectable = (p: Profile) => p.status !== "not_installed";
 export const isPresetSelectable = (profiles: readonly Profile[], preset: Preset) =>
-  profiles.some((p) => p.id === preset.profileId && isSelectable(p));
+  profiles.some((p) => p.id === preset.profileId && isSelectable(p) && p.status !== "unavailable");
 const hasOp = (context: UiComponentContext, name: string) => context.operations.some((o) => o.name === name);
 
 function usePolicyFields() {
