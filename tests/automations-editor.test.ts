@@ -94,7 +94,7 @@ async function openCreateForm(root: Element) {
     createBtn.click();
   });
   const form = document.body.querySelector("form");
-  const jsonInput = [...document.body.querySelectorAll<HTMLInputElement>("form input")][5];
+  const jsonInput = [...document.body.querySelectorAll<HTMLInputElement>("form input")].at(-1);
   const saveBtn = document.body.querySelector<HTMLButtonElement>('form button[type="submit"]');
   assert.ok(form && jsonInput && saveBtn);
   return { form, jsonInput, saveBtn };
