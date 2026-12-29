@@ -95,6 +95,26 @@ export const digestAuditValue = async (v: unknown): Promise<string> => {
   return Array.from(new Uint8Array(buf), (x) => x.toString(16).padStart(2, "0")).join("");
 };
 export const redactAuditValue = (value: unknown): SafeJson => toSafeJson(value);
+
+const SECRET_PATH =
+  /(?:[A-Za-z]:\\|\/)?(?:[A-Za-z0-9._-]+[\\/])*(?:\.ssh|\.aws|\.gnupg|\.kube|openbao|vault|secrets?|\.netrc|\.git-credentials|\.npmrc|id_rsa|id_ed25519|auth\.json|credentials\.json|\.env(?:\.[A-Za-z0-9_-]+)?|[A-Za-z0-9._-]+\.(?:pem|key|p12|pfx))(?:[\\/][A-Za-z0-9._-]+)*/gi;
+const SAFE_ERROR_CODE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
+export function safeErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object" || !("code" in error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && SAFE_ERROR_CODE.test(code) ? code : undefined;
+}
+
+export function sanitizeErrorMessage(error: unknown, maxLength = 500): string | undefined {
+  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : undefined;
+  if (!raw) return undefined;
+  const redacted = redactAuditValue(raw);
+  const text = typeof redacted === "string" ? redacted : raw;
+  const cleaned = text.replace(SECRET_PATH, "[REDACTED_PATH]").replace(/\s+/g, " ").trim();
+  if (!cleaned) return undefined;
+  return cleaned.length > maxLength ? `${cleaned.slice(0, Math.max(0, maxLength - 1))}…` : cleaned;
+}
 const UTF8_ENC = new TextEncoder();
 const UTF8_DEC = new TextDecoder("utf-8", { fatal: false });
 export function redactResponseValue(

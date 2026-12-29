@@ -58,12 +58,40 @@ const responseLabels = {
   value: () => t("response-value"),
   empty: () => t("response-empty"),
 };
-export function receiptResponseLabel(event: { topic: string; payload?: unknown }): string | undefined {
-  if (event.topic !== "operation.receipt") return undefined;
-  const kind = record(record(event.payload)?.response)?.kind;
-  return typeof kind === "string" && Object.hasOwn(responseLabels, kind)
+export type ReceiptResponseDetail = {
+  readonly label?: string;
+  readonly code?: string;
+  readonly message?: string;
+};
+
+const trimmedField = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() ? value.trim() : undefined;
+
+const responseKindLabel = (kind: unknown): string | undefined =>
+  typeof kind === "string" && Object.hasOwn(responseLabels, kind)
     ? responseLabels[kind as keyof typeof responseLabels]()
     : undefined;
+
+function buildResponseDetail(response: Record<string, unknown>): ReceiptResponseDetail | undefined {
+  const label = responseKindLabel(response.kind);
+  const code = trimmedField(response.code);
+  const message = trimmedField(response.message);
+  const detail: ReceiptResponseDetail = {
+    ...(label ? { label } : {}),
+    ...(code ? { code } : {}),
+    ...(message ? { message } : {}),
+  };
+  return Object.keys(detail).length ? detail : undefined;
+}
+
+export function receiptResponseDetail(event: { topic: string; payload?: unknown }): ReceiptResponseDetail | undefined {
+  if (event.topic !== "operation.receipt") return undefined;
+  const response = record(record(event.payload)?.response);
+  return response ? buildResponseDetail(response) : undefined;
+}
+
+export function receiptResponseLabel(event: { topic: string; payload?: unknown }): string | undefined {
+  return receiptResponseDetail(event)?.label;
 }
 
 export type ReceiptValidationIssue = {

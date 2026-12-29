@@ -148,5 +148,6 @@
   "kpi-author": "Executor",
   "kpi-caused-by": "On behalf of: {{name}}",
   "kpi-via": "Run via",
-  "kpi-time": "Time"
+  "kpi-time": "Time",
+  "error-code": "Error code"
 }

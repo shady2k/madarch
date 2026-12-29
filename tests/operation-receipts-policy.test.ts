@@ -14,7 +14,12 @@ import {
   type RunPrincipal,
 } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { buildReceipt, redactResponseValue, safeArgsFrom } from "../packages/operation-scope/src/index.ts";
+import {
+  buildReceipt,
+  redactResponseValue,
+  safeArgsFrom,
+  sanitizeErrorMessage,
+} from "../packages/operation-scope/src/index.ts";
 import { evidenceBatchSchema } from "../plugins/data/graph-operations/src/graph-operations.operation-schemas.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
@@ -65,7 +70,7 @@ const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugi
           permission: "pol.read",
           mode: "read",
           inputSchema: emptySchema,
-          optionalInput: true,
+          optionalInput: true as const,
           handler: readWithResponse,
         },
         {
@@ -461,4 +466,82 @@ void test("receipt response escapes U+0000 in strings, keys, and nested JSON for
   });
   assert.doesNotMatch(JSON.stringify(res.body), /(?<!\\)(?:\\\\)*\\u0000/i);
   assert.equal((res.body as Record<string, string>).text?.includes("\0"), false);
+});
+
+function makeRenderErrorKernel(seen: OperationReceipt[]) {
+  const host = makeHost();
+  const errTok: ServiceToken<OperationProvider> = { name: "pol.err", version: "1.0.0" };
+  const handler = () =>
+    Promise.reject(
+      Object.assign(
+        new Error(
+          "Archify renderer failed: component-label-overflow token=super-secret-value Bearer abcdef123456 /home/dev/.ssh/id_rsa",
+        ),
+        { code: "E_RENDER" },
+      ),
+    );
+  const op = {
+    name: "err.render",
+    description: "render",
+    permission: "pol.read",
+    mode: "read" as const,
+    inputSchema: emptySchema,
+    optionalInput: true as const,
+    handler,
+  };
+  const errPlugin: Plugin = {
+    manifest: { version: "0.1.0", id: "pol-err", requires: [], provides: [errTok] },
+    setup: (ctx) => void ctx.provide(errTok, { owner: "pol", prefix: "err", operations: [op] }),
+  };
+  return createKernel({
+    plugins: [
+      errPlugin,
+      createOperations({
+        host,
+        validator: testValidator,
+        providers: [{ token: errTok, owner: "pol", prefix: "err" }],
+        onReceipt: { append: (r) => void seen.push(r) },
+      }),
+    ],
+    grants: { "pol-err": { read: [], provide: [errTok] }, operations: { read: [errTok], provide: [operations] } },
+  });
+}
+
+void test("internal handler failures keep sanitized message and safe code in operation.receipt", async () => {
+  const seen: OperationReceipt[] = [];
+  const k = makeRenderErrorKernel(seen);
+  await k.start();
+  try {
+    await assert.rejects(() => k.use(operations, (o) => o.invoke("err.render", {})), /Operation failed/);
+    const [receipt] = seen;
+    assert.ok(receipt);
+    assert.equal(receipt.outcome, "failed");
+    assert.ok(receipt.response);
+    assert.equal(receipt.response.kind, "internal");
+    assert.equal(receipt.response.code, "E_RENDER");
+    const message = receipt.response.message ?? "";
+    assert.match(message, /Archify renderer failed: component-label-overflow/);
+    assert.match(message, /\[REDACTED\]/);
+    assert.match(message, /\[REDACTED_PATH\]/);
+    assert.doesNotMatch(message, /super-secret-value|abcdef123456|id_rsa/);
+  } finally {
+    await k.stop();
+  }
+});
+
+void test("sanitizeErrorMessage redacts tokens, secret paths, and truncates long messages", () => {
+  const msg = sanitizeErrorMessage(
+    new Error(
+      `Failed reading /etc/secrets/api.key and C:\\Users\\dev\\.aws\\credentials with sk-1234567890abcdef and api_key="my-key"`,
+    ),
+  );
+  assert.ok(msg);
+  assert.doesNotMatch(msg, /api\.key|credentials|sk-1234567890abcdef|my-key/);
+  assert.match(msg, /\[REDACTED_PATH\]/);
+  assert.match(msg, /\[REDACTED\]/);
+
+  const longMsg = sanitizeErrorMessage(new Error("x".repeat(600)));
+  assert.ok(longMsg);
+  assert.equal(longMsg.length, 500);
+  assert.ok(longMsg.endsWith("…"));
 });

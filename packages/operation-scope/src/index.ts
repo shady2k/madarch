@@ -72,7 +72,12 @@ export async function buildReceipt(
     occurredAt: new Date().toISOString(),
   });
 }
-export { DEFAULT_RECEIPT_RESPONSE_MAX_BYTES, redactResponseValue } from "./redact.ts";
+export {
+  DEFAULT_RECEIPT_RESPONSE_MAX_BYTES,
+  redactResponseValue,
+  safeErrorCode,
+  sanitizeErrorMessage,
+} from "./redact.ts";
 export { safeArgsFrom } from "./safe-args.ts";
 const A = Object.fromEntries(
   "list=read get=read search=read schema=read show=read text=read relation.list=read create=create relation.link=create upsert=create,update update=update delete=delete relation.unlink=delete"

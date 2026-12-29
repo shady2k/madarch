@@ -176,19 +176,38 @@ const publicCode = (error: unknown) =>
   error instanceof O.PublicOperationError ? O.readOperationErrorCode(error) : undefined;
 const wasAborted = (error: unknown, signal?: AbortSignal) => signal?.aborted && hasMessage(error, A.ERR_ABORTED);
 
-function failureResponse(error: unknown, code: O.OperationErrorCode | undefined) {
-  if (!code) return { kind: "internal" } as const;
+function failureResponse(error: unknown, code: O.OperationErrorCode | undefined, internalError?: unknown) {
+  if (!code) {
+    const source = internalError ?? error;
+    const errCode = S.safeErrorCode(source);
+    const message = S.sanitizeErrorMessage(source);
+    return {
+      kind: "internal",
+      ...(errCode ? { code: errCode } : {}),
+      ...(message ? { message } : {}),
+    } as const;
+  }
   const issues = O.readOperationValidationIssues(error);
-  return { kind: "validation", ...(issues && { issues }) } as const;
+  return {
+    kind: "validation",
+    ...(code !== "validation" ? { code } : {}),
+    ...(issues && { issues }),
+  } as const;
 }
-function failure(error: unknown, began: boolean, mode: "read" | "write", signal?: AbortSignal) {
+function failure(
+  error: unknown,
+  began: boolean,
+  mode: "read" | "write",
+  signal?: AbortSignal,
+  internalError?: unknown,
+) {
   const code = publicCode(error);
   if (hasMessage(error, A.ERR_NOT_FOUND) || code === "access_denied")
     return { outcome: "denied", response: { kind: "denied" } } as const;
   if (wasAborted(error, signal)) return { outcome: "aborted", response: { kind: "aborted" } } as const;
   return {
     outcome: began && mode === "write" ? "rolled_back" : "failed",
-    response: failureResponse(error, code),
+    response: failureResponse(error, code, internalError),
   } as const;
 }
 function responseKind(value: unknown) {
@@ -244,6 +263,7 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
   const name = e.descriptor.name;
   let parsed: unknown;
   let began = false;
+  let internalError: unknown;
   try {
     check();
     parsed = await parseOperationInput(ic, e, input, sig, check);
@@ -256,6 +276,7 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
     } catch (error) {
       check();
       if (error instanceof O.PublicOperationError) throw error;
+      internalError = error;
       logHandlerFailure(ic.state.log, name, e.mode, call.eventId, error);
       throw new Error(A.ERR_FAILED);
     }
@@ -265,7 +286,7 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
     await append(ic, journal, name, e.mode, outcome, parsed, e, { kind }, settled);
     return settled;
   } catch (error) {
-    const { outcome, response } = failure(error, began, e.mode, call.signal);
+    const { outcome, response } = failure(error, began, e.mode, call.signal, internalError);
     await append(ic, journal, name, e.mode, outcome, parsed ?? input, e, response);
     throw error;
   }

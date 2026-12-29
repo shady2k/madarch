@@ -150,5 +150,6 @@
   "kpi-author": "Исполнитель",
   "kpi-caused-by": "По поручению: {{name}}",
   "kpi-via": "Способ запуска",
-  "kpi-time": "Время"
+  "kpi-time": "Время",
+  "error-code": "Код ошибки"
 }
