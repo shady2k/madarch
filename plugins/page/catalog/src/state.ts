@@ -8,10 +8,13 @@ import { availableEntries, canManagePlugins, loadPlugins, pluginTypeLabels, upda
 
 const STORAGE_KEY = "madarch.catalog.state";
 
+export type CatalogViewMode = "list" | "schema";
+
 interface SavedCatalogState {
   readonly query: string;
   readonly areaId: string;
   readonly menuOpen: boolean;
+  readonly viewMode: CatalogViewMode;
 }
 
 const LIVE_DEBOUNCE_MS = 200;
@@ -112,6 +115,7 @@ function readSavedStorage(): SavedCatalogState | undefined {
       query: typeof parsed.query === "string" ? parsed.query : "",
       areaId: typeof parsed.areaId === "string" ? parsed.areaId : "",
       menuOpen: parsed.menuOpen === true,
+      viewMode: parsed.viewMode === "schema" ? "schema" : "list",
     };
   } catch {
     return undefined;
@@ -124,7 +128,10 @@ function initialCatalogState(entries: readonly CatalogEntry[]) {
   const saved = readSavedStorage();
   const knownAreas = new Set(entries.map((item) => item.areaId));
   const { query, areaId } = resolveInitialFilter(params, saved, knownAreas);
-  return { query, areaId, menuOpen: saved?.menuOpen ?? false };
+  const rawView = params.get("view");
+  const viewMode: CatalogViewMode =
+    rawView === "schema" ? "schema" : rawView === "list" ? "list" : (saved?.viewMode ?? "list");
+  return { query, areaId, menuOpen: saved?.menuOpen ?? false, viewMode };
 }
 
 const orEmpty = (value: string | null | undefined): string => value ?? "";
@@ -145,12 +152,13 @@ function resolveInitialFilter(
   return { query, areaId: knownAreas.has(rawArea) ? rawArea : "" };
 }
 
-function writeCatalogHash(query: string, areaId: string, detailOp: string): void {
+function writeCatalogHash(query: string, areaId: string, detailOp: string, viewMode: CatalogViewMode): void {
   const path = catalogHashPath();
   if (!path) return;
   const params = new URLSearchParams();
   if (query) params.set("q", query);
   if (areaId) params.set("area", areaId);
+  if (viewMode === "schema") params.set("view", "schema");
   if (detailOp) params.set("type", detailOp);
   const suffix = params.toString();
   const next = suffix ? `${path}?${suffix}` : path;
@@ -158,15 +166,15 @@ function writeCatalogHash(query: string, areaId: string, detailOp: string): void
 }
 
 function persistCatalogState(state: SavedCatalogState, detailOp: string): void {
-  const { query, areaId, menuOpen } = state;
+  const { query, areaId, menuOpen, viewMode } = state;
   try {
-    const empty = !query && !areaId && !menuOpen;
+    const empty = !query && !areaId && !menuOpen && viewMode === "list";
     if (empty) sessionStorage.removeItem(STORAGE_KEY);
     else sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Storage may be unavailable in restricted contexts.
   }
-  writeCatalogHash(query, areaId, detailOp);
+  writeCatalogHash(query, areaId, detailOp, viewMode);
 }
 
 function deriveCatalog(entries: readonly CatalogEntry[], query: string, areaId: string) {
@@ -234,6 +242,7 @@ export function useCatalogState(entries: readonly CatalogEntry[], serviceIds: Re
   const [query, setQuery] = useState(initial.query);
   const [areaId, setAreaId] = useState(initial.areaId);
   const [menuOpen, setMenuOpen] = useState(initial.menuOpen);
+  const [viewMode, setViewMode] = useState<CatalogViewMode>(initial.viewMode);
   const [detailOp, setDetailOp] = useDetailOp(entries);
   const filters = useStatusFilter(query, admin, setAreaId);
   const filtered = entries.filter((entry) => {
@@ -241,8 +250,8 @@ export function useCatalogState(entries: readonly CatalogEntry[], serviceIds: Re
     return filters.selected === "all" || entry.enabled === (filters.selected === "active");
   });
   useEffect(() => {
-    persistCatalogState({ query, areaId, menuOpen }, detailOp);
-  }, [query, areaId, menuOpen, detailOp]);
+    persistCatalogState({ query, areaId, menuOpen, viewMode }, detailOp);
+  }, [query, areaId, menuOpen, viewMode, detailOp]);
   const derived = deriveCatalog(filtered, query, areaId);
   const detailEntry = entries.find((entry) => entry.listOp === detailOp && (entry.enabled || filtered.includes(entry)));
   const pickArea = (next: string) => {
@@ -259,6 +268,8 @@ export function useCatalogState(entries: readonly CatalogEntry[], serviceIds: Re
     areaId,
     menuOpen,
     setMenuOpen,
+    viewMode,
+    setViewMode,
     setDetailOp,
     ...derived,
     detailEntry,

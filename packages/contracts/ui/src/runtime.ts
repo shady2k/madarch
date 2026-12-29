@@ -17,7 +17,7 @@ export interface UiRenderOptions {
   readonly invoke?: Invoke;
   readonly signal?: AbortSignal;
   readonly onActivate?:
-    | ((binding: { readonly type: "participant" | "message"; readonly id: string }) => void)
+    | ((binding: { readonly type: "participant" | "message" | "node" | "group" | "edge"; readonly id: string }) => void)
     | undefined;
 }
 export type Renderer = (format: string, source: string, options?: UiRenderOptions) => HTMLElement;

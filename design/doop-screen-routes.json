@@ -5,13 +5,19 @@
       {
         "id": "record",
         "route": "/#object/doc.use-case/{use-case}",
-        "frameIds": ["kAJrdI824u", "CRAStcKCkw"],
+        "frameIds": [
+          "kAJrdI824u",
+          "CRAStcKCkw"
+        ],
         "ready": "[data-groundable-field='goal'] button:has-text('Участник получает доступ к пространству.')"
       },
       {
         "id": "fragment-inspector",
         "route": "/#object/doc.use-case/{use-case}",
-        "frameIds": ["MqvouKkjak", "rP9RDkTPg1"],
+        "frameIds": [
+          "MqvouKkjak",
+          "rP9RDkTPg1"
+        ],
         "setup": [
           {
             "name": "Участник получает доступ к пространству.",
@@ -26,7 +32,10 @@
       {
         "id": "ungrounded-role",
         "route": "/#object/org.role/{ungrounded}",
-        "frameIds": ["xGC-abnSk7", "WFqgOF-4vP"],
+        "frameIds": [
+          "xGC-abnSk7",
+          "WFqgOF-4vP"
+        ],
         "ready": "[data-groundable-field='summary'] button:has-text('Проверяет доступ.')",
         "setup": [
           {
@@ -46,7 +55,19 @@
       {
         "id": "catalog",
         "route": "/#catalog",
-        "frameIds": ["ibQ-YzOuDi", "Zwzg5RRMo3"]
+        "frameIds": [
+          "ibQ-YzOuDi",
+          "Zwzg5RRMo3"
+        ]
+      },
+      {
+        "id": "schema",
+        "route": "/#catalog?view=schema&area=code",
+        "frameIds": [
+          "VE3ic1JAHY",
+          "BpDXQkx1GB"
+        ],
+        "ready": "[data-testid='catalog-dependency-diagram'][data-state='ready'] .dg-zoom-box svg"
       }
     ]
   },
@@ -56,7 +77,10 @@
       {
         "id": "feed",
         "route": "/#events",
-        "frameIds": ["EoRiJLaMc8", "42M1K16rPt"]
+        "frameIds": [
+          "EoRiJLaMc8",
+          "42M1K16rPt"
+        ]
       }
     ]
   },
@@ -66,7 +90,10 @@
       {
         "id": "agent-unconfigured",
         "route": "/#settings?section=ai-agent",
-        "frameIds": ["I-9Mi6_o0w", "yNoFmjmEaW"]
+        "frameIds": [
+          "I-9Mi6_o0w",
+          "yNoFmjmEaW"
+        ]
       }
     ]
   },
@@ -77,7 +104,10 @@
         "id": "local",
         "route": "/",
         "anonymous": true,
-        "frameIds": ["awIs7f-Vn3", "KLcNGzMYSq"]
+        "frameIds": [
+          "awIs7f-Vn3",
+          "KLcNGzMYSq"
+        ]
       }
     ]
   },
@@ -87,7 +117,10 @@
       {
         "id": "list",
         "route": "/#catalog?type=use-case.list",
-        "frameIds": ["JXTR25Y8WN", "U_VZSDmP5r"]
+        "frameIds": [
+          "JXTR25Y8WN",
+          "U_VZSDmP5r"
+        ]
       }
     ]
   },

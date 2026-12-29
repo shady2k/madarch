@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore, type ReactElement } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import {
   hashHref,
   orderByRole,
@@ -14,7 +14,7 @@ import {
   type UiRoleDefinition,
   type UiTypeCatalogProps,
 } from "@madarch/contract-ui";
-import { CatalogDirectory, CatalogServiceFilter, CatalogToolbar } from "./list-parts.tsx";
+import { CatalogDirectory, CatalogServiceFilter, CatalogToolbar, CatalogViewModeTabs } from "./list-parts.tsx";
 import { CatalogDependencySection } from "./dependency-section.tsx";
 import { t } from "./messages.ts";
 import type { CatalogBindings } from "./bindings.ts";
@@ -101,7 +101,10 @@ function CatalogToolbarSlot(props: CatalogWorkspaceProps): ReactElement {
 }
 
 function CatalogNavigationSlot(props: CatalogWorkspaceProps): ReactElement {
-  const showServiceFilter = props.admin && [...props.plugins.values()].some((plugin) => plugin.catalogService);
+  const showServiceFilter =
+    props.state.viewMode !== "schema" &&
+    props.admin &&
+    [...props.plugins.values()].some((plugin) => plugin.catalogService);
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 min-[1180px]:grid-cols-1 min-[1180px]:items-stretch min-[1180px]:gap-2.5">
       <div className="contents min-[1180px]:order-2 min-[1180px]:block">
@@ -117,24 +120,27 @@ function CatalogNavigationSlot(props: CatalogWorkspaceProps): ReactElement {
 }
 
 function CatalogDirectorySlot(props: CatalogWorkspaceProps): ReactElement {
-  return (
-    <>
-      <CatalogDirectory
-        context={props.context}
-        entries={props.entries}
-        plugins={props.plugins}
-        admin={props.admin}
-        onInspect={props.onInspect}
-        update={props.update}
-      />
+  if (props.state.viewMode === "schema") {
+    return (
       <CatalogDependencySection
         context={props.context}
         entries={props.entries}
         allEntries={props.allEntries}
         scopeLabel={props.state.areaTitle}
-        scopeKey={`${props.state.areaId}|${props.state.selected}|${props.state.query}`}
+        scopeKey={props.state.areaId}
+        onInspect={props.onInspect}
       />
-    </>
+    );
+  }
+  return (
+    <CatalogDirectory
+      context={props.context}
+      entries={props.entries}
+      plugins={props.plugins}
+      admin={props.admin}
+      onInspect={props.onInspect}
+      update={props.update}
+    />
   );
 }
 
@@ -149,18 +155,50 @@ function useRole(context: UiComponentContext): UiRoleDefinition | undefined {
   return context.roles ? resolveRole(context.roles, roleState.role) : undefined;
 }
 
+function useWideHeader(): boolean {
+  const [wide, setWide] = useState(() =>
+    typeof window === "undefined" || typeof window.matchMedia !== "function"
+      ? true
+      : window.matchMedia("(min-width: 640px)").matches,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia("(min-width: 640px)");
+    const onChange = () => {
+      setWide(mql.matches);
+    };
+    setWide(mql.matches);
+    mql.addEventListener("change", onChange);
+    return () => {
+      mql.removeEventListener("change", onChange);
+    };
+  }, []);
+  return wide;
+}
+
 function CatalogWorkspace(props: CatalogWorkspaceProps): ReactElement {
-  const { context } = props;
+  const { context, state } = props;
+  const wideHeader = useWideHeader();
+  const isSchema = state.viewMode === "schema";
   const CollectionPage = context.component<UiCollectionPageProps>("ui.collection-page");
   const TypeCatalog = context.component<UiTypeCatalogProps>("ui.type-catalog");
+  const actions = wideHeader ? (
+    <div className="flex shrink-0 items-center gap-2">
+      <CatalogViewModeTabs context={context} state={state} />
+      <CatalogSettingsAction context={context} />
+    </div>
+  ) : (
+    <CatalogSettingsAction context={context} />
+  );
   return (
     <CollectionPage
       title={t("title")}
-      description={t("description")}
+      {...(isSchema ? {} : { description: t("description") })}
       titleStyle="sans"
       inlineActions
-      actions={<CatalogSettingsAction context={context} />}
-      tools={<CatalogToolbarSlot {...props} />}
+      actions={actions}
+      {...(wideHeader ? {} : { modes: <CatalogViewModeTabs context={context} state={state} fullWidth /> })}
+      {...(isSchema ? {} : { tools: <CatalogToolbarSlot {...props} /> })}
       navigation={<CatalogNavigationSlot {...props} />}
       records={<TypeCatalog records={<CatalogDirectorySlot {...props} />} />}
     />

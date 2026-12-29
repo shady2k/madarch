@@ -35,6 +35,49 @@ function disposeOnRemoval(host: HTMLElement, signal: AbortSignal, root: ReturnTy
   signal.addEventListener("abort", dispose, { once: true });
 }
 
+function interactionProps(onActivate: Parameters<UiSlots["renderer"]>[3] extends infer O ? O extends { onActivate?: infer F } ? F : undefined : undefined) {
+  if (!onActivate) return {};
+  return {
+    onNodeClick: (node: { readonly kind: string; readonly id: string }) => {
+      onActivate({ type: node.kind === "area" ? "group" : "node", id: node.id });
+    },
+    onEdgeClick: (edge: { readonly id: string }) => {
+      onActivate({ type: "edge", id: edge.id });
+    },
+  };
+}
+
+function mountLikeC4(
+  host: HTMLElement,
+  layout: NonNullable<ReturnType<typeof modelOf>>,
+  dark: boolean,
+  onActivate: Parameters<typeof interactionProps>[0],
+  signal: AbortSignal,
+) {
+  const root = createRoot(host);
+  root.render(
+    createElement(
+      LikeC4ModelProvider,
+      { likec4model: layout.model },
+      createElement(ReactLikeC4, {
+        viewId: layout.viewId,
+        colorScheme: dark ? "dark" : "light",
+        className: "h-full w-full",
+        keepAspectRatio: false,
+        injectFontCss: false,
+        background: "transparent",
+        controls: false,
+        initialWidth: host.clientWidth,
+        initialHeight: host.clientHeight,
+        fitView: true,
+        minZoom: 0.05,
+        ...interactionProps(onActivate),
+      }),
+    ),
+  );
+  disposeOnRemoval(host, signal, root);
+}
+
 export default ((_, source, _dispatch, options) => {
   const host = document.createElement("div");
   const fallback = document.createElement("pre");
@@ -49,27 +92,7 @@ export default ((_, source, _dispatch, options) => {
       const theme = document.documentElement.dataset["theme"];
       const dark = theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
       host.className = "block h-[65vh] w-full";
-      const root = createRoot(host);
-      root.render(
-        createElement(
-          LikeC4ModelProvider,
-          { likec4model: layout.model },
-          createElement(ReactLikeC4, {
-            viewId: layout.viewId,
-            colorScheme: dark ? "dark" : "light",
-            className: "h-full w-full",
-            keepAspectRatio: false,
-            injectFontCss: false,
-            background: "transparent",
-            controls: false,
-            initialWidth: host.clientWidth,
-            initialHeight: host.clientHeight,
-            fitView: true,
-            minZoom: 0.05,
-          }),
-        ),
-      );
-      disposeOnRemoval(host, signal, root);
+      mountLikeC4(host, layout, dark, options.onActivate, signal);
     })
     .catch(() => undefined);
   return host;
