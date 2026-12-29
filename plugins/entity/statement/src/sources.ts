@@ -363,17 +363,22 @@ export async function ownerApprovalBindings(a: Access, ids: readonly string[]): 
 export async function ownerApprovedIds(a: Access, ids: readonly string[]): Promise<Set<string>> {
   return new Set((await ownerApprovalBindings(a, ids)).keys());
 }
+const isActiveGroundEdge = (e: Edge, nodeId: string): boolean =>
+  e.relationType === "grounded-in" && e.fromId === nodeId && e.active;
+
 async function enrichOutgoingEdge(
   e: Edge,
   nodeId: string,
   nodes: ReadonlyMap<string, Node>,
   raws: ReadonlyMap<string, Data>,
   allowed: ReadonlySet<string>,
+  descriptors: readonly OperationDescriptor[],
 ) {
   const peer = nodes.get(other(e, nodeId));
   if (!canRead(allowed, peer) || !peer) return restricted;
+  if (e.relationType === "about" && !isSafeFragmentRefTarget(allowed, descriptors, peer)) return undefined;
   const enriched = enrichEdgeLabel(e, peer);
-  if (e.relationType !== "grounded-in" || e.fromId !== nodeId || !e.active) return enriched;
+  if (!isActiveGroundEdge(e, nodeId)) return enriched;
   const raw = raws.get(peer.id);
   const computed = raw ? await computeGroundBinding(peer, raw, asData(e["evidence"])) : undefined;
   return computed
@@ -481,7 +486,8 @@ function publicDetailNode(node: Node, binding: Data | undefined) {
 
 export async function details(a: Access, rows: readonly { node: Node; edges: readonly Edge[] }[]) {
   const nodes = await sourceNodes(a, rows.flatMap(({ node, edges }) => edges.map((e) => other(e, node.id))));
-  const allowed = visibleTypes(a, [...nodes.values()]);
+  const descriptors = a.context.describeWorkspaceReads?.(publicationNames([...nodes.values()])) ?? [];
+  const allowed = new Set(descriptors.map((d) => d.name));
   const groundIds = readableGroundTargetIds(rows, nodes, allowed);
   const groundRaws = groundIds.length ? await loadRawNodesByIds(a, groundIds) : new Map<string, Data>();
   const bindings = await ownerApprovalBindings(a, rows.map(({ node }) => node.id));
@@ -491,12 +497,17 @@ export async function details(a: Access, rows: readonly { node: Node; edges: rea
     return canRead(allowed, peer) ? enrichEdgeLabel(e, peer) : restricted;
   };
   return Promise.all(
-    rows.map(async ({ node, edges }, idx) => ({
-      entity: redactedEntities[idx] ?? publicNode(node),
-      outgoing: await Promise.all(
-        edges.filter((e) => e.fromId === node.id).map((e) => enrichOutgoingEdge(e, node.id, nodes, groundRaws, allowed)),
-      ),
-      incoming: edges.filter((e) => e.toId === node.id).map((e) => safeIn(e, node.id)),
-    })),
+    rows.map(async ({ node, edges }, idx) => {
+      const outgoing = await Promise.all(
+        edges
+          .filter((e) => e.fromId === node.id)
+          .map((e) => enrichOutgoingEdge(e, node.id, nodes, groundRaws, allowed, descriptors)),
+      );
+      return {
+        entity: redactedEntities[idx] ?? publicNode(node),
+        outgoing: outgoing.filter((edge) => edge !== undefined),
+        incoming: edges.filter((e) => e.toId === node.id).map((e) => safeIn(e, node.id)),
+      };
+    }),
   );
 }

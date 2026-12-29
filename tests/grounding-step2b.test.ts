@@ -778,12 +778,20 @@ test("statement.get/list/page/detail omit fragmentRefs to unpublished targets af
       };
       const access = { graph: g, scope, signal: sig, context: ctx as never, now: () => EPOCH };
 
+      type OutEdge = { relationType?: string; toId?: string; targetTitle?: string };
+      const aboutTargets = (edges: readonly OutEdge[]) =>
+        edges.filter((e) => e.relationType === "about").map((e) => e.toId).sort();
+
       // Before unpublishing: accepted ADR, active role, and status-less service are kept; null-status role is omitted
-      const beforeGet = (await statementGet(access, { id: "st-1" })) as { entity: { fragmentRefs?: string | null } };
+      const beforeGet = (await statementGet(access, { id: "st-1" })) as {
+        entity: { fragmentRefs?: string | null };
+        outgoing: OutEdge[];
+      };
       const beforeIds = (JSON.parse(String(beforeGet.entity.fragmentRefs ?? "[]")) as { targetId: string }[]).map(
         (r) => r.targetId,
       );
       assert.deepEqual(beforeIds, ["adr-1", "role-1", "svc-1"]);
+      assert.deepEqual(aboutTargets(beforeGet.outgoing), ["adr-1", "role-1", "svc-1"]);
 
       // Unpublish ADR-1 and Role-1; invalidation marks statement stale
       const revoke = await g.apply(
@@ -796,6 +804,17 @@ test("statement.get/list/page/detail omit fragmentRefs to unpublished targets af
         sig,
       );
       assert.equal(revoke.outcome, "committed");
+
+      // Raw graph storage still retains active about edges for internal invalidation
+      const rawSnap = await g.read(scope, { edgeEndpointId: "st-1", includeJustifications: true, limit: 50 }, sig);
+      const storedEdges = rawSnap.items
+        .map((r) => (r as { fact?: { kind?: string; value?: Record<string, unknown> } }).fact)
+        .flatMap((f) => (f?.kind === "edge" && f.value?.["active"] === true ? [f.value] : []));
+      const rawAboutTargets = storedEdges
+        .filter((v) => v["relationType"] === "about")
+        .map((v) => v["toId"])
+        .sort();
+      assert.deepEqual(rawAboutTargets, ["adr-1", "role-1", "role-null", "svc-1"]);
 
       const readList = await k.use(entityStatement, async (st) => {
         const listOp = st.operations.find((op) => op.name === "statement.list")!;
@@ -812,12 +831,24 @@ test("statement.get/list/page/detail omit fragmentRefs to unpublished targets af
 
       const afterGet = (await statementGet(access, { id: "st-1" })) as {
         entity: { fragmentRefs?: string | null; freshness?: string };
+        outgoing: OutEdge[];
       };
       assert.equal(afterGet.entity.freshness, "stale");
       assert.deepEqual(
         (JSON.parse(String(afterGet.entity.fragmentRefs ?? "[]")) as { targetId: string }[]).map((r) => r.targetId),
         ["svc-1"],
       );
+      assert.deepEqual(aboutTargets(afterGet.outgoing), ["svc-1"]);
+      assert.ok(afterGet.outgoing.some((e) => e.relationType === "grounded-in" && e.toId === "doc-1"));
+      const afterGetJson = JSON.stringify({ entity: { ...afterGet.entity, text: undefined }, outgoing: afterGet.outgoing });
+      for (const leaked of ["adr-1", "role-1", "role-null", "ADR-1", "Role 1", "Null role"]) {
+        assert.ok(!afterGetJson.includes(leaked), `unexpected leak of ${leaked} in statement.get response`);
+      }
+
+      const afterFullPage = (await statementPage(access, { page: "role", includeRelations: true })) as {
+        items: { entity: { fragmentRefs?: string | null }; outgoing: OutEdge[] }[];
+      };
+      assert.deepEqual(aboutTargets(afterFullPage.items[0]?.outgoing ?? []), ["svc-1"]);
 
       const afterThin = (await statementPage(access, { page: "role", includeRelations: false })) as {
         items: { entity: { fragmentRefs?: string | null } }[];
@@ -829,8 +860,9 @@ test("statement.get/list/page/detail omit fragmentRefs to unpublished targets af
         ["svc-1"],
       );
 
+
       const [afterDetail] = await details(access, [
-        { node: { ...stmtNode, freshness: "stale" } as never, edges: [] },
+        { node: { ...stmtNode, freshness: "stale" } as never, edges: storedEdges as never },
       ]);
       assert.deepEqual(
         (JSON.parse(String(afterDetail?.entity["fragmentRefs"] ?? "[]")) as { targetId: string }[]).map(
@@ -838,6 +870,7 @@ test("statement.get/list/page/detail omit fragmentRefs to unpublished targets af
         ),
         ["svc-1"],
       );
+      assert.deepEqual(aboutTargets((afterDetail?.outgoing ?? []) as OutEdge[]), ["svc-1"]);
     });
   } finally {
     await k.stop();
