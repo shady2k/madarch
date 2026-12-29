@@ -176,17 +176,19 @@ const publicCode = (error: unknown) =>
   error instanceof O.PublicOperationError ? O.readOperationErrorCode(error) : undefined;
 const wasAborted = (error: unknown, signal?: AbortSignal) => signal?.aborted && hasMessage(error, A.ERR_ABORTED);
 
+function internalFailureResponse(source: unknown) {
+  if (!(source instanceof O.OperationDiagnosticError)) return { kind: "internal" } as const;
+  const errCode = O.isOperationDiagnosticCode(source.code) ? source.code : undefined;
+  const message = S.sanitizeErrorMessage(source);
+  return {
+    kind: "internal",
+    ...(errCode ? { code: errCode } : {}),
+    ...(message ? { message } : {}),
+  } as const;
+}
+
 function failureResponse(error: unknown, code: O.OperationErrorCode | undefined, internalError?: unknown) {
-  if (!code) {
-    const source = internalError ?? error;
-    const errCode = S.safeErrorCode(source);
-    const message = S.sanitizeErrorMessage(source);
-    return {
-      kind: "internal",
-      ...(errCode ? { code: errCode } : {}),
-      ...(message ? { message } : {}),
-    } as const;
-  }
+  if (!code) return internalFailureResponse(internalError ?? error);
   const issues = O.readOperationValidationIssues(error);
   return {
     kind: "validation",

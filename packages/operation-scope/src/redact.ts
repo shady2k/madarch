@@ -1,4 +1,5 @@
 import type { SafeJson } from "@madarch/contract-audit";
+import { readOperationDiagnosticCode, readOperationErrorCode } from "@madarch/contract-operations";
 const SK = /password|passwd|secret|authorization|api[_-]?key|cookie|credential|private[_-]?key|token|bearer|grant/i;
 const RESPONSE_SECRET_KEY =
   /^(?:password|passwd|secret|client[_-]?secret|authorization|api[_-]?key|cookie|set[_-]?cookie|credential|private[_-]?key|token|access[_-]?token|refresh[_-]?token|id[_-]?token|bearer(?:[_-]?token)?)$/i;
@@ -101,7 +102,6 @@ const SECRET_PATH =
 const PEM_PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gi;
 const URL_CREDENTIALS = /([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:)([^/\s@]+)(@)/gi;
 const FINE_GRAINED_PAT = /github_pat_[A-Za-z0-9_]{16,}/gi;
-const SAFE_ERROR_CODE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 
 function stripControlChars(value: string): string {
   let out = "";
@@ -113,9 +113,7 @@ function stripControlChars(value: string): string {
 }
 
 export function safeErrorCode(error: unknown): string | undefined {
-  if (!error || typeof error !== "object" || !("code" in error)) return undefined;
-  const code = (error as { code?: unknown }).code;
-  return typeof code === "string" && SAFE_ERROR_CODE.test(code) ? code : undefined;
+  return readOperationErrorCode(error) ?? readOperationDiagnosticCode(error);
 }
 
 function extractErrorText(error: unknown): string | undefined {

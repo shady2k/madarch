@@ -1,5 +1,5 @@
 import { archifyPreviewInput } from "./archify-preview.operation-schemas.ts";
-import { operationRegistry } from "@madarch/contract-operations";
+import { OperationDiagnosticError, operationRegistry } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
 import { archifyRenderer, likec4Renderer, mermaidRenderer, renderer } from "@madarch/contract-renderer";
 import { createArchify } from "@madarch/plugin-archify";
@@ -43,7 +43,10 @@ function validatePreviewSource(source: string): void {
         Array.isArray(nodes) && nodes.some((node: unknown) => node && typeof node === "object" && "sources" in node),
     )
   ) {
-    throw new Error("Repository evidence is not supported by diagram previews");
+    throw new OperationDiagnosticError(
+      "preview_source_rejected",
+      "Repository evidence is not supported by diagram previews",
+    );
   }
 }
 
@@ -70,7 +73,10 @@ function archifyPreview(): Plugin {
                 const source = (input as { source: string }).source;
                 validatePreviewSource(source);
                 const result = await engine.render({ format: "archify", source, timeoutMs: 5000 }, context.signal);
-                if (result.status !== "ok" || !result.html) throw new Error("Archify rendering failed");
+                if (result.status !== "ok" || !result.html) {
+                  const firstDiag = result.diagnostics[0];
+                  throw new OperationDiagnosticError("render_failed", firstDiag?.message ?? "Archify rendering failed");
+                }
                 return { html: result.html };
               },
             },

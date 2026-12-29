@@ -333,6 +333,37 @@ export function readOperationErrorCode(error: unknown): OperationErrorCode | und
   const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
   return isOperationErrorCode(code) ? code : undefined;
 }
+
+const diagnosticErrorCodes = [
+  "internal",
+  "render_failed",
+  "render_output_missing",
+  "render_unavailable",
+  "render_timeout",
+  "preview_source_rejected",
+] as const;
+
+export type OperationDiagnosticCode = (typeof diagnosticErrorCodes)[number];
+
+export function isOperationDiagnosticCode(value: unknown): value is OperationDiagnosticCode {
+  return diagnosticErrorCodes.some((code) => code === value);
+}
+
+export function readOperationDiagnosticCode(error: unknown): OperationDiagnosticCode | undefined {
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  return isOperationDiagnosticCode(code) ? code : undefined;
+}
+
+/** Trusted structured internal failure whose allowlisted code and sanitized detail may be stored in operation.receipt. */
+export class OperationDiagnosticError extends Error {
+  constructor(
+    readonly code: OperationDiagnosticCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "OperationDiagnosticError";
+  }
+}
 export interface OperationValidationIssue {
   readonly path: string;
   readonly code: string;

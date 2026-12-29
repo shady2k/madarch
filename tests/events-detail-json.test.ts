@@ -19,7 +19,11 @@ void test("formatNestedJson expands valid JSON object and array strings inside s
   const out = formatNestedJson(input) as {
     args: { source: unknown; tags: unknown; broken: string; scalar: string; plain: string };
   };
-  assert.deepEqual(out.args.source, { schema_version: 1, title: "Demo", nodes: [{ id: "a" }] });
+  assert.deepEqual(JSON.parse(JSON.stringify(out.args.source)), {
+    schema_version: 1,
+    title: "Demo",
+    nodes: [{ id: "a" }],
+  });
   assert.deepEqual(out.args.tags, ["one", "two"]);
   assert.equal(out.args.broken, "{not-json");
   assert.equal(out.args.scalar, "42");
@@ -61,31 +65,48 @@ void test("formatNestedJson handles deeply nested, padded, malformed, and primit
   assert.match(formatted.formatted, /"malformedArr": "\[1,2"/);
 });
 
-void test("formatNestedJson strips prototype keys, caps depth, and preserves raw plain payloads", () => {
-  const plain = { operation: "op.get", args: { id: "abc", count: 2 } };
-  const plainOut = formatEventJson(plain);
-  assert.equal(plainOut.hasExpanded, false);
-  assert.equal(plainOut.formatted, plainOut.raw);
+void test("formatNestedJson preserves prototype-named keys as data without polluting prototypes", () => {
+  const protoPayload = JSON.parse(`{"constructor":"demo","prototype":true,"__proto__":null}`) as Record<
+    string,
+    unknown
+  >;
+  const protoOut = formatEventJson(protoPayload);
+  assert.equal(protoOut.formatted, JSON.stringify(protoPayload, null, 2));
+  assert.equal(protoOut.raw, JSON.stringify(protoPayload, null, 2));
+  assert.equal(protoOut.hasExpanded, false);
 
-  const polluted = JSON.parse(
-    JSON.stringify({
-      ok: true,
-      nested: JSON.stringify({
-        safe: 1,
-        __proto__: { polluted: true },
-        constructor: { bad: 1 },
-        prototype: { bad: 2 },
-      }),
-    }),
-  ) as Record<string, unknown>;
-  const cleaned = formatNestedJson(polluted) as { ok: boolean; nested: Record<string, unknown> };
-  assert.equal(cleaned.ok, true);
-  assert.equal(cleaned.nested.safe, 1);
-  assert.equal(Object.hasOwn(cleaned.nested, "__proto__"), false);
-  assert.equal(Object.hasOwn(cleaned.nested, "constructor"), false);
-  assert.equal(Object.hasOwn(cleaned.nested, "prototype"), false);
+  const nestedWithProto = {
+    ok: true,
+    list: [JSON.parse(`{"constructor":"item","__proto__":{"polluted":true}}`)],
+    nested: `{"constructor":"demo","prototype":true,"__proto__":null}`,
+  };
+  const expanded = formatEventJson(nestedWithProto);
+  assert.equal(expanded.hasExpanded, true);
+  assert.equal(expanded.raw, JSON.stringify(nestedWithProto, null, 2));
+  const reparsed = JSON.parse(expanded.formatted) as {
+    ok: boolean;
+    list: Record<string, unknown>[];
+    nested: Record<string, unknown>;
+  };
+  assert.equal(reparsed.ok, true);
+  assert.equal(reparsed.nested["constructor"], "demo");
+  assert.equal(reparsed.nested["prototype"], true);
+  assert.equal(Object.hasOwn(reparsed.nested, "__proto__"), true);
+  assert.equal(Object.getOwnPropertyDescriptor(reparsed.nested, "__proto__")?.value, null);
+  assert.equal(reparsed.list[0]?.["constructor"], "item");
+  assert.ok(reparsed.list[0]);
+  assert.equal(Object.hasOwn(reparsed.list[0], "__proto__"), true);
   assert.equal(({} as Record<string, unknown>).polluted, undefined);
 
+  const cleaned = formatNestedJson(nestedWithProto) as { nested: Record<string, unknown> };
+  assert.equal(Object.getPrototypeOf(cleaned.nested), null);
+  assert.ok(["__proto__", "constructor", "prototype"].every((k) => Object.hasOwn(cleaned.nested, k)));
+});
+
+void test("formatNestedJson caps recursion depth and preserves raw", () => {
+  const plainOut = formatEventJson({ operation: "op.get", args: { id: "abc", count: 2 } });
+  assert.equal(plainOut.hasExpanded, false);
+  assert.equal(plainOut.formatted, plainOut.raw);
   let deep = JSON.stringify({ leaf: true });
   for (let i = 0; i < 20; i++) deep = JSON.stringify({ wrap: deep });
   const deepOut = formatEventJson({ args: { deep } });

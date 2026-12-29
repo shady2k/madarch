@@ -7,6 +7,7 @@ import {
 } from "../packages/contracts/operation-receipt/src/index.ts";
 import {
   operations,
+  OperationDiagnosticError,
   PublicOperationError,
   scopedOperations,
   type OperationProvider,
@@ -474,11 +475,9 @@ function makeRenderErrorKernel(seen: OperationReceipt[]) {
   const errTok: ServiceToken<OperationProvider> = { name: "pol.err", version: "1.0.0" };
   const handler = () =>
     Promise.reject(
-      Object.assign(
-        new Error(
-          "Archify renderer failed: component-label-overflow token=super-secret-value Bearer abcdef123456 /home/dev/.ssh/id_rsa",
-        ),
-        { code: "E_RENDER" },
+      new OperationDiagnosticError(
+        "render_failed",
+        "Archify renderer failed: component-label-overflow token=super-secret-value Bearer abcdef123456 /home/dev/.ssh/id_rsa",
       ),
     );
   const op = {
@@ -519,7 +518,7 @@ void test("internal handler failures keep sanitized message and safe code in ope
     assert.equal(receipt.outcome, "failed");
     assert.ok(receipt.response);
     assert.equal(receipt.response.kind, "internal");
-    assert.equal(receipt.response.code, "E_RENDER");
+    assert.equal(receipt.response.code, "render_failed");
     const message = receipt.response.message ?? "";
     assert.match(message, /Archify renderer failed: component-label-overflow/);
     assert.match(message, /\[REDACTED\]/);
@@ -707,28 +706,53 @@ type FailureCase = {
   expectedOutcome: string;
 };
 
-const FAILURE_CASES: readonly FailureCase[] = [
+const FAILURE_CASES: readonly (FailureCase & { readonly trusted?: boolean })[] = [
   { label: "plain-error", mode: "read", thrown: new Error("Boom line 1\n\tline 2"), expectedOutcome: "failed" },
   {
-    label: "safe-code-error",
+    label: "untrusted-pg-uri",
+    mode: "read",
+    thrown: new Error("postgresql://demo:dummy-password@localhost/db"),
+    expectedOutcome: "failed",
+  },
+  {
+    label: "untrusted-token-code",
+    mode: "read",
+    thrown: Object.assign(new Error("gh auth failed"), { code: "ghp_1234567890abcdef1234" }),
+    expectedOutcome: "failed",
+  },
+  {
+    label: "untrusted-arbitrary-code",
     mode: "read",
     thrown: Object.assign(new Error("Render failed"), { code: "E_RENDER" }),
-    expectedCode: "E_RENDER",
     expectedOutcome: "failed",
   },
   {
     label: "unsafe-code-stripped",
     mode: "read",
     thrown: Object.assign(new Error("Bad code"), { code: "BAD/CODE WITH SPACE" }),
-    expectedCode: undefined,
     expectedOutcome: "failed",
   },
   { label: "string-throw", mode: "read", thrown: "raw string error secret=topsecret", expectedOutcome: "failed" },
   {
-    label: "write-failure",
+    label: "write-untrusted-failure",
     mode: "write",
     thrown: Object.assign(new Error("Write failed token=xyz987"), { code: "E_WRITE" }),
-    expectedCode: "E_WRITE",
+    expectedOutcome: "rolled_back",
+  },
+  {
+    label: "trusted-diagnostic-read",
+    mode: "read",
+    trusted: true,
+    thrown: new OperationDiagnosticError("render_failed", "Archify renderer failed: component-label-overflow"),
+    expectedCode: "render_failed",
+    expectedOutcome: "failed",
+  },
+  {
+    label: "trusted-diagnostic-write",
+    mode: "write",
+    trusted: true,
+    thrown: new OperationDiagnosticError("render_timeout", "Render timed out token=xyz987"),
+    expectedCode: "render_timeout",
     expectedOutcome: "rolled_back",
   },
 ];
@@ -769,15 +793,29 @@ function makeFailureKernel(c: FailureCase, seen: OperationReceipt[]) {
   });
 }
 
-void test("safeErrorCode accepts only bounded safe identifiers across code class", () => {
-  const valid = ["E_RENDER", "ERR.TIMEOUT-1", "a", "A" + "x".repeat(63)];
+void test("safeErrorCode accepts only allowlisted operation and diagnostic codes", () => {
+  const valid = [
+    "validation",
+    "access_denied",
+    "internal",
+    "render_failed",
+    "render_output_missing",
+    "render_unavailable",
+    "render_timeout",
+    "preview_source_rejected",
+  ];
   for (const code of valid) assert.equal(safeErrorCode({ code }), code);
   const invalid: unknown[] = [
     null,
     undefined,
-    "E_RENDER",
+    "render_failed",
     {},
     { code: "" },
+    { code: "ghp_1234567890abcdef1234" },
+    { code: "github_pat_11ABCDEF0123456789_xyz" },
+    { code: "sk-1234567890abcdef" },
+    { code: "E_RENDER" },
+    { code: "ERR.TIMEOUT-1" },
     { code: "1ERR" },
     { code: ".hidden" },
     { code: "ERR WITH SPACE" },
@@ -821,10 +859,15 @@ void test("internal failure class preserves sanitized receipt message and safe c
       assert.ok(response, `case ${c.label}: missing response`);
       assert.equal(response.kind, "internal", `case ${c.label}: wrong kind`);
       assert.equal(response.code, c.expectedCode, `case ${c.label}: wrong code`);
-      const msg = response.message ?? "";
-      assert.ok(msg.length > 0, `case ${c.label}: empty receipt message`);
-      assert.equal(/[\r\n]/.test(msg), false, `case ${c.label}: message must be single-line`);
-      assert.doesNotMatch(msg, /topsecret|xyz987/, `case ${c.label}: leaked secret`);
+      if (c.trusted) {
+        const msg = response.message ?? "";
+        assert.ok(msg.length > 0, `case ${c.label}: empty receipt message`);
+        assert.equal(/[\r\n]/.test(msg), false, `case ${c.label}: message must be single-line`);
+        assert.doesNotMatch(msg, /topsecret|xyz987|dummy-password|ghp_/, `case ${c.label}: leaked secret`);
+      } else {
+        assert.equal(response.code, undefined, `case ${c.label}: untrusted error must not record code`);
+        assert.equal(response.message, undefined, `case ${c.label}: untrusted error must not record message`);
+      }
     } finally {
       await k.stop();
     }

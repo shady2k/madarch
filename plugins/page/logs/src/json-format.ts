@@ -1,5 +1,4 @@
 const MAX_DEPTH = 12;
-const SKIP_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const isJsonContainer = (trimmed: string): boolean =>
   (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"));
@@ -16,9 +15,14 @@ function parseNestedJsonString(value: string): object | null {
 }
 
 function formatObject(value: object, depth: number): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+  const out = Object.create(null) as Record<string, unknown>;
   for (const [key, item] of Object.entries(value)) {
-    if (!SKIP_KEYS.has(key)) out[key] = formatNestedJson(item, depth + 1);
+    Object.defineProperty(out, key, {
+      value: formatNestedJson(item, depth + 1),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return out;
 }
