@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { archifyPreview, classifyArchifyRenderFailure } from "../apps/madarch/src/renderers.ts";
+import { installLocalization, localization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import type { OperationReceipt } from "../packages/contracts/operation-receipt/src/index.ts";
 import { operationRegistry, operations, type OperationProvider } from "../packages/contracts/operations/src/index.ts";
 import { archifyRenderer, type RenderOutput, type Renderer } from "../packages/contracts/renderer/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { receiptResponseDetail } from "../plugins/page/logs/src/messages.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createArchify } from "../plugins/renderer/archify/src/index.ts";
 
 const testValidator = { compile: () => () => {}, assertInput: () => {} };
 
@@ -188,5 +191,111 @@ async function assertPreviewReceiptCase(c: (typeof PREVIEW_RECEIPT_CASES)[number
 void test("archify.preview receipt stores fixed diagnostic message without leaking raw stderr", async () => {
   for (const c of PREVIEW_RECEIPT_CASES) {
     await assertPreviewReceiptCase(c);
+  }
+});
+
+const makeLocale = (language: string): Localization => ({
+  language: () => language,
+  languages: () => [language],
+  select: () => undefined,
+  subscribe: () => () => undefined,
+  translate: (_namespace, dicts, key) => dicts[language]?.[key] ?? dicts.en?.[key] ?? key,
+});
+
+function makeBridgePlugins(rendererPlugin: Plugin, bridgeTok: ServiceToken<OperationProvider>) {
+  let registered: OperationProvider | undefined;
+  const registryPlugin: Plugin = {
+    manifest: { id: "test-registry", version: "0.1.0", requires: [], provides: [operationRegistry] },
+    setup(ctx) {
+      ctx.provide(operationRegistry, {
+        register: (provider) => {
+          registered = provider;
+          return () => {
+            registered = undefined;
+          };
+        },
+      });
+    },
+  };
+  const bridgePlugin: Plugin = {
+    manifest: { id: "test-bridge", version: "0.1.0", requires: [operationRegistry], provides: [bridgeTok] },
+    setup: (ctx) =>
+      void ctx.provide(bridgeTok, {
+        owner: "archify-preview",
+        prefix: "archify",
+        get operations() {
+          return registered?.operations ?? [];
+        },
+      }),
+  };
+  return [registryPlugin, rendererPlugin, bridgePlugin];
+}
+
+function makeRealArchifyKernel(seen: OperationReceipt[]) {
+  const bridgeTok: ServiceToken<OperationProvider> = { name: "test.bridge.real", version: "1.0.0" };
+  return createKernel({
+    plugins: [
+      ...makeBridgePlugins(createArchify(), bridgeTok),
+      archifyPreview(),
+      createOperations({
+        host: makeHost(),
+        validator: testValidator,
+        providers: [{ token: bridgeTok, owner: "archify-preview", prefix: "archify" }],
+        onReceipt: { append: (receipt) => void seen.push(receipt) },
+      }),
+    ],
+    grants: {
+      "test-registry": { read: [], provide: [operationRegistry] },
+      archify: { read: [], provide: [archifyRenderer] },
+      "archify-preview": { read: [operationRegistry, archifyRenderer], provide: [] },
+      "test-bridge": { read: [operationRegistry], provide: [bridgeTok] },
+      operations: { read: [bridgeTok], provide: [operations] },
+    },
+  });
+}
+
+function assertNoSecrets(text: string | undefined, secrets: readonly string[]): void {
+  assert.ok(text);
+  for (const secret of secrets) assert.equal(text.includes(secret), false, `leaked ${secret}`);
+}
+
+void test("real archify renderer component-label-overflow produces localized receipt without leaking label or id", async () => {
+  const secretLabel = "EXTREMELY_LONG_CONFIDENTIAL_COMPONENT_LABEL_THAT_CANNOT_FIT_INSIDE_BOX_99999";
+  const secretId = "cmp-private-overflow-42";
+  const source = JSON.stringify({
+    schema_version: 1,
+    diagram_type: "architecture",
+    meta: { title: "Overflow Check", output: "diagram.html" },
+    components: [{ id: secretId, label: secretLabel, type: "backend", pos: [100, 100], size: [80, 48] }],
+    connections: [],
+  });
+  const seen: OperationReceipt[] = [];
+  const kernel = makeRealArchifyKernel(seen);
+  const previousLocale = localization();
+  await kernel.start();
+  try {
+    await assert.rejects(
+      () => kernel.use(operations, (o) => o.invoke("archify.preview", { source })),
+      /Operation failed/,
+    );
+    const [receipt] = seen;
+    assert.ok(receipt?.response);
+    assert.equal(receipt.outcome, "failed");
+    assert.equal(receipt.response.kind, "internal");
+    assert.equal(receipt.response.code, "render_failed");
+    assert.equal(receipt.response.message, "Component label does not fit inside its box");
+    assertNoSecrets(receipt.response.message, [secretLabel, secretId]);
+    installLocalization(makeLocale("ru"));
+    const detail = receiptResponseDetail({
+      topic: "operation.receipt",
+      payload: { outcome: receipt.outcome, response: receipt.response },
+    });
+    assert.ok(detail);
+    assert.equal(detail.code, "render_failed");
+    assert.equal(detail.message, "Подпись компонента не помещается в блок");
+    assertNoSecrets(detail.message, [secretLabel, secretId]);
+  } finally {
+    installLocalization(previousLocale);
+    await kernel.stop();
   }
 });
