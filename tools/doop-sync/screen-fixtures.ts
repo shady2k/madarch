@@ -3,6 +3,108 @@ import fixtures from "../../design/doop-screen-fixtures.json";
 import { callApp } from "../../test-support/app-server.ts";
 
 type WorkflowRule = { workspaceId: string; principalId: string; ruleId: string; revision: string };
+type SeedStatus = "queued" | "running" | "completed" | "partial";
+
+const RUNNING_NODES = [
+  {
+    id: "scan",
+    title: "Repositories",
+    kind: "repository",
+    unit: "",
+    pluginId: "fill.git",
+    pluginName: "Git",
+    dependsOn: [],
+    reason: "selected",
+    status: "done",
+    counters: { created: 42, updated: 4 },
+  },
+  {
+    id: "components",
+    title: "Components",
+    kind: "component",
+    unit: "",
+    pluginId: "fill.ast",
+    pluginName: "AST",
+    dependsOn: ["scan"],
+    reason: "dependency",
+    status: "done",
+    counters: { created: 44, updated: 8 },
+  },
+  {
+    id: "fill-gaps",
+    title: "Fill missing data",
+    kind: "glossary_term",
+    unit: "",
+    pluginId: "fill.agent",
+    pluginName: "Agent gap fill",
+    dependsOn: ["scan"],
+    reason: "gap",
+    status: "running",
+    counters: {},
+  },
+];
+
+const PARTIAL_NODES = [
+  {
+    id: "scan",
+    title: "Repositories",
+    kind: "repository",
+    unit: "",
+    pluginId: "fill.git",
+    pluginName: "Git",
+    dependsOn: [],
+    reason: "selected",
+    status: "done",
+    counters: { created: 42, updated: 1 },
+  },
+  {
+    id: "components",
+    title: "Components",
+    kind: "component",
+    unit: "",
+    pluginId: "fill.ast",
+    pluginName: "AST",
+    dependsOn: ["scan"],
+    reason: "dependency",
+    status: "failed",
+    error: "Dependency failed",
+    counters: {},
+  },
+  {
+    id: "verify",
+    title: "Fill missing data",
+    kind: "glossary_term",
+    unit: "",
+    pluginId: "fill.agent",
+    pluginName: "Agent gap fill",
+    dependsOn: ["components"],
+    reason: "gap",
+    status: "skipped",
+    skipReason: "dependency",
+    counters: {},
+  },
+];
+
+const PLAN_NODES: Readonly<Partial<Record<SeedStatus, readonly object[]>>> = {
+  running: RUNNING_NODES,
+  partial: PARTIAL_NODES,
+};
+
+function runRecord(rule: WorkflowRule, runId: string, status: SeedStatus, startedAt: string) {
+  return {
+    workspaceId: rule.workspaceId,
+    ruleId: rule.ruleId,
+    ruleRevision: rule.revision,
+    principalId: rule.principalId,
+    runId,
+    name: rule.ruleId,
+    status,
+    ...(status === "queued" ? { queuedAt: startedAt } : { startedAt }),
+    ...(status === "completed" || status === "partial" ? { finishedAt: startedAt } : {}),
+    ...(status === "partial" ? { error: "Dependency failed" } : {}),
+    trigger: { kind: "manual" },
+  };
+}
 
 async function seedWorkflowRuns(origin: string, cookie: string, ids: Map<string, string>) {
   const installed = await callApp(origin, ["invoke", "automation.rule.ensure-defaults"], cookie);
@@ -18,24 +120,19 @@ async function seedWorkflowRuns(origin: string, cookie: string, ids: Map<string,
     const response = await storage.transaction(NO_ABORT(), async (tx) => {
       for (const status of ["queued", "running", "completed", "partial"] as const) {
         const runId = crypto.randomUUID();
-        const { workspaceId, ruleId, revision, principalId } = rule;
-        const record = {
-          workspaceId,
-          ruleId,
-          ruleRevision: revision,
-          principalId,
-          runId,
-          name: ruleId,
-          status,
-          ...(status === "queued" ? { queuedAt: startedAt } : { startedAt }),
-          ...(status === "completed" || status === "partial" ? { finishedAt: startedAt } : {}),
-          ...(status === "partial" ? { error: "Dependency failed" } : {}),
-          trigger: { kind: "manual" },
-        };
+        const record = runRecord(rule, runId, status, startedAt);
         await tx.query(
           "INSERT INTO automation_runs (workspace_id, run_id, started_at, record) VALUES ($1, $2, $3, $4::jsonb)",
-          [workspaceId, runId, startedAt, JSON.stringify(record)],
+          [rule.workspaceId, runId, startedAt, JSON.stringify(record)],
         );
+        const nodes = PLAN_NODES[status];
+        if (nodes) {
+          const event = { at: startedAt, kind: "progress", value: { type: "plan.initialized", nodes } };
+          await tx.query(
+            "INSERT INTO automation_progress (workspace_id, run_id, sequence, record) VALUES ($1, $2, 0, $3::jsonb)",
+            [rule.workspaceId, runId, JSON.stringify(event)],
+          );
+        }
         ids.set(`fill-${status}`, runId);
       }
     });

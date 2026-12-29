@@ -6,13 +6,13 @@
       "id": "run-running",
       "route": "/#automations/fill-from-sources/runs/{fill-running}",
       "frameIds": ["UOCxNjnKvI", "LKPqPc2Ae8"],
-      "ready": "[aria-label=\"Копировать ID запуска\"]"
+      "ready": "[data-testid=\"run-plan-diagram\"] .diagram-mermaid-browser > svg, [data-testid=\"dependency-list\"] > li"
     },
     {
       "id": "run-partial",
       "route": "/#automations/fill-from-sources/runs/{fill-partial}",
       "frameIds": ["twNbANSez8"],
-      "ready": "[aria-label=\"Копировать ID запуска\"]"
+      "ready": "[data-testid=\"run-plan-diagram\"] .diagram-mermaid-browser > svg, [data-testid=\"dependency-list\"] > li"
     },
     {
       "id": "run-plan",

@@ -467,7 +467,7 @@ function RunPlan({ context, snapshot }: RunProgressProps): ReactElement {
   const nodes = (snapshot.nodes ?? []).map((node) => localizePlanNode(context, node));
   const title = planTitle(snapshot.run?.status);
   const canToggle = context.hasReactComponent?.("ui.diagram-frame") === true && nodes.length > 0;
-  const [view, setView] = useState<PlanView>(() => (canToggle && !isMobileViewport() ? "diagram" : "list"));
+  const [view, setView] = useState<PlanView>(() => (isMobileViewport() ? "list" : "diagram"));
   useEffect(() => {
     if (isMobileViewport()) setView("list");
   }, []);
