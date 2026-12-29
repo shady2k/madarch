@@ -1,3 +1,4 @@
+import { screenAttributes, screenComponent } from "./screen-inspection.tsx";
 import { subscribeEvent } from "./event-client.ts";
 import { t } from "./messages.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
@@ -132,6 +133,11 @@ async function invokeComponent(entry: ComponentEntry, node: UiComponentNode, ctx
       entry.framework === "react"
         ? mountReactComponent(entry.render as UiReactComponent, ctx)
         : await (entry.render as UiComponentRender)(ctx);
+    if (screenComponent(node.componentId)) {
+      for (const [key, value] of Object.entries(screenAttributes(node.componentId, node.props ?? {}))) {
+        el.setAttribute(key, value);
+      }
+    }
     return tagInstance(el, node);
   } catch {
     return wrapAlert(node, `Component failed: ${node.componentId}`);
@@ -152,6 +158,25 @@ async function prepareResolved(
     ...(children !== undefined ? { children } : {}),
   };
 }
+function nodeCancelled(signal: AbortSignal): boolean {
+  return signal.aborted;
+}
+
+async function renderAvailableNode(
+  entry: ComponentEntry,
+  node: UiComponentNode,
+  env: ComposeEnv,
+  signal: AbortSignal,
+  depth: number,
+  active: ReadonlySet<string>,
+): Promise<HTMLElement> {
+  if (nodeCancelled(signal)) return element("div");
+  const resolved = await prepareResolved(node, env, signal, depth, active);
+  if (nodeCancelled(signal)) return element("div");
+  if (resolved.error) return wrapAlert(node, resolved.error);
+  return invokeComponent(entry, node, buildContext(node, env, signal, depth, active, resolved));
+}
+
 export async function renderNode(
   node: UiComponentNode,
   env: ComposeEnv,
@@ -162,11 +187,7 @@ export async function renderNode(
   if (depth > MAX_COMPOSE_DEPTH || active.has(node.instanceId)) return wrapAlert(node, t("nesting-limit"));
   const entry = env.components.get(node.componentId);
   if (!entry) return wrapAlert(node, `Component unavailable: ${node.componentId}`);
-  if (signal.aborted) return element("div");
-  const resolved = await prepareResolved(node, env, signal, depth, active);
-  if (signal.aborted) return element("div");
-  if (resolved.error) return wrapAlert(node, resolved.error);
-  return invokeComponent(entry, node, buildContext(node, env, signal, depth, active, resolved));
+  return renderAvailableNode(entry, node, env, signal, depth, active);
 }
 type DomPageRender = (
   p: UiPageDefinition,

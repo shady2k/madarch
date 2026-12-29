@@ -1,0 +1,174 @@
+[
+  {
+    "screenId": "entity-page",
+    "fixtures": [
+      {
+        "id": "record",
+        "route": "/#object/doc.use-case/{use-case}",
+        "frameIds": ["kAJrdI824u", "CRAStcKCkw"],
+        "ready": "[data-groundable-field='goal'] button:has-text('Участник получает доступ к пространству.')"
+      },
+      {
+        "id": "fragment-inspector",
+        "route": "/#object/doc.use-case/{use-case}",
+        "frameIds": ["MqvouKkjak", "rP9RDkTPg1"],
+        "setup": [
+          {
+            "name": "Участник получает доступ к пространству.",
+            "role": "button",
+            "prefix": true,
+            "selector": "[data-groundable-field='goal'] button:has-text('Участник получает доступ к пространству.')",
+            "waitFor": "[data-region='fragment-inspector'] [data-verification-status]"
+          }
+        ],
+        "ready": "[data-groundable-field='goal'] button:has-text('Участник получает доступ к пространству.')"
+      },
+      {
+        "id": "ungrounded-role",
+        "route": "/#object/org.role/{ungrounded}",
+        "frameIds": ["xGC-abnSk7", "WFqgOF-4vP"],
+        "ready": "[data-groundable-field='summary'] button:has-text('Проверяет доступ.')",
+        "setup": [
+          {
+            "name": "Проверяет доступ.",
+            "role": "button",
+            "prefix": true,
+            "selector": "[data-groundable-field='summary'] button:has-text('Проверяет доступ.')",
+            "waitFor": "[data-region='fragment-inspector'] [data-verification-status]"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "screenId": "catalog",
+    "fixtures": [
+      {
+        "id": "catalog",
+        "route": "/#catalog",
+        "frameIds": ["ibQ-YzOuDi", "Zwzg5RRMo3"]
+      }
+    ]
+  },
+  {
+    "screenId": "events",
+    "fixtures": [
+      {
+        "id": "feed",
+        "route": "/#events",
+        "frameIds": ["EoRiJLaMc8", "42M1K16rPt"]
+      }
+    ]
+  },
+  {
+    "screenId": "settings",
+    "fixtures": [
+      {
+        "id": "agent-unconfigured",
+        "route": "/#settings?section=ai-agent",
+        "frameIds": ["I-9Mi6_o0w", "yNoFmjmEaW"]
+      }
+    ]
+  },
+  {
+    "screenId": "login",
+    "fixtures": [
+      {
+        "id": "local",
+        "route": "/",
+        "anonymous": true,
+        "frameIds": ["awIs7f-Vn3", "KLcNGzMYSq"]
+      }
+    ]
+  },
+  {
+    "screenId": "collection",
+    "fixtures": [
+      {
+        "id": "list",
+        "route": "/#catalog?type=use-case.list",
+        "frameIds": ["JXTR25Y8WN", "U_VZSDmP5r"]
+      }
+    ]
+  },
+  {
+    "screenId": "relations-diagram",
+    "fixtures": [
+      {
+        "id": "role-relations",
+        "route": "/#object/org.role/{role}",
+        "frameIds": [],
+        "actions": [
+          {
+            "name": "Движок схемы:",
+            "role": "button",
+            "prefix": true,
+            "optional": true,
+            "selector": "[data-testid='diagram-engine-menu']:visible"
+          },
+          {
+            "name": "LikeC4",
+            "waitFor": ".dg-zoom-box svg",
+            "selector": "[data-testid='diagram-engine-switch-likec4']:visible, [data-testid='diagram-engine-menu-likec4']:visible"
+          },
+          {
+            "name": "Движок схемы:",
+            "role": "button",
+            "prefix": true,
+            "optional": true,
+            "selector": "[data-testid='diagram-engine-menu']:visible"
+          },
+          {
+            "name": "Mermaid",
+            "waitFor": ".dg-zoom-box svg",
+            "selector": "[data-testid='diagram-engine-switch-mermaid']:visible, [data-testid='diagram-engine-menu-mermaid']:visible"
+          },
+          {
+            "name": "Движок схемы:",
+            "role": "button",
+            "prefix": true,
+            "optional": true,
+            "selector": "[data-testid='diagram-engine-menu']:visible"
+          },
+          {
+            "name": "Archify",
+            "waitFor": "svg:has(path, text, polygon, rect)",
+            "withinFrame": "iframe[title='Archify']",
+            "selector": "[data-testid='diagram-engine-switch-archify']:visible, [data-testid='diagram-engine-menu-archify']:visible"
+          }
+        ],
+        "ready": ".ui-object-page:has([data-around-group][data-around-count='2']) [data-around-diagram='1'] [data-testid='diagram-engine-switch']:visible, .ui-object-page:has([data-around-group][data-around-count='2']) [data-around-diagram='1'] [data-testid='diagram-engine-menu']:visible"
+      }
+    ]
+  },
+  {
+    "screenId": "home",
+    "fixtures": [
+      {
+        "id": "home",
+        "route": "/",
+        "frameIds": []
+      }
+    ]
+  },
+  {
+    "screenId": "search",
+    "fixtures": [
+      {
+        "id": "search",
+        "route": "/#catalog?q=роль",
+        "frameIds": []
+      }
+    ]
+  },
+  {
+    "screenId": "automations",
+    "fixtures": [
+      {
+        "id": "automations",
+        "route": "/#automations",
+        "frameIds": []
+      }
+    ]
+  }
+]

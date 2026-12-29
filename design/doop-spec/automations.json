@@ -1,0 +1,12 @@
+{
+  "screenId": "automations",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "automations",
+      "route": "/#automations",
+      "frameIds": []
+    }
+  ],
+  "frames": []
+}
