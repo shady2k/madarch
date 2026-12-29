@@ -15,6 +15,7 @@ import {
   type UiPresentation,
   type UiRelationSourceMap,
 } from "@madarch/contract-ui";
+import { buildAroundDiagramEngines } from "./around-diagram.ts";
 import { relationLabel, t } from "./messages.ts";
 
 type UiObjectRelation = UiObjectModel["relations"][number];
@@ -28,10 +29,6 @@ interface RelationGroup {
   readonly entityKind: string;
   readonly label: string;
   readonly items: readonly UiObjectRelation[];
-}
-
-function escapeMermaid(value: string): string {
-  return value.replaceAll("\\", "\\\\").replaceAll('"', "'").replaceAll("\n", " ").trim();
 }
 
 function collectionLabel(context: UiComponentContext, entityKind: string): string | undefined {
@@ -75,20 +72,6 @@ function groupRelations(
   return [...map.entries()]
     .map(([id, g]) => ({ id, ...g }))
     .sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label));
-}
-
-function buildAroundMermaid(title: string, groups: readonly RelationGroup[]): string {
-  const lines = ["graph LR", `  center["${escapeMermaid(title)}"]`];
-  const numberFmt = new Intl.NumberFormat();
-  for (const [index, group] of groups.entries()) {
-    const nodeId = `g${String(index)}`;
-    const count = numberFmt.format(group.items.length);
-    const label = `${escapeMermaid(group.label)} · ${count}`;
-    lines.push(`  ${nodeId}["${label}"]`);
-    if (group.direction === "out") lines.push(`  center --> ${nodeId}`);
-    else lines.push(`  ${nodeId} --> center`);
-  }
-  return lines.join("\n");
 }
 
 export function groupListHref(
@@ -247,12 +230,28 @@ function AroundDiagram({
 }) {
   const DiagramFrame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const mermaid = useMemo(() => buildAroundMermaid(title, groups), [title, groups]);
   const diagramTitle = t("around-diagram");
+  const engines = useMemo(
+    () =>
+      buildAroundDiagramEngines(
+        title,
+        diagramTitle,
+        groups.map((group) => ({ direction: group.direction, label: group.label, count: group.items.length })),
+      ),
+    [title, diagramTitle, groups],
+  );
+  const archifySource = engines[0]?.source ?? "";
   return (
     <div className="min-w-0" data-around-diagram="1" tabIndex={-1}>
       <Header variant="section" title={diagramTitle} />
-      <DiagramFrame title={diagramTitle} format="mermaid" source={mermaid} hideTitle />
+      <DiagramFrame
+        title={diagramTitle}
+        format="archify"
+        source={archifySource}
+        engines={engines}
+        defaultEngine="archify"
+        hideTitle
+      />
     </div>
   );
 }
