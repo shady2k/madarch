@@ -38,6 +38,7 @@ export type UiBodyItem =
       readonly id: string;
       readonly format: string;
       readonly value: JsonValue;
+      readonly language?: string;
       readonly sequenceParticipants?: JsonValue;
     }
   | { readonly kind: "embed"; readonly id: string; readonly ref: BlockRef; readonly navigationOperation?: string };

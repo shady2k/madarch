@@ -8,7 +8,9 @@ import { schema as symbolSchema } from "../plugins/entity/symbol/src/schema.ts";
 import { AroundRelations } from "../plugins/page/object/src/around.tsx";
 import { EmbedItemView } from "../plugins/page/object/src/embed-view.tsx";
 import { FormatValue } from "../plugins/page/object/src/format-value.tsx";
+import CodeFrameComponent from "../plugins/ui/code-frame/src/browser.tsx";
 import { EdgeListCard } from "../plugins/ui/relations/src/edge-card.tsx";
+import SyntaxTokenComponent from "../plugins/ui/syntax-token/src/browser.tsx";
 
 function hasStandaloneUnderline(className: string): boolean {
   return className.split(/\s+/).includes("underline");
@@ -79,39 +81,63 @@ function makeContext(registry = codeFrameComponents): UiComponentContext {
   };
 }
 
-test("symbol schema declares code as a bodyField with format code", () => {
+test("symbol schema declares code as a bodyField with format code and languageField", () => {
   const parsed = parseObjectPresentation(symbolSchema.presentation);
   assert.ok(parsed);
-  assert.deepEqual(parsed.bodyFields, [{ field: "code", format: "code" }]);
+  assert.deepEqual(parsed.bodyFields, [{ field: "code", format: "code", languageField: "language" }]);
 });
 
-test("FormatValue renders format=code via ui.code-frame with copy and lineNumbers", () => {
+test("parseObjectPresentation rejects empty languageField", () => {
+  assert.equal(
+    parseObjectPresentation({
+      version: "1.0.0",
+      acceptsBlocks: false,
+      bodyFields: [{ field: "code", format: "code", languageField: "  " }],
+    }),
+    undefined,
+  );
+});
+
+test("FormatValue renders format=code via real ui.code-frame with syntax highlighting, copy and lineNumbers", () => {
   const source = "export function hello() {\n  return 1;\n}";
+  const registry = new Map<string, (props: Record<string, unknown>) => ReactNode>(codeFrameComponents);
+  const ctx = makeContext(registry);
+  registry.set("ui.syntax-token", (p) => createElement(SyntaxTokenComponent, { context: ctx, props: p }));
+  registry.set("ui.code-frame", (p) => createElement(CodeFrameComponent, { context: ctx, props: p }));
   const html = renderToStaticMarkup(
     createElement(FormatValue, {
-      context: makeContext(),
+      context: ctx,
       format: "code",
       value: source,
       title: "Code",
+      language: "typescript",
     }),
   );
-  assert.match(html, /class="ui-code-frame"/);
-  assert.match(html, /data-title="Code"/);
-  assert.match(html, /data-copy="export function hello\(\)/);
-  assert.match(html, /data-line-numbers="true"/);
+  assert.match(html, /class="ui-code-frame\b/);
+  assert.match(html, /data-language="typescript"/);
+  assert.match(html, /ui-code-frame-title[^>]*>Code</);
+  assert.match(html, /data-copy-value="export function hello\(\)/);
+  assert.match(html, /ui-code-frame-number[^>]*>1</);
+  assert.match(html, /ui-code-frame-number[^>]*>3</);
+  assert.match(html, /data-kind="keyword"[^>]*>export</);
+  assert.match(html, /data-kind="number"[^>]*>1</);
 });
 
-test("FormatValue falls back to pre when ui.code-frame is absent", () => {
+test("FormatValue delegates missing ui.code-frame to standard fallback without custom pre", () => {
+  const missing: string[] = [];
   const html = renderToStaticMarkup(
     createElement(FormatValue, {
       context: makeContext(new Map()),
       format: "code",
       value: "const x = 1;",
       title: "Code",
+      strict: true,
+      onMissingComponent: (reason) => missing.push(reason),
     }),
   );
-  assert.match(html, /^<pre\b/);
-  assert.match(html, /font-mono/);
+  assert.deepEqual(missing, ["missing:ui.code-frame"]);
+  assert.doesNotMatch(html, /<pre\b/);
+  assert.match(html, /<p\b/);
 });
 
 test("EdgeListCard links use hover:underline instead of permanent underline", () => {

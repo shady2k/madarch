@@ -339,6 +339,7 @@ function BodyValue({
         context={context}
         format={item.format}
         {...{ value: item.value, sequenceParticipants: item.sequenceParticipants }}
+        {...(item.language ? { language: item.language } : {})}
         activeStep={activeStep}
         onStep={onStep}
         title={fieldLabel(item.id, binding.owner, binding.collection.locales)}

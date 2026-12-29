@@ -80,5 +80,9 @@ export const schema = {
       "code.writes-table": [["file", "symbol"], ["table"]],
     },
   },
-  presentation: { version: "1.0.0", bodyFields: [{ field: "code", format: "code" }], acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    bodyFields: [{ field: "code", format: "code", languageField: "language" }],
+    acceptsBlocks: true,
+  },
 } as const;

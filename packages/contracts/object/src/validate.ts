@@ -11,7 +11,7 @@ import type {
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const OBJECT_REF_KEYS = new Set(["entityKind", "id"]);
 const BLOCK_REF_KEYS = new Set(["source", "view"]);
-const BODY_FIELD_KEYS = new Set(["field", "format", "participantsField", "formatField"]);
+const BODY_FIELD_KEYS = new Set(["field", "format", "participantsField", "formatField", "languageField"]);
 const PRESENTATION_KEYS = new Set([
   "version",
   "bodyFields",
@@ -73,15 +73,33 @@ function withParticipants(body: ObjectBodyField, raw: unknown): ObjectBodyField 
   return participantsField && body.format === "step-list" ? Object.freeze({ ...body, participantsField }) : undefined;
 }
 
+function optionalBodyField(
+  raw: Readonly<Record<string, unknown>>,
+  key: "formatField" | "languageField",
+): string | false | undefined {
+  if (raw[key] === undefined) return undefined;
+  return nonEmptyString(raw[key]) ?? false;
+}
+
+function optionalBodyExtras(
+  raw: Readonly<Record<string, unknown>>,
+): { readonly formatField?: string; readonly languageField?: string } | undefined {
+  const formatField = optionalBodyField(raw, "formatField");
+  const languageField = optionalBodyField(raw, "languageField");
+  if (formatField === false || languageField === false) return undefined;
+  return {
+    ...(formatField ? { formatField } : {}),
+    ...(languageField ? { languageField } : {}),
+  };
+}
+
 function parseBodyField(raw: unknown): ObjectBodyField | undefined {
   if (!isPlainRecord(raw) || !hasOnlyKeys(raw, BODY_FIELD_KEYS)) return undefined;
   const field = nonEmptyString(raw.field);
   const format = nonEmptyString(raw.format);
-  if (!field || !format) return undefined;
-  const formatField = nonEmptyString(raw.formatField);
-  if (raw.formatField !== undefined && !formatField) return undefined;
-  const body = { field, format, ...(formatField ? { formatField } : {}) };
-  return withParticipants(body, raw.participantsField);
+  const extras = optionalBodyExtras(raw);
+  if (!field || !format || !extras) return undefined;
+  return withParticipants({ field, format, ...extras }, raw.participantsField);
 }
 
 function parseBodyFields(raw: unknown): readonly ObjectBodyField[] | undefined {

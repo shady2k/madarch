@@ -54,6 +54,7 @@ export interface BlockRef {
 
 export interface ObjectBodyField {
   readonly formatField?: string;
+  readonly languageField?: string;
   readonly field: string;
   readonly format: string;
   readonly participantsField?: string;
