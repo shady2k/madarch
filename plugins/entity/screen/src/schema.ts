@@ -53,4 +53,39 @@ export const schema = {
     acceptsBlocks: true,
     bodyFields: [{ field: "summary", format: "markdown" }],
   },
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          identifier: "Assign a stable screen ID.",
+          name: "Name this view by the task the user performs there.",
+          route: "Record the route if the view has its own address.",
+          summary: "Describe the screen’s purpose. Link the use cases it supports and the components it uses.",
+          doopUrl: "Link to the corresponding Doop frame when available.",
+        },
+        avoid: [
+          "Capture reusable controls as UI components and link them from the screen.",
+          "Weak screen: “Primary button” names a control and omits the surrounding task.",
+        ],
+        example:
+          "CSV import review (/imports/review) shows sample rows and allows analysts to correct mappings before saving.",
+      },
+      ru: {
+        hints: {
+          identifier: "Задайте постоянный код экрана.",
+          name: "Назовите экран по задаче, которую здесь выполняет пользователь.",
+          route: "Укажите маршрут, если у экрана есть собственный адрес.",
+          summary: "Опишите назначение экрана. Свяжите его с поддерживаемыми сценариями и используемыми компонентами.",
+          doopUrl: "Если есть макет Doop, укажите ссылку на соответствующий фрейм.",
+        },
+        avoid: [
+          "Переиспользуемые элементы оформляйте как компоненты интерфейса и связывайте их с экраном.",
+          "Слабое описание экрана: «Основная кнопка» называет элемент управления и упускает задачу пользователя.",
+        ],
+        example:
+          "Проверка импорта CSV (/imports/review) показывает образец строк и позволяет аналитику исправить сопоставление до сохранения.",
+      },
+    },
+  },
 } as const;
