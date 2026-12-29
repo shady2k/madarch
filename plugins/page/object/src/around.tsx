@@ -15,7 +15,7 @@ import {
   type UiPresentation,
   type UiRelationSourceMap,
 } from "@madarch/contract-ui";
-import { buildAroundDiagramEngines } from "./around-diagram.ts";
+import { buildAroundDiagramEngines, type AroundDiagramGroup } from "./around-diagram.ts";
 import { relationLabel, t } from "./messages.ts";
 
 type UiObjectRelation = UiObjectModel["relations"][number];
@@ -26,6 +26,7 @@ interface RelationGroup {
   readonly id: string;
   readonly direction: "out" | "in";
   readonly relationKey: string;
+  readonly relationLabel: string;
   readonly entityKind: string;
   readonly label: string;
   readonly items: readonly UiObjectRelation[];
@@ -47,6 +48,7 @@ function groupRelations(
     {
       direction: "out" | "in";
       relationKey: string;
+      relationLabel: string;
       entityKind: string;
       label: string;
       items: UiObjectRelation[];
@@ -61,6 +63,7 @@ function groupRelations(
       group = {
         direction: rel.direction,
         relationKey: rel.key,
+        relationLabel: relationTitle,
         entityKind: rel.target.entityKind,
         label: collectionLabel(context, rel.target.entityKind) ?? relationTitle,
         items: [],
@@ -219,6 +222,20 @@ function useAroundQueryHrefs(
   return initialQueryHrefs ?? loadedQueryHrefs;
 }
 
+function toAroundDiagramGroup(group: RelationGroup): AroundDiagramGroup {
+  return {
+    direction: group.direction,
+    label: group.label,
+    count: group.items.length,
+    relationLabel: group.relationLabel,
+    items: group.items.map((rel) => ({
+      id: `${rel.target.entityKind}:${rel.target.id}`,
+      label: rel.label.trim() || rel.target.id,
+      relationLabel: group.relationLabel,
+    })),
+  };
+}
+
 function AroundDiagram({
   context,
   title,
@@ -232,24 +249,19 @@ function AroundDiagram({
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const diagramTitle = t("around-diagram");
   const engines = useMemo(
-    () =>
-      buildAroundDiagramEngines(
-        title,
-        diagramTitle,
-        groups.map((group) => ({ direction: group.direction, label: group.label, count: group.items.length })),
-      ),
+    () => buildAroundDiagramEngines(title, diagramTitle, groups.map(toAroundDiagramGroup)),
     [title, diagramTitle, groups],
   );
-  const archifySource = engines[0]?.source ?? "";
+  const mermaidSource = engines.find((engine) => engine.id === "mermaid")?.source ?? "";
   return (
     <div className="min-w-0" data-around-diagram="1" tabIndex={-1}>
       <Header variant="section" title={diagramTitle} />
       <DiagramFrame
         title={diagramTitle}
-        format="archify"
-        source={archifySource}
+        format="mermaid"
+        source={mermaidSource}
         engines={engines}
-        defaultEngine="archify"
+        defaultEngine="mermaid"
         hideTitle
       />
     </div>
