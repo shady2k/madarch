@@ -57,6 +57,33 @@ async function pair(
   assert.equal((await post("/api/pairing/approve", { code, name: "Test CLI" }, { origin, cookie: auth })).status, 200);
   assert.equal(await pairing.exited, 0);
 }
+function assertEvidenceRefusal(result: unknown) {
+  const refusal = result as { outcome?: string; gaps?: { code: string }[] };
+  assert.equal(refusal.outcome, "rolled_back", JSON.stringify(result));
+  assert.equal(refusal.gaps?.[0]?.code, "unverified_evidence");
+}
+
+async function verifyEvidenceIntake(call: (args: string[]) => Promise<unknown>, env: NodeJS.ProcessEnv) {
+  const name = "service.upsert";
+  const input = { name: "Unsupported service", requestId: "unsupported-cli" };
+  assertEvidenceRefusal(await call(["invoke", name, JSON.stringify(input)]));
+  const write = { operation: name, input: { ...input, evidence: "@local:proof:statement" } };
+  const batchName = "graph.apply-evidence";
+  const batch = { writes: [write] };
+  const expected = {
+    outcome: "rolled_back",
+    failure: { index: 0, operation: name, code: "unresolved_local_reference" },
+  };
+  assert.deepEqual(await call(["invoke", batchName, JSON.stringify(batch)]), expected);
+  await withMcpProcess([binary], env, async (request) => {
+    const invoke = async (name: string, input: object) => {
+      const result = await request("tools/call", { name: "operations.invoke", arguments: { name, input } });
+      return (result as { structuredContent?: unknown }).structuredContent;
+    };
+    assertEvidenceRefusal(await invoke(name, { ...input, requestId: "unsupported-mcp" }));
+    assert.deepEqual(await invoke(batchName, batch), expected);
+  });
+}
 async function seedSourceEvidence(post: Post, auth: string) {
   const invoke = async (name: string, input: unknown) => {
     const res = await post(`/api/operations/invoke?name=${name}`, input, {
@@ -269,7 +296,7 @@ async function verifyMissingOwner(env: NodeJS.ProcessEnv) {
   assert.equal(await invalid.exited, 1);
   assert.deepEqual(parse(diagnostic), { error: "Invalid input: ownerId is required" });
 }
-async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
+async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post, evidenceOnly: boolean) {
   const command = (args: string[]) => pairCommand(env, args);
   const call = async (args: string[]) => {
     const proc = command(args);
@@ -292,8 +319,9 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   const second = await rePair(env, auth, post, command);
   const machine = { authorization: `Bearer ${second}`, "x-madarch-request": "invoke" };
   assert.equal((await post("/api/operations/invoke?name=workspace.create", { name: "Denied" }, machine)).status, 404);
-  await verifyMissingOwner(env);
   await pairMcp(env, auth, post);
+  if (evidenceOnly) return verifyEvidenceIntake(call, env);
+  await verifyMissingOwner(env);
   await verifyCrud(call, await createSystem(post, auth), post, auth, env);
   await verifyRevocation(post, auth, machine);
   assert.equal(
@@ -334,7 +362,7 @@ async function ownerLogin(approval: string | undefined, post: Post) {
   );
   return auth;
 }
-async function verifyPairing(approval: string | undefined) {
+async function verifyPairing(approval: string | undefined, evidenceOnly = false) {
   const root = mkdtempSync(join(tmpdir(), "madarch-pairing-"));
   const fixture = approval === undefined ? makeMdFixture() : undefined;
   const env = {
@@ -361,7 +389,7 @@ async function verifyPairing(approval: string | undefined) {
     });
   try {
     const auth = await ownerLogin(approval, post);
-    if (approval === undefined) await verifyServer(env, auth, post);
+    if (approval === undefined) await verifyServer(env, auth, post, evidenceOnly);
   } finally {
     server.kill();
     await server.exited;
@@ -379,3 +407,7 @@ for (const approval of [undefined, crypto.randomUUID()]) {
     () => verifyPairing(approval),
   );
 }
+
+void test("paired CLI and MCP report evidence and local-reference failures", { skip: !db, timeout: 60_000 }, () =>
+  verifyPairing(undefined, true),
+);

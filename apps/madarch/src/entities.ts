@@ -25,6 +25,7 @@ import { createEntityAccount, entityAccount } from "@madarch/plugin-account";
 import { createEntityPerson, entityPerson } from "@madarch/plugin-person";
 import { createEntityStatement, entityStatement } from "@madarch/plugin-statement";
 import { blocksRelation, createEntityTask, entityTask, implementsRelation } from "@madarch/plugin-task";
+import { createEntityUserJourney, entityUserJourney } from "@madarch/plugin-user-journey";
 import {
   createEntityUseCase,
   entityUseCase,
@@ -81,6 +82,7 @@ const ENTITY_REGISTRY = {
   statement: { token: entityStatement, create: createEntityStatement },
   task: { token: entityTask, create: createEntityTask },
   requirement: { token: entityRequirement, create: createEntityRequirement },
+  "user-journey": { token: entityUserJourney, create: createEntityUserJourney },
   "use-case": { token: entityUseCase, create: createEntityUseCase },
   milestone: { token: entityMilestone, create: createEntityMilestone },
   idea: { token: entityIdea, create: createEntityIdea },
