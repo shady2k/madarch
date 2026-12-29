@@ -115,7 +115,7 @@ function renderHeaderMetadata(
   );
   if (!context.hasReactComponent?.("ui.metadata-line")) return content;
   const MetadataLine = context.component<UiMetadataLineProps>("ui.metadata-line");
-  return <MetadataLine>{content}</MetadataLine>;
+  return <MetadataLine className="w-full">{content}</MetadataLine>;
 }
 
 function readPageId(entry: unknown): string | undefined {
