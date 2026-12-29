@@ -41,6 +41,7 @@ function op(
   return {
     name,
     description: name,
+    locales: { en: { title: `Operation ${name}` }, ru: { title: `Операция ${name}` } },
     permission,
     ...(entityKind ? { entityKind } : {}),
     inputSchema: schema,
