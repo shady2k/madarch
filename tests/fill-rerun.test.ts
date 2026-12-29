@@ -75,11 +75,36 @@ const ENT = [
   ["database", databaseKind, entityDatabase, createEntityDatabase],
   ["table", tableKind, entityTable, createEntityTable],
 ] as const;
-const scopeOf = (c: { workspaceId: string; principal: { id: string }; revision: string }) => ({
-  graphId: c.workspaceId,
-  subject: c.principal.id,
-  revision: c.revision,
-});
+const deterministicImportScope = new AsyncLocalStorage<boolean>();
+const runDeterministic = <T>(fn: () => Promise<T>): Promise<T> => deterministicImportScope.run(true, fn);
+const scopeOf = (c: {
+  workspaceId: string;
+  principal: { id: string };
+  revision: string;
+  audit?: import("../packages/contracts/operations/src/index.ts").OperationContext["audit"];
+}) => {
+  const trusted = deterministicImportScope.getStore() === true;
+  const audit =
+    c.audit && trusted
+      ? {
+          ...c.audit,
+          actor: { id: "system", kind: "system" as const, name: "System" },
+          via: "system" as const,
+          causedBy: c.audit.causedBy ?? {
+            eventId: c.audit.runId ?? "fill.run",
+            actor: c.audit.actor,
+            via: c.audit.via,
+          },
+        }
+      : c.audit;
+  return {
+    graphId: c.workspaceId,
+    ...(audit && { audit }),
+    ...(trusted && audit ? { trustedDeterministicImport: true } : {}),
+    subject: c.principal.id,
+    revision: c.revision,
+  };
+};
 const activeOwner = new AsyncLocalStorage<string>();
 function spyStorage() {
   const stats = { tx: 0, reads: 0, byOwner: new Map<string, number>() };
@@ -219,7 +244,12 @@ function makeK(now: () => string) {
       docKindRules: documentKindRules,
     }),
     createFillDbSchema({ kinds: DK, relations: DB_SCHEMA_RELATIONS, tableFields: DB_SCHEMA_TABLE_FIELDS }),
-    createFill({ resolveSource: resolveFixtureSource, producerTokens: [fillRepo, fillMarkdown, fillDbSchema], now }),
+    createFill({
+      resolveSource: resolveFixtureSource,
+      producerTokens: [fillRepo, fillMarkdown, fillDbSchema],
+      now,
+      runDeterministic,
+    }),
   ];
   return {
     kernel: createKernel({

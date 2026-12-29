@@ -230,6 +230,7 @@ function fillPluginOptions(args: {
   resolveContentLanguage: ((workspaceId: string) => string | undefined) | undefined;
   sourceRoot: string | undefined;
   useAgent: boolean;
+  runDeterministic?: (<T>(fn: () => Promise<T>) => Promise<T>) | undefined;
 }): Parameters<typeof createFill>[0] {
   const {
     active,
@@ -241,6 +242,7 @@ function fillPluginOptions(args: {
     resolveContentLanguage,
     sourceRoot,
     useAgent,
+    runDeterministic,
   } = args;
   return {
     live,
@@ -254,6 +256,7 @@ function fillPluginOptions(args: {
     ...producerGate(pluginEnabled),
     ...(useAgent ? { agentToken: fillAgent, ground: groundProposedStatement } : {}),
     ...(resolveContentLanguage ? { resolveContentLanguage } : {}),
+    ...(runDeterministic ? { runDeterministic } : {}),
   };
 }
 function fillWiringResult(
@@ -287,6 +290,7 @@ export function buildFillWiring(
   pluginEnabled?: (workspaceId: string, id: string) => boolean,
   live = false,
   progressSink?: Map<string, (event: FillPlanEvent) => Promise<void>>,
+  runDeterministic?: <T>(fn: () => Promise<T>) => Promise<T>,
 ) {
   const { sourceRoot, connections, plugins } = sourceWiring(env, stateDir, store, pluginEnabled ?? (() => true));
   const disabled = parseDisabled(env.MADARCH_FILL_DISABLED);
@@ -304,6 +308,7 @@ export function buildFillWiring(
       progressSink,
       readTools,
       resolveContentLanguage,
+      runDeterministic,
       sourceRoot,
       useAgent,
     }),

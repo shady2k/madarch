@@ -153,3 +153,63 @@ test("keeps opaque run IDs out of visible facts and explains missing permissions
   expect(html).toContain("Fill missing data");
   expect(html).toContain("This step needs access to AI and to workspace data");
 });
+
+test("localizes plan node titles from entity operations and strips raw extractor labels and paths", () => {
+  const uuid = "fc3d0953-1111-4222-8333-444455556666";
+  const opContext: typeof context = {
+    ...context,
+    operations: [
+      {
+        name: "commit.list",
+        owner: "entity.commit",
+        entityKind: "code.commit",
+        collection: { label: "Commits", titleField: "hash" },
+        description: "List commits",
+        permission: "commit.read",
+        inputSchema: { type: "object", properties: {} },
+        presentation: {
+          namespace: "entity.commit",
+          locales: { en: { label: "Commits", menu: "Commits" }, ru: { label: "Коммиты", menu: "Коммиты" } },
+        },
+      } as unknown as (typeof context.operations)[number],
+    ],
+    hasReactComponent: (id) => id === "ui.dependency-view",
+    component: (id) => {
+      if (id !== "ui.dependency-view") return context.component(id);
+      return (props) => {
+        const view = props as UiDependencyViewProps;
+        expect(view.nodes[0]?.title).toBe("Commits");
+        expect(view.nodes[0]?.pluginName).toBe("");
+        expect(view.nodes[0]?.kind).toBe("");
+        expect(view.nodes[0]?.unit).toBe("");
+        expect(view.nodes[0]?.summary).toBe("Nodes: 12, edges: 5");
+        return null;
+      };
+    },
+  };
+  const snapshot = {
+    ...plan,
+    selectedTypes: ["code.commit"],
+    sources: [`${uuid} · git-repo · main`],
+    nodes: [
+      {
+        id: `repo:code.commit:${uuid}`,
+        title: "Repository & Code Extractor · code.commit",
+        kind: "code.commit",
+        unit: uuid,
+        pluginId: "repo",
+        pluginName: "Repository & Code Extractor",
+        dependsOn: [],
+        reason: "selected",
+        status: "done",
+        counters: { created: 12 },
+        summary: "12 nodes, 5 edges",
+      },
+    ],
+  } satisfies RunProgressSnapshot;
+  const html = renderProgress({ context: opContext, snapshot, runsHref: "#/runs" });
+  expect(html).not.toContain(uuid);
+  expect(html).not.toContain("Repository &amp; Code Extractor");
+  expect(html).not.toContain("code.commit");
+  expect(html).toContain("Commits");
+});

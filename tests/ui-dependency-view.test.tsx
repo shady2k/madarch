@@ -120,7 +120,8 @@ test("dependency view switches between diagram and list", () => {
   expect(host.querySelector("[data-testid='dependency-view']")?.getAttribute("data-view")).toBe("structure");
   expect(host.querySelector("[data-testid='dependency-diagram']")?.querySelectorAll("[data-node-id]").length).toBe(3);
   expect(host.textContent).toContain("Pending");
-  expect(host.textContent).toContain("Depends on: graph");
+  expect(host.textContent).toContain("Depends on: Graph");
+  expect(host.textContent).toContain("Depends on: Selected plugin");
   act(() => {
     host.querySelector<HTMLButtonElement>("[data-testid='dependency-view-list']")?.click();
   });
@@ -139,4 +140,40 @@ test("dependency view defaults to list on mobile and shows empty state", () => {
   expect(host.querySelector("[data-testid='dependency-view']")?.getAttribute("data-view")).toBe("list");
   const emptyHost = mount({ nodes: [], defaultView: "responsive" });
   expect(emptyHost.querySelector("[data-testid='dependency-view']")?.textContent).toContain("No dependencies.");
+});
+
+test("dependency view hides opaque IDs and filesystem paths from visible card text", () => {
+  stubMobile(false);
+  const uuid = "fc3d0953-1111-4222-8333-444455556666";
+  const rawNodes: UiDependencyViewProps["nodes"] = [
+    {
+      id: "repo:code.repository:/tmp/demo",
+      title: "Repositories",
+      kind: "",
+      unit: "/tmp/demo",
+      pluginId: "repo",
+      pluginName: "",
+      dependsOn: [`repo:missing:${uuid}`],
+      reason: "selected",
+      status: "done",
+      counters: {},
+    },
+    {
+      id: "repo:code.commit:/tmp/demo",
+      title: "Commits",
+      kind: "",
+      unit: uuid,
+      pluginId: "repo",
+      pluginName: "",
+      dependsOn: ["repo:code.repository:/tmp/demo"],
+      reason: "dependency",
+      status: "done",
+      counters: {},
+    },
+  ];
+  const host = mount({ nodes: rawNodes, defaultView: "responsive" });
+  expect(host.textContent).toContain("Depends on: Repositories");
+  expect(host.textContent).not.toContain("/tmp/demo");
+  expect(host.textContent).not.toContain(uuid);
+  expect(host.textContent).not.toContain("repo:code.repository");
 });

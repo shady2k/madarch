@@ -44,6 +44,7 @@ type Opts = {
   producerEnabled?: (workspaceId: string, producerId: string) => boolean;
   resolveContentLanguage?: (ws: string) => string | undefined;
   handoffStore?: import("@madarch/contract-fill").FillHandoffStore;
+  runDeterministic?: <T>(fn: () => Promise<T>) => Promise<T>;
 };
 function sourceResolver(o: Opts, ctx: PluginContext): ResolveSrc | undefined {
   if (!o.sourceRoot) return o.resolveSource;
@@ -184,6 +185,7 @@ function setupFill(o: Opts, ctx: PluginContext) {
     onProgress: o.onProgress,
     producerEnabled: o.producerEnabled,
     handoffStore: o.handoffStore,
+    runDeterministic: o.runDeterministic,
   });
   register(ctx, reg, svc, o.sourceRoot, connections, ac);
   ctx.provide(fill, svc);

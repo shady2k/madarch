@@ -204,5 +204,6 @@
   "actor-kind-agent": "Agent",
   "actor-kind-automation": "Automation",
   "actor-kind-system": "System",
-  "actor-local-owner": "Local owner"
+  "actor-local-owner": "Local owner",
+  "step-summary": "Nodes: {{nodes}}, edges: {{edges}}"
 }
