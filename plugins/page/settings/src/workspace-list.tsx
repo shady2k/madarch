@@ -52,7 +52,7 @@ function DeleteDialogFooter(p: Pick<DeleteDialogProps, "context" | "busy" | "onC
         type="button"
         variant="default"
         size="sm"
-        className="border-transparent bg-[var(--facet-risk)] text-page hover:opacity-90"
+        className="!border-transparent !bg-[var(--facet-risk)] !text-page hover:opacity-90"
         disabled={p.busy}
         data-testid="workspace-delete-confirm"
         onClick={p.onConfirm}
@@ -273,7 +273,7 @@ function DangerZoneSection({ p, a }: { readonly p: ListProps; readonly a: Action
           type="button"
           variant="outline"
           size="sm"
-          className="shrink-0 border-[var(--facet-risk-line)] text-[var(--facet-risk)] hover:bg-[var(--facet-risk-soft)]"
+          className="shrink-0 !border-[var(--facet-risk-line)] !text-[var(--facet-risk)] hover:!bg-[var(--facet-risk-soft)]"
           disabled={a.busy}
           data-testid="workspace-danger-delete"
           onClick={() => {
