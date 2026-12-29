@@ -104,6 +104,7 @@ bun tools/doop-sync/run.ts screen-spec \
   --snapshot doop-all-screens-inspect.json \
   --snapshot doop-entity-page-r21-inspect.json \
   --routes design/doop-screen-routes.json --write
+node_modules/.bin/prettier --write design/doop-spec/*.json
 ```
 
 The generator reads only local JSON and writes the contracts and their

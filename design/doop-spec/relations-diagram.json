@@ -39,7 +39,7 @@
           "withinFrame": "iframe[title='Archify']"
         }
       ],
-      "ready": ".ui-object-page [data-groundable-field] button"
+      "ready": "[data-around-group][data-around-count='2']"
     }
   ],
   "frames": []
