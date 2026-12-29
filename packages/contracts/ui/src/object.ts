@@ -30,6 +30,7 @@ export interface UiRelation {
   readonly key: string;
   readonly target: ObjectRef;
   readonly label: string;
+  readonly note?: string;
 }
 
 export type UiBodyItem =

@@ -105,11 +105,17 @@ function renderHeaderMetadata(
   binding: UiObjectBinding,
   model: UiObjectModel,
   actions?: ObjectEditActions,
+  trailing?: ReactNode,
 ): ReactNode {
-  const content = metadataContent(context, binding, model, actions);
-  if (!content || !context.hasReactComponent?.("ui.metadata-line")) return content;
+  const content = (
+    <>
+      {metadataContent(context, binding, model, actions)}
+      {trailing}
+    </>
+  );
+  if (!context.hasReactComponent?.("ui.metadata-line")) return content;
   const MetadataLine = context.component<UiMetadataLineProps>("ui.metadata-line");
-  return <MetadataLine>{content}</MetadataLine>;
+  return <MetadataLine className="w-full">{content}</MetadataLine>;
 }
 
 function readPageId(entry: unknown): string | undefined {
@@ -156,8 +162,15 @@ function useCollectionListHref(
   return loaded?.ops === operations && loaded.op === op ? loaded.href : undefined;
 }
 
-export function TitleRegion({ context, model, binding, actions, queryHrefs }: RegionBaseProps): ReactElement {
-  const metadata = renderHeaderMetadata(context, binding, model, actions);
+export function TitleRegion({
+  context,
+  model,
+  binding,
+  actions,
+  queryHrefs,
+  trailing,
+}: RegionBaseProps & { readonly trailing?: ReactNode }): ReactElement {
+  const metadata = renderHeaderMetadata(context, binding, model, actions, trailing);
   const titleControl = HeaderKeyControl({ context, model, binding });
   const listHref = useCollectionListHref(context, binding, queryHrefs);
   const props: UiPageHeaderProps = {
@@ -419,9 +432,11 @@ export function RelationsRegion({
   context,
   model,
   actions,
+  showDiagramJump = true,
 }: {
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
+  readonly showDiagramJump?: boolean;
   readonly actions?: ObjectEditActions;
 }): ReactElement | null {
   const editor = actions && canManageRelations(context, actions.loaded.prefix) ? actions : undefined;
@@ -437,7 +452,7 @@ export function RelationsRegion({
   ) : undefined;
   return (
     <section data-region="relations" className="flex flex-col gap-3">
-      <AroundRelations context={context} model={model} linkAction={linkAction} />
+      <AroundRelations context={context} model={model} linkAction={linkAction} showDiagramJump={showDiagramJump} />
       <CardEvidence context={context} model={model} />
       {editor && open ? <EmbeddedRelationsEditor context={context} actions={editor} /> : null}
     </section>

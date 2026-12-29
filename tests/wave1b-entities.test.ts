@@ -154,7 +154,11 @@ it("enforces required DAG owners and supports shortId + wave 1B traceability lin
     const fileNode = await mk("file", { path: "plugins/ui/button/src/index.ts" }, repoNode.id);
     const ucNode = await mk(
       "use-case",
-      { name: "Review screen", goal: "Compare UI", participants: JSON.stringify([{ id: "u1", label: "Reviewer" }]) },
+      {
+        name: "Review screen",
+        goal: "Compare UI",
+        participants: JSON.stringify([{ id: "u1", label: "Reviewer", targetRef: sysNode.id }]),
+      },
       sysNode.id,
     );
     const taskNode = await mk("task", { title: "Implement wave 1B", body: "Add 5 plugins", causeId: "fixture-cause" });

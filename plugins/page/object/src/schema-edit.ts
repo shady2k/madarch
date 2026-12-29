@@ -20,6 +20,7 @@ export type RelationEndpointValuesMap = Readonly<Record<string, RelationEndpoint
 
 export interface ParsedEditSchema {
   readonly fields: readonly EditableField[];
+  readonly orderedRelations: readonly string[];
   readonly relationsOut: readonly string[];
   readonly relationsIn: readonly string[];
   readonly relationsEndpoints: RelationEndpointMap;
@@ -99,7 +100,9 @@ export function allowedRelationsFor(
 export function parseEditSchema(rawSchema: unknown, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
   const raw = record(rawSchema) ?? {};
   const rel = record(raw.relations) ?? {};
-  const relationsOut = strArr(rel.out);
+  const orderedRelations = strArr(rel.ordered);
+  const required = record(rel.required) ?? {};
+  const relationsOut = strArr(rel.out).filter((key) => !Object.hasOwn(required, key));
   const relationsIn = strArr(rel.in);
   const relationsEndpoints = parseEndpoints(rel.endpoints);
   const relationsEndpointValues = parseEndpointValues(rel.endpointValues);
@@ -111,7 +114,7 @@ export function parseEditSchema(rawSchema: unknown, md: Readonly<Record<string, 
     immutable: keys.has(name),
     ...(rule.values?.length ? { values: rule.values } : {}),
   }));
-  return { fields, relationsOut, relationsIn, relationsEndpoints, relationsEndpointValues };
+  return { fields, orderedRelations, relationsOut, relationsIn, relationsEndpoints, relationsEndpointValues };
 }
 
 function valueToDraft(value: unknown): string {

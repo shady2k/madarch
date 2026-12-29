@@ -1,0 +1,13 @@
+{
+  "title": "Пользовательские маршруты",
+  "description": "Упорядоченная последовательность сценариев использования",
+  "field-identifier": "Код",
+  "field-name": "Название",
+  "field-outcome": "Результат",
+  "rel-primaryActor:forward": "Основной участник",
+  "rel-primaryActor:inverse": "Основной участник маршрута",
+  "rel-journey-use-case:forward": "Сценарии маршрута",
+  "rel-journey-use-case:inverse": "Входит в пользовательский маршрут",
+  "space": "Сущности",
+  "menu": "Пользовательские маршруты"
+}

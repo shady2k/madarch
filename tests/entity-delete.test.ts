@@ -16,7 +16,10 @@ const useCases = [
   ["use-case", entityUseCase, createEntityUseCase({ resolveScope })],
   ["software-system", entitySoftwareSystem, createEntitySoftwareSystem({ resolveScope })],
 ] as const;
-const fields = { goal: "Complete check-in", participants: JSON.stringify([{ id: "guest", label: "Guest" }]) };
+const fields = {
+  goal: "Complete check-in",
+  participants: JSON.stringify([{ id: "guest", label: "Guest", targetRef: "role:guest" }]),
+};
 type Created = { value: { entity: { id: string } } };
 
 void test("use-case.create rejects an unscoped scenario", () =>

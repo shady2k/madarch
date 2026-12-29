@@ -154,6 +154,7 @@
     "@madarch/plugin-entity-saved-view": "workspace:*",
     "@madarch/plugin-requirement": "workspace:*",
     "@madarch/plugin-use-case": "workspace:*",
+    "@madarch/plugin-user-journey": "workspace:*",
     "@madarch/plugin-milestone": "workspace:*",
     "@madarch/plugin-idea": "workspace:*",
     "@madarch/plugin-research": "workspace:*",
