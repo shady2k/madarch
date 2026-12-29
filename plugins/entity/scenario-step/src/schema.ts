@@ -46,4 +46,9 @@ export const schema = {
     acceptsBlocks: false,
     bodyFields: [{ field: "stepMessage", format: "plain" }],
   },
+  grounding: {
+    blocks: [
+      { field: "stepMessage", kind: "field" },
+    ],
+  },
 } as const;

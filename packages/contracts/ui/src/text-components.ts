@@ -1,3 +1,4 @@
+import type { UiRenderOptions } from "./runtime.ts";
 import type { UiHtmlProps } from "./components.ts";
 
 export type UiSpace = 0 | 0.5 | 1 | 1.5 | 2 | 3 | 4 | 5 | 6;
@@ -103,6 +104,8 @@ export interface UiInlineContentProps extends UiHtmlProps {
   readonly size?: "body" | "small" | "meta";
   readonly mentions?: readonly UiInlineMention[];
   readonly onMentionClick?: (mention: UiInlineMention) => void;
+  readonly onActivate?: UiRenderOptions["onActivate"];
+  readonly activeFragmentId?: string;
   readonly children?: unknown;
 }
 

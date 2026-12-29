@@ -66,7 +66,7 @@ interface Props {
 }
 
 type ActivateBinding = {
-  readonly type: "participant" | "message" | "node" | "group" | "edge";
+  readonly type: "participant" | "message" | "node" | "group" | "edge" | "fragment";
   readonly id: string;
 };
 

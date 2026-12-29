@@ -92,4 +92,9 @@ export const schema = {
     acceptsBlocks: false,
     bodyFields: [{ field: "summary", format: "markdown" }],
   },
+  grounding: {
+    blocks: [
+      { field: "summary", kind: "field" },
+    ],
+  },
 } as const;

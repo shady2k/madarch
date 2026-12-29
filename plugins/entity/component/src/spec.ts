@@ -100,6 +100,11 @@ export const COMPONENT_TYPE_RULE = Object.freeze({
     bodyFields: Object.freeze([{ field: "body", format: "markdown" }]),
     acceptsBlocks: true,
   }),
+  grounding: Object.freeze({
+    blocks: Object.freeze([
+      Object.freeze({ field: "body", kind: "field" as const }),
+    ]),
+  }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 export function createComponent(
