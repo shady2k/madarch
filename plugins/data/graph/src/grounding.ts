@@ -66,6 +66,22 @@ export function isAutomationScope(scope: Scope): boolean {
   return AUTOMATION_VIAS.has(audit.via) || audit.via.startsWith("automation:");
 }
 
+const TRUSTED_IMPORT_ACTORS = new Set(["user", "system"]);
+const isTrustedImportAudit = (audit: NonNullable<Scope["audit"]>): boolean =>
+  TRUSTED_IMPORT_ACTORS.has(audit.actor.kind) &&
+  !AUTOMATION_VIAS.has(audit.via) &&
+  !audit.via.startsWith("automation:");
+
+export function isTrustedDeterministicImport(scope: Scope, value: Row): boolean {
+  if (!scope.audit || scope.trustedDeterministicImport !== true) return false;
+  return (
+    isTrustedImportAudit(scope.audit) &&
+    value["fillMode"] === "deterministic" &&
+    !isStmt(value) &&
+    validSourceEvidence(obj(value["evidence"]))
+  );
+}
+
 export function authorizedOwner(scope: Scope): boolean {
   const audit = scope.audit;
   return Boolean(

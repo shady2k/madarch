@@ -17,7 +17,12 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { validateEntityDag, type Declaration } from "../gates/entity-dag.ts";
-import { validateEvidence, validateReferences, type NodeWritePolicy } from "../plugins/data/graph/src/evidence.ts";
+import {
+  needsEvidence,
+  validateEvidence,
+  validateReferences,
+  type NodeWritePolicy,
+} from "../plugins/data/graph/src/evidence.ts";
 import { fragmentTextDigest, sha256Hex } from "../plugins/data/graph/src/grounding.ts";
 import { BodyRegion } from "../plugins/page/object/src/regions.tsx";
 import type { UiButtonProps, UiDisclosureProps } from "../packages/contracts/ui/src/index.ts";
@@ -711,4 +716,129 @@ test("legacyUnscopedId blocks duplicates on create/upsert/fill and reconcile pre
   assert.notEqual(other.value.entity.id, legacyId);
   assert.equal(((await invoke("module.list", {})) as { total: number }).total, 2);
   });
+});
+
+test("raw fillMode=deterministic cannot bypass automation evidence checks without positive server grant", async () => {
+  const validEv = {
+    source: "repo",
+    path: "src/index.ts",
+    commitSha: "a".repeat(40),
+    lineStart: 1,
+    lineEnd: 2,
+    digest: await sha256Hex("export const ok = true;"),
+  };
+  const detRepo = nodeRow("repo-det", "repository", {
+    name: "repo",
+    fillMode: "deterministic",
+    evidence: validEv,
+  });
+  const detRepoNoEv = nodeRow("repo-no-ev", "repository", {
+    name: "repo-no-ev",
+    fillMode: "deterministic",
+  });
+  const detStatement = nodeRow("stmt-det", "statement", {
+    fillMode: "deterministic",
+    authorKind: "agent",
+    acceptance: "accepted",
+    evidence: validEv,
+  });
+  const basePrincipal = { id: "u1", revision: "1", scope: { permissions: ["graph.apply"] } };
+  const untrustedScopes: Scope[] = [
+    {
+      graphId: "g1",
+      subject: "sys",
+      revision: "1",
+      audit: { actor: { id: "local", kind: "system", name: "System" }, via: "web", effectivePrincipal: basePrincipal },
+    },
+    {
+      graphId: "g1",
+      subject: "u1",
+      revision: "1",
+      audit: {
+        actor: { id: "u1", kind: "user", name: "User" },
+        via: "web",
+        runId: "run-1",
+        effectivePrincipal: basePrincipal,
+      },
+    },
+    {
+      graphId: "g1",
+      subject: "u1",
+      revision: "1",
+      audit: {
+        actor: { id: "u1", kind: "user", name: "User" },
+        via: "web",
+        causedBy: { eventId: "ev-1", actor: { id: "u1", kind: "user", name: "User" }, via: "web" },
+        effectivePrincipal: basePrincipal,
+      },
+    },
+    {
+      graphId: "g1",
+      subject: "u1",
+      revision: "1",
+      audit: {
+        actor: { id: "u1", kind: "user", name: "User" },
+        via: "web",
+        effectivePrincipal: {
+          id: "u1",
+          revision: "1",
+          scope: { permissions: ["graph.apply"], allowedOperations: ["repository.upsert"] },
+        },
+      },
+    },
+  ];
+  const tx = memTx([detRepo]);
+  for (const sc of untrustedScopes) {
+    assert.equal(needsEvidence(sc, detRepo), true);
+    assert.equal((await validateEvidence(tx, sc, [detRepo], false))[0]?.code, "unverified_evidence");
+  }
+
+  // Positive server grant still refuses agent/automation actors, automation vias, statements, and missing locators
+  const agentGranted: Scope = {
+    graphId: "g1",
+    subject: "a1",
+    revision: "1",
+    trustedDeterministicImport: true,
+    audit: { actor: { id: "a1", kind: "agent", name: "Agent" }, via: "web", effectivePrincipal: basePrincipal },
+  };
+  const mcpGranted: Scope = {
+    graphId: "g1",
+    subject: "u1",
+    revision: "1",
+    trustedDeterministicImport: true,
+    audit: { actor: { id: "u1", kind: "user", name: "User" }, via: "mcp", effectivePrincipal: basePrincipal },
+  };
+  const trustedUserCaused: Scope = {
+    graphId: "g1",
+    subject: "u1",
+    revision: "1",
+    trustedDeterministicImport: true,
+    audit: {
+      actor: { id: "u1", kind: "user", name: "User" },
+      via: "web",
+      causedBy: { eventId: "ev-1", actor: { id: "u1", kind: "user", name: "User" }, via: "web" },
+      effectivePrincipal: basePrincipal,
+    },
+  };
+  const trustedSystem: Scope = {
+    graphId: "g1",
+    subject: "sys",
+    revision: "1",
+    trustedDeterministicImport: true,
+    audit: { actor: { id: "sys", kind: "system", name: "System" }, via: "system", effectivePrincipal: basePrincipal },
+  };
+  assert.equal((await validateEvidence(tx, agentGranted, [detRepo], false))[0]?.code, "unverified_evidence");
+  assert.equal((await validateEvidence(tx, mcpGranted, [detRepo], false))[0]?.code, "unverified_evidence");
+  assert.equal(
+    (await validateEvidence(memTx([detStatement]), trustedSystem, [detStatement], false))[0]?.code,
+    "unverified_evidence",
+  );
+  assert.equal(
+    (await validateEvidence(memTx([detRepoNoEv]), trustedSystem, [detRepoNoEv], false))[0]?.code,
+    "unverified_evidence",
+  );
+  assert.equal(needsEvidence(trustedUserCaused, detRepo), false);
+  assert.deepEqual(await validateEvidence(tx, trustedUserCaused, [detRepo], false), []);
+  assert.equal(needsEvidence(trustedSystem, detRepo), false);
+  assert.deepEqual(await validateEvidence(tx, trustedSystem, [detRepo], false), []);
 });

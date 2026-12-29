@@ -10,6 +10,7 @@ import {
   isHex64,
   isLive,
   isStmt,
+  isTrustedDeterministicImport,
   kindOf,
   nonBlank,
   obj,
@@ -544,21 +545,9 @@ export async function validateDependentCards(
   return gaps;
 }
 
-const AUTOMATION_VIAS = new Set(["cli", "mcp", "webhook"]);
-const isNonHumanAudit = (audit: NonNullable<Scope["audit"]>): boolean =>
-  audit.actor.kind === "agent" ||
-  audit.actor.kind === "automation" ||
-  Boolean(audit.issuedBy) ||
-  AUTOMATION_VIAS.has(audit.via) ||
-  audit.via.startsWith("automation:");
-
-const isTrustedDeterministicFill = (scope: Scope, value: Row): boolean =>
-  Boolean(scope.audit && value["fillMode"] === "deterministic" && !isStatement(value) && !isNonHumanAudit(scope.audit));
-
 export function needsEvidence(scope: Scope, row: Justification) {
   const value = body(row);
-  if (isTrustedDeterministicFill(scope, value)) return false;
-  if (isAutomationScope(scope)) return true;
+  if (isAutomationScope(scope)) return !isTrustedDeterministicImport(scope, value);
   return value["fillMode"] === "agent" || (isStatement(value) && value["authorKind"] === "agent");
 }
 
