@@ -1,0 +1,62 @@
+{
+  "screenId": "onboarding-fill",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "fill",
+      "route": "/#automations/fill-from-sources/run?onboarding=1&source={source}",
+      "frameIds": ["3tJc-LgMnv", "odsYDoKd_z"],
+      "ready": "form button[type='submit']"
+    }
+  ],
+  "frames": [
+    {
+      "frameId": "3tJc-LgMnv",
+      "revision": "2026-12-24T16:35:30.027Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "preview": "launch"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "odsYDoKd_z",
+      "revision": "2026-12-24T16:35:30.078Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "preview": "launch"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

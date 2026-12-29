@@ -1,12 +1,19 @@
 [
   {
     "operation": "workspace.create",
-    "input": { "name": "Doop screen verification", "template": "product-management", "contentLanguage": "ru" }
+    "input": {
+      "name": "Doop screen verification",
+      "template": "product-management",
+      "contentLanguage": "ru"
+    }
   },
   {
     "operation": "software-system.create",
     "saveId": "system",
-    "input": { "name": "Управление пространством", "requestId": "system" }
+    "input": {
+      "name": "Управление пространством",
+      "requestId": "system"
+    }
   },
   {
     "operation": "role.create",
@@ -15,7 +22,9 @@
       "name": "Владелец пространства",
       "summary": "Отвечает за доступ участников.",
       "requestId": "role",
-      "requiredRelations": { "partOf": ["{system}"] }
+      "requiredRelations": {
+        "partOf": ["{system}"]
+      }
     }
   },
   {
@@ -25,7 +34,9 @@
       "name": "Проверяющий",
       "summary": "Проверяет доступ.",
       "requestId": "ungrounded",
-      "requiredRelations": { "partOf": ["{system}"] }
+      "requiredRelations": {
+        "partOf": ["{system}"]
+      }
     }
   },
   {
@@ -55,7 +66,12 @@
   },
   {
     "operation": "use-case.relation.link",
-    "input": { "requestId": "actor-005", "relationType": "primaryActor", "fromId": "{use-case}", "toId": "{role}" }
+    "input": {
+      "requestId": "actor-005",
+      "relationType": "primaryActor",
+      "fromId": "{use-case}",
+      "toId": "{role}"
+    }
   },
   {
     "operation": "use-case.relation.link",
@@ -64,6 +80,15 @@
       "relationType": "primaryActor",
       "fromId": "{other-use-case}",
       "toId": "{role}"
+    }
+  },
+  {
+    "operation": "connections.connect",
+    "saveId": "source",
+    "input": {
+      "type": "source.worktree",
+      "location": "{repo-root}",
+      "name": "Doop fixture source"
     }
   }
 ]

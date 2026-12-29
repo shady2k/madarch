@@ -23,14 +23,14 @@ export function substituteIds(value: string, ids: ReadonlyMap<string, string>, e
 
 export async function seedScreens(origin: string) {
   const cookie = await loginCookie(origin);
-  const ids = new Map<string, string>();
+  const ids = new Map<string, string>([["repo-root", process.cwd()]]);
   for (const { input, operation, saveId } of fixtures) {
     const args = substituteIds(JSON.stringify(input), ids, (id) => JSON.stringify(id).slice(1, -1));
     const result = await callApp(origin, ["invoke", operation, args], cookie);
     assert.equal(result.status, 0, `${operation}: ${JSON.stringify(result.output)}`);
     if (saveId) {
-      const output = result.output as { value?: { entity?: { id?: string } } };
-      const id = output.value?.entity?.id;
+      const output = result.output as { value?: { entity?: { id?: string }; id?: string } };
+      const id = output.value?.entity?.id ?? output.value?.id;
       assert.ok(id, `${operation} did not return a record ID`);
       ids.set(saveId, id);
     }

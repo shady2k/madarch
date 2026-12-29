@@ -6008,3 +6008,220 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
     padding-inline-start: 1.25rem;
   }
 }
+
+/* Onboarding centered card flow (Doop RbKjEsn-et / -K0bM0yglp / tzKhr1xwR7 / uB3MkQRKuG) */
+.ui-onboarding-shell {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  width: 100%;
+  min-height: 100%;
+  padding: clamp(16px, 6vh, 72px) 16px 32px;
+}
+
+.ui-onboarding-card {
+  width: 100%;
+  max-width: 530px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-low);
+  overflow: hidden;
+}
+
+.ui-onboarding-card-wide {
+  max-width: 680px;
+}
+
+.ui-onboarding-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ui-onboarding-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--fs-body);
+}
+
+.ui-onboarding-brand-name {
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.ui-onboarding-brand-sep {
+  color: var(--text-muted);
+}
+
+.ui-onboarding-workspace-name {
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-onboarding-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 24px 24px;
+}
+
+.ui-onboarding-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.ui-onboarding-type-group .ui-radio-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ui-onboarding-type-group .ui-radio-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-small);
+  font-weight: 400;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+.ui-onboarding-type-group .ui-radio-item:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.ui-onboarding-type-group .ui-radio-item[data-state="checked"] {
+  background: var(--surface-active);
+  border-color: var(--text-muted);
+  color: var(--ink);
+  font-weight: 550;
+}
+
+.ui-onboarding-type-group .ui-radio-indicator {
+  display: none;
+}
+
+.ui-onboarding-location-row {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.ui-onboarding-location-row > button,
+.ui-onboarding-location-row > [data-testid="source-folder-picker-trigger"] {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.ui-onboarding-location-input {
+  font-family: var(--font-mono);
+}
+
+.ui-onboarding-summary-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ui-onboarding-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ui-onboarding-summary-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-onboarding-summary-type {
+  margin: 0;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+}
+
+.ui-onboarding-summary-path {
+  margin: 2px 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.ui-onboarding-note {
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.ui-onboarding-footer {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 639px) {
+  .ui-onboarding-shell {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .ui-onboarding-card {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    max-width: none;
+  }
+
+  .ui-onboarding-topbar {
+    padding: 14px 16px;
+  }
+
+  .ui-onboarding-body {
+    padding: 18px 16px 24px;
+  }
+
+  .ui-onboarding-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ui-onboarding-footer > * {
+    width: 100%;
+    justify-content: center;
+  }
+}

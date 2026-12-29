@@ -1,23 +1,26 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import {
   hashHref,
   record,
   showToast,
-  type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiSkeletonProps,
 } from "@madarch/contract-ui";
 import { readOperationErrorCode } from "@madarch/contract-operations";
-import { ConnectForm } from "./connect-form.tsx";
+import { ConnectForm, type ConnectSourceInput } from "./connect-form.tsx";
 import { FillOffer } from "./fill-offer.tsx";
 import { goHash } from "./hash.ts";
 import { t } from "./messages.ts";
-import { useSourceTypes, type SourceTypesState } from "./source-types.ts";
+import { OnboardingCard } from "./shell.tsx";
+import { localized, useSourceTypes, type SourceTypeOption, type SourceTypesState } from "./source-types.ts";
 
 interface ConnectedSource {
   readonly id: string;
   readonly name: string;
+  readonly typeId?: string;
+  readonly typeLabel: string;
+  readonly location: string;
 }
 
 interface Connection {
@@ -25,30 +28,108 @@ interface Connection {
   readonly fieldError: string | undefined;
   readonly setFieldError: (message: string | undefined) => void;
   readonly connected?: ConnectedSource;
-  readonly connect: (type: string, location: string) => void;
+  readonly connect: (input: ConnectSourceInput) => void;
 }
 
-function sourceOf(raw: unknown): ConnectedSource {
+const str = (value: unknown) => (typeof value === "string" ? value : "");
+
+function connectedQueryId(): string | undefined {
+  const query = location.hash.split("?")[1];
+  if (!query) return undefined;
+  const value = new URLSearchParams(query).get("connected")?.trim();
+  return value || undefined;
+}
+
+function sourceOf(raw: unknown, submitted: ConnectSourceInput): ConnectedSource {
   const reply = record(raw);
-  if (reply?.outcome !== "committed") throw new Error("Connect failed");
-  const value = record(reply.value);
-  const id = typeof value?.id === "string" ? value.id : "";
+  const value = reply?.outcome === "committed" ? record(reply.value) : undefined;
+  const id = str(value?.id);
   if (!id) throw new Error("Connect failed");
-  return { id, name: typeof value?.displayName === "string" ? value.displayName : "" };
+  return {
+    id,
+    name: submitted.name ?? str(value?.displayName),
+    typeLabel: submitted.typeLabel,
+    location: submitted.location,
+  };
 }
 
-function useConnection(context: UiComponentContext): Connection {
+function resolveTypeLabel(types: readonly SourceTypeOption[] | undefined, typeId: string): string {
+  const matched = types?.find((item) => item.id === typeId);
+  return matched ? localized(matched.displayNames) || matched.id : typeId;
+}
+
+function firstText(...values: readonly unknown[]): string {
+  for (const value of values) {
+    const text = str(value);
+    if (text) return text;
+  }
+  return "";
+}
+
+function findConnectedSource(
+  raw: unknown,
+  id: string,
+  types: readonly SourceTypeOption[] | undefined,
+): ConnectedSource | undefined {
+  const items = record(raw)?.items;
+  if (!Array.isArray(items)) return undefined;
+  const match = items.map(record).find((item) => item && str(item.id) === id);
+  if (!match) return undefined;
+  const typeId = firstText(match.connectorId, match.type);
+  return {
+    id,
+    name: firstText(match.displayName, match.name),
+    ...(typeId ? { typeId } : {}),
+    typeLabel: resolveTypeLabel(types, typeId),
+    location: firstText(match.remoteAddress, match.location, match.path),
+  };
+}
+
+function useInitialConnected(
+  context: UiComponentContext,
+  types: readonly SourceTypeOption[] | undefined,
+  connected: ConnectedSource | undefined,
+  setConnected: (next: ConnectedSource) => void,
+) {
+  useEffect(() => {
+    const id = connectedQueryId();
+    if (!id || connected) return;
+    if (!context.operations.some(({ name }) => name === "connections.list")) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, context.signal]);
+    void context.invoke("connections.list", {}, signal).then(
+      (raw) => {
+        if (signal.aborted) return;
+        const found = findConnectedSource(raw, id, types);
+        if (found) setConnected(found);
+      },
+      () => undefined,
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [context, types, connected, setConnected]);
+}
+
+function useConnection(context: UiComponentContext, types: readonly SourceTypeOption[] | undefined): Connection {
   const [busy, setBusy] = useState(false);
   const [fieldError, setFieldError] = useState<string>();
   const [connected, setConnected] = useState<ConnectedSource>();
-  const connect = (type: string, location: string) => {
+  useInitialConnected(context, types, connected, setConnected);
+  const connect = (input: ConnectSourceInput) => {
     setBusy(true);
     setFieldError(undefined);
+    const payload = {
+      type: input.type,
+      location: input.location,
+      ...(input.name ? { name: input.name } : {}),
+    };
     void context
-      .invoke("connections.connect", { type, location }, context.signal)
-      .then(sourceOf)
+      .invoke("connections.connect", payload, context.signal)
+      .then((raw) => sourceOf(raw, input))
       .then((next) => {
         setConnected(next);
+        history.replaceState(null, "", "#onboarding?connected=" + encodeURIComponent(next.id));
       })
       .catch((failure: unknown) => {
         if (context.signal.aborted) return;
@@ -68,10 +149,12 @@ function Body({
   context,
   state,
   connection,
+  onSkip,
 }: {
   readonly context: UiComponentContext;
   readonly state: SourceTypesState;
   readonly connection: Connection;
+  readonly onSkip: () => void;
 }): ReactElement | null {
   const Skeleton = context.component<UiSkeletonProps>("ui.skeleton");
   if (state.failed) return null;
@@ -85,37 +168,44 @@ function Body({
       fieldError={connection.fieldError}
       setFieldError={connection.setFieldError}
       connect={connection.connect}
+      onSkip={onSkip}
     />
   );
 }
 
-export function SourceStep({ context }: { readonly context: UiComponentContext }): ReactElement {
+export function SourceStep({
+  context,
+  workspaceName,
+}: {
+  readonly context: UiComponentContext;
+  readonly workspaceName?: string;
+}): ReactElement {
   const state = useSourceTypes(context);
-  const connection = useConnection(context);
+  const connection = useConnection(context, state.types);
   if (connection.connected) {
-    return <FillOffer context={context} sourceId={connection.connected.id} sourceName={connection.connected.name} />;
+    return (
+      <FillOffer
+        context={context}
+        {...(workspaceName ? { workspaceName } : {})}
+        sourceId={connection.connected.id}
+        sourceName={connection.connected.name}
+        sourceTypeLabel={
+          connection.connected.typeId
+            ? resolveTypeLabel(state.types, connection.connected.typeId)
+            : connection.connected.typeLabel
+        }
+        sourceLocation={connection.connected.location}
+      />
+    );
   }
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const Card = context.component("ui.card");
-  const Button = context.component<UiButtonProps>("ui.button");
+  const skip = () => {
+    goHash(hashHref());
+  };
   return (
-    <>
+    <OnboardingCard context={context} {...(workspaceName ? { workspaceName } : {})} badge={t("optional")}>
       <PageHeader title={t("connect-source")} description={t("connect-description")} />
-      <Card
-        content={<Body context={context} state={state} connection={connection} />}
-        actions={
-          <Button
-            type="button"
-            variant="outline"
-            disabled={connection.busy}
-            onClick={() => {
-              goHash(hashHref());
-            }}
-          >
-            {t("skip")}
-          </Button>
-        }
-      />
-    </>
+      <Body context={context} state={state} connection={connection} onSkip={skip} />
+    </OnboardingCard>
   );
 }
