@@ -1,3 +1,4 @@
+import { markScreenSlots, screenAttributes, screenComponent } from "./screen-inspection.tsx";
 import { safeInspectionProps } from "./inspection-props.ts";
 import { t } from "./messages.ts";
 import {
@@ -109,15 +110,30 @@ export function deferReactComponent(id: string, load: () => Promise<unknown>): R
   );
 }
 
-function inspect(id: string, props: Record<string, unknown>, context: UiComponentContext, child: ReactElement) {
-  if (
-    !context.hasReactComponent?.("ui.component-inspector") ||
-    !id.startsWith("ui.") ||
-    id === "ui.component-inspector"
-  )
-    return child;
+function inspectorEnabled(id: string, context: UiComponentContext): boolean {
   return (
-    <span style={{ display: "contents" }} data-ui-inspect={id} data-ui-inspect-props={safeInspectionProps(props)}>
+    id.startsWith("ui.") &&
+    id !== "ui.component-inspector" &&
+    context.hasReactComponent?.("ui.component-inspector") === true
+  );
+}
+
+function inspect(
+  id: string,
+  props: Record<string, unknown>,
+  context: UiComponentContext,
+  child: ReactElement,
+  screen: boolean,
+) {
+  const inspector = inspectorEnabled(id, context);
+  if (!inspector && !screen) return child;
+  return (
+    <span
+      style={{ display: "contents" }}
+      data-ui-inspect={inspector ? id : undefined}
+      data-ui-inspect-props={inspector ? safeInspectionProps(props) : undefined}
+      {...(screen ? screenAttributes(id, props) : {})}
+    >
       {child}
     </span>
   );
@@ -125,6 +141,27 @@ function inspect(id: string, props: Record<string, unknown>, context: UiComponen
 
 function provideContext(context: UiComponentContext, content: ReactElement) {
   return <UiRuntimeContext.Provider value={context}>{content}</UiRuntimeContext.Provider>;
+}
+
+function useComponentEntry(
+  componentId: string,
+  components: ReadonlyMap<string, ComponentEntry>,
+  registry?: ComponentRegistry,
+) {
+  const subscribe = useCallback(
+    (l: () => void) => (registry ? registry.subscribe(componentId, l) : noopSubscribe()),
+    [],
+  );
+  const getSnapshot = useCallback(() => (registry ? registry.get(componentId) : components.get(componentId)), []);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}
+
+function adapterContent(parent: UiComponentContext, id: string, version: number, inner: () => ReactElement) {
+  return parent.instanceId === "root" && parent.componentId === id ? (
+    inner()
+  ) : (
+    <HotReloadBoundary version={version} id={id} inner={inner} />
+  );
 }
 
 function makeAdapter(
@@ -137,30 +174,22 @@ function makeAdapter(
   const Adapter = (input: object): ReactElement => {
     const rawProps: Record<string, unknown> = { ...input };
     const parent = useContext(UiRuntimeContext);
-    const subscribe = useCallback(
-      (l: () => void) => (registry ? registry.subscribe(componentId, l) : noopSubscribe()),
-      [],
-    );
-    const getSnapshot = useCallback(() => (registry ? registry.get(componentId) : components.get(componentId)), []);
-    const entry = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+    const entry = useComponentEntry(componentId, components, registry);
     if (!parent) return <UnavailableComponent componentId={componentId} />;
     if (!entry || entry.framework !== "react") return renderFallback(componentId, rawProps.fallback);
     const props = stripFallback(rawProps);
+    const screenInspection = screenComponent(componentId);
+    const renderedProps = screenInspection ? markScreenSlots(props) : props;
     const context: UiComponentContext = {
       ...parent,
       componentId,
       instanceId: `${parent.instanceId}:${componentId}`,
-      props,
+      props: renderedProps,
     };
     const fn = entry.render as ReactRenderFn;
-    const inner = () => createElement(Inner, { fn, args: { context, props } });
-    const content =
-      parent.instanceId === "root" && parent.componentId === componentId ? (
-        inner()
-      ) : (
-        <HotReloadBoundary version={registry?.version(componentId) ?? 0} id={componentId} inner={inner} />
-      );
-    return provideContext(context, inspect(componentId, props, parent, content));
+    const inner = () => createElement(Inner, { fn, args: { context, props: renderedProps } });
+    const content = adapterContent(parent, componentId, registry?.version(componentId) ?? 0, inner);
+    return provideContext(context, inspect(componentId, props, parent, content, screenInspection));
   };
   Adapter.displayName = `UiPlugin(${componentId})`;
   return Adapter;

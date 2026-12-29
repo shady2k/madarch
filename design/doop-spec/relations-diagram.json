@@ -1,0 +1,46 @@
+{
+  "screenId": "relations-diagram",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "role-relations",
+      "route": "/#object/org.role/{role}",
+      "frameIds": [],
+      "actions": [
+        {
+          "name": "Движок схемы:",
+          "role": "button",
+          "prefix": true,
+          "optional": true
+        },
+        {
+          "name": "LikeC4",
+          "waitFor": ".dg-zoom-box svg"
+        },
+        {
+          "name": "Движок схемы:",
+          "role": "button",
+          "prefix": true,
+          "optional": true
+        },
+        {
+          "name": "Mermaid",
+          "waitFor": ".dg-zoom-box svg"
+        },
+        {
+          "name": "Движок схемы:",
+          "role": "button",
+          "prefix": true,
+          "optional": true
+        },
+        {
+          "name": "Archify",
+          "waitFor": "svg:has(path, text, polygon, rect)",
+          "withinFrame": "iframe[title='Archify']"
+        }
+      ],
+      "ready": ".ui-object-page [data-groundable-field] button"
+    }
+  ],
+  "frames": []
+}

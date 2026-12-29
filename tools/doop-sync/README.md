@@ -86,3 +86,41 @@ bun tools/doop-sync/run.ts sync-storybook --snapshot design/doop-snapshot.json [
 - **Input & HTTP hardening:** allows only `http:`/`https:` base URLs without embedded credentials/query/hash, rejects redirects (`redirect: "error"`), requires `Content-Type` to be `text/css` or `text/plain` (rejects missing header), validates fetched CSS identically for both plain and `--json` `fetch-tokens` output, rejects conflicting dark media/selector blocks, resolves dark-block `var()` aliases against base `:root`, blocks prototype-pollution keys (`__proto__`, `constructor`, `prototype`), rejects control characters, and restricts `sourcePath` to safe relative paths without URL schemes, absolute prefixes, or `..` traversal.
 - **CSS scanning & safe writes:** tracks nested `:root`, `:root[data-theme="light"]`, `@media (prefers-color-scheme: dark)`, and `[data-theme="dark"]` / `[data-doop-theme="dark"]` blocks, normalizes colors and `var(--...)` aliases, validates the entire sync plan before writing, and re-parses rewritten CSS to verify structure is preserved.
 - **`code_only` tokens:** CSS tokens absent from the Doop snapshot are listed under `codeOnly` and are **not** treated as drift or deletion errors.
+
+## Screen contracts
+
+The screen gate compares the UI Kit instance tree against exported Doop
+references. The existing component and token checks cover the UI Kit itself.
+Screen results include slot, component identity, declared props and bounds.
+A loopback-only inspection mode marks component boundaries and slots.
+
+Keep live routes and fixture actions in `design/doop-screen-routes.json`.
+Group desktop and mobile frame IDs under one fixture. The seed operations and their saved record IDs live in `design/doop-screen-fixtures.json`. Braced IDs in routes
+refer to records created through the compiled server's operations. A reference
+without a binding is imported on its own and reported as unbound.
+
+```sh
+bun tools/doop-sync/run.ts screen-spec \
+  --snapshot doop-all-screens-inspect.json \
+  --snapshot doop-entity-page-r21-inspect.json \
+  --routes design/doop-screen-routes.json --write
+```
+
+The generator reads only local JSON and writes the contracts and their
+index to `design/doop-spec/`. Use `--out` to preview in a separate directory
+or omit `--write` to print the index.
+
+In the test box, set `MADARCH_TEST_PG_URL` to an empty disposable PostgreSQL
+database and choose an installed Chromium executable.
+
+```sh
+bun run build
+bun run check:doop-screen --chromium /path/to/chromium > screen-report.json
+bun run check:doop-screen --screen entity-page --chromium /path/to/chromium
+bun run check:doop-screen --chromium /path/to/chromium --self-test
+```
+
+Add `--screenshots DIR` to retain rendered screens. The report covers both
+viewports in light and dark, and exits with status 1 for drift, missing
+references or unbound screens. The self-test runs without PostgreSQL and
+injects five independent defects, including markup outside the UI Kit.
