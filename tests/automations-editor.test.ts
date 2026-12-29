@@ -1,3 +1,4 @@
+import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -16,7 +17,6 @@ import Form from "../plugins/ui/form/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
 import Dialog from "../plugins/ui/dialog/src/browser.tsx";
-import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Automations from "../plugins/page/automations/src/browser.tsx";
@@ -46,7 +46,7 @@ const COMPONENTS = {
   },
   "ui.page-header": Header,
   "ui.dialog": Dialog,
-  "ui.skeleton": Skeleton,
+  "ui.page-loading": PageLoading,
   "ui.table": Table,
   "ui.tabs": Tabs,
 };

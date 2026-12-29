@@ -82,7 +82,7 @@ function TargetDisplay(p: {
       </a>
     );
   }
-  if (p.loading) return <span className="text-muted">{t("related-loading")}</span>;
+  if (p.loading) return <span className="ui-visually-hidden">{t("related-loading")}</span>;
   return (
     <span className="text-muted" data-target-id={p.targetId}>
       {t("related-unavailable")}

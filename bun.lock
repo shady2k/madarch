@@ -260,7 +260,6 @@
         "@madarch/plugin-ui-server-folder-picker": "workspace:*",
         "@madarch/plugin-ui-sheet": "workspace:*",
         "@madarch/plugin-ui-shell": "workspace:*",
-        "@madarch/plugin-ui-skeleton": "workspace:*",
         "@madarch/plugin-ui-stack": "workspace:*",
         "@madarch/plugin-ui-stage-item": "workspace:*",
         "@madarch/plugin-ui-stage-list": "workspace:*",
@@ -2253,14 +2252,6 @@
         "react": "19.3.0",
       },
     },
-    "plugins/ui/skeleton": {
-      "name": "@madarch/plugin-ui-skeleton",
-      "version": "0.1.0",
-      "dependencies": {
-        "@madarch/contract-ui": "workspace:*",
-        "react": "19.3.0",
-      },
-    },
     "plugins/ui/space-switcher": {
       "name": "@madarch/plugin-space-switcher",
       "version": "0.1.0",
@@ -3107,8 +3098,6 @@
     "@madarch/plugin-ui-sheet": ["@madarch/plugin-ui-sheet@workspace:plugins/ui/sheet"],
 
     "@madarch/plugin-ui-shell": ["@madarch/plugin-ui-shell@workspace:plugins/ui/shell"],
-
-    "@madarch/plugin-ui-skeleton": ["@madarch/plugin-ui-skeleton@workspace:plugins/ui/skeleton"],
 
     "@madarch/plugin-ui-stack": ["@madarch/plugin-ui-stack@workspace:plugins/ui/stack"],
 

@@ -1,5 +1,11 @@
 import { useEffect, useState, type ReactElement } from "react";
-import type { UiComponentContext, UiReactComponentProps, UiStageItem, UiWorkViewProps } from "@madarch/contract-ui";
+import type {
+  UiComponentContext,
+  UiPageLoadingProps,
+  UiReactComponentProps,
+  UiStageItem,
+  UiWorkViewProps,
+} from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import {
   hasOperation,
@@ -103,6 +109,7 @@ function WorkBody(p: {
   const stageTasks = useStageTasks(p.props, selectedStage);
   const activeTasks = selectedStage ? stageTasks : p.tasks;
   const loading = activeTasks === undefined && hasOperation(p.props.context, taskOp);
+  const PageLoading = p.props.context.component<UiPageLoadingProps>("ui.page-loading");
   const WorkView = p.props.context.component<UiWorkViewProps>("ui.work-view");
   const stages = workStages(p.stages, p.props.titleFields ?? []);
   return (
@@ -119,8 +126,10 @@ function WorkBody(p: {
           statusField={str(p.props.statusField)}
           tasks={activeTasks}
         />
+      ) : loading ? (
+        <PageLoading label={t("loading")} variant="strip" />
       ) : (
-        <p className="m-0 text-small text-muted">{loading ? t("loading") : t("tasks-unavailable")}</p>
+        <p className="m-0 text-small text-muted">{t("tasks-unavailable")}</p>
       )}
     </WorkView>
   );

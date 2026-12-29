@@ -1,3 +1,4 @@
+import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
@@ -34,7 +35,6 @@ import ViewSelectorPlugin from "../plugins/ui/view-selector/src/browser.tsx";
 import ViewToolsPlugin from "../plugins/ui/view-tools/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
-import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import EventsView from "../plugins/page/logs/src/events.tsx";
 import { ResponseCard } from "../plugins/page/logs/src/event-detail.tsx";
@@ -118,7 +118,7 @@ const lookup = createComponentLookup(
     ["ui.view-tools", { render: ViewToolsPlugin, framework: "react" }],
     ["ui.disclosure", { render: Disclosure, framework: "react" }],
     ["ui.field-label", { render: Form, framework: "react" }],
-    ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
+    ["ui.page-loading", { render: PageLoadingPlugin, framework: "react" }],
     ["ui.tabs", { render: TabsPlugin, framework: "react" }],
     ["page.events", { render: EventsView, framework: "react" }],
   ]),

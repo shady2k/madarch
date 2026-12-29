@@ -14,7 +14,7 @@ import {
   type UiDefinitionListProps,
   type UiDisclosureProps,
   type UiPageHeaderProps,
-  type UiSkeletonProps,
+  type UiPageLoadingProps,
   type UiTechnicalTextProps,
   type UiTypographyProps,
   type TraceTreeProps,
@@ -908,7 +908,7 @@ type PendingTraceViewProps = {
 };
 function PendingTraceView(props: PendingTraceViewProps) {
   const { context, id, trace, operationId, event, eventsLoaded, when, available } = props;
-  const Skeleton = context.component<UiSkeletonProps>("ui.skeleton");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   const loaded = trace !== undefined && eventsLoaded;
   return (
     <>
@@ -916,7 +916,7 @@ function PendingTraceView(props: PendingTraceViewProps) {
       {loaded ? (
         <EmptyTrace context={context} id={id} reason={emptyTraceReason(event, available)} />
       ) : (
-        <Skeleton label={t("loading")} />
+        <PageLoading label={t("loading")} variant="strip" />
       )}
     </>
   );
@@ -1121,13 +1121,13 @@ export function EventDetail({ context, id, operation, catalog, automations }: Ev
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Alert = context.component<UiAlertProps>("ui.alert");
   const Button = context.component<UiButtonProps>("ui.button");
-  const Skeleton = context.component<UiSkeletonProps>("ui.skeleton");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   const back = (
     <Button href={hashHref("events")} variant="outline">
       {t("all-events-short")}
     </Button>
   );
-  if (!items) return <Skeleton label={t("loading")} />;
+  if (!items) return <PageLoading label={t("loading")} variant="strip" />;
   if (!event)
     return (
       <>

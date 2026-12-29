@@ -1,3 +1,4 @@
+import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -22,7 +23,6 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import DropdownMenuPlugin from "../plugins/ui/dropdown-menu/src/browser.tsx";
 import TooltipPlugin from "../plugins/ui/tooltip/src/browser.tsx";
-import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
 import glossaryEn from "../plugins/entity/glossary-term/locales/en.json";
 import glossaryRu from "../plugins/entity/glossary-term/locales/ru.json";
@@ -80,7 +80,7 @@ const WIDGETS = Object.entries({
   "ui.dropdown-menu": DropdownMenuPlugin,
   "ui.tooltip": TooltipPlugin,
   "ui.page-header": PageHeaderPlugin,
-  "ui.skeleton": SkeletonPlugin,
+  "ui.page-loading": PageLoadingPlugin,
   "ui.form": FormPlugin,
   "ui.field-label": FormPlugin,
   "ui.textarea": TextareaPlugin,

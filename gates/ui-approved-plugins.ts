@@ -71,7 +71,6 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/sequence-view": ["ui.sequence-view"],
   "plugins/ui/sheet": ["ui.sheet"],
   "plugins/ui/shell": ["ui.shell"],
-  "plugins/ui/skeleton": ["ui.skeleton"],
   "plugins/ui/space-switcher": ["ui.space-switcher"],
   "plugins/ui/statement-link": ["ui.statement-link"],
   "plugins/ui/table": ["ui.table"],

@@ -9,6 +9,7 @@ import {
   type UiComponentContext,
   type UiInputProps,
   type UiPageHeaderProps,
+  type UiPageLoadingProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 import { Connections } from "./connections.tsx";
@@ -104,8 +105,8 @@ type ListProps = {
 function SourceList({ context, section, sources, query }: ListProps): ReactElement {
   const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
   const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
-  const Skeleton = context.component("ui.skeleton");
-  if (sources === undefined) return <Skeleton label={t("loading")} />;
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
+  if (sources === undefined) return <PageLoading label={t("loading")} variant="strip" />;
   if (sources === null) return <Message kind="message" text={t("unavailable")} />;
   if (!sources.length) return <p>{section.emptyKey ? tKey(section.emptyKey) : t("empty")}</p>;
   const matches = sources.filter(({ title, reference }) =>

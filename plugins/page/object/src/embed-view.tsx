@@ -11,6 +11,7 @@ import {
   type ObjectRef,
   type RowsResult,
   type UiAlertProps,
+  type UiPageLoadingProps,
   type UiBodyItem,
   type UiCollectionViewProps,
   type UiComponentContext,
@@ -216,7 +217,10 @@ function LoadedRowsBody(p: LoadedRowsProps): ReactElement {
 }
 
 function RowsStatus({ context, error }: Pick<LoadedRowsProps, "context"> & { readonly error: string | null }) {
-  if (!error) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  if (!error) {
+    const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
+    return <PageLoading label={t("loading")} variant="strip" />;
+  }
   const Alert = context.component<UiAlertProps>("ui.alert");
   return <Alert variant="problem">{error}</Alert>;
 }

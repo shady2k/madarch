@@ -16,7 +16,6 @@ import { createSources, sourcesUi } from "@madarch/plugin-page-sources";
 import { createLogs, logsUi } from "@madarch/plugin-page-logs";
 import { createDiagramFrame, diagramFrameUi } from "@madarch/plugin-ui-diagram-frame";
 import { createDefinitionList, definitionListUi } from "@madarch/plugin-ui-definition-list";
-import { createSkeleton, skeletonUi } from "@madarch/plugin-ui-skeleton";
 import { createDialog, dialogUi } from "@madarch/plugin-ui-dialog";
 import { createDisclosure, disclosureUi } from "@madarch/plugin-ui-disclosure";
 import { createViewSelector, viewSelectorUi } from "@madarch/plugin-ui-view-selector";
@@ -262,7 +261,6 @@ const UI_ENTRIES = [
   [evidencePanelUi, createEvidencePanel],
   [statementLinkUi, createStatementLink],
   [definitionListUi, createDefinitionList],
-  [skeletonUi, createSkeleton],
   [dialogUi, createDialog],
   [disclosureUi, createDisclosure],
   [viewSelectorUi, createViewSelector],
@@ -372,7 +370,6 @@ const DOTTED_UI_IDS = new Set(
     evidencePanelUi,
     statementLinkUi,
     definitionListUi,
-    skeletonUi,
     dialogUi,
     disclosureUi,
     relationsUi,
@@ -403,7 +400,6 @@ export const essentialUiIds = [
   tabsUi,
   pageHeaderUi,
   copyKeyUi,
-  skeletonUi,
   badgeUi,
   inputUi,
   textareaUi,

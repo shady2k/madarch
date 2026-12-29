@@ -5,7 +5,7 @@ import {
   showToast,
   type UiComponentContext,
   type UiPageHeaderProps,
-  type UiSkeletonProps,
+  type UiPageLoadingProps,
 } from "@madarch/contract-ui";
 import { readOperationErrorCode } from "@madarch/contract-operations";
 import { ConnectForm, type ConnectSourceInput } from "./connect-form.tsx";
@@ -156,9 +156,9 @@ function Body({
   readonly connection: Connection;
   readonly onSkip: () => void;
 }): ReactElement | null {
-  const Skeleton = context.component<UiSkeletonProps>("ui.skeleton");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   if (state.failed) return null;
-  if (!state.types) return <Skeleton label={t("loading")} />;
+  if (!state.types) return <PageLoading label={t("loading")} variant="strip" />;
   if (!state.types.length) return <p className="m-0 text-small text-muted">{t("source-types-empty")}</p>;
   return (
     <ConnectForm

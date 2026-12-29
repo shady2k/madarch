@@ -10,6 +10,7 @@ import {
   type UiDialogProps,
   type UiEventsProps,
   type UiPageHeaderProps,
+  type UiPageLoadingProps,
   type UiReactComponentProps,
   type ViewSpec,
 } from "@madarch/contract-ui";
@@ -301,6 +302,7 @@ function EventFeedBody(p: FeedProps & { embedded: boolean }) {
   const [aboutOpen, setAboutOpen] = useState(false);
   const Alert = ctx.component<UiAlertProps>("ui.alert");
   const Collection = ctx.component<UiCollectionViewProps>("ui.collection-view");
+  const PageLoading = ctx.component<UiPageLoadingProps>("ui.page-loading");
   if (!enabled) return <Alert title={t("events-title")}>{t("events-unavailable")}</Alert>;
   const count = feedCount(feed.state);
   const collection = eventCollection({
@@ -316,11 +318,14 @@ function EventFeedBody(p: FeedProps & { embedded: boolean }) {
     <>
       {!embedded && <EventsHeader ctx={ctx} count={count} />}
       {feed.state.status === "moreError" && <Alert>{t("events-more-error")}</Alert>}
-      <Collection
-        {...collection}
-        {...(feed.state.status === "loading" && { empty: { title: t("loading") } })}
-        {...(feed.state.status === "error" && { empty: { title: t("events-unavailable"), reset: feed.reset } })}
-      />
+      {feed.state.status === "loading" ? (
+        <PageLoading label={t("loading")} variant="strip" />
+      ) : (
+        <Collection
+          {...collection}
+          {...(feed.state.status === "error" && { empty: { title: t("events-unavailable"), reset: feed.reset } })}
+        />
+      )}
       {!embedded && aboutOpen ? <EventsAbout ctx={ctx} open={aboutOpen} onOpenChange={setAboutOpen} /> : null}
     </>
   );

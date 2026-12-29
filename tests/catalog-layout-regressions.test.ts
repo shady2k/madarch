@@ -1,3 +1,4 @@
+import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import "./dom.ts";
@@ -19,7 +20,6 @@ import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
-import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import { createThemeDefault } from "../plugins/ui/theme-default/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
@@ -89,7 +89,7 @@ const WIDGETS = Object.entries({
   "ui.icon": IconPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.sheet": SheetPlugin,
-  "ui.skeleton": SkeletonPlugin,
+  "ui.page-loading": PageLoadingPlugin,
   "ui.plugin-directory": PluginDirectory,
   "ui.plugin-switch": PluginSwitch,
   "ui.tabs": TabsPlugin,

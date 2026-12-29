@@ -7,6 +7,7 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiFormActionsProps,
+  type UiPageLoadingProps,
 } from "@madarch/contract-ui";
 import { fieldMenu, fieldValue, setField } from "./dispatch.tsx";
 import { t } from "./messages.ts";
@@ -53,7 +54,10 @@ export function SourceControl({ ctx, rows, selection, selected, allSources, chan
   const Button = ctx.component<UiButtonProps>("ui.button");
   const Actions = ctx.component<UiFormActionsProps>("ui.form-actions");
   const Alert = ctx.component<UiAlertProps>("ui.alert");
-  if (rows === undefined) return <Alert>{t("loading")}</Alert>;
+  if (rows === undefined) {
+    const PageLoading = ctx.component<UiPageLoadingProps>("ui.page-loading");
+    return <PageLoading label={t("loading")} variant="strip" />;
+  }
   if (rows === null) return <Alert variant="problem">{t("load-error")}</Alert>;
   if (!rows.length)
     return (

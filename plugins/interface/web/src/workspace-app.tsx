@@ -46,9 +46,15 @@ const defaultLanguage = () => "en";
 function renderPageContent(pageState: RouteState, viewKey: string, slots: Slots): ReactElement {
   if (pageState.error) return <p role="alert">{pageState.error}</p>;
   if (pageState.loading && !pageState.entry) {
-    if (!slots.components.has("ui.page-loading")) return <p>{t("loading")}</p>;
+    if (!slots.components.has("ui.page-loading")) {
+      return (
+        <span className="ui-visually-hidden" role="status">
+          {t("loading")}
+        </span>
+      );
+    }
     const Loading = slots.component<UiPageLoadingProps>("ui.page-loading");
-    return <Loading label={t("loading")} />;
+    return <Loading label={t("loading")} variant="strip" />;
   }
   if (pageState.entry && pageState.env) {
     return <ActivePageView key={`${pageState.entry.pageId}:${viewKey}`} entry={pageState.entry} env={pageState.env} />;

@@ -1,3 +1,4 @@
+import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -10,7 +11,6 @@ import EventsView from "../plugins/page/logs/src/events.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
-import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -25,7 +25,7 @@ const lookup = createComponentLookup(
     ["ui.collection-view", { render: CollectionView, framework: "react" }],
     ["ui.tabs", { render: TabsPlugin, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
-    ["ui.skeleton", { render: Skeleton, framework: "react" }],
+    ["ui.page-loading", { render: PageLoading, framework: "react" }],
     ["ui.page-header", { render: PageHeader, framework: "react" }],
     ["ui.disclosure", { render: Disclosure, framework: "react" }],
   ]),
