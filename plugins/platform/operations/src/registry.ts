@@ -18,6 +18,7 @@ export function validateBindings(bs: readonly ProviderBinding[]): readonly Provi
   return Object.freeze(bs.map((b) => Object.freeze({ ...b })));
 }
 const REQUIRED_LOCALES = ["en", "ru"] as const;
+const TITLE_KEY = "title";
 const FALLBACK_TITLES = new Set(["Label unavailable", "Название недоступно"]);
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 const readLocaleTitle = (dicts: Record<string, unknown>, lang: string): string => {
@@ -32,6 +33,8 @@ function assertOperationLocales(name: string, locales: unknown): void {
   for (const lang of REQUIRED_LOCALES) {
     const title = readLocaleTitle(locales, lang);
     if (!title) throw new Error(`Invalid operation locales for ${name}: missing ${lang}.title`);
+    if (title === TITLE_KEY)
+      throw new Error(`Invalid operation locales for ${name}: ${lang}.title must not equal message key`);
     if (title === name)
       throw new Error(`Invalid operation locales for ${name}: ${lang}.title must not equal operation name`);
     if (FALLBACK_TITLES.has(title))

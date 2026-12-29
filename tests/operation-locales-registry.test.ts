@@ -25,6 +25,18 @@ const INVALID_CASES: ReadonlyArray<{ label: string; name: string; locales: unkno
     expected: "Invalid operation locales for fixture.empty: missing ru.title",
   },
   {
+    label: "message key literal in en.title",
+    name: "fixture.preview",
+    locales: { en: { title: "title" }, ru: { title: "Предпросмотр" } },
+    expected: "Invalid operation locales for fixture.preview: en.title must not equal message key",
+  },
+  {
+    label: "trimmed message key literal in ru.title",
+    name: "fixture.preview-ru",
+    locales: { en: { title: "Preview" }, ru: { title: "  title  " } },
+    expected: "Invalid operation locales for fixture.preview-ru: ru.title must not equal message key",
+  },
+  {
     label: "raw operation name in en.title",
     name: "fixture.raw",
     locales: { en: { title: "fixture.raw" }, ru: { title: "Фикстура" } },
