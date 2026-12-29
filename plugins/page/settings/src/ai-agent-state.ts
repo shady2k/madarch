@@ -104,7 +104,23 @@ function useInitialData(
   };
 }
 
-function useProfileChoices(context: UiComponentContext, profileId: string) {
+function updateProfileStatus(
+  setProfiles: React.Dispatch<React.SetStateAction<readonly Profile[]>>,
+  profileId: string,
+  status: ProviderStatus,
+) {
+  setProfiles((prev) =>
+    prev.some((p) => p.id === profileId && p.status !== status)
+      ? prev.map((p) => (p.id === profileId ? { ...p, status } : p))
+      : prev,
+  );
+}
+
+function useProfileChoices(
+  context: UiComponentContext,
+  profileId: string,
+  setProfiles: React.Dispatch<React.SetStateAction<readonly Profile[]>>,
+) {
   const [config, setConfig] = useState<Options>();
   const [loading, setLoading] = useState(false);
   useEffect(() => {
@@ -120,10 +136,14 @@ function useProfileChoices(context: UiComponentContext, profileId: string) {
       .invoke(OPS.options, { profileId }, context.signal)
       .then(
         (value) => {
-          if (alive) setConfig(value as Options);
+          if (!alive) return;
+          setConfig(value as Options);
+          updateProfileStatus(setProfiles, profileId, "connected");
         },
         () => {
-          if (alive) setConfig(undefined);
+          if (!alive) return;
+          setConfig(undefined);
+          updateProfileStatus(setProfiles, profileId, "unavailable");
         },
       )
       .finally(() => {
@@ -132,7 +152,7 @@ function useProfileChoices(context: UiComponentContext, profileId: string) {
     return () => {
       alive = false;
     };
-  }, [context, profileId]);
+  }, [context, profileId, setProfiles]);
   return { config, loading };
 }
 
@@ -368,7 +388,7 @@ async function runPresetDelete(
 
 export function useAgentSettings(context: UiComponentContext) {
   const sel = useSelectionState(context);
-  const choices = useProfileChoices(context, sel.profileId);
+  const choices = useProfileChoices(context, sel.profileId, sel.setProfiles);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   return {

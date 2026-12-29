@@ -242,3 +242,50 @@ test("policy.update rejects selecting a preset whose provider is unavailable wit
   expect(policy).toMatchObject({ profileId: "a", timeoutMs: 900000, maxTurns: 50 });
   expect((policy as { presetId?: string }).presetId).toBeUndefined();
 });
+
+async function createFlakyProvider(now: () => number, getFail: () => boolean, onSpawn: () => void) {
+  const mock = createMockAcpSpawner(() => Promise.reject(new Error("Unexpected prompt")));
+  const spawn: AcpProcessSpawner = (cmd, args, opts) => {
+    onSpawn();
+    if (getFail()) throw new Error("transient handshake timeout");
+    return mock.spawn(cmd, args, opts);
+  };
+  return setupPlugin<AiProvider>(
+    createAcpProvider({
+      profiles: [{ id: "flaky", command: "/usr/bin/flaky-acp" }],
+      autoDiscover: false,
+      spawn,
+      resolveBinary: (cmd) => cmd,
+      unavailableTtlMs: 10_000,
+      now,
+    }),
+  );
+}
+
+const firstStatus = async (provider: AiProvider) =>
+  (await provider.listProfiles?.(AbortSignal.timeout(2000), false))?.[0]?.status;
+
+test("unavailable status expires after TTL and recovers on next listProfiles", async () => {
+  let clock = 1_000;
+  let shouldFail = true;
+  let spawns = 0;
+  const provider = await createFlakyProvider(
+    () => clock,
+    () => shouldFail,
+    () => {
+      spawns += 1;
+    },
+  );
+  expect(await firstStatus(provider)).toBe("unavailable");
+  expect(spawns).toBe(1);
+  clock = 5_000;
+  expect(await firstStatus(provider)).toBe("unavailable");
+  expect(spawns).toBe(1);
+  shouldFail = false;
+  clock = 11_000;
+  expect(await firstStatus(provider)).toBe("connected");
+  expect(spawns).toBe(2);
+  clock = 100_000;
+  expect(await firstStatus(provider)).toBe("connected");
+  expect(spawns).toBe(2);
+});
