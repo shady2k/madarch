@@ -135,12 +135,14 @@ export type AiProviderOpenInput = RunBase & { readonly profileId: string; readon
   }>;
 export interface AiProvider {
   readonly driverId: string;
+  listProfiles?(signal: AbortSignal, refresh?: boolean): Promise<readonly AiProfile[]>;
   getConfigOptions?(profileId: string, signal: AbortSignal): Promise<AiConfigOptions>;
   open(input: AiProviderOpenInput, signal: AbortSignal): Promise<AiProviderSession>;
 }
 export type AiPolicy = { readonly workspaceId: string; readonly enabled: boolean } & Opt<{
   profileId: string;
   driverId: string;
+  presetId: string;
   model: string;
   thoughtLevel: string;
   maxTurns: number;
@@ -153,11 +155,25 @@ export type AiConfigOptions = Readonly<{
   readonly model: readonly AiConfigOption[];
   readonly thoughtLevel: readonly AiConfigOption[];
 }>;
+export type AiProviderStatus = "connected" | "not_installed" | "unavailable";
+export type AiProfileSource = "env" | "auto";
 export interface AiProfile {
   readonly id: string;
   readonly label: string;
   /** Diagnostic command only; never includes environment variables or secrets. */
   readonly command: string;
+  readonly status?: AiProviderStatus;
+  readonly source?: AiProfileSource;
+}
+export interface AiPreset {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly name: string;
+  readonly profileId: string;
+  readonly model?: string;
+  readonly thoughtLevel?: string;
+  readonly timeoutMs: number;
+  readonly maxTurns?: number;
 }
 export interface AiSettingsService {
   listProfiles(signal: AbortSignal): Promise<readonly AiProfile[]>;
@@ -179,6 +195,9 @@ export type AiSettleInput = { readonly workspaceId: string; readonly reservation
 export interface AiStore {
   loadPolicy(ws: string, s: AbortSignal): Promise<AiPolicy | undefined>;
   savePolicy?(policy: AiPolicy, s: AbortSignal): Promise<void>;
+  listPresets?(ws: string, s: AbortSignal): Promise<readonly AiPreset[]>;
+  savePreset?(preset: AiPreset, s: AbortSignal): Promise<void>;
+  deletePreset?(ws: string, presetId: string, s: AbortSignal): Promise<void>;
   reserve(i: AiReserveInput, s: AbortSignal): Promise<AiReserveResult>;
   settle(i: AiSettleInput, s: AbortSignal): Promise<void>;
 }
