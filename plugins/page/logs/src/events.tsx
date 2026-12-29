@@ -13,7 +13,15 @@ import {
   type UiReactComponentProps,
   type ViewSpec,
 } from "@madarch/contract-ui";
-import { parseEventCatalog, resultTone, toFeedItem, type EventCatalog, type FeedItem } from "./event-row.tsx";
+import {
+  parseAutomationTitles,
+  parseEventCatalog,
+  resultTone,
+  toFeedItem,
+  type AutomationTitles,
+  type EventCatalog,
+  type FeedItem,
+} from "./event-row.tsx";
 import { EventDetail, EventTrace } from "./event-detail.tsx";
 import { EventFiltersPanel, eventCategories } from "./event-filters.tsx";
 import type { EventFilters } from "./feed-types.ts";
@@ -57,6 +65,30 @@ function useEventCatalog(ctx: UiComponentContext): EventCatalog | undefined {
   if (!enabled) return {};
   return catalog?.signal === lifetime ? catalog.catalog : undefined;
 }
+function useAutomationRules(ctx: UiComponentContext): AutomationTitles {
+  const { invoke, signal: lifetime } = ctx;
+  const enabled = ctx.operations.some(({ name }) => name === "automation.rule.list");
+  const [rules, setRules] = useState<{ signal: AbortSignal; titles: AutomationTitles }>();
+  useEffect(() => {
+    if (!enabled) return;
+    const ctrl = new AbortController();
+    const signal = AbortSignal.any([lifetime, ctrl.signal]);
+    void Promise.resolve()
+      .then(() => (signal.aborted ? undefined : invoke("automation.rule.list", {}, signal)))
+      .then(
+        (raw) => {
+          if (!signal.aborted) setRules({ signal: lifetime, titles: parseAutomationTitles(raw) });
+        },
+        () => {
+          if (!signal.aborted) setRules({ signal: lifetime, titles: {} });
+        },
+      );
+    return () => {
+      ctrl.abort();
+    };
+  }, [enabled, invoke, lifetime]);
+  return rules?.signal === lifetime ? rules.titles : {};
+}
 
 type FeedProps = {
   ctx: UiComponentContext;
@@ -64,6 +96,7 @@ type FeedProps = {
   feed: ReturnType<typeof useEventFeed>;
   names: Names;
   catalog: EventCatalog | undefined;
+  automations: AutomationTitles;
 };
 type BodyProps = FeedProps & {
   settings: ViewSpec;
@@ -77,6 +110,7 @@ const fields = () =>
       ["event", t("column-event")],
       ["result", t("column-result")],
       ["author", t("column-author")],
+      ["causedBy", t("column-caused-by")],
       ["via", t("event-source")],
       ["duration", t("column-duration")],
     ] as const
@@ -104,12 +138,13 @@ const sortRows = (rows: readonly Record<string, string>[], settings: ViewSpec) =
     return (left < right ? -1 : 1) * sign;
   });
 };
+const DEFAULT_EVENT_COLUMNS = ["time", "event", "result", "author", "causedBy", "via", "duration"] as const;
 function eventDataView(settings: ViewSpec): NonNullable<UiCollectionViewProps["data"]["view"]> {
   return {
     display: "table",
     density: "normal",
     ...settings,
-    ...(settings.columns?.length ? { columns: settings.columns } : {}),
+    columns: settings.columns?.length ? settings.columns : [...DEFAULT_EVENT_COLUMNS],
   };
 }
 
@@ -151,10 +186,17 @@ function eventIntent(input: {
 
 function eventPresentation(): Partial<UiCollectionViewProps> {
   return {
-    mobileColumns: ["time", "result", "author", "via", "duration"],
+    mobileColumns: ["time", "result", "author", "causedBy", "via", "duration"],
     mobileHeaderColumns: ["time", "result"],
     mobileFooterColumns: ["duration"],
-    columnWidths: { time: "9.5rem", result: "8rem", author: "11.5rem", via: "7.5rem", duration: "6rem" },
+    columnWidths: {
+      time: "9.5rem",
+      result: "8rem",
+      author: "13rem",
+      causedBy: "10rem",
+      via: "7.5rem",
+      duration: "6rem",
+    },
     badgeColumns: ["result"],
     statusIcons: false,
     showStatusLabels: true,
@@ -171,6 +213,7 @@ function eventTableRows(entries: readonly FeedItem[], settings: ViewSpec) {
       event: item.title,
       result: item.result,
       author: item.author,
+      causedBy: item.causedBy,
       via: item.via,
       duration: item.duration ?? t("not-measured"),
     })),
@@ -189,12 +232,13 @@ function eventCollection({
   feed: { state, filtered, load, reset, live, filters, query, setFilters, setQuery },
   names,
   catalog,
+  automations,
   embedded,
   settings,
   onPreview,
   onAbout,
 }: BodyProps & { readonly embedded: boolean }): UiCollectionViewProps {
-  const entries = state.items.map((item) => toFeedItem(ctx, item, names, catalog));
+  const entries = state.items.map((item) => toFeedItem(ctx, item, names, catalog, automations));
   const byId = new Map(entries.map((item) => [item.id, item]));
   const rows = eventTableRows(entries, settings);
   const collection = staticCollection({ entityKind: "page", id: "events" }, rows, fields(), "event");
@@ -286,11 +330,13 @@ function EventFeed({
   opts,
   runId,
   catalog,
+  automations,
 }: {
   context: UiComponentContext;
   opts: UiEventsProps;
   runId: string | undefined;
   catalog: EventCatalog | undefined;
+  automations: AutomationTitles;
 }): ReactElement {
   const op = eventOperation(opts.operation);
   const [embedded, enabled] = [Boolean(opts.embedded), context.operations.some(({ name }) => name === op)];
@@ -303,7 +349,15 @@ function EventFeed({
   return (
     <section className="flex min-w-0 flex-col gap-3">
       <EventHeader embedded={embedded} />
-      <EventFeedBody ctx={context} enabled={enabled} feed={feed} names={names} catalog={catalog} embedded={embedded} />
+      <EventFeedBody
+        ctx={context}
+        enabled={enabled}
+        feed={feed}
+        names={names}
+        catalog={catalog}
+        automations={automations}
+        embedded={embedded}
+      />
     </section>
   );
 }
@@ -315,6 +369,7 @@ const eventOptions = (context: UiComponentContext) => (context.props ?? {}) as U
 export default function EventsView({ context, props }: UiReactComponentProps<UiEventsProps>): ReactElement {
   const opts = props ?? eventOptions(context);
   const catalog = useEventCatalog(context);
+  const automations = useAutomationRules(context);
   const [, id, runId] = eventRoute(context, opts);
   if (id && runId === "trace" && id !== "run")
     return (
@@ -322,8 +377,24 @@ export default function EventsView({ context, props }: UiReactComponentProps<UiE
     );
   if (id && !runId) {
     return (
-      <EventDetail key={id} context={context} id={id} operation={eventOperation(opts.operation)} catalog={catalog} />
+      <EventDetail
+        key={id}
+        context={context}
+        id={id}
+        operation={eventOperation(opts.operation)}
+        catalog={catalog}
+        automations={automations}
+      />
     );
   }
-  return <EventFeed key={runId ?? ""} context={context} opts={opts} runId={runId} catalog={catalog} />;
+  return (
+    <EventFeed
+      key={runId ?? ""}
+      context={context}
+      opts={opts}
+      runId={runId}
+      catalog={catalog}
+      automations={automations}
+    />
+  );
 }
