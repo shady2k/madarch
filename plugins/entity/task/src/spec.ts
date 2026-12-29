@@ -68,6 +68,41 @@ export const TASK_TYPE_RULE = Object.freeze({
   createIdPrefix: "TASK",
   idPrefix: "TASK",
   fields: FIELDS,
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          title: "Start with an action verb and name the deliverable outcome.",
+          summary: "State the slice scope, target surface, and what is intentionally out of scope.",
+          body: "List acceptance checks, constraints, and links to cause (requirement, defect, or debt).",
+          status: "Keep status aligned with the real workflow stage rather than leaving finished work open.",
+        },
+        avoid: [
+          "Do not replace requirements or architectural decisions with a task — link to requirement or adr.",
+          "Do not bundle unrelated deliverables into one mega-task.",
+          "Do not describe a task as a vague activity like 'investigate' without a concrete deliverable.",
+        ],
+        example:
+          "Good: Add rate-limit header to POST /v1/orders; check: returns Retry-After on 429 and passes unit test. Bad: Work on API.",
+      },
+      ru: {
+        hints: {
+          title: "Начинайте с глагола действия и называйте конкретный результат.",
+          summary: "Укажите границы среза, затронутую область и то, что сознательно не входит в задачу.",
+          body: "Перечислите критерии приёмки, ограничения и ссылки на причину (requirement, defect или debt).",
+          status: "Держите статус в соответствии с реальным этапом работы.",
+        },
+        avoid: [
+          "Не подменяйте задачей требование или архитектурное решение — связывайте с requirement или adr.",
+          "Не объединяйте несвязанные изменения в одну большую задачу.",
+          "Не формулируйте задачу размытым процессом вроде «посмотреть API» без проверяемого итога.",
+        ],
+        example:
+          "Хорошо: Добавить заголовок Retry-After в POST /v1/orders; проверка: 429 возвращает Retry-After, тест зелёный. Плохо: Поработать над API.",
+      },
+    },
+  } as const,
   uniqueKeys: UNIQUE_KEYS,
   statuses: TASK_STATUSES,
   priorities: TASK_PRIORITIES,

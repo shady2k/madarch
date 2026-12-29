@@ -40,6 +40,41 @@ export const schema = {
       nullable: true,
     },
   },
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          title: "State the uncertain event and what it threatens, not just a vague topic.",
+          summary: "Describe the trigger, affected scope, and business or technical impact if it occurs.",
+          likelihood: "Rate probability based on current evidence and rate impact separately.",
+          mitigation: "Record concrete preventive or contingency actions and link mitigating work.",
+        },
+        avoid: [
+          "Do not log an already broken feature here — use defect, or incident for a live production outage.",
+          "Do not write known shortcuts without a future trigger — use technical-debt instead.",
+          "Do not record a risk without an impact or a mitigation strategy.",
+        ],
+        example:
+          "Good: Payment webhook bursts may exhaust DB pool (likelihood: medium, impact: high; mitigation: queue + backpressure). Bad: Database risk.",
+      },
+      ru: {
+        hints: {
+          title: "Сформулируйте вероятное событие и угрозу, а не размытую тему.",
+          summary: "Опишите триггер, затронутую область и последствия для продукта или системы.",
+          likelihood: "Оцените вероятность по текущим фактам отдельно от силы влияния.",
+          mitigation: "Запишите конкретные меры снижения или план действий и свяжите их с задачами.",
+        },
+        avoid: [
+          "Не заводите сюда уже сломанное поведение — используйте defect, а для сбоя в проде — incident.",
+          "Не пишите осознанные компромиссы кода без внешней неопределённости — это technical-debt.",
+          "Не оставляйте риск без оценки последствий и способа снижения.",
+        ],
+        example:
+          "Хорошо: Всплеск вебхуков оплаты может исчерпать пул БД (вероятность: средняя, влияние: высокое; мера: очередь и backpressure). Плохо: Риск БД.",
+      },
+    },
+  },
   key: ["identifier"],
   relations: {
     out: ["affects", "mitigatedBy", "refines"],
