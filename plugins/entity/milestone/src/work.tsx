@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import type { UiComponentContext, UiReactComponentProps, UiStageItem, UiWorkViewProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import {
   hasOperation,
@@ -8,10 +8,11 @@ import {
   readDetailEntity,
   readPagedRows,
   readStagesForMilestone,
+  rowLabel,
   useAsyncState,
   type Row,
 } from "./work-data.ts";
-import { Criteria, StagePicker, TasksList } from "./work-parts.tsx";
+import { Criteria, TasksList } from "./work-parts.tsx";
 
 const KEYS = [
   "taskOperation",
@@ -81,6 +82,14 @@ function useStageTasks(p: WorkProps, selectedStage: string) {
   );
 }
 
+function workStages(stages: readonly Row[] | undefined, titleFields: readonly string[]): UiStageItem[] {
+  if (!stages?.length) return [];
+  const rows = stages.flatMap((stage) =>
+    typeof stage.id === "string" && stage.id ? [{ id: stage.id, label: rowLabel(stage, titleFields) }] : [],
+  );
+  return [{ id: "", label: t("all-tasks") }, ...rows];
+}
+
 function WorkBody(p: {
   props: WorkProps;
   tasks: readonly Row[] | null | undefined;
@@ -94,17 +103,15 @@ function WorkBody(p: {
   const stageTasks = useStageTasks(p.props, selectedStage);
   const activeTasks = selectedStage ? stageTasks : p.tasks;
   const loading = activeTasks === undefined && hasOperation(p.props.context, taskOp);
+  const WorkView = p.props.context.component<UiWorkViewProps>("ui.work-view");
+  const stages = workStages(p.stages, p.props.titleFields ?? []);
   return (
-    <>
-      {p.stages?.length ? (
-        <StagePicker
-          context={p.props.context}
-          stages={p.stages}
-          titleFields={p.props.titleFields ?? []}
-          selected={selectedStage}
-          onSelect={setSelectedStage}
-        />
-      ) : null}
+    <WorkView
+      {...(stages.length ? { stages } : {})}
+      stageLabel={t("stages")}
+      selectedStage={selectedStage}
+      onSelectStage={setSelectedStage}
+    >
       {activeTasks ? (
         <TasksList
           context={p.props.context}
@@ -115,7 +122,7 @@ function WorkBody(p: {
       ) : (
         <p className="m-0 text-small text-muted">{loading ? t("loading") : t("tasks-unavailable")}</p>
       )}
-    </>
+    </WorkView>
   );
 }
 

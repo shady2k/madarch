@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
   "description": "Constraints and their rationale",
   "field-identifier": "Identifier",
   "field-rationale": "Rationale",

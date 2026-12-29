@@ -8,6 +8,7 @@ import { TASK_TYPE_RULE } from "./spec.ts";
 export const implementsRelation = "implements" satisfies (typeof TASK_TYPE_RULE.relations.out)[number];
 export const blocksRelation = "blocks" satisfies (typeof TASK_TYPE_RULE.relations.out)[number];
 import type { EntityRuntime } from "./store.ts";
+import type { IdPrefixOverrides } from "@madarch/entity-runtime";
 
 export const entityTask: ServiceToken<OperationProvider> = { name: "entity.task", version: "1.0.0" };
 export const taskUi: UiToken = { name: "entity.task.ui", version: "1.0.0" };
@@ -45,6 +46,7 @@ interface EntityPluginOptions {
   readonly maxPages?: number;
   readonly pageSize?: number;
   readonly now?: () => string;
+  readonly idPrefixes?: IdPrefixOverrides;
 }
 
 export function createEntityTask(options: EntityPluginOptions): Plugin {
@@ -79,6 +81,7 @@ export function createEntityTask(options: EntityPluginOptions): Plugin {
         maxPages,
         pageSize,
         now,
+        ...(options.idPrefixes ? { idPrefixes: options.idPrefixes } : {}),
       };
       ctx.provide(entityTask, buildProvider(rt));
     },

@@ -8,6 +8,8 @@
   "rel-defines:inverse": "Определяется",
   "rel-documents:forward": "Документирует",
   "rel-documents:inverse": "Документируется",
+  "rel-arc42.runtime-scenario-system:forward": "Принадлежит программной системе",
+  "rel-arc42.runtime-scenario-system:inverse": "Содержит сценарий выполнения",
   "rel-hasPart:forward": "Содержит часть",
   "rel-hasPart:inverse": "Является частью",
   "rel-implements:forward": "Реализует",

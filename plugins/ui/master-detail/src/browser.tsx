@@ -94,7 +94,7 @@ export default function MasterDetailComponent({ context }: UiReactComponentProps
       <section className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4">
         {active ? (
           <div className="flex flex-col gap-2">
-            <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
+            <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-sans)]">
               {active.title}
             </h2>
             <p className="m-0 text-small text-secondary">{active.detail ?? t("no-details")}</p>

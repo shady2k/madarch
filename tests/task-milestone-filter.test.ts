@@ -7,6 +7,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
 import { createEntityOpenQuestion, entityOpenQuestion } from "../plugins/entity/open-question/src/index.ts";
 import { createEntityRule, entityRule } from "../plugins/entity/rule/src/index.ts";
+import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
 import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { TASK_TYPE_RULE } from "../plugins/entity/task/src/spec.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
@@ -50,6 +51,13 @@ async function seedNonWork(invoke: Invoke, target: string): Promise<void> {
 }
 
 async function seed(invoke: Invoke): Promise<string> {
+  const causeId = (
+    await invoke<Write>("requirement.create", {
+      requestId: "task-cause",
+      identifier: "FR-TASK-CAUSE",
+      statement: "Task fixture requirement",
+    })
+  ).value.entity.id;
   const milestone = async (identifier: string) => {
     const result = await invoke<Write>("milestone.create", { requestId: identifier, identifier, name: identifier });
     return result.value.entity.id;
@@ -57,7 +65,7 @@ async function seed(invoke: Invoke): Promise<string> {
   const target = await milestone("target");
   const other = await milestone("other");
   for (const id of ["task-a", "task-b", "task-c", "task-d", "task-e", "task-f"]) {
-    await invoke("task.create", { requestId: id, id, title: id });
+    await invoke("task.create", { causeId, requestId: id, id, title: id });
   }
   const relate = (fromId: string, toId: string, relationType = "partOf", action = "link") =>
     invoke(`task.relation.${action}`, { requestId: `${fromId}-${action}`, fromId, toId, relationType });
@@ -75,8 +83,8 @@ async function seed(invoke: Invoke): Promise<string> {
 async function assertMilestoneFilters(invoke: Invoke): Promise<void> {
   const target = await seed(invoke);
   const { outgoing } = await invoke<{ outgoing: Relation[] }>("task.get", { id: "task-b" });
-  assert.equal(outgoing.length, 1);
-  const [link] = outgoing;
+  const membership = outgoing.filter((edge) => edge.relationType === "partOf");
+  const [link] = membership;
   assert.ok(link);
   assert.equal(link.relationType, "partOf");
   assert.equal(link.toId, target);
@@ -86,7 +94,7 @@ async function assertMilestoneFilters(invoke: Invoke): Promise<void> {
     relationType: "partOf",
     direction: "out",
   });
-  assert.deepEqual(relations, { items: outgoing, total: 1 });
+  assert.deepEqual(relations, { items: membership, total: 1 });
 
   const page = async (input: object) => {
     const { total, items } = await invoke<List>("task.list", input);
@@ -126,12 +134,13 @@ void test("task operations expose active milestone links and filter before pagin
       ["milestone", entityMilestone, createEntityMilestone({ resolveScope })],
       ["open-question", entityOpenQuestion, createEntityOpenQuestion({ resolveScope })],
       ["rule", entityRule, createEntityRule({ resolveScope })],
+      ["requirement", entityRequirement, createEntityRequirement({ resolveScope })],
     ],
     assertMilestoneFilters,
   ));
 
 async function bootLegacyEdgeHarness() {
-  const harness = createMemoryGraph();
+  const harness = createMemoryGraph("legacy-edge");
   const defs = [
     ["task", entityTask, createEntityTask],
     ["milestone", entityMilestone, createEntityMilestone],
@@ -171,14 +180,16 @@ void test("task.get and task.list retain versionless partOf edges until supersed
   try {
     const ms = await invoke<Write>("milestone.create", { requestId: "ms", identifier: "M-1", name: "M1" });
     const msId = ms.value.entity.id;
-    await invoke("task.create", { requestId: "t1", id: "task-legacy", title: "Legacy task" });
+    await invoke("task.create", { causeId: "fixture-cause", requestId: "t1", id: "task-legacy", title: "Legacy task" });
     const edge = { id: `partOf:task-legacy:${msId}`, relationType: "partOf", fromId: "task-legacy", toId: msId };
     await kernel.use(graph, (g) =>
       g.apply(scope, "raw-edge-1", [{ kind: "edge", value: { ...edge, active: true } }], signal),
     );
     const got = await invoke<{ outgoing: Relation[] }>("task.get", { id: "task-legacy" });
     assert.deepEqual(
-      got.outgoing.map(({ relationType, toId, active }) => ({ relationType, toId, active })),
+      got.outgoing
+        .filter((item) => item.relationType === "partOf")
+        .map(({ relationType, toId, active }) => ({ relationType, toId, active })),
       [{ relationType: "partOf", toId: msId, active: true }],
     );
     const listed = await invoke<List>("task.list", { milestone: msId, limit: 10, offset: 0 });
@@ -186,7 +197,12 @@ void test("task.get and task.list retain versionless partOf edges until supersed
     await kernel.use(graph, (g) =>
       g.apply(scope, "raw-edge-2", [{ kind: "edge", value: { ...edge, active: false, version: 1 } }], signal),
     );
-    assert.deepEqual((await invoke<{ outgoing: Relation[] }>("task.get", { id: "task-legacy" })).outgoing, []);
+    assert.deepEqual(
+      (await invoke<{ outgoing: Relation[] }>("task.get", { id: "task-legacy" })).outgoing.filter(
+        (item) => item.relationType === "partOf",
+      ),
+      [],
+    );
     assert.equal((await invoke<List>("task.list", { partOf: msId, limit: 10, offset: 0 })).total, 0);
   } finally {
     await kernel.stop();

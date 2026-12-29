@@ -1,0 +1,19 @@
+{
+  "description": "Находка ревью кода или визуальной сверки с Doop для Pull Request, экрана, макета или файла",
+  "field-description": "Описание",
+  "field-kind": "Вид",
+  "field-location": "Расположение",
+  "field-recommendation": "Рекомендация",
+  "field-severity": "Серьёзность",
+  "field-status": "Статус",
+  "field-title": "Название",
+  "menu": "Замечания ревью",
+  "rel-documents:forward": "Документирует",
+  "rel-documents:inverse": "Документируется",
+  "rel-refines:forward": "Уточняет",
+  "rel-refines:inverse": "Уточняется",
+  "rel-targets:forward": "Относится к",
+  "rel-targets:inverse": "Имеет замечание",
+  "space": "Сущности",
+  "title": "Замечание ревью"
+}
