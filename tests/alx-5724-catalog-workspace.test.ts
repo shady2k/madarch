@@ -1,60 +1,47 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import type { UiModule } from "../packages/contracts/ui/src/index.ts";
 import { runtimePluginPolicy } from "../apps/madarch/src/plugin-policy.ts";
-import {
-  essentialUiIds,
-  uiPluginIds,
-  workspaceUiContribution,
-  workspaceUiPlugins,
-} from "../apps/madarch/src/web-plugins.ts";
+import { essentialUiIds, uiPluginIds } from "../apps/madarch/src/web-plugins.ts";
 import { checkUiLoadingPolicy } from "../gates/ui-loading-policy.ts";
-import { contractGraph, effectivePlugins } from "../plugins/platform/workspace/src/plugin-policy.ts";
+import { readBuiltinCatalog } from "../plugins/platform/marketplace/src/index.ts";
+import { contractGraph, effectivePlugins, unmetContracts } from "../plugins/platform/workspace/src/plugin-policy.ts";
+import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
-async function collectCatalogModules(): Promise<UiModule[]> {
-  const { plugins } = workspaceUiPlugins();
-  const catalog = plugins.find((plugin) => plugin.manifest.id === "page.catalog");
-  assert.ok(catalog, "page.catalog plugin must be registered in workspaceUiPlugins()");
-  const modules: UiModule[] = [];
-  await catalog.setup({
-    provide: (_token: unknown, value: unknown) => {
-      if (Array.isArray(value)) modules.push(...(value as UiModule[]));
-    },
-    get: () => undefined,
-    onDispose: () => {},
-  } as never);
-  return modules.map((mod) => workspaceUiContribution(mod, "product-management"));
-}
-
-void test("page.catalog is protected as an essential UI plugin", () => {
-  const id = uiPluginIds.get("page.catalog");
-  assert.equal(id, "page.catalog");
+void test("page.catalog and its real contract dependencies stay active on legacy workspaces", () => {
+  assert.equal(uiPluginIds.get("page.catalog"), "page.catalog");
   assert.ok(essentialUiIds.includes("page.catalog"), "essentialUiIds must include page.catalog");
   const policy = runtimePluginPolicy("postgres", true);
   assert.ok(policy.required.has("page.catalog"), "runtimePluginPolicy must require page.catalog when serving");
 
-  const graph = contractGraph({ templates: [], plugins: [] });
-  const active = effectivePlugins(["web", "i18n"], new Set(["page.catalog"]), graph, policy);
+  const catalog = readBuiltinCatalog(path.join(REPO_ROOT, "plugins"), createMarketplaceStorage().storage);
+  const graph = contractGraph(catalog);
+  const catalogItem = catalog.plugins.find((item) => item.id === "page.catalog");
+  assert.ok(catalogItem, "page.catalog must exist in the builtin catalog");
+  const requiredNames = (catalogItem.requires ?? []).map((req) => req.name);
+  assert.ok(requiredNames.includes("ui.page-loading"), "page.catalog must declare ui.page-loading requirement");
+
+  // Simulate a legacy workspace that previously disabled page.catalog and its UI dependencies.
+  const disabled = new Set(["page.catalog", "ui.page-loading", "ui.definition-list", ...requiredNames]);
+  const active = effectivePlugins(["web", "i18n"], disabled, graph, policy);
   assert.ok(
     active.has("page.catalog"),
     "effectivePlugins must keep page.catalog active even if an existing workspace listed it as disabled",
   );
-});
-
-void test("workspaceUiContribution provides page.catalog component, catalog page, and catalog.areas", async () => {
-  const modules = await collectCatalogModules();
-  const component = modules.find((mod) => mod.slot === "component" && mod.componentId === "page.catalog");
-  const page = modules.find((mod) => mod.slot === "page" && mod.pageId === "catalog");
-  assert.ok(component, "page.catalog component slot must be present");
-  assert.ok(page && page.slot === "page", "catalog page slot must be present");
-  const node = page.page.nodes.find((candidate) => candidate.componentId === "page.catalog");
-  assert.ok(node, "catalog page must contain a page.catalog node");
-  assert.equal(node.instanceId, "catalog-main");
-  const catalog = (node.props as { catalog?: { areas?: readonly unknown[] } } | undefined)?.catalog;
-  assert.ok(Array.isArray(catalog?.areas) && catalog.areas.length > 0, "catalog.areas must be populated");
+  assert.ok(
+    active.has("ui.page-loading"),
+    "effectivePlugins must keep ui.page-loading active when required by page.catalog",
+  );
+  const missing = unmetContracts(["page.catalog"], active, graph, policy);
+  assert.deepEqual(
+    missing,
+    [],
+    `page.catalog has unmet contracts after activating legacy workspace: ${missing
+      .map((m) => `${m.dependent}->${m.contract.name}@${m.contract.version}`)
+      .join(", ")}`,
+  );
 });
 
 void test("ui-loading-policy reports zero violations including no deleted ui.skeleton references", () => {

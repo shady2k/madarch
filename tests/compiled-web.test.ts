@@ -6,9 +6,18 @@ import { launchCdpPage, type CdpPage } from "./ui-browser-cdp.test.ts";
 
 interface UiItem {
   readonly slot: string;
+  readonly componentId?: string;
+  readonly pageId?: string;
   readonly url?: string;
   readonly runtimeUrl?: string;
   readonly extensionId?: string;
+  readonly page?: {
+    readonly nodes?: readonly {
+      readonly componentId?: string;
+      readonly instanceId?: string;
+      readonly props?: { readonly catalog?: { readonly areas?: readonly unknown[] } };
+    }[];
+  };
   readonly extension?: {
     readonly kind?: string;
     readonly entityKind?: string;
@@ -101,6 +110,32 @@ async function assertThemeAndCatalog(url: string): Promise<void> {
     outcome: string;
   };
   assert.equal(created.outcome, "committed");
+  await assertCatalogInWorkspaceJs(url);
+}
+
+async function assertCatalogInWorkspaceJs(url: string): Promise<void> {
+  const match = /^const items = (\[.*\]);$/m.exec(await fetchOk(`${url}/workspace.js`, "javascript"));
+  assert.ok(match?.[1], "workspace loader missing items array after workspace.create");
+  const items = JSON.parse(match[1]) as UiItem[];
+  assert.ok(
+    items.some((item) => item.slot === "component" && item.componentId === "page.catalog"),
+    "workspace.js must include page.catalog component",
+  );
+  assert.ok(
+    items.some((item) => item.slot === "component" && item.componentId === "ui.page-loading"),
+    "workspace.js must include ui.page-loading component",
+  );
+  const catalogPage = items.find((item) => item.slot === "page" && item.pageId === "catalog");
+  assert.ok(catalogPage, "workspace.js must include catalog page");
+  const mainNode = catalogPage.page?.nodes?.find(
+    (node) => node.componentId === "page.catalog" && node.instanceId === "catalog-main",
+  );
+  assert.ok(mainNode, "catalog page in workspace.js must include catalog-main node");
+  const areas = mainNode.props?.catalog?.areas;
+  assert.ok(
+    Array.isArray(areas) && areas.length > 0,
+    "catalog-main in workspace.js must expose non-empty catalog.areas",
+  );
 }
 
 const CDP_ERRORS: Readonly<Record<string, (params: Record<string, unknown>) => string | undefined>> = {
