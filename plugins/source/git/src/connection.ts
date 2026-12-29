@@ -101,6 +101,7 @@ export function gitConnection(options: GitConnectionOptions) {
     return path;
   }
   return {
+    prepareLocal,
     prepare: (location: string, cache: string, signal: AbortSignal, allowClone: boolean, allowFetch = true) =>
       isAbsolute(location)
         ? prepareLocal(location, signal)

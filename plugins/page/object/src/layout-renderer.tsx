@@ -127,7 +127,6 @@ export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
   const { context, model, binding, actions, role } = p;
   const fragment = useFragment(model);
   const extra = actions ? { actions } : {};
-  const header = <TitleRegion context={context} model={model} binding={binding} {...extra} />;
   const body = <BodyRegion context={context} model={model} binding={binding} {...fragment.body} />;
   const document = wrapRoleRegion(context, role, "body", t("body"), <BaseDocumentContent {...p} body={body} />);
   const properties = <PropertiesRegion context={context} model={model} binding={binding} {...extra} />;
@@ -137,7 +136,6 @@ export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
     <RelationsRegion context={context} model={model} {...extra} />
   );
   const EntityPage = context.component<UiEntityPageProps>("ui.entity-page");
-  const asideJumpLabel = t("jump-to-relations");
   return (
     <div
       className="ui-object-page flex min-w-0 flex-col gap-4"
@@ -145,7 +143,13 @@ export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
       data-entity-kind={model.ref.entityKind}
     >
       <EntityPage
-        header={header}
+        asideDisclosure={{
+          label: `${t("relations")} (${String(model.relations.length)})`,
+          returnLabel: t("return-to-reading"),
+          renderHeader: (trailing) => (
+            <TitleRegion context={context} model={model} binding={binding} trailing={trailing} {...extra} />
+          ),
+        }}
         document={
           <>
             {document}
@@ -154,7 +158,7 @@ export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
           </>
         }
         relations={relations}
-        {...(asideJumpLabel ? { asideJumpLabel } : {})}
+        asideJumpLabel={`${t("jump-to-relations")} (${String(model.relations.length)})`}
       />
     </div>
   );

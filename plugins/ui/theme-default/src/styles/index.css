@@ -5185,6 +5185,21 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   min-height: 0;
 }
 
+.ui-form[data-dialog="true"] > .ui-form-layout,
+.ui-form[data-dialog="true"] > [data-ui-inspect="ui.form-layout"] > .ui-form-layout {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ui-form[data-dialog="true"] > .ui-form-actions,
+.ui-form[data-dialog="true"] > [data-ui-inspect="ui.form-actions"] > .ui-form-actions {
+  flex-shrink: 0;
+  margin-block-start: 12px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--border);
+}
+
 /* Server folder picker (ALX-5499): one fixed dialog whose only scrolling
    region is the folder list, with the path and actions always visible. */
 .ui-dialog.sf-dialog {

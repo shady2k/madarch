@@ -236,6 +236,7 @@ export function useRunsView(
   );
   return {
     ...table,
+    mobileColumns: defaults,
     columnsOnly: true,
     allowed: ["preview"],
     onIntent: (intent) => {
