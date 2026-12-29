@@ -454679,6 +454679,96 @@ function validate1123(data, { instancePath = "", parentData, parentDataProperty,
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
+    if (data.workspaceId === undefined || !func0.call(data, "workspaceId")) {
+      const err0 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "workspaceId" }, message: "must have required property '" + "workspaceId" + "'" };
+      if (vErrors === null) {
+        vErrors = [err0];
+      } else {
+        vErrors.push(err0);
+      }
+      errors++;
+    }
+    if (data.name === undefined || !func0.call(data, "name")) {
+      const err1 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property '" + "name" + "'" };
+      if (vErrors === null) {
+        vErrors = [err1];
+      } else {
+        vErrors.push(err1);
+      }
+      errors++;
+    }
+    for (const key0 of Object.keys(data)) {
+      if (!(key0 === "name" || key0 === "workspaceId")) {
+        const err2 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
+        if (vErrors === null) {
+          vErrors = [err2];
+        } else {
+          vErrors.push(err2);
+        }
+        errors++;
+      }
+    }
+    if (data.name !== undefined && func0.call(data, "name")) {
+      let data0 = data.name;
+      if (typeof data0 === "string") {
+        if (!pattern0.test(data0)) {
+          const err3 = { instancePath: instancePath + "/name", schemaPath: "#/properties/name/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+          if (vErrors === null) {
+            vErrors = [err3];
+          } else {
+            vErrors.push(err3);
+          }
+          errors++;
+        }
+      } else {
+        const err4 = { instancePath: instancePath + "/name", schemaPath: "#/properties/name/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err4];
+        } else {
+          vErrors.push(err4);
+        }
+        errors++;
+      }
+    }
+    if (data.workspaceId !== undefined && func0.call(data, "workspaceId")) {
+      let data1 = data.workspaceId;
+      if (typeof data1 === "string") {
+        if (!pattern0.test(data1)) {
+          const err5 = { instancePath: instancePath + "/workspaceId", schemaPath: "#/properties/workspaceId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+          if (vErrors === null) {
+            vErrors = [err5];
+          } else {
+            vErrors.push(err5);
+          }
+          errors++;
+        }
+      } else {
+        const err6 = { instancePath: instancePath + "/workspaceId", schemaPath: "#/properties/workspaceId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err6];
+        } else {
+          vErrors.push(err6);
+        }
+        errors++;
+      }
+    }
+  } else {
+    const err7 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+    if (vErrors === null) {
+      vErrors = [err7];
+    } else {
+      vErrors.push(err7);
+    }
+    errors++;
+  }
+  validate1123.errors = vErrors;
+  return errors === 0;
+}
+var validator766 = validate1124;
+function validate1124(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+  let vErrors = null;
+  let errors = 0;
+  if (data && typeof data == "object" && !Array.isArray(data)) {
     for (const key0 of Object.keys(data)) {
       if (!(key0 === "disable" || key0 === "enable" || key0 === "template")) {
         const err0 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
@@ -454782,11 +454872,11 @@ function validate1123(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1123.errors = vErrors;
+  validate1124.errors = vErrors;
   return errors === 0;
 }
-var validator766 = validate1124;
-function validate1124(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator767 = validate1125;
+function validate1125(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -454916,12 +455006,12 @@ function validate1124(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1124.errors = vErrors;
+  validate1125.errors = vErrors;
   return errors === 0;
 }
-var validator767 = validate1125;
-var pattern7968 = new RegExp("^\\S([\\s\\S]*\\S)?$", "u");
-function validate1125(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator768 = validate1126;
+var pattern7970 = new RegExp("^\\S([\\s\\S]*\\S)?$", "u");
+function validate1126(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -454970,7 +455060,7 @@ function validate1125(data, { instancePath = "", parentData, parentDataProperty,
               }
               errors++;
             }
-            if (!pattern7968.test(data1)) {
+            if (!pattern7970.test(data1)) {
               const err4 = { instancePath: instancePath + "/pages/" + i0, schemaPath: "#/properties/pages/items/pattern", keyword: "pattern", params: { pattern: "^\\S([\\s\\S]*\\S)?$" }, message: 'must match pattern "' + "^\\S([\\s\\S]*\\S)?$" + '"' };
               if (vErrors === null) {
                 vErrors = [err4];
@@ -455047,7 +455137,7 @@ function validate1125(data, { instancePath = "", parentData, parentDataProperty,
                   }
                   errors++;
                 }
-                if (!pattern7968.test(data4)) {
+                if (!pattern7970.test(data4)) {
                   const err11 = { instancePath: instancePath + "/views/" + i1 + "/operation", schemaPath: "#/properties/views/items/properties/operation/pattern", keyword: "pattern", params: { pattern: "^\\S([\\s\\S]*\\S)?$" }, message: 'must match pattern "' + "^\\S([\\s\\S]*\\S)?$" + '"' };
                   if (vErrors === null) {
                     vErrors = [err11];
@@ -455078,7 +455168,7 @@ function validate1125(data, { instancePath = "", parentData, parentDataProperty,
                   }
                   errors++;
                 }
-                if (!pattern7968.test(data5)) {
+                if (!pattern7970.test(data5)) {
                   const err14 = { instancePath: instancePath + "/views/" + i1 + "/view", schemaPath: "#/properties/views/items/properties/view/pattern", keyword: "pattern", params: { pattern: "^\\S([\\s\\S]*\\S)?$" }, message: 'must match pattern "' + "^\\S([\\s\\S]*\\S)?$" + '"' };
                   if (vErrors === null) {
                     vErrors = [err14];
@@ -455126,11 +455216,11 @@ function validate1125(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1125.errors = vErrors;
+  validate1126.errors = vErrors;
   return errors === 0;
 }
-var validator768 = validate1126;
-function validate1126(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator769 = validate1127;
+function validate1127(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -455185,12 +455275,12 @@ function validate1126(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1126.errors = vErrors;
+  validate1127.errors = vErrors;
   return errors === 0;
 }
-var validator769 = validate1127;
-var schema861 = { additionalProperties: false, properties: { requestId: { pattern: "\\S", type: "string" }, settings: { additionalProperties: false, properties: { description: { pattern: "\\S", type: "string" }, title: { pattern: "\\S", type: "string" }, visibleSections: { items: { enum: ["statement", "task", "requirement", "use-case", "user-journey", "persona", "role", "milestone", "idea", "research", "adr", "open-question", "rule", "rule-check", "diagram", "component", "glossary-term", "account", "person", "environment", "deployment", "host", "software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation", "state-machine", "state", "transition", "state-event", "runtime-scenario", "scenario-step", "external-system", "technology", "acceptance-criterion", "commit", "test-case", "test-result", "defect", "release", "ci-workflow", "ci-job", "incident", "known-issue"], type: "string" }, type: "array" } }, type: "object" } }, required: ["requestId"], type: "object" };
-function validate1127(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator770 = validate1128;
+var schema862 = { additionalProperties: false, properties: { requestId: { pattern: "\\S", type: "string" }, settings: { additionalProperties: false, properties: { description: { pattern: "\\S", type: "string" }, title: { pattern: "\\S", type: "string" }, visibleSections: { items: { enum: ["statement", "task", "requirement", "use-case", "user-journey", "persona", "role", "milestone", "idea", "research", "adr", "open-question", "rule", "rule-check", "diagram", "component", "glossary-term", "account", "person", "environment", "deployment", "host", "software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation", "state-machine", "state", "transition", "state-event", "runtime-scenario", "scenario-step", "external-system", "technology", "acceptance-criterion", "commit", "test-case", "test-result", "defect", "release", "ci-workflow", "ci-job", "incident", "known-issue"], type: "string" }, type: "array" } }, type: "object" } }, required: ["requestId"], type: "object" };
+function validate1128(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -455310,7 +455400,7 @@ function validate1127(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data5 === "statement" || data5 === "task" || data5 === "requirement" || data5 === "use-case" || data5 === "user-journey" || data5 === "persona" || data5 === "role" || data5 === "milestone" || data5 === "idea" || data5 === "research" || data5 === "adr" || data5 === "open-question" || data5 === "rule" || data5 === "rule-check" || data5 === "diagram" || data5 === "component" || data5 === "glossary-term" || data5 === "account" || data5 === "person" || data5 === "environment" || data5 === "deployment" || data5 === "host" || data5 === "software-system" || data5 === "crosscutting-concept" || data5 === "domain" || data5 === "bounded-context" || data5 === "contract" || data5 === "api-operation" || data5 === "state-machine" || data5 === "state" || data5 === "transition" || data5 === "state-event" || data5 === "runtime-scenario" || data5 === "scenario-step" || data5 === "external-system" || data5 === "technology" || data5 === "acceptance-criterion" || data5 === "commit" || data5 === "test-case" || data5 === "test-result" || data5 === "defect" || data5 === "release" || data5 === "ci-workflow" || data5 === "ci-job" || data5 === "incident" || data5 === "known-issue")) {
-                const err10 = { instancePath: instancePath + "/settings/visibleSections/" + i0, schemaPath: "#/properties/settings/properties/visibleSections/items/enum", keyword: "enum", params: { allowedValues: schema861.properties.settings.properties.visibleSections.items.enum }, message: "must be equal to one of the allowed values" };
+                const err10 = { instancePath: instancePath + "/settings/visibleSections/" + i0, schemaPath: "#/properties/settings/properties/visibleSections/items/enum", keyword: "enum", params: { allowedValues: schema862.properties.settings.properties.visibleSections.items.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err10];
                 } else {
@@ -455348,12 +455438,12 @@ function validate1127(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1127.errors = vErrors;
+  validate1128.errors = vErrors;
   return errors === 0;
 }
-var validator770 = validate1128;
-var schema862 = { additionalProperties: false, properties: { requestId: { pattern: "\\S", type: "string" }, settings: { additionalProperties: false, properties: { description: { pattern: "\\S", type: "string" }, title: { pattern: "\\S", type: "string" }, visibleSections: { items: { enum: ["statement", "task", "requirement", "use-case", "user-journey", "persona", "role", "milestone", "idea", "research", "adr", "open-question", "rule", "rule-check", "diagram", "component", "glossary-term", "account", "person", "environment", "deployment", "host", "software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation", "state-machine", "state", "transition", "state-event", "runtime-scenario", "scenario-step", "external-system", "technology", "acceptance-criterion", "commit", "test-case", "test-result", "defect", "release", "ci-workflow", "ci-job", "incident", "known-issue"], type: "string" }, type: "array" } }, type: "object" } }, required: ["requestId", "settings"], type: "object" };
-function validate1128(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator771 = validate1129;
+var schema863 = { additionalProperties: false, properties: { requestId: { pattern: "\\S", type: "string" }, settings: { additionalProperties: false, properties: { description: { pattern: "\\S", type: "string" }, title: { pattern: "\\S", type: "string" }, visibleSections: { items: { enum: ["statement", "task", "requirement", "use-case", "user-journey", "persona", "role", "milestone", "idea", "research", "adr", "open-question", "rule", "rule-check", "diagram", "component", "glossary-term", "account", "person", "environment", "deployment", "host", "software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation", "state-machine", "state", "transition", "state-event", "runtime-scenario", "scenario-step", "external-system", "technology", "acceptance-criterion", "commit", "test-case", "test-result", "defect", "release", "ci-workflow", "ci-job", "incident", "known-issue"], type: "string" }, type: "array" } }, type: "object" } }, required: ["requestId", "settings"], type: "object" };
+function validate1129(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -455482,7 +455572,7 @@ function validate1128(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data5 === "statement" || data5 === "task" || data5 === "requirement" || data5 === "use-case" || data5 === "user-journey" || data5 === "persona" || data5 === "role" || data5 === "milestone" || data5 === "idea" || data5 === "research" || data5 === "adr" || data5 === "open-question" || data5 === "rule" || data5 === "rule-check" || data5 === "diagram" || data5 === "component" || data5 === "glossary-term" || data5 === "account" || data5 === "person" || data5 === "environment" || data5 === "deployment" || data5 === "host" || data5 === "software-system" || data5 === "crosscutting-concept" || data5 === "domain" || data5 === "bounded-context" || data5 === "contract" || data5 === "api-operation" || data5 === "state-machine" || data5 === "state" || data5 === "transition" || data5 === "state-event" || data5 === "runtime-scenario" || data5 === "scenario-step" || data5 === "external-system" || data5 === "technology" || data5 === "acceptance-criterion" || data5 === "commit" || data5 === "test-case" || data5 === "test-result" || data5 === "defect" || data5 === "release" || data5 === "ci-workflow" || data5 === "ci-job" || data5 === "incident" || data5 === "known-issue")) {
-                const err11 = { instancePath: instancePath + "/settings/visibleSections/" + i0, schemaPath: "#/properties/settings/properties/visibleSections/items/enum", keyword: "enum", params: { allowedValues: schema862.properties.settings.properties.visibleSections.items.enum }, message: "must be equal to one of the allowed values" };
+                const err11 = { instancePath: instancePath + "/settings/visibleSections/" + i0, schemaPath: "#/properties/settings/properties/visibleSections/items/enum", keyword: "enum", params: { allowedValues: schema863.properties.settings.properties.visibleSections.items.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err11];
                 } else {
@@ -455520,12 +455610,12 @@ function validate1128(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1128.errors = vErrors;
+  validate1129.errors = vErrors;
   return errors === 0;
 }
-var validator771 = validate1129;
-var schema863 = { additionalProperties: false, properties: { runId: { minLength: 1, type: "string" }, status: { enum: ["running", "completed", "partial", "failed", "cancelled", "skipped", "denied", "revoked", "unknown"], type: "string" } }, required: ["runId", "status"], type: "object" };
-function validate1129(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator772 = validate1130;
+var schema864 = { additionalProperties: false, properties: { runId: { minLength: 1, type: "string" }, status: { enum: ["running", "completed", "partial", "failed", "cancelled", "skipped", "denied", "revoked", "unknown"], type: "string" } }, required: ["runId", "status"], type: "object" };
+function validate1130(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -455592,7 +455682,7 @@ function validate1129(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data1 === "running" || data1 === "completed" || data1 === "partial" || data1 === "failed" || data1 === "cancelled" || data1 === "skipped" || data1 === "denied" || data1 === "revoked" || data1 === "unknown")) {
-        const err6 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema863.properties.status.enum }, message: "must be equal to one of the allowed values" };
+        const err6 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema864.properties.status.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err6];
         } else {
@@ -455610,11 +455700,11 @@ function validate1129(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1129.errors = vErrors;
+  validate1130.errors = vErrors;
   return errors === 0;
 }
-var validator772 = validate1130;
-function validate1130(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator773 = validate1131;
+function validate1131(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -455701,7 +455791,7 @@ function validate1130(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1130.errors = vErrors;
+  validate1131.errors = vErrors;
   return errors === 0;
 }
 var validators = new Map([
@@ -456470,14 +456560,15 @@ var validators = new Map([
   ['{"additionalProperties":false,"properties":{"expectedOverlayRevision":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"expectedSourceVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"fields":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"additionalProperties":false,"properties":{"lang":{"pattern":"\\\\S","type":"string"},"sourceDigest":{"maxLength":64,"minLength":64,"pattern":"^[a-f0-9]{64}$","type":"string"},"sourceLang":{"pattern":"\\\\S","type":"string"},"sourceVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"status":{"enum":["fresh","stale"],"type":"string"},"value":{"type":"string"}},"required":["value","sourceVersion","sourceDigest","status"],"type":"object"}},"type":"object"},"id":{"pattern":"\\\\S","type":"string"},"lang":{"pattern":"\\\\S","type":"string"},"locale":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","expectedSourceVersion","expectedOverlayRevision","fields"],"type":"object"}', validator762],
   ['{"additionalProperties":false,"properties":{"contentLanguage":{"type":"string"},"id":{"type":"string"},"idPrefixes":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"pattern":"^[A-Z][A-Z0-9]*$","type":"string"}},"type":"object"},"name":{"pattern":"\\\\S","type":"string"},"plugins":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"template":{"type":"string"},"timeZone":{"type":"string"},"translationLanguages":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"}},"required":["name"],"type":"object"}', validator763],
   ['{"additionalProperties":false,"properties":{"workspaceId":{"pattern":"\\\\S","type":"string"}},"required":["workspaceId"],"type":"object"}', validator764],
-  ['{"additionalProperties":false,"properties":{"disable":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"enable":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"template":{"type":"string"}},"type":"object"}', validator765],
-  ['{"additionalProperties":false,"properties":{"contentLanguage":{"type":"string"},"idPrefixes":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"pattern":"^[A-Z][A-Z0-9]*$","type":"string"}},"type":"object"},"timeZone":{"type":"string"},"translationLanguages":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"}},"type":"object"}', validator766],
-  ['{"additionalProperties":false,"properties":{"pages":{"items":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"},"type":"array"},"views":{"items":{"additionalProperties":false,"properties":{"operation":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"},"view":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"}},"required":["operation","view"],"type":"object"},"type":"array"}},"required":["pages","views"],"type":"object"}', validator767],
-  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId"],"type":"object"}', validator768],
-  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"},"settings":{"additionalProperties":false,"properties":{"description":{"pattern":"\\\\S","type":"string"},"title":{"pattern":"\\\\S","type":"string"},"visibleSections":{"items":{"enum":["statement","task","requirement","use-case","user-journey","persona","role","milestone","idea","research","adr","open-question","rule","rule-check","diagram","component","glossary-term","account","person","environment","deployment","host","software-system","crosscutting-concept","domain","bounded-context","contract","api-operation","state-machine","state","transition","state-event","runtime-scenario","scenario-step","external-system","technology","acceptance-criterion","commit","test-case","test-result","defect","release","ci-workflow","ci-job","incident","known-issue"],"type":"string"},"type":"array"}},"type":"object"}},"required":["requestId"],"type":"object"}', validator769],
-  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"},"settings":{"additionalProperties":false,"properties":{"description":{"pattern":"\\\\S","type":"string"},"title":{"pattern":"\\\\S","type":"string"},"visibleSections":{"items":{"enum":["statement","task","requirement","use-case","user-journey","persona","role","milestone","idea","research","adr","open-question","rule","rule-check","diagram","component","glossary-term","account","person","environment","deployment","host","software-system","crosscutting-concept","domain","bounded-context","contract","api-operation","state-machine","state","transition","state-event","runtime-scenario","scenario-step","external-system","technology","acceptance-criterion","commit","test-case","test-result","defect","release","ci-workflow","ci-job","incident","known-issue"],"type":"string"},"type":"array"}},"type":"object"}},"required":["requestId","settings"],"type":"object"}', validator770],
-  ['{"additionalProperties":false,"properties":{"runId":{"minLength":1,"type":"string"},"status":{"enum":["running","completed","partial","failed","cancelled","skipped","denied","revoked","unknown"],"type":"string"}},"required":["runId","status"],"type":"object"}', validator771],
-  ['{"additionalProperties":false,"properties":{"runId":{"minLength":1,"type":"string"},"sequence":{"minimum":0,"type":"integer"}},"required":["runId","sequence"],"type":"object"}', validator772]
+  ['{"additionalProperties":false,"properties":{"name":{"pattern":"\\\\S","type":"string"},"workspaceId":{"pattern":"\\\\S","type":"string"}},"required":["workspaceId","name"],"type":"object"}', validator765],
+  ['{"additionalProperties":false,"properties":{"disable":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"enable":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"template":{"type":"string"}},"type":"object"}', validator766],
+  ['{"additionalProperties":false,"properties":{"contentLanguage":{"type":"string"},"idPrefixes":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"pattern":"^[A-Z][A-Z0-9]*$","type":"string"}},"type":"object"},"timeZone":{"type":"string"},"translationLanguages":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"}},"type":"object"}', validator767],
+  ['{"additionalProperties":false,"properties":{"pages":{"items":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"},"type":"array"},"views":{"items":{"additionalProperties":false,"properties":{"operation":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"},"view":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"}},"required":["operation","view"],"type":"object"},"type":"array"}},"required":["pages","views"],"type":"object"}', validator768],
+  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId"],"type":"object"}', validator769],
+  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"},"settings":{"additionalProperties":false,"properties":{"description":{"pattern":"\\\\S","type":"string"},"title":{"pattern":"\\\\S","type":"string"},"visibleSections":{"items":{"enum":["statement","task","requirement","use-case","user-journey","persona","role","milestone","idea","research","adr","open-question","rule","rule-check","diagram","component","glossary-term","account","person","environment","deployment","host","software-system","crosscutting-concept","domain","bounded-context","contract","api-operation","state-machine","state","transition","state-event","runtime-scenario","scenario-step","external-system","technology","acceptance-criterion","commit","test-case","test-result","defect","release","ci-workflow","ci-job","incident","known-issue"],"type":"string"},"type":"array"}},"type":"object"}},"required":["requestId"],"type":"object"}', validator770],
+  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"},"settings":{"additionalProperties":false,"properties":{"description":{"pattern":"\\\\S","type":"string"},"title":{"pattern":"\\\\S","type":"string"},"visibleSections":{"items":{"enum":["statement","task","requirement","use-case","user-journey","persona","role","milestone","idea","research","adr","open-question","rule","rule-check","diagram","component","glossary-term","account","person","environment","deployment","host","software-system","crosscutting-concept","domain","bounded-context","contract","api-operation","state-machine","state","transition","state-event","runtime-scenario","scenario-step","external-system","technology","acceptance-criterion","commit","test-case","test-result","defect","release","ci-workflow","ci-job","incident","known-issue"],"type":"string"},"type":"array"}},"type":"object"}},"required":["requestId","settings"],"type":"object"}', validator771],
+  ['{"additionalProperties":false,"properties":{"runId":{"minLength":1,"type":"string"},"status":{"enum":["running","completed","partial","failed","cancelled","skipped","denied","revoked","unknown"],"type":"string"}},"required":["runId","status"],"type":"object"}', validator772],
+  ['{"additionalProperties":false,"properties":{"runId":{"minLength":1,"type":"string"},"sequence":{"minimum":0,"type":"integer"}},"required":["runId","sequence"],"type":"object"}', validator773]
 ]);
 export {
   validator0,
@@ -457229,6 +457320,7 @@ export {
   validator770,
   validator771,
   validator772,
+  validator773,
   validator78,
   validator79,
   validator8,

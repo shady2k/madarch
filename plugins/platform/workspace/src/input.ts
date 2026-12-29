@@ -42,6 +42,21 @@ export function parseOpen(input: unknown): { readonly workspaceId: string } {
   return { workspaceId };
 }
 
+export function parseRename(input: unknown): { readonly workspaceId: string; readonly name: string } {
+  if (!isRecord(input)) throw new Error("Expected object");
+  const workspaceId = optStr(input.workspaceId);
+  if (!workspaceId) throw new Error("Invalid workspaceId");
+  const name = optStr(input.name);
+  if (!name) throw new Error("Invalid name");
+  return { workspaceId, name };
+}
+
+export function parseDelete(input: unknown): { readonly workspaceId: string } {
+  const workspaceId = isRecord(input) ? optStr(input.workspaceId) : undefined;
+  if (!workspaceId) throw new Error("Invalid workspaceId");
+  return { workspaceId };
+}
+
 export function parseUpdatePlugins(input: unknown) {
   if (!isRecord(input)) throw new Error("Expected object");
   const enable = parseStringList(input.enable, "enable");
