@@ -407233,8 +407233,152 @@ function validate780(data, { instancePath = "", parentData, parentDataProperty, 
   return errors === 0;
 }
 var validator656 = validate781;
-var schema674 = { additionalProperties: false, properties: { filter: { $ref: "https://madarch.invalid/contract-definition/11" }, limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 9007199254740991, minimum: 0, type: "integer" }, relations: { items: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, originId: { pattern: "\\S", type: "string" } }, required: ["originId", "key", "direction"], type: "object" }, type: "array" }, search: { type: "string" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" }, where: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, createdAt: { type: "string" }, entityType: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, id: { pattern: "\\S", type: "string" }, producerId: { pattern: "\\S", type: "string" }, summary: { type: ["string", "null"] }, title: { type: "string" }, updatedAt: { type: "string" }, updatedBy: { type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" }, version: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" } }, required: [], type: "object" } }, required: [], type: "object" };
+var schema674 = { additionalProperties: false, properties: { expandedGroups: { items: { maxLength: 120, type: "string" }, type: "array" }, locale: { enum: ["ru", "en"], type: "string" }, scope: { maxLength: 120, type: "string" }, visiblePrefixes: { items: { maxLength: 120, type: "string" }, type: "array" } }, type: "object" };
 function validate781(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+  let vErrors = null;
+  let errors = 0;
+  if (data && typeof data == "object" && !Array.isArray(data)) {
+    for (const key0 of Object.keys(data)) {
+      if (!(key0 === "expandedGroups" || key0 === "locale" || key0 === "scope" || key0 === "visiblePrefixes")) {
+        const err0 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
+        if (vErrors === null) {
+          vErrors = [err0];
+        } else {
+          vErrors.push(err0);
+        }
+        errors++;
+      }
+    }
+    if (data.expandedGroups !== undefined && func0.call(data, "expandedGroups")) {
+      let data0 = data.expandedGroups;
+      if (Array.isArray(data0)) {
+        const len0 = data0.length;
+        for (let i0 = 0;i0 < len0; i0++) {
+          let data1 = data0[i0];
+          if (typeof data1 === "string") {
+            if (func140(data1) > 120) {
+              const err1 = { instancePath: instancePath + "/expandedGroups/" + i0, schemaPath: "#/properties/expandedGroups/items/maxLength", keyword: "maxLength", params: { limit: 120 }, message: "must NOT have more than 120 characters" };
+              if (vErrors === null) {
+                vErrors = [err1];
+              } else {
+                vErrors.push(err1);
+              }
+              errors++;
+            }
+          } else {
+            const err2 = { instancePath: instancePath + "/expandedGroups/" + i0, schemaPath: "#/properties/expandedGroups/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err2];
+            } else {
+              vErrors.push(err2);
+            }
+            errors++;
+          }
+        }
+      } else {
+        const err3 = { instancePath: instancePath + "/expandedGroups", schemaPath: "#/properties/expandedGroups/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+        if (vErrors === null) {
+          vErrors = [err3];
+        } else {
+          vErrors.push(err3);
+        }
+        errors++;
+      }
+    }
+    if (data.locale !== undefined && func0.call(data, "locale")) {
+      let data2 = data.locale;
+      if (typeof data2 !== "string") {
+        const err4 = { instancePath: instancePath + "/locale", schemaPath: "#/properties/locale/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err4];
+        } else {
+          vErrors.push(err4);
+        }
+        errors++;
+      }
+      if (!(data2 === "ru" || data2 === "en")) {
+        const err5 = { instancePath: instancePath + "/locale", schemaPath: "#/properties/locale/enum", keyword: "enum", params: { allowedValues: schema674.properties.locale.enum }, message: "must be equal to one of the allowed values" };
+        if (vErrors === null) {
+          vErrors = [err5];
+        } else {
+          vErrors.push(err5);
+        }
+        errors++;
+      }
+    }
+    if (data.scope !== undefined && func0.call(data, "scope")) {
+      let data3 = data.scope;
+      if (typeof data3 === "string") {
+        if (func140(data3) > 120) {
+          const err6 = { instancePath: instancePath + "/scope", schemaPath: "#/properties/scope/maxLength", keyword: "maxLength", params: { limit: 120 }, message: "must NOT have more than 120 characters" };
+          if (vErrors === null) {
+            vErrors = [err6];
+          } else {
+            vErrors.push(err6);
+          }
+          errors++;
+        }
+      } else {
+        const err7 = { instancePath: instancePath + "/scope", schemaPath: "#/properties/scope/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err7];
+        } else {
+          vErrors.push(err7);
+        }
+        errors++;
+      }
+    }
+    if (data.visiblePrefixes !== undefined && func0.call(data, "visiblePrefixes")) {
+      let data4 = data.visiblePrefixes;
+      if (Array.isArray(data4)) {
+        const len1 = data4.length;
+        for (let i1 = 0;i1 < len1; i1++) {
+          let data5 = data4[i1];
+          if (typeof data5 === "string") {
+            if (func140(data5) > 120) {
+              const err8 = { instancePath: instancePath + "/visiblePrefixes/" + i1, schemaPath: "#/properties/visiblePrefixes/items/maxLength", keyword: "maxLength", params: { limit: 120 }, message: "must NOT have more than 120 characters" };
+              if (vErrors === null) {
+                vErrors = [err8];
+              } else {
+                vErrors.push(err8);
+              }
+              errors++;
+            }
+          } else {
+            const err9 = { instancePath: instancePath + "/visiblePrefixes/" + i1, schemaPath: "#/properties/visiblePrefixes/items/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+            if (vErrors === null) {
+              vErrors = [err9];
+            } else {
+              vErrors.push(err9);
+            }
+            errors++;
+          }
+        }
+      } else {
+        const err10 = { instancePath: instancePath + "/visiblePrefixes", schemaPath: "#/properties/visiblePrefixes/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+        if (vErrors === null) {
+          vErrors = [err10];
+        } else {
+          vErrors.push(err10);
+        }
+        errors++;
+      }
+    }
+  } else {
+    const err11 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+    if (vErrors === null) {
+      vErrors = [err11];
+    } else {
+      vErrors.push(err11);
+    }
+    errors++;
+  }
+  validate781.errors = vErrors;
+  return errors === 0;
+}
+var validator657 = validate782;
+var schema675 = { additionalProperties: false, properties: { filter: { $ref: "https://madarch.invalid/contract-definition/11" }, limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 9007199254740991, minimum: 0, type: "integer" }, relations: { items: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, originId: { pattern: "\\S", type: "string" } }, required: ["originId", "key", "direction"], type: "object" }, type: "array" }, search: { type: "string" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" }, where: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, createdAt: { type: "string" }, entityType: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, id: { pattern: "\\S", type: "string" }, producerId: { pattern: "\\S", type: "string" }, summary: { type: ["string", "null"] }, title: { type: "string" }, updatedAt: { type: "string" }, updatedBy: { type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" }, version: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" } }, required: [], type: "object" } }, required: [], type: "object" };
+function validate782(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -407376,7 +407520,7 @@ function validate781(data, { instancePath = "", parentData, parentDataProperty, 
                 errors++;
               }
               if (!(data5 === "in" || data5 === "out")) {
-                const err12 = { instancePath: instancePath + "/relations/" + i0 + "/direction", schemaPath: "#/properties/relations/items/properties/direction/enum", keyword: "enum", params: { allowedValues: schema674.properties.relations.items.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+                const err12 = { instancePath: instancePath + "/relations/" + i0 + "/direction", schemaPath: "#/properties/relations/items/properties/direction/enum", keyword: "enum", params: { allowedValues: schema675.properties.relations.items.properties.direction.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err12];
                 } else {
@@ -407504,7 +407648,7 @@ function validate781(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
           if (!(data10 === "asc" || data10 === "desc")) {
-            const err24 = { instancePath: instancePath + "/sort/direction", schemaPath: "#/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema674.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+            const err24 = { instancePath: instancePath + "/sort/direction", schemaPath: "#/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema675.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err24];
             } else {
@@ -407549,7 +407693,7 @@ function validate781(data, { instancePath = "", parentData, parentDataProperty, 
       let data12 = data.where;
       if (data12 && typeof data12 == "object" && !Array.isArray(data12)) {
         for (const key3 of Object.keys(data12)) {
-          if (!func0.call(schema674.properties.where.properties, key3)) {
+          if (!func0.call(schema675.properties.where.properties, key3)) {
             const err28 = { instancePath: instancePath + "/where", schemaPath: "#/properties/where/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key3 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err28];
@@ -407923,7 +408067,7 @@ function validate781(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
           if (!(data24 === "deterministic" || data24 === "agent")) {
-            const err62 = { instancePath: instancePath + "/where/fillMode", schemaPath: "#/properties/where/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema674.properties.where.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+            const err62 = { instancePath: instancePath + "/where/fillMode", schemaPath: "#/properties/where/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema675.properties.where.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err62];
             } else {
@@ -407979,7 +408123,7 @@ function validate781(data, { instancePath = "", parentData, parentDataProperty, 
         if (data12.summary !== undefined && func0.call(data12, "summary")) {
           let data27 = data12.summary;
           if (typeof data27 !== "string" && data27 !== null) {
-            const err67 = { instancePath: instancePath + "/where/summary", schemaPath: "#/properties/where/properties/summary/type", keyword: "type", params: { type: schema674.properties.where.properties.summary.type }, message: "must be string,null" };
+            const err67 = { instancePath: instancePath + "/where/summary", schemaPath: "#/properties/where/properties/summary/type", keyword: "type", params: { type: schema675.properties.where.properties.summary.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err67];
             } else {
@@ -408116,12 +408260,12 @@ function validate781(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate781.errors = vErrors;
+  validate782.errors = vErrors;
   return errors === 0;
 }
-var validator657 = validate783;
-var schema675 = { additionalProperties: false, properties: { limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 9007199254740991, minimum: 0, type: "integer" }, query: { pattern: "\\S", type: "string" }, where: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, createdAt: { type: "string" }, entityType: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, id: { pattern: "\\S", type: "string" }, producerId: { pattern: "\\S", type: "string" }, summary: { type: ["string", "null"] }, title: { type: "string" }, updatedAt: { type: "string" }, updatedBy: { type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" }, version: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" } }, required: [], type: "object" } }, required: ["query"], type: "object" };
-function validate783(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator658 = validate784;
+var schema676 = { additionalProperties: false, properties: { limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 9007199254740991, minimum: 0, type: "integer" }, query: { pattern: "\\S", type: "string" }, where: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, createdAt: { type: "string" }, entityType: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, id: { pattern: "\\S", type: "string" }, producerId: { pattern: "\\S", type: "string" }, summary: { type: ["string", "null"] }, title: { type: "string" }, updatedAt: { type: "string" }, updatedBy: { type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" }, version: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" } }, required: [], type: "object" } }, required: ["query"], type: "object" };
+function validate784(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -408235,7 +408379,7 @@ function validate783(data, { instancePath = "", parentData, parentDataProperty, 
       let data3 = data.where;
       if (data3 && typeof data3 == "object" && !Array.isArray(data3)) {
         for (const key1 of Object.keys(data3)) {
-          if (!func0.call(schema675.properties.where.properties, key1)) {
+          if (!func0.call(schema676.properties.where.properties, key1)) {
             const err10 = { instancePath: instancePath + "/where", schemaPath: "#/properties/where/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err10];
@@ -408609,7 +408753,7 @@ function validate783(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
           if (!(data15 === "deterministic" || data15 === "agent")) {
-            const err44 = { instancePath: instancePath + "/where/fillMode", schemaPath: "#/properties/where/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema675.properties.where.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+            const err44 = { instancePath: instancePath + "/where/fillMode", schemaPath: "#/properties/where/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema676.properties.where.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err44];
             } else {
@@ -408665,7 +408809,7 @@ function validate783(data, { instancePath = "", parentData, parentDataProperty, 
         if (data3.summary !== undefined && func0.call(data3, "summary")) {
           let data18 = data3.summary;
           if (typeof data18 !== "string" && data18 !== null) {
-            const err49 = { instancePath: instancePath + "/where/summary", schemaPath: "#/properties/where/properties/summary/type", keyword: "type", params: { type: schema675.properties.where.properties.summary.type }, message: "must be string,null" };
+            const err49 = { instancePath: instancePath + "/where/summary", schemaPath: "#/properties/where/properties/summary/type", keyword: "type", params: { type: schema676.properties.where.properties.summary.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err49];
             } else {
@@ -408802,12 +408946,12 @@ function validate783(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate783.errors = vErrors;
+  validate784.errors = vErrors;
   return errors === 0;
 }
-var validator658 = validate784;
-var schema676 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, summary: { type: ["string", "null"] }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "title"], type: "object" };
-function validate784(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator659 = validate785;
+var schema677 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, summary: { type: ["string", "null"] }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "title"], type: "object" };
+function validate785(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -408830,7 +408974,7 @@ function validate784(data, { instancePath = "", parentData, parentDataProperty, 
       errors++;
     }
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema676.properties, key0)) {
+      if (!func0.call(schema677.properties, key0)) {
         const err2 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err2];
@@ -409182,7 +409326,7 @@ function validate784(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data9 === "deterministic" || data9 === "agent")) {
-        const err34 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema676.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+        const err34 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema677.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err34];
         } else {
@@ -409238,7 +409382,7 @@ function validate784(data, { instancePath = "", parentData, parentDataProperty, 
     if (data.summary !== undefined && func0.call(data, "summary")) {
       let data12 = data.summary;
       if (typeof data12 !== "string" && data12 !== null) {
-        const err39 = { instancePath: instancePath + "/summary", schemaPath: "#/properties/summary/type", keyword: "type", params: { type: schema676.properties.summary.type }, message: "must be string,null" };
+        const err39 = { instancePath: instancePath + "/summary", schemaPath: "#/properties/summary/type", keyword: "type", params: { type: schema677.properties.summary.type }, message: "must be string,null" };
         if (vErrors === null) {
           vErrors = [err39];
         } else {
@@ -409322,12 +409466,12 @@ function validate784(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate784.errors = vErrors;
+  validate785.errors = vErrors;
   return errors === 0;
 }
-var validator659 = validate785;
-var schema677 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, summary: { type: ["string", "null"] }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["title"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
-function validate785(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator660 = validate786;
+var schema678 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, summary: { type: ["string", "null"] }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["title"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
+function validate786(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -409756,7 +409900,7 @@ function validate785(data, { instancePath = "", parentData, parentDataProperty, 
                 errors++;
               }
               if (!(data11 === "deterministic" || data11 === "agent")) {
-                const err39 = { instancePath: instancePath + "/items/" + i0 + "/fillMode", schemaPath: "#/properties/items/items/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema677.properties.items.items.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+                const err39 = { instancePath: instancePath + "/items/" + i0 + "/fillMode", schemaPath: "#/properties/items/items/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema678.properties.items.items.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err39];
                 } else {
@@ -409790,7 +409934,7 @@ function validate785(data, { instancePath = "", parentData, parentDataProperty, 
             if (data1.summary !== undefined && func0.call(data1, "summary")) {
               let data13 = data1.summary;
               if (typeof data13 !== "string" && data13 !== null) {
-                const err42 = { instancePath: instancePath + "/items/" + i0 + "/summary", schemaPath: "#/properties/items/items/properties/summary/type", keyword: "type", params: { type: schema677.properties.items.items.properties.summary.type }, message: "must be string,null" };
+                const err42 = { instancePath: instancePath + "/items/" + i0 + "/summary", schemaPath: "#/properties/items/items/properties/summary/type", keyword: "type", params: { type: schema678.properties.items.items.properties.summary.type }, message: "must be string,null" };
                 if (vErrors === null) {
                   vErrors = [err42];
                 } else {
@@ -410084,12 +410228,12 @@ function validate785(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate785.errors = vErrors;
+  validate786.errors = vErrors;
   return errors === 0;
 }
-var validator660 = validate786;
-var schema678 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "\\S", type: "string" }, patch: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, summary: { type: ["string", "null"] }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
-function validate786(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator661 = validate787;
+var schema679 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "\\S", type: "string" }, patch: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, summary: { type: ["string", "null"] }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
+function validate787(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -410541,7 +410685,7 @@ function validate786(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
           if (!(data12 === "deterministic" || data12 === "agent")) {
-            const err41 = { instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema678.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+            const err41 = { instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema679.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err41];
             } else {
@@ -410575,7 +410719,7 @@ function validate786(data, { instancePath = "", parentData, parentDataProperty, 
         if (data2.summary !== undefined && func0.call(data2, "summary")) {
           let data14 = data2.summary;
           if (typeof data14 !== "string" && data14 !== null) {
-            const err44 = { instancePath: instancePath + "/patch/summary", schemaPath: "#/properties/patch/properties/summary/type", keyword: "type", params: { type: schema678.properties.patch.properties.summary.type }, message: "must be string,null" };
+            const err44 = { instancePath: instancePath + "/patch/summary", schemaPath: "#/properties/patch/properties/summary/type", keyword: "type", params: { type: schema679.properties.patch.properties.summary.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err44];
             } else {
@@ -410669,12 +410813,12 @@ function validate786(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate786.errors = vErrors;
+  validate787.errors = vErrors;
   return errors === 0;
 }
-var validator661 = validate787;
-var schema679 = { additionalProperties: false, properties: { direction: { enum: ["out", "in", "both", null], type: ["string", "null"] }, entityId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, includeInactive: { type: ["boolean", "null"] }, relationType: { enum: ["relatesTo"], type: "string" } }, required: [], type: "object" };
-function validate787(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator662 = validate788;
+var schema680 = { additionalProperties: false, properties: { direction: { enum: ["out", "in", "both", null], type: ["string", "null"] }, entityId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, includeInactive: { type: ["boolean", "null"] }, relationType: { enum: ["relatesTo"], type: "string" } }, required: [], type: "object" };
+function validate788(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -410692,7 +410836,7 @@ function validate787(data, { instancePath = "", parentData, parentDataProperty, 
     if (data.direction !== undefined && func0.call(data, "direction")) {
       let data0 = data.direction;
       if (typeof data0 !== "string" && data0 !== null) {
-        const err1 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/type", keyword: "type", params: { type: schema679.properties.direction.type }, message: "must be string,null" };
+        const err1 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/type", keyword: "type", params: { type: schema680.properties.direction.type }, message: "must be string,null" };
         if (vErrors === null) {
           vErrors = [err1];
         } else {
@@ -410701,7 +410845,7 @@ function validate787(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data0 === "out" || data0 === "in" || data0 === "both" || data0 === null)) {
-        const err2 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema679.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+        const err2 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema680.properties.direction.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err2];
         } else {
@@ -410735,7 +410879,7 @@ function validate787(data, { instancePath = "", parentData, parentDataProperty, 
     if (data.includeInactive !== undefined && func0.call(data, "includeInactive")) {
       let data2 = data.includeInactive;
       if (typeof data2 !== "boolean" && data2 !== null) {
-        const err5 = { instancePath: instancePath + "/includeInactive", schemaPath: "#/properties/includeInactive/type", keyword: "type", params: { type: schema679.properties.includeInactive.type }, message: "must be boolean,null" };
+        const err5 = { instancePath: instancePath + "/includeInactive", schemaPath: "#/properties/includeInactive/type", keyword: "type", params: { type: schema680.properties.includeInactive.type }, message: "must be boolean,null" };
         if (vErrors === null) {
           vErrors = [err5];
         } else {
@@ -410756,7 +410900,7 @@ function validate787(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data3 === "relatesTo")) {
-        const err7 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema679.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err7 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema680.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err7];
         } else {
@@ -410774,12 +410918,12 @@ function validate787(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate787.errors = vErrors;
+  validate788.errors = vErrors;
   return errors === 0;
 }
-var validator662 = validate788;
-var schema680 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["relatesTo"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
-function validate788(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator663 = validate789;
+var schema681 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["relatesTo"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
+function validate789(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -410820,7 +410964,7 @@ function validate788(data, { instancePath = "", parentData, parentDataProperty, 
       errors++;
     }
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema680.properties, key0)) {
+      if (!func0.call(schema681.properties, key0)) {
         const err4 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err4];
@@ -411172,7 +411316,7 @@ function validate788(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data9 === "deterministic" || data9 === "agent")) {
-        const err36 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema680.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+        const err36 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema681.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err36];
         } else {
@@ -411248,7 +411392,7 @@ function validate788(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data13 === "relatesTo")) {
-        const err43 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema680.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err43 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema681.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err43];
         } else {
@@ -411354,12 +411498,12 @@ function validate788(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate788.errors = vErrors;
+  validate789.errors = vErrors;
   return errors === 0;
 }
-var validator663 = validate789;
-var schema681 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["relatesTo"], type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["relationType", "fromId", "toId"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
-function validate789(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator664 = validate790;
+var schema682 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["relatesTo"], type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["relationType", "fromId", "toId"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
+function validate790(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -411454,7 +411598,7 @@ function validate789(data, { instancePath = "", parentData, parentDataProperty, 
               errors++;
             }
             for (const key1 of Object.keys(data1)) {
-              if (!func0.call(schema681.properties.items.items.properties, key1)) {
+              if (!func0.call(schema682.properties.items.items.properties, key1)) {
                 const err9 = { instancePath: instancePath + "/items/" + i0, schemaPath: "#/properties/items/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err9];
@@ -411806,7 +411950,7 @@ function validate789(data, { instancePath = "", parentData, parentDataProperty, 
                 errors++;
               }
               if (!(data11 === "deterministic" || data11 === "agent")) {
-                const err41 = { instancePath: instancePath + "/items/" + i0 + "/fillMode", schemaPath: "#/properties/items/items/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema681.properties.items.items.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+                const err41 = { instancePath: instancePath + "/items/" + i0 + "/fillMode", schemaPath: "#/properties/items/items/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema682.properties.items.items.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err41];
                 } else {
@@ -411882,7 +412026,7 @@ function validate789(data, { instancePath = "", parentData, parentDataProperty, 
                 errors++;
               }
               if (!(data15 === "relatesTo")) {
-                const err48 = { instancePath: instancePath + "/items/" + i0 + "/relationType", schemaPath: "#/properties/items/items/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema681.properties.items.items.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+                const err48 = { instancePath: instancePath + "/items/" + i0 + "/relationType", schemaPath: "#/properties/items/items/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema682.properties.items.items.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err48];
                 } else {
@@ -412176,12 +412320,12 @@ function validate789(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate789.errors = vErrors;
+  validate790.errors = vErrors;
   return errors === 0;
 }
-var validator664 = validate790;
-var schema682 = { additionalProperties: false, properties: { fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["relatesTo"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
-function validate790(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator665 = validate791;
+var schema683 = { additionalProperties: false, properties: { fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["relatesTo"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
+function validate791(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -412266,7 +412410,7 @@ function validate790(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data1 === "relatesTo")) {
-        const err8 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema682.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err8 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema683.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err8];
         } else {
@@ -412328,15 +412472,15 @@ function validate790(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate790.errors = vErrors;
+  validate791.errors = vErrors;
   return errors === 0;
 }
-var validator665 = validate791;
-var schema683 = { additionalProperties: false, properties: { actions: { items: { enum: ["read", "create", "update", "delete"], type: "string" }, maxItems: 4, minItems: 1, type: "array" }, adapter: { enum: ["cli", "mcp"], type: "string" }, code: { pattern: "^[A-Z]{4}-[0-9]{4}$", type: "string" }, expiresAt: { type: "string" }, name: { maxLength: 256, minLength: 1, pattern: "^[^\\0]*\\S[^\\0]*$", type: "string" }, types: { items: { maxLength: 256, minLength: 1, pattern: "^[^\\0*]*\\S[^\\0*]*$", type: "string" }, maxItems: 256, minItems: 1, type: "array" } }, required: ["code", "adapter", "expiresAt"], type: "object" };
+var validator666 = validate792;
+var schema684 = { additionalProperties: false, properties: { actions: { items: { enum: ["read", "create", "update", "delete"], type: "string" }, maxItems: 4, minItems: 1, type: "array" }, adapter: { enum: ["cli", "mcp"], type: "string" }, code: { pattern: "^[A-Z]{4}-[0-9]{4}$", type: "string" }, expiresAt: { type: "string" }, name: { maxLength: 256, minLength: 1, pattern: "^[^\\0]*\\S[^\\0]*$", type: "string" }, types: { items: { maxLength: 256, minLength: 1, pattern: "^[^\\0*]*\\S[^\\0*]*$", type: "string" }, maxItems: 256, minItems: 1, type: "array" } }, required: ["code", "adapter", "expiresAt"], type: "object" };
 var pattern7290 = new RegExp("^[A-Z]{4}-[0-9]{4}$", "u");
 var pattern7291 = new RegExp("^[^\\0]*\\S[^\\0]*$", "u");
 var pattern7292 = new RegExp("^[^\\0*]*\\S[^\\0*]*$", "u");
-function validate791(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate792(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -412412,7 +412556,7 @@ function validate791(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
           if (!(data1 === "read" || data1 === "create" || data1 === "update" || data1 === "delete")) {
-            const err7 = { instancePath: instancePath + "/actions/" + i0, schemaPath: "#/properties/actions/items/enum", keyword: "enum", params: { allowedValues: schema683.properties.actions.items.enum }, message: "must be equal to one of the allowed values" };
+            const err7 = { instancePath: instancePath + "/actions/" + i0, schemaPath: "#/properties/actions/items/enum", keyword: "enum", params: { allowedValues: schema684.properties.actions.items.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err7];
             } else {
@@ -412443,7 +412587,7 @@ function validate791(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data2 === "cli" || data2 === "mcp")) {
-        const err10 = { instancePath: instancePath + "/adapter", schemaPath: "#/properties/adapter/enum", keyword: "enum", params: { allowedValues: schema683.properties.adapter.enum }, message: "must be equal to one of the allowed values" };
+        const err10 = { instancePath: instancePath + "/adapter", schemaPath: "#/properties/adapter/enum", keyword: "enum", params: { allowedValues: schema684.properties.adapter.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err10];
         } else {
@@ -412606,12 +412750,12 @@ function validate791(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate791.errors = vErrors;
+  validate792.errors = vErrors;
   return errors === 0;
 }
-var validator666 = validate792;
-var schema684 = { additionalProperties: false, properties: { code: { pattern: "^[A-Z]{4}-[0-9]{4}$", type: "string" }, decision: { enum: ["approved", "rejected"], type: "string" } }, required: ["code", "decision"], type: "object" };
-function validate792(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator667 = validate793;
+var schema685 = { additionalProperties: false, properties: { code: { pattern: "^[A-Z]{4}-[0-9]{4}$", type: "string" }, decision: { enum: ["approved", "rejected"], type: "string" } }, required: ["code", "decision"], type: "object" };
+function validate793(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -412678,7 +412822,7 @@ function validate792(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data1 === "approved" || data1 === "rejected")) {
-        const err6 = { instancePath: instancePath + "/decision", schemaPath: "#/properties/decision/enum", keyword: "enum", params: { allowedValues: schema684.properties.decision.enum }, message: "must be equal to one of the allowed values" };
+        const err6 = { instancePath: instancePath + "/decision", schemaPath: "#/properties/decision/enum", keyword: "enum", params: { allowedValues: schema685.properties.decision.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err6];
         } else {
@@ -412696,11 +412840,11 @@ function validate792(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate792.errors = vErrors;
+  validate793.errors = vErrors;
   return errors === 0;
 }
-var validator667 = validate793;
-function validate793(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator668 = validate794;
+function validate794(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -412722,12 +412866,12 @@ function validate793(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate793.errors = vErrors;
+  validate794.errors = vErrors;
   return errors === 0;
 }
-var validator668 = validate794;
-var schema686 = { additionalProperties: false, properties: { depth: { maximum: 3, minimum: 1, type: "integer" }, direction: { enum: ["in", "out", "both"], type: "string" }, id: { minLength: 1, type: "string" }, include: { items: { enum: ["fields", "edges", "backlinks", "evidence"], type: "string" }, type: "array" }, limit: { maximum: 100, minimum: 1, type: "integer" } }, required: ["id"], type: "object" };
-function validate794(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator669 = validate795;
+var schema687 = { additionalProperties: false, properties: { depth: { maximum: 3, minimum: 1, type: "integer" }, direction: { enum: ["in", "out", "both"], type: "string" }, id: { minLength: 1, type: "string" }, include: { items: { enum: ["fields", "edges", "backlinks", "evidence"], type: "string" }, type: "array" }, limit: { maximum: 100, minimum: 1, type: "integer" } }, required: ["id"], type: "object" };
+function validate795(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -412795,7 +412939,7 @@ function validate794(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data1 === "in" || data1 === "out" || data1 === "both")) {
-        const err6 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema686.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+        const err6 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema687.properties.direction.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err6];
         } else {
@@ -412842,7 +412986,7 @@ function validate794(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
           if (!(data4 === "fields" || data4 === "edges" || data4 === "backlinks" || data4 === "evidence")) {
-            const err10 = { instancePath: instancePath + "/include/" + i0, schemaPath: "#/properties/include/items/enum", keyword: "enum", params: { allowedValues: schema686.properties.include.items.enum }, message: "must be equal to one of the allowed values" };
+            const err10 = { instancePath: instancePath + "/include/" + i0, schemaPath: "#/properties/include/items/enum", keyword: "enum", params: { allowedValues: schema687.properties.include.items.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err10];
             } else {
@@ -412902,11 +413046,11 @@ function validate794(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate794.errors = vErrors;
+  validate795.errors = vErrors;
   return errors === 0;
 }
-var validator669 = validate795;
-function validate795(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator670 = validate796;
+function validate796(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -413079,12 +413223,12 @@ function validate795(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate795.errors = vErrors;
+  validate796.errors = vErrors;
   return errors === 0;
 }
-var validator670 = validate796;
+var validator671 = validate797;
 var pattern7294 = new RegExp("^(?!(?:__proto__|constructor|prototype)(?![\\s\\S]))[\\s\\S]*$", "u");
-function validate796(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate797(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -413331,12 +413475,12 @@ function validate796(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate796.errors = vErrors;
+  validate797.errors = vErrors;
   return errors === 0;
 }
-var validator671 = validate797;
-var schema689 = { additionalProperties: false, properties: { cursor: { minLength: 1, type: "string" }, direction: { enum: ["in", "out", "both"], type: "string" }, evidence: { type: "boolean" }, id: { minLength: 1, type: "string" }, limit: { maximum: 100, minimum: 1, type: "integer" }, nodeTypes: { items: { minLength: 1, type: "string" }, maxItems: 100, type: "array" }, relationTypes: { items: { minLength: 1, type: "string" }, maxItems: 100, type: "array" } }, required: ["id"], type: "object" };
-function validate797(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator672 = validate798;
+var schema690 = { additionalProperties: false, properties: { cursor: { minLength: 1, type: "string" }, direction: { enum: ["in", "out", "both"], type: "string" }, evidence: { type: "boolean" }, id: { minLength: 1, type: "string" }, limit: { maximum: 100, minimum: 1, type: "integer" }, nodeTypes: { items: { minLength: 1, type: "string" }, maxItems: 100, type: "array" }, relationTypes: { items: { minLength: 1, type: "string" }, maxItems: 100, type: "array" } }, required: ["id"], type: "object" };
+function validate798(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -413394,7 +413538,7 @@ function validate797(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data1 === "in" || data1 === "out" || data1 === "both")) {
-        const err5 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema689.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+        const err5 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema690.properties.direction.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err5];
         } else {
@@ -413567,11 +413711,11 @@ function validate797(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate797.errors = vErrors;
+  validate798.errors = vErrors;
   return errors === 0;
 }
-var validator672 = validate798;
-function validate798(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator673 = validate799;
+function validate799(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -413703,12 +413847,12 @@ function validate798(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate798.errors = vErrors;
+  validate799.errors = vErrors;
   return errors === 0;
 }
-var validator673 = validate799;
-var schema691 = { additionalProperties: false, properties: { actions: { items: { enum: ["read", "create", "update", "delete"], type: "string" }, maxItems: 4, minItems: 1, type: "array" }, expiresAt: { maxLength: 256, minLength: 1, pattern: "^[^\\0]*\\S[^\\0]*$", type: "string" }, name: { maxLength: 256, minLength: 1, pattern: "^[^\\0]*\\S[^\\0]*$", type: "string" }, types: { items: { maxLength: 256, minLength: 1, pattern: "^[^\\0*]*\\S[^\\0*]*$", type: "string" }, maxItems: 256, minItems: 1, type: "array" } }, required: ["name", "actions", "types"], type: "object" };
-function validate799(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator674 = validate800;
+var schema692 = { additionalProperties: false, properties: { actions: { items: { enum: ["read", "create", "update", "delete"], type: "string" }, maxItems: 4, minItems: 1, type: "array" }, expiresAt: { maxLength: 256, minLength: 1, pattern: "^[^\\0]*\\S[^\\0]*$", type: "string" }, name: { maxLength: 256, minLength: 1, pattern: "^[^\\0]*\\S[^\\0]*$", type: "string" }, types: { items: { maxLength: 256, minLength: 1, pattern: "^[^\\0*]*\\S[^\\0*]*$", type: "string" }, maxItems: 256, minItems: 1, type: "array" } }, required: ["name", "actions", "types"], type: "object" };
+function validate800(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -413784,7 +413928,7 @@ function validate799(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
           if (!(data1 === "read" || data1 === "create" || data1 === "update" || data1 === "delete")) {
-            const err7 = { instancePath: instancePath + "/actions/" + i0, schemaPath: "#/properties/actions/items/enum", keyword: "enum", params: { allowedValues: schema691.properties.actions.items.enum }, message: "must be equal to one of the allowed values" };
+            const err7 = { instancePath: instancePath + "/actions/" + i0, schemaPath: "#/properties/actions/items/enum", keyword: "enum", params: { allowedValues: schema692.properties.actions.items.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err7];
             } else {
@@ -413964,11 +414108,11 @@ function validate799(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate799.errors = vErrors;
+  validate800.errors = vErrors;
   return errors === 0;
 }
-var validator674 = validate800;
-function validate800(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator675 = validate801;
+function validate801(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -414041,12 +414185,12 @@ function validate800(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate800.errors = vErrors;
+  validate801.errors = vErrors;
   return errors === 0;
 }
-var validator675 = validate801;
-var schema693 = { additionalProperties: false, properties: { actions: { items: { enum: ["read", "create", "update", "delete"], type: "string" }, maxItems: 4, minItems: 1, type: "array" }, code: { maxLength: 256, minLength: 1, pattern: "^[^\\0]*\\S[^\\0]*$", type: "string" }, expiresAt: { maxLength: 256, minLength: 1, pattern: "^[^\\0]*\\S[^\\0]*$", type: "string" }, name: { maxLength: 256, minLength: 1, pattern: "^[^\\0]*\\S[^\\0]*$", type: "string" }, types: { items: { maxLength: 256, minLength: 1, pattern: "^[^\\0*]*\\S[^\\0*]*$", type: "string" }, maxItems: 256, minItems: 1, type: "array" } }, required: ["code", "name", "actions", "types"], type: "object" };
-function validate801(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator676 = validate802;
+var schema694 = { additionalProperties: false, properties: { actions: { items: { enum: ["read", "create", "update", "delete"], type: "string" }, maxItems: 4, minItems: 1, type: "array" }, code: { maxLength: 256, minLength: 1, pattern: "^[^\\0]*\\S[^\\0]*$", type: "string" }, expiresAt: { maxLength: 256, minLength: 1, pattern: "^[^\\0]*\\S[^\\0]*$", type: "string" }, name: { maxLength: 256, minLength: 1, pattern: "^[^\\0]*\\S[^\\0]*$", type: "string" }, types: { items: { maxLength: 256, minLength: 1, pattern: "^[^\\0*]*\\S[^\\0*]*$", type: "string" }, maxItems: 256, minItems: 1, type: "array" } }, required: ["code", "name", "actions", "types"], type: "object" };
+function validate802(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -414131,7 +414275,7 @@ function validate801(data, { instancePath = "", parentData, parentDataProperty, 
             errors++;
           }
           if (!(data1 === "read" || data1 === "create" || data1 === "update" || data1 === "delete")) {
-            const err8 = { instancePath: instancePath + "/actions/" + i0, schemaPath: "#/properties/actions/items/enum", keyword: "enum", params: { allowedValues: schema693.properties.actions.items.enum }, message: "must be equal to one of the allowed values" };
+            const err8 = { instancePath: instancePath + "/actions/" + i0, schemaPath: "#/properties/actions/items/enum", keyword: "enum", params: { allowedValues: schema694.properties.actions.items.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err8];
             } else {
@@ -414351,11 +414495,11 @@ function validate801(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate801.errors = vErrors;
+  validate802.errors = vErrors;
   return errors === 0;
 }
-var validator676 = validate802;
-function validate802(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator677 = validate803;
+function validate803(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -414428,11 +414572,11 @@ function validate802(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate802.errors = vErrors;
+  validate803.errors = vErrors;
   return errors === 0;
 }
-var validator677 = validate803;
-function validate803(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator678 = validate804;
+function validate804(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -414496,19 +414640,19 @@ function validate803(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate803.errors = vErrors;
+  validate804.errors = vErrors;
   return errors === 0;
 }
-var validator678 = validate804;
-var schema696 = { additionalProperties: false, properties: { actor: { minLength: 1, type: "string" }, afterSnapshot: { pattern: "^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$", type: "string" }, category: { enum: ["changes", "runs", "errors", "technical", "all"], type: "string" }, cursor: { pattern: "^[0-9]{1,19}$", type: "string" }, entityId: { minLength: 1, type: "string" }, entityType: { minLength: 1, type: "string" }, id: { minLength: 1, type: "string" }, limit: { maximum: 200, minimum: 1, type: "integer" }, outcome: { enum: ["success", "error", "in-progress"], type: "string" }, runId: { minLength: 1, type: "string" }, search: { maxLength: 200, type: "string" }, since: { minLength: 1, type: "string" }, technical: { type: "boolean" }, topic: { minLength: 1, type: "string" }, until: { minLength: 1, type: "string" }, via: { minLength: 1, type: "string" } }, type: "object" };
+var validator679 = validate805;
+var schema697 = { additionalProperties: false, properties: { actor: { minLength: 1, type: "string" }, afterSnapshot: { pattern: "^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$", type: "string" }, category: { enum: ["changes", "runs", "errors", "technical", "all"], type: "string" }, cursor: { pattern: "^[0-9]{1,19}$", type: "string" }, entityId: { minLength: 1, type: "string" }, entityType: { minLength: 1, type: "string" }, id: { minLength: 1, type: "string" }, limit: { maximum: 200, minimum: 1, type: "integer" }, outcome: { enum: ["success", "error", "in-progress"], type: "string" }, runId: { minLength: 1, type: "string" }, search: { maxLength: 200, type: "string" }, since: { minLength: 1, type: "string" }, technical: { type: "boolean" }, topic: { minLength: 1, type: "string" }, until: { minLength: 1, type: "string" }, via: { minLength: 1, type: "string" } }, type: "object" };
 var pattern7305 = new RegExp("^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$", "u");
 var pattern7306 = new RegExp("^[0-9]{1,19}$", "u");
-function validate804(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate805(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema696.properties, key0)) {
+      if (!func0.call(schema697.properties, key0)) {
         const err0 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err0];
@@ -414574,7 +414718,7 @@ function validate804(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data2 === "changes" || data2 === "runs" || data2 === "errors" || data2 === "technical" || data2 === "all")) {
-        const err6 = { instancePath: instancePath + "/category", schemaPath: "#/properties/category/enum", keyword: "enum", params: { allowedValues: schema696.properties.category.enum }, message: "must be equal to one of the allowed values" };
+        const err6 = { instancePath: instancePath + "/category", schemaPath: "#/properties/category/enum", keyword: "enum", params: { allowedValues: schema697.properties.category.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err6];
         } else {
@@ -414715,7 +414859,7 @@ function validate804(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data8 === "success" || data8 === "error" || data8 === "in-progress")) {
-        const err19 = { instancePath: instancePath + "/outcome", schemaPath: "#/properties/outcome/enum", keyword: "enum", params: { allowedValues: schema696.properties.outcome.enum }, message: "must be equal to one of the allowed values" };
+        const err19 = { instancePath: instancePath + "/outcome", schemaPath: "#/properties/outcome/enum", keyword: "enum", params: { allowedValues: schema697.properties.outcome.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err19];
         } else {
@@ -414876,11 +415020,11 @@ function validate804(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate804.errors = vErrors;
+  validate805.errors = vErrors;
   return errors === 0;
 }
-var validator679 = validate805;
-function validate805(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator680 = validate806;
+function validate806(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -414902,12 +415046,12 @@ function validate805(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate805.errors = vErrors;
+  validate806.errors = vErrors;
   return errors === 0;
 }
-var validator680 = validate806;
+var validator681 = validate807;
 var pattern7307 = new RegExp("^[a-z][a-z0-9-]*\\.list$", "u");
-function validate806(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate807(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -414996,11 +415140,11 @@ function validate806(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate806.errors = vErrors;
+  validate807.errors = vErrors;
   return errors === 0;
 }
-var validator681 = validate807;
-function validate807(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator682 = validate808;
+function validate808(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -415078,11 +415222,11 @@ function validate807(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate807.errors = vErrors;
+  validate808.errors = vErrors;
   return errors === 0;
 }
-var validator682 = validate808;
-function validate808(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator683 = validate809;
+function validate809(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -415249,11 +415393,11 @@ function validate808(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate808.errors = vErrors;
+  validate809.errors = vErrors;
   return errors === 0;
 }
-var validator683 = validate809;
-function validate870(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator684 = validate810;
+function validate871(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   const _errs0 = errors;
@@ -415378,6 +415522,142 @@ function validate870(data, { instancePath = "", parentData, parentDataProperty, 
       vErrors = [err9];
     } else {
       vErrors.push(err9);
+    }
+    errors++;
+  } else {
+    errors = _errs0;
+    if (vErrors !== null) {
+      if (_errs0) {
+        vErrors.length = _errs0;
+      } else {
+        vErrors = null;
+      }
+    }
+  }
+  validate871.errors = vErrors;
+  return errors === 0;
+}
+function validate870(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+  let vErrors = null;
+  let errors = 0;
+  const _errs0 = errors;
+  let valid0 = false;
+  const _errs1 = errors;
+  if (data !== null) {
+    const err0 = { instancePath, schemaPath: "#/anyOf/0/type", keyword: "type", params: { type: "null" }, message: "must be null" };
+    if (vErrors === null) {
+      vErrors = [err0];
+    } else {
+      vErrors.push(err0);
+    }
+    errors++;
+  }
+  var _valid0 = _errs1 === errors;
+  valid0 = valid0 || _valid0;
+  if (!valid0) {
+    const _errs3 = errors;
+    if (typeof data !== "boolean") {
+      const err1 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+      if (vErrors === null) {
+        vErrors = [err1];
+      } else {
+        vErrors.push(err1);
+      }
+      errors++;
+    }
+    var _valid0 = _errs3 === errors;
+    valid0 = valid0 || _valid0;
+    if (!valid0) {
+      const _errs5 = errors;
+      if (typeof data !== "string") {
+        const err2 = { instancePath, schemaPath: "#/anyOf/2/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err2];
+        } else {
+          vErrors.push(err2);
+        }
+        errors++;
+      }
+      var _valid0 = _errs5 === errors;
+      valid0 = valid0 || _valid0;
+      if (!valid0) {
+        const _errs7 = errors;
+        if (!(typeof data == "number" && isFinite(data))) {
+          const err3 = { instancePath, schemaPath: "#/anyOf/3/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+          if (vErrors === null) {
+            vErrors = [err3];
+          } else {
+            vErrors.push(err3);
+          }
+          errors++;
+        }
+        var _valid0 = _errs7 === errors;
+        valid0 = valid0 || _valid0;
+        if (!valid0) {
+          const _errs9 = errors;
+          if (Array.isArray(data)) {
+            const len0 = data.length;
+            for (let i0 = 0;i0 < len0; i0++) {
+              if (!validate871(data[i0], { instancePath: instancePath + "/" + i0, parentData: data, parentDataProperty: i0, rootData })) {
+                vErrors = vErrors === null ? validate871.errors : vErrors.concat(validate871.errors);
+                errors = vErrors.length;
+              }
+            }
+          } else {
+            const err4 = { instancePath, schemaPath: "#/anyOf/4/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            if (vErrors === null) {
+              vErrors = [err4];
+            } else {
+              vErrors.push(err4);
+            }
+            errors++;
+          }
+          var _valid0 = _errs9 === errors;
+          valid0 = valid0 || _valid0;
+          if (!valid0) {
+            const _errs12 = errors;
+            if (data && typeof data == "object" && !Array.isArray(data)) {
+              for (const key0 of Object.keys(data)) {
+                if (!pattern7294.test(key0)) {
+                  const err5 = { instancePath, schemaPath: "#/anyOf/5/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
+                  if (vErrors === null) {
+                    vErrors = [err5];
+                  } else {
+                    vErrors.push(err5);
+                  }
+                  errors++;
+                }
+              }
+              for (const key1 of Object.keys(data)) {
+                if (pattern7294.test(key1)) {
+                  if (!validate871(data[key1], { instancePath: instancePath + "/" + key1.replace(/~/g, "~0").replace(/\//g, "~1"), parentData: data, parentDataProperty: key1, rootData })) {
+                    vErrors = vErrors === null ? validate871.errors : vErrors.concat(validate871.errors);
+                    errors = vErrors.length;
+                  }
+                }
+              }
+            } else {
+              const err6 = { instancePath, schemaPath: "#/anyOf/5/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+              if (vErrors === null) {
+                vErrors = [err6];
+              } else {
+                vErrors.push(err6);
+              }
+              errors++;
+            }
+            var _valid0 = _errs12 === errors;
+            valid0 = valid0 || _valid0;
+          }
+        }
+      }
+    }
+  }
+  if (!valid0) {
+    const err7 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+    if (vErrors === null) {
+      vErrors = [err7];
+    } else {
+      vErrors.push(err7);
     }
     errors++;
   } else {
@@ -423417,145 +423697,9 @@ function validate811(data, { instancePath = "", parentData, parentDataProperty, 
   validate811.errors = vErrors;
   return errors === 0;
 }
-function validate810(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
-  let vErrors = null;
-  let errors = 0;
-  const _errs0 = errors;
-  let valid0 = false;
-  const _errs1 = errors;
-  if (data !== null) {
-    const err0 = { instancePath, schemaPath: "#/anyOf/0/type", keyword: "type", params: { type: "null" }, message: "must be null" };
-    if (vErrors === null) {
-      vErrors = [err0];
-    } else {
-      vErrors.push(err0);
-    }
-    errors++;
-  }
-  var _valid0 = _errs1 === errors;
-  valid0 = valid0 || _valid0;
-  if (!valid0) {
-    const _errs3 = errors;
-    if (typeof data !== "boolean") {
-      const err1 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-      if (vErrors === null) {
-        vErrors = [err1];
-      } else {
-        vErrors.push(err1);
-      }
-      errors++;
-    }
-    var _valid0 = _errs3 === errors;
-    valid0 = valid0 || _valid0;
-    if (!valid0) {
-      const _errs5 = errors;
-      if (typeof data !== "string") {
-        const err2 = { instancePath, schemaPath: "#/anyOf/2/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-        if (vErrors === null) {
-          vErrors = [err2];
-        } else {
-          vErrors.push(err2);
-        }
-        errors++;
-      }
-      var _valid0 = _errs5 === errors;
-      valid0 = valid0 || _valid0;
-      if (!valid0) {
-        const _errs7 = errors;
-        if (!(typeof data == "number" && isFinite(data))) {
-          const err3 = { instancePath, schemaPath: "#/anyOf/3/type", keyword: "type", params: { type: "number" }, message: "must be number" };
-          if (vErrors === null) {
-            vErrors = [err3];
-          } else {
-            vErrors.push(err3);
-          }
-          errors++;
-        }
-        var _valid0 = _errs7 === errors;
-        valid0 = valid0 || _valid0;
-        if (!valid0) {
-          const _errs9 = errors;
-          if (Array.isArray(data)) {
-            const len0 = data.length;
-            for (let i0 = 0;i0 < len0; i0++) {
-              if (!validate811(data[i0], { instancePath: instancePath + "/" + i0, parentData: data, parentDataProperty: i0, rootData })) {
-                vErrors = vErrors === null ? validate811.errors : vErrors.concat(validate811.errors);
-                errors = vErrors.length;
-              }
-            }
-          } else {
-            const err4 = { instancePath, schemaPath: "#/anyOf/4/type", keyword: "type", params: { type: "array" }, message: "must be array" };
-            if (vErrors === null) {
-              vErrors = [err4];
-            } else {
-              vErrors.push(err4);
-            }
-            errors++;
-          }
-          var _valid0 = _errs9 === errors;
-          valid0 = valid0 || _valid0;
-          if (!valid0) {
-            const _errs12 = errors;
-            if (data && typeof data == "object" && !Array.isArray(data)) {
-              for (const key0 of Object.keys(data)) {
-                if (!pattern7294.test(key0)) {
-                  const err5 = { instancePath, schemaPath: "#/anyOf/5/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
-                  if (vErrors === null) {
-                    vErrors = [err5];
-                  } else {
-                    vErrors.push(err5);
-                  }
-                  errors++;
-                }
-              }
-              for (const key1 of Object.keys(data)) {
-                if (pattern7294.test(key1)) {
-                  if (!validate811(data[key1], { instancePath: instancePath + "/" + key1.replace(/~/g, "~0").replace(/\//g, "~1"), parentData: data, parentDataProperty: key1, rootData })) {
-                    vErrors = vErrors === null ? validate811.errors : vErrors.concat(validate811.errors);
-                    errors = vErrors.length;
-                  }
-                }
-              }
-            } else {
-              const err6 = { instancePath, schemaPath: "#/anyOf/5/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-              if (vErrors === null) {
-                vErrors = [err6];
-              } else {
-                vErrors.push(err6);
-              }
-              errors++;
-            }
-            var _valid0 = _errs12 === errors;
-            valid0 = valid0 || _valid0;
-          }
-        }
-      }
-    }
-  }
-  if (!valid0) {
-    const err7 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-    if (vErrors === null) {
-      vErrors = [err7];
-    } else {
-      vErrors.push(err7);
-    }
-    errors++;
-  } else {
-    errors = _errs0;
-    if (vErrors !== null) {
-      if (_errs0) {
-        vErrors.length = _errs0;
-      } else {
-        vErrors = null;
-      }
-    }
-  }
-  validate810.errors = vErrors;
-  return errors === 0;
-}
 var pattern7428 = new RegExp("^[a-zA-Z][a-zA-Z0-9_-]{0,63}$", "u");
 var pattern7429 = new RegExp("^[a-z][a-z0-9-]*\\.(create|upsert|update|relation\\.link)$", "u");
-function validate809(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate810(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -423634,8 +423778,8 @@ function validate809(data, { instancePath = "", parentData, parentDataProperty, 
               }
             }
             if (data1.input !== undefined && func0.call(data1, "input")) {
-              if (!validate810(data1.input, { instancePath: instancePath + "/writes/" + i0 + "/input", parentData: data1, parentDataProperty: "input", rootData })) {
-                vErrors = vErrors === null ? validate810.errors : vErrors.concat(validate810.errors);
+              if (!validate811(data1.input, { instancePath: instancePath + "/writes/" + i0 + "/input", parentData: data1, parentDataProperty: "input", rootData })) {
+                vErrors = vErrors === null ? validate811.errors : vErrors.concat(validate811.errors);
                 errors = vErrors.length;
               }
             }
@@ -423712,12 +423856,12 @@ function validate809(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate809.errors = vErrors;
+  validate810.errors = vErrors;
   return errors === 0;
 }
-var validator684 = validate992;
-var schema763 = { additionalProperties: false, properties: { changes: { items: { additionalProperties: false, properties: { kind: { enum: ["support"], type: "string" }, value: { additionalProperties: false, properties: { fact: { $ref: "https://madarch.invalid/contract-definition/72" }, id: { minLength: 1, type: "string" }, validFrom: { minLength: 1, type: "string" } }, required: ["id", "fact", "validFrom"], type: "object" } }, required: ["kind", "value"], type: "object" }, type: "array" }, requestId: { minLength: 1, type: "string" } }, required: ["requestId", "changes"], type: "object" };
-function validate992(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator685 = validate993;
+var schema764 = { additionalProperties: false, properties: { changes: { items: { additionalProperties: false, properties: { kind: { enum: ["support"], type: "string" }, value: { additionalProperties: false, properties: { fact: { $ref: "https://madarch.invalid/contract-definition/72" }, id: { minLength: 1, type: "string" }, validFrom: { minLength: 1, type: "string" } }, required: ["id", "fact", "validFrom"], type: "object" } }, required: ["kind", "value"], type: "object" }, type: "array" }, requestId: { minLength: 1, type: "string" } }, required: ["requestId", "changes"], type: "object" };
+function validate993(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -423798,7 +423942,7 @@ function validate992(data, { instancePath = "", parentData, parentDataProperty, 
                 errors++;
               }
               if (!(data2 === "support")) {
-                const err7 = { instancePath: instancePath + "/changes/" + i0 + "/kind", schemaPath: "#/properties/changes/items/properties/kind/enum", keyword: "enum", params: { allowedValues: schema763.properties.changes.items.properties.kind.enum }, message: "must be equal to one of the allowed values" };
+                const err7 = { instancePath: instancePath + "/changes/" + i0 + "/kind", schemaPath: "#/properties/changes/items/properties/kind/enum", keyword: "enum", params: { allowedValues: schema764.properties.changes.items.properties.kind.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err7];
                 } else {
@@ -423849,8 +423993,8 @@ function validate992(data, { instancePath = "", parentData, parentDataProperty, 
                   }
                 }
                 if (data3.fact !== undefined && func0.call(data3, "fact")) {
-                  if (!validate810(data3.fact, { instancePath: instancePath + "/changes/" + i0 + "/value/fact", parentData: data3, parentDataProperty: "fact", rootData })) {
-                    vErrors = vErrors === null ? validate810.errors : vErrors.concat(validate810.errors);
+                  if (!validate811(data3.fact, { instancePath: instancePath + "/changes/" + i0 + "/value/fact", parentData: data3, parentDataProperty: "fact", rootData })) {
+                    vErrors = vErrors === null ? validate811.errors : vErrors.concat(validate811.errors);
                     errors = vErrors.length;
                   }
                 }
@@ -423959,12 +424103,12 @@ function validate992(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate992.errors = vErrors;
+  validate993.errors = vErrors;
   return errors === 0;
 }
-var validator685 = validate994;
-var schema764 = { additionalProperties: false, properties: { changes: { items: { additionalProperties: false, properties: { kind: { enum: ["revoke"], type: "string" }, value: { additionalProperties: false, properties: { id: { minLength: 1, type: "string" }, revokedAt: { minLength: 1, type: "string" } }, required: ["id", "revokedAt"], type: "object" } }, required: ["kind", "value"], type: "object" }, type: "array" }, requestId: { minLength: 1, type: "string" } }, required: ["requestId", "changes"], type: "object" };
-function validate994(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator686 = validate995;
+var schema765 = { additionalProperties: false, properties: { changes: { items: { additionalProperties: false, properties: { kind: { enum: ["revoke"], type: "string" }, value: { additionalProperties: false, properties: { id: { minLength: 1, type: "string" }, revokedAt: { minLength: 1, type: "string" } }, required: ["id", "revokedAt"], type: "object" } }, required: ["kind", "value"], type: "object" }, type: "array" }, requestId: { minLength: 1, type: "string" } }, required: ["requestId", "changes"], type: "object" };
+function validate995(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -424045,7 +424189,7 @@ function validate994(data, { instancePath = "", parentData, parentDataProperty, 
                 errors++;
               }
               if (!(data2 === "revoke")) {
-                const err7 = { instancePath: instancePath + "/changes/" + i0 + "/kind", schemaPath: "#/properties/changes/items/properties/kind/enum", keyword: "enum", params: { allowedValues: schema764.properties.changes.items.properties.kind.enum }, message: "must be equal to one of the allowed values" };
+                const err7 = { instancePath: instancePath + "/changes/" + i0 + "/kind", schemaPath: "#/properties/changes/items/properties/kind/enum", keyword: "enum", params: { allowedValues: schema765.properties.changes.items.properties.kind.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err7];
                 } else {
@@ -424191,12 +424335,12 @@ function validate994(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate994.errors = vErrors;
+  validate995.errors = vErrors;
   return errors === 0;
 }
-var validator686 = validate995;
-var schema765 = { additionalProperties: false, properties: { changes: { items: { anyOf: [{ additionalProperties: false, properties: { kind: { enum: ["support"], type: "string" }, value: { additionalProperties: false, properties: { fact: { $ref: "https://madarch.invalid/contract-definition/72" }, id: { minLength: 1, type: "string" }, validFrom: { minLength: 1, type: "string" } }, required: ["id", "fact", "validFrom"], type: "object" } }, required: ["kind", "value"], type: "object" }, { additionalProperties: false, properties: { kind: { enum: ["revoke"], type: "string" }, value: { additionalProperties: false, properties: { id: { minLength: 1, type: "string" }, revokedAt: { minLength: 1, type: "string" } }, required: ["id", "revokedAt"], type: "object" } }, required: ["kind", "value"], type: "object" }] }, type: "array" }, requestId: { minLength: 1, type: "string" } }, required: ["requestId", "changes"], type: "object" };
-function validate995(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator687 = validate996;
+var schema766 = { additionalProperties: false, properties: { changes: { items: { anyOf: [{ additionalProperties: false, properties: { kind: { enum: ["support"], type: "string" }, value: { additionalProperties: false, properties: { fact: { $ref: "https://madarch.invalid/contract-definition/72" }, id: { minLength: 1, type: "string" }, validFrom: { minLength: 1, type: "string" } }, required: ["id", "fact", "validFrom"], type: "object" } }, required: ["kind", "value"], type: "object" }, { additionalProperties: false, properties: { kind: { enum: ["revoke"], type: "string" }, value: { additionalProperties: false, properties: { id: { minLength: 1, type: "string" }, revokedAt: { minLength: 1, type: "string" } }, required: ["id", "revokedAt"], type: "object" } }, required: ["kind", "value"], type: "object" }] }, type: "array" }, requestId: { minLength: 1, type: "string" } }, required: ["requestId", "changes"], type: "object" };
+function validate996(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -424280,7 +424424,7 @@ function validate995(data, { instancePath = "", parentData, parentDataProperty, 
                 errors++;
               }
               if (!(data2 === "support")) {
-                const err7 = { instancePath: instancePath + "/changes/" + i0 + "/kind", schemaPath: "#/properties/changes/items/anyOf/0/properties/kind/enum", keyword: "enum", params: { allowedValues: schema765.properties.changes.items.anyOf[0].properties.kind.enum }, message: "must be equal to one of the allowed values" };
+                const err7 = { instancePath: instancePath + "/changes/" + i0 + "/kind", schemaPath: "#/properties/changes/items/anyOf/0/properties/kind/enum", keyword: "enum", params: { allowedValues: schema766.properties.changes.items.anyOf[0].properties.kind.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err7];
                 } else {
@@ -424331,8 +424475,8 @@ function validate995(data, { instancePath = "", parentData, parentDataProperty, 
                   }
                 }
                 if (data3.fact !== undefined && func0.call(data3, "fact")) {
-                  if (!validate810(data3.fact, { instancePath: instancePath + "/changes/" + i0 + "/value/fact", parentData: data3, parentDataProperty: "fact", rootData })) {
-                    vErrors = vErrors === null ? validate810.errors : vErrors.concat(validate810.errors);
+                  if (!validate811(data3.fact, { instancePath: instancePath + "/changes/" + i0 + "/value/fact", parentData: data3, parentDataProperty: "fact", rootData })) {
+                    vErrors = vErrors === null ? validate811.errors : vErrors.concat(validate811.errors);
                     errors = vErrors.length;
                   }
                 }
@@ -424445,7 +424589,7 @@ function validate995(data, { instancePath = "", parentData, parentDataProperty, 
                   errors++;
                 }
                 if (!(data7 === "revoke")) {
-                  const err22 = { instancePath: instancePath + "/changes/" + i0 + "/kind", schemaPath: "#/properties/changes/items/anyOf/1/properties/kind/enum", keyword: "enum", params: { allowedValues: schema765.properties.changes.items.anyOf[1].properties.kind.enum }, message: "must be equal to one of the allowed values" };
+                  const err22 = { instancePath: instancePath + "/changes/" + i0 + "/kind", schemaPath: "#/properties/changes/items/anyOf/1/properties/kind/enum", keyword: "enum", params: { allowedValues: schema766.properties.changes.items.anyOf[1].properties.kind.enum }, message: "must be equal to one of the allowed values" };
                   if (vErrors === null) {
                     vErrors = [err22];
                   } else {
@@ -424612,12 +424756,12 @@ function validate995(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate995.errors = vErrors;
+  validate996.errors = vErrors;
   return errors === 0;
 }
-var validator687 = validate997;
-var schema766 = { additionalProperties: false, properties: { direction: { enum: ["out", "in", "both", null], type: ["string", "null"] }, entityId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, includeInactive: { type: ["boolean", "null"] }, relationType: { enum: ["decides", "blocks", "depends_on", "partOf", "supersedes", "informs", "doc.adr-system", "verifies", "affects", "resolved-by", "based-on", "implements", "describes"], type: "string" } }, required: [], type: "object" };
-function validate997(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator688 = validate998;
+var schema767 = { additionalProperties: false, properties: { direction: { enum: ["out", "in", "both", null], type: ["string", "null"] }, entityId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, includeInactive: { type: ["boolean", "null"] }, relationType: { enum: ["decides", "blocks", "depends_on", "partOf", "supersedes", "informs", "doc.adr-system", "verifies", "affects", "resolved-by", "based-on", "implements", "describes"], type: "string" } }, required: [], type: "object" };
+function validate998(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -424635,7 +424779,7 @@ function validate997(data, { instancePath = "", parentData, parentDataProperty, 
     if (data.direction !== undefined && func0.call(data, "direction")) {
       let data0 = data.direction;
       if (typeof data0 !== "string" && data0 !== null) {
-        const err1 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/type", keyword: "type", params: { type: schema766.properties.direction.type }, message: "must be string,null" };
+        const err1 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/type", keyword: "type", params: { type: schema767.properties.direction.type }, message: "must be string,null" };
         if (vErrors === null) {
           vErrors = [err1];
         } else {
@@ -424644,7 +424788,7 @@ function validate997(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data0 === "out" || data0 === "in" || data0 === "both" || data0 === null)) {
-        const err2 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema766.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+        const err2 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema767.properties.direction.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err2];
         } else {
@@ -424678,7 +424822,7 @@ function validate997(data, { instancePath = "", parentData, parentDataProperty, 
     if (data.includeInactive !== undefined && func0.call(data, "includeInactive")) {
       let data2 = data.includeInactive;
       if (typeof data2 !== "boolean" && data2 !== null) {
-        const err5 = { instancePath: instancePath + "/includeInactive", schemaPath: "#/properties/includeInactive/type", keyword: "type", params: { type: schema766.properties.includeInactive.type }, message: "must be boolean,null" };
+        const err5 = { instancePath: instancePath + "/includeInactive", schemaPath: "#/properties/includeInactive/type", keyword: "type", params: { type: schema767.properties.includeInactive.type }, message: "must be boolean,null" };
         if (vErrors === null) {
           vErrors = [err5];
         } else {
@@ -424699,7 +424843,7 @@ function validate997(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data3 === "decides" || data3 === "blocks" || data3 === "depends_on" || data3 === "partOf" || data3 === "supersedes" || data3 === "informs" || data3 === "doc.adr-system" || data3 === "verifies" || data3 === "affects" || data3 === "resolved-by" || data3 === "based-on" || data3 === "implements" || data3 === "describes")) {
-        const err7 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema766.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err7 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema767.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err7];
         } else {
@@ -424717,12 +424861,12 @@ function validate997(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate997.errors = vErrors;
+  validate998.errors = vErrors;
   return errors === 0;
 }
-var validator688 = validate998;
-var schema767 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["decides", "blocks", "depends_on", "partOf", "supersedes", "informs", "doc.adr-system", "verifies", "affects", "resolved-by", "based-on", "implements", "describes"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
-function validate998(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator689 = validate999;
+var schema768 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["decides", "blocks", "depends_on", "partOf", "supersedes", "informs", "doc.adr-system", "verifies", "affects", "resolved-by", "based-on", "implements", "describes"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
+function validate999(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -424763,7 +424907,7 @@ function validate998(data, { instancePath = "", parentData, parentDataProperty, 
       errors++;
     }
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema767.properties, key0)) {
+      if (!func0.call(schema768.properties, key0)) {
         const err4 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err4];
@@ -425115,7 +425259,7 @@ function validate998(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data9 === "deterministic" || data9 === "agent")) {
-        const err36 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema767.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+        const err36 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema768.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err36];
         } else {
@@ -425191,7 +425335,7 @@ function validate998(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
       if (!(data13 === "decides" || data13 === "blocks" || data13 === "depends_on" || data13 === "partOf" || data13 === "supersedes" || data13 === "informs" || data13 === "doc.adr-system" || data13 === "verifies" || data13 === "affects" || data13 === "resolved-by" || data13 === "based-on" || data13 === "implements" || data13 === "describes")) {
-        const err43 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema767.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err43 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema768.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err43];
         } else {
@@ -425297,12 +425441,12 @@ function validate998(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate998.errors = vErrors;
+  validate999.errors = vErrors;
   return errors === 0;
 }
-var validator689 = validate999;
-var schema768 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["decides", "blocks", "depends_on", "partOf", "supersedes", "informs", "doc.adr-system", "verifies", "affects", "resolved-by", "based-on", "implements", "describes"], type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["relationType", "fromId", "toId"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
-function validate999(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator690 = validate1000;
+var schema769 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["decides", "blocks", "depends_on", "partOf", "supersedes", "informs", "doc.adr-system", "verifies", "affects", "resolved-by", "based-on", "implements", "describes"], type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["relationType", "fromId", "toId"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
+function validate1000(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -425397,7 +425541,7 @@ function validate999(data, { instancePath = "", parentData, parentDataProperty, 
               errors++;
             }
             for (const key1 of Object.keys(data1)) {
-              if (!func0.call(schema768.properties.items.items.properties, key1)) {
+              if (!func0.call(schema769.properties.items.items.properties, key1)) {
                 const err9 = { instancePath: instancePath + "/items/" + i0, schemaPath: "#/properties/items/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err9];
@@ -425749,7 +425893,7 @@ function validate999(data, { instancePath = "", parentData, parentDataProperty, 
                 errors++;
               }
               if (!(data11 === "deterministic" || data11 === "agent")) {
-                const err41 = { instancePath: instancePath + "/items/" + i0 + "/fillMode", schemaPath: "#/properties/items/items/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema768.properties.items.items.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+                const err41 = { instancePath: instancePath + "/items/" + i0 + "/fillMode", schemaPath: "#/properties/items/items/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema769.properties.items.items.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err41];
                 } else {
@@ -425825,7 +425969,7 @@ function validate999(data, { instancePath = "", parentData, parentDataProperty, 
                 errors++;
               }
               if (!(data15 === "decides" || data15 === "blocks" || data15 === "depends_on" || data15 === "partOf" || data15 === "supersedes" || data15 === "informs" || data15 === "doc.adr-system" || data15 === "verifies" || data15 === "affects" || data15 === "resolved-by" || data15 === "based-on" || data15 === "implements" || data15 === "describes")) {
-                const err48 = { instancePath: instancePath + "/items/" + i0 + "/relationType", schemaPath: "#/properties/items/items/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema768.properties.items.items.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+                const err48 = { instancePath: instancePath + "/items/" + i0 + "/relationType", schemaPath: "#/properties/items/items/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema769.properties.items.items.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err48];
                 } else {
@@ -426119,12 +426263,12 @@ function validate999(data, { instancePath = "", parentData, parentDataProperty, 
     }
     errors++;
   }
-  validate999.errors = vErrors;
+  validate1000.errors = vErrors;
   return errors === 0;
 }
-var validator690 = validate1000;
-var schema769 = { additionalProperties: false, properties: { fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["decides", "blocks", "depends_on", "partOf", "supersedes", "informs", "doc.adr-system", "verifies", "affects", "resolved-by", "based-on", "implements", "describes"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
-function validate1000(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator691 = validate1001;
+var schema770 = { additionalProperties: false, properties: { fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["decides", "blocks", "depends_on", "partOf", "supersedes", "informs", "doc.adr-system", "verifies", "affects", "resolved-by", "based-on", "implements", "describes"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
+function validate1001(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -426209,7 +426353,7 @@ function validate1000(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data1 === "decides" || data1 === "blocks" || data1 === "depends_on" || data1 === "partOf" || data1 === "supersedes" || data1 === "informs" || data1 === "doc.adr-system" || data1 === "verifies" || data1 === "affects" || data1 === "resolved-by" || data1 === "based-on" || data1 === "implements" || data1 === "describes")) {
-        const err8 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema769.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err8 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema770.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err8];
         } else {
@@ -426271,11 +426415,11 @@ function validate1000(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1000.errors = vErrors;
+  validate1001.errors = vErrors;
   return errors === 0;
 }
-var validator691 = validate1001;
-function validate1001(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator692 = validate1002;
+function validate1002(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -426330,11 +426474,11 @@ function validate1001(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1001.errors = vErrors;
+  validate1002.errors = vErrors;
   return errors === 0;
 }
-var validator692 = validate1002;
-function validate1002(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator693 = validate1003;
+function validate1003(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -426421,12 +426565,12 @@ function validate1002(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1002.errors = vErrors;
+  validate1003.errors = vErrors;
   return errors === 0;
 }
-var validator693 = validate1003;
-var schema772 = { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, consequences: { type: "string" }, context: { pattern: "\\S", type: "string" }, date: { pattern: "\\S", type: "string" }, decided_at: { pattern: "\\S", type: "string" }, decision: { pattern: "\\S", type: "string" }, decision_reason: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, identifier: { type: "string" }, outcome: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, status: { enum: ["proposed", "accepted", "superseded", "deprecated", "rejected"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "title", "context", "decision"], type: "object" };
-function validate1003(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator694 = validate1004;
+var schema773 = { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, consequences: { type: "string" }, context: { pattern: "\\S", type: "string" }, date: { pattern: "\\S", type: "string" }, decided_at: { pattern: "\\S", type: "string" }, decision: { pattern: "\\S", type: "string" }, decision_reason: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, identifier: { type: "string" }, outcome: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, status: { enum: ["proposed", "accepted", "superseded", "deprecated", "rejected"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "title", "context", "decision"], type: "object" };
+function validate1004(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -426467,7 +426611,7 @@ function validate1003(data, { instancePath = "", parentData, parentDataProperty,
       errors++;
     }
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema772.properties, key0)) {
+      if (!func0.call(schema773.properties, key0)) {
         const err4 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err4];
@@ -426940,7 +427084,7 @@ function validate1003(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data16 === "deterministic" || data16 === "agent")) {
-        const err47 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema772.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+        const err47 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema773.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err47];
         } else {
@@ -427049,7 +427193,7 @@ function validate1003(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data22 === "proposed" || data22 === "accepted" || data22 === "superseded" || data22 === "deprecated" || data22 === "rejected")) {
-        const err57 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema772.properties.status.enum }, message: "must be equal to one of the allowed values" };
+        const err57 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema773.properties.status.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err57];
         } else {
@@ -427180,12 +427324,12 @@ function validate1003(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1003.errors = vErrors;
+  validate1004.errors = vErrors;
   return errors === 0;
 }
-var validator694 = validate1004;
-var schema773 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, patch: { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, consequences: { type: "string" }, context: { pattern: "\\S", type: "string" }, date: { pattern: "\\S", type: "string" }, decided_at: { pattern: "\\S", type: "string" }, decision: { pattern: "\\S", type: "string" }, decision_reason: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, identifier: { type: "string" }, outcome: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, status: { enum: ["proposed", "accepted", "superseded", "deprecated", "rejected"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
-function validate1004(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator695 = validate1005;
+var schema774 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, patch: { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, consequences: { type: "string" }, context: { pattern: "\\S", type: "string" }, date: { pattern: "\\S", type: "string" }, decided_at: { pattern: "\\S", type: "string" }, decision: { pattern: "\\S", type: "string" }, decision_reason: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, identifier: { type: "string" }, outcome: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, status: { enum: ["proposed", "accepted", "superseded", "deprecated", "rejected"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
+function validate1005(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -427285,7 +427429,7 @@ function validate1004(data, { instancePath = "", parentData, parentDataProperty,
       let data2 = data.patch;
       if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
         for (const key1 of Object.keys(data2)) {
-          if (!func0.call(schema773.properties.patch.properties, key1)) {
+          if (!func0.call(schema774.properties.patch.properties, key1)) {
             const err9 = { instancePath: instancePath + "/patch", schemaPath: "#/properties/patch/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err9];
@@ -427758,7 +427902,7 @@ function validate1004(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data19 === "deterministic" || data19 === "agent")) {
-            const err52 = { instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema773.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+            const err52 = { instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema774.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err52];
             } else {
@@ -427823,7 +427967,7 @@ function validate1004(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data23 === "proposed" || data23 === "accepted" || data23 === "superseded" || data23 === "deprecated" || data23 === "rejected")) {
-            const err58 = { instancePath: instancePath + "/patch/status", schemaPath: "#/properties/patch/properties/status/enum", keyword: "enum", params: { allowedValues: schema773.properties.patch.properties.status.enum }, message: "must be equal to one of the allowed values" };
+            const err58 = { instancePath: instancePath + "/patch/status", schemaPath: "#/properties/patch/properties/status/enum", keyword: "enum", params: { allowedValues: schema774.properties.patch.properties.status.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err58];
             } else {
@@ -427986,17 +428130,17 @@ function validate1004(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1004.errors = vErrors;
+  validate1005.errors = vErrors;
   return errors === 0;
 }
-var validator695 = validate1005;
-var schema774 = { additionalProperties: false, properties: { filter: { $ref: "https://madarch.invalid/contract-definition/11" }, identifier: { pattern: "\\S", type: "string" }, limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 9007199254740991, minimum: 0, type: "integer" }, relations: { items: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, originId: { pattern: "\\S", type: "string" } }, required: ["originId", "key", "direction"], type: "object" }, type: "array" }, search: { type: "string" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" }, status: { enum: ["proposed", "accepted", "superseded", "deprecated", "rejected"], type: "string" }, tag: { pattern: "\\S", type: "string" } }, required: [], type: "object" };
-function validate1005(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator696 = validate1006;
+var schema775 = { additionalProperties: false, properties: { filter: { $ref: "https://madarch.invalid/contract-definition/11" }, identifier: { pattern: "\\S", type: "string" }, limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 9007199254740991, minimum: 0, type: "integer" }, relations: { items: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, originId: { pattern: "\\S", type: "string" } }, required: ["originId", "key", "direction"], type: "object" }, type: "array" }, search: { type: "string" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" }, status: { enum: ["proposed", "accepted", "superseded", "deprecated", "rejected"], type: "string" }, tag: { pattern: "\\S", type: "string" } }, required: [], type: "object" };
+function validate1006(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema774.properties, key0)) {
+      if (!func0.call(schema775.properties, key0)) {
         const err0 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err0];
@@ -428155,7 +428299,7 @@ function validate1005(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data6 === "in" || data6 === "out")) {
-                const err14 = { instancePath: instancePath + "/relations/" + i0 + "/direction", schemaPath: "#/properties/relations/items/properties/direction/enum", keyword: "enum", params: { allowedValues: schema774.properties.relations.items.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+                const err14 = { instancePath: instancePath + "/relations/" + i0 + "/direction", schemaPath: "#/properties/relations/items/properties/direction/enum", keyword: "enum", params: { allowedValues: schema775.properties.relations.items.properties.direction.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err14];
                 } else {
@@ -428283,7 +428427,7 @@ function validate1005(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data11 === "asc" || data11 === "desc")) {
-            const err26 = { instancePath: instancePath + "/sort/direction", schemaPath: "#/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema774.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+            const err26 = { instancePath: instancePath + "/sort/direction", schemaPath: "#/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema775.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err26];
             } else {
@@ -428336,7 +428480,7 @@ function validate1005(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data13 === "proposed" || data13 === "accepted" || data13 === "superseded" || data13 === "deprecated" || data13 === "rejected")) {
-        const err31 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema774.properties.status.enum }, message: "must be equal to one of the allowed values" };
+        const err31 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema775.properties.status.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err31];
         } else {
@@ -428376,12 +428520,12 @@ function validate1005(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1005.errors = vErrors;
+  validate1006.errors = vErrors;
   return errors === 0;
 }
-var validator696 = validate1007;
-var schema775 = { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, consequences: { type: "string" }, context: { pattern: "\\S", type: "string" }, date: { pattern: "\\S", type: "string" }, decided_at: { pattern: "\\S", type: "string" }, decision: { pattern: "\\S", type: "string" }, decision_reason: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, identifier: { type: "string" }, outcome: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, status: { enum: ["proposed", "accepted", "superseded", "deprecated", "rejected"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId"], type: "object" };
-function validate1007(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator697 = validate1008;
+var schema776 = { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, consequences: { type: "string" }, context: { pattern: "\\S", type: "string" }, date: { pattern: "\\S", type: "string" }, decided_at: { pattern: "\\S", type: "string" }, decision: { pattern: "\\S", type: "string" }, decision_reason: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, identifier: { type: "string" }, outcome: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, status: { enum: ["proposed", "accepted", "superseded", "deprecated", "rejected"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId"], type: "object" };
+function validate1008(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -428395,7 +428539,7 @@ function validate1007(data, { instancePath = "", parentData, parentDataProperty,
       errors++;
     }
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema775.properties, key0)) {
+      if (!func0.call(schema776.properties, key0)) {
         const err1 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err1];
@@ -428868,7 +429012,7 @@ function validate1007(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data16 === "deterministic" || data16 === "agent")) {
-        const err44 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema775.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+        const err44 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema776.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err44];
         } else {
@@ -428977,7 +429121,7 @@ function validate1007(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data22 === "proposed" || data22 === "accepted" || data22 === "superseded" || data22 === "deprecated" || data22 === "rejected")) {
-        const err54 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema775.properties.status.enum }, message: "must be equal to one of the allowed values" };
+        const err54 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema776.properties.status.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err54];
         } else {
@@ -429108,11 +429252,11 @@ function validate1007(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1007.errors = vErrors;
+  validate1008.errors = vErrors;
   return errors === 0;
 }
-var validator697 = validate1008;
-function validate1008(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator698 = validate1009;
+function validate1009(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -429231,12 +429375,12 @@ function validate1008(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1008.errors = vErrors;
+  validate1009.errors = vErrors;
   return errors === 0;
 }
-var validator698 = validate1009;
-var schema777 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, placement: { anyOf: [{ additionalProperties: false, properties: { at: { enum: ["first", "last"], type: "string" } }, required: ["at"], type: "object" }, { additionalProperties: false, properties: { at: { enum: ["before", "after"], type: "string" }, edgeId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["at", "edgeId"], type: "object" }] }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["has-block", "has-statement"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "fromId", "toId", "relationType"], type: "object" };
-function validate1009(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator699 = validate1010;
+var schema778 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, placement: { anyOf: [{ additionalProperties: false, properties: { at: { enum: ["first", "last"], type: "string" } }, required: ["at"], type: "object" }, { additionalProperties: false, properties: { at: { enum: ["before", "after"], type: "string" }, edgeId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["at", "edgeId"], type: "object" }] }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["has-block", "has-statement"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "fromId", "toId", "relationType"], type: "object" };
+function validate1010(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -429277,7 +429421,7 @@ function validate1009(data, { instancePath = "", parentData, parentDataProperty,
       errors++;
     }
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema777.properties, key0)) {
+      if (!func0.call(schema778.properties, key0)) {
         const err4 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err4];
@@ -429629,7 +429773,7 @@ function validate1009(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data9 === "deterministic" || data9 === "agent")) {
-        const err36 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema777.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+        const err36 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema778.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err36];
         } else {
@@ -429709,7 +429853,7 @@ function validate1009(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data13 === "first" || data13 === "last")) {
-            const err43 = { instancePath: instancePath + "/placement/at", schemaPath: "#/properties/placement/anyOf/0/properties/at/enum", keyword: "enum", params: { allowedValues: schema777.properties.placement.anyOf[0].properties.at.enum }, message: "must be equal to one of the allowed values" };
+            const err43 = { instancePath: instancePath + "/placement/at", schemaPath: "#/properties/placement/anyOf/0/properties/at/enum", keyword: "enum", params: { allowedValues: schema778.properties.placement.anyOf[0].properties.at.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err43];
             } else {
@@ -429773,7 +429917,7 @@ function validate1009(data, { instancePath = "", parentData, parentDataProperty,
               errors++;
             }
             if (!(data14 === "before" || data14 === "after")) {
-              const err49 = { instancePath: instancePath + "/placement/at", schemaPath: "#/properties/placement/anyOf/1/properties/at/enum", keyword: "enum", params: { allowedValues: schema777.properties.placement.anyOf[1].properties.at.enum }, message: "must be equal to one of the allowed values" };
+              const err49 = { instancePath: instancePath + "/placement/at", schemaPath: "#/properties/placement/anyOf/1/properties/at/enum", keyword: "enum", params: { allowedValues: schema778.properties.placement.anyOf[1].properties.at.enum }, message: "must be equal to one of the allowed values" };
               if (vErrors === null) {
                 vErrors = [err49];
               } else {
@@ -429869,7 +430013,7 @@ function validate1009(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data17 === "has-block" || data17 === "has-statement")) {
-        const err57 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema777.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err57 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema778.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err57];
         } else {
@@ -429975,12 +430119,12 @@ function validate1009(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1009.errors = vErrors;
+  validate1010.errors = vErrors;
   return errors === 0;
 }
-var validator699 = validate1010;
-var schema778 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, placement: { anyOf: [{ additionalProperties: false, properties: { at: { enum: ["first", "last"], type: "string" } }, required: ["at"], type: "object" }, { additionalProperties: false, properties: { at: { enum: ["before", "after"], type: "string" }, edgeId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["at", "edgeId"], type: "object" }] }, relationType: { enum: ["has-block", "has-statement"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "fromId", "toId", "relationType", "placement", "expectedVersion"], type: "object" };
-function validate1010(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator700 = validate1011;
+var schema779 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, placement: { anyOf: [{ additionalProperties: false, properties: { at: { enum: ["first", "last"], type: "string" } }, required: ["at"], type: "object" }, { additionalProperties: false, properties: { at: { enum: ["before", "after"], type: "string" }, edgeId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["at", "edgeId"], type: "object" }] }, relationType: { enum: ["has-block", "has-statement"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "fromId", "toId", "relationType", "placement", "expectedVersion"], type: "object" };
+function validate1011(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -430141,7 +430285,7 @@ function validate1010(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data3 === "first" || data3 === "last")) {
-            const err15 = { instancePath: instancePath + "/placement/at", schemaPath: "#/properties/placement/anyOf/0/properties/at/enum", keyword: "enum", params: { allowedValues: schema778.properties.placement.anyOf[0].properties.at.enum }, message: "must be equal to one of the allowed values" };
+            const err15 = { instancePath: instancePath + "/placement/at", schemaPath: "#/properties/placement/anyOf/0/properties/at/enum", keyword: "enum", params: { allowedValues: schema779.properties.placement.anyOf[0].properties.at.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err15];
             } else {
@@ -430205,7 +430349,7 @@ function validate1010(data, { instancePath = "", parentData, parentDataProperty,
               errors++;
             }
             if (!(data4 === "before" || data4 === "after")) {
-              const err21 = { instancePath: instancePath + "/placement/at", schemaPath: "#/properties/placement/anyOf/1/properties/at/enum", keyword: "enum", params: { allowedValues: schema778.properties.placement.anyOf[1].properties.at.enum }, message: "must be equal to one of the allowed values" };
+              const err21 = { instancePath: instancePath + "/placement/at", schemaPath: "#/properties/placement/anyOf/1/properties/at/enum", keyword: "enum", params: { allowedValues: schema779.properties.placement.anyOf[1].properties.at.enum }, message: "must be equal to one of the allowed values" };
               if (vErrors === null) {
                 vErrors = [err21];
               } else {
@@ -430279,7 +430423,7 @@ function validate1010(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data6 === "has-block" || data6 === "has-statement")) {
-        const err27 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema778.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err27 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema779.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err27];
         } else {
@@ -430341,12 +430485,12 @@ function validate1010(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1010.errors = vErrors;
+  validate1011.errors = vErrors;
   return errors === 0;
 }
-var validator700 = validate1011;
-var schema779 = { additionalProperties: false, properties: { fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["has-block", "has-statement"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "fromId", "toId", "relationType"], type: "object" };
-function validate1011(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator701 = validate1012;
+var schema780 = { additionalProperties: false, properties: { fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["has-block", "has-statement"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "fromId", "toId", "relationType"], type: "object" };
+function validate1012(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -430431,7 +430575,7 @@ function validate1011(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data1 === "has-block" || data1 === "has-statement")) {
-        const err8 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema779.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err8 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema780.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err8];
         } else {
@@ -430493,12 +430637,12 @@ function validate1011(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1011.errors = vErrors;
+  validate1012.errors = vErrors;
   return errors === 0;
 }
-var validator701 = validate1012;
-var schema780 = { additionalProperties: false, properties: { direction: { enum: ["out", "in", "both", null], type: ["string", "null"] }, entityId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, includeInactive: { type: ["boolean", "null"] }, relationType: { enum: ["depends_on", "blocks", "component.implemented-by", "verifies", "affects", "container.contains-component", "decides", "describes", "implements"], type: "string" } }, required: [], type: "object" };
-function validate1012(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator702 = validate1013;
+var schema781 = { additionalProperties: false, properties: { direction: { enum: ["out", "in", "both", null], type: ["string", "null"] }, entityId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, includeInactive: { type: ["boolean", "null"] }, relationType: { enum: ["depends_on", "blocks", "component.implemented-by", "verifies", "affects", "container.contains-component", "decides", "describes", "implements"], type: "string" } }, required: [], type: "object" };
+function validate1013(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -430516,7 +430660,7 @@ function validate1012(data, { instancePath = "", parentData, parentDataProperty,
     if (data.direction !== undefined && func0.call(data, "direction")) {
       let data0 = data.direction;
       if (typeof data0 !== "string" && data0 !== null) {
-        const err1 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/type", keyword: "type", params: { type: schema780.properties.direction.type }, message: "must be string,null" };
+        const err1 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/type", keyword: "type", params: { type: schema781.properties.direction.type }, message: "must be string,null" };
         if (vErrors === null) {
           vErrors = [err1];
         } else {
@@ -430525,7 +430669,7 @@ function validate1012(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data0 === "out" || data0 === "in" || data0 === "both" || data0 === null)) {
-        const err2 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema780.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+        const err2 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema781.properties.direction.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err2];
         } else {
@@ -430559,7 +430703,7 @@ function validate1012(data, { instancePath = "", parentData, parentDataProperty,
     if (data.includeInactive !== undefined && func0.call(data, "includeInactive")) {
       let data2 = data.includeInactive;
       if (typeof data2 !== "boolean" && data2 !== null) {
-        const err5 = { instancePath: instancePath + "/includeInactive", schemaPath: "#/properties/includeInactive/type", keyword: "type", params: { type: schema780.properties.includeInactive.type }, message: "must be boolean,null" };
+        const err5 = { instancePath: instancePath + "/includeInactive", schemaPath: "#/properties/includeInactive/type", keyword: "type", params: { type: schema781.properties.includeInactive.type }, message: "must be boolean,null" };
         if (vErrors === null) {
           vErrors = [err5];
         } else {
@@ -430580,7 +430724,7 @@ function validate1012(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data3 === "depends_on" || data3 === "blocks" || data3 === "component.implemented-by" || data3 === "verifies" || data3 === "affects" || data3 === "container.contains-component" || data3 === "decides" || data3 === "describes" || data3 === "implements")) {
-        const err7 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema780.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err7 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema781.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err7];
         } else {
@@ -430598,12 +430742,12 @@ function validate1012(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1012.errors = vErrors;
+  validate1013.errors = vErrors;
   return errors === 0;
 }
-var validator702 = validate1013;
-var schema781 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["depends_on", "blocks", "component.implemented-by", "verifies", "affects", "container.contains-component", "decides", "describes", "implements"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
-function validate1013(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator703 = validate1014;
+var schema782 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["depends_on", "blocks", "component.implemented-by", "verifies", "affects", "container.contains-component", "decides", "describes", "implements"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
+function validate1014(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -430644,7 +430788,7 @@ function validate1013(data, { instancePath = "", parentData, parentDataProperty,
       errors++;
     }
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema781.properties, key0)) {
+      if (!func0.call(schema782.properties, key0)) {
         const err4 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err4];
@@ -430996,7 +431140,7 @@ function validate1013(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data9 === "deterministic" || data9 === "agent")) {
-        const err36 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema781.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+        const err36 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema782.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err36];
         } else {
@@ -431072,7 +431216,7 @@ function validate1013(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data13 === "depends_on" || data13 === "blocks" || data13 === "component.implemented-by" || data13 === "verifies" || data13 === "affects" || data13 === "container.contains-component" || data13 === "decides" || data13 === "describes" || data13 === "implements")) {
-        const err43 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema781.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err43 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema782.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err43];
         } else {
@@ -431178,12 +431322,12 @@ function validate1013(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1013.errors = vErrors;
+  validate1014.errors = vErrors;
   return errors === 0;
 }
-var validator703 = validate1014;
-var schema782 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["depends_on", "blocks", "component.implemented-by", "verifies", "affects", "container.contains-component", "decides", "describes", "implements"], type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["relationType", "fromId", "toId"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
-function validate1014(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator704 = validate1015;
+var schema783 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["depends_on", "blocks", "component.implemented-by", "verifies", "affects", "container.contains-component", "decides", "describes", "implements"], type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["relationType", "fromId", "toId"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
+function validate1015(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -431278,7 +431422,7 @@ function validate1014(data, { instancePath = "", parentData, parentDataProperty,
               errors++;
             }
             for (const key1 of Object.keys(data1)) {
-              if (!func0.call(schema782.properties.items.items.properties, key1)) {
+              if (!func0.call(schema783.properties.items.items.properties, key1)) {
                 const err9 = { instancePath: instancePath + "/items/" + i0, schemaPath: "#/properties/items/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err9];
@@ -431630,7 +431774,7 @@ function validate1014(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data11 === "deterministic" || data11 === "agent")) {
-                const err41 = { instancePath: instancePath + "/items/" + i0 + "/fillMode", schemaPath: "#/properties/items/items/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema782.properties.items.items.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+                const err41 = { instancePath: instancePath + "/items/" + i0 + "/fillMode", schemaPath: "#/properties/items/items/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema783.properties.items.items.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err41];
                 } else {
@@ -431706,7 +431850,7 @@ function validate1014(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data15 === "depends_on" || data15 === "blocks" || data15 === "component.implemented-by" || data15 === "verifies" || data15 === "affects" || data15 === "container.contains-component" || data15 === "decides" || data15 === "describes" || data15 === "implements")) {
-                const err48 = { instancePath: instancePath + "/items/" + i0 + "/relationType", schemaPath: "#/properties/items/items/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema782.properties.items.items.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+                const err48 = { instancePath: instancePath + "/items/" + i0 + "/relationType", schemaPath: "#/properties/items/items/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema783.properties.items.items.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err48];
                 } else {
@@ -432000,12 +432144,12 @@ function validate1014(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1014.errors = vErrors;
+  validate1015.errors = vErrors;
   return errors === 0;
 }
-var validator704 = validate1015;
-var schema783 = { additionalProperties: false, properties: { fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["depends_on", "blocks", "component.implemented-by", "verifies", "affects", "container.contains-component", "decides", "describes", "implements"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
-function validate1015(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator705 = validate1016;
+var schema784 = { additionalProperties: false, properties: { fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["depends_on", "blocks", "component.implemented-by", "verifies", "affects", "container.contains-component", "decides", "describes", "implements"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
+function validate1016(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -432090,7 +432234,7 @@ function validate1015(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data1 === "depends_on" || data1 === "blocks" || data1 === "component.implemented-by" || data1 === "verifies" || data1 === "affects" || data1 === "container.contains-component" || data1 === "decides" || data1 === "describes" || data1 === "implements")) {
-        const err8 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema783.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err8 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema784.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err8];
         } else {
@@ -432152,12 +432296,12 @@ function validate1015(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1015.errors = vErrors;
+  validate1016.errors = vErrors;
   return errors === 0;
 }
-var validator705 = validate1016;
-var schema784 = { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, componentKind: { enum: ["kernel", "contract", "plugin", "app", "service", "tool"], type: "string" }, contracts: { items: { pattern: "\\S", type: "string" }, type: "array" }, description: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, name: { pattern: "\\S", type: "string" }, ownerEvidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, ownerId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, status: { enum: ["planned", "active", "deprecated"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "title", "componentKind", "ownerId"], type: "object" };
-function validate1016(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator706 = validate1017;
+var schema785 = { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, componentKind: { enum: ["kernel", "contract", "plugin", "app", "service", "tool"], type: "string" }, contracts: { items: { pattern: "\\S", type: "string" }, type: "array" }, description: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, name: { pattern: "\\S", type: "string" }, ownerEvidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, ownerId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, status: { enum: ["planned", "active", "deprecated"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "title", "componentKind", "ownerId"], type: "object" };
+function validate1017(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -432198,7 +432342,7 @@ function validate1016(data, { instancePath = "", parentData, parentDataProperty,
       errors++;
     }
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema784.properties, key0)) {
+      if (!func0.call(schema785.properties, key0)) {
         const err4 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err4];
@@ -432253,7 +432397,7 @@ function validate1016(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data2 === "kernel" || data2 === "contract" || data2 === "plugin" || data2 === "app" || data2 === "service" || data2 === "tool")) {
-        const err9 = { instancePath: instancePath + "/componentKind", schemaPath: "#/properties/componentKind/enum", keyword: "enum", params: { allowedValues: schema784.properties.componentKind.enum }, message: "must be equal to one of the allowed values" };
+        const err9 = { instancePath: instancePath + "/componentKind", schemaPath: "#/properties/componentKind/enum", keyword: "enum", params: { allowedValues: schema785.properties.componentKind.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err9];
         } else {
@@ -432629,7 +432773,7 @@ function validate1016(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data14 === "deterministic" || data14 === "agent")) {
-        const err43 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema784.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+        const err43 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema785.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err43];
         } else {
@@ -433068,7 +433212,7 @@ function validate1016(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data28 === "planned" || data28 === "active" || data28 === "deprecated")) {
-        const err83 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema784.properties.status.enum }, message: "must be equal to one of the allowed values" };
+        const err83 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema785.properties.status.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err83];
         } else {
@@ -433199,12 +433343,12 @@ function validate1016(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1016.errors = vErrors;
+  validate1017.errors = vErrors;
   return errors === 0;
 }
-var validator706 = validate1017;
-var schema785 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, patch: { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, componentKind: { enum: ["kernel", "contract", "plugin", "app", "service", "tool"], type: "string" }, contracts: { items: { pattern: "\\S", type: "string" }, type: "array" }, description: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, status: { enum: ["planned", "active", "deprecated"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
-function validate1017(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator707 = validate1018;
+var schema786 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, patch: { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, componentKind: { enum: ["kernel", "contract", "plugin", "app", "service", "tool"], type: "string" }, contracts: { items: { pattern: "\\S", type: "string" }, type: "array" }, description: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, status: { enum: ["planned", "active", "deprecated"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
+function validate1018(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -433304,7 +433448,7 @@ function validate1017(data, { instancePath = "", parentData, parentDataProperty,
       let data2 = data.patch;
       if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
         for (const key1 of Object.keys(data2)) {
-          if (!func0.call(schema785.properties.patch.properties, key1)) {
+          if (!func0.call(schema786.properties.patch.properties, key1)) {
             const err9 = { instancePath: instancePath + "/patch", schemaPath: "#/properties/patch/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err9];
@@ -433359,7 +433503,7 @@ function validate1017(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data5 === "kernel" || data5 === "contract" || data5 === "plugin" || data5 === "app" || data5 === "service" || data5 === "tool")) {
-            const err14 = { instancePath: instancePath + "/patch/componentKind", schemaPath: "#/properties/patch/properties/componentKind/enum", keyword: "enum", params: { allowedValues: schema785.properties.patch.properties.componentKind.enum }, message: "must be equal to one of the allowed values" };
+            const err14 = { instancePath: instancePath + "/patch/componentKind", schemaPath: "#/properties/patch/properties/componentKind/enum", keyword: "enum", params: { allowedValues: schema786.properties.patch.properties.componentKind.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err14];
             } else {
@@ -433735,7 +433879,7 @@ function validate1017(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data17 === "deterministic" || data17 === "agent")) {
-            const err48 = { instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema785.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+            const err48 = { instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema786.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err48];
             } else {
@@ -433778,7 +433922,7 @@ function validate1017(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data19 === "planned" || data19 === "active" || data19 === "deprecated")) {
-            const err52 = { instancePath: instancePath + "/patch/status", schemaPath: "#/properties/patch/properties/status/enum", keyword: "enum", params: { allowedValues: schema785.properties.patch.properties.status.enum }, message: "must be equal to one of the allowed values" };
+            const err52 = { instancePath: instancePath + "/patch/status", schemaPath: "#/properties/patch/properties/status/enum", keyword: "enum", params: { allowedValues: schema786.properties.patch.properties.status.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err52];
             } else {
@@ -433941,17 +434085,17 @@ function validate1017(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1017.errors = vErrors;
+  validate1018.errors = vErrors;
   return errors === 0;
 }
-var validator707 = validate1018;
-var schema786 = { additionalProperties: false, properties: { componentKind: { enum: ["kernel", "contract", "plugin", "app", "service", "tool"], type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/11" }, limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 9007199254740991, minimum: 0, type: "integer" }, relations: { items: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, originId: { pattern: "\\S", type: "string" } }, required: ["originId", "key", "direction"], type: "object" }, type: "array" }, search: { type: "string" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" }, status: { enum: ["planned", "active", "deprecated"], type: "string" }, tag: { pattern: "\\S", type: "string" } }, required: [], type: "object" };
-function validate1018(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator708 = validate1019;
+var schema787 = { additionalProperties: false, properties: { componentKind: { enum: ["kernel", "contract", "plugin", "app", "service", "tool"], type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/11" }, limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 9007199254740991, minimum: 0, type: "integer" }, relations: { items: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, originId: { pattern: "\\S", type: "string" } }, required: ["originId", "key", "direction"], type: "object" }, type: "array" }, search: { type: "string" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" }, status: { enum: ["planned", "active", "deprecated"], type: "string" }, tag: { pattern: "\\S", type: "string" } }, required: [], type: "object" };
+function validate1019(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema786.properties, key0)) {
+      if (!func0.call(schema787.properties, key0)) {
         const err0 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err0];
@@ -433973,7 +434117,7 @@ function validate1018(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data0 === "kernel" || data0 === "contract" || data0 === "plugin" || data0 === "app" || data0 === "service" || data0 === "tool")) {
-        const err2 = { instancePath: instancePath + "/componentKind", schemaPath: "#/properties/componentKind/enum", keyword: "enum", params: { allowedValues: schema786.properties.componentKind.enum }, message: "must be equal to one of the allowed values" };
+        const err2 = { instancePath: instancePath + "/componentKind", schemaPath: "#/properties/componentKind/enum", keyword: "enum", params: { allowedValues: schema787.properties.componentKind.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err2];
         } else {
@@ -434109,7 +434253,7 @@ function validate1018(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data6 === "in" || data6 === "out")) {
-                const err14 = { instancePath: instancePath + "/relations/" + i0 + "/direction", schemaPath: "#/properties/relations/items/properties/direction/enum", keyword: "enum", params: { allowedValues: schema786.properties.relations.items.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+                const err14 = { instancePath: instancePath + "/relations/" + i0 + "/direction", schemaPath: "#/properties/relations/items/properties/direction/enum", keyword: "enum", params: { allowedValues: schema787.properties.relations.items.properties.direction.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err14];
                 } else {
@@ -434237,7 +434381,7 @@ function validate1018(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data11 === "asc" || data11 === "desc")) {
-            const err26 = { instancePath: instancePath + "/sort/direction", schemaPath: "#/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema786.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+            const err26 = { instancePath: instancePath + "/sort/direction", schemaPath: "#/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema787.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err26];
             } else {
@@ -434290,7 +434434,7 @@ function validate1018(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data13 === "planned" || data13 === "active" || data13 === "deprecated")) {
-        const err31 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema786.properties.status.enum }, message: "must be equal to one of the allowed values" };
+        const err31 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema787.properties.status.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err31];
         } else {
@@ -434330,11 +434474,11 @@ function validate1018(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1018.errors = vErrors;
+  validate1019.errors = vErrors;
   return errors === 0;
 }
-var validator708 = validate1020;
-function validate1020(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator709 = validate1021;
+function validate1021(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -434420,14 +434564,14 @@ function validate1020(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1020.errors = vErrors;
+  validate1021.errors = vErrors;
   return errors === 0;
 }
-var validator709 = validate1021;
-var schema788 = { additionalProperties: false, properties: { id: { pattern: "\\S", type: "string" }, limit: { type: "integer" }, offset: { type: "integer" }, relationScope: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, origin: { additionalProperties: false, properties: { entityKind: { pattern: "\\S", type: "string" }, id: { pattern: "\\S", type: "string" } }, required: ["entityKind", "id"], type: "object" } }, required: ["origin", "key", "direction"], type: "object" }, search: { type: "string" }, settings: { additionalProperties: false, properties: { columns: { items: { pattern: "\\S", type: "string" }, type: "array" }, density: { enum: ["normal", "compact"], type: "string" }, display: { enum: ["table", "board", "tree"], type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/82" }, groupBy: { pattern: "\\S", type: "string" }, hiddenColumns: { items: { pattern: "\\S", type: "string" }, type: "array" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" } }, type: "object" } }, required: ["id"], type: "object" };
-var schema789 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/81" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
-var schema790 = { additionalProperties: false, properties: { field: { pattern: "\\S", type: "string" }, op: { enum: ["eq", "neq", "in", "contains", "is-empty", "not-empty"], type: "string" }, value: { $ref: "https://madarch.invalid/contract-definition/28" } }, required: ["op", "field"], type: "object" };
-function validate1023(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator710 = validate1022;
+var schema789 = { additionalProperties: false, properties: { id: { pattern: "\\S", type: "string" }, limit: { type: "integer" }, offset: { type: "integer" }, relationScope: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, origin: { additionalProperties: false, properties: { entityKind: { pattern: "\\S", type: "string" }, id: { pattern: "\\S", type: "string" } }, required: ["entityKind", "id"], type: "object" } }, required: ["origin", "key", "direction"], type: "object" }, search: { type: "string" }, settings: { additionalProperties: false, properties: { columns: { items: { pattern: "\\S", type: "string" }, type: "array" }, density: { enum: ["normal", "compact"], type: "string" }, display: { enum: ["table", "board", "tree"], type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/82" }, groupBy: { pattern: "\\S", type: "string" }, hiddenColumns: { items: { pattern: "\\S", type: "string" }, type: "array" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" } }, type: "object" } }, required: ["id"], type: "object" };
+var schema790 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/81" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
+var schema791 = { additionalProperties: false, properties: { field: { pattern: "\\S", type: "string" }, op: { enum: ["eq", "neq", "in", "contains", "is-empty", "not-empty"], type: "string" }, value: { $ref: "https://madarch.invalid/contract-definition/28" } }, required: ["op", "field"], type: "object" };
+function validate1024(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -434494,7 +434638,7 @@ function validate1023(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data1 === "eq" || data1 === "neq" || data1 === "in" || data1 === "contains" || data1 === "is-empty" || data1 === "not-empty")) {
-        const err6 = { instancePath: instancePath + "/op", schemaPath: "#/properties/op/enum", keyword: "enum", params: { allowedValues: schema790.properties.op.enum }, message: "must be equal to one of the allowed values" };
+        const err6 = { instancePath: instancePath + "/op", schemaPath: "#/properties/op/enum", keyword: "enum", params: { allowedValues: schema791.properties.op.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err6];
         } else {
@@ -434504,8 +434648,8 @@ function validate1023(data, { instancePath = "", parentData, parentDataProperty,
       }
     }
     if (data.value !== undefined && func0.call(data, "value")) {
-      if (!validate854(data.value, { instancePath: instancePath + "/value", parentData: data, parentDataProperty: "value", rootData })) {
-        vErrors = vErrors === null ? validate854.errors : vErrors.concat(validate854.errors);
+      if (!validate855(data.value, { instancePath: instancePath + "/value", parentData: data, parentDataProperty: "value", rootData })) {
+        vErrors = vErrors === null ? validate855.errors : vErrors.concat(validate855.errors);
         errors = vErrors.length;
       }
     }
@@ -434518,25 +434662,25 @@ function validate1023(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1023.errors = vErrors;
+  validate1024.errors = vErrors;
   return errors === 0;
 }
-var schema791 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/80" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
-var schema792 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/79" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
-var schema793 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/78" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
-var schema794 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/77" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
-var schema795 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/76" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
-var schema796 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/75" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
-var schema797 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/74" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
-var schema798 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/73" }, maxItems: 0, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
-function validate1040(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var schema792 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/80" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
+var schema793 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/79" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
+var schema794 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/78" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
+var schema795 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/77" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
+var schema796 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/76" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
+var schema797 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/75" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
+var schema798 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/74" }, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
+var schema799 = { anyOf: [{ $ref: "https://madarch.invalid/contract-definition/73" }, { additionalProperties: false, properties: { items: { items: { $ref: "https://madarch.invalid/contract-definition/73" }, maxItems: 0, type: "array" }, op: { enum: ["and", "or"], type: "string" } }, required: ["op", "items"], type: "object" }] };
+function validate1041(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   const _errs0 = errors;
   let valid0 = false;
   const _errs1 = errors;
-  if (!validate1023(data, { instancePath, parentData, parentDataProperty, rootData })) {
-    vErrors = vErrors === null ? validate1023.errors : vErrors.concat(validate1023.errors);
+  if (!validate1024(data, { instancePath, parentData, parentDataProperty, rootData })) {
+    vErrors = vErrors === null ? validate1024.errors : vErrors.concat(validate1024.errors);
     errors = vErrors.length;
   }
   var _valid0 = _errs1 === errors;
@@ -434587,8 +434731,8 @@ function validate1040(data, { instancePath = "", parentData, parentDataProperty,
           }
           const len0 = data0.length;
           for (let i0 = 0;i0 < len0; i0++) {
-            if (!validate1023(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
-              vErrors = vErrors === null ? validate1023.errors : vErrors.concat(validate1023.errors);
+            if (!validate1024(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
+              vErrors = vErrors === null ? validate1024.errors : vErrors.concat(validate1024.errors);
               errors = vErrors.length;
             }
           }
@@ -434614,7 +434758,7 @@ function validate1040(data, { instancePath = "", parentData, parentDataProperty,
           errors++;
         }
         if (!(data2 === "and" || data2 === "or")) {
-          const err6 = { instancePath: instancePath + "/op", schemaPath: "#/anyOf/1/properties/op/enum", keyword: "enum", params: { allowedValues: schema798.anyOf[1].properties.op.enum }, message: "must be equal to one of the allowed values" };
+          const err6 = { instancePath: instancePath + "/op", schemaPath: "#/anyOf/1/properties/op/enum", keyword: "enum", params: { allowedValues: schema799.anyOf[1].properties.op.enum }, message: "must be equal to one of the allowed values" };
           if (vErrors === null) {
             vErrors = [err6];
           } else {
@@ -434653,17 +434797,17 @@ function validate1040(data, { instancePath = "", parentData, parentDataProperty,
       }
     }
   }
-  validate1040.errors = vErrors;
+  validate1041.errors = vErrors;
   return errors === 0;
 }
-function validate1038(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate1039(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   const _errs0 = errors;
   let valid0 = false;
   const _errs1 = errors;
-  if (!validate1023(data, { instancePath, parentData, parentDataProperty, rootData })) {
-    vErrors = vErrors === null ? validate1023.errors : vErrors.concat(validate1023.errors);
+  if (!validate1024(data, { instancePath, parentData, parentDataProperty, rootData })) {
+    vErrors = vErrors === null ? validate1024.errors : vErrors.concat(validate1024.errors);
     errors = vErrors.length;
   }
   var _valid0 = _errs1 === errors;
@@ -434705,8 +434849,126 @@ function validate1038(data, { instancePath = "", parentData, parentDataProperty,
         if (Array.isArray(data0)) {
           const len0 = data0.length;
           for (let i0 = 0;i0 < len0; i0++) {
-            if (!validate1040(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
-              vErrors = vErrors === null ? validate1040.errors : vErrors.concat(validate1040.errors);
+            if (!validate1041(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
+              vErrors = vErrors === null ? validate1041.errors : vErrors.concat(validate1041.errors);
+              errors = vErrors.length;
+            }
+          }
+        } else {
+          const err3 = { instancePath: instancePath + "/items", schemaPath: "#/anyOf/1/properties/items/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+          if (vErrors === null) {
+            vErrors = [err3];
+          } else {
+            vErrors.push(err3);
+          }
+          errors++;
+        }
+      }
+      if (data.op !== undefined && func0.call(data, "op")) {
+        let data2 = data.op;
+        if (typeof data2 !== "string") {
+          const err4 = { instancePath: instancePath + "/op", schemaPath: "#/anyOf/1/properties/op/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+          if (vErrors === null) {
+            vErrors = [err4];
+          } else {
+            vErrors.push(err4);
+          }
+          errors++;
+        }
+        if (!(data2 === "and" || data2 === "or")) {
+          const err5 = { instancePath: instancePath + "/op", schemaPath: "#/anyOf/1/properties/op/enum", keyword: "enum", params: { allowedValues: schema798.anyOf[1].properties.op.enum }, message: "must be equal to one of the allowed values" };
+          if (vErrors === null) {
+            vErrors = [err5];
+          } else {
+            vErrors.push(err5);
+          }
+          errors++;
+        }
+      }
+    } else {
+      const err6 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+      if (vErrors === null) {
+        vErrors = [err6];
+      } else {
+        vErrors.push(err6);
+      }
+      errors++;
+    }
+    var _valid0 = _errs2 === errors;
+    valid0 = valid0 || _valid0;
+  }
+  if (!valid0) {
+    const err7 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+    if (vErrors === null) {
+      vErrors = [err7];
+    } else {
+      vErrors.push(err7);
+    }
+    errors++;
+  } else {
+    errors = _errs0;
+    if (vErrors !== null) {
+      if (_errs0) {
+        vErrors.length = _errs0;
+      } else {
+        vErrors = null;
+      }
+    }
+  }
+  validate1039.errors = vErrors;
+  return errors === 0;
+}
+function validate1037(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+  let vErrors = null;
+  let errors = 0;
+  const _errs0 = errors;
+  let valid0 = false;
+  const _errs1 = errors;
+  if (!validate1024(data, { instancePath, parentData, parentDataProperty, rootData })) {
+    vErrors = vErrors === null ? validate1024.errors : vErrors.concat(validate1024.errors);
+    errors = vErrors.length;
+  }
+  var _valid0 = _errs1 === errors;
+  valid0 = valid0 || _valid0;
+  if (!valid0) {
+    const _errs2 = errors;
+    if (data && typeof data == "object" && !Array.isArray(data)) {
+      if (data.op === undefined || !func0.call(data, "op")) {
+        const err0 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "op" }, message: "must have required property '" + "op" + "'" };
+        if (vErrors === null) {
+          vErrors = [err0];
+        } else {
+          vErrors.push(err0);
+        }
+        errors++;
+      }
+      if (data.items === undefined || !func0.call(data, "items")) {
+        const err1 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "items" }, message: "must have required property '" + "items" + "'" };
+        if (vErrors === null) {
+          vErrors = [err1];
+        } else {
+          vErrors.push(err1);
+        }
+        errors++;
+      }
+      for (const key0 of Object.keys(data)) {
+        if (!(key0 === "items" || key0 === "op")) {
+          const err2 = { instancePath, schemaPath: "#/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
+          if (vErrors === null) {
+            vErrors = [err2];
+          } else {
+            vErrors.push(err2);
+          }
+          errors++;
+        }
+      }
+      if (data.items !== undefined && func0.call(data, "items")) {
+        let data0 = data.items;
+        if (Array.isArray(data0)) {
+          const len0 = data0.length;
+          for (let i0 = 0;i0 < len0; i0++) {
+            if (!validate1039(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
+              vErrors = vErrors === null ? validate1039.errors : vErrors.concat(validate1039.errors);
               errors = vErrors.length;
             }
           }
@@ -434771,17 +435033,17 @@ function validate1038(data, { instancePath = "", parentData, parentDataProperty,
       }
     }
   }
-  validate1038.errors = vErrors;
+  validate1037.errors = vErrors;
   return errors === 0;
 }
-function validate1036(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate1035(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   const _errs0 = errors;
   let valid0 = false;
   const _errs1 = errors;
-  if (!validate1023(data, { instancePath, parentData, parentDataProperty, rootData })) {
-    vErrors = vErrors === null ? validate1023.errors : vErrors.concat(validate1023.errors);
+  if (!validate1024(data, { instancePath, parentData, parentDataProperty, rootData })) {
+    vErrors = vErrors === null ? validate1024.errors : vErrors.concat(validate1024.errors);
     errors = vErrors.length;
   }
   var _valid0 = _errs1 === errors;
@@ -434823,8 +435085,8 @@ function validate1036(data, { instancePath = "", parentData, parentDataProperty,
         if (Array.isArray(data0)) {
           const len0 = data0.length;
           for (let i0 = 0;i0 < len0; i0++) {
-            if (!validate1038(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
-              vErrors = vErrors === null ? validate1038.errors : vErrors.concat(validate1038.errors);
+            if (!validate1037(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
+              vErrors = vErrors === null ? validate1037.errors : vErrors.concat(validate1037.errors);
               errors = vErrors.length;
             }
           }
@@ -434889,17 +435151,17 @@ function validate1036(data, { instancePath = "", parentData, parentDataProperty,
       }
     }
   }
-  validate1036.errors = vErrors;
+  validate1035.errors = vErrors;
   return errors === 0;
 }
-function validate1034(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate1033(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   const _errs0 = errors;
   let valid0 = false;
   const _errs1 = errors;
-  if (!validate1023(data, { instancePath, parentData, parentDataProperty, rootData })) {
-    vErrors = vErrors === null ? validate1023.errors : vErrors.concat(validate1023.errors);
+  if (!validate1024(data, { instancePath, parentData, parentDataProperty, rootData })) {
+    vErrors = vErrors === null ? validate1024.errors : vErrors.concat(validate1024.errors);
     errors = vErrors.length;
   }
   var _valid0 = _errs1 === errors;
@@ -434941,8 +435203,8 @@ function validate1034(data, { instancePath = "", parentData, parentDataProperty,
         if (Array.isArray(data0)) {
           const len0 = data0.length;
           for (let i0 = 0;i0 < len0; i0++) {
-            if (!validate1036(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
-              vErrors = vErrors === null ? validate1036.errors : vErrors.concat(validate1036.errors);
+            if (!validate1035(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
+              vErrors = vErrors === null ? validate1035.errors : vErrors.concat(validate1035.errors);
               errors = vErrors.length;
             }
           }
@@ -435007,17 +435269,17 @@ function validate1034(data, { instancePath = "", parentData, parentDataProperty,
       }
     }
   }
-  validate1034.errors = vErrors;
+  validate1033.errors = vErrors;
   return errors === 0;
 }
-function validate1032(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate1031(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   const _errs0 = errors;
   let valid0 = false;
   const _errs1 = errors;
-  if (!validate1023(data, { instancePath, parentData, parentDataProperty, rootData })) {
-    vErrors = vErrors === null ? validate1023.errors : vErrors.concat(validate1023.errors);
+  if (!validate1024(data, { instancePath, parentData, parentDataProperty, rootData })) {
+    vErrors = vErrors === null ? validate1024.errors : vErrors.concat(validate1024.errors);
     errors = vErrors.length;
   }
   var _valid0 = _errs1 === errors;
@@ -435059,8 +435321,8 @@ function validate1032(data, { instancePath = "", parentData, parentDataProperty,
         if (Array.isArray(data0)) {
           const len0 = data0.length;
           for (let i0 = 0;i0 < len0; i0++) {
-            if (!validate1034(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
-              vErrors = vErrors === null ? validate1034.errors : vErrors.concat(validate1034.errors);
+            if (!validate1033(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
+              vErrors = vErrors === null ? validate1033.errors : vErrors.concat(validate1033.errors);
               errors = vErrors.length;
             }
           }
@@ -435125,17 +435387,17 @@ function validate1032(data, { instancePath = "", parentData, parentDataProperty,
       }
     }
   }
-  validate1032.errors = vErrors;
+  validate1031.errors = vErrors;
   return errors === 0;
 }
-function validate1030(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate1029(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   const _errs0 = errors;
   let valid0 = false;
   const _errs1 = errors;
-  if (!validate1023(data, { instancePath, parentData, parentDataProperty, rootData })) {
-    vErrors = vErrors === null ? validate1023.errors : vErrors.concat(validate1023.errors);
+  if (!validate1024(data, { instancePath, parentData, parentDataProperty, rootData })) {
+    vErrors = vErrors === null ? validate1024.errors : vErrors.concat(validate1024.errors);
     errors = vErrors.length;
   }
   var _valid0 = _errs1 === errors;
@@ -435177,8 +435439,8 @@ function validate1030(data, { instancePath = "", parentData, parentDataProperty,
         if (Array.isArray(data0)) {
           const len0 = data0.length;
           for (let i0 = 0;i0 < len0; i0++) {
-            if (!validate1032(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
-              vErrors = vErrors === null ? validate1032.errors : vErrors.concat(validate1032.errors);
+            if (!validate1031(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
+              vErrors = vErrors === null ? validate1031.errors : vErrors.concat(validate1031.errors);
               errors = vErrors.length;
             }
           }
@@ -435243,17 +435505,17 @@ function validate1030(data, { instancePath = "", parentData, parentDataProperty,
       }
     }
   }
-  validate1030.errors = vErrors;
+  validate1029.errors = vErrors;
   return errors === 0;
 }
-function validate1028(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate1027(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   const _errs0 = errors;
   let valid0 = false;
   const _errs1 = errors;
-  if (!validate1023(data, { instancePath, parentData, parentDataProperty, rootData })) {
-    vErrors = vErrors === null ? validate1023.errors : vErrors.concat(validate1023.errors);
+  if (!validate1024(data, { instancePath, parentData, parentDataProperty, rootData })) {
+    vErrors = vErrors === null ? validate1024.errors : vErrors.concat(validate1024.errors);
     errors = vErrors.length;
   }
   var _valid0 = _errs1 === errors;
@@ -435295,8 +435557,8 @@ function validate1028(data, { instancePath = "", parentData, parentDataProperty,
         if (Array.isArray(data0)) {
           const len0 = data0.length;
           for (let i0 = 0;i0 < len0; i0++) {
-            if (!validate1030(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
-              vErrors = vErrors === null ? validate1030.errors : vErrors.concat(validate1030.errors);
+            if (!validate1029(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
+              vErrors = vErrors === null ? validate1029.errors : vErrors.concat(validate1029.errors);
               errors = vErrors.length;
             }
           }
@@ -435361,17 +435623,17 @@ function validate1028(data, { instancePath = "", parentData, parentDataProperty,
       }
     }
   }
-  validate1028.errors = vErrors;
+  validate1027.errors = vErrors;
   return errors === 0;
 }
-function validate1026(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate1023(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   const _errs0 = errors;
   let valid0 = false;
   const _errs1 = errors;
-  if (!validate1023(data, { instancePath, parentData, parentDataProperty, rootData })) {
-    vErrors = vErrors === null ? validate1023.errors : vErrors.concat(validate1023.errors);
+  if (!validate1024(data, { instancePath, parentData, parentDataProperty, rootData })) {
+    vErrors = vErrors === null ? validate1024.errors : vErrors.concat(validate1024.errors);
     errors = vErrors.length;
   }
   var _valid0 = _errs1 === errors;
@@ -435413,8 +435675,8 @@ function validate1026(data, { instancePath = "", parentData, parentDataProperty,
         if (Array.isArray(data0)) {
           const len0 = data0.length;
           for (let i0 = 0;i0 < len0; i0++) {
-            if (!validate1028(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
-              vErrors = vErrors === null ? validate1028.errors : vErrors.concat(validate1028.errors);
+            if (!validate1027(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
+              vErrors = vErrors === null ? validate1027.errors : vErrors.concat(validate1027.errors);
               errors = vErrors.length;
             }
           }
@@ -435440,7 +435702,7 @@ function validate1026(data, { instancePath = "", parentData, parentDataProperty,
           errors++;
         }
         if (!(data2 === "and" || data2 === "or")) {
-          const err5 = { instancePath: instancePath + "/op", schemaPath: "#/anyOf/1/properties/op/enum", keyword: "enum", params: { allowedValues: schema791.anyOf[1].properties.op.enum }, message: "must be equal to one of the allowed values" };
+          const err5 = { instancePath: instancePath + "/op", schemaPath: "#/anyOf/1/properties/op/enum", keyword: "enum", params: { allowedValues: schema790.anyOf[1].properties.op.enum }, message: "must be equal to one of the allowed values" };
           if (vErrors === null) {
             vErrors = [err5];
           } else {
@@ -435479,128 +435741,10 @@ function validate1026(data, { instancePath = "", parentData, parentDataProperty,
       }
     }
   }
-  validate1026.errors = vErrors;
+  validate1023.errors = vErrors;
   return errors === 0;
 }
 function validate1022(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
-  let vErrors = null;
-  let errors = 0;
-  const _errs0 = errors;
-  let valid0 = false;
-  const _errs1 = errors;
-  if (!validate1023(data, { instancePath, parentData, parentDataProperty, rootData })) {
-    vErrors = vErrors === null ? validate1023.errors : vErrors.concat(validate1023.errors);
-    errors = vErrors.length;
-  }
-  var _valid0 = _errs1 === errors;
-  valid0 = valid0 || _valid0;
-  if (!valid0) {
-    const _errs2 = errors;
-    if (data && typeof data == "object" && !Array.isArray(data)) {
-      if (data.op === undefined || !func0.call(data, "op")) {
-        const err0 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "op" }, message: "must have required property '" + "op" + "'" };
-        if (vErrors === null) {
-          vErrors = [err0];
-        } else {
-          vErrors.push(err0);
-        }
-        errors++;
-      }
-      if (data.items === undefined || !func0.call(data, "items")) {
-        const err1 = { instancePath, schemaPath: "#/anyOf/1/required", keyword: "required", params: { missingProperty: "items" }, message: "must have required property '" + "items" + "'" };
-        if (vErrors === null) {
-          vErrors = [err1];
-        } else {
-          vErrors.push(err1);
-        }
-        errors++;
-      }
-      for (const key0 of Object.keys(data)) {
-        if (!(key0 === "items" || key0 === "op")) {
-          const err2 = { instancePath, schemaPath: "#/anyOf/1/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
-          if (vErrors === null) {
-            vErrors = [err2];
-          } else {
-            vErrors.push(err2);
-          }
-          errors++;
-        }
-      }
-      if (data.items !== undefined && func0.call(data, "items")) {
-        let data0 = data.items;
-        if (Array.isArray(data0)) {
-          const len0 = data0.length;
-          for (let i0 = 0;i0 < len0; i0++) {
-            if (!validate1026(data0[i0], { instancePath: instancePath + "/items/" + i0, parentData: data0, parentDataProperty: i0, rootData })) {
-              vErrors = vErrors === null ? validate1026.errors : vErrors.concat(validate1026.errors);
-              errors = vErrors.length;
-            }
-          }
-        } else {
-          const err3 = { instancePath: instancePath + "/items", schemaPath: "#/anyOf/1/properties/items/type", keyword: "type", params: { type: "array" }, message: "must be array" };
-          if (vErrors === null) {
-            vErrors = [err3];
-          } else {
-            vErrors.push(err3);
-          }
-          errors++;
-        }
-      }
-      if (data.op !== undefined && func0.call(data, "op")) {
-        let data2 = data.op;
-        if (typeof data2 !== "string") {
-          const err4 = { instancePath: instancePath + "/op", schemaPath: "#/anyOf/1/properties/op/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-          if (vErrors === null) {
-            vErrors = [err4];
-          } else {
-            vErrors.push(err4);
-          }
-          errors++;
-        }
-        if (!(data2 === "and" || data2 === "or")) {
-          const err5 = { instancePath: instancePath + "/op", schemaPath: "#/anyOf/1/properties/op/enum", keyword: "enum", params: { allowedValues: schema789.anyOf[1].properties.op.enum }, message: "must be equal to one of the allowed values" };
-          if (vErrors === null) {
-            vErrors = [err5];
-          } else {
-            vErrors.push(err5);
-          }
-          errors++;
-        }
-      }
-    } else {
-      const err6 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-      if (vErrors === null) {
-        vErrors = [err6];
-      } else {
-        vErrors.push(err6);
-      }
-      errors++;
-    }
-    var _valid0 = _errs2 === errors;
-    valid0 = valid0 || _valid0;
-  }
-  if (!valid0) {
-    const err7 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-    if (vErrors === null) {
-      vErrors = [err7];
-    } else {
-      vErrors.push(err7);
-    }
-    errors++;
-  } else {
-    errors = _errs0;
-    if (vErrors !== null) {
-      if (_errs0) {
-        vErrors.length = _errs0;
-      } else {
-        vErrors = null;
-      }
-    }
-  }
-  validate1022.errors = vErrors;
-  return errors === 0;
-}
-function validate1021(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -435723,7 +435867,7 @@ function validate1021(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data4 === "in" || data4 === "out")) {
-            const err11 = { instancePath: instancePath + "/relationScope/direction", schemaPath: "#/properties/relationScope/properties/direction/enum", keyword: "enum", params: { allowedValues: schema788.properties.relationScope.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+            const err11 = { instancePath: instancePath + "/relationScope/direction", schemaPath: "#/properties/relationScope/properties/direction/enum", keyword: "enum", params: { allowedValues: schema789.properties.relationScope.properties.direction.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err11];
             } else {
@@ -435923,7 +436067,7 @@ function validate1021(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data13 === "normal" || data13 === "compact")) {
-            const err29 = { instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/enum", keyword: "enum", params: { allowedValues: schema788.properties.settings.properties.density.enum }, message: "must be equal to one of the allowed values" };
+            const err29 = { instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/enum", keyword: "enum", params: { allowedValues: schema789.properties.settings.properties.density.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err29];
             } else {
@@ -435944,7 +436088,7 @@ function validate1021(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data14 === "table" || data14 === "board" || data14 === "tree")) {
-            const err31 = { instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/enum", keyword: "enum", params: { allowedValues: schema788.properties.settings.properties.display.enum }, message: "must be equal to one of the allowed values" };
+            const err31 = { instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/enum", keyword: "enum", params: { allowedValues: schema789.properties.settings.properties.display.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err31];
             } else {
@@ -435954,8 +436098,8 @@ function validate1021(data, { instancePath = "", parentData, parentDataProperty,
           }
         }
         if (data10.filter !== undefined && func0.call(data10, "filter")) {
-          if (!validate1022(data10.filter, { instancePath: instancePath + "/settings/filter", parentData: data10, parentDataProperty: "filter", rootData })) {
-            vErrors = vErrors === null ? validate1022.errors : vErrors.concat(validate1022.errors);
+          if (!validate1023(data10.filter, { instancePath: instancePath + "/settings/filter", parentData: data10, parentDataProperty: "filter", rootData })) {
+            vErrors = vErrors === null ? validate1023.errors : vErrors.concat(validate1023.errors);
             errors = vErrors.length;
           }
         }
@@ -436061,7 +436205,7 @@ function validate1021(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data20 === "asc" || data20 === "desc")) {
-                const err41 = { instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema788.properties.settings.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+                const err41 = { instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema789.properties.settings.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err41];
                 } else {
@@ -436121,11 +436265,11 @@ function validate1021(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1021.errors = vErrors;
+  validate1022.errors = vErrors;
   return errors === 0;
 }
-var validator710 = validate1052;
-function validate1052(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator711 = validate1053;
+function validate1053(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -436171,12 +436315,12 @@ function validate1052(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1052.errors = vErrors;
+  validate1053.errors = vErrors;
   return errors === 0;
 }
-var validator711 = validate1053;
-var schema800 = { additionalProperties: false, properties: { contextRef: { additionalProperties: false, properties: { entityKind: { pattern: "\\S", type: "string" }, id: { pattern: "\\S", type: "string" } }, required: ["entityKind", "id"], type: "object" }, id: { pattern: "\\S", type: "string" }, limit: { type: "integer" }, offset: { type: "integer" }, relationScope: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, origin: { additionalProperties: false, properties: { entityKind: { pattern: "\\S", type: "string" }, id: { pattern: "\\S", type: "string" } }, required: ["entityKind", "id"], type: "object" } }, required: ["origin", "key", "direction"], type: "object" }, search: { type: "string" }, settings: { additionalProperties: false, properties: { columns: { items: { pattern: "\\S", type: "string" }, type: "array" }, density: { enum: ["normal", "compact"], type: "string" }, display: { enum: ["table", "board", "tree"], type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/82" }, groupBy: { pattern: "\\S", type: "string" }, hiddenColumns: { items: { pattern: "\\S", type: "string" }, type: "array" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" } }, type: "object" } }, required: ["id"], type: "object" };
-function validate1053(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator712 = validate1054;
+var schema801 = { additionalProperties: false, properties: { contextRef: { additionalProperties: false, properties: { entityKind: { pattern: "\\S", type: "string" }, id: { pattern: "\\S", type: "string" } }, required: ["entityKind", "id"], type: "object" }, id: { pattern: "\\S", type: "string" }, limit: { type: "integer" }, offset: { type: "integer" }, relationScope: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, origin: { additionalProperties: false, properties: { entityKind: { pattern: "\\S", type: "string" }, id: { pattern: "\\S", type: "string" } }, required: ["entityKind", "id"], type: "object" } }, required: ["origin", "key", "direction"], type: "object" }, search: { type: "string" }, settings: { additionalProperties: false, properties: { columns: { items: { pattern: "\\S", type: "string" }, type: "array" }, density: { enum: ["normal", "compact"], type: "string" }, display: { enum: ["table", "board", "tree"], type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/82" }, groupBy: { pattern: "\\S", type: "string" }, hiddenColumns: { items: { pattern: "\\S", type: "string" }, type: "array" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" } }, type: "object" } }, required: ["id"], type: "object" };
+function validate1054(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -436385,7 +436529,7 @@ function validate1053(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data7 === "in" || data7 === "out")) {
-            const err19 = { instancePath: instancePath + "/relationScope/direction", schemaPath: "#/properties/relationScope/properties/direction/enum", keyword: "enum", params: { allowedValues: schema800.properties.relationScope.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+            const err19 = { instancePath: instancePath + "/relationScope/direction", schemaPath: "#/properties/relationScope/properties/direction/enum", keyword: "enum", params: { allowedValues: schema801.properties.relationScope.properties.direction.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err19];
             } else {
@@ -436585,7 +436729,7 @@ function validate1053(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data16 === "normal" || data16 === "compact")) {
-            const err37 = { instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/enum", keyword: "enum", params: { allowedValues: schema800.properties.settings.properties.density.enum }, message: "must be equal to one of the allowed values" };
+            const err37 = { instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/enum", keyword: "enum", params: { allowedValues: schema801.properties.settings.properties.density.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err37];
             } else {
@@ -436606,7 +436750,7 @@ function validate1053(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data17 === "table" || data17 === "board" || data17 === "tree")) {
-            const err39 = { instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/enum", keyword: "enum", params: { allowedValues: schema800.properties.settings.properties.display.enum }, message: "must be equal to one of the allowed values" };
+            const err39 = { instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/enum", keyword: "enum", params: { allowedValues: schema801.properties.settings.properties.display.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err39];
             } else {
@@ -436616,8 +436760,8 @@ function validate1053(data, { instancePath = "", parentData, parentDataProperty,
           }
         }
         if (data13.filter !== undefined && func0.call(data13, "filter")) {
-          if (!validate1022(data13.filter, { instancePath: instancePath + "/settings/filter", parentData: data13, parentDataProperty: "filter", rootData })) {
-            vErrors = vErrors === null ? validate1022.errors : vErrors.concat(validate1022.errors);
+          if (!validate1023(data13.filter, { instancePath: instancePath + "/settings/filter", parentData: data13, parentDataProperty: "filter", rootData })) {
+            vErrors = vErrors === null ? validate1023.errors : vErrors.concat(validate1023.errors);
             errors = vErrors.length;
           }
         }
@@ -436723,7 +436867,7 @@ function validate1053(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data23 === "asc" || data23 === "desc")) {
-                const err49 = { instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema800.properties.settings.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+                const err49 = { instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema801.properties.settings.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err49];
                 } else {
@@ -436783,12 +436927,12 @@ function validate1053(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1053.errors = vErrors;
+  validate1054.errors = vErrors;
   return errors === 0;
 }
-var validator712 = validate1055;
-var schema801 = { additionalProperties: false, properties: { direction: { enum: ["out", "in", "both", null], type: ["string", "null"] }, entityId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, includeInactive: { type: ["boolean", "null"] }, relationType: { enum: ["describes", "blocks", "depends_on", "decides", "implements"], type: "string" } }, required: [], type: "object" };
-function validate1055(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator713 = validate1056;
+var schema802 = { additionalProperties: false, properties: { direction: { enum: ["out", "in", "both", null], type: ["string", "null"] }, entityId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, includeInactive: { type: ["boolean", "null"] }, relationType: { enum: ["describes", "blocks", "depends_on", "decides", "implements"], type: "string" } }, required: [], type: "object" };
+function validate1056(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -436806,7 +436950,7 @@ function validate1055(data, { instancePath = "", parentData, parentDataProperty,
     if (data.direction !== undefined && func0.call(data, "direction")) {
       let data0 = data.direction;
       if (typeof data0 !== "string" && data0 !== null) {
-        const err1 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/type", keyword: "type", params: { type: schema801.properties.direction.type }, message: "must be string,null" };
+        const err1 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/type", keyword: "type", params: { type: schema802.properties.direction.type }, message: "must be string,null" };
         if (vErrors === null) {
           vErrors = [err1];
         } else {
@@ -436815,7 +436959,7 @@ function validate1055(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data0 === "out" || data0 === "in" || data0 === "both" || data0 === null)) {
-        const err2 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema801.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+        const err2 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema802.properties.direction.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err2];
         } else {
@@ -436849,7 +436993,7 @@ function validate1055(data, { instancePath = "", parentData, parentDataProperty,
     if (data.includeInactive !== undefined && func0.call(data, "includeInactive")) {
       let data2 = data.includeInactive;
       if (typeof data2 !== "boolean" && data2 !== null) {
-        const err5 = { instancePath: instancePath + "/includeInactive", schemaPath: "#/properties/includeInactive/type", keyword: "type", params: { type: schema801.properties.includeInactive.type }, message: "must be boolean,null" };
+        const err5 = { instancePath: instancePath + "/includeInactive", schemaPath: "#/properties/includeInactive/type", keyword: "type", params: { type: schema802.properties.includeInactive.type }, message: "must be boolean,null" };
         if (vErrors === null) {
           vErrors = [err5];
         } else {
@@ -436870,7 +437014,7 @@ function validate1055(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data3 === "describes" || data3 === "blocks" || data3 === "depends_on" || data3 === "decides" || data3 === "implements")) {
-        const err7 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema801.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err7 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema802.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err7];
         } else {
@@ -436888,12 +437032,12 @@ function validate1055(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1055.errors = vErrors;
+  validate1056.errors = vErrors;
   return errors === 0;
 }
-var validator713 = validate1056;
-var schema802 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["describes", "blocks", "depends_on", "decides", "implements"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
-function validate1056(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator714 = validate1057;
+var schema803 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["describes", "blocks", "depends_on", "decides", "implements"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
+function validate1057(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -436934,7 +437078,7 @@ function validate1056(data, { instancePath = "", parentData, parentDataProperty,
       errors++;
     }
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema802.properties, key0)) {
+      if (!func0.call(schema803.properties, key0)) {
         const err4 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err4];
@@ -437286,7 +437430,7 @@ function validate1056(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data9 === "deterministic" || data9 === "agent")) {
-        const err36 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema802.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+        const err36 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema803.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err36];
         } else {
@@ -437362,7 +437506,7 @@ function validate1056(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data13 === "describes" || data13 === "blocks" || data13 === "depends_on" || data13 === "decides" || data13 === "implements")) {
-        const err43 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema802.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err43 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema803.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err43];
         } else {
@@ -437468,12 +437612,12 @@ function validate1056(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1056.errors = vErrors;
+  validate1057.errors = vErrors;
   return errors === 0;
 }
-var validator714 = validate1057;
-var schema803 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["describes", "blocks", "depends_on", "decides", "implements"], type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["relationType", "fromId", "toId"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
-function validate1057(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator715 = validate1058;
+var schema804 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["describes", "blocks", "depends_on", "decides", "implements"], type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["relationType", "fromId", "toId"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
+function validate1058(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -437568,7 +437712,7 @@ function validate1057(data, { instancePath = "", parentData, parentDataProperty,
               errors++;
             }
             for (const key1 of Object.keys(data1)) {
-              if (!func0.call(schema803.properties.items.items.properties, key1)) {
+              if (!func0.call(schema804.properties.items.items.properties, key1)) {
                 const err9 = { instancePath: instancePath + "/items/" + i0, schemaPath: "#/properties/items/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err9];
@@ -437920,7 +438064,7 @@ function validate1057(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data11 === "deterministic" || data11 === "agent")) {
-                const err41 = { instancePath: instancePath + "/items/" + i0 + "/fillMode", schemaPath: "#/properties/items/items/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema803.properties.items.items.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+                const err41 = { instancePath: instancePath + "/items/" + i0 + "/fillMode", schemaPath: "#/properties/items/items/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema804.properties.items.items.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err41];
                 } else {
@@ -437996,7 +438140,7 @@ function validate1057(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data15 === "describes" || data15 === "blocks" || data15 === "depends_on" || data15 === "decides" || data15 === "implements")) {
-                const err48 = { instancePath: instancePath + "/items/" + i0 + "/relationType", schemaPath: "#/properties/items/items/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema803.properties.items.items.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+                const err48 = { instancePath: instancePath + "/items/" + i0 + "/relationType", schemaPath: "#/properties/items/items/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema804.properties.items.items.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err48];
                 } else {
@@ -438290,12 +438434,12 @@ function validate1057(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1057.errors = vErrors;
+  validate1058.errors = vErrors;
   return errors === 0;
 }
-var validator715 = validate1058;
-var schema804 = { additionalProperties: false, properties: { fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["describes", "blocks", "depends_on", "decides", "implements"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
-function validate1058(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator716 = validate1059;
+var schema805 = { additionalProperties: false, properties: { fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["describes", "blocks", "depends_on", "decides", "implements"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
+function validate1059(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -438380,7 +438524,7 @@ function validate1058(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data1 === "describes" || data1 === "blocks" || data1 === "depends_on" || data1 === "decides" || data1 === "implements")) {
-        const err8 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema804.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err8 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema805.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err8];
         } else {
@@ -438442,12 +438586,12 @@ function validate1058(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1058.errors = vErrors;
+  validate1059.errors = vErrors;
   return errors === 0;
 }
-var validator716 = validate1059;
-var schema805 = { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, content: { pattern: "\\S", type: "string" }, description: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, format: { enum: ["mermaid", "likec4", "archify", "text"], type: "string" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "title", "format", "content"], type: "object" };
-function validate1059(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator717 = validate1060;
+var schema806 = { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, content: { pattern: "\\S", type: "string" }, description: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, format: { enum: ["mermaid", "likec4", "archify", "text"], type: "string" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "title", "format", "content"], type: "object" };
+function validate1060(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -438488,7 +438632,7 @@ function validate1059(data, { instancePath = "", parentData, parentDataProperty,
       errors++;
     }
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema805.properties, key0)) {
+      if (!func0.call(schema806.properties, key0)) {
         const err4 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err4];
@@ -438884,7 +439028,7 @@ function validate1059(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data12 === "deterministic" || data12 === "agent")) {
-        const err40 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema805.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+        const err40 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema806.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err40];
         } else {
@@ -438905,7 +439049,7 @@ function validate1059(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data13 === "mermaid" || data13 === "likec4" || data13 === "archify" || data13 === "text")) {
-        const err42 = { instancePath: instancePath + "/format", schemaPath: "#/properties/format/enum", keyword: "enum", params: { allowedValues: schema805.properties.format.enum }, message: "must be equal to one of the allowed values" };
+        const err42 = { instancePath: instancePath + "/format", schemaPath: "#/properties/format/enum", keyword: "enum", params: { allowedValues: schema806.properties.format.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err42];
         } else {
@@ -439102,12 +439246,12 @@ function validate1059(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1059.errors = vErrors;
+  validate1060.errors = vErrors;
   return errors === 0;
 }
-var validator717 = validate1060;
-var schema806 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, patch: { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, content: { pattern: "\\S", type: "string" }, description: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, format: { enum: ["mermaid", "likec4", "archify", "text"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
-function validate1060(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator718 = validate1061;
+var schema807 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, patch: { additionalProperties: false, properties: { body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, content: { pattern: "\\S", type: "string" }, description: { type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, format: { enum: ["mermaid", "likec4", "archify", "text"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
+function validate1061(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -439207,7 +439351,7 @@ function validate1060(data, { instancePath = "", parentData, parentDataProperty,
       let data2 = data.patch;
       if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
         for (const key1 of Object.keys(data2)) {
-          if (!func0.call(schema806.properties.patch.properties, key1)) {
+          if (!func0.call(schema807.properties.patch.properties, key1)) {
             const err9 = { instancePath: instancePath + "/patch", schemaPath: "#/properties/patch/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err9];
@@ -439603,7 +439747,7 @@ function validate1060(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data15 === "deterministic" || data15 === "agent")) {
-            const err45 = { instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema806.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+            const err45 = { instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema807.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err45];
             } else {
@@ -439624,7 +439768,7 @@ function validate1060(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data16 === "mermaid" || data16 === "likec4" || data16 === "archify" || data16 === "text")) {
-            const err47 = { instancePath: instancePath + "/patch/format", schemaPath: "#/properties/patch/properties/format/enum", keyword: "enum", params: { allowedValues: schema806.properties.patch.properties.format.enum }, message: "must be equal to one of the allowed values" };
+            const err47 = { instancePath: instancePath + "/patch/format", schemaPath: "#/properties/patch/properties/format/enum", keyword: "enum", params: { allowedValues: schema807.properties.patch.properties.format.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err47];
             } else {
@@ -439809,12 +439953,12 @@ function validate1060(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1060.errors = vErrors;
+  validate1061.errors = vErrors;
   return errors === 0;
 }
-var validator718 = validate1061;
-var schema807 = { additionalProperties: false, properties: { filter: { $ref: "https://madarch.invalid/contract-definition/11" }, format: { enum: ["mermaid", "likec4", "archify", "text"], type: "string" }, limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 9007199254740991, minimum: 0, type: "integer" }, relations: { items: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, originId: { pattern: "\\S", type: "string" } }, required: ["originId", "key", "direction"], type: "object" }, type: "array" }, search: { type: "string" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" }, tag: { pattern: "\\S", type: "string" } }, required: [], type: "object" };
-function validate1061(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator719 = validate1062;
+var schema808 = { additionalProperties: false, properties: { filter: { $ref: "https://madarch.invalid/contract-definition/11" }, format: { enum: ["mermaid", "likec4", "archify", "text"], type: "string" }, limit: { maximum: 500, minimum: 1, type: "integer" }, offset: { maximum: 9007199254740991, minimum: 0, type: "integer" }, relations: { items: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, originId: { pattern: "\\S", type: "string" } }, required: ["originId", "key", "direction"], type: "object" }, type: "array" }, search: { type: "string" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" }, tag: { pattern: "\\S", type: "string" } }, required: [], type: "object" };
+function validate1062(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -439847,7 +439991,7 @@ function validate1061(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data1 === "mermaid" || data1 === "likec4" || data1 === "archify" || data1 === "text")) {
-        const err2 = { instancePath: instancePath + "/format", schemaPath: "#/properties/format/enum", keyword: "enum", params: { allowedValues: schema807.properties.format.enum }, message: "must be equal to one of the allowed values" };
+        const err2 = { instancePath: instancePath + "/format", schemaPath: "#/properties/format/enum", keyword: "enum", params: { allowedValues: schema808.properties.format.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err2];
         } else {
@@ -439977,7 +440121,7 @@ function validate1061(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data6 === "in" || data6 === "out")) {
-                const err14 = { instancePath: instancePath + "/relations/" + i0 + "/direction", schemaPath: "#/properties/relations/items/properties/direction/enum", keyword: "enum", params: { allowedValues: schema807.properties.relations.items.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+                const err14 = { instancePath: instancePath + "/relations/" + i0 + "/direction", schemaPath: "#/properties/relations/items/properties/direction/enum", keyword: "enum", params: { allowedValues: schema808.properties.relations.items.properties.direction.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err14];
                 } else {
@@ -440105,7 +440249,7 @@ function validate1061(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data11 === "asc" || data11 === "desc")) {
-            const err26 = { instancePath: instancePath + "/sort/direction", schemaPath: "#/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema807.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+            const err26 = { instancePath: instancePath + "/sort/direction", schemaPath: "#/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema808.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err26];
             } else {
@@ -440177,11 +440321,11 @@ function validate1061(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1061.errors = vErrors;
+  validate1062.errors = vErrors;
   return errors === 0;
 }
-var validator719 = validate1063;
-function validate1063(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator720 = validate1064;
+function validate1064(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -440300,12 +440444,12 @@ function validate1063(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1063.errors = vErrors;
+  validate1064.errors = vErrors;
   return errors === 0;
 }
-var validator720 = validate1064;
-var schema809 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { type: "string" }, isDefault: { type: "boolean" }, key: { type: "string" }, requestId: { type: "string" }, settings: { additionalProperties: false, properties: { columns: { items: { pattern: "\\S", type: "string" }, type: "array" }, density: { enum: ["normal", "compact"], type: "string" }, display: { enum: ["table", "board", "tree"], type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/82" }, groupBy: { pattern: "\\S", type: "string" }, hiddenColumns: { items: { pattern: "\\S", type: "string" }, type: "array" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" } }, type: "object" }, source: { additionalProperties: false, properties: { entityKind: { pattern: "\\S", type: "string" }, id: { pattern: "\\S", type: "string" } }, required: ["entityKind", "id"], type: "object" }, title: { pattern: "\\S", type: "string" } }, required: ["source", "title", "settings"], type: "object" };
-function validate1064(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator721 = validate1065;
+var schema810 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { type: "string" }, isDefault: { type: "boolean" }, key: { type: "string" }, requestId: { type: "string" }, settings: { additionalProperties: false, properties: { columns: { items: { pattern: "\\S", type: "string" }, type: "array" }, density: { enum: ["normal", "compact"], type: "string" }, display: { enum: ["table", "board", "tree"], type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/82" }, groupBy: { pattern: "\\S", type: "string" }, hiddenColumns: { items: { pattern: "\\S", type: "string" }, type: "array" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" } }, type: "object" }, source: { additionalProperties: false, properties: { entityKind: { pattern: "\\S", type: "string" }, id: { pattern: "\\S", type: "string" } }, required: ["entityKind", "id"], type: "object" }, title: { pattern: "\\S", type: "string" } }, required: ["source", "title", "settings"], type: "object" };
+function validate1065(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -440485,7 +440629,7 @@ function validate1064(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data8 === "normal" || data8 === "compact")) {
-            const err16 = { instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/enum", keyword: "enum", params: { allowedValues: schema809.properties.settings.properties.density.enum }, message: "must be equal to one of the allowed values" };
+            const err16 = { instancePath: instancePath + "/settings/density", schemaPath: "#/properties/settings/properties/density/enum", keyword: "enum", params: { allowedValues: schema810.properties.settings.properties.density.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err16];
             } else {
@@ -440506,7 +440650,7 @@ function validate1064(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data9 === "table" || data9 === "board" || data9 === "tree")) {
-            const err18 = { instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/enum", keyword: "enum", params: { allowedValues: schema809.properties.settings.properties.display.enum }, message: "must be equal to one of the allowed values" };
+            const err18 = { instancePath: instancePath + "/settings/display", schemaPath: "#/properties/settings/properties/display/enum", keyword: "enum", params: { allowedValues: schema810.properties.settings.properties.display.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err18];
             } else {
@@ -440516,8 +440660,8 @@ function validate1064(data, { instancePath = "", parentData, parentDataProperty,
           }
         }
         if (data5.filter !== undefined && func0.call(data5, "filter")) {
-          if (!validate1022(data5.filter, { instancePath: instancePath + "/settings/filter", parentData: data5, parentDataProperty: "filter", rootData })) {
-            vErrors = vErrors === null ? validate1022.errors : vErrors.concat(validate1022.errors);
+          if (!validate1023(data5.filter, { instancePath: instancePath + "/settings/filter", parentData: data5, parentDataProperty: "filter", rootData })) {
+            vErrors = vErrors === null ? validate1023.errors : vErrors.concat(validate1023.errors);
             errors = vErrors.length;
           }
         }
@@ -440623,7 +440767,7 @@ function validate1064(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data15 === "asc" || data15 === "desc")) {
-                const err28 = { instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema809.properties.settings.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+                const err28 = { instancePath: instancePath + "/settings/sort/direction", schemaPath: "#/properties/settings/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema810.properties.settings.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err28];
                 } else {
@@ -440791,11 +440935,11 @@ function validate1064(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1064.errors = vErrors;
+  validate1065.errors = vErrors;
   return errors === 0;
 }
-var validator721 = validate1066;
-function validate1066(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator722 = validate1067;
+function validate1067(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -440960,11 +441104,11 @@ function validate1066(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1066.errors = vErrors;
+  validate1067.errors = vErrors;
   return errors === 0;
 }
-var validator722 = validate1067;
-function validate1067(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator723 = validate1068;
+function validate1068(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -441109,11 +441253,11 @@ function validate1067(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1067.errors = vErrors;
+  validate1068.errors = vErrors;
   return errors === 0;
 }
-var validator723 = validate1068;
-function validate1068(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator724 = validate1069;
+function validate1069(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -441179,12 +441323,12 @@ function validate1068(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1068.errors = vErrors;
+  validate1069.errors = vErrors;
   return errors === 0;
 }
-var validator724 = validate1069;
-var schema813 = { additionalProperties: false, properties: { availability: { enum: ["available", "changed", "unavailable", "missing"], type: "string" }, commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, reason: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, sourceId: { pattern: "\\S", type: "string" } }, required: ["sourceId", "requestId"], type: "object" };
-function validate1069(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator725 = validate1070;
+var schema814 = { additionalProperties: false, properties: { availability: { enum: ["available", "changed", "unavailable", "missing"], type: "string" }, commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, reason: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, sourceId: { pattern: "\\S", type: "string" } }, required: ["sourceId", "requestId"], type: "object" };
+function validate1070(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -441229,7 +441373,7 @@ function validate1069(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data0 === "available" || data0 === "changed" || data0 === "unavailable" || data0 === "missing")) {
-        const err4 = { instancePath: instancePath + "/availability", schemaPath: "#/properties/availability/enum", keyword: "enum", params: { allowedValues: schema813.properties.availability.enum }, message: "must be equal to one of the allowed values" };
+        const err4 = { instancePath: instancePath + "/availability", schemaPath: "#/properties/availability/enum", keyword: "enum", params: { allowedValues: schema814.properties.availability.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err4];
         } else {
@@ -441357,12 +441501,12 @@ function validate1069(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1069.errors = vErrors;
+  validate1070.errors = vErrors;
   return errors === 0;
 }
-var validator725 = validate1070;
-var schema814 = { additionalProperties: false, properties: { checks: { items: { additionalProperties: false, properties: { digest: { anyOf: [{ pattern: "\\S", type: "string" }, { type: "null" }] }, edgeId: { pattern: "\\S", type: "string" }, outcome: { enum: ["unchanged", "changed", "missing", "unavailable"], type: "string" }, reason: { pattern: "\\S", type: "string" }, statementId: { pattern: "\\S", type: "string" } }, required: ["outcome"], type: "object" }, minItems: 1, type: "array" }, commitSha: { pattern: "\\S", type: "string" }, reason: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, sourceId: { pattern: "\\S", type: "string" } }, required: ["sourceId", "requestId", "checks"], type: "object" };
-function validate1070(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator726 = validate1071;
+var schema815 = { additionalProperties: false, properties: { checks: { items: { additionalProperties: false, properties: { digest: { anyOf: [{ pattern: "\\S", type: "string" }, { type: "null" }] }, edgeId: { pattern: "\\S", type: "string" }, outcome: { enum: ["unchanged", "changed", "missing", "unavailable"], type: "string" }, reason: { pattern: "\\S", type: "string" }, statementId: { pattern: "\\S", type: "string" } }, required: ["outcome"], type: "object" }, minItems: 1, type: "array" }, commitSha: { pattern: "\\S", type: "string" }, reason: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, sourceId: { pattern: "\\S", type: "string" } }, required: ["sourceId", "requestId", "checks"], type: "object" };
+function validate1071(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -441533,7 +441677,7 @@ function validate1070(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data4 === "unchanged" || data4 === "changed" || data4 === "missing" || data4 === "unavailable")) {
-                const err14 = { instancePath: instancePath + "/checks/" + i0 + "/outcome", schemaPath: "#/properties/checks/items/properties/outcome/enum", keyword: "enum", params: { allowedValues: schema814.properties.checks.items.properties.outcome.enum }, message: "must be equal to one of the allowed values" };
+                const err14 = { instancePath: instancePath + "/checks/" + i0 + "/outcome", schemaPath: "#/properties/checks/items/properties/outcome/enum", keyword: "enum", params: { allowedValues: schema815.properties.checks.items.properties.outcome.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err14];
                 } else {
@@ -441703,12 +441847,12 @@ function validate1070(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1070.errors = vErrors;
+  validate1071.errors = vErrors;
   return errors === 0;
 }
-var validator726 = validate1071;
-var schema815 = { additionalProperties: false, properties: { expectedApproval: { additionalProperties: false, properties: { entityId: { pattern: "\\S", type: "string" }, fragmentDigest: { pattern: "\\S", type: "string" }, fragmentField: { pattern: "\\S", type: "string" }, fragmentId: { pattern: "\\S", type: "string" }, sourceDigest: { pattern: "\\S", type: "string" }, sourceId: { pattern: "\\S", type: "string" }, sourceLocator: { pattern: "\\S", type: "string" }, statementVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" } }, required: ["sourceId", "sourceLocator", "sourceDigest", "statementVersion"], type: "object" }, expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "\\S", type: "string" }, patch: { additionalProperties: false, properties: { acceptance: { enum: ["proposed", "accepted", "rejected", "needs-review"], type: "string" }, author: { type: "string" }, authorKind: { enum: ["agent", "person"], type: "string" }, availability: { enum: ["available", "changed", "unavailable", "missing"], type: "string" }, commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fragmentDigest: { type: ["string", "null"] }, fragmentField: { type: ["string", "null"] }, fragmentId: { type: ["string", "null"] }, fragmentRefs: { type: ["string", "null"] }, fragmentStepId: { type: ["string", "null"] }, freshness: { enum: ["fresh", "stale"], type: "string" }, language: { type: "string" }, order: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, page: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, section: { type: ["string", "null"] }, staleReason: { type: ["string", "null"] }, support: { enum: ["supported", "unsupported", "unknown", "unverified", "orphan"], type: "string" }, text: { type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
-function validate1071(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator727 = validate1072;
+var schema816 = { additionalProperties: false, properties: { expectedApproval: { additionalProperties: false, properties: { entityId: { pattern: "\\S", type: "string" }, fragmentDigest: { pattern: "\\S", type: "string" }, fragmentField: { pattern: "\\S", type: "string" }, fragmentId: { pattern: "\\S", type: "string" }, sourceDigest: { pattern: "\\S", type: "string" }, sourceId: { pattern: "\\S", type: "string" }, sourceLocator: { pattern: "\\S", type: "string" }, statementVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" } }, required: ["sourceId", "sourceLocator", "sourceDigest", "statementVersion"], type: "object" }, expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "\\S", type: "string" }, patch: { additionalProperties: false, properties: { acceptance: { enum: ["proposed", "accepted", "rejected", "needs-review"], type: "string" }, author: { type: "string" }, authorKind: { enum: ["agent", "person"], type: "string" }, availability: { enum: ["available", "changed", "unavailable", "missing"], type: "string" }, commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fragmentDigest: { type: ["string", "null"] }, fragmentField: { type: ["string", "null"] }, fragmentId: { type: ["string", "null"] }, fragmentRefs: { type: ["string", "null"] }, fragmentStepId: { type: ["string", "null"] }, freshness: { enum: ["fresh", "stale"], type: "string" }, language: { type: "string" }, order: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, page: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, section: { type: ["string", "null"] }, staleReason: { type: ["string", "null"] }, support: { enum: ["supported", "unsupported", "unknown", "unverified", "orphan"], type: "string" }, text: { type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
+function validate1072(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -442054,7 +442198,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
       let data11 = data.patch;
       if (data11 && typeof data11 == "object" && !Array.isArray(data11)) {
         for (const key2 of Object.keys(data11)) {
-          if (!func0.call(schema815.properties.patch.properties, key2)) {
+          if (!func0.call(schema816.properties.patch.properties, key2)) {
             const err32 = { instancePath: instancePath + "/patch", schemaPath: "#/properties/patch/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err32];
@@ -442076,7 +442220,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data12 === "proposed" || data12 === "accepted" || data12 === "rejected" || data12 === "needs-review")) {
-            const err34 = { instancePath: instancePath + "/patch/acceptance", schemaPath: "#/properties/patch/properties/acceptance/enum", keyword: "enum", params: { allowedValues: schema815.properties.patch.properties.acceptance.enum }, message: "must be equal to one of the allowed values" };
+            const err34 = { instancePath: instancePath + "/patch/acceptance", schemaPath: "#/properties/patch/properties/acceptance/enum", keyword: "enum", params: { allowedValues: schema816.properties.patch.properties.acceptance.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err34];
             } else {
@@ -442108,7 +442252,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data14 === "agent" || data14 === "person")) {
-            const err37 = { instancePath: instancePath + "/patch/authorKind", schemaPath: "#/properties/patch/properties/authorKind/enum", keyword: "enum", params: { allowedValues: schema815.properties.patch.properties.authorKind.enum }, message: "must be equal to one of the allowed values" };
+            const err37 = { instancePath: instancePath + "/patch/authorKind", schemaPath: "#/properties/patch/properties/authorKind/enum", keyword: "enum", params: { allowedValues: schema816.properties.patch.properties.authorKind.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err37];
             } else {
@@ -442129,7 +442273,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data15 === "available" || data15 === "changed" || data15 === "unavailable" || data15 === "missing")) {
-            const err39 = { instancePath: instancePath + "/patch/availability", schemaPath: "#/properties/patch/properties/availability/enum", keyword: "enum", params: { allowedValues: schema815.properties.patch.properties.availability.enum }, message: "must be equal to one of the allowed values" };
+            const err39 = { instancePath: instancePath + "/patch/availability", schemaPath: "#/properties/patch/properties/availability/enum", keyword: "enum", params: { allowedValues: schema816.properties.patch.properties.availability.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err39];
             } else {
@@ -442480,7 +442624,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data25 === "deterministic" || data25 === "agent")) {
-            const err71 = { instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema815.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+            const err71 = { instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema816.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err71];
             } else {
@@ -442492,7 +442636,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
         if (data11.fragmentDigest !== undefined && func0.call(data11, "fragmentDigest")) {
           let data26 = data11.fragmentDigest;
           if (typeof data26 !== "string" && data26 !== null) {
-            const err72 = { instancePath: instancePath + "/patch/fragmentDigest", schemaPath: "#/properties/patch/properties/fragmentDigest/type", keyword: "type", params: { type: schema815.properties.patch.properties.fragmentDigest.type }, message: "must be string,null" };
+            const err72 = { instancePath: instancePath + "/patch/fragmentDigest", schemaPath: "#/properties/patch/properties/fragmentDigest/type", keyword: "type", params: { type: schema816.properties.patch.properties.fragmentDigest.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err72];
             } else {
@@ -442504,7 +442648,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
         if (data11.fragmentField !== undefined && func0.call(data11, "fragmentField")) {
           let data27 = data11.fragmentField;
           if (typeof data27 !== "string" && data27 !== null) {
-            const err73 = { instancePath: instancePath + "/patch/fragmentField", schemaPath: "#/properties/patch/properties/fragmentField/type", keyword: "type", params: { type: schema815.properties.patch.properties.fragmentField.type }, message: "must be string,null" };
+            const err73 = { instancePath: instancePath + "/patch/fragmentField", schemaPath: "#/properties/patch/properties/fragmentField/type", keyword: "type", params: { type: schema816.properties.patch.properties.fragmentField.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err73];
             } else {
@@ -442516,7 +442660,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
         if (data11.fragmentId !== undefined && func0.call(data11, "fragmentId")) {
           let data28 = data11.fragmentId;
           if (typeof data28 !== "string" && data28 !== null) {
-            const err74 = { instancePath: instancePath + "/patch/fragmentId", schemaPath: "#/properties/patch/properties/fragmentId/type", keyword: "type", params: { type: schema815.properties.patch.properties.fragmentId.type }, message: "must be string,null" };
+            const err74 = { instancePath: instancePath + "/patch/fragmentId", schemaPath: "#/properties/patch/properties/fragmentId/type", keyword: "type", params: { type: schema816.properties.patch.properties.fragmentId.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err74];
             } else {
@@ -442528,7 +442672,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
         if (data11.fragmentRefs !== undefined && func0.call(data11, "fragmentRefs")) {
           let data29 = data11.fragmentRefs;
           if (typeof data29 !== "string" && data29 !== null) {
-            const err75 = { instancePath: instancePath + "/patch/fragmentRefs", schemaPath: "#/properties/patch/properties/fragmentRefs/type", keyword: "type", params: { type: schema815.properties.patch.properties.fragmentRefs.type }, message: "must be string,null" };
+            const err75 = { instancePath: instancePath + "/patch/fragmentRefs", schemaPath: "#/properties/patch/properties/fragmentRefs/type", keyword: "type", params: { type: schema816.properties.patch.properties.fragmentRefs.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err75];
             } else {
@@ -442540,7 +442684,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
         if (data11.fragmentStepId !== undefined && func0.call(data11, "fragmentStepId")) {
           let data30 = data11.fragmentStepId;
           if (typeof data30 !== "string" && data30 !== null) {
-            const err76 = { instancePath: instancePath + "/patch/fragmentStepId", schemaPath: "#/properties/patch/properties/fragmentStepId/type", keyword: "type", params: { type: schema815.properties.patch.properties.fragmentStepId.type }, message: "must be string,null" };
+            const err76 = { instancePath: instancePath + "/patch/fragmentStepId", schemaPath: "#/properties/patch/properties/fragmentStepId/type", keyword: "type", params: { type: schema816.properties.patch.properties.fragmentStepId.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err76];
             } else {
@@ -442561,7 +442705,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data31 === "fresh" || data31 === "stale")) {
-            const err78 = { instancePath: instancePath + "/patch/freshness", schemaPath: "#/properties/patch/properties/freshness/enum", keyword: "enum", params: { allowedValues: schema815.properties.patch.properties.freshness.enum }, message: "must be equal to one of the allowed values" };
+            const err78 = { instancePath: instancePath + "/patch/freshness", schemaPath: "#/properties/patch/properties/freshness/enum", keyword: "enum", params: { allowedValues: schema816.properties.patch.properties.freshness.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err78];
             } else {
@@ -442649,7 +442793,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
         if (data11.section !== undefined && func0.call(data11, "section")) {
           let data36 = data11.section;
           if (typeof data36 !== "string" && data36 !== null) {
-            const err86 = { instancePath: instancePath + "/patch/section", schemaPath: "#/properties/patch/properties/section/type", keyword: "type", params: { type: schema815.properties.patch.properties.section.type }, message: "must be string,null" };
+            const err86 = { instancePath: instancePath + "/patch/section", schemaPath: "#/properties/patch/properties/section/type", keyword: "type", params: { type: schema816.properties.patch.properties.section.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err86];
             } else {
@@ -442661,7 +442805,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
         if (data11.staleReason !== undefined && func0.call(data11, "staleReason")) {
           let data37 = data11.staleReason;
           if (typeof data37 !== "string" && data37 !== null) {
-            const err87 = { instancePath: instancePath + "/patch/staleReason", schemaPath: "#/properties/patch/properties/staleReason/type", keyword: "type", params: { type: schema815.properties.patch.properties.staleReason.type }, message: "must be string,null" };
+            const err87 = { instancePath: instancePath + "/patch/staleReason", schemaPath: "#/properties/patch/properties/staleReason/type", keyword: "type", params: { type: schema816.properties.patch.properties.staleReason.type }, message: "must be string,null" };
             if (vErrors === null) {
               vErrors = [err87];
             } else {
@@ -442682,7 +442826,7 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data38 === "supported" || data38 === "unsupported" || data38 === "unknown" || data38 === "unverified" || data38 === "orphan")) {
-            const err89 = { instancePath: instancePath + "/patch/support", schemaPath: "#/properties/patch/properties/support/enum", keyword: "enum", params: { allowedValues: schema815.properties.patch.properties.support.enum }, message: "must be equal to one of the allowed values" };
+            const err89 = { instancePath: instancePath + "/patch/support", schemaPath: "#/properties/patch/properties/support/enum", keyword: "enum", params: { allowedValues: schema816.properties.patch.properties.support.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err89];
             } else {
@@ -442787,12 +442931,12 @@ function validate1071(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1071.errors = vErrors;
+  validate1072.errors = vErrors;
   return errors === 0;
 }
-var validator727 = validate1072;
-var schema816 = { additionalProperties: false, properties: { direction: { enum: ["out", "in", "both", null], type: ["string", "null"] }, entityId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, includeInactive: { type: ["boolean", "null"] }, relationType: { enum: ["implements", "blocks", "depends_on", "partOf", "verifies", "affects", "decides", "describes"], type: "string" } }, required: [], type: "object" };
-function validate1072(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator728 = validate1073;
+var schema817 = { additionalProperties: false, properties: { direction: { enum: ["out", "in", "both", null], type: ["string", "null"] }, entityId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, includeInactive: { type: ["boolean", "null"] }, relationType: { enum: ["implements", "blocks", "depends_on", "partOf", "verifies", "affects", "decides", "describes"], type: "string" } }, required: [], type: "object" };
+function validate1073(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -442810,7 +442954,7 @@ function validate1072(data, { instancePath = "", parentData, parentDataProperty,
     if (data.direction !== undefined && func0.call(data, "direction")) {
       let data0 = data.direction;
       if (typeof data0 !== "string" && data0 !== null) {
-        const err1 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/type", keyword: "type", params: { type: schema816.properties.direction.type }, message: "must be string,null" };
+        const err1 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/type", keyword: "type", params: { type: schema817.properties.direction.type }, message: "must be string,null" };
         if (vErrors === null) {
           vErrors = [err1];
         } else {
@@ -442819,7 +442963,7 @@ function validate1072(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data0 === "out" || data0 === "in" || data0 === "both" || data0 === null)) {
-        const err2 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema816.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+        const err2 = { instancePath: instancePath + "/direction", schemaPath: "#/properties/direction/enum", keyword: "enum", params: { allowedValues: schema817.properties.direction.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err2];
         } else {
@@ -442853,7 +442997,7 @@ function validate1072(data, { instancePath = "", parentData, parentDataProperty,
     if (data.includeInactive !== undefined && func0.call(data, "includeInactive")) {
       let data2 = data.includeInactive;
       if (typeof data2 !== "boolean" && data2 !== null) {
-        const err5 = { instancePath: instancePath + "/includeInactive", schemaPath: "#/properties/includeInactive/type", keyword: "type", params: { type: schema816.properties.includeInactive.type }, message: "must be boolean,null" };
+        const err5 = { instancePath: instancePath + "/includeInactive", schemaPath: "#/properties/includeInactive/type", keyword: "type", params: { type: schema817.properties.includeInactive.type }, message: "must be boolean,null" };
         if (vErrors === null) {
           vErrors = [err5];
         } else {
@@ -442874,7 +443018,7 @@ function validate1072(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data3 === "implements" || data3 === "blocks" || data3 === "depends_on" || data3 === "partOf" || data3 === "verifies" || data3 === "affects" || data3 === "decides" || data3 === "describes")) {
-        const err7 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema816.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err7 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema817.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err7];
         } else {
@@ -442892,12 +443036,12 @@ function validate1072(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1072.errors = vErrors;
+  validate1073.errors = vErrors;
   return errors === 0;
 }
-var validator728 = validate1073;
-var schema817 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["implements", "blocks", "depends_on", "partOf", "verifies", "affects", "decides", "describes"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
-function validate1073(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator729 = validate1074;
+var schema818 = { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["implements", "blocks", "depends_on", "partOf", "verifies", "affects", "decides", "describes"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
+function validate1074(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -442938,7 +443082,7 @@ function validate1073(data, { instancePath = "", parentData, parentDataProperty,
       errors++;
     }
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema817.properties, key0)) {
+      if (!func0.call(schema818.properties, key0)) {
         const err4 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err4];
@@ -443290,7 +443434,7 @@ function validate1073(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data9 === "deterministic" || data9 === "agent")) {
-        const err36 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema817.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+        const err36 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema818.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err36];
         } else {
@@ -443366,7 +443510,7 @@ function validate1073(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data13 === "implements" || data13 === "blocks" || data13 === "depends_on" || data13 === "partOf" || data13 === "verifies" || data13 === "affects" || data13 === "decides" || data13 === "describes")) {
-        const err43 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema817.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err43 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema818.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err43];
         } else {
@@ -443472,12 +443616,12 @@ function validate1073(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1073.errors = vErrors;
+  validate1074.errors = vErrors;
   return errors === 0;
 }
-var validator729 = validate1074;
-var schema818 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["implements", "blocks", "depends_on", "partOf", "verifies", "affects", "decides", "describes"], type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["relationType", "fromId", "toId"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
-function validate1074(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator730 = validate1075;
+var schema819 = { additionalProperties: false, properties: { items: { items: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, note: { type: "string" }, producerId: { pattern: "\\S", type: "string" }, relationType: { enum: ["implements", "blocks", "depends_on", "partOf", "verifies", "affects", "decides", "describes"], type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["relationType", "fromId", "toId"], type: "object" }, maxItems: 200, minItems: 1, type: "array" }, progress: { additionalProperties: false, properties: { processed: { maximum: 9007199254740991, minimum: 0, type: "integer" }, producerId: { pattern: "\\S", type: "string" }, runId: { pattern: "\\S", type: "string" }, total: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["runId", "producerId", "processed", "total"], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["requestId", "items", "progress"], type: "object" };
+function validate1075(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -443572,7 +443716,7 @@ function validate1074(data, { instancePath = "", parentData, parentDataProperty,
               errors++;
             }
             for (const key1 of Object.keys(data1)) {
-              if (!func0.call(schema818.properties.items.items.properties, key1)) {
+              if (!func0.call(schema819.properties.items.items.properties, key1)) {
                 const err9 = { instancePath: instancePath + "/items/" + i0, schemaPath: "#/properties/items/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
                 if (vErrors === null) {
                   vErrors = [err9];
@@ -443924,7 +444068,7 @@ function validate1074(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data11 === "deterministic" || data11 === "agent")) {
-                const err41 = { instancePath: instancePath + "/items/" + i0 + "/fillMode", schemaPath: "#/properties/items/items/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema818.properties.items.items.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+                const err41 = { instancePath: instancePath + "/items/" + i0 + "/fillMode", schemaPath: "#/properties/items/items/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema819.properties.items.items.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err41];
                 } else {
@@ -444000,7 +444144,7 @@ function validate1074(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data15 === "implements" || data15 === "blocks" || data15 === "depends_on" || data15 === "partOf" || data15 === "verifies" || data15 === "affects" || data15 === "decides" || data15 === "describes")) {
-                const err48 = { instancePath: instancePath + "/items/" + i0 + "/relationType", schemaPath: "#/properties/items/items/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema818.properties.items.items.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+                const err48 = { instancePath: instancePath + "/items/" + i0 + "/relationType", schemaPath: "#/properties/items/items/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema819.properties.items.items.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err48];
                 } else {
@@ -444294,12 +444438,12 @@ function validate1074(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1074.errors = vErrors;
+  validate1075.errors = vErrors;
   return errors === 0;
 }
-var validator730 = validate1075;
-var schema819 = { additionalProperties: false, properties: { fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["implements", "blocks", "depends_on", "partOf", "verifies", "affects", "decides", "describes"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
-function validate1075(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator731 = validate1076;
+var schema820 = { additionalProperties: false, properties: { fromId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["implements", "blocks", "depends_on", "partOf", "verifies", "affects", "decides", "describes"], type: "string" }, requestId: { pattern: "\\S", type: "string" }, toId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" } }, required: ["requestId", "relationType", "fromId", "toId"], type: "object" };
+function validate1076(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -444384,7 +444528,7 @@ function validate1075(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data1 === "implements" || data1 === "blocks" || data1 === "depends_on" || data1 === "partOf" || data1 === "verifies" || data1 === "affects" || data1 === "decides" || data1 === "describes")) {
-        const err8 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema819.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err8 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema820.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err8];
         } else {
@@ -444446,12 +444590,12 @@ function validate1075(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1075.errors = vErrors;
+  validate1076.errors = vErrors;
   return errors === 0;
 }
-var validator731 = validate1076;
-var schema820 = { additionalProperties: false, properties: { assignee: { pattern: "\\S", type: "string" }, body: { type: "string" }, causeId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, externalKey: { pattern: "\\S", type: "string" }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, identifier: { type: "string" }, priority: { enum: ["low", "medium", "high", "critical"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, status: { enum: ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled", "deferred", "tombstone"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, tracker: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "title", "causeId"], type: "object" };
-function validate1076(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator732 = validate1077;
+var schema821 = { additionalProperties: false, properties: { assignee: { pattern: "\\S", type: "string" }, body: { type: "string" }, causeId: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, externalKey: { pattern: "\\S", type: "string" }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, identifier: { type: "string" }, priority: { enum: ["low", "medium", "high", "critical"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" }, status: { enum: ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled", "deferred", "tombstone"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, tracker: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["requestId", "title", "causeId"], type: "object" };
+function validate1077(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -444483,7 +444627,7 @@ function validate1076(data, { instancePath = "", parentData, parentDataProperty,
       errors++;
     }
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema820.properties, key0)) {
+      if (!func0.call(schema821.properties, key0)) {
         const err3 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err3];
@@ -444912,7 +445056,7 @@ function validate1076(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data13 === "deterministic" || data13 === "agent")) {
-        const err42 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema820.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+        const err42 = { instancePath: instancePath + "/fillMode", schemaPath: "#/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema821.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err42];
         } else {
@@ -444966,7 +445110,7 @@ function validate1076(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data16 === "low" || data16 === "medium" || data16 === "high" || data16 === "critical")) {
-        const err47 = { instancePath: instancePath + "/priority", schemaPath: "#/properties/priority/enum", keyword: "enum", params: { allowedValues: schema820.properties.priority.enum }, message: "must be equal to one of the allowed values" };
+        const err47 = { instancePath: instancePath + "/priority", schemaPath: "#/properties/priority/enum", keyword: "enum", params: { allowedValues: schema821.properties.priority.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err47];
         } else {
@@ -445031,7 +445175,7 @@ function validate1076(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data19 === "backlog" || data19 === "todo" || data19 === "in_progress" || data19 === "in_review" || data19 === "done" || data19 === "blocked" || data19 === "cancelled" || data19 === "deferred" || data19 === "tombstone")) {
-        const err53 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema820.properties.status.enum }, message: "must be equal to one of the allowed values" };
+        const err53 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema821.properties.status.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err53];
         } else {
@@ -445184,12 +445328,12 @@ function validate1076(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1076.errors = vErrors;
+  validate1077.errors = vErrors;
   return errors === 0;
 }
-var validator732 = validate1077;
-var schema821 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, patch: { additionalProperties: false, properties: { assignee: { pattern: "\\S", type: "string" }, body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, externalKey: { pattern: "\\S", type: "string" }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, identifier: { type: "string" }, priority: { enum: ["low", "medium", "high", "critical"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, status: { enum: ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled", "deferred", "tombstone"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, tracker: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
-function validate1077(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator733 = validate1078;
+var schema822 = { additionalProperties: false, properties: { expectedVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, id: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, patch: { additionalProperties: false, properties: { assignee: { pattern: "\\S", type: "string" }, body: { type: "string" }, commitSha: { pattern: "\\S", type: "string" }, evidence: { anyOf: [{ pattern: "\\S", type: "string" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, digest: { pattern: "\\S", type: "string" }, lineEnd: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, lineStart: { maximum: 9007199254740991, minimum: -9007199254740991, type: "integer" }, path: { pattern: "\\S", type: "string" }, source: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source", "path", "commitSha", "digest", "verifiedAt", "lineStart", "lineEnd"], type: "object" }] }, externalKey: { pattern: "\\S", type: "string" }, fillMode: { enum: ["deterministic", "agent"], type: "string" }, identifier: { type: "string" }, priority: { enum: ["low", "medium", "high", "critical"], type: "string" }, producerId: { pattern: "\\S", type: "string" }, status: { enum: ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled", "deferred", "tombstone"], type: "string" }, summary: { type: "string" }, tags: { items: { pattern: "\\S", type: "string" }, type: "array" }, title: { pattern: "\\S", type: "string" }, tracker: { pattern: "\\S", type: "string" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: [], type: "object" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "patch"], type: "object" };
+function validate1078(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -445289,7 +445433,7 @@ function validate1077(data, { instancePath = "", parentData, parentDataProperty,
       let data2 = data.patch;
       if (data2 && typeof data2 == "object" && !Array.isArray(data2)) {
         for (const key1 of Object.keys(data2)) {
-          if (!func0.call(schema821.properties.patch.properties, key1)) {
+          if (!func0.call(schema822.properties.patch.properties, key1)) {
             const err9 = { instancePath: instancePath + "/patch", schemaPath: "#/properties/patch/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key1 }, message: "must NOT have additional properties" };
             if (vErrors === null) {
               vErrors = [err9];
@@ -445696,7 +445840,7 @@ function validate1077(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data15 === "deterministic" || data15 === "agent")) {
-            const err46 = { instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema821.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
+            const err46 = { instancePath: instancePath + "/patch/fillMode", schemaPath: "#/properties/patch/properties/fillMode/enum", keyword: "enum", params: { allowedValues: schema822.properties.patch.properties.fillMode.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err46];
             } else {
@@ -445728,7 +445872,7 @@ function validate1077(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data17 === "low" || data17 === "medium" || data17 === "high" || data17 === "critical")) {
-            const err49 = { instancePath: instancePath + "/patch/priority", schemaPath: "#/properties/patch/properties/priority/enum", keyword: "enum", params: { allowedValues: schema821.properties.patch.properties.priority.enum }, message: "must be equal to one of the allowed values" };
+            const err49 = { instancePath: instancePath + "/patch/priority", schemaPath: "#/properties/patch/properties/priority/enum", keyword: "enum", params: { allowedValues: schema822.properties.patch.properties.priority.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err49];
             } else {
@@ -445771,7 +445915,7 @@ function validate1077(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data19 === "backlog" || data19 === "todo" || data19 === "in_progress" || data19 === "in_review" || data19 === "done" || data19 === "blocked" || data19 === "cancelled" || data19 === "deferred" || data19 === "tombstone")) {
-            const err53 = { instancePath: instancePath + "/patch/status", schemaPath: "#/properties/patch/properties/status/enum", keyword: "enum", params: { allowedValues: schema821.properties.patch.properties.status.enum }, message: "must be equal to one of the allowed values" };
+            const err53 = { instancePath: instancePath + "/patch/status", schemaPath: "#/properties/patch/properties/status/enum", keyword: "enum", params: { allowedValues: schema822.properties.patch.properties.status.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err53];
             } else {
@@ -445956,17 +446100,17 @@ function validate1077(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1077.errors = vErrors;
+  validate1078.errors = vErrors;
   return errors === 0;
 }
-var validator733 = validate1078;
-var schema822 = { additionalProperties: false, properties: { assignee: { pattern: "\\S", type: "string" }, externalKey: { pattern: "\\S", type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/11" }, identifier: { pattern: "\\S", type: "string" }, limit: { maximum: 500, minimum: 1, type: "integer" }, milestone: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, offset: { maximum: 9007199254740991, minimum: 0, type: "integer" }, partOf: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, priority: { enum: ["low", "medium", "high", "critical"], type: "string" }, relatedTo: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["implements", "blocks", "depends_on", "partOf"], type: "string" }, relations: { items: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, originId: { pattern: "\\S", type: "string" } }, required: ["originId", "key", "direction"], type: "object" }, type: "array" }, search: { type: "string" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" }, status: { enum: ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled", "deferred", "tombstone"], type: "string" }, tag: { pattern: "\\S", type: "string" }, tracker: { pattern: "\\S", type: "string" } }, required: [], type: "object" };
-function validate1078(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator734 = validate1079;
+var schema823 = { additionalProperties: false, properties: { assignee: { pattern: "\\S", type: "string" }, externalKey: { pattern: "\\S", type: "string" }, filter: { $ref: "https://madarch.invalid/contract-definition/11" }, identifier: { pattern: "\\S", type: "string" }, limit: { maximum: 500, minimum: 1, type: "integer" }, milestone: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, offset: { maximum: 9007199254740991, minimum: 0, type: "integer" }, partOf: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, priority: { enum: ["low", "medium", "high", "critical"], type: "string" }, relatedTo: { pattern: "^[a-z0-9][a-z0-9._:-]*$", type: "string" }, relationType: { enum: ["implements", "blocks", "depends_on", "partOf"], type: "string" }, relations: { items: { additionalProperties: false, properties: { direction: { enum: ["in", "out"], type: "string" }, key: { pattern: "\\S", type: "string" }, originId: { pattern: "\\S", type: "string" } }, required: ["originId", "key", "direction"], type: "object" }, type: "array" }, search: { type: "string" }, sort: { additionalProperties: false, properties: { direction: { enum: ["asc", "desc"], type: "string" }, field: { pattern: "\\S", type: "string" } }, required: ["field", "direction"], type: "object" }, status: { enum: ["backlog", "todo", "in_progress", "in_review", "done", "blocked", "cancelled", "deferred", "tombstone"], type: "string" }, tag: { pattern: "\\S", type: "string" }, tracker: { pattern: "\\S", type: "string" } }, required: [], type: "object" };
+function validate1079(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
     for (const key0 of Object.keys(data)) {
-      if (!func0.call(schema822.properties, key0)) {
+      if (!func0.call(schema823.properties, key0)) {
         const err0 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
         if (vErrors === null) {
           vErrors = [err0];
@@ -446168,7 +446312,7 @@ function validate1078(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data8 === "low" || data8 === "medium" || data8 === "high" || data8 === "critical")) {
-        const err18 = { instancePath: instancePath + "/priority", schemaPath: "#/properties/priority/enum", keyword: "enum", params: { allowedValues: schema822.properties.priority.enum }, message: "must be equal to one of the allowed values" };
+        const err18 = { instancePath: instancePath + "/priority", schemaPath: "#/properties/priority/enum", keyword: "enum", params: { allowedValues: schema823.properties.priority.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err18];
         } else {
@@ -446211,7 +446355,7 @@ function validate1078(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data10 === "implements" || data10 === "blocks" || data10 === "depends_on" || data10 === "partOf")) {
-        const err22 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema822.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
+        const err22 = { instancePath: instancePath + "/relationType", schemaPath: "#/properties/relationType/enum", keyword: "enum", params: { allowedValues: schema823.properties.relationType.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err22];
         } else {
@@ -446277,7 +446421,7 @@ function validate1078(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data13 === "in" || data13 === "out")) {
-                const err28 = { instancePath: instancePath + "/relations/" + i0 + "/direction", schemaPath: "#/properties/relations/items/properties/direction/enum", keyword: "enum", params: { allowedValues: schema822.properties.relations.items.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+                const err28 = { instancePath: instancePath + "/relations/" + i0 + "/direction", schemaPath: "#/properties/relations/items/properties/direction/enum", keyword: "enum", params: { allowedValues: schema823.properties.relations.items.properties.direction.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err28];
                 } else {
@@ -446405,7 +446549,7 @@ function validate1078(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data18 === "asc" || data18 === "desc")) {
-            const err40 = { instancePath: instancePath + "/sort/direction", schemaPath: "#/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema822.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
+            const err40 = { instancePath: instancePath + "/sort/direction", schemaPath: "#/properties/sort/properties/direction/enum", keyword: "enum", params: { allowedValues: schema823.properties.sort.properties.direction.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err40];
             } else {
@@ -446458,7 +446602,7 @@ function validate1078(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data20 === "backlog" || data20 === "todo" || data20 === "in_progress" || data20 === "in_review" || data20 === "done" || data20 === "blocked" || data20 === "cancelled" || data20 === "deferred" || data20 === "tombstone")) {
-        const err45 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema822.properties.status.enum }, message: "must be equal to one of the allowed values" };
+        const err45 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema823.properties.status.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err45];
         } else {
@@ -446520,11 +446664,11 @@ function validate1078(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1078.errors = vErrors;
+  validate1079.errors = vErrors;
   return errors === 0;
 }
-var validator734 = validate1080;
-function validate1080(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator735 = validate1081;
+function validate1081(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -446637,11 +446781,11 @@ function validate1080(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1080.errors = vErrors;
+  validate1081.errors = vErrors;
   return errors === 0;
 }
-var validator735 = validate1081;
-function validate1081(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator736 = validate1082;
+function validate1082(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -446696,12 +446840,12 @@ function validate1081(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1081.errors = vErrors;
+  validate1082.errors = vErrors;
   return errors === 0;
 }
-var validator736 = validate1082;
-var schema825 = { additionalProperties: false, properties: { enabled: { type: "boolean" }, maxTurns: { maximum: 2147483647, minimum: 1, type: ["integer", "null"] }, model: { type: "string" }, presetId: { type: ["string", "null"] }, profileId: { minLength: 1, type: "string" }, thoughtLevel: { type: "string" }, timeoutMs: { maximum: 2147483647, minimum: 1, type: "integer" } }, required: ["profileId", "enabled", "timeoutMs", "maxTurns"], type: "object" };
-function validate1082(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator737 = validate1083;
+var schema826 = { additionalProperties: false, properties: { enabled: { type: "boolean" }, maxTurns: { maximum: 2147483647, minimum: 1, type: ["integer", "null"] }, model: { type: "string" }, presetId: { type: ["string", "null"] }, profileId: { minLength: 1, type: "string" }, thoughtLevel: { type: "string" }, timeoutMs: { maximum: 2147483647, minimum: 1, type: "integer" } }, required: ["profileId", "enabled", "timeoutMs", "maxTurns"], type: "object" };
+function validate1083(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -446766,7 +446910,7 @@ function validate1082(data, { instancePath = "", parentData, parentDataProperty,
     if (data.maxTurns !== undefined && func0.call(data, "maxTurns")) {
       let data1 = data.maxTurns;
       if (!(typeof data1 == "number" && (!(data1 % 1) && !isNaN(data1)) && isFinite(data1)) && data1 !== null) {
-        const err6 = { instancePath: instancePath + "/maxTurns", schemaPath: "#/properties/maxTurns/type", keyword: "type", params: { type: schema825.properties.maxTurns.type }, message: "must be integer,null" };
+        const err6 = { instancePath: instancePath + "/maxTurns", schemaPath: "#/properties/maxTurns/type", keyword: "type", params: { type: schema826.properties.maxTurns.type }, message: "must be integer,null" };
         if (vErrors === null) {
           vErrors = [err6];
         } else {
@@ -446809,7 +446953,7 @@ function validate1082(data, { instancePath = "", parentData, parentDataProperty,
     if (data.presetId !== undefined && func0.call(data, "presetId")) {
       let data3 = data.presetId;
       if (typeof data3 !== "string" && data3 !== null) {
-        const err10 = { instancePath: instancePath + "/presetId", schemaPath: "#/properties/presetId/type", keyword: "type", params: { type: schema825.properties.presetId.type }, message: "must be string,null" };
+        const err10 = { instancePath: instancePath + "/presetId", schemaPath: "#/properties/presetId/type", keyword: "type", params: { type: schema826.properties.presetId.type }, message: "must be string,null" };
         if (vErrors === null) {
           vErrors = [err10];
         } else {
@@ -446892,12 +447036,12 @@ function validate1082(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1082.errors = vErrors;
+  validate1083.errors = vErrors;
   return errors === 0;
 }
-var validator737 = validate1083;
-var schema826 = { additionalProperties: false, properties: { maxTurns: { maximum: 2147483647, minimum: 1, type: ["integer", "null"] }, model: { type: "string" }, name: { maxLength: 120, minLength: 1, type: "string" }, profileId: { minLength: 1, type: "string" }, thoughtLevel: { type: "string" }, timeoutMs: { maximum: 2147483647, minimum: 1, type: "integer" } }, required: ["name", "profileId", "timeoutMs", "maxTurns"], type: "object" };
-function validate1083(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator738 = validate1084;
+var schema827 = { additionalProperties: false, properties: { maxTurns: { maximum: 2147483647, minimum: 1, type: ["integer", "null"] }, model: { type: "string" }, name: { maxLength: 120, minLength: 1, type: "string" }, profileId: { minLength: 1, type: "string" }, thoughtLevel: { type: "string" }, timeoutMs: { maximum: 2147483647, minimum: 1, type: "integer" } }, required: ["name", "profileId", "timeoutMs", "maxTurns"], type: "object" };
+function validate1084(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -446951,7 +447095,7 @@ function validate1083(data, { instancePath = "", parentData, parentDataProperty,
     if (data.maxTurns !== undefined && func0.call(data, "maxTurns")) {
       let data0 = data.maxTurns;
       if (!(typeof data0 == "number" && (!(data0 % 1) && !isNaN(data0)) && isFinite(data0)) && data0 !== null) {
-        const err5 = { instancePath: instancePath + "/maxTurns", schemaPath: "#/properties/maxTurns/type", keyword: "type", params: { type: schema826.properties.maxTurns.type }, message: "must be integer,null" };
+        const err5 = { instancePath: instancePath + "/maxTurns", schemaPath: "#/properties/maxTurns/type", keyword: "type", params: { type: schema827.properties.maxTurns.type }, message: "must be integer,null" };
         if (vErrors === null) {
           vErrors = [err5];
         } else {
@@ -447096,12 +447240,12 @@ function validate1083(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1083.errors = vErrors;
+  validate1084.errors = vErrors;
   return errors === 0;
 }
-var validator738 = validate1084;
-var schema827 = { additionalProperties: false, properties: { id: { minLength: 1, type: "string" }, maxTurns: { maximum: 2147483647, minimum: 1, type: ["integer", "null"] }, model: { type: "string" }, name: { maxLength: 120, minLength: 1, type: "string" }, profileId: { minLength: 1, type: "string" }, thoughtLevel: { type: "string" }, timeoutMs: { maximum: 2147483647, minimum: 1, type: "integer" } }, required: ["id", "name", "profileId", "timeoutMs", "maxTurns"], type: "object" };
-function validate1084(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator739 = validate1085;
+var schema828 = { additionalProperties: false, properties: { id: { minLength: 1, type: "string" }, maxTurns: { maximum: 2147483647, minimum: 1, type: ["integer", "null"] }, model: { type: "string" }, name: { maxLength: 120, minLength: 1, type: "string" }, profileId: { minLength: 1, type: "string" }, thoughtLevel: { type: "string" }, timeoutMs: { maximum: 2147483647, minimum: 1, type: "integer" } }, required: ["id", "name", "profileId", "timeoutMs", "maxTurns"], type: "object" };
+function validate1085(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -447186,7 +447330,7 @@ function validate1084(data, { instancePath = "", parentData, parentDataProperty,
     if (data.maxTurns !== undefined && func0.call(data, "maxTurns")) {
       let data1 = data.maxTurns;
       if (!(typeof data1 == "number" && (!(data1 % 1) && !isNaN(data1)) && isFinite(data1)) && data1 !== null) {
-        const err8 = { instancePath: instancePath + "/maxTurns", schemaPath: "#/properties/maxTurns/type", keyword: "type", params: { type: schema827.properties.maxTurns.type }, message: "must be integer,null" };
+        const err8 = { instancePath: instancePath + "/maxTurns", schemaPath: "#/properties/maxTurns/type", keyword: "type", params: { type: schema828.properties.maxTurns.type }, message: "must be integer,null" };
         if (vErrors === null) {
           vErrors = [err8];
         } else {
@@ -447331,11 +447475,11 @@ function validate1084(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1084.errors = vErrors;
+  validate1085.errors = vErrors;
   return errors === 0;
 }
-var validator739 = validate1085;
-function validate1085(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator740 = validate1086;
+function validate1086(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -447390,11 +447534,11 @@ function validate1085(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1085.errors = vErrors;
+  validate1086.errors = vErrors;
   return errors === 0;
 }
-var validator740 = validate1086;
-function validate1086(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator741 = validate1087;
+function validate1087(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -447480,11 +447624,147 @@ function validate1086(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1086.errors = vErrors;
+  validate1087.errors = vErrors;
   return errors === 0;
 }
-var validator741 = validate1087;
-var schema830 = { additionalProperties: false, properties: { enabled: { type: "boolean" }, input: { $ref: "https://madarch.invalid/contract-definition/85" }, name: { pattern: "\\S", type: "string" }, operation: { pattern: "\\S", type: "string" }, trigger: { anyOf: [{ additionalProperties: false, properties: { manual: { enum: [true], type: "boolean" } }, required: ["manual"], type: "object" }, { additionalProperties: false, properties: { topic: { pattern: "\\S", type: "string" } }, required: ["topic"], type: "object" }, { additionalProperties: false, properties: { cron: { pattern: "\\S", type: "string" }, timeZone: { pattern: "\\S", type: "string" } }, required: ["cron", "timeZone"], type: "object" }] } }, required: ["name", "enabled", "trigger", "operation"], type: "object" };
+var validator742 = validate1088;
+var schema831 = { additionalProperties: false, properties: { enabled: { type: "boolean" }, input: { $ref: "https://madarch.invalid/contract-definition/85" }, name: { pattern: "\\S", type: "string" }, operation: { pattern: "\\S", type: "string" }, trigger: { anyOf: [{ additionalProperties: false, properties: { manual: { enum: [true], type: "boolean" } }, required: ["manual"], type: "object" }, { additionalProperties: false, properties: { topic: { pattern: "\\S", type: "string" } }, required: ["topic"], type: "object" }, { additionalProperties: false, properties: { cron: { pattern: "\\S", type: "string" }, timeZone: { pattern: "\\S", type: "string" } }, required: ["cron", "timeZone"], type: "object" }] } }, required: ["name", "enabled", "trigger", "operation"], type: "object" };
+function validate1091(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+  let vErrors = null;
+  let errors = 0;
+  const _errs0 = errors;
+  let valid0 = false;
+  const _errs1 = errors;
+  if (data !== null) {
+    const err0 = { instancePath, schemaPath: "#/anyOf/0/type", keyword: "type", params: { type: "null" }, message: "must be null" };
+    if (vErrors === null) {
+      vErrors = [err0];
+    } else {
+      vErrors.push(err0);
+    }
+    errors++;
+  }
+  var _valid0 = _errs1 === errors;
+  valid0 = valid0 || _valid0;
+  if (!valid0) {
+    const _errs3 = errors;
+    if (typeof data !== "boolean") {
+      const err1 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
+      if (vErrors === null) {
+        vErrors = [err1];
+      } else {
+        vErrors.push(err1);
+      }
+      errors++;
+    }
+    var _valid0 = _errs3 === errors;
+    valid0 = valid0 || _valid0;
+    if (!valid0) {
+      const _errs5 = errors;
+      if (typeof data !== "string") {
+        const err2 = { instancePath, schemaPath: "#/anyOf/2/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err2];
+        } else {
+          vErrors.push(err2);
+        }
+        errors++;
+      }
+      var _valid0 = _errs5 === errors;
+      valid0 = valid0 || _valid0;
+      if (!valid0) {
+        const _errs7 = errors;
+        if (!(typeof data == "number" && isFinite(data))) {
+          const err3 = { instancePath, schemaPath: "#/anyOf/3/type", keyword: "type", params: { type: "number" }, message: "must be number" };
+          if (vErrors === null) {
+            vErrors = [err3];
+          } else {
+            vErrors.push(err3);
+          }
+          errors++;
+        }
+        var _valid0 = _errs7 === errors;
+        valid0 = valid0 || _valid0;
+        if (!valid0) {
+          const _errs9 = errors;
+          if (Array.isArray(data)) {
+            const len0 = data.length;
+            for (let i0 = 0;i0 < len0; i0++) {
+              if (!validate811(data[i0], { instancePath: instancePath + "/" + i0, parentData: data, parentDataProperty: i0, rootData })) {
+                vErrors = vErrors === null ? validate811.errors : vErrors.concat(validate811.errors);
+                errors = vErrors.length;
+              }
+            }
+          } else {
+            const err4 = { instancePath, schemaPath: "#/anyOf/4/type", keyword: "type", params: { type: "array" }, message: "must be array" };
+            if (vErrors === null) {
+              vErrors = [err4];
+            } else {
+              vErrors.push(err4);
+            }
+            errors++;
+          }
+          var _valid0 = _errs9 === errors;
+          valid0 = valid0 || _valid0;
+          if (!valid0) {
+            const _errs12 = errors;
+            if (data && typeof data == "object" && !Array.isArray(data)) {
+              for (const key0 of Object.keys(data)) {
+                if (!pattern7294.test(key0)) {
+                  const err5 = { instancePath, schemaPath: "#/anyOf/5/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
+                  if (vErrors === null) {
+                    vErrors = [err5];
+                  } else {
+                    vErrors.push(err5);
+                  }
+                  errors++;
+                }
+              }
+              for (const key1 of Object.keys(data)) {
+                if (pattern7294.test(key1)) {
+                  if (!validate811(data[key1], { instancePath: instancePath + "/" + key1.replace(/~/g, "~0").replace(/\//g, "~1"), parentData: data, parentDataProperty: key1, rootData })) {
+                    vErrors = vErrors === null ? validate811.errors : vErrors.concat(validate811.errors);
+                    errors = vErrors.length;
+                  }
+                }
+              }
+            } else {
+              const err6 = { instancePath, schemaPath: "#/anyOf/5/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+              if (vErrors === null) {
+                vErrors = [err6];
+              } else {
+                vErrors.push(err6);
+              }
+              errors++;
+            }
+            var _valid0 = _errs12 === errors;
+            valid0 = valid0 || _valid0;
+          }
+        }
+      }
+    }
+  }
+  if (!valid0) {
+    const err7 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+    if (vErrors === null) {
+      vErrors = [err7];
+    } else {
+      vErrors.push(err7);
+    }
+    errors++;
+  } else {
+    errors = _errs0;
+    if (vErrors !== null) {
+      if (_errs0) {
+        vErrors.length = _errs0;
+      } else {
+        vErrors = null;
+      }
+    }
+  }
+  validate1091.errors = vErrors;
+  return errors === 0;
+}
 function validate1090(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
@@ -447546,8 +447826,8 @@ function validate1090(data, { instancePath = "", parentData, parentDataProperty,
           if (Array.isArray(data)) {
             const len0 = data.length;
             for (let i0 = 0;i0 < len0; i0++) {
-              if (!validate810(data[i0], { instancePath: instancePath + "/" + i0, parentData: data, parentDataProperty: i0, rootData })) {
-                vErrors = vErrors === null ? validate810.errors : vErrors.concat(validate810.errors);
+              if (!validate1091(data[i0], { instancePath: instancePath + "/" + i0, parentData: data, parentDataProperty: i0, rootData })) {
+                vErrors = vErrors === null ? validate1091.errors : vErrors.concat(validate1091.errors);
                 errors = vErrors.length;
               }
             }
@@ -447578,8 +447858,8 @@ function validate1090(data, { instancePath = "", parentData, parentDataProperty,
               }
               for (const key1 of Object.keys(data)) {
                 if (pattern7294.test(key1)) {
-                  if (!validate810(data[key1], { instancePath: instancePath + "/" + key1.replace(/~/g, "~0").replace(/\//g, "~1"), parentData: data, parentDataProperty: key1, rootData })) {
-                    vErrors = vErrors === null ? validate810.errors : vErrors.concat(validate810.errors);
+                  if (!validate1091(data[key1], { instancePath: instancePath + "/" + key1.replace(/~/g, "~0").replace(/\//g, "~1"), parentData: data, parentDataProperty: key1, rootData })) {
+                    vErrors = vErrors === null ? validate1091.errors : vErrors.concat(validate1091.errors);
                     errors = vErrors.length;
                   }
                 }
@@ -447760,142 +448040,6 @@ function validate1089(data, { instancePath = "", parentData, parentDataProperty,
 function validate1088(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
-  const _errs0 = errors;
-  let valid0 = false;
-  const _errs1 = errors;
-  if (data !== null) {
-    const err0 = { instancePath, schemaPath: "#/anyOf/0/type", keyword: "type", params: { type: "null" }, message: "must be null" };
-    if (vErrors === null) {
-      vErrors = [err0];
-    } else {
-      vErrors.push(err0);
-    }
-    errors++;
-  }
-  var _valid0 = _errs1 === errors;
-  valid0 = valid0 || _valid0;
-  if (!valid0) {
-    const _errs3 = errors;
-    if (typeof data !== "boolean") {
-      const err1 = { instancePath, schemaPath: "#/anyOf/1/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-      if (vErrors === null) {
-        vErrors = [err1];
-      } else {
-        vErrors.push(err1);
-      }
-      errors++;
-    }
-    var _valid0 = _errs3 === errors;
-    valid0 = valid0 || _valid0;
-    if (!valid0) {
-      const _errs5 = errors;
-      if (typeof data !== "string") {
-        const err2 = { instancePath, schemaPath: "#/anyOf/2/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-        if (vErrors === null) {
-          vErrors = [err2];
-        } else {
-          vErrors.push(err2);
-        }
-        errors++;
-      }
-      var _valid0 = _errs5 === errors;
-      valid0 = valid0 || _valid0;
-      if (!valid0) {
-        const _errs7 = errors;
-        if (!(typeof data == "number" && isFinite(data))) {
-          const err3 = { instancePath, schemaPath: "#/anyOf/3/type", keyword: "type", params: { type: "number" }, message: "must be number" };
-          if (vErrors === null) {
-            vErrors = [err3];
-          } else {
-            vErrors.push(err3);
-          }
-          errors++;
-        }
-        var _valid0 = _errs7 === errors;
-        valid0 = valid0 || _valid0;
-        if (!valid0) {
-          const _errs9 = errors;
-          if (Array.isArray(data)) {
-            const len0 = data.length;
-            for (let i0 = 0;i0 < len0; i0++) {
-              if (!validate1089(data[i0], { instancePath: instancePath + "/" + i0, parentData: data, parentDataProperty: i0, rootData })) {
-                vErrors = vErrors === null ? validate1089.errors : vErrors.concat(validate1089.errors);
-                errors = vErrors.length;
-              }
-            }
-          } else {
-            const err4 = { instancePath, schemaPath: "#/anyOf/4/type", keyword: "type", params: { type: "array" }, message: "must be array" };
-            if (vErrors === null) {
-              vErrors = [err4];
-            } else {
-              vErrors.push(err4);
-            }
-            errors++;
-          }
-          var _valid0 = _errs9 === errors;
-          valid0 = valid0 || _valid0;
-          if (!valid0) {
-            const _errs12 = errors;
-            if (data && typeof data == "object" && !Array.isArray(data)) {
-              for (const key0 of Object.keys(data)) {
-                if (!pattern7294.test(key0)) {
-                  const err5 = { instancePath, schemaPath: "#/anyOf/5/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
-                  if (vErrors === null) {
-                    vErrors = [err5];
-                  } else {
-                    vErrors.push(err5);
-                  }
-                  errors++;
-                }
-              }
-              for (const key1 of Object.keys(data)) {
-                if (pattern7294.test(key1)) {
-                  if (!validate1089(data[key1], { instancePath: instancePath + "/" + key1.replace(/~/g, "~0").replace(/\//g, "~1"), parentData: data, parentDataProperty: key1, rootData })) {
-                    vErrors = vErrors === null ? validate1089.errors : vErrors.concat(validate1089.errors);
-                    errors = vErrors.length;
-                  }
-                }
-              }
-            } else {
-              const err6 = { instancePath, schemaPath: "#/anyOf/5/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-              if (vErrors === null) {
-                vErrors = [err6];
-              } else {
-                vErrors.push(err6);
-              }
-              errors++;
-            }
-            var _valid0 = _errs12 === errors;
-            valid0 = valid0 || _valid0;
-          }
-        }
-      }
-    }
-  }
-  if (!valid0) {
-    const err7 = { instancePath, schemaPath: "#/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-    if (vErrors === null) {
-      vErrors = [err7];
-    } else {
-      vErrors.push(err7);
-    }
-    errors++;
-  } else {
-    errors = _errs0;
-    if (vErrors !== null) {
-      if (_errs0) {
-        vErrors.length = _errs0;
-      } else {
-        vErrors = null;
-      }
-    }
-  }
-  validate1088.errors = vErrors;
-  return errors === 0;
-}
-function validate1087(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
-  let vErrors = null;
-  let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
     if (data.name === undefined || !func0.call(data, "name")) {
       const err0 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "name" }, message: "must have required property '" + "name" + "'" };
@@ -447956,8 +448100,8 @@ function validate1087(data, { instancePath = "", parentData, parentDataProperty,
       }
     }
     if (data.input !== undefined && func0.call(data, "input")) {
-      if (!validate1088(data.input, { instancePath: instancePath + "/input", parentData: data, parentDataProperty: "input", rootData })) {
-        vErrors = vErrors === null ? validate1088.errors : vErrors.concat(validate1088.errors);
+      if (!validate1089(data.input, { instancePath: instancePath + "/input", parentData: data, parentDataProperty: "input", rootData })) {
+        vErrors = vErrors === null ? validate1089.errors : vErrors.concat(validate1089.errors);
         errors = vErrors.length;
       }
     }
@@ -448043,7 +448187,7 @@ function validate1087(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data5 === true)) {
-            const err13 = { instancePath: instancePath + "/trigger/manual", schemaPath: "#/properties/trigger/anyOf/0/properties/manual/enum", keyword: "enum", params: { allowedValues: schema830.properties.trigger.anyOf[0].properties.manual.enum }, message: "must be equal to one of the allowed values" };
+            const err13 = { instancePath: instancePath + "/trigger/manual", schemaPath: "#/properties/trigger/anyOf/0/properties/manual/enum", keyword: "enum", params: { allowedValues: schema831.properties.trigger.anyOf[0].properties.manual.enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err13];
             } else {
@@ -448236,12 +448380,12 @@ function validate1087(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1087.errors = vErrors;
+  validate1088.errors = vErrors;
   return errors === 0;
 }
-var validator742 = validate1098;
-var schema834 = { anyOf: [{ additionalProperties: false, properties: { enabled: { type: "boolean" }, id: { pattern: "\\S", type: "string" }, revision: { pattern: "\\S", type: "string" } }, required: ["id", "revision", "enabled"], type: "object" }, { additionalProperties: false, properties: { enabled: { type: "boolean" }, id: { pattern: "\\S", type: "string" }, input: { $ref: "https://madarch.invalid/contract-definition/85" }, name: { pattern: "\\S", type: "string" }, operation: { pattern: "\\S", type: "string" }, revision: { pattern: "\\S", type: "string" }, trigger: { anyOf: [{ additionalProperties: false, properties: { manual: { enum: [true], type: "boolean" } }, required: ["manual"], type: "object" }, { additionalProperties: false, properties: { topic: { pattern: "\\S", type: "string" } }, required: ["topic"], type: "object" }, { additionalProperties: false, properties: { cron: { pattern: "\\S", type: "string" }, timeZone: { pattern: "\\S", type: "string" } }, required: ["cron", "timeZone"], type: "object" }] } }, required: ["id", "revision", "name", "enabled", "trigger", "operation"], type: "object" }] };
-function validate1098(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator743 = validate1099;
+var schema835 = { anyOf: [{ additionalProperties: false, properties: { enabled: { type: "boolean" }, id: { pattern: "\\S", type: "string" }, revision: { pattern: "\\S", type: "string" } }, required: ["id", "revision", "enabled"], type: "object" }, { additionalProperties: false, properties: { enabled: { type: "boolean" }, id: { pattern: "\\S", type: "string" }, input: { $ref: "https://madarch.invalid/contract-definition/85" }, name: { pattern: "\\S", type: "string" }, operation: { pattern: "\\S", type: "string" }, revision: { pattern: "\\S", type: "string" }, trigger: { anyOf: [{ additionalProperties: false, properties: { manual: { enum: [true], type: "boolean" } }, required: ["manual"], type: "object" }, { additionalProperties: false, properties: { topic: { pattern: "\\S", type: "string" } }, required: ["topic"], type: "object" }, { additionalProperties: false, properties: { cron: { pattern: "\\S", type: "string" }, timeZone: { pattern: "\\S", type: "string" } }, required: ["cron", "timeZone"], type: "object" }] } }, required: ["id", "revision", "name", "enabled", "trigger", "operation"], type: "object" }] };
+function validate1099(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   const _errs0 = errors;
@@ -448454,8 +448598,8 @@ function validate1098(data, { instancePath = "", parentData, parentDataProperty,
         }
       }
       if (data.input !== undefined && func0.call(data, "input")) {
-        if (!validate1088(data.input, { instancePath: instancePath + "/input", parentData: data, parentDataProperty: "input", rootData })) {
-          vErrors = vErrors === null ? validate1088.errors : vErrors.concat(validate1088.errors);
+        if (!validate1089(data.input, { instancePath: instancePath + "/input", parentData: data, parentDataProperty: "input", rootData })) {
+          vErrors = vErrors === null ? validate1089.errors : vErrors.concat(validate1089.errors);
           errors = vErrors.length;
         }
       }
@@ -448563,7 +448707,7 @@ function validate1098(data, { instancePath = "", parentData, parentDataProperty,
               errors++;
             }
             if (!(data10 === true)) {
-              const err29 = { instancePath: instancePath + "/trigger/manual", schemaPath: "#/anyOf/1/properties/trigger/anyOf/0/properties/manual/enum", keyword: "enum", params: { allowedValues: schema834.anyOf[1].properties.trigger.anyOf[0].properties.manual.enum }, message: "must be equal to one of the allowed values" };
+              const err29 = { instancePath: instancePath + "/trigger/manual", schemaPath: "#/anyOf/1/properties/trigger/anyOf/0/properties/manual/enum", keyword: "enum", params: { allowedValues: schema835.anyOf[1].properties.trigger.anyOf[0].properties.manual.enum }, message: "must be equal to one of the allowed values" };
               if (vErrors === null) {
                 vErrors = [err29];
               } else {
@@ -448777,11 +448921,11 @@ function validate1098(data, { instancePath = "", parentData, parentDataProperty,
       }
     }
   }
-  validate1098.errors = vErrors;
+  validate1099.errors = vErrors;
   return errors === 0;
 }
-var validator743 = validate1100;
-function validate1100(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator744 = validate1101;
+function validate1101(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -448837,8 +448981,8 @@ function validate1100(data, { instancePath = "", parentData, parentDataProperty,
       }
     }
     if (data.input !== undefined && func0.call(data, "input")) {
-      if (!validate1088(data.input, { instancePath: instancePath + "/input", parentData: data, parentDataProperty: "input", rootData })) {
-        vErrors = vErrors === null ? validate1088.errors : vErrors.concat(validate1088.errors);
+      if (!validate1089(data.input, { instancePath: instancePath + "/input", parentData: data, parentDataProperty: "input", rootData })) {
+        vErrors = vErrors === null ? validate1089.errors : vErrors.concat(validate1089.errors);
         errors = vErrors.length;
       }
     }
@@ -448873,11 +449017,11 @@ function validate1100(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1100.errors = vErrors;
+  validate1101.errors = vErrors;
   return errors === 0;
 }
-var validator744 = validate1102;
-function validate1102(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator745 = validate1103;
+function validate1103(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -448995,11 +449139,11 @@ function validate1102(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1102.errors = vErrors;
+  validate1103.errors = vErrors;
   return errors === 0;
 }
-var validator745 = validate1103;
-function validate1103(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator746 = validate1104;
+function validate1104(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -449150,11 +449294,11 @@ function validate1103(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1103.errors = vErrors;
+  validate1104.errors = vErrors;
   return errors === 0;
 }
-var validator746 = validate1104;
-function validate1104(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator747 = validate1105;
+function validate1105(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -449320,11 +449464,11 @@ function validate1104(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1104.errors = vErrors;
+  validate1105.errors = vErrors;
   return errors === 0;
 }
-var validator747 = validate1105;
-function validate1105(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator748 = validate1106;
+function validate1106(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -449388,11 +449532,11 @@ function validate1105(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1105.errors = vErrors;
+  validate1106.errors = vErrors;
   return errors === 0;
 }
-var validator748 = validate1106;
-function validate1106(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator749 = validate1107;
+function validate1107(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -449447,12 +449591,12 @@ function validate1106(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1106.errors = vErrors;
+  validate1107.errors = vErrors;
   return errors === 0;
 }
-var validator749 = validate1107;
-var schema841 = { additionalProperties: false, properties: { assignments: { items: { additionalProperties: false, properties: { kind: { pattern: "\\S", type: "string" }, producerId: { pattern: "\\S", type: "string" } }, required: ["kind", "producerId"], type: "object" }, type: "array" }, kinds: { items: { pattern: "\\S", type: "string" }, type: "array" }, producers: { items: { pattern: "\\S", type: "string" }, type: "array" }, source: { anyOf: [{ additionalProperties: false, properties: { exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, id: { pattern: "\\S", type: "string" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, revision: { pattern: "\\S", type: "string" } }, required: ["id"], type: "object" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, kind: { anyOf: [{ enum: ["git-repo", "directory"], type: "string" }, { type: "null" }] }, path: { pattern: "\\S", type: "string" }, repository: { pattern: "\\S", type: "string" }, revision: { pattern: "\\S", type: "string" } }, required: ["path"], type: "object" }, { additionalProperties: false, properties: { exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, kind: { anyOf: [{ enum: ["git-repo"], type: "string" }, { type: "null" }] }, revision: { pattern: "\\S", type: "string" } }, required: ["revision"], type: "object" }] } }, type: "object" };
-function validate1107(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator750 = validate1108;
+var schema842 = { additionalProperties: false, properties: { assignments: { items: { additionalProperties: false, properties: { kind: { pattern: "\\S", type: "string" }, producerId: { pattern: "\\S", type: "string" } }, required: ["kind", "producerId"], type: "object" }, type: "array" }, kinds: { items: { pattern: "\\S", type: "string" }, type: "array" }, producers: { items: { pattern: "\\S", type: "string" }, type: "array" }, source: { anyOf: [{ additionalProperties: false, properties: { exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, id: { pattern: "\\S", type: "string" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, revision: { pattern: "\\S", type: "string" } }, required: ["id"], type: "object" }, { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, kind: { anyOf: [{ enum: ["git-repo", "directory"], type: "string" }, { type: "null" }] }, path: { pattern: "\\S", type: "string" }, repository: { pattern: "\\S", type: "string" }, revision: { pattern: "\\S", type: "string" } }, required: ["path"], type: "object" }, { additionalProperties: false, properties: { exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, kind: { anyOf: [{ enum: ["git-repo"], type: "string" }, { type: "null" }] }, revision: { pattern: "\\S", type: "string" } }, required: ["revision"], type: "object" }] } }, type: "object" };
+function validate1108(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -449924,7 +450068,7 @@ function validate1107(data, { instancePath = "", parentData, parentDataProperty,
               errors++;
             }
             if (!(data20 === "git-repo" || data20 === "directory")) {
-              const err40 = { instancePath: instancePath + "/source/kind", schemaPath: "#/properties/source/anyOf/1/properties/kind/anyOf/0/enum", keyword: "enum", params: { allowedValues: schema841.properties.source.anyOf[1].properties.kind.anyOf[0].enum }, message: "must be equal to one of the allowed values" };
+              const err40 = { instancePath: instancePath + "/source/kind", schemaPath: "#/properties/source/anyOf/1/properties/kind/anyOf/0/enum", keyword: "enum", params: { allowedValues: schema842.properties.source.anyOf[1].properties.kind.anyOf[0].enum }, message: "must be equal to one of the allowed values" };
               if (vErrors === null) {
                 vErrors = [err40];
               } else {
@@ -450154,7 +450298,7 @@ function validate1107(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data28 === "git-repo")) {
-                const err59 = { instancePath: instancePath + "/source/kind", schemaPath: "#/properties/source/anyOf/2/properties/kind/anyOf/0/enum", keyword: "enum", params: { allowedValues: schema841.properties.source.anyOf[2].properties.kind.anyOf[0].enum }, message: "must be equal to one of the allowed values" };
+                const err59 = { instancePath: instancePath + "/source/kind", schemaPath: "#/properties/source/anyOf/2/properties/kind/anyOf/0/enum", keyword: "enum", params: { allowedValues: schema842.properties.source.anyOf[2].properties.kind.anyOf[0].enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err59];
                 } else {
@@ -450260,11 +450404,11 @@ function validate1107(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1107.errors = vErrors;
+  validate1108.errors = vErrors;
   return errors === 0;
 }
-var validator750 = validate1108;
-function validate1108(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator751 = validate1109;
+function validate1109(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -450310,12 +450454,12 @@ function validate1108(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1108.errors = vErrors;
+  validate1109.errors = vErrors;
   return errors === 0;
 }
-var validator751 = validate1109;
-var schema843 = { additionalProperties: false, properties: { assignments: { items: { additionalProperties: false, properties: { kind: { pattern: "\\S", type: "string" }, producerId: { pattern: "\\S", type: "string" } }, required: ["kind", "producerId"], type: "object" }, type: "array" }, budget: { additionalProperties: false, properties: { maxTokens: { maximum: 9007199254740991, minimum: 1, type: "integer" }, maxTurns: { maximum: 9007199254740991, minimum: 1, type: "integer" }, timeoutMs: { maximum: 9007199254740991, minimum: 1, type: "integer" } }, type: "object" }, kinds: { items: { pattern: "\\S", type: "string" }, type: "array" }, producers: { items: { pattern: "\\S", type: "string" }, type: "array" }, requestId: { pattern: "\\S", type: "string" }, source: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, kind: { anyOf: [{ enum: ["git-repo", "directory"], type: "string" }, { type: "null" }] }, path: { pattern: "\\S", type: "string" }, repository: { pattern: "\\S", type: "string" }, revision: { pattern: "\\S", type: "string" } }, required: ["path"], type: "object" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source"], type: "object" };
-function validate1109(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator752 = validate1110;
+var schema844 = { additionalProperties: false, properties: { assignments: { items: { additionalProperties: false, properties: { kind: { pattern: "\\S", type: "string" }, producerId: { pattern: "\\S", type: "string" } }, required: ["kind", "producerId"], type: "object" }, type: "array" }, budget: { additionalProperties: false, properties: { maxTokens: { maximum: 9007199254740991, minimum: 1, type: "integer" }, maxTurns: { maximum: 9007199254740991, minimum: 1, type: "integer" }, timeoutMs: { maximum: 9007199254740991, minimum: 1, type: "integer" } }, type: "object" }, kinds: { items: { pattern: "\\S", type: "string" }, type: "array" }, producers: { items: { pattern: "\\S", type: "string" }, type: "array" }, requestId: { pattern: "\\S", type: "string" }, source: { additionalProperties: false, properties: { commitSha: { pattern: "\\S", type: "string" }, exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, kind: { anyOf: [{ enum: ["git-repo", "directory"], type: "string" }, { type: "null" }] }, path: { pattern: "\\S", type: "string" }, repository: { pattern: "\\S", type: "string" }, revision: { pattern: "\\S", type: "string" } }, required: ["path"], type: "object" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source"], type: "object" };
+function validate1110(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -450785,7 +450929,7 @@ function validate1109(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data19 === "git-repo" || data19 === "directory")) {
-            const err41 = { instancePath: instancePath + "/source/kind", schemaPath: "#/properties/source/properties/kind/anyOf/0/enum", keyword: "enum", params: { allowedValues: schema843.properties.source.properties.kind.anyOf[0].enum }, message: "must be equal to one of the allowed values" };
+            const err41 = { instancePath: instancePath + "/source/kind", schemaPath: "#/properties/source/properties/kind/anyOf/0/enum", keyword: "enum", params: { allowedValues: schema844.properties.source.properties.kind.anyOf[0].enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err41];
             } else {
@@ -450957,12 +451101,12 @@ function validate1109(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1109.errors = vErrors;
+  validate1110.errors = vErrors;
   return errors === 0;
 }
-var validator752 = validate1110;
-var schema844 = { additionalProperties: false, properties: { assignments: { items: { additionalProperties: false, properties: { kind: { pattern: "\\S", type: "string" }, producerId: { pattern: "\\S", type: "string" } }, required: ["kind", "producerId"], type: "object" }, type: "array" }, budget: { additionalProperties: false, properties: { maxTokens: { maximum: 9007199254740991, minimum: 1, type: "integer" }, maxTurns: { maximum: 9007199254740991, minimum: 1, type: "integer" }, timeoutMs: { maximum: 9007199254740991, minimum: 1, type: "integer" } }, type: "object" }, kinds: { items: { pattern: "\\S", type: "string" }, type: "array" }, producers: { items: { pattern: "\\S", type: "string" }, type: "array" }, requestId: { pattern: "\\S", type: "string" }, source: { additionalProperties: false, properties: { exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, kind: { anyOf: [{ enum: ["git-repo"], type: "string" }, { type: "null" }] }, revision: { pattern: "\\S", type: "string" } }, required: ["revision"], type: "object" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source"], type: "object" };
-function validate1110(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator753 = validate1111;
+var schema845 = { additionalProperties: false, properties: { assignments: { items: { additionalProperties: false, properties: { kind: { pattern: "\\S", type: "string" }, producerId: { pattern: "\\S", type: "string" } }, required: ["kind", "producerId"], type: "object" }, type: "array" }, budget: { additionalProperties: false, properties: { maxTokens: { maximum: 9007199254740991, minimum: 1, type: "integer" }, maxTurns: { maximum: 9007199254740991, minimum: 1, type: "integer" }, timeoutMs: { maximum: 9007199254740991, minimum: 1, type: "integer" } }, type: "object" }, kinds: { items: { pattern: "\\S", type: "string" }, type: "array" }, producers: { items: { pattern: "\\S", type: "string" }, type: "array" }, requestId: { pattern: "\\S", type: "string" }, source: { additionalProperties: false, properties: { exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, kind: { anyOf: [{ enum: ["git-repo"], type: "string" }, { type: "null" }] }, revision: { pattern: "\\S", type: "string" } }, required: ["revision"], type: "object" }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source"], type: "object" };
+function validate1111(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -451410,7 +451554,7 @@ function validate1110(data, { instancePath = "", parentData, parentDataProperty,
             errors++;
           }
           if (!(data18 === "git-repo")) {
-            const err39 = { instancePath: instancePath + "/source/kind", schemaPath: "#/properties/source/properties/kind/anyOf/0/enum", keyword: "enum", params: { allowedValues: schema844.properties.source.properties.kind.anyOf[0].enum }, message: "must be equal to one of the allowed values" };
+            const err39 = { instancePath: instancePath + "/source/kind", schemaPath: "#/properties/source/properties/kind/anyOf/0/enum", keyword: "enum", params: { allowedValues: schema845.properties.source.properties.kind.anyOf[0].enum }, message: "must be equal to one of the allowed values" };
             if (vErrors === null) {
               vErrors = [err39];
             } else {
@@ -451538,11 +451682,11 @@ function validate1110(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1110.errors = vErrors;
+  validate1111.errors = vErrors;
   return errors === 0;
 }
-var validator753 = validate1111;
-function validate1111(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator754 = validate1112;
+function validate1112(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -452082,12 +452226,12 @@ function validate1111(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1111.errors = vErrors;
+  validate1112.errors = vErrors;
   return errors === 0;
 }
-var validator754 = validate1112;
-var schema846 = { additionalProperties: false, properties: { assignments: { items: { additionalProperties: false, properties: { kind: { pattern: "\\S", type: "string" }, producerId: { pattern: "\\S", type: "string" } }, required: ["kind", "producerId"], type: "object" }, type: "array" }, budget: { additionalProperties: false, properties: { maxTokens: { maximum: 9007199254740991, minimum: 1, type: "integer" }, maxTurns: { maximum: 9007199254740991, minimum: 1, type: "integer" }, timeoutMs: { maximum: 9007199254740991, minimum: 1, type: "integer" } }, type: "object" }, kinds: { items: { pattern: "\\S", type: "string" }, type: "array" }, producers: { items: { pattern: "\\S", type: "string" }, type: "array" }, requestId: { pattern: "\\S", type: "string" }, source: { anyOf: [{ additionalProperties: false, properties: { exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, id: { pattern: "\\S", type: "string" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, revision: { pattern: "\\S", type: "string" } }, required: ["id"], type: "object" }, { additionalProperties: false, properties: { exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, kind: { anyOf: [{ enum: ["git-repo"], type: "string" }, { type: "null" }] }, revision: { pattern: "\\S", type: "string" } }, required: ["revision"], type: "object" }] }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source"], type: "object" };
-function validate1112(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator755 = validate1113;
+var schema847 = { additionalProperties: false, properties: { assignments: { items: { additionalProperties: false, properties: { kind: { pattern: "\\S", type: "string" }, producerId: { pattern: "\\S", type: "string" } }, required: ["kind", "producerId"], type: "object" }, type: "array" }, budget: { additionalProperties: false, properties: { maxTokens: { maximum: 9007199254740991, minimum: 1, type: "integer" }, maxTurns: { maximum: 9007199254740991, minimum: 1, type: "integer" }, timeoutMs: { maximum: 9007199254740991, minimum: 1, type: "integer" } }, type: "object" }, kinds: { items: { pattern: "\\S", type: "string" }, type: "array" }, producers: { items: { pattern: "\\S", type: "string" }, type: "array" }, requestId: { pattern: "\\S", type: "string" }, source: { anyOf: [{ additionalProperties: false, properties: { exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, id: { pattern: "\\S", type: "string" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, revision: { pattern: "\\S", type: "string" } }, required: ["id"], type: "object" }, { additionalProperties: false, properties: { exclude: { items: { pattern: "\\S", type: "string" }, type: "array" }, include: { items: { pattern: "\\S", type: "string" }, type: "array" }, kind: { anyOf: [{ enum: ["git-repo"], type: "string" }, { type: "null" }] }, revision: { pattern: "\\S", type: "string" } }, required: ["revision"], type: "object" }] }, validFrom: { pattern: "\\S", type: "string" }, verifiedAt: { pattern: "\\S", type: "string" } }, required: ["source"], type: "object" };
+function validate1113(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -452688,7 +452832,7 @@ function validate1112(data, { instancePath = "", parentData, parentDataProperty,
               errors++;
             }
             if (!(data24 === "git-repo")) {
-              const err52 = { instancePath: instancePath + "/source/kind", schemaPath: "#/properties/source/anyOf/1/properties/kind/anyOf/0/enum", keyword: "enum", params: { allowedValues: schema846.properties.source.anyOf[1].properties.kind.anyOf[0].enum }, message: "must be equal to one of the allowed values" };
+              const err52 = { instancePath: instancePath + "/source/kind", schemaPath: "#/properties/source/anyOf/1/properties/kind/anyOf/0/enum", keyword: "enum", params: { allowedValues: schema847.properties.source.anyOf[1].properties.kind.anyOf[0].enum }, message: "must be equal to one of the allowed values" };
               if (vErrors === null) {
                 vErrors = [err52];
               } else {
@@ -452837,12 +452981,12 @@ function validate1112(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1112.errors = vErrors;
+  validate1113.errors = vErrors;
   return errors === 0;
 }
-var validator755 = validate1113;
-var schema847 = { additionalProperties: false, properties: { kind: { anyOf: [{ enum: ["all", "templates", "plugins"], type: "string" }, { type: "null" }] }, source: { type: "string" } }, type: "object" };
-function validate1113(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator756 = validate1114;
+var schema848 = { additionalProperties: false, properties: { kind: { anyOf: [{ enum: ["all", "templates", "plugins"], type: "string" }, { type: "null" }] }, source: { type: "string" } }, type: "object" };
+function validate1114(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -452872,7 +453016,7 @@ function validate1113(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data0 === "all" || data0 === "templates" || data0 === "plugins")) {
-        const err2 = { instancePath: instancePath + "/kind", schemaPath: "#/properties/kind/anyOf/0/enum", keyword: "enum", params: { allowedValues: schema847.properties.kind.anyOf[0].enum }, message: "must be equal to one of the allowed values" };
+        const err2 = { instancePath: instancePath + "/kind", schemaPath: "#/properties/kind/anyOf/0/enum", keyword: "enum", params: { allowedValues: schema848.properties.kind.anyOf[0].enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err2];
         } else {
@@ -452935,11 +453079,11 @@ function validate1113(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1113.errors = vErrors;
+  validate1114.errors = vErrors;
   return errors === 0;
 }
-var validator756 = validate1114;
-function validate1114(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator757 = validate1115;
+function validate1115(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -453036,12 +453180,12 @@ function validate1114(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1114.errors = vErrors;
+  validate1115.errors = vErrors;
   return errors === 0;
 }
-var validator757 = validate1115;
+var validator758 = validate1116;
 var pattern7934 = new RegExp("^[0-9a-fA-F]{7,40}$", "u");
-function validate1115(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate1116(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -453295,11 +453439,11 @@ function validate1115(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1115.errors = vErrors;
+  validate1116.errors = vErrors;
   return errors === 0;
 }
-var validator758 = validate1116;
-function validate1116(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator759 = validate1117;
+function validate1117(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -453429,11 +453573,11 @@ function validate1116(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1116.errors = vErrors;
+  validate1117.errors = vErrors;
   return errors === 0;
 }
-var validator759 = validate1117;
-function validate1117(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator760 = validate1118;
+function validate1118(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -453532,13 +453676,13 @@ function validate1117(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1117.errors = vErrors;
+  validate1118.errors = vErrors;
   return errors === 0;
 }
-var validator760 = validate1118;
-var schema852 = { anyOf: [{ additionalProperties: false, properties: { deleted: { type: "boolean" }, entityId: { pattern: "\\S", type: "string" }, entityType: { pattern: "^[a-z][a-z0-9-]*$", type: "string" }, id: { pattern: "\\S", type: "string" }, kind: { type: "string" }, revokedAt: { type: ["string", "null"] }, version: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["entityType"], type: "object" }, { additionalProperties: false, properties: { batchRequestId: { pattern: "\\S", type: "string" } }, required: ["batchRequestId"], type: "object" }] };
+var validator761 = validate1119;
+var schema853 = { anyOf: [{ additionalProperties: false, properties: { deleted: { type: "boolean" }, entityId: { pattern: "\\S", type: "string" }, entityType: { pattern: "^[a-z][a-z0-9-]*$", type: "string" }, id: { pattern: "\\S", type: "string" }, kind: { type: "string" }, revokedAt: { type: ["string", "null"] }, version: { maximum: 9007199254740991, minimum: 0, type: "integer" } }, required: ["entityType"], type: "object" }, { additionalProperties: false, properties: { batchRequestId: { pattern: "\\S", type: "string" } }, required: ["batchRequestId"], type: "object" }] };
 var pattern7943 = new RegExp("^[a-z][a-z0-9-]*$", "u");
-function validate1118(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate1119(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   const _errs0 = errors;
@@ -453656,7 +453800,7 @@ function validate1118(data, { instancePath = "", parentData, parentDataProperty,
     if (data.revokedAt !== undefined && func0.call(data, "revokedAt")) {
       let data5 = data.revokedAt;
       if (typeof data5 !== "string" && data5 !== null) {
-        const err10 = { instancePath: instancePath + "/revokedAt", schemaPath: "#/anyOf/0/properties/revokedAt/type", keyword: "type", params: { type: schema852.anyOf[0].properties.revokedAt.type }, message: "must be string,null" };
+        const err10 = { instancePath: instancePath + "/revokedAt", schemaPath: "#/anyOf/0/properties/revokedAt/type", keyword: "type", params: { type: schema853.anyOf[0].properties.revokedAt.type }, message: "must be string,null" };
         if (vErrors === null) {
           vErrors = [err10];
         } else {
@@ -453783,13 +453927,13 @@ function validate1118(data, { instancePath = "", parentData, parentDataProperty,
       }
     }
   }
-  validate1118.errors = vErrors;
+  validate1119.errors = vErrors;
   return errors === 0;
 }
-var validator761 = validate1119;
-var schema853 = { additionalProperties: false, properties: { expectedOverlayRevision: { maximum: 9007199254740991, minimum: 0, type: "integer" }, expectedSourceVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, fields: { additionalProperties: false, patternProperties: { "^(?!(?:__proto__|constructor|prototype)(?![\\s\\S]))[\\s\\S]*$": { additionalProperties: false, properties: { lang: { pattern: "\\S", type: "string" }, sourceDigest: { maxLength: 64, minLength: 64, pattern: "^[a-f0-9]{64}$", type: "string" }, sourceLang: { pattern: "\\S", type: "string" }, sourceVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, status: { enum: ["fresh", "stale"], type: "string" }, value: { type: "string" } }, required: ["value", "sourceVersion", "sourceDigest", "status"], type: "object" } }, type: "object" }, id: { pattern: "\\S", type: "string" }, lang: { pattern: "\\S", type: "string" }, locale: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "expectedSourceVersion", "expectedOverlayRevision", "fields"], type: "object" };
+var validator762 = validate1120;
+var schema854 = { additionalProperties: false, properties: { expectedOverlayRevision: { maximum: 9007199254740991, minimum: 0, type: "integer" }, expectedSourceVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, fields: { additionalProperties: false, patternProperties: { "^(?!(?:__proto__|constructor|prototype)(?![\\s\\S]))[\\s\\S]*$": { additionalProperties: false, properties: { lang: { pattern: "\\S", type: "string" }, sourceDigest: { maxLength: 64, minLength: 64, pattern: "^[a-f0-9]{64}$", type: "string" }, sourceLang: { pattern: "\\S", type: "string" }, sourceVersion: { maximum: 9007199254740991, minimum: 1, type: "integer" }, status: { enum: ["fresh", "stale"], type: "string" }, value: { type: "string" } }, required: ["value", "sourceVersion", "sourceDigest", "status"], type: "object" } }, type: "object" }, id: { pattern: "\\S", type: "string" }, lang: { pattern: "\\S", type: "string" }, locale: { pattern: "\\S", type: "string" }, requestId: { pattern: "\\S", type: "string" } }, required: ["id", "requestId", "expectedSourceVersion", "expectedOverlayRevision", "fields"], type: "object" };
 var pattern7949 = new RegExp("^[a-f0-9]{64}$", "u");
-function validate1119(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate1120(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -454106,7 +454250,7 @@ function validate1119(data, { instancePath = "", parentData, parentDataProperty,
                   errors++;
                 }
                 if (!(data8 === "fresh" || data8 === "stale")) {
-                  const err30 = { instancePath: instancePath + "/fields/" + key2.replace(/~/g, "~0").replace(/\//g, "~1") + "/status", schemaPath: "#/properties/fields/patternProperties/%5E(%3F!(%3F%3A__proto__%7Cconstructor%7Cprototype)(%3F!%5B%5Cs%5CS%5D))%5B%5Cs%5CS%5D*%24/properties/status/enum", keyword: "enum", params: { allowedValues: schema853.properties.fields.patternProperties["^(?!(?:__proto__|constructor|prototype)(?![\\s\\S]))[\\s\\S]*$"].properties.status.enum }, message: "must be equal to one of the allowed values" };
+                  const err30 = { instancePath: instancePath + "/fields/" + key2.replace(/~/g, "~0").replace(/\//g, "~1") + "/status", schemaPath: "#/properties/fields/patternProperties/%5E(%3F!(%3F%3A__proto__%7Cconstructor%7Cprototype)(%3F!%5B%5Cs%5CS%5D))%5B%5Cs%5CS%5D*%24/properties/status/enum", keyword: "enum", params: { allowedValues: schema854.properties.fields.patternProperties["^(?!(?:__proto__|constructor|prototype)(?![\\s\\S]))[\\s\\S]*$"].properties.status.enum }, message: "must be equal to one of the allowed values" };
                   if (vErrors === null) {
                     vErrors = [err30];
                   } else {
@@ -454244,12 +454388,12 @@ function validate1119(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1119.errors = vErrors;
+  validate1120.errors = vErrors;
   return errors === 0;
 }
-var validator762 = validate1120;
+var validator763 = validate1121;
 var pattern7957 = new RegExp("^[A-Z][A-Z0-9]*$", "u");
-function validate1120(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate1121(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -454468,11 +454612,11 @@ function validate1120(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1120.errors = vErrors;
+  validate1121.errors = vErrors;
   return errors === 0;
 }
-var validator763 = validate1121;
-function validate1121(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator764 = validate1122;
+function validate1122(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -454527,11 +454671,11 @@ function validate1121(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1121.errors = vErrors;
+  validate1122.errors = vErrors;
   return errors === 0;
 }
-var validator764 = validate1122;
-function validate1122(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator765 = validate1123;
+function validate1123(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -454638,11 +454782,11 @@ function validate1122(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1122.errors = vErrors;
+  validate1123.errors = vErrors;
   return errors === 0;
 }
-var validator765 = validate1123;
-function validate1123(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator766 = validate1124;
+function validate1124(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -454772,12 +454916,12 @@ function validate1123(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1123.errors = vErrors;
+  validate1124.errors = vErrors;
   return errors === 0;
 }
-var validator766 = validate1124;
+var validator767 = validate1125;
 var pattern7968 = new RegExp("^\\S([\\s\\S]*\\S)?$", "u");
-function validate1124(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+function validate1125(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -454982,11 +455126,11 @@ function validate1124(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1124.errors = vErrors;
+  validate1125.errors = vErrors;
   return errors === 0;
 }
-var validator767 = validate1125;
-function validate1125(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator768 = validate1126;
+function validate1126(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -455041,12 +455185,12 @@ function validate1125(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1125.errors = vErrors;
+  validate1126.errors = vErrors;
   return errors === 0;
 }
-var validator768 = validate1126;
-var schema860 = { additionalProperties: false, properties: { requestId: { pattern: "\\S", type: "string" }, settings: { additionalProperties: false, properties: { description: { pattern: "\\S", type: "string" }, title: { pattern: "\\S", type: "string" }, visibleSections: { items: { enum: ["statement", "task", "requirement", "use-case", "user-journey", "persona", "role", "milestone", "idea", "research", "adr", "open-question", "rule", "rule-check", "diagram", "component", "glossary-term", "account", "person", "environment", "deployment", "host", "software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation", "state-machine", "state", "transition", "state-event", "runtime-scenario", "scenario-step", "external-system", "technology", "acceptance-criterion", "commit", "test-case", "test-result", "defect", "release", "ci-workflow", "ci-job", "incident", "known-issue"], type: "string" }, type: "array" } }, type: "object" } }, required: ["requestId"], type: "object" };
-function validate1126(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator769 = validate1127;
+var schema861 = { additionalProperties: false, properties: { requestId: { pattern: "\\S", type: "string" }, settings: { additionalProperties: false, properties: { description: { pattern: "\\S", type: "string" }, title: { pattern: "\\S", type: "string" }, visibleSections: { items: { enum: ["statement", "task", "requirement", "use-case", "user-journey", "persona", "role", "milestone", "idea", "research", "adr", "open-question", "rule", "rule-check", "diagram", "component", "glossary-term", "account", "person", "environment", "deployment", "host", "software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation", "state-machine", "state", "transition", "state-event", "runtime-scenario", "scenario-step", "external-system", "technology", "acceptance-criterion", "commit", "test-case", "test-result", "defect", "release", "ci-workflow", "ci-job", "incident", "known-issue"], type: "string" }, type: "array" } }, type: "object" } }, required: ["requestId"], type: "object" };
+function validate1127(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -455166,7 +455310,7 @@ function validate1126(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data5 === "statement" || data5 === "task" || data5 === "requirement" || data5 === "use-case" || data5 === "user-journey" || data5 === "persona" || data5 === "role" || data5 === "milestone" || data5 === "idea" || data5 === "research" || data5 === "adr" || data5 === "open-question" || data5 === "rule" || data5 === "rule-check" || data5 === "diagram" || data5 === "component" || data5 === "glossary-term" || data5 === "account" || data5 === "person" || data5 === "environment" || data5 === "deployment" || data5 === "host" || data5 === "software-system" || data5 === "crosscutting-concept" || data5 === "domain" || data5 === "bounded-context" || data5 === "contract" || data5 === "api-operation" || data5 === "state-machine" || data5 === "state" || data5 === "transition" || data5 === "state-event" || data5 === "runtime-scenario" || data5 === "scenario-step" || data5 === "external-system" || data5 === "technology" || data5 === "acceptance-criterion" || data5 === "commit" || data5 === "test-case" || data5 === "test-result" || data5 === "defect" || data5 === "release" || data5 === "ci-workflow" || data5 === "ci-job" || data5 === "incident" || data5 === "known-issue")) {
-                const err10 = { instancePath: instancePath + "/settings/visibleSections/" + i0, schemaPath: "#/properties/settings/properties/visibleSections/items/enum", keyword: "enum", params: { allowedValues: schema860.properties.settings.properties.visibleSections.items.enum }, message: "must be equal to one of the allowed values" };
+                const err10 = { instancePath: instancePath + "/settings/visibleSections/" + i0, schemaPath: "#/properties/settings/properties/visibleSections/items/enum", keyword: "enum", params: { allowedValues: schema861.properties.settings.properties.visibleSections.items.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err10];
                 } else {
@@ -455204,12 +455348,12 @@ function validate1126(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1126.errors = vErrors;
+  validate1127.errors = vErrors;
   return errors === 0;
 }
-var validator769 = validate1127;
-var schema861 = { additionalProperties: false, properties: { requestId: { pattern: "\\S", type: "string" }, settings: { additionalProperties: false, properties: { description: { pattern: "\\S", type: "string" }, title: { pattern: "\\S", type: "string" }, visibleSections: { items: { enum: ["statement", "task", "requirement", "use-case", "user-journey", "persona", "role", "milestone", "idea", "research", "adr", "open-question", "rule", "rule-check", "diagram", "component", "glossary-term", "account", "person", "environment", "deployment", "host", "software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation", "state-machine", "state", "transition", "state-event", "runtime-scenario", "scenario-step", "external-system", "technology", "acceptance-criterion", "commit", "test-case", "test-result", "defect", "release", "ci-workflow", "ci-job", "incident", "known-issue"], type: "string" }, type: "array" } }, type: "object" } }, required: ["requestId", "settings"], type: "object" };
-function validate1127(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator770 = validate1128;
+var schema862 = { additionalProperties: false, properties: { requestId: { pattern: "\\S", type: "string" }, settings: { additionalProperties: false, properties: { description: { pattern: "\\S", type: "string" }, title: { pattern: "\\S", type: "string" }, visibleSections: { items: { enum: ["statement", "task", "requirement", "use-case", "user-journey", "persona", "role", "milestone", "idea", "research", "adr", "open-question", "rule", "rule-check", "diagram", "component", "glossary-term", "account", "person", "environment", "deployment", "host", "software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation", "state-machine", "state", "transition", "state-event", "runtime-scenario", "scenario-step", "external-system", "technology", "acceptance-criterion", "commit", "test-case", "test-result", "defect", "release", "ci-workflow", "ci-job", "incident", "known-issue"], type: "string" }, type: "array" } }, type: "object" } }, required: ["requestId", "settings"], type: "object" };
+function validate1128(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -455338,7 +455482,7 @@ function validate1127(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data5 === "statement" || data5 === "task" || data5 === "requirement" || data5 === "use-case" || data5 === "user-journey" || data5 === "persona" || data5 === "role" || data5 === "milestone" || data5 === "idea" || data5 === "research" || data5 === "adr" || data5 === "open-question" || data5 === "rule" || data5 === "rule-check" || data5 === "diagram" || data5 === "component" || data5 === "glossary-term" || data5 === "account" || data5 === "person" || data5 === "environment" || data5 === "deployment" || data5 === "host" || data5 === "software-system" || data5 === "crosscutting-concept" || data5 === "domain" || data5 === "bounded-context" || data5 === "contract" || data5 === "api-operation" || data5 === "state-machine" || data5 === "state" || data5 === "transition" || data5 === "state-event" || data5 === "runtime-scenario" || data5 === "scenario-step" || data5 === "external-system" || data5 === "technology" || data5 === "acceptance-criterion" || data5 === "commit" || data5 === "test-case" || data5 === "test-result" || data5 === "defect" || data5 === "release" || data5 === "ci-workflow" || data5 === "ci-job" || data5 === "incident" || data5 === "known-issue")) {
-                const err11 = { instancePath: instancePath + "/settings/visibleSections/" + i0, schemaPath: "#/properties/settings/properties/visibleSections/items/enum", keyword: "enum", params: { allowedValues: schema861.properties.settings.properties.visibleSections.items.enum }, message: "must be equal to one of the allowed values" };
+                const err11 = { instancePath: instancePath + "/settings/visibleSections/" + i0, schemaPath: "#/properties/settings/properties/visibleSections/items/enum", keyword: "enum", params: { allowedValues: schema862.properties.settings.properties.visibleSections.items.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err11];
                 } else {
@@ -455376,12 +455520,12 @@ function validate1127(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1127.errors = vErrors;
+  validate1128.errors = vErrors;
   return errors === 0;
 }
-var validator770 = validate1128;
-var schema862 = { additionalProperties: false, properties: { runId: { minLength: 1, type: "string" }, status: { enum: ["running", "completed", "partial", "failed", "cancelled", "skipped", "denied", "revoked", "unknown"], type: "string" } }, required: ["runId", "status"], type: "object" };
-function validate1128(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator771 = validate1129;
+var schema863 = { additionalProperties: false, properties: { runId: { minLength: 1, type: "string" }, status: { enum: ["running", "completed", "partial", "failed", "cancelled", "skipped", "denied", "revoked", "unknown"], type: "string" } }, required: ["runId", "status"], type: "object" };
+function validate1129(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -455448,7 +455592,7 @@ function validate1128(data, { instancePath = "", parentData, parentDataProperty,
         errors++;
       }
       if (!(data1 === "running" || data1 === "completed" || data1 === "partial" || data1 === "failed" || data1 === "cancelled" || data1 === "skipped" || data1 === "denied" || data1 === "revoked" || data1 === "unknown")) {
-        const err6 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema862.properties.status.enum }, message: "must be equal to one of the allowed values" };
+        const err6 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/enum", keyword: "enum", params: { allowedValues: schema863.properties.status.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err6];
         } else {
@@ -455466,11 +455610,11 @@ function validate1128(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1128.errors = vErrors;
+  validate1129.errors = vErrors;
   return errors === 0;
 }
-var validator771 = validate1129;
-function validate1129(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator772 = validate1130;
+function validate1130(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -455557,7 +455701,7 @@ function validate1129(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1129.errors = vErrors;
+  validate1130.errors = vErrors;
   return errors === 0;
 }
 var validators = new Map([
@@ -456217,122 +456361,123 @@ var validators = new Map([
   ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["partOf","refines","forPersona","has-statement","verifies","documents","implements"],"type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["relationType","fromId","toId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator653],
   ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["partOf","refines","forPersona","has-statement","verifies","documents","implements"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator654],
   ['{"additionalProperties":false,"properties":{"source":{"maxLength":100000,"type":"string"}},"required":["source"],"type":"object"}', validator655],
-  ['{"additionalProperties":false,"definitions":{"listFilter0":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter1":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter10":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter9"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter2":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter3":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter4":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter5":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter6":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter7":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter8":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter9":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter8"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"},{"items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]},"type":"array"}]}},"required":["op","field"],"type":"object"}},"properties":{"filter":{"$ref":"#/definitions/listFilter10"},"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"relations":{"items":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"originId":{"pattern":"\\\\S","type":"string"}},"required":["originId","key","direction"],"type":"object"},"type":"array"},"search":{"type":"string"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"},"where":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"createdAt":{"type":"string"},"entityType":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"id":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"summary":{"type":["string","null"]},"title":{"type":"string"},"updatedAt":{"type":"string"},"updatedBy":{"type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"},"version":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"}},"required":[],"type":"object"}},"required":[],"type":"object"}', validator656],
-  ['{"additionalProperties":false,"properties":{"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"query":{"pattern":"\\\\S","type":"string"},"where":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"createdAt":{"type":"string"},"entityType":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"id":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"summary":{"type":["string","null"]},"title":{"type":"string"},"updatedAt":{"type":"string"},"updatedBy":{"type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"},"version":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"}},"required":[],"type":"object"}},"required":["query"],"type":"object"}', validator657],
-  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"summary":{"type":["string","null"]},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","title"],"type":"object"}', validator658],
-  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"summary":{"type":["string","null"]},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["title"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator659],
-  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"\\\\S","type":"string"},"patch":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"summary":{"type":["string","null"]},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator660],
-  ['{"additionalProperties":false,"properties":{"direction":{"enum":["out","in","both",null],"type":["string","null"]},"entityId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"includeInactive":{"type":["boolean","null"]},"relationType":{"enum":["relatesTo"],"type":"string"}},"required":[],"type":"object"}', validator661],
-  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["relatesTo"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator662],
-  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["relatesTo"],"type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["relationType","fromId","toId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator663],
-  ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["relatesTo"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator664],
-  ['{"additionalProperties":false,"properties":{"actions":{"items":{"enum":["read","create","update","delete"],"type":"string"},"maxItems":4,"minItems":1,"type":"array"},"adapter":{"enum":["cli","mcp"],"type":"string"},"code":{"pattern":"^[A-Z]{4}-[0-9]{4}$","type":"string"},"expiresAt":{"type":"string"},"name":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"},"types":{"items":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0*]*\\\\S[^\\\\0*]*$","type":"string"},"maxItems":256,"minItems":1,"type":"array"}},"required":["code","adapter","expiresAt"],"type":"object"}', validator665],
-  ['{"additionalProperties":false,"properties":{"code":{"pattern":"^[A-Z]{4}-[0-9]{4}$","type":"string"},"decision":{"enum":["approved","rejected"],"type":"string"}},"required":["code","decision"],"type":"object"}', validator666],
-  ['{"additionalProperties":false,"type":"object"}', validator667],
-  ['{"additionalProperties":false,"properties":{"depth":{"maximum":3,"minimum":1,"type":"integer"},"direction":{"enum":["in","out","both"],"type":"string"},"id":{"minLength":1,"type":"string"},"include":{"items":{"enum":["fields","edges","backlinks","evidence"],"type":"string"},"type":"array"},"limit":{"maximum":100,"minimum":1,"type":"integer"}},"required":["id"],"type":"object"}', validator668],
-  ['{"additionalProperties":false,"properties":{"columnStart":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"field":{"minLength":1,"type":"string"},"id":{"minLength":1,"type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"required":["id"],"type":"object"}', validator669],
-  ['{"additionalProperties":false,"properties":{"cursor":{"minLength":1,"type":"string"},"fields":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]}},"type":"object"},"limit":{"maximum":100,"minimum":1,"type":"integer"},"path":{"minLength":1,"type":"string"},"query":{"minLength":1,"type":"string"},"type":{"minLength":1,"type":"string"}},"type":"object"}', validator670],
-  ['{"additionalProperties":false,"properties":{"cursor":{"minLength":1,"type":"string"},"direction":{"enum":["in","out","both"],"type":"string"},"evidence":{"type":"boolean"},"id":{"minLength":1,"type":"string"},"limit":{"maximum":100,"minimum":1,"type":"integer"},"nodeTypes":{"items":{"minLength":1,"type":"string"},"maxItems":100,"type":"array"},"relationTypes":{"items":{"minLength":1,"type":"string"},"maxItems":100,"type":"array"}},"required":["id"],"type":"object"}', validator671],
-  ['{"additionalProperties":false,"properties":{"fields":{"items":{"minLength":1,"type":"string"},"maxItems":100,"type":"array"},"ids":{"items":{"minLength":1,"type":"string"},"maxItems":100,"minItems":1,"type":"array"}},"required":["ids"],"type":"object"}', validator672],
-  ['{"additionalProperties":false,"properties":{"actions":{"items":{"enum":["read","create","update","delete"],"type":"string"},"maxItems":4,"minItems":1,"type":"array"},"expiresAt":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"},"name":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"},"types":{"items":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0*]*\\\\S[^\\\\0*]*$","type":"string"},"maxItems":256,"minItems":1,"type":"array"}},"required":["name","actions","types"],"type":"object"}', validator673],
-  ['{"additionalProperties":false,"properties":{"id":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"}},"required":["id"],"type":"object"}', validator674],
-  ['{"additionalProperties":false,"properties":{"actions":{"items":{"enum":["read","create","update","delete"],"type":"string"},"maxItems":4,"minItems":1,"type":"array"},"code":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"},"expiresAt":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"},"name":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"},"types":{"items":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0*]*\\\\S[^\\\\0*]*$","type":"string"},"maxItems":256,"minItems":1,"type":"array"}},"required":["code","name","actions","types"],"type":"object"}', validator675],
-  ['{"additionalProperties":false,"properties":{"code":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"}},"required":["code"],"type":"object"}', validator676],
-  ['{"additionalProperties":false,"properties":{"eventId":{"maxLength":128,"minLength":1,"type":"string"}},"required":["eventId"],"type":"object"}', validator677],
-  ['{"additionalProperties":false,"properties":{"actor":{"minLength":1,"type":"string"},"afterSnapshot":{"pattern":"^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$","type":"string"},"category":{"enum":["changes","runs","errors","technical","all"],"type":"string"},"cursor":{"pattern":"^[0-9]{1,19}$","type":"string"},"entityId":{"minLength":1,"type":"string"},"entityType":{"minLength":1,"type":"string"},"id":{"minLength":1,"type":"string"},"limit":{"maximum":200,"minimum":1,"type":"integer"},"outcome":{"enum":["success","error","in-progress"],"type":"string"},"runId":{"minLength":1,"type":"string"},"search":{"maxLength":200,"type":"string"},"since":{"minLength":1,"type":"string"},"technical":{"type":"boolean"},"topic":{"minLength":1,"type":"string"},"until":{"minLength":1,"type":"string"},"via":{"minLength":1,"type":"string"}},"type":"object"}', validator678],
-  ['{"additionalProperties":false,"properties":{},"type":"object"}', validator679],
-  ['{"additionalProperties":false,"properties":{"collections":{"items":{"pattern":"^[a-z][a-z0-9-]*\\\\.list$","type":"string"},"maxItems":256,"type":"array"},"withRevision":{"type":"boolean"}},"required":["collections"],"type":"object"}', validator680],
-  ['{"additionalProperties":false,"properties":{"ids":{"items":{"minLength":1,"type":"string"},"maxItems":200,"type":"array"}},"required":["ids"],"type":"object"}', validator681],
-  ['{"additionalProperties":false,"properties":{"asOf":{"minLength":1,"type":"string"},"cursor":{"minLength":1,"type":"string"},"idPrefix":{"minLength":1,"type":"string"},"ids":{"items":{"minLength":1,"type":"string"},"maxItems":200,"type":"array"},"limit":{"maximum":1000,"minimum":1,"type":"integer"}},"type":"object"}', validator682],
-  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue17":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue16"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue16"}},"type":"object"}]},"jsonValue18":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue17"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue17"}},"type":"object"}]},"jsonValue19":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue18"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue18"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue20":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue19"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue19"}},"type":"object"}]},"jsonValue21":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue20"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue20"}},"type":"object"}]},"jsonValue22":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue21"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue21"}},"type":"object"}]},"jsonValue23":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue22"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue22"}},"type":"object"}]},"jsonValue24":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue23"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue23"}},"type":"object"}]},"jsonValue25":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue24"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue24"}},"type":"object"}]},"jsonValue26":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue25"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue25"}},"type":"object"}]},"jsonValue27":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue26"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue26"}},"type":"object"}]},"jsonValue28":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue27"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue27"}},"type":"object"}]},"jsonValue29":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue28"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue28"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue30":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue29"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue29"}},"type":"object"}]},"jsonValue31":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue30"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue30"}},"type":"object"}]},"jsonValue32":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue31"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue31"}},"type":"object"}]},"jsonValue33":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue32"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue32"}},"type":"object"}]},"jsonValue34":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue33"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue33"}},"type":"object"}]},"jsonValue35":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue34"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue34"}},"type":"object"}]},"jsonValue36":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue35"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue35"}},"type":"object"}]},"jsonValue37":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue36"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue36"}},"type":"object"}]},"jsonValue38":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue37"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue37"}},"type":"object"}]},"jsonValue39":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue38"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue38"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue40":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue39"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue39"}},"type":"object"}]},"jsonValue41":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue40"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue40"}},"type":"object"}]},"jsonValue42":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue41"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue41"}},"type":"object"}]},"jsonValue43":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue42"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue42"}},"type":"object"}]},"jsonValue44":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue43"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue43"}},"type":"object"}]},"jsonValue45":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue44"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue44"}},"type":"object"}]},"jsonValue46":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue45"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue45"}},"type":"object"}]},"jsonValue47":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue46"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue46"}},"type":"object"}]},"jsonValue48":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue47"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue47"}},"type":"object"}]},"jsonValue49":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue48"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue48"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue50":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue49"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue49"}},"type":"object"}]},"jsonValue51":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue50"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue50"}},"type":"object"}]},"jsonValue52":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue51"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue51"}},"type":"object"}]},"jsonValue53":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue52"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue52"}},"type":"object"}]},"jsonValue54":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue53"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue53"}},"type":"object"}]},"jsonValue55":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue54"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue54"}},"type":"object"}]},"jsonValue56":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue55"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue55"}},"type":"object"}]},"jsonValue57":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue56"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue56"}},"type":"object"}]},"jsonValue58":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue57"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue57"}},"type":"object"}]},"jsonValue59":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue58"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue58"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue60":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue59"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue59"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]}},"properties":{"writes":{"items":{"additionalProperties":false,"properties":{"input":{"$ref":"#/definitions/jsonValue60"},"label":{"pattern":"^[a-zA-Z][a-zA-Z0-9_-]{0,63}$","type":"string"},"operation":{"pattern":"^[a-z][a-z0-9-]*\\\\.(create|upsert|update|relation\\\\.link)$","type":"string"}},"required":["operation","input"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"}},"required":["writes"],"type":"object"}', validator683],
-  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue17":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue16"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue16"}},"type":"object"}]},"jsonValue18":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue17"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue17"}},"type":"object"}]},"jsonValue19":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue18"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue18"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue20":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue19"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue19"}},"type":"object"}]},"jsonValue21":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue20"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue20"}},"type":"object"}]},"jsonValue22":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue21"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue21"}},"type":"object"}]},"jsonValue23":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue22"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue22"}},"type":"object"}]},"jsonValue24":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue23"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue23"}},"type":"object"}]},"jsonValue25":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue24"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue24"}},"type":"object"}]},"jsonValue26":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue25"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue25"}},"type":"object"}]},"jsonValue27":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue26"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue26"}},"type":"object"}]},"jsonValue28":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue27"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue27"}},"type":"object"}]},"jsonValue29":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue28"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue28"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue30":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue29"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue29"}},"type":"object"}]},"jsonValue31":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue30"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue30"}},"type":"object"}]},"jsonValue32":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue31"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue31"}},"type":"object"}]},"jsonValue33":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue32"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue32"}},"type":"object"}]},"jsonValue34":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue33"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue33"}},"type":"object"}]},"jsonValue35":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue34"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue34"}},"type":"object"}]},"jsonValue36":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue35"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue35"}},"type":"object"}]},"jsonValue37":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue36"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue36"}},"type":"object"}]},"jsonValue38":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue37"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue37"}},"type":"object"}]},"jsonValue39":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue38"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue38"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue40":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue39"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue39"}},"type":"object"}]},"jsonValue41":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue40"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue40"}},"type":"object"}]},"jsonValue42":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue41"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue41"}},"type":"object"}]},"jsonValue43":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue42"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue42"}},"type":"object"}]},"jsonValue44":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue43"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue43"}},"type":"object"}]},"jsonValue45":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue44"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue44"}},"type":"object"}]},"jsonValue46":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue45"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue45"}},"type":"object"}]},"jsonValue47":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue46"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue46"}},"type":"object"}]},"jsonValue48":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue47"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue47"}},"type":"object"}]},"jsonValue49":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue48"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue48"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue50":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue49"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue49"}},"type":"object"}]},"jsonValue51":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue50"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue50"}},"type":"object"}]},"jsonValue52":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue51"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue51"}},"type":"object"}]},"jsonValue53":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue52"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue52"}},"type":"object"}]},"jsonValue54":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue53"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue53"}},"type":"object"}]},"jsonValue55":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue54"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue54"}},"type":"object"}]},"jsonValue56":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue55"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue55"}},"type":"object"}]},"jsonValue57":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue56"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue56"}},"type":"object"}]},"jsonValue58":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue57"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue57"}},"type":"object"}]},"jsonValue59":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue58"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue58"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue60":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue59"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue59"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]}},"properties":{"changes":{"items":{"additionalProperties":false,"properties":{"kind":{"enum":["support"],"type":"string"},"value":{"additionalProperties":false,"properties":{"fact":{"$ref":"#/definitions/jsonValue60"},"id":{"minLength":1,"type":"string"},"validFrom":{"minLength":1,"type":"string"}},"required":["id","fact","validFrom"],"type":"object"}},"required":["kind","value"],"type":"object"},"type":"array"},"requestId":{"minLength":1,"type":"string"}},"required":["requestId","changes"],"type":"object"}', validator684],
-  ['{"additionalProperties":false,"properties":{"changes":{"items":{"additionalProperties":false,"properties":{"kind":{"enum":["revoke"],"type":"string"},"value":{"additionalProperties":false,"properties":{"id":{"minLength":1,"type":"string"},"revokedAt":{"minLength":1,"type":"string"}},"required":["id","revokedAt"],"type":"object"}},"required":["kind","value"],"type":"object"},"type":"array"},"requestId":{"minLength":1,"type":"string"}},"required":["requestId","changes"],"type":"object"}', validator685],
-  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue17":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue16"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue16"}},"type":"object"}]},"jsonValue18":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue17"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue17"}},"type":"object"}]},"jsonValue19":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue18"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue18"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue20":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue19"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue19"}},"type":"object"}]},"jsonValue21":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue20"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue20"}},"type":"object"}]},"jsonValue22":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue21"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue21"}},"type":"object"}]},"jsonValue23":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue22"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue22"}},"type":"object"}]},"jsonValue24":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue23"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue23"}},"type":"object"}]},"jsonValue25":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue24"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue24"}},"type":"object"}]},"jsonValue26":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue25"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue25"}},"type":"object"}]},"jsonValue27":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue26"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue26"}},"type":"object"}]},"jsonValue28":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue27"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue27"}},"type":"object"}]},"jsonValue29":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue28"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue28"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue30":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue29"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue29"}},"type":"object"}]},"jsonValue31":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue30"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue30"}},"type":"object"}]},"jsonValue32":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue31"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue31"}},"type":"object"}]},"jsonValue33":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue32"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue32"}},"type":"object"}]},"jsonValue34":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue33"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue33"}},"type":"object"}]},"jsonValue35":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue34"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue34"}},"type":"object"}]},"jsonValue36":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue35"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue35"}},"type":"object"}]},"jsonValue37":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue36"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue36"}},"type":"object"}]},"jsonValue38":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue37"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue37"}},"type":"object"}]},"jsonValue39":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue38"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue38"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue40":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue39"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue39"}},"type":"object"}]},"jsonValue41":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue40"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue40"}},"type":"object"}]},"jsonValue42":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue41"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue41"}},"type":"object"}]},"jsonValue43":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue42"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue42"}},"type":"object"}]},"jsonValue44":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue43"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue43"}},"type":"object"}]},"jsonValue45":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue44"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue44"}},"type":"object"}]},"jsonValue46":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue45"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue45"}},"type":"object"}]},"jsonValue47":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue46"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue46"}},"type":"object"}]},"jsonValue48":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue47"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue47"}},"type":"object"}]},"jsonValue49":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue48"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue48"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue50":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue49"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue49"}},"type":"object"}]},"jsonValue51":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue50"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue50"}},"type":"object"}]},"jsonValue52":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue51"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue51"}},"type":"object"}]},"jsonValue53":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue52"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue52"}},"type":"object"}]},"jsonValue54":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue53"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue53"}},"type":"object"}]},"jsonValue55":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue54"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue54"}},"type":"object"}]},"jsonValue56":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue55"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue55"}},"type":"object"}]},"jsonValue57":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue56"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue56"}},"type":"object"}]},"jsonValue58":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue57"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue57"}},"type":"object"}]},"jsonValue59":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue58"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue58"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue60":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue59"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue59"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]}},"properties":{"changes":{"items":{"anyOf":[{"additionalProperties":false,"properties":{"kind":{"enum":["support"],"type":"string"},"value":{"additionalProperties":false,"properties":{"fact":{"$ref":"#/definitions/jsonValue60"},"id":{"minLength":1,"type":"string"},"validFrom":{"minLength":1,"type":"string"}},"required":["id","fact","validFrom"],"type":"object"}},"required":["kind","value"],"type":"object"},{"additionalProperties":false,"properties":{"kind":{"enum":["revoke"],"type":"string"},"value":{"additionalProperties":false,"properties":{"id":{"minLength":1,"type":"string"},"revokedAt":{"minLength":1,"type":"string"}},"required":["id","revokedAt"],"type":"object"}},"required":["kind","value"],"type":"object"}]},"type":"array"},"requestId":{"minLength":1,"type":"string"}},"required":["requestId","changes"],"type":"object"}', validator686],
-  ['{"additionalProperties":false,"properties":{"direction":{"enum":["out","in","both",null],"type":["string","null"]},"entityId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"includeInactive":{"type":["boolean","null"]},"relationType":{"enum":["decides","blocks","depends_on","partOf","supersedes","informs","doc.adr-system","verifies","affects","resolved-by","based-on","implements","describes"],"type":"string"}},"required":[],"type":"object"}', validator687],
-  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["decides","blocks","depends_on","partOf","supersedes","informs","doc.adr-system","verifies","affects","resolved-by","based-on","implements","describes"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator688],
-  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["decides","blocks","depends_on","partOf","supersedes","informs","doc.adr-system","verifies","affects","resolved-by","based-on","implements","describes"],"type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["relationType","fromId","toId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator689],
-  ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["decides","blocks","depends_on","partOf","supersedes","informs","doc.adr-system","verifies","affects","resolved-by","based-on","implements","describes"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator690],
-  ['{"additionalProperties":false,"properties":{"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["id"],"type":"object"}', validator691],
-  ['{"additionalProperties":false,"properties":{"limit":{"maximum":200,"minimum":1,"type":"integer"},"query":{"pattern":"\\\\S","type":"string"}},"required":["query"],"type":"object"}', validator692],
-  ['{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"consequences":{"type":"string"},"context":{"pattern":"\\\\S","type":"string"},"date":{"pattern":"\\\\S","type":"string"},"decided_at":{"pattern":"\\\\S","type":"string"},"decision":{"pattern":"\\\\S","type":"string"},"decision_reason":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"identifier":{"type":"string"},"outcome":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["proposed","accepted","superseded","deprecated","rejected"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","title","context","decision"],"type":"object"}', validator693],
-  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"patch":{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"consequences":{"type":"string"},"context":{"pattern":"\\\\S","type":"string"},"date":{"pattern":"\\\\S","type":"string"},"decided_at":{"pattern":"\\\\S","type":"string"},"decision":{"pattern":"\\\\S","type":"string"},"decision_reason":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"identifier":{"type":"string"},"outcome":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["proposed","accepted","superseded","deprecated","rejected"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator694],
-  ['{"additionalProperties":false,"definitions":{"listFilter0":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter1":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter10":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter9"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter2":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter3":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter4":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter5":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter6":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter7":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter8":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter9":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter8"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"},{"items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]},"type":"array"}]}},"required":["op","field"],"type":"object"}},"properties":{"filter":{"$ref":"#/definitions/listFilter10"},"identifier":{"pattern":"\\\\S","type":"string"},"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"relations":{"items":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"originId":{"pattern":"\\\\S","type":"string"}},"required":["originId","key","direction"],"type":"object"},"type":"array"},"search":{"type":"string"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"},"status":{"enum":["proposed","accepted","superseded","deprecated","rejected"],"type":"string"},"tag":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"}', validator695],
-  ['{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"consequences":{"type":"string"},"context":{"pattern":"\\\\S","type":"string"},"date":{"pattern":"\\\\S","type":"string"},"decided_at":{"pattern":"\\\\S","type":"string"},"decision":{"pattern":"\\\\S","type":"string"},"decision_reason":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"identifier":{"type":"string"},"outcome":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["proposed","accepted","superseded","deprecated","rejected"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId"],"type":"object"}', validator696],
-  ['{"additionalProperties":false,"properties":{"owner":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"}},"required":["owner"],"type":"object"}', validator697],
-  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"placement":{"anyOf":[{"additionalProperties":false,"properties":{"at":{"enum":["first","last"],"type":"string"}},"required":["at"],"type":"object"},{"additionalProperties":false,"properties":{"at":{"enum":["before","after"],"type":"string"},"edgeId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["at","edgeId"],"type":"object"}]},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["has-block","has-statement"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","fromId","toId","relationType"],"type":"object"}', validator698],
-  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"placement":{"anyOf":[{"additionalProperties":false,"properties":{"at":{"enum":["first","last"],"type":"string"}},"required":["at"],"type":"object"},{"additionalProperties":false,"properties":{"at":{"enum":["before","after"],"type":"string"},"edgeId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["at","edgeId"],"type":"object"}]},"relationType":{"enum":["has-block","has-statement"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","fromId","toId","relationType","placement","expectedVersion"],"type":"object"}', validator699],
-  ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["has-block","has-statement"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","fromId","toId","relationType"],"type":"object"}', validator700],
-  ['{"additionalProperties":false,"properties":{"direction":{"enum":["out","in","both",null],"type":["string","null"]},"entityId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"includeInactive":{"type":["boolean","null"]},"relationType":{"enum":["depends_on","blocks","component.implemented-by","verifies","affects","container.contains-component","decides","describes","implements"],"type":"string"}},"required":[],"type":"object"}', validator701],
-  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["depends_on","blocks","component.implemented-by","verifies","affects","container.contains-component","decides","describes","implements"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator702],
-  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["depends_on","blocks","component.implemented-by","verifies","affects","container.contains-component","decides","describes","implements"],"type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["relationType","fromId","toId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator703],
-  ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["depends_on","blocks","component.implemented-by","verifies","affects","container.contains-component","decides","describes","implements"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator704],
-  ['{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"componentKind":{"enum":["kernel","contract","plugin","app","service","tool"],"type":"string"},"contracts":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"description":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"name":{"pattern":"\\\\S","type":"string"},"ownerEvidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"ownerId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["planned","active","deprecated"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","title","componentKind","ownerId"],"type":"object"}', validator705],
-  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"patch":{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"componentKind":{"enum":["kernel","contract","plugin","app","service","tool"],"type":"string"},"contracts":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"description":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["planned","active","deprecated"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator706],
-  ['{"additionalProperties":false,"definitions":{"listFilter0":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter1":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter10":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter9"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter2":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter3":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter4":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter5":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter6":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter7":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter8":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter9":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter8"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"},{"items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]},"type":"array"}]}},"required":["op","field"],"type":"object"}},"properties":{"componentKind":{"enum":["kernel","contract","plugin","app","service","tool"],"type":"string"},"filter":{"$ref":"#/definitions/listFilter10"},"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"relations":{"items":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"originId":{"pattern":"\\\\S","type":"string"}},"required":["originId","key","direction"],"type":"object"},"type":"array"},"search":{"type":"string"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"},"status":{"enum":["planned","active","deprecated"],"type":"string"},"tag":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"}', validator707],
-  ['{"additionalProperties":false,"properties":{"name":{"pattern":"\\\\S","type":"string"},"ownerId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["name","ownerId"],"type":"object"}', validator708],
-  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]},"viewFilter0":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter1":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter2":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter3":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter4":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter5":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter6":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter7":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter8":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"$ref":"#/definitions/jsonValue16"}},"required":["op","field"],"type":"object"}},"properties":{"id":{"pattern":"\\\\S","type":"string"},"limit":{"type":"integer"},"offset":{"type":"integer"},"relationScope":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"origin":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"}},"required":["origin","key","direction"],"type":"object"},"search":{"type":"string"},"settings":{"additionalProperties":false,"properties":{"columns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"density":{"enum":["normal","compact"],"type":"string"},"display":{"enum":["table","board","tree"],"type":"string"},"filter":{"$ref":"#/definitions/viewFilter8"},"groupBy":{"pattern":"\\\\S","type":"string"},"hiddenColumns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"}},"type":"object"}},"required":["id"],"type":"object"}', validator709],
-  ['{"additionalProperties":false,"properties":{"requestId":{"type":"string"},"space":{"type":"string"}},"type":"object"}', validator710],
-  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]},"viewFilter0":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter1":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter2":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter3":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter4":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter5":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter6":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter7":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter8":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"$ref":"#/definitions/jsonValue16"}},"required":["op","field"],"type":"object"}},"properties":{"contextRef":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"},"id":{"pattern":"\\\\S","type":"string"},"limit":{"type":"integer"},"offset":{"type":"integer"},"relationScope":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"origin":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"}},"required":["origin","key","direction"],"type":"object"},"search":{"type":"string"},"settings":{"additionalProperties":false,"properties":{"columns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"density":{"enum":["normal","compact"],"type":"string"},"display":{"enum":["table","board","tree"],"type":"string"},"filter":{"$ref":"#/definitions/viewFilter8"},"groupBy":{"pattern":"\\\\S","type":"string"},"hiddenColumns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"}},"type":"object"}},"required":["id"],"type":"object"}', validator711],
-  ['{"additionalProperties":false,"properties":{"direction":{"enum":["out","in","both",null],"type":["string","null"]},"entityId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"includeInactive":{"type":["boolean","null"]},"relationType":{"enum":["describes","blocks","depends_on","decides","implements"],"type":"string"}},"required":[],"type":"object"}', validator712],
-  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["describes","blocks","depends_on","decides","implements"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator713],
-  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["describes","blocks","depends_on","decides","implements"],"type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["relationType","fromId","toId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator714],
-  ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["describes","blocks","depends_on","decides","implements"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator715],
-  ['{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"content":{"pattern":"\\\\S","type":"string"},"description":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"format":{"enum":["mermaid","likec4","archify","text"],"type":"string"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","title","format","content"],"type":"object"}', validator716],
-  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"patch":{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"content":{"pattern":"\\\\S","type":"string"},"description":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"format":{"enum":["mermaid","likec4","archify","text"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator717],
-  ['{"additionalProperties":false,"definitions":{"listFilter0":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter1":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter10":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter9"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter2":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter3":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter4":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter5":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter6":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter7":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter8":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter9":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter8"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"},{"items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]},"type":"array"}]}},"required":["op","field"],"type":"object"}},"properties":{"filter":{"$ref":"#/definitions/listFilter10"},"format":{"enum":["mermaid","likec4","archify","text"],"type":"string"},"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"relations":{"items":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"originId":{"pattern":"\\\\S","type":"string"}},"required":["originId","key","direction"],"type":"object"},"type":"array"},"search":{"type":"string"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"},"tag":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"}', validator718],
-  ['{"additionalProperties":false,"properties":{"source":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"}},"required":["source"],"type":"object"}', validator719],
-  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]},"viewFilter0":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter1":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter2":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter3":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter4":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter5":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter6":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter7":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter8":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"$ref":"#/definitions/jsonValue16"}},"required":["op","field"],"type":"object"}},"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"type":"string"},"isDefault":{"type":"boolean"},"key":{"type":"string"},"requestId":{"type":"string"},"settings":{"additionalProperties":false,"properties":{"columns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"density":{"enum":["normal","compact"],"type":"string"},"display":{"enum":["table","board","tree"],"type":"string"},"filter":{"$ref":"#/definitions/viewFilter8"},"groupBy":{"pattern":"\\\\S","type":"string"},"hiddenColumns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"}},"type":"object"},"source":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"},"title":{"pattern":"\\\\S","type":"string"}},"required":["source","title","settings"],"type":"object"}', validator720],
-  ['{"additionalProperties":false,"properties":{"acceptance":{"pattern":"\\\\S","type":"string"},"freshness":{"pattern":"\\\\S","type":"string"},"includeRelations":{"type":"boolean"},"includeStale":{"type":"boolean"},"language":{"pattern":"\\\\S","type":"string"},"page":{"pattern":"\\\\S","type":"string"},"section":{"pattern":"\\\\S","type":"string"}},"required":["page"],"type":"object"}', validator721],
-  ['{"additionalProperties":false,"properties":{"acceptance":{"pattern":"\\\\S","type":"string"},"freshness":{"pattern":"\\\\S","type":"string"},"includeStale":{"type":"boolean"},"language":{"pattern":"\\\\S","type":"string"},"page":{"pattern":"\\\\S","type":"string"},"section":{"pattern":"\\\\S","type":"string"}},"type":"object"}', validator722],
-  ['{"additionalProperties":false,"properties":{"includeRelations":{"type":"boolean"},"sourceId":{"pattern":"\\\\S","type":"string"}},"required":["sourceId"],"type":"object"}', validator723],
-  ['{"additionalProperties":false,"properties":{"availability":{"enum":["available","changed","unavailable","missing"],"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"reason":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"sourceId":{"pattern":"\\\\S","type":"string"}},"required":["sourceId","requestId"],"type":"object"}', validator724],
-  ['{"additionalProperties":false,"properties":{"checks":{"items":{"additionalProperties":false,"properties":{"digest":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"type":"null"}]},"edgeId":{"pattern":"\\\\S","type":"string"},"outcome":{"enum":["unchanged","changed","missing","unavailable"],"type":"string"},"reason":{"pattern":"\\\\S","type":"string"},"statementId":{"pattern":"\\\\S","type":"string"}},"required":["outcome"],"type":"object"},"minItems":1,"type":"array"},"commitSha":{"pattern":"\\\\S","type":"string"},"reason":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"sourceId":{"pattern":"\\\\S","type":"string"}},"required":["sourceId","requestId","checks"],"type":"object"}', validator725],
-  ['{"additionalProperties":false,"properties":{"expectedApproval":{"additionalProperties":false,"properties":{"entityId":{"pattern":"\\\\S","type":"string"},"fragmentDigest":{"pattern":"\\\\S","type":"string"},"fragmentField":{"pattern":"\\\\S","type":"string"},"fragmentId":{"pattern":"\\\\S","type":"string"},"sourceDigest":{"pattern":"\\\\S","type":"string"},"sourceId":{"pattern":"\\\\S","type":"string"},"sourceLocator":{"pattern":"\\\\S","type":"string"},"statementVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"required":["sourceId","sourceLocator","sourceDigest","statementVersion"],"type":"object"},"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"\\\\S","type":"string"},"patch":{"additionalProperties":false,"properties":{"acceptance":{"enum":["proposed","accepted","rejected","needs-review"],"type":"string"},"author":{"type":"string"},"authorKind":{"enum":["agent","person"],"type":"string"},"availability":{"enum":["available","changed","unavailable","missing"],"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fragmentDigest":{"type":["string","null"]},"fragmentField":{"type":["string","null"]},"fragmentId":{"type":["string","null"]},"fragmentRefs":{"type":["string","null"]},"fragmentStepId":{"type":["string","null"]},"freshness":{"enum":["fresh","stale"],"type":"string"},"language":{"type":"string"},"order":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"page":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"section":{"type":["string","null"]},"staleReason":{"type":["string","null"]},"support":{"enum":["supported","unsupported","unknown","unverified","orphan"],"type":"string"},"text":{"type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator726],
-  ['{"additionalProperties":false,"properties":{"direction":{"enum":["out","in","both",null],"type":["string","null"]},"entityId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"includeInactive":{"type":["boolean","null"]},"relationType":{"enum":["implements","blocks","depends_on","partOf","verifies","affects","decides","describes"],"type":"string"}},"required":[],"type":"object"}', validator727],
-  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["implements","blocks","depends_on","partOf","verifies","affects","decides","describes"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator728],
-  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["implements","blocks","depends_on","partOf","verifies","affects","decides","describes"],"type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["relationType","fromId","toId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator729],
-  ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["implements","blocks","depends_on","partOf","verifies","affects","decides","describes"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator730],
-  ['{"additionalProperties":false,"properties":{"assignee":{"pattern":"\\\\S","type":"string"},"body":{"type":"string"},"causeId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"externalKey":{"pattern":"\\\\S","type":"string"},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"identifier":{"type":"string"},"priority":{"enum":["low","medium","high","critical"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["backlog","todo","in_progress","in_review","done","blocked","cancelled","deferred","tombstone"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"tracker":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","title","causeId"],"type":"object"}', validator731],
-  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"patch":{"additionalProperties":false,"properties":{"assignee":{"pattern":"\\\\S","type":"string"},"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"externalKey":{"pattern":"\\\\S","type":"string"},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"identifier":{"type":"string"},"priority":{"enum":["low","medium","high","critical"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["backlog","todo","in_progress","in_review","done","blocked","cancelled","deferred","tombstone"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"tracker":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator732],
-  ['{"additionalProperties":false,"definitions":{"listFilter0":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter1":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter10":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter9"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter2":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter3":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter4":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter5":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter6":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter7":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter8":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter9":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter8"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"},{"items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]},"type":"array"}]}},"required":["op","field"],"type":"object"}},"properties":{"assignee":{"pattern":"\\\\S","type":"string"},"externalKey":{"pattern":"\\\\S","type":"string"},"filter":{"$ref":"#/definitions/listFilter10"},"identifier":{"pattern":"\\\\S","type":"string"},"limit":{"maximum":500,"minimum":1,"type":"integer"},"milestone":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"partOf":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"priority":{"enum":["low","medium","high","critical"],"type":"string"},"relatedTo":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["implements","blocks","depends_on","partOf"],"type":"string"},"relations":{"items":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"originId":{"pattern":"\\\\S","type":"string"}},"required":["originId","key","direction"],"type":"object"},"type":"array"},"search":{"type":"string"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"},"status":{"enum":["backlog","todo","in_progress","in_review","done","blocked","cancelled","deferred","tombstone"],"type":"string"},"tag":{"pattern":"\\\\S","type":"string"},"tracker":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"}', validator733],
-  ['{"additionalProperties":false,"properties":{"counts":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"minimum":0,"type":"integer"}},"type":"object"},"revision":{"minLength":1,"type":"string"}},"required":["revision","counts"],"type":"object"}', validator734],
-  ['{"additionalProperties":false,"properties":{"profileId":{"minLength":1,"type":"string"}},"required":["profileId"],"type":"object"}', validator735],
-  ['{"additionalProperties":false,"properties":{"enabled":{"type":"boolean"},"maxTurns":{"maximum":2147483647,"minimum":1,"type":["integer","null"]},"model":{"type":"string"},"presetId":{"type":["string","null"]},"profileId":{"minLength":1,"type":"string"},"thoughtLevel":{"type":"string"},"timeoutMs":{"maximum":2147483647,"minimum":1,"type":"integer"}},"required":["profileId","enabled","timeoutMs","maxTurns"],"type":"object"}', validator736],
-  ['{"additionalProperties":false,"properties":{"maxTurns":{"maximum":2147483647,"minimum":1,"type":["integer","null"]},"model":{"type":"string"},"name":{"maxLength":120,"minLength":1,"type":"string"},"profileId":{"minLength":1,"type":"string"},"thoughtLevel":{"type":"string"},"timeoutMs":{"maximum":2147483647,"minimum":1,"type":"integer"}},"required":["name","profileId","timeoutMs","maxTurns"],"type":"object"}', validator737],
-  ['{"additionalProperties":false,"properties":{"id":{"minLength":1,"type":"string"},"maxTurns":{"maximum":2147483647,"minimum":1,"type":["integer","null"]},"model":{"type":"string"},"name":{"maxLength":120,"minLength":1,"type":"string"},"profileId":{"minLength":1,"type":"string"},"thoughtLevel":{"type":"string"},"timeoutMs":{"maximum":2147483647,"minimum":1,"type":"integer"}},"required":["id","name","profileId","timeoutMs","maxTurns"],"type":"object"}', validator738],
-  ['{"additionalProperties":false,"properties":{"id":{"minLength":1,"type":"string"}},"required":["id"],"type":"object"}', validator739],
-  ['{"additionalProperties":false,"properties":{"id":{"pattern":"\\\\S","type":"string"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["id","revision"],"type":"object"}', validator740],
-  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue17":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue16"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue16"}},"type":"object"}]},"jsonValue18":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue17"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue17"}},"type":"object"}]},"jsonValue19":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue18"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue18"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue20":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue19"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue19"}},"type":"object"}]},"jsonValue21":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue20"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue20"}},"type":"object"}]},"jsonValue22":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue21"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue21"}},"type":"object"}]},"jsonValue23":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue22"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue22"}},"type":"object"}]},"jsonValue24":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue23"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue23"}},"type":"object"}]},"jsonValue25":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue24"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue24"}},"type":"object"}]},"jsonValue26":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue25"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue25"}},"type":"object"}]},"jsonValue27":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue26"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue26"}},"type":"object"}]},"jsonValue28":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue27"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue27"}},"type":"object"}]},"jsonValue29":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue28"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue28"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue30":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue29"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue29"}},"type":"object"}]},"jsonValue31":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue30"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue30"}},"type":"object"}]},"jsonValue32":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue31"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue31"}},"type":"object"}]},"jsonValue33":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue32"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue32"}},"type":"object"}]},"jsonValue34":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue33"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue33"}},"type":"object"}]},"jsonValue35":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue34"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue34"}},"type":"object"}]},"jsonValue36":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue35"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue35"}},"type":"object"}]},"jsonValue37":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue36"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue36"}},"type":"object"}]},"jsonValue38":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue37"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue37"}},"type":"object"}]},"jsonValue39":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue38"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue38"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue40":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue39"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue39"}},"type":"object"}]},"jsonValue41":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue40"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue40"}},"type":"object"}]},"jsonValue42":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue41"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue41"}},"type":"object"}]},"jsonValue43":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue42"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue42"}},"type":"object"}]},"jsonValue44":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue43"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue43"}},"type":"object"}]},"jsonValue45":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue44"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue44"}},"type":"object"}]},"jsonValue46":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue45"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue45"}},"type":"object"}]},"jsonValue47":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue46"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue46"}},"type":"object"}]},"jsonValue48":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue47"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue47"}},"type":"object"}]},"jsonValue49":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue48"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue48"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue50":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue49"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue49"}},"type":"object"}]},"jsonValue51":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue50"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue50"}},"type":"object"}]},"jsonValue52":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue51"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue51"}},"type":"object"}]},"jsonValue53":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue52"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue52"}},"type":"object"}]},"jsonValue54":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue53"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue53"}},"type":"object"}]},"jsonValue55":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue54"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue54"}},"type":"object"}]},"jsonValue56":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue55"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue55"}},"type":"object"}]},"jsonValue57":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue56"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue56"}},"type":"object"}]},"jsonValue58":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue57"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue57"}},"type":"object"}]},"jsonValue59":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue58"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue58"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue60":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue59"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue59"}},"type":"object"}]},"jsonValue61":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue60"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue60"}},"type":"object"}]},"jsonValue62":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue61"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue61"}},"type":"object"}]},"jsonValue63":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue62"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue62"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]}},"properties":{"enabled":{"type":"boolean"},"input":{"$ref":"#/definitions/jsonValue63"},"name":{"pattern":"\\\\S","type":"string"},"operation":{"pattern":"\\\\S","type":"string"},"trigger":{"anyOf":[{"additionalProperties":false,"properties":{"manual":{"enum":[true],"type":"boolean"}},"required":["manual"],"type":"object"},{"additionalProperties":false,"properties":{"topic":{"pattern":"\\\\S","type":"string"}},"required":["topic"],"type":"object"},{"additionalProperties":false,"properties":{"cron":{"pattern":"\\\\S","type":"string"},"timeZone":{"pattern":"\\\\S","type":"string"}},"required":["cron","timeZone"],"type":"object"}]}},"required":["name","enabled","trigger","operation"],"type":"object"}', validator741],
-  ['{"anyOf":[{"additionalProperties":false,"properties":{"enabled":{"type":"boolean"},"id":{"pattern":"\\\\S","type":"string"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["id","revision","enabled"],"type":"object"},{"additionalProperties":false,"properties":{"enabled":{"type":"boolean"},"id":{"pattern":"\\\\S","type":"string"},"input":{"$ref":"#/definitions/jsonValue63"},"name":{"pattern":"\\\\S","type":"string"},"operation":{"pattern":"\\\\S","type":"string"},"revision":{"pattern":"\\\\S","type":"string"},"trigger":{"anyOf":[{"additionalProperties":false,"properties":{"manual":{"enum":[true],"type":"boolean"}},"required":["manual"],"type":"object"},{"additionalProperties":false,"properties":{"topic":{"pattern":"\\\\S","type":"string"}},"required":["topic"],"type":"object"},{"additionalProperties":false,"properties":{"cron":{"pattern":"\\\\S","type":"string"},"timeZone":{"pattern":"\\\\S","type":"string"}},"required":["cron","timeZone"],"type":"object"}]}},"required":["id","revision","name","enabled","trigger","operation"],"type":"object"}],"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue17":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue16"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue16"}},"type":"object"}]},"jsonValue18":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue17"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue17"}},"type":"object"}]},"jsonValue19":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue18"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue18"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue20":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue19"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue19"}},"type":"object"}]},"jsonValue21":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue20"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue20"}},"type":"object"}]},"jsonValue22":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue21"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue21"}},"type":"object"}]},"jsonValue23":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue22"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue22"}},"type":"object"}]},"jsonValue24":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue23"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue23"}},"type":"object"}]},"jsonValue25":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue24"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue24"}},"type":"object"}]},"jsonValue26":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue25"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue25"}},"type":"object"}]},"jsonValue27":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue26"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue26"}},"type":"object"}]},"jsonValue28":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue27"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue27"}},"type":"object"}]},"jsonValue29":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue28"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue28"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue30":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue29"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue29"}},"type":"object"}]},"jsonValue31":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue30"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue30"}},"type":"object"}]},"jsonValue32":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue31"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue31"}},"type":"object"}]},"jsonValue33":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue32"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue32"}},"type":"object"}]},"jsonValue34":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue33"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue33"}},"type":"object"}]},"jsonValue35":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue34"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue34"}},"type":"object"}]},"jsonValue36":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue35"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue35"}},"type":"object"}]},"jsonValue37":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue36"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue36"}},"type":"object"}]},"jsonValue38":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue37"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue37"}},"type":"object"}]},"jsonValue39":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue38"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue38"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue40":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue39"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue39"}},"type":"object"}]},"jsonValue41":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue40"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue40"}},"type":"object"}]},"jsonValue42":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue41"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue41"}},"type":"object"}]},"jsonValue43":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue42"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue42"}},"type":"object"}]},"jsonValue44":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue43"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue43"}},"type":"object"}]},"jsonValue45":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue44"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue44"}},"type":"object"}]},"jsonValue46":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue45"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue45"}},"type":"object"}]},"jsonValue47":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue46"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue46"}},"type":"object"}]},"jsonValue48":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue47"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue47"}},"type":"object"}]},"jsonValue49":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue48"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue48"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue50":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue49"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue49"}},"type":"object"}]},"jsonValue51":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue50"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue50"}},"type":"object"}]},"jsonValue52":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue51"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue51"}},"type":"object"}]},"jsonValue53":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue52"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue52"}},"type":"object"}]},"jsonValue54":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue53"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue53"}},"type":"object"}]},"jsonValue55":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue54"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue54"}},"type":"object"}]},"jsonValue56":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue55"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue55"}},"type":"object"}]},"jsonValue57":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue56"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue56"}},"type":"object"}]},"jsonValue58":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue57"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue57"}},"type":"object"}]},"jsonValue59":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue58"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue58"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue60":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue59"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue59"}},"type":"object"}]},"jsonValue61":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue60"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue60"}},"type":"object"}]},"jsonValue62":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue61"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue61"}},"type":"object"}]},"jsonValue63":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue62"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue62"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]}}}', validator742],
-  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue17":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue16"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue16"}},"type":"object"}]},"jsonValue18":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue17"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue17"}},"type":"object"}]},"jsonValue19":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue18"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue18"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue20":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue19"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue19"}},"type":"object"}]},"jsonValue21":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue20"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue20"}},"type":"object"}]},"jsonValue22":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue21"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue21"}},"type":"object"}]},"jsonValue23":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue22"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue22"}},"type":"object"}]},"jsonValue24":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue23"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue23"}},"type":"object"}]},"jsonValue25":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue24"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue24"}},"type":"object"}]},"jsonValue26":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue25"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue25"}},"type":"object"}]},"jsonValue27":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue26"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue26"}},"type":"object"}]},"jsonValue28":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue27"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue27"}},"type":"object"}]},"jsonValue29":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue28"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue28"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue30":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue29"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue29"}},"type":"object"}]},"jsonValue31":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue30"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue30"}},"type":"object"}]},"jsonValue32":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue31"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue31"}},"type":"object"}]},"jsonValue33":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue32"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue32"}},"type":"object"}]},"jsonValue34":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue33"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue33"}},"type":"object"}]},"jsonValue35":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue34"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue34"}},"type":"object"}]},"jsonValue36":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue35"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue35"}},"type":"object"}]},"jsonValue37":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue36"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue36"}},"type":"object"}]},"jsonValue38":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue37"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue37"}},"type":"object"}]},"jsonValue39":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue38"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue38"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue40":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue39"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue39"}},"type":"object"}]},"jsonValue41":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue40"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue40"}},"type":"object"}]},"jsonValue42":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue41"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue41"}},"type":"object"}]},"jsonValue43":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue42"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue42"}},"type":"object"}]},"jsonValue44":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue43"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue43"}},"type":"object"}]},"jsonValue45":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue44"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue44"}},"type":"object"}]},"jsonValue46":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue45"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue45"}},"type":"object"}]},"jsonValue47":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue46"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue46"}},"type":"object"}]},"jsonValue48":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue47"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue47"}},"type":"object"}]},"jsonValue49":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue48"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue48"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue50":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue49"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue49"}},"type":"object"}]},"jsonValue51":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue50"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue50"}},"type":"object"}]},"jsonValue52":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue51"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue51"}},"type":"object"}]},"jsonValue53":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue52"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue52"}},"type":"object"}]},"jsonValue54":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue53"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue53"}},"type":"object"}]},"jsonValue55":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue54"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue54"}},"type":"object"}]},"jsonValue56":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue55"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue55"}},"type":"object"}]},"jsonValue57":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue56"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue56"}},"type":"object"}]},"jsonValue58":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue57"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue57"}},"type":"object"}]},"jsonValue59":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue58"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue58"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue60":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue59"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue59"}},"type":"object"}]},"jsonValue61":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue60"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue60"}},"type":"object"}]},"jsonValue62":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue61"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue61"}},"type":"object"}]},"jsonValue63":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue62"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue62"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]}},"properties":{"id":{"pattern":"\\\\S","type":"string"},"input":{"$ref":"#/definitions/jsonValue63"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["id","revision"],"type":"object"}', validator743],
-  ['{"additionalProperties":false,"properties":{"count":{"maximum":10,"minimum":1,"type":"integer"},"cron":{"pattern":"\\\\S","type":"string"},"timeZone":{"pattern":"\\\\S","type":"string"}},"required":["cron","timeZone"],"type":"object"}', validator744],
-  ['{"additionalProperties":false,"properties":{"columnStart":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"required":["id"],"type":"object"}', validator745],
-  ['{"additionalProperties":false,"properties":{"branch":{"maxLength":2048,"minLength":1,"type":"string"},"location":{"maxLength":2048,"minLength":1,"type":"string"},"name":{"maxLength":2048,"minLength":1,"type":"string"},"type":{"maxLength":2048,"minLength":1,"type":"string"}},"required":["type","location"],"type":"object"}', validator746],
-  ['{"additionalProperties":false,"properties":{"id":{"maxLength":2048,"minLength":1,"type":"string"}},"required":["id"],"type":"object"}', validator747],
-  ['{"additionalProperties":false,"properties":{"path":{"maxLength":4096,"minLength":1,"type":"string"}},"type":"object"}', validator748],
-  ['{"additionalProperties":false,"properties":{"assignments":{"items":{"additionalProperties":false,"properties":{"kind":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"}},"required":["kind","producerId"],"type":"object"},"type":"array"},"kinds":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"producers":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"source":{"anyOf":[{"additionalProperties":false,"properties":{"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"id":{"pattern":"\\\\S","type":"string"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["id"],"type":"object"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"kind":{"anyOf":[{"enum":["git-repo","directory"],"type":"string"},{"type":"null"}]},"path":{"pattern":"\\\\S","type":"string"},"repository":{"pattern":"\\\\S","type":"string"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["path"],"type":"object"},{"additionalProperties":false,"properties":{"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"kind":{"anyOf":[{"enum":["git-repo"],"type":"string"},{"type":"null"}]},"revision":{"pattern":"\\\\S","type":"string"}},"required":["revision"],"type":"object"}]}},"type":"object"}', validator749],
-  ['{"additionalProperties":false,"properties":{"runId":{"pattern":"\\\\S","type":"string"}},"type":"object"}', validator750],
-  ['{"additionalProperties":false,"properties":{"assignments":{"items":{"additionalProperties":false,"properties":{"kind":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"}},"required":["kind","producerId"],"type":"object"},"type":"array"},"budget":{"additionalProperties":false,"properties":{"maxTokens":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"maxTurns":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"timeoutMs":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"type":"object"},"kinds":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"producers":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"requestId":{"pattern":"\\\\S","type":"string"},"source":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"kind":{"anyOf":[{"enum":["git-repo","directory"],"type":"string"},{"type":"null"}]},"path":{"pattern":"\\\\S","type":"string"},"repository":{"pattern":"\\\\S","type":"string"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["path"],"type":"object"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source"],"type":"object"}', validator751],
-  ['{"additionalProperties":false,"properties":{"assignments":{"items":{"additionalProperties":false,"properties":{"kind":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"}},"required":["kind","producerId"],"type":"object"},"type":"array"},"budget":{"additionalProperties":false,"properties":{"maxTokens":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"maxTurns":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"timeoutMs":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"type":"object"},"kinds":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"producers":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"requestId":{"pattern":"\\\\S","type":"string"},"source":{"additionalProperties":false,"properties":{"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"kind":{"anyOf":[{"enum":["git-repo"],"type":"string"},{"type":"null"}]},"revision":{"pattern":"\\\\S","type":"string"}},"required":["revision"],"type":"object"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source"],"type":"object"}', validator752],
-  ['{"additionalProperties":false,"properties":{"assignments":{"items":{"additionalProperties":false,"properties":{"kind":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"}},"required":["kind","producerId"],"type":"object"},"type":"array"},"budget":{"additionalProperties":false,"properties":{"maxTokens":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"maxTurns":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"timeoutMs":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"type":"object"},"kinds":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"producers":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"requestId":{"pattern":"\\\\S","type":"string"},"source":{"additionalProperties":false,"properties":{"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"id":{"pattern":"\\\\S","type":"string"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["id"],"type":"object"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source"],"type":"object"}', validator753],
-  ['{"additionalProperties":false,"properties":{"assignments":{"items":{"additionalProperties":false,"properties":{"kind":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"}},"required":["kind","producerId"],"type":"object"},"type":"array"},"budget":{"additionalProperties":false,"properties":{"maxTokens":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"maxTurns":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"timeoutMs":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"type":"object"},"kinds":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"producers":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"requestId":{"pattern":"\\\\S","type":"string"},"source":{"anyOf":[{"additionalProperties":false,"properties":{"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"id":{"pattern":"\\\\S","type":"string"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["id"],"type":"object"},{"additionalProperties":false,"properties":{"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"kind":{"anyOf":[{"enum":["git-repo"],"type":"string"},{"type":"null"}]},"revision":{"pattern":"\\\\S","type":"string"}},"required":["revision"],"type":"object"}]},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source"],"type":"object"}', validator754],
-  ['{"additionalProperties":false,"properties":{"kind":{"anyOf":[{"enum":["all","templates","plugins"],"type":"string"},{"type":"null"}]},"source":{"type":"string"}},"type":"object"}', validator755],
-  ['{"additionalProperties":false,"properties":{"id":{"pattern":"\\\\S","type":"string"},"label":{"type":"string"},"url":{"pattern":"\\\\S","type":"string"}},"required":["id","url"],"type":"object"}', validator756],
-  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"^[0-9a-fA-F]{7,40}$","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"lines":{"items":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"maxItems":200,"minItems":1,"type":"array"},"path":{"minLength":1,"type":"string"},"sourceId":{"type":"string"},"statementId":{"type":"string"}},"required":["path","commitSha","statementId","sourceId"],"type":"object"}', validator757],
-  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"^[0-9a-fA-F]{7,40}$","type":"string"},"reason":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"sourceId":{"pattern":"\\\\S","type":"string"}},"required":["sourceId","requestId"],"type":"object"}', validator758],
-  ['{"additionalProperties":false,"properties":{"id":{"pattern":"\\\\S","type":"string"},"lang":{"pattern":"\\\\S","type":"string"},"locale":{"pattern":"\\\\S","type":"string"}},"required":["id"],"type":"object"}', validator759],
-  ['{"anyOf":[{"additionalProperties":false,"properties":{"deleted":{"type":"boolean"},"entityId":{"pattern":"\\\\S","type":"string"},"entityType":{"pattern":"^[a-z][a-z0-9-]*$","type":"string"},"id":{"pattern":"\\\\S","type":"string"},"kind":{"type":"string"},"revokedAt":{"type":["string","null"]},"version":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["entityType"],"type":"object"},{"additionalProperties":false,"properties":{"batchRequestId":{"pattern":"\\\\S","type":"string"}},"required":["batchRequestId"],"type":"object"}]}', validator760],
-  ['{"additionalProperties":false,"properties":{"expectedOverlayRevision":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"expectedSourceVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"fields":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"additionalProperties":false,"properties":{"lang":{"pattern":"\\\\S","type":"string"},"sourceDigest":{"maxLength":64,"minLength":64,"pattern":"^[a-f0-9]{64}$","type":"string"},"sourceLang":{"pattern":"\\\\S","type":"string"},"sourceVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"status":{"enum":["fresh","stale"],"type":"string"},"value":{"type":"string"}},"required":["value","sourceVersion","sourceDigest","status"],"type":"object"}},"type":"object"},"id":{"pattern":"\\\\S","type":"string"},"lang":{"pattern":"\\\\S","type":"string"},"locale":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","expectedSourceVersion","expectedOverlayRevision","fields"],"type":"object"}', validator761],
-  ['{"additionalProperties":false,"properties":{"contentLanguage":{"type":"string"},"id":{"type":"string"},"idPrefixes":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"pattern":"^[A-Z][A-Z0-9]*$","type":"string"}},"type":"object"},"name":{"pattern":"\\\\S","type":"string"},"plugins":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"template":{"type":"string"},"timeZone":{"type":"string"},"translationLanguages":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"}},"required":["name"],"type":"object"}', validator762],
-  ['{"additionalProperties":false,"properties":{"workspaceId":{"pattern":"\\\\S","type":"string"}},"required":["workspaceId"],"type":"object"}', validator763],
-  ['{"additionalProperties":false,"properties":{"disable":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"enable":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"template":{"type":"string"}},"type":"object"}', validator764],
-  ['{"additionalProperties":false,"properties":{"contentLanguage":{"type":"string"},"idPrefixes":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"pattern":"^[A-Z][A-Z0-9]*$","type":"string"}},"type":"object"},"timeZone":{"type":"string"},"translationLanguages":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"}},"type":"object"}', validator765],
-  ['{"additionalProperties":false,"properties":{"pages":{"items":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"},"type":"array"},"views":{"items":{"additionalProperties":false,"properties":{"operation":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"},"view":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"}},"required":["operation","view"],"type":"object"},"type":"array"}},"required":["pages","views"],"type":"object"}', validator766],
-  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId"],"type":"object"}', validator767],
-  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"},"settings":{"additionalProperties":false,"properties":{"description":{"pattern":"\\\\S","type":"string"},"title":{"pattern":"\\\\S","type":"string"},"visibleSections":{"items":{"enum":["statement","task","requirement","use-case","user-journey","persona","role","milestone","idea","research","adr","open-question","rule","rule-check","diagram","component","glossary-term","account","person","environment","deployment","host","software-system","crosscutting-concept","domain","bounded-context","contract","api-operation","state-machine","state","transition","state-event","runtime-scenario","scenario-step","external-system","technology","acceptance-criterion","commit","test-case","test-result","defect","release","ci-workflow","ci-job","incident","known-issue"],"type":"string"},"type":"array"}},"type":"object"}},"required":["requestId"],"type":"object"}', validator768],
-  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"},"settings":{"additionalProperties":false,"properties":{"description":{"pattern":"\\\\S","type":"string"},"title":{"pattern":"\\\\S","type":"string"},"visibleSections":{"items":{"enum":["statement","task","requirement","use-case","user-journey","persona","role","milestone","idea","research","adr","open-question","rule","rule-check","diagram","component","glossary-term","account","person","environment","deployment","host","software-system","crosscutting-concept","domain","bounded-context","contract","api-operation","state-machine","state","transition","state-event","runtime-scenario","scenario-step","external-system","technology","acceptance-criterion","commit","test-case","test-result","defect","release","ci-workflow","ci-job","incident","known-issue"],"type":"string"},"type":"array"}},"type":"object"}},"required":["requestId","settings"],"type":"object"}', validator769],
-  ['{"additionalProperties":false,"properties":{"runId":{"minLength":1,"type":"string"},"status":{"enum":["running","completed","partial","failed","cancelled","skipped","denied","revoked","unknown"],"type":"string"}},"required":["runId","status"],"type":"object"}', validator770],
-  ['{"additionalProperties":false,"properties":{"runId":{"minLength":1,"type":"string"},"sequence":{"minimum":0,"type":"integer"}},"required":["runId","sequence"],"type":"object"}', validator771]
+  ['{"additionalProperties":false,"properties":{"expandedGroups":{"items":{"maxLength":120,"type":"string"},"type":"array"},"locale":{"enum":["ru","en"],"type":"string"},"scope":{"maxLength":120,"type":"string"},"visiblePrefixes":{"items":{"maxLength":120,"type":"string"},"type":"array"}},"type":"object"}', validator656],
+  ['{"additionalProperties":false,"definitions":{"listFilter0":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter1":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter10":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter9"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter2":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter3":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter4":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter5":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter6":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter7":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter8":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter9":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter8"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"},{"items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]},"type":"array"}]}},"required":["op","field"],"type":"object"}},"properties":{"filter":{"$ref":"#/definitions/listFilter10"},"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"relations":{"items":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"originId":{"pattern":"\\\\S","type":"string"}},"required":["originId","key","direction"],"type":"object"},"type":"array"},"search":{"type":"string"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"},"where":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"createdAt":{"type":"string"},"entityType":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"id":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"summary":{"type":["string","null"]},"title":{"type":"string"},"updatedAt":{"type":"string"},"updatedBy":{"type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"},"version":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"}},"required":[],"type":"object"}},"required":[],"type":"object"}', validator657],
+  ['{"additionalProperties":false,"properties":{"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"query":{"pattern":"\\\\S","type":"string"},"where":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"createdAt":{"type":"string"},"entityType":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"id":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"summary":{"type":["string","null"]},"title":{"type":"string"},"updatedAt":{"type":"string"},"updatedBy":{"type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"},"version":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"}},"required":[],"type":"object"}},"required":["query"],"type":"object"}', validator658],
+  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"summary":{"type":["string","null"]},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","title"],"type":"object"}', validator659],
+  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"summary":{"type":["string","null"]},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["title"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator660],
+  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"\\\\S","type":"string"},"patch":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"summary":{"type":["string","null"]},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator661],
+  ['{"additionalProperties":false,"properties":{"direction":{"enum":["out","in","both",null],"type":["string","null"]},"entityId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"includeInactive":{"type":["boolean","null"]},"relationType":{"enum":["relatesTo"],"type":"string"}},"required":[],"type":"object"}', validator662],
+  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["relatesTo"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator663],
+  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["relatesTo"],"type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["relationType","fromId","toId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator664],
+  ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["relatesTo"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator665],
+  ['{"additionalProperties":false,"properties":{"actions":{"items":{"enum":["read","create","update","delete"],"type":"string"},"maxItems":4,"minItems":1,"type":"array"},"adapter":{"enum":["cli","mcp"],"type":"string"},"code":{"pattern":"^[A-Z]{4}-[0-9]{4}$","type":"string"},"expiresAt":{"type":"string"},"name":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"},"types":{"items":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0*]*\\\\S[^\\\\0*]*$","type":"string"},"maxItems":256,"minItems":1,"type":"array"}},"required":["code","adapter","expiresAt"],"type":"object"}', validator666],
+  ['{"additionalProperties":false,"properties":{"code":{"pattern":"^[A-Z]{4}-[0-9]{4}$","type":"string"},"decision":{"enum":["approved","rejected"],"type":"string"}},"required":["code","decision"],"type":"object"}', validator667],
+  ['{"additionalProperties":false,"type":"object"}', validator668],
+  ['{"additionalProperties":false,"properties":{"depth":{"maximum":3,"minimum":1,"type":"integer"},"direction":{"enum":["in","out","both"],"type":"string"},"id":{"minLength":1,"type":"string"},"include":{"items":{"enum":["fields","edges","backlinks","evidence"],"type":"string"},"type":"array"},"limit":{"maximum":100,"minimum":1,"type":"integer"}},"required":["id"],"type":"object"}', validator669],
+  ['{"additionalProperties":false,"properties":{"columnStart":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"field":{"minLength":1,"type":"string"},"id":{"minLength":1,"type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"required":["id"],"type":"object"}', validator670],
+  ['{"additionalProperties":false,"properties":{"cursor":{"minLength":1,"type":"string"},"fields":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]}},"type":"object"},"limit":{"maximum":100,"minimum":1,"type":"integer"},"path":{"minLength":1,"type":"string"},"query":{"minLength":1,"type":"string"},"type":{"minLength":1,"type":"string"}},"type":"object"}', validator671],
+  ['{"additionalProperties":false,"properties":{"cursor":{"minLength":1,"type":"string"},"direction":{"enum":["in","out","both"],"type":"string"},"evidence":{"type":"boolean"},"id":{"minLength":1,"type":"string"},"limit":{"maximum":100,"minimum":1,"type":"integer"},"nodeTypes":{"items":{"minLength":1,"type":"string"},"maxItems":100,"type":"array"},"relationTypes":{"items":{"minLength":1,"type":"string"},"maxItems":100,"type":"array"}},"required":["id"],"type":"object"}', validator672],
+  ['{"additionalProperties":false,"properties":{"fields":{"items":{"minLength":1,"type":"string"},"maxItems":100,"type":"array"},"ids":{"items":{"minLength":1,"type":"string"},"maxItems":100,"minItems":1,"type":"array"}},"required":["ids"],"type":"object"}', validator673],
+  ['{"additionalProperties":false,"properties":{"actions":{"items":{"enum":["read","create","update","delete"],"type":"string"},"maxItems":4,"minItems":1,"type":"array"},"expiresAt":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"},"name":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"},"types":{"items":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0*]*\\\\S[^\\\\0*]*$","type":"string"},"maxItems":256,"minItems":1,"type":"array"}},"required":["name","actions","types"],"type":"object"}', validator674],
+  ['{"additionalProperties":false,"properties":{"id":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"}},"required":["id"],"type":"object"}', validator675],
+  ['{"additionalProperties":false,"properties":{"actions":{"items":{"enum":["read","create","update","delete"],"type":"string"},"maxItems":4,"minItems":1,"type":"array"},"code":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"},"expiresAt":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"},"name":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"},"types":{"items":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0*]*\\\\S[^\\\\0*]*$","type":"string"},"maxItems":256,"minItems":1,"type":"array"}},"required":["code","name","actions","types"],"type":"object"}', validator676],
+  ['{"additionalProperties":false,"properties":{"code":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"}},"required":["code"],"type":"object"}', validator677],
+  ['{"additionalProperties":false,"properties":{"eventId":{"maxLength":128,"minLength":1,"type":"string"}},"required":["eventId"],"type":"object"}', validator678],
+  ['{"additionalProperties":false,"properties":{"actor":{"minLength":1,"type":"string"},"afterSnapshot":{"pattern":"^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$","type":"string"},"category":{"enum":["changes","runs","errors","technical","all"],"type":"string"},"cursor":{"pattern":"^[0-9]{1,19}$","type":"string"},"entityId":{"minLength":1,"type":"string"},"entityType":{"minLength":1,"type":"string"},"id":{"minLength":1,"type":"string"},"limit":{"maximum":200,"minimum":1,"type":"integer"},"outcome":{"enum":["success","error","in-progress"],"type":"string"},"runId":{"minLength":1,"type":"string"},"search":{"maxLength":200,"type":"string"},"since":{"minLength":1,"type":"string"},"technical":{"type":"boolean"},"topic":{"minLength":1,"type":"string"},"until":{"minLength":1,"type":"string"},"via":{"minLength":1,"type":"string"}},"type":"object"}', validator679],
+  ['{"additionalProperties":false,"properties":{},"type":"object"}', validator680],
+  ['{"additionalProperties":false,"properties":{"collections":{"items":{"pattern":"^[a-z][a-z0-9-]*\\\\.list$","type":"string"},"maxItems":256,"type":"array"},"withRevision":{"type":"boolean"}},"required":["collections"],"type":"object"}', validator681],
+  ['{"additionalProperties":false,"properties":{"ids":{"items":{"minLength":1,"type":"string"},"maxItems":200,"type":"array"}},"required":["ids"],"type":"object"}', validator682],
+  ['{"additionalProperties":false,"properties":{"asOf":{"minLength":1,"type":"string"},"cursor":{"minLength":1,"type":"string"},"idPrefix":{"minLength":1,"type":"string"},"ids":{"items":{"minLength":1,"type":"string"},"maxItems":200,"type":"array"},"limit":{"maximum":1000,"minimum":1,"type":"integer"}},"type":"object"}', validator683],
+  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue17":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue16"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue16"}},"type":"object"}]},"jsonValue18":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue17"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue17"}},"type":"object"}]},"jsonValue19":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue18"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue18"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue20":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue19"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue19"}},"type":"object"}]},"jsonValue21":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue20"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue20"}},"type":"object"}]},"jsonValue22":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue21"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue21"}},"type":"object"}]},"jsonValue23":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue22"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue22"}},"type":"object"}]},"jsonValue24":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue23"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue23"}},"type":"object"}]},"jsonValue25":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue24"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue24"}},"type":"object"}]},"jsonValue26":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue25"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue25"}},"type":"object"}]},"jsonValue27":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue26"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue26"}},"type":"object"}]},"jsonValue28":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue27"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue27"}},"type":"object"}]},"jsonValue29":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue28"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue28"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue30":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue29"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue29"}},"type":"object"}]},"jsonValue31":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue30"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue30"}},"type":"object"}]},"jsonValue32":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue31"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue31"}},"type":"object"}]},"jsonValue33":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue32"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue32"}},"type":"object"}]},"jsonValue34":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue33"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue33"}},"type":"object"}]},"jsonValue35":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue34"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue34"}},"type":"object"}]},"jsonValue36":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue35"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue35"}},"type":"object"}]},"jsonValue37":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue36"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue36"}},"type":"object"}]},"jsonValue38":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue37"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue37"}},"type":"object"}]},"jsonValue39":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue38"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue38"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue40":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue39"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue39"}},"type":"object"}]},"jsonValue41":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue40"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue40"}},"type":"object"}]},"jsonValue42":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue41"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue41"}},"type":"object"}]},"jsonValue43":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue42"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue42"}},"type":"object"}]},"jsonValue44":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue43"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue43"}},"type":"object"}]},"jsonValue45":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue44"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue44"}},"type":"object"}]},"jsonValue46":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue45"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue45"}},"type":"object"}]},"jsonValue47":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue46"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue46"}},"type":"object"}]},"jsonValue48":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue47"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue47"}},"type":"object"}]},"jsonValue49":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue48"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue48"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue50":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue49"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue49"}},"type":"object"}]},"jsonValue51":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue50"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue50"}},"type":"object"}]},"jsonValue52":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue51"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue51"}},"type":"object"}]},"jsonValue53":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue52"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue52"}},"type":"object"}]},"jsonValue54":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue53"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue53"}},"type":"object"}]},"jsonValue55":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue54"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue54"}},"type":"object"}]},"jsonValue56":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue55"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue55"}},"type":"object"}]},"jsonValue57":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue56"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue56"}},"type":"object"}]},"jsonValue58":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue57"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue57"}},"type":"object"}]},"jsonValue59":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue58"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue58"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue60":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue59"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue59"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]}},"properties":{"writes":{"items":{"additionalProperties":false,"properties":{"input":{"$ref":"#/definitions/jsonValue60"},"label":{"pattern":"^[a-zA-Z][a-zA-Z0-9_-]{0,63}$","type":"string"},"operation":{"pattern":"^[a-z][a-z0-9-]*\\\\.(create|upsert|update|relation\\\\.link)$","type":"string"}},"required":["operation","input"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"}},"required":["writes"],"type":"object"}', validator684],
+  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue17":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue16"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue16"}},"type":"object"}]},"jsonValue18":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue17"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue17"}},"type":"object"}]},"jsonValue19":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue18"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue18"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue20":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue19"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue19"}},"type":"object"}]},"jsonValue21":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue20"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue20"}},"type":"object"}]},"jsonValue22":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue21"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue21"}},"type":"object"}]},"jsonValue23":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue22"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue22"}},"type":"object"}]},"jsonValue24":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue23"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue23"}},"type":"object"}]},"jsonValue25":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue24"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue24"}},"type":"object"}]},"jsonValue26":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue25"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue25"}},"type":"object"}]},"jsonValue27":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue26"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue26"}},"type":"object"}]},"jsonValue28":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue27"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue27"}},"type":"object"}]},"jsonValue29":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue28"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue28"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue30":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue29"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue29"}},"type":"object"}]},"jsonValue31":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue30"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue30"}},"type":"object"}]},"jsonValue32":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue31"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue31"}},"type":"object"}]},"jsonValue33":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue32"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue32"}},"type":"object"}]},"jsonValue34":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue33"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue33"}},"type":"object"}]},"jsonValue35":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue34"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue34"}},"type":"object"}]},"jsonValue36":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue35"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue35"}},"type":"object"}]},"jsonValue37":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue36"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue36"}},"type":"object"}]},"jsonValue38":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue37"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue37"}},"type":"object"}]},"jsonValue39":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue38"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue38"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue40":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue39"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue39"}},"type":"object"}]},"jsonValue41":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue40"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue40"}},"type":"object"}]},"jsonValue42":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue41"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue41"}},"type":"object"}]},"jsonValue43":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue42"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue42"}},"type":"object"}]},"jsonValue44":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue43"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue43"}},"type":"object"}]},"jsonValue45":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue44"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue44"}},"type":"object"}]},"jsonValue46":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue45"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue45"}},"type":"object"}]},"jsonValue47":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue46"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue46"}},"type":"object"}]},"jsonValue48":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue47"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue47"}},"type":"object"}]},"jsonValue49":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue48"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue48"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue50":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue49"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue49"}},"type":"object"}]},"jsonValue51":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue50"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue50"}},"type":"object"}]},"jsonValue52":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue51"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue51"}},"type":"object"}]},"jsonValue53":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue52"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue52"}},"type":"object"}]},"jsonValue54":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue53"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue53"}},"type":"object"}]},"jsonValue55":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue54"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue54"}},"type":"object"}]},"jsonValue56":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue55"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue55"}},"type":"object"}]},"jsonValue57":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue56"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue56"}},"type":"object"}]},"jsonValue58":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue57"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue57"}},"type":"object"}]},"jsonValue59":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue58"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue58"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue60":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue59"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue59"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]}},"properties":{"changes":{"items":{"additionalProperties":false,"properties":{"kind":{"enum":["support"],"type":"string"},"value":{"additionalProperties":false,"properties":{"fact":{"$ref":"#/definitions/jsonValue60"},"id":{"minLength":1,"type":"string"},"validFrom":{"minLength":1,"type":"string"}},"required":["id","fact","validFrom"],"type":"object"}},"required":["kind","value"],"type":"object"},"type":"array"},"requestId":{"minLength":1,"type":"string"}},"required":["requestId","changes"],"type":"object"}', validator685],
+  ['{"additionalProperties":false,"properties":{"changes":{"items":{"additionalProperties":false,"properties":{"kind":{"enum":["revoke"],"type":"string"},"value":{"additionalProperties":false,"properties":{"id":{"minLength":1,"type":"string"},"revokedAt":{"minLength":1,"type":"string"}},"required":["id","revokedAt"],"type":"object"}},"required":["kind","value"],"type":"object"},"type":"array"},"requestId":{"minLength":1,"type":"string"}},"required":["requestId","changes"],"type":"object"}', validator686],
+  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue17":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue16"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue16"}},"type":"object"}]},"jsonValue18":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue17"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue17"}},"type":"object"}]},"jsonValue19":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue18"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue18"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue20":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue19"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue19"}},"type":"object"}]},"jsonValue21":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue20"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue20"}},"type":"object"}]},"jsonValue22":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue21"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue21"}},"type":"object"}]},"jsonValue23":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue22"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue22"}},"type":"object"}]},"jsonValue24":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue23"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue23"}},"type":"object"}]},"jsonValue25":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue24"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue24"}},"type":"object"}]},"jsonValue26":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue25"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue25"}},"type":"object"}]},"jsonValue27":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue26"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue26"}},"type":"object"}]},"jsonValue28":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue27"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue27"}},"type":"object"}]},"jsonValue29":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue28"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue28"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue30":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue29"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue29"}},"type":"object"}]},"jsonValue31":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue30"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue30"}},"type":"object"}]},"jsonValue32":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue31"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue31"}},"type":"object"}]},"jsonValue33":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue32"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue32"}},"type":"object"}]},"jsonValue34":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue33"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue33"}},"type":"object"}]},"jsonValue35":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue34"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue34"}},"type":"object"}]},"jsonValue36":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue35"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue35"}},"type":"object"}]},"jsonValue37":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue36"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue36"}},"type":"object"}]},"jsonValue38":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue37"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue37"}},"type":"object"}]},"jsonValue39":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue38"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue38"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue40":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue39"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue39"}},"type":"object"}]},"jsonValue41":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue40"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue40"}},"type":"object"}]},"jsonValue42":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue41"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue41"}},"type":"object"}]},"jsonValue43":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue42"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue42"}},"type":"object"}]},"jsonValue44":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue43"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue43"}},"type":"object"}]},"jsonValue45":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue44"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue44"}},"type":"object"}]},"jsonValue46":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue45"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue45"}},"type":"object"}]},"jsonValue47":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue46"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue46"}},"type":"object"}]},"jsonValue48":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue47"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue47"}},"type":"object"}]},"jsonValue49":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue48"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue48"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue50":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue49"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue49"}},"type":"object"}]},"jsonValue51":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue50"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue50"}},"type":"object"}]},"jsonValue52":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue51"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue51"}},"type":"object"}]},"jsonValue53":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue52"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue52"}},"type":"object"}]},"jsonValue54":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue53"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue53"}},"type":"object"}]},"jsonValue55":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue54"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue54"}},"type":"object"}]},"jsonValue56":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue55"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue55"}},"type":"object"}]},"jsonValue57":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue56"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue56"}},"type":"object"}]},"jsonValue58":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue57"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue57"}},"type":"object"}]},"jsonValue59":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue58"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue58"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue60":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue59"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue59"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]}},"properties":{"changes":{"items":{"anyOf":[{"additionalProperties":false,"properties":{"kind":{"enum":["support"],"type":"string"},"value":{"additionalProperties":false,"properties":{"fact":{"$ref":"#/definitions/jsonValue60"},"id":{"minLength":1,"type":"string"},"validFrom":{"minLength":1,"type":"string"}},"required":["id","fact","validFrom"],"type":"object"}},"required":["kind","value"],"type":"object"},{"additionalProperties":false,"properties":{"kind":{"enum":["revoke"],"type":"string"},"value":{"additionalProperties":false,"properties":{"id":{"minLength":1,"type":"string"},"revokedAt":{"minLength":1,"type":"string"}},"required":["id","revokedAt"],"type":"object"}},"required":["kind","value"],"type":"object"}]},"type":"array"},"requestId":{"minLength":1,"type":"string"}},"required":["requestId","changes"],"type":"object"}', validator687],
+  ['{"additionalProperties":false,"properties":{"direction":{"enum":["out","in","both",null],"type":["string","null"]},"entityId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"includeInactive":{"type":["boolean","null"]},"relationType":{"enum":["decides","blocks","depends_on","partOf","supersedes","informs","doc.adr-system","verifies","affects","resolved-by","based-on","implements","describes"],"type":"string"}},"required":[],"type":"object"}', validator688],
+  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["decides","blocks","depends_on","partOf","supersedes","informs","doc.adr-system","verifies","affects","resolved-by","based-on","implements","describes"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator689],
+  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["decides","blocks","depends_on","partOf","supersedes","informs","doc.adr-system","verifies","affects","resolved-by","based-on","implements","describes"],"type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["relationType","fromId","toId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator690],
+  ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["decides","blocks","depends_on","partOf","supersedes","informs","doc.adr-system","verifies","affects","resolved-by","based-on","implements","describes"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator691],
+  ['{"additionalProperties":false,"properties":{"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["id"],"type":"object"}', validator692],
+  ['{"additionalProperties":false,"properties":{"limit":{"maximum":200,"minimum":1,"type":"integer"},"query":{"pattern":"\\\\S","type":"string"}},"required":["query"],"type":"object"}', validator693],
+  ['{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"consequences":{"type":"string"},"context":{"pattern":"\\\\S","type":"string"},"date":{"pattern":"\\\\S","type":"string"},"decided_at":{"pattern":"\\\\S","type":"string"},"decision":{"pattern":"\\\\S","type":"string"},"decision_reason":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"identifier":{"type":"string"},"outcome":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["proposed","accepted","superseded","deprecated","rejected"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","title","context","decision"],"type":"object"}', validator694],
+  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"patch":{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"consequences":{"type":"string"},"context":{"pattern":"\\\\S","type":"string"},"date":{"pattern":"\\\\S","type":"string"},"decided_at":{"pattern":"\\\\S","type":"string"},"decision":{"pattern":"\\\\S","type":"string"},"decision_reason":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"identifier":{"type":"string"},"outcome":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["proposed","accepted","superseded","deprecated","rejected"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator695],
+  ['{"additionalProperties":false,"definitions":{"listFilter0":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter1":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter10":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter9"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter2":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter3":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter4":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter5":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter6":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter7":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter8":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter9":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter8"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"},{"items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]},"type":"array"}]}},"required":["op","field"],"type":"object"}},"properties":{"filter":{"$ref":"#/definitions/listFilter10"},"identifier":{"pattern":"\\\\S","type":"string"},"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"relations":{"items":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"originId":{"pattern":"\\\\S","type":"string"}},"required":["originId","key","direction"],"type":"object"},"type":"array"},"search":{"type":"string"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"},"status":{"enum":["proposed","accepted","superseded","deprecated","rejected"],"type":"string"},"tag":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"}', validator696],
+  ['{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"consequences":{"type":"string"},"context":{"pattern":"\\\\S","type":"string"},"date":{"pattern":"\\\\S","type":"string"},"decided_at":{"pattern":"\\\\S","type":"string"},"decision":{"pattern":"\\\\S","type":"string"},"decision_reason":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"identifier":{"type":"string"},"outcome":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["proposed","accepted","superseded","deprecated","rejected"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId"],"type":"object"}', validator697],
+  ['{"additionalProperties":false,"properties":{"owner":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"}},"required":["owner"],"type":"object"}', validator698],
+  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"placement":{"anyOf":[{"additionalProperties":false,"properties":{"at":{"enum":["first","last"],"type":"string"}},"required":["at"],"type":"object"},{"additionalProperties":false,"properties":{"at":{"enum":["before","after"],"type":"string"},"edgeId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["at","edgeId"],"type":"object"}]},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["has-block","has-statement"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","fromId","toId","relationType"],"type":"object"}', validator699],
+  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"placement":{"anyOf":[{"additionalProperties":false,"properties":{"at":{"enum":["first","last"],"type":"string"}},"required":["at"],"type":"object"},{"additionalProperties":false,"properties":{"at":{"enum":["before","after"],"type":"string"},"edgeId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["at","edgeId"],"type":"object"}]},"relationType":{"enum":["has-block","has-statement"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","fromId","toId","relationType","placement","expectedVersion"],"type":"object"}', validator700],
+  ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["has-block","has-statement"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","fromId","toId","relationType"],"type":"object"}', validator701],
+  ['{"additionalProperties":false,"properties":{"direction":{"enum":["out","in","both",null],"type":["string","null"]},"entityId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"includeInactive":{"type":["boolean","null"]},"relationType":{"enum":["depends_on","blocks","component.implemented-by","verifies","affects","container.contains-component","decides","describes","implements"],"type":"string"}},"required":[],"type":"object"}', validator702],
+  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["depends_on","blocks","component.implemented-by","verifies","affects","container.contains-component","decides","describes","implements"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator703],
+  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["depends_on","blocks","component.implemented-by","verifies","affects","container.contains-component","decides","describes","implements"],"type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["relationType","fromId","toId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator704],
+  ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["depends_on","blocks","component.implemented-by","verifies","affects","container.contains-component","decides","describes","implements"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator705],
+  ['{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"componentKind":{"enum":["kernel","contract","plugin","app","service","tool"],"type":"string"},"contracts":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"description":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"name":{"pattern":"\\\\S","type":"string"},"ownerEvidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"ownerId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["planned","active","deprecated"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","title","componentKind","ownerId"],"type":"object"}', validator706],
+  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"patch":{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"componentKind":{"enum":["kernel","contract","plugin","app","service","tool"],"type":"string"},"contracts":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"description":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["planned","active","deprecated"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator707],
+  ['{"additionalProperties":false,"definitions":{"listFilter0":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter1":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter10":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter9"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter2":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter3":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter4":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter5":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter6":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter7":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter8":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter9":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter8"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"},{"items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]},"type":"array"}]}},"required":["op","field"],"type":"object"}},"properties":{"componentKind":{"enum":["kernel","contract","plugin","app","service","tool"],"type":"string"},"filter":{"$ref":"#/definitions/listFilter10"},"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"relations":{"items":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"originId":{"pattern":"\\\\S","type":"string"}},"required":["originId","key","direction"],"type":"object"},"type":"array"},"search":{"type":"string"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"},"status":{"enum":["planned","active","deprecated"],"type":"string"},"tag":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"}', validator708],
+  ['{"additionalProperties":false,"properties":{"name":{"pattern":"\\\\S","type":"string"},"ownerId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["name","ownerId"],"type":"object"}', validator709],
+  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]},"viewFilter0":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter1":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter2":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter3":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter4":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter5":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter6":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter7":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter8":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"$ref":"#/definitions/jsonValue16"}},"required":["op","field"],"type":"object"}},"properties":{"id":{"pattern":"\\\\S","type":"string"},"limit":{"type":"integer"},"offset":{"type":"integer"},"relationScope":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"origin":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"}},"required":["origin","key","direction"],"type":"object"},"search":{"type":"string"},"settings":{"additionalProperties":false,"properties":{"columns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"density":{"enum":["normal","compact"],"type":"string"},"display":{"enum":["table","board","tree"],"type":"string"},"filter":{"$ref":"#/definitions/viewFilter8"},"groupBy":{"pattern":"\\\\S","type":"string"},"hiddenColumns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"}},"type":"object"}},"required":["id"],"type":"object"}', validator710],
+  ['{"additionalProperties":false,"properties":{"requestId":{"type":"string"},"space":{"type":"string"}},"type":"object"}', validator711],
+  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]},"viewFilter0":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter1":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter2":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter3":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter4":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter5":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter6":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter7":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter8":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"$ref":"#/definitions/jsonValue16"}},"required":["op","field"],"type":"object"}},"properties":{"contextRef":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"},"id":{"pattern":"\\\\S","type":"string"},"limit":{"type":"integer"},"offset":{"type":"integer"},"relationScope":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"origin":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"}},"required":["origin","key","direction"],"type":"object"},"search":{"type":"string"},"settings":{"additionalProperties":false,"properties":{"columns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"density":{"enum":["normal","compact"],"type":"string"},"display":{"enum":["table","board","tree"],"type":"string"},"filter":{"$ref":"#/definitions/viewFilter8"},"groupBy":{"pattern":"\\\\S","type":"string"},"hiddenColumns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"}},"type":"object"}},"required":["id"],"type":"object"}', validator712],
+  ['{"additionalProperties":false,"properties":{"direction":{"enum":["out","in","both",null],"type":["string","null"]},"entityId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"includeInactive":{"type":["boolean","null"]},"relationType":{"enum":["describes","blocks","depends_on","decides","implements"],"type":"string"}},"required":[],"type":"object"}', validator713],
+  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["describes","blocks","depends_on","decides","implements"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator714],
+  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["describes","blocks","depends_on","decides","implements"],"type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["relationType","fromId","toId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator715],
+  ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["describes","blocks","depends_on","decides","implements"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator716],
+  ['{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"content":{"pattern":"\\\\S","type":"string"},"description":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"format":{"enum":["mermaid","likec4","archify","text"],"type":"string"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","title","format","content"],"type":"object"}', validator717],
+  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"patch":{"additionalProperties":false,"properties":{"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"content":{"pattern":"\\\\S","type":"string"},"description":{"type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"format":{"enum":["mermaid","likec4","archify","text"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator718],
+  ['{"additionalProperties":false,"definitions":{"listFilter0":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter1":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter10":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter9"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter2":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter3":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter4":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter5":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter6":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter7":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter8":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter9":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter8"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"},{"items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]},"type":"array"}]}},"required":["op","field"],"type":"object"}},"properties":{"filter":{"$ref":"#/definitions/listFilter10"},"format":{"enum":["mermaid","likec4","archify","text"],"type":"string"},"limit":{"maximum":500,"minimum":1,"type":"integer"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"relations":{"items":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"originId":{"pattern":"\\\\S","type":"string"}},"required":["originId","key","direction"],"type":"object"},"type":"array"},"search":{"type":"string"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"},"tag":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"}', validator719],
+  ['{"additionalProperties":false,"properties":{"source":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"}},"required":["source"],"type":"object"}', validator720],
+  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]},"viewFilter0":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter1":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter2":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter3":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter4":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter5":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter6":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter7":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilter8":{"anyOf":[{"$ref":"#/definitions/viewFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/viewFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"viewFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"$ref":"#/definitions/jsonValue16"}},"required":["op","field"],"type":"object"}},"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"type":"string"},"isDefault":{"type":"boolean"},"key":{"type":"string"},"requestId":{"type":"string"},"settings":{"additionalProperties":false,"properties":{"columns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"density":{"enum":["normal","compact"],"type":"string"},"display":{"enum":["table","board","tree"],"type":"string"},"filter":{"$ref":"#/definitions/viewFilter8"},"groupBy":{"pattern":"\\\\S","type":"string"},"hiddenColumns":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"}},"type":"object"},"source":{"additionalProperties":false,"properties":{"entityKind":{"pattern":"\\\\S","type":"string"},"id":{"pattern":"\\\\S","type":"string"}},"required":["entityKind","id"],"type":"object"},"title":{"pattern":"\\\\S","type":"string"}},"required":["source","title","settings"],"type":"object"}', validator721],
+  ['{"additionalProperties":false,"properties":{"acceptance":{"pattern":"\\\\S","type":"string"},"freshness":{"pattern":"\\\\S","type":"string"},"includeRelations":{"type":"boolean"},"includeStale":{"type":"boolean"},"language":{"pattern":"\\\\S","type":"string"},"page":{"pattern":"\\\\S","type":"string"},"section":{"pattern":"\\\\S","type":"string"}},"required":["page"],"type":"object"}', validator722],
+  ['{"additionalProperties":false,"properties":{"acceptance":{"pattern":"\\\\S","type":"string"},"freshness":{"pattern":"\\\\S","type":"string"},"includeStale":{"type":"boolean"},"language":{"pattern":"\\\\S","type":"string"},"page":{"pattern":"\\\\S","type":"string"},"section":{"pattern":"\\\\S","type":"string"}},"type":"object"}', validator723],
+  ['{"additionalProperties":false,"properties":{"includeRelations":{"type":"boolean"},"sourceId":{"pattern":"\\\\S","type":"string"}},"required":["sourceId"],"type":"object"}', validator724],
+  ['{"additionalProperties":false,"properties":{"availability":{"enum":["available","changed","unavailable","missing"],"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"reason":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"sourceId":{"pattern":"\\\\S","type":"string"}},"required":["sourceId","requestId"],"type":"object"}', validator725],
+  ['{"additionalProperties":false,"properties":{"checks":{"items":{"additionalProperties":false,"properties":{"digest":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"type":"null"}]},"edgeId":{"pattern":"\\\\S","type":"string"},"outcome":{"enum":["unchanged","changed","missing","unavailable"],"type":"string"},"reason":{"pattern":"\\\\S","type":"string"},"statementId":{"pattern":"\\\\S","type":"string"}},"required":["outcome"],"type":"object"},"minItems":1,"type":"array"},"commitSha":{"pattern":"\\\\S","type":"string"},"reason":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"sourceId":{"pattern":"\\\\S","type":"string"}},"required":["sourceId","requestId","checks"],"type":"object"}', validator726],
+  ['{"additionalProperties":false,"properties":{"expectedApproval":{"additionalProperties":false,"properties":{"entityId":{"pattern":"\\\\S","type":"string"},"fragmentDigest":{"pattern":"\\\\S","type":"string"},"fragmentField":{"pattern":"\\\\S","type":"string"},"fragmentId":{"pattern":"\\\\S","type":"string"},"sourceDigest":{"pattern":"\\\\S","type":"string"},"sourceId":{"pattern":"\\\\S","type":"string"},"sourceLocator":{"pattern":"\\\\S","type":"string"},"statementVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"required":["sourceId","sourceLocator","sourceDigest","statementVersion"],"type":"object"},"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"\\\\S","type":"string"},"patch":{"additionalProperties":false,"properties":{"acceptance":{"enum":["proposed","accepted","rejected","needs-review"],"type":"string"},"author":{"type":"string"},"authorKind":{"enum":["agent","person"],"type":"string"},"availability":{"enum":["available","changed","unavailable","missing"],"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fragmentDigest":{"type":["string","null"]},"fragmentField":{"type":["string","null"]},"fragmentId":{"type":["string","null"]},"fragmentRefs":{"type":["string","null"]},"fragmentStepId":{"type":["string","null"]},"freshness":{"enum":["fresh","stale"],"type":"string"},"language":{"type":"string"},"order":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"page":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"section":{"type":["string","null"]},"staleReason":{"type":["string","null"]},"support":{"enum":["supported","unsupported","unknown","unverified","orphan"],"type":"string"},"text":{"type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator727],
+  ['{"additionalProperties":false,"properties":{"direction":{"enum":["out","in","both",null],"type":["string","null"]},"entityId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"includeInactive":{"type":["boolean","null"]},"relationType":{"enum":["implements","blocks","depends_on","partOf","verifies","affects","decides","describes"],"type":"string"}},"required":[],"type":"object"}', validator728],
+  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["implements","blocks","depends_on","partOf","verifies","affects","decides","describes"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator729],
+  ['{"additionalProperties":false,"properties":{"items":{"items":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"note":{"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"relationType":{"enum":["implements","blocks","depends_on","partOf","verifies","affects","decides","describes"],"type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["relationType","fromId","toId"],"type":"object"},"maxItems":200,"minItems":1,"type":"array"},"progress":{"additionalProperties":false,"properties":{"processed":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"producerId":{"pattern":"\\\\S","type":"string"},"runId":{"pattern":"\\\\S","type":"string"},"total":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["runId","producerId","processed","total"],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId","items","progress"],"type":"object"}', validator730],
+  ['{"additionalProperties":false,"properties":{"fromId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["implements","blocks","depends_on","partOf","verifies","affects","decides","describes"],"type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"toId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"}},"required":["requestId","relationType","fromId","toId"],"type":"object"}', validator731],
+  ['{"additionalProperties":false,"properties":{"assignee":{"pattern":"\\\\S","type":"string"},"body":{"type":"string"},"causeId":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"externalKey":{"pattern":"\\\\S","type":"string"},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"identifier":{"type":"string"},"priority":{"enum":["low","medium","high","critical"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["backlog","todo","in_progress","in_review","done","blocked","cancelled","deferred","tombstone"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"tracker":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["requestId","title","causeId"],"type":"object"}', validator732],
+  ['{"additionalProperties":false,"properties":{"expectedVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"patch":{"additionalProperties":false,"properties":{"assignee":{"pattern":"\\\\S","type":"string"},"body":{"type":"string"},"commitSha":{"pattern":"\\\\S","type":"string"},"evidence":{"anyOf":[{"pattern":"\\\\S","type":"string"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"digest":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":-9007199254740991,"type":"integer"},"path":{"pattern":"\\\\S","type":"string"},"source":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source","path","commitSha","digest","verifiedAt","lineStart","lineEnd"],"type":"object"}]},"externalKey":{"pattern":"\\\\S","type":"string"},"fillMode":{"enum":["deterministic","agent"],"type":"string"},"identifier":{"type":"string"},"priority":{"enum":["low","medium","high","critical"],"type":"string"},"producerId":{"pattern":"\\\\S","type":"string"},"status":{"enum":["backlog","todo","in_progress","in_review","done","blocked","cancelled","deferred","tombstone"],"type":"string"},"summary":{"type":"string"},"tags":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"title":{"pattern":"\\\\S","type":"string"},"tracker":{"pattern":"\\\\S","type":"string"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","patch"],"type":"object"}', validator733],
+  ['{"additionalProperties":false,"definitions":{"listFilter0":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilterLeaf"},"maxItems":0,"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter1":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter0"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter10":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter9"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter2":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter1"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter3":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter2"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter4":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter3"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter5":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter4"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter6":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter5"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter7":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter6"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter8":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter7"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilter9":{"anyOf":[{"$ref":"#/definitions/listFilterLeaf"},{"additionalProperties":false,"properties":{"items":{"items":{"$ref":"#/definitions/listFilter8"},"type":"array"},"op":{"enum":["and","or"],"type":"string"}},"required":["op","items"],"type":"object"}]},"listFilterLeaf":{"additionalProperties":false,"properties":{"field":{"pattern":"\\\\S","type":"string"},"op":{"enum":["eq","neq","in","contains","is-empty","not-empty"],"type":"string"},"value":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"},{"items":{"anyOf":[{"type":"string"},{"type":"number"},{"type":"boolean"},{"type":"null"}]},"type":"array"}]}},"required":["op","field"],"type":"object"}},"properties":{"assignee":{"pattern":"\\\\S","type":"string"},"externalKey":{"pattern":"\\\\S","type":"string"},"filter":{"$ref":"#/definitions/listFilter10"},"identifier":{"pattern":"\\\\S","type":"string"},"limit":{"maximum":500,"minimum":1,"type":"integer"},"milestone":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"offset":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"partOf":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"priority":{"enum":["low","medium","high","critical"],"type":"string"},"relatedTo":{"pattern":"^[a-z0-9][a-z0-9._:-]*$","type":"string"},"relationType":{"enum":["implements","blocks","depends_on","partOf"],"type":"string"},"relations":{"items":{"additionalProperties":false,"properties":{"direction":{"enum":["in","out"],"type":"string"},"key":{"pattern":"\\\\S","type":"string"},"originId":{"pattern":"\\\\S","type":"string"}},"required":["originId","key","direction"],"type":"object"},"type":"array"},"search":{"type":"string"},"sort":{"additionalProperties":false,"properties":{"direction":{"enum":["asc","desc"],"type":"string"},"field":{"pattern":"\\\\S","type":"string"}},"required":["field","direction"],"type":"object"},"status":{"enum":["backlog","todo","in_progress","in_review","done","blocked","cancelled","deferred","tombstone"],"type":"string"},"tag":{"pattern":"\\\\S","type":"string"},"tracker":{"pattern":"\\\\S","type":"string"}},"required":[],"type":"object"}', validator734],
+  ['{"additionalProperties":false,"properties":{"counts":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"minimum":0,"type":"integer"}},"type":"object"},"revision":{"minLength":1,"type":"string"}},"required":["revision","counts"],"type":"object"}', validator735],
+  ['{"additionalProperties":false,"properties":{"profileId":{"minLength":1,"type":"string"}},"required":["profileId"],"type":"object"}', validator736],
+  ['{"additionalProperties":false,"properties":{"enabled":{"type":"boolean"},"maxTurns":{"maximum":2147483647,"minimum":1,"type":["integer","null"]},"model":{"type":"string"},"presetId":{"type":["string","null"]},"profileId":{"minLength":1,"type":"string"},"thoughtLevel":{"type":"string"},"timeoutMs":{"maximum":2147483647,"minimum":1,"type":"integer"}},"required":["profileId","enabled","timeoutMs","maxTurns"],"type":"object"}', validator737],
+  ['{"additionalProperties":false,"properties":{"maxTurns":{"maximum":2147483647,"minimum":1,"type":["integer","null"]},"model":{"type":"string"},"name":{"maxLength":120,"minLength":1,"type":"string"},"profileId":{"minLength":1,"type":"string"},"thoughtLevel":{"type":"string"},"timeoutMs":{"maximum":2147483647,"minimum":1,"type":"integer"}},"required":["name","profileId","timeoutMs","maxTurns"],"type":"object"}', validator738],
+  ['{"additionalProperties":false,"properties":{"id":{"minLength":1,"type":"string"},"maxTurns":{"maximum":2147483647,"minimum":1,"type":["integer","null"]},"model":{"type":"string"},"name":{"maxLength":120,"minLength":1,"type":"string"},"profileId":{"minLength":1,"type":"string"},"thoughtLevel":{"type":"string"},"timeoutMs":{"maximum":2147483647,"minimum":1,"type":"integer"}},"required":["id","name","profileId","timeoutMs","maxTurns"],"type":"object"}', validator739],
+  ['{"additionalProperties":false,"properties":{"id":{"minLength":1,"type":"string"}},"required":["id"],"type":"object"}', validator740],
+  ['{"additionalProperties":false,"properties":{"id":{"pattern":"\\\\S","type":"string"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["id","revision"],"type":"object"}', validator741],
+  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue17":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue16"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue16"}},"type":"object"}]},"jsonValue18":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue17"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue17"}},"type":"object"}]},"jsonValue19":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue18"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue18"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue20":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue19"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue19"}},"type":"object"}]},"jsonValue21":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue20"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue20"}},"type":"object"}]},"jsonValue22":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue21"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue21"}},"type":"object"}]},"jsonValue23":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue22"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue22"}},"type":"object"}]},"jsonValue24":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue23"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue23"}},"type":"object"}]},"jsonValue25":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue24"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue24"}},"type":"object"}]},"jsonValue26":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue25"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue25"}},"type":"object"}]},"jsonValue27":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue26"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue26"}},"type":"object"}]},"jsonValue28":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue27"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue27"}},"type":"object"}]},"jsonValue29":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue28"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue28"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue30":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue29"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue29"}},"type":"object"}]},"jsonValue31":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue30"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue30"}},"type":"object"}]},"jsonValue32":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue31"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue31"}},"type":"object"}]},"jsonValue33":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue32"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue32"}},"type":"object"}]},"jsonValue34":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue33"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue33"}},"type":"object"}]},"jsonValue35":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue34"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue34"}},"type":"object"}]},"jsonValue36":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue35"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue35"}},"type":"object"}]},"jsonValue37":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue36"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue36"}},"type":"object"}]},"jsonValue38":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue37"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue37"}},"type":"object"}]},"jsonValue39":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue38"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue38"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue40":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue39"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue39"}},"type":"object"}]},"jsonValue41":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue40"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue40"}},"type":"object"}]},"jsonValue42":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue41"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue41"}},"type":"object"}]},"jsonValue43":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue42"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue42"}},"type":"object"}]},"jsonValue44":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue43"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue43"}},"type":"object"}]},"jsonValue45":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue44"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue44"}},"type":"object"}]},"jsonValue46":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue45"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue45"}},"type":"object"}]},"jsonValue47":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue46"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue46"}},"type":"object"}]},"jsonValue48":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue47"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue47"}},"type":"object"}]},"jsonValue49":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue48"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue48"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue50":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue49"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue49"}},"type":"object"}]},"jsonValue51":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue50"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue50"}},"type":"object"}]},"jsonValue52":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue51"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue51"}},"type":"object"}]},"jsonValue53":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue52"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue52"}},"type":"object"}]},"jsonValue54":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue53"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue53"}},"type":"object"}]},"jsonValue55":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue54"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue54"}},"type":"object"}]},"jsonValue56":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue55"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue55"}},"type":"object"}]},"jsonValue57":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue56"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue56"}},"type":"object"}]},"jsonValue58":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue57"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue57"}},"type":"object"}]},"jsonValue59":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue58"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue58"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue60":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue59"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue59"}},"type":"object"}]},"jsonValue61":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue60"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue60"}},"type":"object"}]},"jsonValue62":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue61"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue61"}},"type":"object"}]},"jsonValue63":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue62"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue62"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]}},"properties":{"enabled":{"type":"boolean"},"input":{"$ref":"#/definitions/jsonValue63"},"name":{"pattern":"\\\\S","type":"string"},"operation":{"pattern":"\\\\S","type":"string"},"trigger":{"anyOf":[{"additionalProperties":false,"properties":{"manual":{"enum":[true],"type":"boolean"}},"required":["manual"],"type":"object"},{"additionalProperties":false,"properties":{"topic":{"pattern":"\\\\S","type":"string"}},"required":["topic"],"type":"object"},{"additionalProperties":false,"properties":{"cron":{"pattern":"\\\\S","type":"string"},"timeZone":{"pattern":"\\\\S","type":"string"}},"required":["cron","timeZone"],"type":"object"}]}},"required":["name","enabled","trigger","operation"],"type":"object"}', validator742],
+  ['{"anyOf":[{"additionalProperties":false,"properties":{"enabled":{"type":"boolean"},"id":{"pattern":"\\\\S","type":"string"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["id","revision","enabled"],"type":"object"},{"additionalProperties":false,"properties":{"enabled":{"type":"boolean"},"id":{"pattern":"\\\\S","type":"string"},"input":{"$ref":"#/definitions/jsonValue63"},"name":{"pattern":"\\\\S","type":"string"},"operation":{"pattern":"\\\\S","type":"string"},"revision":{"pattern":"\\\\S","type":"string"},"trigger":{"anyOf":[{"additionalProperties":false,"properties":{"manual":{"enum":[true],"type":"boolean"}},"required":["manual"],"type":"object"},{"additionalProperties":false,"properties":{"topic":{"pattern":"\\\\S","type":"string"}},"required":["topic"],"type":"object"},{"additionalProperties":false,"properties":{"cron":{"pattern":"\\\\S","type":"string"},"timeZone":{"pattern":"\\\\S","type":"string"}},"required":["cron","timeZone"],"type":"object"}]}},"required":["id","revision","name","enabled","trigger","operation"],"type":"object"}],"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue17":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue16"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue16"}},"type":"object"}]},"jsonValue18":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue17"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue17"}},"type":"object"}]},"jsonValue19":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue18"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue18"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue20":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue19"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue19"}},"type":"object"}]},"jsonValue21":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue20"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue20"}},"type":"object"}]},"jsonValue22":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue21"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue21"}},"type":"object"}]},"jsonValue23":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue22"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue22"}},"type":"object"}]},"jsonValue24":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue23"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue23"}},"type":"object"}]},"jsonValue25":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue24"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue24"}},"type":"object"}]},"jsonValue26":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue25"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue25"}},"type":"object"}]},"jsonValue27":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue26"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue26"}},"type":"object"}]},"jsonValue28":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue27"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue27"}},"type":"object"}]},"jsonValue29":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue28"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue28"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue30":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue29"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue29"}},"type":"object"}]},"jsonValue31":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue30"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue30"}},"type":"object"}]},"jsonValue32":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue31"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue31"}},"type":"object"}]},"jsonValue33":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue32"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue32"}},"type":"object"}]},"jsonValue34":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue33"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue33"}},"type":"object"}]},"jsonValue35":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue34"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue34"}},"type":"object"}]},"jsonValue36":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue35"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue35"}},"type":"object"}]},"jsonValue37":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue36"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue36"}},"type":"object"}]},"jsonValue38":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue37"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue37"}},"type":"object"}]},"jsonValue39":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue38"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue38"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue40":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue39"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue39"}},"type":"object"}]},"jsonValue41":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue40"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue40"}},"type":"object"}]},"jsonValue42":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue41"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue41"}},"type":"object"}]},"jsonValue43":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue42"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue42"}},"type":"object"}]},"jsonValue44":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue43"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue43"}},"type":"object"}]},"jsonValue45":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue44"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue44"}},"type":"object"}]},"jsonValue46":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue45"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue45"}},"type":"object"}]},"jsonValue47":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue46"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue46"}},"type":"object"}]},"jsonValue48":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue47"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue47"}},"type":"object"}]},"jsonValue49":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue48"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue48"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue50":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue49"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue49"}},"type":"object"}]},"jsonValue51":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue50"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue50"}},"type":"object"}]},"jsonValue52":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue51"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue51"}},"type":"object"}]},"jsonValue53":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue52"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue52"}},"type":"object"}]},"jsonValue54":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue53"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue53"}},"type":"object"}]},"jsonValue55":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue54"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue54"}},"type":"object"}]},"jsonValue56":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue55"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue55"}},"type":"object"}]},"jsonValue57":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue56"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue56"}},"type":"object"}]},"jsonValue58":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue57"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue57"}},"type":"object"}]},"jsonValue59":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue58"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue58"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue60":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue59"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue59"}},"type":"object"}]},"jsonValue61":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue60"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue60"}},"type":"object"}]},"jsonValue62":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue61"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue61"}},"type":"object"}]},"jsonValue63":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue62"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue62"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]}}}', validator743],
+  ['{"additionalProperties":false,"definitions":{"jsonValue0":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"type":"null"},"maxItems":0,"type":"array"},{"additionalProperties":false,"type":"object"}]},"jsonValue1":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue0"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue0"}},"type":"object"}]},"jsonValue10":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue9"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue9"}},"type":"object"}]},"jsonValue11":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue10"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue10"}},"type":"object"}]},"jsonValue12":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue11"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue11"}},"type":"object"}]},"jsonValue13":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue12"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue12"}},"type":"object"}]},"jsonValue14":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue13"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue13"}},"type":"object"}]},"jsonValue15":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue14"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue14"}},"type":"object"}]},"jsonValue16":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue15"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue15"}},"type":"object"}]},"jsonValue17":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue16"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue16"}},"type":"object"}]},"jsonValue18":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue17"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue17"}},"type":"object"}]},"jsonValue19":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue18"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue18"}},"type":"object"}]},"jsonValue2":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue1"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue1"}},"type":"object"}]},"jsonValue20":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue19"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue19"}},"type":"object"}]},"jsonValue21":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue20"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue20"}},"type":"object"}]},"jsonValue22":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue21"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue21"}},"type":"object"}]},"jsonValue23":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue22"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue22"}},"type":"object"}]},"jsonValue24":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue23"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue23"}},"type":"object"}]},"jsonValue25":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue24"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue24"}},"type":"object"}]},"jsonValue26":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue25"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue25"}},"type":"object"}]},"jsonValue27":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue26"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue26"}},"type":"object"}]},"jsonValue28":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue27"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue27"}},"type":"object"}]},"jsonValue29":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue28"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue28"}},"type":"object"}]},"jsonValue3":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue2"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue2"}},"type":"object"}]},"jsonValue30":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue29"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue29"}},"type":"object"}]},"jsonValue31":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue30"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue30"}},"type":"object"}]},"jsonValue32":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue31"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue31"}},"type":"object"}]},"jsonValue33":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue32"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue32"}},"type":"object"}]},"jsonValue34":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue33"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue33"}},"type":"object"}]},"jsonValue35":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue34"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue34"}},"type":"object"}]},"jsonValue36":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue35"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue35"}},"type":"object"}]},"jsonValue37":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue36"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue36"}},"type":"object"}]},"jsonValue38":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue37"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue37"}},"type":"object"}]},"jsonValue39":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue38"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue38"}},"type":"object"}]},"jsonValue4":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue3"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue3"}},"type":"object"}]},"jsonValue40":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue39"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue39"}},"type":"object"}]},"jsonValue41":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue40"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue40"}},"type":"object"}]},"jsonValue42":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue41"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue41"}},"type":"object"}]},"jsonValue43":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue42"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue42"}},"type":"object"}]},"jsonValue44":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue43"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue43"}},"type":"object"}]},"jsonValue45":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue44"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue44"}},"type":"object"}]},"jsonValue46":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue45"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue45"}},"type":"object"}]},"jsonValue47":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue46"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue46"}},"type":"object"}]},"jsonValue48":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue47"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue47"}},"type":"object"}]},"jsonValue49":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue48"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue48"}},"type":"object"}]},"jsonValue5":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue4"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue4"}},"type":"object"}]},"jsonValue50":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue49"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue49"}},"type":"object"}]},"jsonValue51":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue50"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue50"}},"type":"object"}]},"jsonValue52":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue51"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue51"}},"type":"object"}]},"jsonValue53":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue52"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue52"}},"type":"object"}]},"jsonValue54":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue53"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue53"}},"type":"object"}]},"jsonValue55":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue54"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue54"}},"type":"object"}]},"jsonValue56":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue55"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue55"}},"type":"object"}]},"jsonValue57":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue56"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue56"}},"type":"object"}]},"jsonValue58":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue57"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue57"}},"type":"object"}]},"jsonValue59":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue58"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue58"}},"type":"object"}]},"jsonValue6":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue5"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue5"}},"type":"object"}]},"jsonValue60":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue59"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue59"}},"type":"object"}]},"jsonValue61":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue60"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue60"}},"type":"object"}]},"jsonValue62":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue61"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue61"}},"type":"object"}]},"jsonValue63":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue62"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue62"}},"type":"object"}]},"jsonValue7":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue6"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue6"}},"type":"object"}]},"jsonValue8":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue7"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue7"}},"type":"object"}]},"jsonValue9":{"anyOf":[{"type":"null"},{"type":"boolean"},{"type":"string"},{"type":"number"},{"items":{"$ref":"#/definitions/jsonValue8"},"type":"array"},{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"$ref":"#/definitions/jsonValue8"}},"type":"object"}]}},"properties":{"id":{"pattern":"\\\\S","type":"string"},"input":{"$ref":"#/definitions/jsonValue63"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["id","revision"],"type":"object"}', validator744],
+  ['{"additionalProperties":false,"properties":{"count":{"maximum":10,"minimum":1,"type":"integer"},"cron":{"pattern":"\\\\S","type":"string"},"timeZone":{"pattern":"\\\\S","type":"string"}},"required":["cron","timeZone"],"type":"object"}', validator745],
+  ['{"additionalProperties":false,"properties":{"columnStart":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"id":{"pattern":"\\\\S","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"required":["id"],"type":"object"}', validator746],
+  ['{"additionalProperties":false,"properties":{"branch":{"maxLength":2048,"minLength":1,"type":"string"},"location":{"maxLength":2048,"minLength":1,"type":"string"},"name":{"maxLength":2048,"minLength":1,"type":"string"},"type":{"maxLength":2048,"minLength":1,"type":"string"}},"required":["type","location"],"type":"object"}', validator747],
+  ['{"additionalProperties":false,"properties":{"id":{"maxLength":2048,"minLength":1,"type":"string"}},"required":["id"],"type":"object"}', validator748],
+  ['{"additionalProperties":false,"properties":{"path":{"maxLength":4096,"minLength":1,"type":"string"}},"type":"object"}', validator749],
+  ['{"additionalProperties":false,"properties":{"assignments":{"items":{"additionalProperties":false,"properties":{"kind":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"}},"required":["kind","producerId"],"type":"object"},"type":"array"},"kinds":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"producers":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"source":{"anyOf":[{"additionalProperties":false,"properties":{"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"id":{"pattern":"\\\\S","type":"string"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["id"],"type":"object"},{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"kind":{"anyOf":[{"enum":["git-repo","directory"],"type":"string"},{"type":"null"}]},"path":{"pattern":"\\\\S","type":"string"},"repository":{"pattern":"\\\\S","type":"string"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["path"],"type":"object"},{"additionalProperties":false,"properties":{"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"kind":{"anyOf":[{"enum":["git-repo"],"type":"string"},{"type":"null"}]},"revision":{"pattern":"\\\\S","type":"string"}},"required":["revision"],"type":"object"}]}},"type":"object"}', validator750],
+  ['{"additionalProperties":false,"properties":{"runId":{"pattern":"\\\\S","type":"string"}},"type":"object"}', validator751],
+  ['{"additionalProperties":false,"properties":{"assignments":{"items":{"additionalProperties":false,"properties":{"kind":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"}},"required":["kind","producerId"],"type":"object"},"type":"array"},"budget":{"additionalProperties":false,"properties":{"maxTokens":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"maxTurns":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"timeoutMs":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"type":"object"},"kinds":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"producers":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"requestId":{"pattern":"\\\\S","type":"string"},"source":{"additionalProperties":false,"properties":{"commitSha":{"pattern":"\\\\S","type":"string"},"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"kind":{"anyOf":[{"enum":["git-repo","directory"],"type":"string"},{"type":"null"}]},"path":{"pattern":"\\\\S","type":"string"},"repository":{"pattern":"\\\\S","type":"string"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["path"],"type":"object"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source"],"type":"object"}', validator752],
+  ['{"additionalProperties":false,"properties":{"assignments":{"items":{"additionalProperties":false,"properties":{"kind":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"}},"required":["kind","producerId"],"type":"object"},"type":"array"},"budget":{"additionalProperties":false,"properties":{"maxTokens":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"maxTurns":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"timeoutMs":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"type":"object"},"kinds":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"producers":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"requestId":{"pattern":"\\\\S","type":"string"},"source":{"additionalProperties":false,"properties":{"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"kind":{"anyOf":[{"enum":["git-repo"],"type":"string"},{"type":"null"}]},"revision":{"pattern":"\\\\S","type":"string"}},"required":["revision"],"type":"object"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source"],"type":"object"}', validator753],
+  ['{"additionalProperties":false,"properties":{"assignments":{"items":{"additionalProperties":false,"properties":{"kind":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"}},"required":["kind","producerId"],"type":"object"},"type":"array"},"budget":{"additionalProperties":false,"properties":{"maxTokens":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"maxTurns":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"timeoutMs":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"type":"object"},"kinds":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"producers":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"requestId":{"pattern":"\\\\S","type":"string"},"source":{"additionalProperties":false,"properties":{"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"id":{"pattern":"\\\\S","type":"string"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["id"],"type":"object"},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source"],"type":"object"}', validator754],
+  ['{"additionalProperties":false,"properties":{"assignments":{"items":{"additionalProperties":false,"properties":{"kind":{"pattern":"\\\\S","type":"string"},"producerId":{"pattern":"\\\\S","type":"string"}},"required":["kind","producerId"],"type":"object"},"type":"array"},"budget":{"additionalProperties":false,"properties":{"maxTokens":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"maxTurns":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"timeoutMs":{"maximum":9007199254740991,"minimum":1,"type":"integer"}},"type":"object"},"kinds":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"producers":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"requestId":{"pattern":"\\\\S","type":"string"},"source":{"anyOf":[{"additionalProperties":false,"properties":{"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"id":{"pattern":"\\\\S","type":"string"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"revision":{"pattern":"\\\\S","type":"string"}},"required":["id"],"type":"object"},{"additionalProperties":false,"properties":{"exclude":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"include":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"kind":{"anyOf":[{"enum":["git-repo"],"type":"string"},{"type":"null"}]},"revision":{"pattern":"\\\\S","type":"string"}},"required":["revision"],"type":"object"}]},"validFrom":{"pattern":"\\\\S","type":"string"},"verifiedAt":{"pattern":"\\\\S","type":"string"}},"required":["source"],"type":"object"}', validator755],
+  ['{"additionalProperties":false,"properties":{"kind":{"anyOf":[{"enum":["all","templates","plugins"],"type":"string"},{"type":"null"}]},"source":{"type":"string"}},"type":"object"}', validator756],
+  ['{"additionalProperties":false,"properties":{"id":{"pattern":"\\\\S","type":"string"},"label":{"type":"string"},"url":{"pattern":"\\\\S","type":"string"}},"required":["id","url"],"type":"object"}', validator757],
+  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"^[0-9a-fA-F]{7,40}$","type":"string"},"lineEnd":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"lineStart":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"lines":{"items":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"maxItems":200,"minItems":1,"type":"array"},"path":{"minLength":1,"type":"string"},"sourceId":{"type":"string"},"statementId":{"type":"string"}},"required":["path","commitSha","statementId","sourceId"],"type":"object"}', validator758],
+  ['{"additionalProperties":false,"properties":{"commitSha":{"pattern":"^[0-9a-fA-F]{7,40}$","type":"string"},"reason":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"},"sourceId":{"pattern":"\\\\S","type":"string"}},"required":["sourceId","requestId"],"type":"object"}', validator759],
+  ['{"additionalProperties":false,"properties":{"id":{"pattern":"\\\\S","type":"string"},"lang":{"pattern":"\\\\S","type":"string"},"locale":{"pattern":"\\\\S","type":"string"}},"required":["id"],"type":"object"}', validator760],
+  ['{"anyOf":[{"additionalProperties":false,"properties":{"deleted":{"type":"boolean"},"entityId":{"pattern":"\\\\S","type":"string"},"entityType":{"pattern":"^[a-z][a-z0-9-]*$","type":"string"},"id":{"pattern":"\\\\S","type":"string"},"kind":{"type":"string"},"revokedAt":{"type":["string","null"]},"version":{"maximum":9007199254740991,"minimum":0,"type":"integer"}},"required":["entityType"],"type":"object"},{"additionalProperties":false,"properties":{"batchRequestId":{"pattern":"\\\\S","type":"string"}},"required":["batchRequestId"],"type":"object"}]}', validator761],
+  ['{"additionalProperties":false,"properties":{"expectedOverlayRevision":{"maximum":9007199254740991,"minimum":0,"type":"integer"},"expectedSourceVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"fields":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"additionalProperties":false,"properties":{"lang":{"pattern":"\\\\S","type":"string"},"sourceDigest":{"maxLength":64,"minLength":64,"pattern":"^[a-f0-9]{64}$","type":"string"},"sourceLang":{"pattern":"\\\\S","type":"string"},"sourceVersion":{"maximum":9007199254740991,"minimum":1,"type":"integer"},"status":{"enum":["fresh","stale"],"type":"string"},"value":{"type":"string"}},"required":["value","sourceVersion","sourceDigest","status"],"type":"object"}},"type":"object"},"id":{"pattern":"\\\\S","type":"string"},"lang":{"pattern":"\\\\S","type":"string"},"locale":{"pattern":"\\\\S","type":"string"},"requestId":{"pattern":"\\\\S","type":"string"}},"required":["id","requestId","expectedSourceVersion","expectedOverlayRevision","fields"],"type":"object"}', validator762],
+  ['{"additionalProperties":false,"properties":{"contentLanguage":{"type":"string"},"id":{"type":"string"},"idPrefixes":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"pattern":"^[A-Z][A-Z0-9]*$","type":"string"}},"type":"object"},"name":{"pattern":"\\\\S","type":"string"},"plugins":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"template":{"type":"string"},"timeZone":{"type":"string"},"translationLanguages":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"}},"required":["name"],"type":"object"}', validator763],
+  ['{"additionalProperties":false,"properties":{"workspaceId":{"pattern":"\\\\S","type":"string"}},"required":["workspaceId"],"type":"object"}', validator764],
+  ['{"additionalProperties":false,"properties":{"disable":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"enable":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"template":{"type":"string"}},"type":"object"}', validator765],
+  ['{"additionalProperties":false,"properties":{"contentLanguage":{"type":"string"},"idPrefixes":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"pattern":"^[A-Z][A-Z0-9]*$","type":"string"}},"type":"object"},"timeZone":{"type":"string"},"translationLanguages":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"}},"type":"object"}', validator766],
+  ['{"additionalProperties":false,"properties":{"pages":{"items":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"},"type":"array"},"views":{"items":{"additionalProperties":false,"properties":{"operation":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"},"view":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"}},"required":["operation","view"],"type":"object"},"type":"array"}},"required":["pages","views"],"type":"object"}', validator767],
+  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId"],"type":"object"}', validator768],
+  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"},"settings":{"additionalProperties":false,"properties":{"description":{"pattern":"\\\\S","type":"string"},"title":{"pattern":"\\\\S","type":"string"},"visibleSections":{"items":{"enum":["statement","task","requirement","use-case","user-journey","persona","role","milestone","idea","research","adr","open-question","rule","rule-check","diagram","component","glossary-term","account","person","environment","deployment","host","software-system","crosscutting-concept","domain","bounded-context","contract","api-operation","state-machine","state","transition","state-event","runtime-scenario","scenario-step","external-system","technology","acceptance-criterion","commit","test-case","test-result","defect","release","ci-workflow","ci-job","incident","known-issue"],"type":"string"},"type":"array"}},"type":"object"}},"required":["requestId"],"type":"object"}', validator769],
+  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"},"settings":{"additionalProperties":false,"properties":{"description":{"pattern":"\\\\S","type":"string"},"title":{"pattern":"\\\\S","type":"string"},"visibleSections":{"items":{"enum":["statement","task","requirement","use-case","user-journey","persona","role","milestone","idea","research","adr","open-question","rule","rule-check","diagram","component","glossary-term","account","person","environment","deployment","host","software-system","crosscutting-concept","domain","bounded-context","contract","api-operation","state-machine","state","transition","state-event","runtime-scenario","scenario-step","external-system","technology","acceptance-criterion","commit","test-case","test-result","defect","release","ci-workflow","ci-job","incident","known-issue"],"type":"string"},"type":"array"}},"type":"object"}},"required":["requestId","settings"],"type":"object"}', validator770],
+  ['{"additionalProperties":false,"properties":{"runId":{"minLength":1,"type":"string"},"status":{"enum":["running","completed","partial","failed","cancelled","skipped","denied","revoked","unknown"],"type":"string"}},"required":["runId","status"],"type":"object"}', validator771],
+  ['{"additionalProperties":false,"properties":{"runId":{"minLength":1,"type":"string"},"sequence":{"minimum":0,"type":"integer"}},"required":["runId","sequence"],"type":"object"}', validator772]
 ]);
 export {
   validator0,
@@ -457083,6 +457228,7 @@ export {
   validator77,
   validator770,
   validator771,
+  validator772,
   validator78,
   validator79,
   validator8,
