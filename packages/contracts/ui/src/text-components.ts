@@ -21,6 +21,8 @@ export interface UiStackProps extends UiHtmlProps {
     | "text"
     | "contents"
     | "navigation"
+    | "steps"
+    | "stepCards"
     | "shell";
   readonly unstyled?: boolean;
   readonly row?: boolean;
@@ -84,12 +86,23 @@ export interface UiTypographyProps extends UiHtmlProps {
   readonly children?: unknown;
 }
 
+export interface UiInlineMention {
+  readonly id: string;
+  readonly entityKind: string;
+  readonly href: string;
+  readonly label: string;
+  readonly surface: string;
+  readonly occurrence?: number;
+}
+
 export interface UiInlineContentProps extends UiHtmlProps {
   readonly source?: string;
   readonly text?: string;
   readonly inline?: boolean;
   readonly as?: "span" | "p" | "div";
   readonly size?: "body" | "small" | "meta";
+  readonly mentions?: readonly UiInlineMention[];
+  readonly onMentionClick?: (mention: UiInlineMention) => void;
   readonly children?: unknown;
 }
 
@@ -137,5 +150,7 @@ export interface UiCodeFrameProps extends UiHtmlProps {
   readonly actions?: unknown;
   readonly lineNumbers?: boolean;
   readonly startLine?: number;
+  readonly copy?: string | boolean;
+  readonly wrap?: boolean;
   readonly children?: unknown;
 }

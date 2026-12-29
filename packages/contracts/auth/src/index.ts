@@ -1,6 +1,32 @@
+export { pairingRequested, pairingResolved, tokensChanged, tokenRejected, requestRejected } from "./pairing-events.ts";
 import type { ServiceToken } from "@madarch/plugin-api";
 type Audience = "browser" | "client";
 export type AuthAction = "read" | "create" | "update" | "delete";
+export type TokenRejectionReason = "revoked" | "expired";
+export type TokenRejection = Readonly<{
+  reason: TokenRejectionReason;
+  workspaceId: string;
+  clientId: string;
+  clientName: string;
+  channel: "cli" | "mcp";
+  expiresAt?: string;
+}>;
+export type TokenInspection = Readonly<{
+  id: string;
+  workspaceId: string;
+  name: string;
+  adapter?: "cli" | "mcp" | "oauth";
+  revokedAt: string | null;
+  expiresAt: string;
+}>;
+export type AccessTokenInspection = Readonly<{
+  grantId: string;
+  workspaceId: string;
+  clientId: string;
+  clientName: string;
+  revoked: boolean;
+  expiresAt: string;
+}>;
 export type Delegation = Readonly<{
   principalId: string;
   workspaceId: string;
@@ -14,13 +40,30 @@ export type AuthGrant = Readonly<
     grantId: string;
     workspaceId: string | null;
     expiresAt: string;
+    name?: string;
     resource?: string;
     agentId?: string;
     adapter?: "cli" | "mcp";
   }
 >;
 type Issued = Readonly<{ id: string; secret: string }>;
-export type AgentPairing = Readonly<{ adapter: "cli" | "mcp"; previous?: string; name?: string }>;
+export type PendingPairing = Readonly<{
+  code: string;
+  adapter: "cli" | "mcp";
+  expiresAt: string;
+  name?: string;
+  actions?: readonly AuthAction[];
+  types?: readonly string[];
+}>;
+export const pendingPairingOperation = "auth.pairing.pending";
+export type AgentPairing = Readonly<{
+  adapter: "cli" | "mcp";
+  previous?: string;
+  name?: string;
+  workspaceId?: string;
+  actions?: readonly AuthAction[];
+  types?: readonly string[];
+}>;
 type Pairing = Readonly<{ code: string; claim: string; expiresAt: string }>;
 type Token = Omit<Delegation, "expiresAt"> & {
   readonly id: string;
@@ -64,6 +107,8 @@ export type OAuthRotateStoreInput = OAuthClientRef &
   }>;
 export interface Auth {
   authenticate(credential: string, audience: Audience, signal: AbortSignal): Promise<AuthGrant | undefined>;
+  /** Optional explanation for a credential that authenticated but is no longer live. */
+  inspectRejected?(credential: string, audience: Audience, signal: AbortSignal): Promise<TokenRejection | undefined>;
   createLoginCode(signal: AbortSignal): Promise<string>;
   openLocalSession(signal: AbortSignal): Promise<string>;
   login(code: string, signal: AbortSignal): Promise<string | undefined>;
@@ -74,7 +119,9 @@ export interface Auth {
   createPairing(signal: AbortSignal, agent?: AgentPairing): Promise<Pairing>;
   pairingHint?(code: string, signal: AbortSignal): Promise<string | undefined>;
   approvePairing(code: string, input: Delegation, signal: AbortSignal): Promise<boolean>;
-  rejectPairing(code: string, principalId: string, signal: AbortSignal): Promise<boolean>;
+  rejectPairing(code: string, principalId: string, signal: AbortSignal, workspaceId?: string): Promise<boolean>;
+  pendingPairing?(workspaceId: string, signal: AbortSignal): Promise<PendingPairing | undefined>;
+  pairingDecision?(claim: string, workspaceId: string, signal: AbortSignal): Promise<string | undefined>;
   claimPairing(claim: string, signal: AbortSignal, workspaceId?: string): Promise<Issued | undefined>;
   registerOAuthClient(input: OAuthClientInput, signal: AbortSignal): Promise<OAuthClient>;
   getOAuthClient(clientId: string, signal: AbortSignal): Promise<OAuthClient | undefined>;
@@ -89,6 +136,8 @@ export const auth: ServiceToken<Auth> = {
   contract: { controls: { authenticate: { 2: "signal" } } },
 };
 export interface AuthStore {
+  inspectToken?(hash: string, signal: AbortSignal): Promise<TokenInspection | undefined>;
+  inspectAccessToken?(hash: string, signal: AbortSignal): Promise<AccessTokenInspection | undefined>;
   createLoginCode(hash: string, signal: AbortSignal): Promise<void>;
   createSession(hash: string, signal: AbortSignal): Promise<void>;
   consumeLoginCode(codeHash: string, sessionHash: string, signal: AbortSignal): Promise<boolean>;
@@ -98,10 +147,24 @@ export interface AuthStore {
   issueToken(hash: string, input: Delegation, signal: AbortSignal): Promise<string>;
   listTokens: Auth["listTokens"];
   revokeToken: Auth["revokeToken"];
-  createPairing(codeHash: string, claimHash: string, signal: AbortSignal, agent?: AgentPairing): Promise<string>;
+  createPairing(
+    codeHash: string,
+    claimHash: string,
+    signal: AbortSignal,
+    agent?: AgentPairing,
+    requestCode?: string,
+  ): Promise<string>;
   pairingName?(codeHash: string, signal: AbortSignal): Promise<string | undefined>;
-  approvePairing(hash: string, input: Delegation, signal: AbortSignal): Promise<boolean>;
-  rejectPairing(hash: string, principalId: string, signal: AbortSignal): Promise<boolean>;
+  approvePairing(hash: string, input: Delegation, signal: AbortSignal, requestCode?: string): Promise<boolean>;
+  rejectPairing(
+    hash: string,
+    principalId: string,
+    signal: AbortSignal,
+    workspaceId?: string,
+    requestCode?: string,
+  ): Promise<boolean>;
+  pendingPairing?(workspaceId: string, signal: AbortSignal): Promise<PendingPairing | undefined>;
+  pairingDecision?(claimHash: string, workspaceId: string, signal: AbortSignal): Promise<string | undefined>;
   claimPairing(
     claimHash: string,
     tokenHash: string,

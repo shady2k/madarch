@@ -6,6 +6,7 @@ import { mountReactComponent } from "../plugins/interface/web/src/react-mount.ts
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
+import AutomationWorkspace from "../plugins/ui/automation-workspace/src/browser.tsx";
 import ConfirmationPanel from "../plugins/ui/confirmation-panel/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
@@ -25,6 +26,7 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 const COMPONENTS = {
   "ui.alert": Alert,
+  "ui.automation-workspace": AutomationWorkspace,
   "ui.confirmation-panel": ConfirmationPanel,
   "ui.badge": Badge,
   "ui.button": Button,
@@ -92,7 +94,7 @@ async function openCreateForm(root: Element) {
     createBtn.click();
   });
   const form = document.body.querySelector("form");
-  const jsonInput = [...document.body.querySelectorAll<HTMLInputElement>("form input")][5];
+  const jsonInput = [...document.body.querySelectorAll<HTMLInputElement>("form input")].at(-1);
   const saveBtn = document.body.querySelector<HTMLButtonElement>('form button[type="submit"]');
   assert.ok(form && jsonInput && saveBtn);
   return { form, jsonInput, saveBtn };

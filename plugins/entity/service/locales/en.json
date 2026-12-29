@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
   "description": "Running services and entrypoints",
   "field-frameworks": "Frameworks",
   "field-language": "Language",
@@ -28,5 +30,9 @@
   "rel-subscribes:forward": "Subscribes to",
   "rel-subscribes:inverse": "Incoming: Subscribes to",
   "space": "Entities",
-  "title": "Service"
+  "title": "Service",
+  "rel-service-system:forward": "System",
+  "rel-service-system:inverse": "Contains service",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }
