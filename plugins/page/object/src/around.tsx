@@ -170,24 +170,29 @@ function RelationRows({ context, items, badge, list }: RelationRowsProps) {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <ul className="m-0 list-none space-y-1 p-0">
+    <ul className="m-0 grid list-none grid-cols-[max-content_minmax(0,1fr)] gap-x-2 gap-y-1 p-0">
       {items.map((rel, idx) => (
-        <li key={`${rel.target.id}:${String(idx)}`} className="flex min-w-0 items-baseline gap-2 text-small">
-          {idx === 0 && list ? (
-            <Button
-              variant="outline"
-              size="content"
-              href={list.href}
-              aria-label={`${t("open-list")}: ${list.label}`}
-              title={list.label}
-              data-testid="around-list-link"
-            >
-              {badge ?? t("open-list")}
-            </Button>
-          ) : idx === 0 && badge ? (
-            <Badge variant="outline">{badge}</Badge>
-          ) : null}
-          <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        <li
+          key={`${rel.target.id}:${String(idx)}`}
+          className="col-span-2 grid min-w-0 grid-cols-subgrid items-baseline text-small"
+        >
+          <div className="justify-self-start">
+            {idx === 0 && list ? (
+              <Button
+                variant="outline"
+                size="content"
+                href={list.href}
+                aria-label={`${t("open-list")}: ${list.label}`}
+                title={list.label}
+                data-testid="around-list-link"
+              >
+                {badge ?? t("open-list")}
+              </Button>
+            ) : badge ? (
+              <Badge variant="outline">{badge}</Badge>
+            ) : null}
+          </div>
+          <div className="min-w-0 [overflow-wrap:anywhere]">
             <a
               href={targetHref({ kind: "object", ref: rel.target })}
               className="min-w-0 border-b-0 text-ink hover:underline underline-offset-2 [overflow-wrap:anywhere]"
