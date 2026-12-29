@@ -110,6 +110,7 @@ const fields = () =>
       ["event", t("column-event")],
       ["result", t("column-result")],
       ["author", t("column-author")],
+      ["causedBy", t("column-caused-by")],
       ["via", t("event-source")],
       ["duration", t("column-duration")],
     ] as const
@@ -137,12 +138,13 @@ const sortRows = (rows: readonly Record<string, string>[], settings: ViewSpec) =
     return (left < right ? -1 : 1) * sign;
   });
 };
+const DEFAULT_EVENT_COLUMNS = ["time", "event", "result", "author", "causedBy", "via", "duration"] as const;
 function eventDataView(settings: ViewSpec): NonNullable<UiCollectionViewProps["data"]["view"]> {
   return {
     display: "table",
     density: "normal",
     ...settings,
-    ...(settings.columns?.length ? { columns: settings.columns } : {}),
+    columns: settings.columns?.length ? settings.columns : [...DEFAULT_EVENT_COLUMNS],
   };
 }
 
@@ -184,10 +186,17 @@ function eventIntent(input: {
 
 function eventPresentation(): Partial<UiCollectionViewProps> {
   return {
-    mobileColumns: ["time", "result", "author", "via", "duration"],
+    mobileColumns: ["time", "result", "author", "causedBy", "via", "duration"],
     mobileHeaderColumns: ["time", "result"],
     mobileFooterColumns: ["duration"],
-    columnWidths: { time: "9.5rem", result: "8rem", author: "11.5rem", via: "7.5rem", duration: "6rem" },
+    columnWidths: {
+      time: "9.5rem",
+      result: "8rem",
+      author: "13rem",
+      causedBy: "10rem",
+      via: "7.5rem",
+      duration: "6rem",
+    },
     badgeColumns: ["result"],
     statusIcons: false,
     showStatusLabels: true,
@@ -204,6 +213,7 @@ function eventTableRows(entries: readonly FeedItem[], settings: ViewSpec) {
       event: item.title,
       result: item.result,
       author: item.author,
+      causedBy: item.causedBy,
       via: item.via,
       duration: item.duration ?? t("not-measured"),
     })),

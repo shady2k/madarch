@@ -293,7 +293,7 @@ const resultVariant = (row: Element): string | null =>
 function checkReceiptRow(row: Element): void {
   assert.equal(cellText(row, 3), "Запись");
   assert.equal(resultVariant(row), "code");
-  assert.equal(cellText(row, 6), "55 мс");
+  assert.equal(cellText(row, 7), "55 мс");
   assert.doesNotMatch(cellText(row, 1), /\./);
 }
 
@@ -302,7 +302,8 @@ function checkAuthRow(row: Element): void {
   assert.equal(resultVariant(row), "attention");
   assert.equal(cellText(row, 4), "—");
   assert.equal(cellText(row, 5), "—");
-  assert.equal(cellText(row, 6), "не измерено");
+  assert.equal(cellText(row, 6), "—");
+  assert.equal(cellText(row, 7), "не измерено");
 }
 
 void test("Event rows use compact time, rounded durations and outcome-specific results", async () => {
@@ -650,17 +651,25 @@ const automationTestInvoke: UiComponentContext["invoke"] = (name) => {
   return Promise.resolve({ items: [] });
 };
 
-function assertAutomationRows(el: HTMLElement, title: string, manualAuthor: string, scheduleAuthor: string) {
+function assertAutomationRows(
+  el: HTMLElement,
+  title: string,
+  executor: string,
+  manualCausedBy: string,
+  scheduleCausedBy: string,
+) {
   const rows = el.querySelectorAll('[data-testid="event-row"]');
   assert.equal(rows.length, 2);
   const [first, second] = rows;
   assert.ok(first && second);
   assert.equal(first.querySelector("td:nth-child(2) > div > div > :first-child")?.textContent, title);
-  assert.equal(first.querySelector("td:nth-child(4)")?.textContent, manualAuthor);
-  assert.equal(second.querySelector("td:nth-child(4)")?.textContent, scheduleAuthor);
+  assert.equal(first.querySelector("td:nth-child(4)")?.textContent, executor);
+  assert.equal(first.querySelector("td:nth-child(5)")?.textContent, manualCausedBy);
+  assert.equal(second.querySelector("td:nth-child(4)")?.textContent, executor);
+  assert.equal(second.querySelector("td:nth-child(5)")?.textContent, scheduleCausedBy);
 }
 
-void test("EventsView localizes automation titles and displays initiator from causedBy on RU and EN", async () => {
+void test("EventsView splits executor and causedBy columns with localized automation labels on RU and EN", async () => {
   const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
   const ops = [
     ...OPS,
@@ -673,15 +682,16 @@ void test("EventsView localizes automation titles and displays initiator from ca
     assertAutomationRows(
       ruEl,
       "Заполнение из источников",
-      "Локальный владелец (Заполнение из источников)",
-      "Заполнение из источников",
+      "Автоматизация «Заполнение из источников»",
+      "Локальный владелец",
+      "—",
     );
     assert.ok(!ruEl.textContent.includes("Fill from sources"));
     ruEl.remove();
     localStorage.setItem("madarch.language", "en");
     await bootLocalization({});
     const enEl = await mountEvents(automationTestInvoke, ops);
-    assertAutomationRows(enEl, "Fill from sources", "Local owner (Fill from sources)", "Fill from sources");
+    assertAutomationRows(enEl, "Fill from sources", "Automation “Fill from sources”", "Local owner", "—");
     enEl.remove();
   } finally {
     document.body.innerHTML = "";

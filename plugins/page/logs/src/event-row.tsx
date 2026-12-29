@@ -304,20 +304,22 @@ function formatActor(actor: Audit["actor"], automations?: AutomationTitles): str
   const system = systemActor(actor.id);
   if (system) return system;
   if (actor.kind === "automation") {
-    const localized = localizedRuleTitle(automations, actor.id);
-    if (localized) return localized;
+    const label = localizedRuleTitle(automations, actor.id) ?? namedActor(actor);
+    return t("actor-automation-typed", { name: label });
   }
   return namedActor(actor);
 }
 function eventActor(item: EventItem, automations?: AutomationTitles) {
   const actor = item.audit?.actor;
   if (!actor) return actorLabel(item.actor);
-  const label = formatActor(actor, automations);
+  return formatActor(actor, automations);
+}
+function eventCausedBy(item: EventItem, automations?: AutomationTitles) {
   const cause = item.audit?.causedBy?.actor;
-  if (actor.kind === "automation" && cause && cause.id !== actor.id) {
-    return t("actor-automation-caused-by", { initiator: formatActor(cause, automations), automation: label });
-  }
-  return label;
+  if (!cause) return undefined;
+  const actor = item.audit?.actor;
+  if (actor && cause.kind === actor.kind && cause.id === actor.id) return undefined;
+  return formatActor(cause, automations);
 }
 function formatTime(iso: string) {
   const ms = Date.parse(iso);
@@ -382,6 +384,7 @@ function eventOrigin(item: EventItem, automations?: AutomationTitles) {
   return {
     causeId: item.audit?.causedBy?.eventId,
     author: eventActor(item, automations) ?? "—",
+    causedBy: eventCausedBy(item, automations) ?? "—",
     via: item.audit?.via ? viaLabel(item.audit.via) : t("via-unknown"),
   };
 }

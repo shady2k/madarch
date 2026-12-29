@@ -31,7 +31,7 @@
   "actor-local": "Local",
   "actor-translation": "Translation system",
   "actor-local-owner": "Local owner",
-  "actor-automation-caused-by": "{{initiator}} ({{automation}})",
+  "actor-automation-typed": "Automation “{{name}}”",
   "cause-event": "Cause",
   "entity-automation-run": "Automation run",
   "loading": "Loading events…",
@@ -42,7 +42,8 @@
   "column-time": "Date and time",
   "column-event": "Event",
   "column-result": "Result",
-  "column-author": "Author",
+  "column-author": "Executor",
+  "column-caused-by": "On behalf of",
   "column-via": "Run via",
   "events-more-error": "Could not load more events. Try again.",
   "filters": "Filters",
@@ -144,7 +145,8 @@
   "trace-reason-not-receipt": "Traces are recorded only for operation receipts (operation.receipt).",
   "trace-reason-no-link": "The operation receipt has no span or trace identifier, so the trace is not linked to this event.",
   "trace-reason-empty-buffer": "The trace buffer has no spans for this operation: they may have been evicted from the bounded buffer or were not recorded yet.",
-  "kpi-author": "Author",
+  "kpi-author": "Executor",
+  "kpi-caused-by": "On behalf of: {{name}}",
   "kpi-via": "Run via",
   "kpi-time": "Time"
 }
