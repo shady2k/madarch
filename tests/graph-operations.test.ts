@@ -24,6 +24,8 @@ interface Hooks {
   loseNextConfirmation?: boolean;
   onFields?: (fields: readonly string[]) => void;
   onRead?: (ids?: readonly string[]) => void;
+  observe?: GraphStorage["observe"];
+  onEdges?: (id: string) => void;
   onBeforeCommit?: () => Promise<void>;
 }
 
@@ -122,6 +124,20 @@ function fixtureNodeReader(
     );
   };
 }
+function fixtureEdgeReader(
+  rows: Map<string, Map<string, Justification>>,
+  hooks: Hooks,
+): NonNullable<GraphStorage["readEdges"]> {
+  return (scope, id) => {
+    hooks.onEdges?.(id);
+    return Promise.resolve(
+      [...(rows.get(scope.graphId)?.values() ?? [])].filter(({ fact }) => {
+        const edge = fact as { kind: string; value: { fromId?: string; toId?: string } };
+        return edge.kind === "edge" && (edge.value.fromId === id || edge.value.toId === id);
+      }),
+    );
+  };
+}
 function createMemoryStorage(hooks: Hooks = {}): GraphStorage {
   const queues = new Map<string, Promise<void>>();
   const [rows, receipts] = [new Map<string, Map<string, Justification>>(), new Map<string, Map<string, string>>()];
@@ -155,6 +171,7 @@ function createMemoryStorage(hooks: Hooks = {}): GraphStorage {
       );
     },
     readNodes: fixtureNodeReader(rows, hooks),
+    readEdges: fixtureEdgeReader(rows, hooks),
     read(scope, signal) {
       hooks.onRead?.();
       signal.throwIfAborted();
@@ -166,7 +183,7 @@ function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks) {
   const store: Plugin = {
     manifest: { version: "0.1.0", id: "graph-storage-test", requires: [], provides: [graphStorage] },
     setup: (ctx) => {
-      ctx.provide(graphStorage, createMemoryStorage(hooks));
+      ctx.provide(graphStorage, { ...createMemoryStorage(hooks), ...(hooks?.observe ? { observe: hooks.observe } : {}) });
     },
   };
   return createKernel({
@@ -454,7 +471,7 @@ void test("summary-only graph.show reads the canonical node without a graph snap
       reads.length = 0;
       const alias = await ops.invoke("graph.show", { id: "ADR-0009", include: [] });
       assert.equal((alias as { status: string }).status, "found");
-      assert.deepEqual(reads, [["node:ADR-0009"], undefined]);
+      assert.deepEqual(reads, [["node:ADR-0009"]]);
     });
   } finally {
     await kernel.stop();
@@ -547,3 +564,29 @@ void test("graph.schema paginates across GRAPH_DEFAULT_LIMIT and GRAPH_MAX_LIMIT
   }
 });
 
+void test("graph.schema and default graph.show do not request a full storage snapshot", async () => {
+  const endpoints: string[] = [];
+  const observation = {
+    types: [{ type: "adr", count: 13000, fields: ["id"], kinds: [] }],
+    relations: [],
+    freshness: { verifiedAt: null, commitSha: null },
+  };
+  const kernel = makeStack(hostFixture(), {
+    observe: () => Promise.resolve(observation),
+    onRead: (ids) => {
+      assert.ok(ids, "unexpected full graph read");
+    },
+    onEdges: (id) => endpoints.push(id),
+  });
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      await ops.invoke("graph.apply", { requestId: "seed-target", changes: adrNineSeed });
+      assert.deepEqual(await ops.invoke("graph.schema", {}), observation);
+      assert.equal(((await ops.invoke("graph.show", { id: "adr-0009" })) as { status: string }).status, "found");
+      assert.deepEqual(endpoints, ["adr-0009"]);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});

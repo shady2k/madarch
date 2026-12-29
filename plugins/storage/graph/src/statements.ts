@@ -113,9 +113,34 @@ export const selectOrderedEdges = (
   incoming: boolean,
 ) => `${EDGE_ROWS} AND fact #>> '{value,${incoming ? "toId" : "fromId"}}' = $2
 AND fact #>> '{value,relationType}' = $3 AND fact #> '{value,active}' = 'true'::jsonb`;
-export const SELECT_NODES_BY_KEY = `
+const identityFields = ["id", "key", "identifier"] as const;
+export const isIdentityField = (field: string): field is (typeof identityFields)[number] =>
+  identityFields.some((item) => item === field);
+const identityValue = (field: (typeof identityFields)[number]) => `btrim(fact #>> '{value,${field}}')`;
+export const IDENTITY_INDEX_MIGRATION_ID = "graph.v1.schema.5";
+export const IDENTITY_INDEX_MIGRATION_CHECKSUM = "sha256:graph-v1-progressive-lookup-5";
+export const IDENTITY_INDEX_DDL = [
+  ...identityFields.map(
+    (field) => `CREATE INDEX madarch_graph_node_lookup_${field} ON madarch_graph_justifications
+    (graph_id, left(${identityValue(field)}, 128)) WHERE fact->>'kind' = 'node'`,
+  ),
+  ...["fromId", "toId"].map(
+    (field, index) => `CREATE INDEX madarch_graph_legacy_edge_${String(index)} ON madarch_graph_justifications
+    (graph_id, (fact #>> '{value,${field}}')) WHERE id NOT LIKE 'node:%' AND id NOT LIKE 'edge:%' AND fact->>'kind' = 'edge'`,
+  ),
+];
+export const selectNodeIdentity = (field: (typeof identityFields)[number]) => `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
-WHERE graph_id = $1 AND fact->>'kind' = 'node' AND btrim(fact->'value'->>($3::text)) = $2
+WHERE graph_id = $1 AND fact->>'kind' = 'node' AND left(${identityValue(field)}, 128) = left($2, 128)
+  AND ${identityValue(field)} = $2 ORDER BY id`;
+export const SELECT_ENDPOINT_EDGES = `
+SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
+WHERE graph_id = $1 AND fact->>'kind' = 'edge' AND (fact #>> '{value,fromId}' = $2 OR fact #>> '{value,toId}' = $2)
+  AND (id LIKE 'node:%' OR id LIKE 'edge:%')
+UNION ALL
+SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
+WHERE graph_id = $1 AND fact->>'kind' = 'edge' AND (fact #>> '{value,fromId}' = $2 OR fact #>> '{value,toId}' = $2)
+  AND id NOT LIKE 'node:%' AND id NOT LIKE 'edge:%'
 ORDER BY id`;
 export const SELECT_NODES_BY_FIELDS = `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
@@ -144,6 +169,67 @@ SELECT type, count(DISTINCT node_id) FILTER (WHERE starts <= $3 AND (revoked_at 
   bool_or(starts IS NULL OR (revoked_at IS NOT NULL AND ends IS NULL)) AS fallback FROM times GROUP BY type
 )
 SELECT revision, totals.* FROM current_revision LEFT JOIN totals ON true`;
+
+// Fold visible supports before filtering, matching snapshot version and support-ID precedence.
+const OBSERVED_FACTS = `
+WITH visible AS (
+  SELECT DISTINCT ON (fact->>'kind', fact #>> '{value,id}') id, fact, valid_from, revoked_at, fact->'value' AS v
+  FROM madarch_graph_justifications
+  WHERE graph_id = $1 AND fact->>'kind' IN ('node','edge') AND jsonb_typeof(fact #> '{value,id}') = 'string'
+    AND CASE WHEN pg_input_is_valid(valid_from, 'timestamptz') THEN valid_from::timestamptz <= $2::timestamptz ELSE false END
+    AND CASE WHEN revoked_at IS NULL THEN true WHEN pg_input_is_valid(revoked_at, 'timestamptz') THEN revoked_at::timestamptz > $2::timestamptz ELSE false END
+  ORDER BY fact->>'kind', fact #>> '{value,id}',
+    CASE WHEN pg_input_is_valid(fact #>> '{value,version}', 'numeric') THEN (fact #>> '{value,version}')::numeric ELSE 0 END DESC,
+    id COLLATE "C" DESC
+), nodes AS (
+  SELECT *, COALESCE(NULLIF(v->'entityType','null'), NULLIF(v->'kind','null'), '"unknown"'::jsonb) AS type
+  FROM visible WHERE fact->>'kind' = 'node'
+    AND ($3::text[] IS NULL OR COALESCE(NULLIF(v->'entityType','null'), v->'kind') IN (SELECT to_jsonb(t) FROM unnest($3::text[]) t))
+)`;
+export const OBSERVE_GRAPH = `${OBSERVED_FACTS}, edges AS (
+  SELECT v FROM visible e WHERE fact->>'kind' = 'edge' AND v->'active' IS DISTINCT FROM 'false'::jsonb
+    AND ($3::text[] IS NULL OR (
+      EXISTS (SELECT 1 FROM nodes n WHERE n.v->>'id' = e.v->>'fromId') AND
+      EXISTS (SELECT 1 FROM nodes n WHERE n.v->>'id' = e.v->>'toId')
+    ))
+), typed AS (
+  SELECT type, count(*) AS count, coalesce(jsonb_agg(DISTINCT v->'kind') FILTER (WHERE v ? 'kind'), '[]'::jsonb) AS kinds
+  FROM nodes GROUP BY type
+), fields AS (
+  SELECT type, jsonb_agg(DISTINCT field ORDER BY field) AS fields
+  FROM nodes CROSS JOIN LATERAL jsonb_object_keys(v) AS f(field) GROUP BY type
+), markers AS (
+  SELECT coalesce(v #>> '{evidence,verifiedAt}', v->>'verifiedAt') AS stamp,
+    CASE WHEN jsonb_typeof(COALESCE(NULLIF(v #> '{evidence,commitSha}', 'null'), v->'commitSha')) = 'string'
+      THEN COALESCE(v #>> '{evidence,commitSha}', v->>'commitSha') END AS sha
+  FROM (SELECT v FROM nodes UNION ALL SELECT v FROM edges) facts
+), latest AS (
+  SELECT stamp, sha, dense_rank() OVER (ORDER BY stamp::timestamptz DESC) AS rank
+  FROM markers WHERE pg_input_is_valid(stamp, 'timestamptz')
+)
+SELECT coalesce((SELECT jsonb_agg(to_jsonb(typed) || jsonb_build_object('fields', fields.fields) ORDER BY typed.type)
+  FROM typed JOIN fields USING (type)), '[]'::jsonb) AS types,
+  coalesce((SELECT jsonb_agg(DISTINCT v->'relationType' ORDER BY v->'relationType') FROM edges), '[]'::jsonb) AS relations,
+  (SELECT min(stamp) FROM latest WHERE rank = 1) AS verified_at,
+  (SELECT CASE WHEN count(sha) = count(*) AND count(DISTINCT sha) = 1 THEN min(sha) END FROM latest WHERE rank = 1) AS commit_sha`;
+const normalizedPath = (value: string) => `regexp_replace(regexp_replace(${value}, '^(\\./)+', ''), '/+$', '')`;
+export const SEARCH_GRAPH = `${OBSERVED_FACTS}, candidates AS (
+  SELECT *, (CASE WHEN jsonb_typeof(v->'fields') = 'object' THEN v->'fields' ELSE '{}'::jsonb END || v) AS data
+  FROM nodes WHERE ($4::text IS NULL OR type = to_jsonb($4::text))
+), filtered AS (
+  SELECT id, fact, valid_from, revoked_at, v->>'id' AS node_id FROM candidates
+  WHERE data @> $5::jsonb
+    AND ($6::text = '' OR EXISTS (SELECT 1 FROM jsonb_each(data) f WHERE jsonb_typeof(f.value) = 'string' AND strpos(lower(f.value #>> '{}'), $6) > 0))
+    AND ($7::text IS NULL OR ($7 <> '' AND EXISTS (
+      SELECT 1 FROM (VALUES (data->'path'), (v #> '{evidence,path}')) paths(path)
+      WHERE jsonb_typeof(path) = 'string' AND (${normalizedPath("path #>> '{}'")} = $7 OR starts_with(${normalizedPath("path #>> '{}'")}, $7 || '/'))
+    )))
+), paged AS (
+  SELECT * FROM filtered WHERE ($8::text IS NULL OR node_id COLLATE "C" > $8)
+  ORDER BY node_id COLLATE "C" LIMIT $9
+)
+SELECT totals.total, paged.* FROM (SELECT count(*)::int AS total FROM filtered) totals
+LEFT JOIN paged ON true ORDER BY paged.node_id COLLATE "C"`;
 
 export const UPDATE_RECEIPT = "UPDATE madarch_graph_receipts SET payload = $3 WHERE graph_id = $1 AND request_id = $2";
 

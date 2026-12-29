@@ -163,7 +163,7 @@ const matchesRead = (item: J, q: Query, at: number) =>
   isVisible(item, at) &&
   (q.idPrefix === undefined || item.id.startsWith(q.idPrefix)) &&
   (q.ids === undefined || q.ids.includes(item.id)) &&
-  (matchOverlay(item, q) || matchAll(unwrap(item) as Fact, q));
+  (matchOverlay(item, q) || matchAll((q.includeJustifications ? item.fact : unwrap(item)) as Fact, q));
 
 type Cursors = Map<string, CursorEntry>;
 const cursorKey = (sc: Scope, q: Query) =>
@@ -236,6 +236,8 @@ function createBackend(
     countNodes: (sc, types, at, sig) => runScoped(sc, sig, () => Promise.resolve(st.countNodes?.(sc, types, at, sig))),
     countNodesWithRevision: (sc, types, at, sig) =>
       runScoped(sc, sig, () => Promise.resolve(st.countNodesWithRevision?.(sc, types, at, sig))),
+    observe: (sc, allowed, sig) => runScoped(sc, sig, async () => st.observe?.(sc, allowed, sig)),
+    search: (sc, q, sig) => runScoped(sc, sig, async () => st.search?.(sc, q, sig)),
     listEvents: (sc, q, sig) => runScoped(sc, sig, async () => (await st.listEvents?.(sc, q, sig)) ?? { items: [] }),
     ...batchTranslationProgress(storage),
     listBatchTranslationTargets: listBatchTranslationTargets(storage),

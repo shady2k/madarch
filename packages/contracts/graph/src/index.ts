@@ -78,6 +78,29 @@ export interface NodeListPage {
   readonly items: readonly unknown[];
   readonly total: number;
 }
+export interface GraphObservation {
+  readonly types: readonly {
+    readonly type: unknown;
+    readonly count: number;
+    readonly fields: readonly string[];
+    readonly kinds: readonly unknown[];
+  }[];
+  readonly relations: readonly unknown[];
+  readonly freshness: { readonly verifiedAt: string | null; readonly commitSha: string | null };
+}
+export interface GraphSearch {
+  readonly query?: string;
+  readonly path?: string;
+  readonly type?: string;
+  readonly fields?: Readonly<Record<string, string | number | boolean | null>>;
+  readonly after?: string;
+  readonly limit: number;
+  readonly allowed?: readonly string[];
+}
+export interface GraphSearchPage {
+  readonly items: readonly Justification[];
+  readonly total: number;
+}
 export const GRAPH_DEFAULT_LIMIT = 100;
 export const GRAPH_MAX_LIMIT = 500;
 export interface Page {
@@ -211,6 +234,12 @@ export interface GraphStorage {
     signal: AbortSignal,
     page?: { readonly limit: number; readonly afterId?: string; readonly at?: number },
   ): Promise<readonly Justification[]>;
+  observe?(
+    scope: Scope,
+    allowed: readonly string[] | undefined,
+    signal: AbortSignal,
+  ): Promise<GraphObservation | undefined>;
+  search?(scope: Scope, query: GraphSearch, signal: AbortSignal): Promise<GraphSearchPage | undefined>;
   listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
 }
 /** Owner prepares a batch from current facts under the graph's write lock. */
@@ -284,6 +313,12 @@ export interface Graph {
     at: number,
     signal: AbortSignal,
   ): Promise<ReadonlyMap<string, number> | undefined>;
+  observe?(
+    scope: Scope,
+    allowed: readonly string[] | undefined,
+    signal: AbortSignal,
+  ): Promise<GraphObservation | undefined>;
+  search?(scope: Scope, query: GraphSearch, signal: AbortSignal): Promise<GraphSearchPage | undefined>;
   listEvents?(scope: Scope, query: GraphEventQuery, signal: AbortSignal): Promise<GraphEventPage>;
 }
 export const graphStorage: ServiceToken<GraphStorage> = {
@@ -301,6 +336,8 @@ export const graphStorage: ServiceToken<GraphStorage> = {
       readEdges: { 2: "signal" },
       getByIds: { 2: "signal" },
       getByIdPrefix: { 2: "signal" },
+      observe: { 2: "signal" },
+      search: { 2: "signal" },
       listEvents: { 2: "signal" },
     },
   },
@@ -317,6 +354,8 @@ export const graph: ServiceToken<Graph> = {
       queryNodes: { 2: "signal" },
       countNodes: { 3: "signal" },
       countNodesWithRevision: { 3: "signal" },
+      observe: { 2: "signal" },
+      search: { 2: "signal" },
       listEvents: { 2: "signal" },
     },
   },
