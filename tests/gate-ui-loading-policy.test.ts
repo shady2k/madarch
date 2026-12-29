@@ -74,6 +74,29 @@ void test("ui-loading-policy rejects visible loading text and empty.title loadin
       (v) => v.rule === "ui-loading/no-visible-loading-text",
     ),
   );
+});
+
+void test("ui-loading-policy rejects plain Loading literal and conditional t(loading)", () => {
+  const badPlainEnLiteral = `export function View() { return <p>Loading</p>; }`;
+  assert.ok(
+    scanLoadingSource("plugins/page/demo/src/browser.tsx", badPlainEnLiteral).some(
+      (v) => v.rule === "ui-loading/no-visible-loading-text",
+    ),
+  );
+
+  const badConditionalKey = `export function View({ busy }: any) { return <p>{busy ? t("loading") : null}</p>; }`;
+  assert.ok(
+    scanLoadingSource("plugins/page/demo/src/browser.tsx", badConditionalKey).some(
+      (v) => v.rule === "ui-loading/no-visible-loading-text",
+    ),
+  );
+
+  const badTernaryKey = `export function View({ loading }: any) { return <p>{loading ? t("loading") : t("empty")}</p>; }`;
+  assert.ok(
+    scanLoadingSource("plugins/page/demo/src/browser.tsx", badTernaryKey).some(
+      (v) => v.rule === "ui-loading/no-visible-loading-text",
+    ),
+  );
 
   const badEmptyTitle = `const opts = { empty: { title: t("loading") } };`;
   assert.ok(

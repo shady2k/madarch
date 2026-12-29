@@ -34,7 +34,6 @@ function makeContext(
     ["ui.statement-link", "mock-stmt"],
     ["ui.alert", "mock-alert"],
     ["ui.card", "mock-card"],
-    ["ui.skeleton", "mock-skeleton"],
     ["ui.page-loading", "mock-page-loading"],
     ["ui.input", "mock-input"],
     ["ui.button", "mock-btn"],

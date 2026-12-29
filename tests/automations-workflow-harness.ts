@@ -1,3 +1,4 @@
+import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import { createElement } from "react";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
@@ -30,7 +31,6 @@ import Header from "../plugins/ui/page-header/src/browser.tsx";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import ProgressBreakdown from "../plugins/ui/progress-breakdown/src/browser.tsx";
 import RecordInspector from "../plugins/ui/record-inspector/src/browser.tsx";
-import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import ServerFolderPicker from "../plugins/ui/server-folder-picker/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
@@ -87,8 +87,7 @@ const lookup = createComponentLookup(
     ["ui.plugin-directory", { render: PluginDirectory, framework: "react" as const }],
     ["ui.progress-breakdown", { render: ProgressBreakdown, framework: "react" as const }],
     ["ui.record-inspector", { render: RecordInspector, framework: "react" as const }],
-    ["ui.skeleton", { render: Skeleton, framework: "react" as const }],
-    ["ui.page-loading", { render: Skeleton, framework: "react" as const }],
+    ["ui.page-loading", { render: PageLoading, framework: "react" as const }],
     ["ui.server-folder-picker", { render: ServerFolderPicker, framework: "react" as const }],
     ["ui.tabs", { render: Tabs, framework: "react" as const }],
     ["ui.table", { render: Table, framework: "react" as const }],

@@ -526,7 +526,6 @@ function makeRevisionSwitchContext(calls: Array<{ lineStart: number }>): UiCompo
   const components: Record<string, unknown> = {
     "ui.stack": ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     "ui.text": ({ children }: { children?: ReactNode }) => <span>{children}</span>,
-    "ui.skeleton": () => <div data-skeleton="" />,
     "ui.page-loading": () => <div data-testid="page-loading-strip" />,
     "ui.alert": ({ children }: { children?: ReactNode }) => <div>{children}</div>,
     "ui.button": ({

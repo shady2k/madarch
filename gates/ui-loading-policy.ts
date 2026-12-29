@@ -6,23 +6,38 @@ import { TS_EXTS, walkFiles, type Violation } from "./scan.ts";
 const SKELETON_RE = /["']ui\.skeleton["']/;
 const SPINNER_CLASS_RE = /\b(?:page-loading-spinner|page-loading-cold|animate-spin)\b/;
 const PAGE_VARIANT_RE = /variant\s*=\s*(?:["']page["']|\{\s*["']page["']\s*\})|variant\s*:\s*["']page["']/;
-const VISIBLE_LOADING_LITERAL_RE = /Загрузка|Loading\s*(?:…|\.\.\.)/;
+const VISIBLE_LOADING_LITERAL_RE = /загрузка|(?<![A-Za-z])loading(?![A-Za-z])/i;
 const HIDDEN_CLASS_RE = /\b(?:ui-visually-hidden|sr-only)\b/;
 
 function isCheckedPluginFile(rel: string): boolean {
   const norm = rel.replaceAll("\\", "/");
   if (norm.startsWith("plugins/page/") || norm.startsWith("plugins/entity/")) return true;
-  return norm.startsWith("plugins/ui/") && !norm.startsWith("plugins/ui/skeleton/");
+  return norm.startsWith("plugins/ui/");
 }
 
 function lineOf(source: ts.SourceFile, pos: number): number {
   return source.getLineAndCharacterOfPosition(pos).line + 1;
 }
 
-function isLoadingKeyCall(node: ts.Node): boolean {
+const LOGICAL_OPS = new Set([
+  ts.SyntaxKind.AmpersandAmpersandToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.QuestionQuestionToken,
+]);
+
+function isDirectLoadingKeyCall(node: ts.Node): boolean {
   if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression) || node.expression.text !== "t") return false;
   const arg = node.arguments[0];
   return arg !== undefined && ts.isStringLiteralLike(arg) && /loading/i.test(arg.text);
+}
+
+function isLoadingKeyCall(node: ts.Node): boolean {
+  if (ts.isParenthesizedExpression(node)) return isLoadingKeyCall(node.expression);
+  if (ts.isConditionalExpression(node)) return isLoadingKeyCall(node.whenTrue) || isLoadingKeyCall(node.whenFalse);
+  if (ts.isBinaryExpression(node) && LOGICAL_OPS.has(node.operatorToken.kind)) {
+    return isLoadingKeyCall(node.left) || isLoadingKeyCall(node.right);
+  }
+  return isDirectLoadingKeyCall(node);
 }
 
 function hasHiddenClass(opening: ts.JsxOpeningLikeElement): boolean {

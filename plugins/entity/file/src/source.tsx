@@ -200,7 +200,6 @@ function rangeSummary(state: FileTextState): string | undefined {
 }
 
 function loadButtonLabel(state: FileTextState): string {
-  if (state.loadingMore) return "";
   return isMidLineContinuation(state.continuation) ? t("source-load-line-more") : t("source-load-more");
 }
 
@@ -247,9 +246,11 @@ function SourceFooter({
   const showButton = state.truncated && !state.capped;
   if (!loadedRange(state.lines) && !showButton && !state.loadMoreError) return null;
   const Button = context.component<UiButtonProps>("ui.button");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   const Stack = context.component<UiStackProps>("ui.stack");
   return (
-    <div data-source-footer="">
+    <div data-source-footer="" className="relative">
+      {state.loadingMore ? <PageLoading label={t("loading")} variant="strip" /> : null}
       <Stack row wrap align="center" justify="between" gap={2}>
         <FooterMeta context={context} state={state} />
         {showButton ? (

@@ -4707,8 +4707,8 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 }
 @media (prefers-reduced-motion: reduce) {
   .page-loading-strip {
-    opacity: 1;
-    animation: none;
+    opacity: 0;
+    animation: page-loading-strip-in 1ms step-end 150ms both;
   }
   .page-loading-strip [data-state="indeterminate"] {
     animation: none;

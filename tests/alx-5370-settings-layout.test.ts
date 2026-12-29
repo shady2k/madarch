@@ -1,3 +1,4 @@
+import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -22,7 +23,6 @@ import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import PluginDirectoryPlugin from "../plugins/ui/plugin-directory/src/browser.tsx";
 import PluginSwitchPlugin from "../plugins/ui/plugin-switch/src/browser.tsx";
-import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import StackPlugin from "../plugins/ui/stack/src/browser.tsx";
 import TablePlugin from "../plugins/ui/table/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
@@ -87,8 +87,7 @@ const WIDGETS = Object.entries({
   "ui.page-header": PageHeaderPlugin,
   "ui.plugin-directory": PluginDirectoryPlugin,
   "ui.plugin-switch": PluginSwitchPlugin,
-  "ui.skeleton": SkeletonPlugin,
-  "ui.page-loading": SkeletonPlugin,
+  "ui.page-loading": PageLoadingPlugin,
   "ui.stack": StackPlugin,
   "ui.table": TablePlugin,
   "ui.textarea": TextareaPlugin,

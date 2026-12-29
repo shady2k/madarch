@@ -1,3 +1,4 @@
+import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -12,7 +13,6 @@ import Input from "../plugins/ui/input/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
 import Search from "../plugins/ui/search/src/browser.tsx";
 import { searchProps } from "../plugins/ui/shell/src/search-props.ts";
-import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Home from "../plugins/page/home/src/browser.tsx";
 import { resolveRelatedLinks } from "../plugins/ui/relations/src/resolve-links.ts";
@@ -28,8 +28,7 @@ const lookup = createComponentLookup(
     ["ui.icon", { render: Icon as UiReactComponent, framework: "react" }],
     ["ui.input", { render: Input as UiReactComponent, framework: "react" }],
     ["ui.page-header", { render: PageHeader as UiReactComponent, framework: "react" }],
-    ["ui.skeleton", { render: Skeleton as UiReactComponent, framework: "react" }],
-    ["ui.page-loading", { render: Skeleton as UiReactComponent, framework: "react" }],
+    ["ui.page-loading", { render: PageLoading as UiReactComponent, framework: "react" }],
     ["ui.tabs", { render: Tabs as UiReactComponent, framework: "react" }],
   ]),
 );

@@ -136,7 +136,7 @@ function ModelChoiceField(p: {
   value: string;
   options: readonly { value: string; label: string }[];
   onChange: (v: string) => void;
-  loadingLabel?: string;
+  disabled?: boolean;
 }) {
   const Choice = p.context.component<UiChoiceMenuProps>("ui.choice-menu");
   const Field = p.context.component<UiFormFieldProps>("ui.form-field");
@@ -148,7 +148,7 @@ function ModelChoiceField(p: {
         options={p.options}
         onChange={p.onChange}
         className="w-full"
-        {...(p.loadingLabel ? { loadingLabel: p.loadingLabel } : {})}
+        {...(p.disabled ? { disabledReason: "" } : {})}
       />
     </Field>
   );
@@ -156,10 +156,12 @@ function ModelChoiceField(p: {
 
 function ModelChoiceGroup({ context, state }: { context: UiComponentContext; state: SettingsState }): ReactElement {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   const cmd = state.profiles.find(({ id }) => id === state.profileId)?.command ?? "";
   const profiles = state.selectableProfiles.map((x) => ({ value: x.id, label: x.label }));
   return (
-    <div className="grid content-start gap-2 border-t pt-3">
+    <div className="relative grid content-start gap-2 border-t pt-3">
+      {state.loading ? <PageLoading label={t("loading")} variant="strip" /> : null}
       <Header variant="section" title={t("ai-agent-model-group")} />
       <div className="grid gap-3 min-[901px]:grid-cols-3">
         <ModelChoiceField
@@ -175,6 +177,7 @@ function ModelChoiceGroup({ context, state }: { context: UiComponentContext; sta
           value={state.model}
           options={mapOpts(state.config?.model)}
           onChange={state.setModel}
+          disabled={state.loading}
         />
         <ModelChoiceField
           context={context}
@@ -182,6 +185,7 @@ function ModelChoiceGroup({ context, state }: { context: UiComponentContext; sta
           value={state.thought}
           options={mapOpts(state.config?.thoughtLevel)}
           onChange={state.setThought}
+          disabled={state.loading}
         />
       </div>
       <p className="text-small text-muted">
