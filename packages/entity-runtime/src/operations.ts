@@ -5,7 +5,8 @@ import {
   type OperationSpec,
 } from "@madarch/contract-operations";
 import { deleteEntity } from "./delete.ts";
-import { entityDeleteInput, entityInputs, entityReadInput } from "./entity-inputs.ts";
+import { entityDeleteInput, entityInputs, entityReadInput, entityReconcileInput } from "./entity-inputs.ts";
+import { edgeId, entityId, keyOwner, keyRelationAtId } from "./identity.ts";
 import { buildNodeListQuery } from "./list-query.ts";
 import { relationInputs } from "./relation-inputs.ts";
 import * as G from "./graph.ts";
@@ -26,6 +27,7 @@ const OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
   upsert: ["Save", "Сохранение"],
   update: ["Update", "Изменение"],
   confirm: ["Confirm version", "Подтвердить версию"],
+  reconcile: ["Reconcile owner", "Привязать владельца"],
   delete: ["Delete", "Удаление"],
   "upsert-batch": ["Save batch", "Сохранение пакета"],
   "relation.link-batch": ["Link batch", "Добавление пакета связей"],
@@ -126,9 +128,26 @@ async function listPaged(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G
   const { snapshot } = await G.load(rt, c, s.prefix);
   return list(snapshot, s, i);
 }
-function resolve(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access) {
+const ownerPair = (keyEdge: NonNullable<S.EntitySchema["keyEdge"]>, id: string, owner: string) =>
+  keyEdge.side === "from" ? ([id, owner] as const) : ([owner, id] as const);
+
+async function resolveReconciledLegacy(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access, ro: string) {
+  const keyEdge = s.keyEdge;
+  if (!s.legacyUnscopedId || !keyEdge) return null;
+  const legacyId = await entityId(s.prefix, [...s.key.map((k) => S.string(i[k])), null]);
+  const eid = await edgeId(keyEdge.relationType, ...ownerPair(keyEdge, legacyId, ro));
+  const snap = await G.readByIds(rt.graph, a.scope, [`node:${legacyId}`, `edge:${eid}`], a.signal);
+  const legacy = snap.nodes.get(legacyId);
+  return legacy?.entityType === s.prefix && legacy["reconciledOwnerId"] === ro && snap.edges.get(eid)?.active
+    ? { entity: legacy }
+    : null;
+}
+
+async function resolve(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access) {
   const ro = S.parseOwner(s, i["ownerId"]);
-  return !ro && s.keyEdge && !s.keyEdge.optional ? Promise.resolve(null) : resolveWithLegacy(rt, a, s, i, ro);
+  if (!ro && s.keyEdge && !s.keyEdge.optional) return null;
+  const hit = await resolveWithLegacy(rt, a, s, i, ro);
+  return hit ?? (ro ? resolveReconciledLegacy(rt, s, i, a, ro) : null);
 }
 const observed = (n?: G.Node) => (typeof n?.["version"] === "number" ? n["version"] : undefined);
 function updateCondition(
@@ -188,6 +207,58 @@ async function confirm(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.A
     current && observedVersion === expectedVersion ? [{ kind: "node", value: { ...current, confirmation } }] : [];
   const { outcome, conflict } = await G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
   return conflict ? { outcome, conflict } : { outcome };
+}
+function conflictingOwnerEdge(s: S.EntitySchema, edges: readonly G.Edge[], id: string, ownerId: string): boolean {
+  const keyEdge = s.keyEdge;
+  if (!keyEdge) return false;
+  return edges.some((edge) => {
+    if (!edge.active || edge.relationType !== keyEdge.relationType) return false;
+    const isMatch = keyEdge.side === "from" ? edge.fromId === id : edge.toId === id;
+    const target = keyEdge.side === "from" ? edge.toId : edge.fromId;
+    return isMatch && target !== ownerId;
+  });
+}
+async function loadLegacyTarget(
+  rt: G.Runtime,
+  s: S.EntitySchema,
+  keyEdge: NonNullable<S.EntitySchema["keyEdge"]>,
+  a: G.Access,
+  id: string,
+  ownerId: string,
+  expectedVersion: number,
+) {
+  const snap = await G.readByIds(rt.graph, a.scope, [`node:${id}`, `node:${ownerId}`], a.signal);
+  const cur = snap.nodes.get(id);
+  if (!cur || cur.entityType !== s.prefix) throw new Error(`Legacy entity not found: ${id}`);
+  if (cur["version"] !== expectedVersion) throw new Error(`Version conflict: ${id}`);
+  if (id !== (await entityId(s.prefix, [...s.key.map((k) => cur[k]), null])))
+    throw new Error(`Entity is not an unscoped legacy record: ${id}`);
+  const owner = keyOwner(snap, keyEdge, ownerId);
+  if (!owner) throw new Error(`Expected a ${keyEdge.target} owner for ${keyEdge.relationType}`);
+  return { cur, owner };
+}
+
+async function reconcileOwner(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Access, c: OperationContext) {
+  const keyEdge = s.keyEdge;
+  if (!s.legacyUnscopedId || !keyEdge) throw new Error("Entity does not support legacy owner reconciliation");
+  const [id, requestId, ownerId] = [S.string(i["id"]), S.string(i["requestId"]), S.string(i["ownerId"])] as const;
+  const expectedVersion = S.integer(i["expectedVersion"], 0, 1, Number.MAX_SAFE_INTEGER, "expectedVersion");
+  const { cur, owner } = await loadLegacyTarget(rt, s, keyEdge, a, id, ownerId, expectedVersion);
+  const { snapshot: edgeSnap } = await G.load(rt, c, { edgeEndpointId: id });
+  const liveEdges = [...touching(edgeSnap, id, "fromId"), ...touching(edgeSnap, id, "toId")];
+  if (conflictingOwnerEdge(s, liveEdges, id, owner))
+    throw new Error(`Legacy entity ${id} is already linked to another ${keyEdge.target}`);
+  const eid = await edgeId(keyEdge.relationType, ...ownerPair(keyEdge, id, owner));
+  if (cur["reconciledOwnerId"] === owner && edgeSnap.edges.get(eid)?.active) {
+    return { outcome: "committed", value: { entity: cur, unchanged: true } };
+  }
+  const meta = { updatedAt: rt.now(), updatedBy: operationActor(c) };
+  const evidence = i["ownerEvidence"] === undefined ? null : S.parseEvidence(i["ownerEvidence"]);
+  const entity = { ...cur, ...meta, version: expectedVersion + 1, reconciledOwnerId: owner };
+  const edge = { ...keyRelationAtId(keyEdge, id, owner, eid, meta), evidence };
+  return G.apply(rt.graph, a, requestId, [{ kind: "node", value: entity }, { kind: "edge", value: edge }], {
+    entity,
+  });
 }
 function endpointLabel(node: G.Node): string | undefined {
   const title = ["commitSubject", "title", "name", "label", "path"]
@@ -379,6 +450,9 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
     op(rt, s, "upsert", "write", inputs.upsert, writeHandler(rt, s, true)),
     op(rt, s, "update", "write", inputs.update, (i, a, c) => update(rt, s, i, a, c)),
     op(rt, s, "confirm", "write", entityDeleteInput, (i, a, c) => confirm(rt, s, i, a, c)),
+    ...(s.legacyUnscopedId && s.keyEdge
+      ? [op(rt, s, "reconcile", "write", entityReconcileInput, (i, a, c) => reconcileOwner(rt, s, i, a, c))]
+      : []),
     ...(deletable ? [createDeleteOp(rt, s)] : []),
     rel(true),
     rel(false),

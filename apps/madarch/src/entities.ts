@@ -1,4 +1,9 @@
-import { declaredEntitySchema, describeDependencies, resolveGroundingPolicy } from "@madarch/entity-runtime";
+import {
+  declaredEntitySchema,
+  describeDependencies,
+  isEntityPublished,
+  resolveGroundingPolicy,
+} from "@madarch/entity-runtime";
 import { ADR_TYPE_RULE, createEntityAdr, decidesRelation, entityAdr } from "@madarch/plugin-adr";
 import { createEntityIdea, entityIdea } from "@madarch/plugin-idea";
 import { createEntityResearch, entityResearch } from "@madarch/plugin-research";
@@ -248,16 +253,23 @@ function activeParents(schema: NonNullable<ReturnType<typeof declaredEntitySchem
     }));
 }
 const isCodeSchema = (schema: ReturnType<typeof declaredEntitySchema>) => Boolean(schema?.kind.startsWith("code."));
+const ADR_PUBLICATION = {
+  fields: { status: { type: "value-set-value", values: ["proposed", "accepted", "superseded", "deprecated", "rejected"] } },
+  grounding: { blocks: [], publication: { field: "status", values: ["accepted"] } },
+} as const;
 export function entityReferencePolicy(node: Readonly<Record<string, unknown>>) {
   const type = node["entityType"];
   const entry = [...registrations].find(([id]) => id === type)?.[1];
   const schema = entry && declaredEntitySchema(entry.token);
-  const active = node["status"] === "active";
-  const grounding = resolveGroundingPolicy(schema, node);
+  const effectiveSchema = type === ADR_TYPE_RULE.prefix ? ADR_PUBLICATION : schema;
+  const published = isEntityPublished(effectiveSchema, node);
+  const grounding = resolveGroundingPolicy(effectiveSchema, node);
+  const enforceParents = Boolean(schema && (schema.grounding ? published : node["status"] === "active"));
   return {
     requirementCoverage: isCodeSchema(schema),
     ...grounding,
+    published,
     registeredTarget: (kind: unknown) => [...registrations.keys()].some((id) => id === kind),
-    requiredRelations: [...grounding.requiredRelations, ...(active && schema ? activeParents(schema) : [])],
+    requiredRelations: [...grounding.requiredRelations, ...(enforceParents && schema ? activeParents(schema) : [])],
   };
 }

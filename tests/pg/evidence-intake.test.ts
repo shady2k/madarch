@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GraphTransaction, Justification, Scope } from "../../packages/contracts/graph/src/index.ts";
 import { operations, type Operations } from "../../packages/contracts/operations/src/index.ts";
+import { entityId } from "../../packages/entity-runtime/src/identity.ts";
 import { validateEvidence } from "../../plugins/data/graph/src/evidence.ts";
 import { fragmentTextDigest, sha256Hex } from "../../plugins/data/graph/src/grounding.ts";
 import { seedDoc, withRoot } from "../ai-acp-accept-fx.ts";
@@ -11,10 +12,17 @@ void test("fill.agent persists a verified proposal with its statement on Postgre
   withRoot(async () => {
     const workspace = crypto.randomUUID();
     let sourceId = "";
-    const { k, host } = prodKernel(workspace, () => sourceId);
+    const { k, host } = prodKernel(workspace, () => sourceId, false, ["graph.apply", "workspace.owner"]);
     await k.start();
     try {
       await seedDoc(k);
+      await k.use(operations, async (ops) => {
+        const { node, write } = evidenceFixture(ops);
+        const sysId = await entityId("software-system", ["Core system", null]);
+        assert.deepEqual(await write(node(sysId, "software-system", { name: "Core system", createdBy: "local" })), {
+          outcome: "committed",
+        });
+      });
       sourceId = "missing-source";
       const rejected = (await invokeSc(k, host, authFor(workspace, crypto.randomUUID()), "fill.run", {
         source: { kind: "git-repo", revision: "HEAD" },
@@ -32,10 +40,31 @@ void test("fill.agent persists a verified proposal with its statement on Postgre
       })) as { value: { status: string; problems: unknown[] } };
       assert.equal(result.value.status, "completed", JSON.stringify(result.value.problems));
       await k.use(operations, async (ops) => {
-        const nodes = (await ops.invoke("service.list", {})) as { total: number };
-        const statements = (await ops.invoke("statement.list", {})) as { total: number };
-        assert.equal(nodes.total, 1);
-        assert.equal(statements.total, 1);
+        const services = (await ops.invoke("service.list", {})) as { items: { id: string; purpose?: string }[]; total: number };
+        const statements = (await ops.invoke("statement.list", {})) as {
+          items: { id: string; fragmentField?: string | null; fragmentDigest?: string | null }[];
+          total: number;
+        };
+        assert.equal(services.total, 1);
+        assert.ok(statements.total >= 1);
+        const svc = services.items[0]!;
+        assert.equal(svc.purpose, "Provides chunked service");
+        const purposeDigest = await fragmentTextDigest(svc.purpose);
+        const purposeStmt = statements.items.find(
+          (st) => st.fragmentField === "purpose" && st.fragmentDigest === purposeDigest,
+        );
+        assert.ok(purposeStmt, "expected statement bound to purpose with matching fragmentDigest");
+        const detail = (await ops.invoke("service.get", { id: svc.id })) as {
+          outgoing: { relationType: string; toId: string }[];
+        };
+        assert.ok(
+          detail.outgoing.some((e) => e.relationType === "has-statement" && e.toId === purposeStmt.id),
+          "expected service -> has-statement -> statement edge",
+        );
+        assert.ok(
+          detail.outgoing.some((e) => e.relationType === "service-system"),
+          "expected service -> service-system -> software-system edge",
+        );
       });
     } finally {
       await k.stop();

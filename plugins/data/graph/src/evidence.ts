@@ -29,6 +29,7 @@ export { authorizedOwner, isAutomationScope };
 export type NodeWritePolicy = (node: Row) =>
   | Readonly<{
       requirementCoverage?: boolean;
+      published?: boolean;
       groundingBlocks?: readonly GroundableBlockRule[];
       strictAutomationDraft?: boolean;
       supportsNeedsReview?: boolean;
@@ -129,11 +130,19 @@ function relationTarget(state: ProofState, edge: Justification, id: string, rela
     ? to
     : undefined;
 }
-const targetMatchesRule = (value: Row | undefined, rule: Rules["requiredRelations"][number]): value is Row =>
+const isNodePublished = (value: Row, policy?: NodeWritePolicy): boolean =>
+  policy?.(value)?.published ??
+  (value["entityType"] === "adr" ? value["status"] === "accepted" : value["status"] === "active");
+
+const targetMatchesRule = (
+  value: Row | undefined,
+  rule: Rules["requiredRelations"][number],
+  policy?: NodeWritePolicy,
+): value is Row =>
   Boolean(
     value &&
     rule.targets.some((type) => type === value["entityType"]) &&
-    (!rule.requirePublished || value["status"] === "active"),
+    (!rule.requirePublished || isNodePublished(value, policy)),
   );
 
 async function matchingParents(
@@ -141,13 +150,14 @@ async function matchingParents(
   edges: readonly Justification[],
   id: string,
   rule: Rules["requiredRelations"][number],
+  policy?: NodeWritePolicy,
 ) {
   const found = new Map<string, Row>();
   for (const edge of edges) {
     const to = relationTarget(state, edge, id, rule.relation, rule.incoming);
     if (!to || found.has(to)) continue;
     const value = await node(state, to);
-    if (targetMatchesRule(value, rule)) found.set(to, value);
+    if (targetMatchesRule(value, rule, policy)) found.set(to, value);
   }
   return found;
 }
@@ -175,9 +185,9 @@ async function relationGaps(
   if (!rules.requiredRelations.length) return gaps;
   const edges = [...(await proofEdges(state, id))];
   for (const rule of rules.requiredRelations) {
-    const matches = await matchingParents(state, edges, id, rule);
+    const matches = await matchingParents(state, edges, id, rule, policy);
     for (const [to, target] of matches) {
-      const required = rule.parent && policy({ ...target, status: "active" });
+      const required = rule.parent && policy(target);
       if (required) gaps.push(...(await relationGaps(state, to, required, policy, path)));
     }
     if (relationCountInvalid(matches.size, rule.count, rule.minCount))
@@ -364,6 +374,10 @@ async function checkSingleFragment(
   return { code: "unverified_evidence", entityId: id, field: frag.field, fix: fragmentFix(id, frag.field, frag.id) };
 }
 
+const hasEvidenceRef = (value: Row): boolean => nonBlank(value["evidence"]);
+const canDeferNode = (deferred: boolean, value: Row, rules: Rules): boolean =>
+  Boolean(deferred && rules.groundingBlocks?.length && hasEvidenceRef(value));
+
 async function nodeGroundingGaps(
   state: ProofState,
   scope: Scope,
@@ -373,13 +387,13 @@ async function nodeGroundingGaps(
   deferred: boolean,
 ): Promise<WriteGap[]> {
   if (rules.groundingBlocks?.length && requiresGroundingCheck(scope, value, rules)) {
-    return deferred ? [] : declaredBlockGaps(state, id, value, rules.groundingBlocks);
+    return canDeferNode(deferred, value, rules) ? [] : declaredBlockGaps(state, id, value, rules.groundingBlocks);
   }
   return rules.fragmentField ? fragmentGaps(state, id, rules.fragmentField, value) : [];
 }
 
 function requiresGroundingCheck(scope: Scope, value: Row, rules: Rules): boolean {
-  if (value["status"] === "active") return true;
+  if (rules.published ?? value["status"] === "active") return true;
   if (value["fillMode"] === "agent") return true;
   return Boolean(rules.strictAutomationDraft && isAutomationScope(scope));
 }
@@ -401,9 +415,8 @@ async function referenceGaps(
     if (items) gaps.push(...(await fieldGaps(state, id, field, items, rules)));
     else gaps.push(invalidReference(id, field, "Supply a valid array of diagram entries."));
   }
-  gaps.push(...(await relationGaps(state, id, rules, policy, new Set())));
-  const groundingGaps = await nodeGroundingGaps(state, scope, id, value, rules, deferred);
-  gaps.push(...groundingGaps);
+  gaps.push(...(await nodeGroundingGaps(state, scope, id, value, rules, deferred)));
+  if (!canDeferNode(deferred, value, rules)) gaps.push(...(await relationGaps(state, id, rules, policy, new Set())));
   return gaps;
 }
 
@@ -443,6 +456,90 @@ export async function validateReferences(
         ...(await referenceGaps(state, scope ?? { graphId: "", subject: "", revision: "" }, row, policy, deferred)),
       );
     }
+  }
+  return gaps;
+}
+
+function queueEdgeDependents(row: Justification, dependents: Set<string>): void {
+  const v = body(row);
+  if (!row.revokedAt && v["active"] !== false) return;
+  for (const side of ["fromId", "toId"] as const) {
+    const id = v[side];
+    if (typeof id === "string" && id) dependents.add(id);
+  }
+}
+
+const otherEndpoint = (ev: Row, id: string): string | undefined => {
+  const other = ev["fromId"] === id ? ev["toId"] : ev["toId"] === id ? ev["fromId"] : undefined;
+  return typeof other === "string" && other ? other : undefined;
+};
+
+const nodeUnpublished = (row: Justification, prev: Justification, policy: NodeWritePolicy): boolean =>
+  Boolean(row.revokedAt) || (isNodePublished(body(prev), policy) && !isNodePublished(body(row), policy));
+
+const unpublishedNodeId = (
+  row: Justification,
+  prev: Justification | undefined,
+  policy: NodeWritePolicy,
+): string | undefined => {
+  const id = body(row)["id"];
+  return prev && !prev.revokedAt && typeof id === "string" && id && nodeUnpublished(row, prev, policy) ? id : undefined;
+};
+
+async function queueUnpublishedTargetDependents(
+  state: ProofState,
+  row: Justification,
+  prev: Justification | undefined,
+  policy: NodeWritePolicy,
+  dependents: Set<string>,
+): Promise<void> {
+  const id = unpublishedNodeId(row, prev, policy);
+  if (!id) return;
+  for (const edge of await proofEdges(state, id)) {
+    const other = visibleEdge(state, edge) ? otherEndpoint(body(edge), id) : undefined;
+    if (other) dependents.add(other);
+  }
+}
+
+async function collectDependentIds(
+  state: ProofState,
+  rows: readonly Justification[],
+  priorMap: ReadonlyMap<string, Justification>,
+  policy: NodeWritePolicy,
+): Promise<Set<string>> {
+  const dependents = new Set<string>();
+  for (const row of rows) {
+    if (kind(row) === "edge") queueEdgeDependents(row, dependents);
+    else if (kind(row) === "node")
+      await queueUnpublishedTargetDependents(state, row, priorMap.get(row.id), policy, dependents);
+  }
+  return dependents;
+}
+
+const nodeIdOf = (row: Justification): string | undefined => {
+  const id = kind(row) === "node" ? body(row)["id"] : undefined;
+  return typeof id === "string" ? id : undefined;
+};
+
+async function dependentCardGaps(state: ProofState, id: string, policy: NodeWritePolicy): Promise<WriteGap[]> {
+  const value = await node(state, id);
+  const rules = value && isNodePublished(value, policy) ? policy(value) : undefined;
+  return rules?.requiredRelations.length ? relationGaps(state, id, rules, policy, new Set()) : [];
+}
+
+/** Ensures unlinking a required relation or unpublishing a required target never leaves a published card orphaned. */
+export async function validateDependentCards(
+  tx: GraphTransaction,
+  rows: readonly Justification[],
+  priorMap: ReadonlyMap<string, Justification>,
+  policy?: NodeWritePolicy,
+): Promise<WriteGap[]> {
+  if (!policy || !rows.length || !tx.liveEdges) return [];
+  const state: ProofState = { tx, rows: new Map(rows.map((row) => [row.id, row])), at: Date.now() };
+  const touchedNodes = new Set(rows.map(nodeIdOf).filter((id): id is string => Boolean(id)));
+  const gaps: WriteGap[] = [];
+  for (const id of await collectDependentIds(state, rows, priorMap, policy)) {
+    if (!touchedNodes.has(id)) gaps.push(...(await dependentCardGaps(state, id, policy)));
   }
   return gaps;
 }

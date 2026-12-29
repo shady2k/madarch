@@ -161,9 +161,11 @@ export function loadDomainPack(artifact: CompiledDomainPackArtifact): LoadedDoma
 
 export { describeDependencies, describeRelationIndex } from "./schema.ts";
 export {
+  isEntityPublished,
   resolveGroundingPolicy,
   type GroundableBlockKind,
   type GroundableBlockRule,
   type GroundedRelationRule,
   type GroundingPolicy,
+  type PublicationPolicy,
 } from "./grounding.ts";
