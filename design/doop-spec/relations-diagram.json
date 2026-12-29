@@ -45,7 +45,7 @@
           "selector": "[data-testid='diagram-engine-switch-archify']:visible, [data-testid='diagram-engine-menu-archify']:visible"
         }
       ],
-      "ready": "[data-around-group][data-around-count='2']"
+      "ready": ".ui-object-page:has([data-around-group][data-around-count='2']) [data-around-diagram='1'] [data-testid='diagram-engine-switch']:visible, .ui-object-page:has([data-around-group][data-around-count='2']) [data-around-diagram='1'] [data-testid='diagram-engine-menu']:visible"
     }
   ],
   "frames": []
