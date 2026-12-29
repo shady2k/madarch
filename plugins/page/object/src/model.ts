@@ -94,22 +94,45 @@ function bodyItemFormat(
   return typeof format === "string" && format ? format : entry.format;
 }
 
+function bodyItemLanguage(
+  entity: Readonly<Record<string, unknown>>,
+  entry: UiObjectSchema["bodyFields"][number],
+): string | undefined {
+  const raw = entry.languageField ? entity[entry.languageField] : undefined;
+  return typeof raw === "string" && raw.trim().length > 0 ? raw : undefined;
+}
+
+function bodyItemParticipants(
+  entity: Readonly<Record<string, unknown>>,
+  entry: UiObjectSchema["bodyFields"][number],
+): JsonValue | undefined {
+  const raw = entry.participantsField ? entity[entry.participantsField] : undefined;
+  return raw !== undefined && isJsonValue(raw) ? raw : undefined;
+}
+
+function toFieldBodyItem(
+  entity: Readonly<Record<string, unknown>>,
+  entry: UiObjectSchema["bodyFields"][number],
+): UiBodyItem | undefined {
+  const val = entity[entry.field];
+  if (val === undefined || val === null || !isJsonValue(val)) return undefined;
+  const participants = bodyItemParticipants(entity, entry);
+  const language = bodyItemLanguage(entity, entry);
+  return {
+    kind: "value",
+    id: entry.field,
+    format: bodyItemFormat(entity, entry),
+    value: val,
+    ...(language ? { language } : {}),
+    ...(participants !== undefined ? { sequenceParticipants: participants } : {}),
+  };
+}
+
 function fieldBodyItems(entity: Readonly<Record<string, unknown>>, schema: UiObjectSchema): UiBodyItem[] {
-  const out: UiBodyItem[] = [];
-  for (const entry of schema.bodyFields) {
-    const val = entity[entry.field];
-    if (val !== undefined && val !== null && isJsonValue(val)) {
-      const participants = entry.participantsField ? entity[entry.participantsField] : undefined;
-      out.push({
-        kind: "value",
-        id: entry.field,
-        format: bodyItemFormat(entity, entry),
-        value: val,
-        ...(participants !== undefined && isJsonValue(participants) ? { sequenceParticipants: participants } : {}),
-      });
-    }
-  }
-  return out;
+  return schema.bodyFields.flatMap((entry) => {
+    const item = toFieldBodyItem(entity, entry);
+    return item ? [item] : [];
+  });
 }
 
 const verifyIdentity = (e: Readonly<Record<string, unknown>>, s: UiObjectSchema, b: UiObjectBinding, ref: ObjectRef) =>

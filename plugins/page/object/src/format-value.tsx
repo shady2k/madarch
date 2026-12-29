@@ -4,6 +4,7 @@ import {
   type JsonValue,
   type UiBadgeProps,
   type UiButtonProps,
+  type UiCodeFrameProps,
   type UiComponentContext,
   type UiInlineContentProps,
   type UiDefinitionListProps,
@@ -444,6 +445,7 @@ interface FormatValueProps {
   readonly value: JsonValue;
   readonly title?: string;
   readonly titleAction?: ReactNode;
+  readonly language?: string | undefined;
   readonly strict?: boolean;
   readonly onStep?: ((id: string, order: number) => void) | undefined;
   readonly activeStep?: string | undefined;
@@ -452,10 +454,31 @@ interface FormatValueProps {
   readonly onMissingComponent?: (reason: string) => void;
 }
 
+function renderCodeValue(
+  context: UiComponentContext,
+  source: string,
+  title: string | undefined,
+  language: string | undefined,
+  strict: boolean | undefined,
+  onMissingComponent?: (reason: string) => void,
+): ReactElement {
+  if (
+    !checkComponent(context, "ui.code-frame", strict, onMissingComponent) ||
+    context.hasReactComponent?.("ui.code-frame") === false
+  ) {
+    return withSectionTitle(context, renderReading(context, "plain", source), title);
+  }
+  const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
+  return (
+    <CodeFrame code={source} title={title ?? t("body")} copy={source} lineNumbers {...(language ? { language } : {})} />
+  );
+}
+
 export function FormatValue(p: FormatValueProps): ReactElement {
-  const { context, format, value, title, titleAction, strict, onMissingComponent, columnLabel } = p;
+  const { context, format, value, title, titleAction, language, strict, onMissingComponent, columnLabel } = p;
   if (isRecordList(format, value, context)) return renderRecordList(context, value, title, columnLabel, titleAction);
   const source = typeof value === "string" ? value : safeText(value, columnLabel);
+  if (format === "code") return renderCodeValue(context, source, title, language, strict, onMissingComponent);
   if (isEmbeddedFormat(format)) {
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent, titleAction);
   }

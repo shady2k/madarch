@@ -198,7 +198,10 @@ function RelationRows({ context, items, badge, list }: RelationRowsProps) {
             <Badge variant="outline">{badge}</Badge>
           ) : null}
           <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            <a href={targetHref({ kind: "object", ref: rel.target })} className="text-ink underline underline-offset-2">
+            <a
+              href={targetHref({ kind: "object", ref: rel.target })}
+              className="min-w-0 border-b-0 text-ink hover:underline underline-offset-2 [overflow-wrap:anywhere]"
+            >
               {rel.label}
             </a>
             {rel.note ? <p className="m-0 text-muted">{rel.note}</p> : null}
