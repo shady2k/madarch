@@ -1,3 +1,5 @@
+import { entityId } from "../../packages/entity-runtime/src/index.ts";
+import { makeMdFixture } from "../fill-md-fixture.ts";
 import { withMcpProcess } from "../mcp.test.ts";
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
@@ -55,32 +57,82 @@ async function pair(
   assert.equal((await post("/api/pairing/approve", { code, name: "Test CLI" }, { origin, cookie: auth })).status, 200);
   assert.equal(await pairing.exited, 0);
 }
-async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: string, env: NodeJS.ProcessEnv) {
-  const { operations: descriptions } = (await call(["list", "--prefix", "use-case."])) as { operations: string[] };
-  const { operations: systemOps } = (await call(["list", "--prefix", "software-system."])) as { operations: string[] };
-  assert.ok(
-    Array.isArray(descriptions) &&
-      descriptions.includes("use-case.delete") &&
-      Array.isArray(systemOps) &&
-      systemOps.includes("software-system.list") &&
-      !descriptions.includes("workspace.create"),
-  );
-  const systems = (await call(["invoke", "software-system.list", "{}"])) as { items: Array<{ id: string }> };
-  assert.ok(systems.items.some(({ id }) => id === ownerId));
-  const made = (await call([
-    "invoke",
-    "use-case.create",
-    JSON.stringify({
-      ...payload,
-      ownerId,
-      participants: JSON.stringify([{ id: "traveller", label: "Traveller", targetRef: ownerId }]),
-    }),
-  ])) as {
-    value: { entity: { id: string; version: number } };
+async function seedSourceEvidence(post: Post, auth: string) {
+  const invoke = async (name: string, input: unknown) => {
+    const res = await post(`/api/operations/invoke?name=${name}`, input, {
+      cookie: auth,
+      origin,
+      "x-madarch-request": "invoke",
+    });
+    assert.equal(res.status, 200, `${name}: ${await res.clone().text()}`);
+    return ((await res.json()) as { value: unknown }).value;
   };
-  const { id, version } = made.value.entity;
-  assert.ok(await call(["ls", "--json"]));
-  assert.ok(await call(["show", id, "--json"]));
+  await invoke("fill.run", { source: { kind: "git-repo", revision: "HEAD" } });
+  const search = (await invoke("graph.search", { type: "symbol", fields: { name: "search" } })) as {
+    items: Array<{ id: string }>;
+  };
+  const sourceId = search.items[0]?.id;
+  assert.ok(sourceId, "expected seeded source symbol");
+  const found = (await invoke("graph.text", { id: sourceId, lineStart: 1, lineEnd: 1 })) as {
+    text: string;
+    evidence: Record<string, unknown>;
+  };
+  return {
+    sourceId,
+    evidence: {
+      source: found.evidence["source"],
+      path: found.evidence["path"],
+      commitSha: found.evidence["commitSha"],
+      verifiedAt: found.evidence["verifiedAt"],
+      lineStart: found.evidence["lineStart"],
+      lineEnd: found.evidence["lineStart"],
+      digest: new Bun.CryptoHasher("sha256").update(found.text).digest("hex"),
+    },
+  };
+}
+function statementWrites(name: string, statementId: string, sourceId: string, evidence: object) {
+  return [
+    {
+      operation: "statement.upsert",
+      input: {
+        requestId: "statement-flight",
+        name,
+        page: "fill",
+        section: null,
+        order: 0,
+        text: "Traveller books a flight",
+        language: "en",
+        author: "cli",
+        authorKind: "agent",
+        availability: "available",
+        support: "supported",
+        acceptance: "proposed",
+        freshness: "fresh",
+        staleReason: null,
+      },
+    },
+    {
+      operation: "statement.relation.link",
+      input: {
+        requestId: "statement-flight-ground",
+        relationType: "grounded-in",
+        fromId: statementId,
+        toId: sourceId,
+        evidence,
+      },
+    },
+  ];
+}
+async function groundStatement(call: (args: string[]) => Promise<unknown>, post: Post, auth: string) {
+  const { sourceId, evidence } = await seedSourceEvidence(post, auth);
+  const name = "First flight";
+  const statementId = await entityId("statement", [name, null]);
+  const writes = statementWrites(name, statementId, sourceId, evidence);
+  const batch = (await call(["invoke", "graph.apply-evidence", JSON.stringify({ writes })])) as { outcome: string };
+  assert.equal(batch.outcome, "committed", JSON.stringify(batch));
+  return statementId;
+}
+async function deleteViaMcp(env: NodeJS.ProcessEnv, id: string, version: number) {
   await withMcpProcess([binary], env, async (request) => {
     const result = await request("tools/call", {
       name: "operations.invoke",
@@ -92,6 +144,42 @@ async function verifyCrud(call: (args: string[]) => Promise<unknown>, ownerId: s
       JSON.stringify(result),
     );
   });
+}
+async function verifyCrud(
+  call: (args: string[]) => Promise<unknown>,
+  ownerId: string,
+  post: Post,
+  auth: string,
+  env: NodeJS.ProcessEnv,
+) {
+  const { operations: descriptions } = (await call(["list", "--prefix", "use-case."])) as { operations: string[] };
+  const { operations: systemOps } = (await call(["list", "--prefix", "software-system."])) as { operations: string[] };
+  assert.ok(
+    Array.isArray(descriptions) &&
+      descriptions.includes("use-case.delete") &&
+      Array.isArray(systemOps) &&
+      systemOps.includes("software-system.list") &&
+      !descriptions.includes("workspace.create"),
+  );
+  const systems = (await call(["invoke", "software-system.list", "{}"])) as { items: Array<{ id: string }> };
+  assert.ok(systems.items.some(({ id }) => id === ownerId));
+  const statementId = await groundStatement(call, post, auth);
+  const made = (await call([
+    "invoke",
+    "use-case.create",
+    JSON.stringify({
+      ...payload,
+      ownerId,
+      evidence: statementId,
+      participants: JSON.stringify([{ id: "traveller", label: "Traveller", targetRef: ownerId }]),
+    }),
+  ])) as {
+    value: { entity: { id: string; version: number } };
+  };
+  const { id, version } = made.value.entity;
+  assert.ok(await call(["ls", "--json"]));
+  assert.ok(await call(["show", id, "--json"]));
+  await deleteViaMcp(env, id, version);
   assert.equal(await call(["invoke", "use-case.get", JSON.stringify({ id })]), null);
 }
 async function rePair(
@@ -206,7 +294,7 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post) {
   assert.equal((await post("/api/operations/invoke?name=workspace.create", { name: "Denied" }, machine)).status, 404);
   await verifyMissingOwner(env);
   await pairMcp(env, auth, post);
-  await verifyCrud(call, await createSystem(post, auth), env);
+  await verifyCrud(call, await createSystem(post, auth), post, auth, env);
   await verifyRevocation(post, auth, machine);
   assert.equal(
     (
@@ -248,6 +336,7 @@ async function ownerLogin(approval: string | undefined, post: Post) {
 }
 async function verifyPairing(approval: string | undefined) {
   const root = mkdtempSync(join(tmpdir(), "madarch-pairing-"));
+  const fixture = approval === undefined ? makeMdFixture() : undefined;
   const env = {
     ...process.env,
     MADARCH_HOME: root,
@@ -257,6 +346,7 @@ async function verifyPairing(approval: string | undefined) {
     MADARCH_WEB_HOST: hostname,
     MADARCH_ALLOW_INSECURE_HTTP: undefined,
     MADARCH_WEB_ORIGIN: origin,
+    ...(fixture ? { MADARCH_FILL_SOURCE_ROOT: fixture.dir } : {}),
   };
   const server = Bun.spawn([binary, "serve", "--no-open"], {
     env: { ...env, MADARCH_PG_URL: db },
@@ -275,6 +365,7 @@ async function verifyPairing(approval: string | undefined) {
   } finally {
     server.kill();
     await server.exited;
+    fixture?.cleanup();
     rmSync(root, { recursive: true, force: true });
   }
 }
