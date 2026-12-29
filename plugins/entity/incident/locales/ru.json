@@ -2,6 +2,7 @@
   "description": "Незапланированное событие, ухудшающее или угрожающее работе сервиса",
   "field-acknowledged_at": "Принят в работу",
   "field-detected_at": "Обнаружен",
+  "field-identifier": "Идентификатор",
   "field-mitigated_at": "Смягчён",
   "field-name": "Имя",
   "field-resolved_at": "Устранён",

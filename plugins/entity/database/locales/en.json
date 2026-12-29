@@ -1,6 +1,7 @@
 {
   "description": "Data stores and migrations",
   "field-dbms": "DBMS",
+  "field-erDiagram": "Entity relationships",
   "field-migrations": "Migrations",
   "field-name": "Name",
   "field-path": "Path",

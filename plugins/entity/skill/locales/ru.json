@@ -1,0 +1,19 @@
+{
+  "description": "Переиспользуемый навык агента со ссылкой на источник и версию",
+  "field-name": "Название",
+  "field-skillVersion": "Версия",
+  "field-source": "Источник",
+  "field-status": "Статус",
+  "field-summary": "Краткое описание",
+  "menu": "Навыки",
+  "rel-dependsOn:forward": "Зависит от",
+  "rel-dependsOn:inverse": "Блокирует",
+  "rel-documents:forward": "Документирует",
+  "rel-documents:inverse": "Документируется",
+  "rel-refines:forward": "Уточняет",
+  "rel-refines:inverse": "Уточняется",
+  "rel-uses:forward": "Использует",
+  "rel-uses:inverse": "Используется",
+  "space": "Сущности",
+  "title": "Навык"
+}

@@ -162,7 +162,9 @@ export async function renderNode(
   if (depth > MAX_COMPOSE_DEPTH || active.has(node.instanceId)) return wrapAlert(node, t("nesting-limit"));
   const entry = env.components.get(node.componentId);
   if (!entry) return wrapAlert(node, `Component unavailable: ${node.componentId}`);
+  if (signal.aborted) return element("div");
   const resolved = await prepareResolved(node, env, signal, depth, active);
+  if (signal.aborted) return element("div");
   if (resolved.error) return wrapAlert(node, resolved.error);
   return invokeComponent(entry, node, buildContext(node, env, signal, depth, active, resolved));
 }

@@ -67,6 +67,10 @@ function languageAllowed(record: EntityTextRecord, lang: LocaleTag, context?: Gr
   return configured.some((tag) => canonicalizeLocale(tag) === lang);
 }
 
+function matchesVersion(record: EntityTextRecord | undefined, expected?: number): record is EntityTextRecord {
+  return record !== undefined && (expected === undefined || record.sourceVersion === expected);
+}
+
 async function prepare(
   deps: GraphTranslateDeps,
   input: TranslateRecordInput,
@@ -78,7 +82,8 @@ async function prepare(
     return { outcome: emptyRecordOutcome("skipped_language", input.entityId, lang) };
   const graph = requireGraphPort(deps);
   const record = await graph.readRecord(input.entityId, context);
-  if (!record) return { outcome: emptyRecordOutcome("not_found", input.entityId, lang) };
+  if (!matchesVersion(record, context?.sourceVersion))
+    return { outcome: emptyRecordOutcome("not_found", input.entityId, lang) };
   if (!languageAllowed(record, lang, context))
     return { outcome: emptyRecordOutcome("skipped_language", input.entityId, lang) };
   if (!deps.ai.isEnabled(context?.principal))

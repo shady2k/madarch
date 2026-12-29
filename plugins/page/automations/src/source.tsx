@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   hashHref,
   record,
@@ -18,6 +18,7 @@ type ControlProps = {
   rows: Row[] | null | undefined;
   selection: NonNullable<OperationDispatch["sourceSelection"]>;
   selected: Row | undefined;
+  allSources?: boolean;
   change: (id: string) => void;
   disabled: boolean;
 };
@@ -48,7 +49,7 @@ function useSourceOptions(ctx: UiComponentContext, operation?: string) {
   }, [scope]);
   return result?.scope === scope ? result.rows : undefined;
 }
-export function SourceControl({ ctx, rows, selection, selected, change, disabled }: ControlProps) {
+export function SourceControl({ ctx, rows, selection, selected, allSources, change, disabled }: ControlProps) {
   const Button = ctx.component<UiButtonProps>("ui.button");
   const Actions = ctx.component<UiFormActionsProps>("ui.form-actions");
   const Alert = ctx.component<UiAlertProps>("ui.alert");
@@ -56,28 +57,32 @@ export function SourceControl({ ctx, rows, selection, selected, change, disabled
   if (rows === null) return <Alert variant="problem">{t("load-error")}</Alert>;
   if (!rows.length)
     return (
-      <Actions>
-        <Button
-          type="button"
-          onClick={() => {
-            location.hash = hashHref(selection.page, "connect");
-          }}
-        >
-          {t("connect-source")}
-        </Button>
-      </Actions>
+      <>
+        <Alert>{t("no-sources")}</Alert>
+        <Actions>
+          <Button
+            type="button"
+            onClick={() => {
+              location.hash = hashHref(selection.page, "connect");
+            }}
+          >
+            {t("connect-source")}
+          </Button>
+        </Actions>
+      </>
     );
+  const multiple = rows.length > 1;
   return fieldMenu(
     ctx,
     t("choose-source"),
     fText(selected, "id"),
     [
-      { value: "", label: t("choose-source") },
+      { value: "", label: multiple ? t("all-sources") : t("choose-source") },
       ...rows.map((row) => ({ value: fText(row, "id"), label: fText(row, "displayName") })),
     ],
     change,
     disabled,
-    { hint: t("source-hint") },
+    { hint: allSources ? t("all-sources-hint") : t("source-hint") },
   );
 }
 const hasRevision = (row: Row | undefined) => row?.supportsRevision === true;
@@ -96,19 +101,57 @@ function sourceChange(state: FormState, selection: Selection) {
     state.change(setField(cleared, selection.path, id || undefined));
   };
 }
+function singleSource(required: boolean, sources: readonly Row[] | null | undefined): string {
+  return required && sources?.length === 1 ? fText(sources[0], "id") : "";
+}
+function resolveSourceIds(
+  required: boolean,
+  sources: readonly Row[] | null | undefined,
+  currentId: unknown,
+): readonly string[] | undefined {
+  if (!required || !sources || sources.length <= 1 || currentId) return undefined;
+  return sources.map((row) => fText(row, "id")).filter(Boolean);
+}
+type SourceField = {
+  schema: OperationDispatch;
+  ready: boolean;
+  sourceIds?: readonly string[];
+  control?: Omit<ControlProps, "ctx" | "disabled">;
+};
+
 export function useSourceField(
   ctx: UiComponentContext,
   schema: OperationDispatch,
   state: FormState,
   required: boolean,
-) {
+): SourceField {
   const selection = schema.sourceSelection;
   const sources = useSourceOptions(ctx, selection?.operation);
+  const autoSelectedRef = useRef<string | undefined>(undefined);
+  const currentId = selection ? fieldValue(state.input, selection.path) : undefined;
+  const singleSourceId = singleSource(required, sources);
+  const { input, change } = state;
+  const selected = selection ? pickSelected(sources, selection, input) : undefined;
+  useEffect(() => {
+    if (!selection || !singleSourceId || selected) return;
+    const key = `${selection.operation}:${singleSourceId}`;
+    if (autoSelectedRef.current === key) return;
+    autoSelectedRef.current = key;
+    if (currentId) sourceChange({ input, change }, selection)(singleSourceId);
+    else change(setField(input, selection.path, singleSourceId));
+  }, [selection, singleSourceId, selected, currentId, input, change]);
   if (!selection) return { schema, ready: true };
-  const selected = pickSelected(sources, selection, state.input);
+  const sourceIds = resolveSourceIds(required, sources, currentId);
   return {
     schema: sourceSchema(schema, selection, selected),
-    ready: !required || Boolean(selected),
-    control: { rows: sources, selection, selected, change: sourceChange(state, selection) },
+    ready: !required || Boolean(selected) || sourceIds !== undefined,
+    ...(sourceIds ? { sourceIds } : {}),
+    control: {
+      rows: sources,
+      selection,
+      selected,
+      allSources: sourceIds !== undefined,
+      change: sourceChange(state, selection),
+    },
   };
 }

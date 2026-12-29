@@ -62,12 +62,6 @@ function shellRouteProps(currentRoute: readonly string[] | undefined, raw: UiShe
   };
 }
 
-function ToastSlot({ context }: { readonly context: UiComponentContext }): ReactElement | null {
-  if (!context.hasReactComponent?.("ui.toast")) return null;
-  const Toast = context.component("ui.toast");
-  return <Toast />;
-}
-
 export default function ShellPlugin({ context, props }: UiReactComponentProps<UiShellProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiShellProps;
   const buildSha = shortBuildSha(raw.buildSha);
@@ -104,7 +98,6 @@ export default function ShellPlugin({ context, props }: UiReactComponentProps<Ui
       >
         {raw.children}
       </ShellBody>
-      <ToastSlot context={context} />
     </div>
   );
 }

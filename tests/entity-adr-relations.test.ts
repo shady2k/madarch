@@ -1,5 +1,5 @@
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
-import { entityId } from "../packages/entity-runtime/src/index.ts";
+import { entityExtensions, entityId } from "../packages/entity-runtime/src/index.ts";
 import { allowsEntityRelation } from "../apps/madarch/src/entities.ts";
 import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -38,6 +38,35 @@ async function targets(invoke: Invoke) {
     milestone: await create("milestone", { identifier: "MS-1", name: "Release" }),
   };
 }
+
+void test("ADR operation returns 25 filtered and ordered records with an exact total", () => {
+  const items = Array.from({ length: 1200 }, (_, n) => {
+    const id = `adr-${String(n).padStart(4, "0")}`;
+    return {
+      id: `node:${id}`,
+      validFrom: "2020-01-01T00:00:00Z",
+      fact: { kind: "node", value: { id, entityType: "adr", version: 1, tags: n % 2 ? ["match"] : [] } },
+    };
+  });
+  return withOperations(
+    providers,
+    async (invoke) => {
+      const start = performance.now();
+      const result = await invoke<{ items: { id: string }[]; total: number }>("adr.list", {
+        tag: "match",
+        offset: 100,
+        limit: 25,
+      });
+      const elapsed = performance.now() - start;
+      console.info(`adr.list: ${elapsed.toFixed(2)} ms (25 of 600 matching rows)`);
+      assert.equal(result.total, 600);
+      assert.equal(result.items.length, 25);
+      assert.equal(result.items[0]?.id, "adr-0201");
+      assert.equal(result.items[24]?.id, "adr-0249");
+    },
+    items,
+  );
+});
 
 void test("an ADR links to a milestone and supersedes an older ADR", () =>
   withOperations(providers, async (invoke) => {
@@ -113,7 +142,7 @@ async function withLegacyRelation(run: (invoke: Invoke) => Promise<void>) {
   const grants = Object.fromEntries(
     plugins.map(({ manifest }) => [manifest.id, { read: manifest.requires, provide: manifest.provides }]),
   );
-  const kernel = createKernel({ plugins, grants });
+  const kernel = createKernel({ plugins, grants, inspectExtensions: inspectEntity });
   await kernel.start();
   try {
     await run(
@@ -139,15 +168,14 @@ void test("new invalid ADR links are rejected from the document side; the old li
     );
     const { newer, milestone } = await targets(invoke);
     const wrongTarget = { ...legacy, fromId: newer, requestId: "wrong-target" };
-    assert.deepEqual(await invoke("document.relation.link", wrongTarget), { outcome: "rolled_back" });
-    assert.deepEqual(
+    assertEdgeBlocked(await invoke("document.relation.link", wrongTarget));
+    assertEdgeBlocked(
       await invoke("document.relation.link", {
         ...wrongTarget,
         fromId: legacy.toId,
         toId: newer,
         requestId: "reverse",
       }),
-      { outcome: "rolled_back" },
     );
     assert.equal(
       (
@@ -161,3 +189,11 @@ void test("new invalid ADR links are rejected from the document side; the old li
     );
     assert.deepEqual(await invoke("adr.delete", { ...input, requestId: "delete" }), committed);
   }));
+
+function assertEdgeBlocked(raw: unknown) {
+  const res = raw as { outcome: string; reason?: string; gaps?: { code: string }[] };
+  assert.equal(res.outcome, "rolled_back");
+  assert.equal(res.reason, "edge_blocked");
+  assert.equal(res.gaps?.[0]?.code, "edge_blocked");
+}
+const inspectEntity = ({ name }: { name: string }) => (name.startsWith("entity.") ? entityExtensions : undefined);
