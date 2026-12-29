@@ -1,15 +1,13 @@
 import { useEffect, useState, type ReactElement } from "react";
 import {
-  record,
+  LIST_SERVER_FOLDERS,
+  parseServerFolderListing,
   type UiComponentContext,
-  type UiServerFolderPickerItem,
   type UiServerFolderPickerListing,
   type UiServerFolderPickerProps,
 } from "@madarch/contract-ui";
 import { readOperationErrorCode } from "@madarch/contract-operations";
 import { t } from "./messages.ts";
-
-const listFolders = "connections.folders";
 
 type ListingProps = {
   readonly context: UiComponentContext;
@@ -18,53 +16,6 @@ type ListingProps = {
   readonly onSelect: (path: string) => void;
   readonly disabled?: boolean;
 };
-
-type FolderEntryRaw = {
-  readonly name?: unknown;
-  readonly path?: unknown;
-  readonly git?: unknown;
-};
-
-type FolderListingRaw = {
-  readonly path?: unknown;
-  readonly parent?: unknown;
-  readonly roots?: unknown;
-  readonly items?: unknown;
-};
-
-function optionalString(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
-function parseEntry(raw: unknown): UiServerFolderPickerItem | undefined {
-  const row = record(raw) as FolderEntryRaw | undefined;
-  if (!row) return undefined;
-  const name = optionalString(row.name);
-  const path = optionalString(row.path);
-  if (!name || !path) return undefined;
-  return row.git === true ? { name, path, git: true } : { name, path };
-}
-
-function parseRoots(raw: unknown): string[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  return raw.filter((root): root is string => typeof root === "string");
-}
-
-function parseItems(raw: unknown): UiServerFolderPickerItem[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((item) => parseEntry(item) ?? []);
-}
-
-function parseListing(raw: unknown): UiServerFolderPickerListing {
-  const row = record(raw) as FolderListingRaw | undefined;
-  const roots = parseRoots(row?.roots);
-  return {
-    path: optionalString(row?.path) ?? null,
-    parent: optionalString(row?.parent) ?? null,
-    ...(roots ? { roots } : {}),
-    items: parseItems(row?.items),
-  };
-}
 
 function useFolderListing(context: UiComponentContext, open: boolean, path: string | undefined) {
   const [listing, setListing] = useState<UiServerFolderPickerListing>();
@@ -82,10 +33,10 @@ function useFolderListing(context: UiComponentContext, open: boolean, path: stri
     setListing(undefined);
     setError(undefined);
     setBusy(true);
-    void context.invoke(listFolders, path === undefined ? {} : { path }, signal).then(
+    void context.invoke(LIST_SERVER_FOLDERS, path === undefined ? {} : { path }, signal).then(
       (result) => {
         if (signal.aborted) return;
-        setListing(parseListing(result));
+        setListing(parseServerFolderListing(result));
         setBusy(false);
       },
       (failure: unknown) => {

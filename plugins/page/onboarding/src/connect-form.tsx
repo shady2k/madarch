@@ -1,15 +1,16 @@
 import { useState, type ReactElement } from "react";
-import type {
-  UiButtonProps,
-  UiComponentContext,
-  UiFormActionsProps,
-  UiFormFieldProps,
-  UiFormLayoutProps,
-  UiFormProps,
-  UiInputProps,
-  UiRadioGroupProps,
+import {
+  LIST_SERVER_FOLDERS,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiFormActionsProps,
+  type UiFormFieldProps,
+  type UiFormLayoutProps,
+  type UiFormProps,
+  type UiInputProps,
+  type UiRadioGroupProps,
 } from "@madarch/contract-ui";
-import { LIST_FOLDERS, ServerFolderPicker } from "./folder-picker.tsx";
+import { ServerFolderPicker } from "./folder-picker.tsx";
 import { t } from "./messages.ts";
 import { localized, type SourceTypeOption } from "./source-types.ts";
 
@@ -22,7 +23,7 @@ export type ConnectSourceInput = {
 
 export type ConnectSource = (input: ConnectSourceInput) => void;
 
-const hasFolders = (context: UiComponentContext) => context.operations.some(({ name }) => name === LIST_FOLDERS);
+const hasFolders = (context: UiComponentContext) => context.operations.some(({ name }) => name === LIST_SERVER_FOLDERS);
 
 type Props = {
   readonly context: UiComponentContext;
@@ -93,6 +94,7 @@ type LocationControlProps = {
   readonly id?: string;
   readonly value: string;
   readonly busy: boolean;
+  readonly remote: boolean;
   readonly placeholder?: string;
   readonly "aria-invalid"?: boolean;
   readonly "aria-describedby"?: string;
@@ -100,7 +102,7 @@ type LocationControlProps = {
 };
 
 function LocationControl(props: LocationControlProps): ReactElement {
-  const { context, busy, change } = props;
+  const { context, busy, remote, change } = props;
   const Input = context.component<UiInputProps>("ui.input");
   const [pickerOpen, setPickerOpen] = useState(false);
   return (
@@ -109,7 +111,9 @@ function LocationControl(props: LocationControlProps): ReactElement {
         {...(props.id !== undefined ? { id: props.id } : {})}
         className="ui-onboarding-location-input min-w-0 flex-1 font-mono"
         data-testid="onboarding-source-location"
-        placeholder={props.placeholder ?? t("source-location-placeholder")}
+        placeholder={
+          props.placeholder ?? (remote ? "https://example.org/team/repo.git" : t("source-location-placeholder"))
+        }
         value={props.value}
         disabled={busy}
         {...(props["aria-describedby"] !== undefined ? { "aria-describedby": props["aria-describedby"] } : {})}
@@ -118,7 +122,7 @@ function LocationControl(props: LocationControlProps): ReactElement {
           change(event.target.value);
         }}
       />
-      {hasFolders(context) ? (
+      {!remote && hasFolders(context) ? (
         <ServerFolderPicker
           context={context}
           open={pickerOpen}
@@ -138,6 +142,7 @@ function LocationField({
   context,
   label,
   hint,
+  remote,
   value,
   busy,
   error,
@@ -146,6 +151,7 @@ function LocationField({
   readonly context: UiComponentContext;
   readonly label: string;
   readonly hint: string;
+  readonly remote: boolean;
   readonly value: string;
   readonly busy: boolean;
   readonly error: string | undefined;
@@ -153,8 +159,13 @@ function LocationField({
 }): ReactElement {
   const Field = context.component<UiFormFieldProps>("ui.form-field");
   return (
-    <Field label={label} placeholder={t("source-location-placeholder")} hint={hint} {...(error ? { error } : {})}>
-      <LocationControl {...{ context, value, busy, change }} />
+    <Field
+      label={label}
+      placeholder={remote ? "https://example.org/team/repo.git" : t("source-location-placeholder")}
+      hint={hint}
+      {...(error ? { error } : {})}
+    >
+      <LocationControl {...{ context, value, busy, remote, change }} />
     </Field>
   );
 }
@@ -183,11 +194,20 @@ function ConnectActions({
 }
 
 function selectedTypeMeta(selected: SourceTypeOption | undefined) {
-  if (!selected) return { typeLabel: "", locationLabel: t("source-location"), locationHint: t("source-location-hint") };
+  if (!selected) {
+    return {
+      typeLabel: "",
+      locationLabel: t("source-location"),
+      locationHint: t("source-location-hint"),
+      remote: false,
+    };
+  }
+  const remote = Boolean(selected.supportsRemote);
   return {
     typeLabel: localized(selected.displayNames) || selected.id,
     locationLabel: localized(selected.locationLabels) || t("source-location"),
-    locationHint: t(selected.supportsRemote ? "source-location-hint-remote" : "source-location-hint"),
+    locationHint: t(remote ? "source-location-hint-remote" : "source-location-hint"),
+    remote,
   };
 }
 
@@ -238,6 +258,7 @@ function ConnectFields(props: ConnectFieldsProps): ReactElement {
         context={context}
         label={meta.locationLabel}
         hint={meta.locationHint}
+        remote={meta.remote}
         value={props.location}
         busy={busy}
         error={fieldError}

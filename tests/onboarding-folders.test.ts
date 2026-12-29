@@ -1,7 +1,7 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { parseServerFolderListing, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { SourceStep } from "../plugins/page/onboarding/src/source-step.tsx";
@@ -164,17 +164,21 @@ void test("onboarding local folder step opens server folder picker, sets path an
   }
 });
 
-void test("onboarding keeps picker available for git repository matching sources and omits it without operation", async () => {
+void test("onboarding hides folder picker for remote git source type and without operation", async () => {
   const calls: { op: string; input: unknown }[] = [];
   const withPicker = await mountStep(makeInvoke(calls), true);
   try {
-    await selectSourceType(withPicker, /Git repository/);
     assert.ok(withPicker.querySelector('[data-testid="source-folder-picker-trigger"]'));
+    await selectSourceType(withPicker, /Git repository/);
+    assert.equal(withPicker.querySelector('[data-testid="source-folder-picker-trigger"]'), null);
     const input = withPicker.querySelector<HTMLInputElement>('[data-testid="onboarding-source-location"]');
     assert.ok(input);
+    assert.equal(input.placeholder, "https://example.org/team/repo.git");
     await setInputValue(input, "https://github.com/example/repo.git");
     await flush();
     assert.equal(input.value, "https://github.com/example/repo.git");
+    await selectSourceType(withPicker, /Local folder/);
+    assert.ok(withPicker.querySelector('[data-testid="source-folder-picker-trigger"]'));
   } finally {
     withPicker.remove();
   }
@@ -185,6 +189,32 @@ void test("onboarding keeps picker available for git repository matching sources
   } finally {
     withoutPicker.remove();
   }
+});
+
+void test("parseServerFolderListing normalizes missing and malformed entries", () => {
+  assert.deepEqual(parseServerFolderListing(null), { path: null, parent: null, items: [] });
+  assert.deepEqual(
+    parseServerFolderListing({
+      path: "/srv",
+      parent: null,
+      roots: ["/srv", 42],
+      items: [
+        { name: "repo", path: "/srv/repo", git: true },
+        { name: "docs", path: "/srv/docs" },
+        { name: "broken" },
+        null,
+      ],
+    }),
+    {
+      path: "/srv",
+      parent: null,
+      roots: ["/srv"],
+      items: [
+        { name: "repo", path: "/srv/repo", git: true },
+        { name: "docs", path: "/srv/docs" },
+      ],
+    },
+  );
 });
 
 void test("onboarding connect submits optional name and renders FillOffer summary card", async () => {
