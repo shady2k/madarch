@@ -94,6 +94,10 @@
       {
         "name": "ui.skeleton",
         "version": "1.0.0"
+      },
+      {
+        "name": "ui.schema-view",
+        "version": "1.0.0"
       }
     ],
     "provides": [

@@ -139,7 +139,7 @@ function RequiredPlan({
 }): ReactElement | null {
   if (!context || context.hasReactComponent?.("ui.dependency-view") !== true) return null;
   const DependencyView = context.component<UiDependencyViewProps>("ui.dependency-view");
-  return <DependencyView nodes={requiredPlan(label, details)} defaultView="responsive" />;
+  return <DependencyView nodes={requiredPlan(label, details)} />;
 }
 
 function DependencyDetails({

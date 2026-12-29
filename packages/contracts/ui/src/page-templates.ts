@@ -1,4 +1,4 @@
-import type { UiHtmlProps, UiBreadcrumbItem } from "./components.ts";
+import type { UiHtmlProps, UiBreadcrumbItem, UiDiagramFrameProps } from "./components.ts";
 import type { UiTabItem } from "./form-components.ts";
 
 export type UiTemplateTitleStyle = "sans";
@@ -94,6 +94,8 @@ export interface UiSchemaViewProps extends UiHtmlProps {
   readonly diagram?: string;
   readonly diagramTitle?: string;
   readonly diagramFormat?: string;
+  readonly diagramEngines?: UiDiagramFrameProps["engines"];
+  readonly diagramDefaultEngine?: UiDiagramFrameProps["defaultEngine"];
   readonly emptyFields?: string;
   readonly children?: unknown;
   readonly testId?: string;
