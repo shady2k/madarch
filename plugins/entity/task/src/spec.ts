@@ -75,7 +75,7 @@ export const TASK_TYPE_RULE = Object.freeze({
         hints: {
           title: "Start with an action verb and name the deliverable outcome.",
           summary: "State the slice scope, target surface, and what is intentionally out of scope.",
-          body: "List acceptance checks, constraints, and links to cause (requirement, defect, or debt).",
+          body: "List acceptance checks and constraints. Pass required causeId separately on create (requirement, feature, defect, incident, technical-debt, or research), not only in body.",
           status: "Keep status aligned with the real workflow stage rather than leaving finished work open.",
         },
         avoid: [
@@ -84,13 +84,13 @@ export const TASK_TYPE_RULE = Object.freeze({
           "Do not describe a task as a vague activity like 'investigate' without a concrete deliverable.",
         ],
         example:
-          "Good: Add rate-limit header to POST /v1/orders; check: returns Retry-After on 429 and passes unit test. Bad: Work on API.",
+          "Good: Add Retry-After to POST /v1/orders (causeId: existing requirement ID); check: 429 returns Retry-After and passes unit test. Bad: Work on API (no causeId).",
       },
       ru: {
         hints: {
           title: "Начинайте с глагола действия и называйте конкретный результат.",
           summary: "Укажите границы среза, затронутую область и то, что сознательно не входит в задачу.",
-          body: "Перечислите критерии приёмки, ограничения и ссылки на причину (requirement, defect или debt).",
+          body: "Перечислите критерии приёмки и ограничения. Обязательный causeId передавайте отдельным полем при создании (requirement, feature, defect, incident, technical-debt или research), а не только ссылкой в body.",
           status: "Держите статус в соответствии с реальным этапом работы.",
         },
         avoid: [
@@ -99,7 +99,7 @@ export const TASK_TYPE_RULE = Object.freeze({
           "Не формулируйте задачу размытым процессом вроде «посмотреть API» без проверяемого итога.",
         ],
         example:
-          "Хорошо: Добавить заголовок Retry-After в POST /v1/orders; проверка: 429 возвращает Retry-After, тест зелёный. Плохо: Поработать над API.",
+          "Хорошо: Добавить Retry-After в POST /v1/orders (causeId: ID существующего требования); проверка: 429 возвращает Retry-After, тест зелёный. Плохо: Поработать над API (без causeId).",
       },
     },
   } as const,

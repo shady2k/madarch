@@ -23,7 +23,7 @@ export const schema = {
     locales: {
       en: {
         hints: {
-          path: "Use the canonical spec path inside the repository (e.g. api/openapi.yaml).",
+          path: "Use the canonical spec path inside the repository (e.g. api/openapi.yaml); on create pass ownerId pointing to its repository.",
           title: "Name the whole interface contract, not a single endpoint.",
           format: "Specify the contract format such as OpenAPI, AsyncAPI, gRPC, or GraphQL.",
           apiVersion: "Record the published contract version, distinct from specVersion.",
@@ -34,11 +34,11 @@ export const schema = {
           "Do not confuse specVersion (e.g. OpenAPI 3.1.1) with apiVersion (e.g. 2.4.0).",
         ],
         example:
-          "Good: Orders HTTP API (OpenAPI 3.1.1, apiVersion 2.4.0, api/orders.yaml). Bad: GET /orders — that belongs in api-operation.",
+          "Good: ownerId: <repository ID>, Orders HTTP API (OpenAPI 3.1.1, apiVersion 2.4.0, api/orders.yaml). Bad: GET /orders (belongs in api-operation), or omitting ownerId.",
       },
       ru: {
         hints: {
-          path: "Укажите канонический путь к спецификации в репозитории (например, api/openapi.yaml).",
+          path: "Укажите канонический путь к спецификации в репозитории (например, api/openapi.yaml); при создании передайте ownerId репозитория.",
           title: "Назовите весь контракт интерфейса целиком, а не отдельный эндпоинт.",
           format: "Укажите формат контракта: OpenAPI, AsyncAPI, gRPC или GraphQL.",
           apiVersion: "Запишите версию самого API отдельно от версии стандарта specVersion.",
@@ -49,7 +49,7 @@ export const schema = {
           "Не путайте specVersion (OpenAPI 3.1.1) с apiVersion (2.4.0).",
         ],
         example:
-          "Хорошо: Orders HTTP API (OpenAPI 3.1.1, apiVersion 2.4.0, api/orders.yaml). Плохо: GET /orders — это api-operation.",
+          "Хорошо: ownerId: <ID репозитория>, Orders HTTP API (OpenAPI 3.1.1, apiVersion 2.4.0, api/orders.yaml). Плохо: GET /orders (это api-operation), или без ownerId.",
       },
     },
   },

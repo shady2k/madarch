@@ -64,7 +64,7 @@ export const schema = {
           "Do not confuse mitigation (impact stopped) with resolution (root cause fixed).",
         ],
         example:
-          "Good: Checkout 502s for 18 min (EU) after expired TLS cert; started_at 10:12Z, mitigated_at 10:30Z by renewal. Bad: Payments bug.",
+          "Good: Checkout 502s for 18 min (EU) after expired TLS cert; started_at 2026-12-29T10:12:00Z, mitigated_at 2026-12-29T10:30:00Z by renewal. Bad: Payments bug.",
       },
       ru: {
         hints: {
@@ -79,7 +79,7 @@ export const schema = {
           "Не путайте mitigated_at (влияние снято) с resolved_at (причина устранена).",
         ],
         example:
-          "Хорошо: 502 на оплате 18 мин (EU) из-за истёкшего TLS; started_at 10:12Z, mitigated_at 10:30Z после продления. Плохо: Баг платежей.",
+          "Хорошо: 502 на оплате 18 мин (EU) из-за истёкшего TLS; started_at 2026-12-29T10:12:00Z, mitigated_at 2026-12-29T10:30:00Z после продления. Плохо: Баг платежей.",
       },
     },
   },
