@@ -136,7 +136,17 @@ async function verifyFallbackFileNavigation(page: CdpPage): Promise<void> {
     `document.querySelector('[data-region="fragment-inspector"] a[href^="#object/code.file/"]')?.click()`,
   );
   await page.waitFor(`location.hash.startsWith("#object/code.file/")`, 10_000);
-  await page.waitFor(`document.body.textContent?.includes("docs/adr/ADR-0008.md")`, 10_000);
+  await page.waitFor(
+    `!document.querySelector('[data-region="fragment-inspector"]') && document.querySelector('[data-region="title"]')?.textContent?.includes("docs/adr/ADR-0008.md")`,
+    10_000,
+  );
+  const titleText = await page.evalJs<string>(
+    `document.querySelector('[data-region="title"]')?.textContent?.trim() ?? ""`,
+  );
+  assert.ok(
+    titleText.includes("docs/adr/ADR-0008.md"),
+    `Expected file card title to include docs/adr/ADR-0008.md, got ${titleText}`,
+  );
 }
 
 void test(

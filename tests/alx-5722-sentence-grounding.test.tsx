@@ -317,7 +317,7 @@ const pathLookupHits: Readonly<Record<string, readonly unknown[]>> = {
   "file.list": [{ id: "file-adr-0008", path: "docs/adr/ADR-0008.md" }],
 };
 
-test("resolveFileHrefByPath queries every path collection with exact where filter and prefers file-like hit", async () => {
+test("resolveFileHrefByPath queries only file-like path collections with exact where filter", async () => {
   const calls: { name: string; input: unknown }[] = [];
   const ctx = {
     signal: new AbortController().signal,
@@ -334,9 +334,34 @@ test("resolveFileHrefByPath queries every path collection with exact where filte
 
   const href = await resolveFileHrefByPath(ctx, "docs/adr/ADR-0008.md");
   expect(href).toBe("#object/code.file/file-adr-0008");
-  expect(calls).toEqual([
-    { name: "directory.list", input: { where: { path: "docs/adr/ADR-0008.md" }, limit: 1 } },
-    { name: "ci-workflow.list", input: { where: { path: "docs/adr/ADR-0008.md" }, limit: 1 } },
-    { name: "file.list", input: { where: { path: "docs/adr/ADR-0008.md" }, limit: 1 } },
-  ]);
+  expect(calls).toEqual([{ name: "file.list", input: { where: { path: "docs/adr/ADR-0008.md" }, limit: 1 } }]);
+});
+
+test("resolveFileHrefByPath returns undefined instead of linking to non-file path entities", async () => {
+  const callsWithoutFileOp: { name: string; input: unknown }[] = [];
+  const ctxWithoutFileOp = {
+    signal: new AbortController().signal,
+    operations: [
+      pathOp("directory.list", "code.directory", ["id", "title"]),
+      pathOp("ci-workflow.list", "code.ci-workflow", ["id", "name"]),
+    ],
+    invoke: (name: string, input: unknown) => {
+      callsWithoutFileOp.push({ name, input });
+      return Promise.resolve({ items: pathLookupHits[name] ?? [] });
+    },
+  } as unknown as UiComponentContext;
+
+  expect(await resolveFileHrefByPath(ctxWithoutFileOp, "docs/adr/ADR-0008.md")).toBeUndefined();
+  expect(callsWithoutFileOp).toEqual([]);
+
+  const ctxWithEmptyFile = {
+    signal: new AbortController().signal,
+    operations: [
+      pathOp("ci-workflow.list", "code.ci-workflow", ["id", "name"]),
+      pathOp("file.list", "code.file", ["id", "bytes", "lines"]),
+    ],
+    invoke: (name: string) => Promise.resolve({ items: name === "file.list" ? [] : (pathLookupHits[name] ?? []) }),
+  } as unknown as UiComponentContext;
+
+  expect(await resolveFileHrefByPath(ctxWithEmptyFile, "docs/adr/ADR-0008.md")).toBeUndefined();
 });

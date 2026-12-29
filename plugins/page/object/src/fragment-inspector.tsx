@@ -370,7 +370,13 @@ function SourceWithQuote({
 }
 
 function findPathCollectionOps(operations: UiComponentContext["operations"]) {
-  return operations.filter((op) => op.entityKind && op.collection?.detail && op.collection.titleField === "path");
+  return operations.filter(
+    (op) =>
+      op.entityKind &&
+      op.collection?.detail &&
+      op.collection.titleField === "path" &&
+      Boolean(op.collection.fieldKeys?.includes("bytes")),
+  );
 }
 
 function readRowId(row: unknown, idField: string): string | undefined {
@@ -403,7 +409,6 @@ function extractListRows(raw: unknown): readonly unknown[] {
 interface PathMatch {
   readonly entityKind: string;
   readonly id: string;
-  readonly isFileLike: boolean;
 }
 
 function readDetailIdField(collection: NonNullable<UiComponentContext["operations"][number]["collection"]>): string {
@@ -422,7 +427,7 @@ async function lookupPathMatch(
   const raw = await context.invoke(op.name, { where: { [pathField]: filePath }, limit: 1 }, context.signal);
   const hit = extractListRows(raw).find((row) => readRowPath(row, pathField) === filePath);
   const id = hit ? readRowId(hit, readDetailIdField(collection)) : undefined;
-  return id ? { entityKind, id, isFileLike: collection.fieldKeys?.includes("bytes") ?? false } : undefined;
+  return id ? { entityKind, id } : undefined;
 }
 
 export async function resolveFileHrefByPath(
@@ -432,11 +437,10 @@ export async function resolveFileHrefByPath(
   const ops = findPathCollectionOps(context.operations);
   if (!ops.length) return undefined;
   const results = await Promise.allSettled(ops.map((op) => lookupPathMatch(context, op, filePath)));
-  const matches = results
+  const best = results
     .filter((r): r is PromiseFulfilledResult<PathMatch | undefined> => r.status === "fulfilled")
     .map((r) => r.value)
-    .filter((v): v is PathMatch => v !== undefined);
-  const best = matches.find((m) => m.isFileLike) ?? matches[0];
+    .find((v): v is PathMatch => v !== undefined);
   return best ? targetHref({ kind: "object", ref: { entityKind: best.entityKind, id: best.id } }) : undefined;
 }
 
