@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { GraphTransaction, Justification, Scope } from "../../packages/contracts/graph/src/index.ts";
 import { operations, type Operations } from "../../packages/contracts/operations/src/index.ts";
 import { validateEvidence } from "../../plugins/data/graph/src/evidence.ts";
+import { fragmentTextDigest, sha256Hex } from "../../plugins/data/graph/src/grounding.ts";
 import { seedDoc, withRoot } from "../ai-acp-accept-fx.ts";
 import { authFor, invokeSc, prodKernel } from "./operation-receipts-fx.ts";
 
@@ -94,14 +95,50 @@ function groundingWrites(via: string, name: string, sourceId: string, evidence: 
   ];
 }
 
-function scenarioWrites(name: string, ownerId: string) {
+async function scenarioWrites(name: string, ownerId: string) {
   const proof = "@local:proof:statement";
   const role = "@local:actor:role";
+  const uc = "@local:scenario:use-case";
+  const goal = "Describe a workflow";
+  const goalProof = "@local:goal-proof:statement";
   return [
+    {
+      operation: "statement.upsert",
+      label: "goal-proof",
+      input: {
+        requestId: `${name}-goal-proof`,
+        name: `${name}-goal`,
+        page: "fill",
+        section: null,
+        order: 1,
+        text: goal,
+        language: "en",
+        author: "agent",
+        authorKind: "agent",
+        availability: "available",
+        support: "supported",
+        acceptance: "proposed",
+        freshness: "fresh",
+        staleReason: null,
+        fragmentField: "goal",
+        fragmentId: "goal",
+        fragmentDigest: await fragmentTextDigest(goal),
+      },
+    },
     {
       operation: "role.upsert",
       label: "actor",
       input: { requestId: `${name}-actor`, name, evidence: proof, requiredRelations: { partOf: [ownerId] } },
+    },
+    {
+      operation: "role.relation.link",
+      input: {
+        requestId: `${name}-actor-has`,
+        relationType: "has-statement",
+        fromId: role,
+        toId: proof,
+        evidence: proof,
+      },
     },
     {
       operation: "use-case.create",
@@ -110,7 +147,7 @@ function scenarioWrites(name: string, ownerId: string) {
         requestId: `${name}-scenario`,
         identifier: `UC-${name}`,
         name,
-        goal: "Describe a workflow",
+        goal,
         ownerId,
         ownerEvidence: proof,
         evidence: proof,
@@ -123,9 +160,19 @@ function scenarioWrites(name: string, ownerId: string) {
       input: {
         requestId: `${name}-primary`,
         relationType: "primaryActor",
-        fromId: "@local:scenario:use-case",
+        fromId: uc,
         toId: role,
         evidence: proof,
+      },
+    },
+    {
+      operation: "use-case.relation.link",
+      input: {
+        requestId: `${name}-uc-has`,
+        relationType: "has-statement",
+        fromId: uc,
+        toId: goalProof,
+        evidence: goalProof,
       },
     },
   ];
@@ -167,10 +214,21 @@ async function assertClientBatch(
   assert.ok(client);
   const name = `proof-${via}`;
   const grounding = groundingWrites(via, name, sourceId, evidence);
-  const writes = [...grounding, ...scenarioWrites(name, ownerId)];
+  const scenario = await scenarioWrites(name, ownerId);
+  const goalGround = {
+    operation: "statement.relation.link",
+    input: {
+      requestId: `${name}-goal-source`,
+      relationType: "grounded-in",
+      fromId: "@local:goal-proof:statement",
+      toId: sourceId,
+      evidence,
+    },
+  };
+  const writes = [...grounding, scenario[0]!, goalGround, ...scenario.slice(1)];
   await assertRejectedWrites(client, grounding, writes, name);
   const count = via === "cli" ? 0 : 1;
-  assert.equal(((await ops.invoke("statement.list", {})) as { total: number }).total, count);
+  assert.equal(((await ops.invoke("statement.list", {})) as { total: number }).total, count * 2);
   assert.equal(((await ops.invoke("role.list", {})) as { total: number }).total, count);
   assert.equal(((await ops.invoke("use-case.list", {})) as { total: number }).total, count);
   await assertCommittedWrites(ops, client, writes);
@@ -178,7 +236,10 @@ async function assertClientBatch(
 }
 
 type BatchClient = Pick<Operations, "invoke">;
-type BatchWrites = readonly (ReturnType<typeof groundingWrites>[number] | ReturnType<typeof scenarioWrites>[number])[];
+type BatchWrites = readonly (
+  | ReturnType<typeof groundingWrites>[number]
+  | Awaited<ReturnType<typeof scenarioWrites>>[number]
+)[];
 
 async function assertRejectedWrites(
   client: BatchClient,
@@ -222,7 +283,7 @@ async function assertCommittedWrites(ops: Operations, client: BatchClient, write
     entities: Record<"proof" | "actor" | "scenario", { id: string; entityType: string }>;
   };
   assert.equal(applied.outcome, "committed", JSON.stringify(applied));
-  assert.deepEqual(Object.keys(applied.entities), ["proof", "actor", "scenario"]);
+  assert.deepEqual(Object.keys(applied.entities), ["proof", "goal-proof", "actor", "scenario"]);
   const { proof, actor, scenario } = applied.entities;
   assert.equal(proof.entityType, "statement");
   assert.equal(actor.entityType, "role");
@@ -362,9 +423,9 @@ function evidenceFixture(ops: Operations) {
     kind: "node",
     value: { id, entityType, ...fields },
   });
-  const edge = (fromId: string, relationType: string, toId: string) => ({
+  const edge = (fromId: string, relationType: string, toId: string, fields: Record<string, unknown> = {}) => ({
     kind: "edge",
-    value: { id: `${fromId}:${relationType}:${toId}`, fromId, toId, relationType, active: true },
+    value: { id: `${fromId}:${relationType}:${toId}`, fromId, toId, relationType, active: true, ...fields },
   });
   const write = (...facts: (ReturnType<typeof node> | ReturnType<typeof edge>)[]) =>
     ops.invoke("graph.apply", {
@@ -380,19 +441,48 @@ function evidenceFixture(ops: Operations) {
     });
   const activate = (id: string, step: string) =>
     write(
-      node(id, "use-case", { status: "active", steps: JSON.stringify([{ id: step, label: step }]) }),
+      node(id, "use-case", {
+        status: "active",
+        goal: "Reviewed goal",
+        steps: JSON.stringify([{ id: step, label: step }]),
+      }),
       edge(id, "primaryActor", "role-1"),
       edge(id, "doc.use-case-system", "system-1"),
+      edge(id, "has-statement", "goal-proof"),
       edge(id, "has-statement", "proof-1"),
     );
-  return { node, write, activate };
+  return { node, edge, write, activate };
 }
-async function verifyVersionedApproval(ops: Operations) {
-  const { node, write, activate } = evidenceFixture(ops);
+async function seedGroundedProof(
+  node: ReturnType<typeof evidenceFixture>["node"],
+  edge: ReturnType<typeof evidenceFixture>["edge"],
+  write: ReturnType<typeof evidenceFixture>["write"],
+) {
+  const srcText = "Reviewed step excerpt";
+  const ev = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+  const [srcDigest, fragDigest, goalDigest] = await Promise.all([
+    sha256Hex(srcText),
+    fragmentTextDigest("reviewed"),
+    fragmentTextDigest("Reviewed goal"),
+  ]);
+  const ground = (id: string) => edge(id, "grounded-in", "doc-1", { evidence: { ...ev, digest: srcDigest } });
   assert.deepEqual(
     await write(
+      node("doc-1", "document", { fillMode: "deterministic", content: srcText, evidence: ev }),
       node("role-1", "role"),
       node("system-1", "software-system"),
+      node("goal-proof", "statement", {
+        name: "Goal proof",
+        version: 1,
+        text: "Reviewed goal",
+        authorKind: "person",
+        acceptance: "proposed",
+        freshness: "fresh",
+        fragmentField: "goal",
+        fragmentId: "goal",
+        fragmentDigest: goalDigest,
+      }),
+      ground("goal-proof"),
       node("proof-1", "statement", {
         name: "Proof",
         version: 1,
@@ -402,10 +492,17 @@ async function verifyVersionedApproval(ops: Operations) {
         freshness: "fresh",
         fragmentField: "steps",
         fragmentStepId: "reviewed",
+        fragmentDigest: fragDigest,
       }),
+      ground("proof-1"),
     ),
     { outcome: "committed" },
   );
+}
+
+async function verifyVersionedApproval(ops: Operations) {
+  const { node, edge, write, activate } = evidenceFixture(ops);
+  await seedGroundedProof(node, edge, write);
   const review = (expectedVersion: number, patch: Record<string, unknown>) =>
     ops.invoke("statement.update", {
       requestId: crypto.randomUUID(),
@@ -418,7 +515,7 @@ async function verifyVersionedApproval(ops: Operations) {
   assert.deepEqual(await activate("reviewed-step", "reviewed"), { outcome: "committed" });
   assert.match(JSON.stringify(await review(2, { text: "Edited after approval" })), /committed/);
   assert.match(JSON.stringify(await activate("edited-step", "reviewed")), /unverified_evidence/);
-  assert.match(JSON.stringify(await review(3, { acceptance: "accepted" })), /committed/);
+  assert.match(JSON.stringify(await review(3, { acceptance: "accepted", freshness: "fresh" })), /committed/);
   assert.deepEqual(await activate("approved-again", "reviewed"), { outcome: "committed" });
 }
 void test("owner approval applies only to the statement step and its approved version", { timeout: 20000 }, () =>

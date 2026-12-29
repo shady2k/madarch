@@ -404,8 +404,20 @@ export async function validateReferences(
   return gaps;
 }
 
+const AUTOMATION_VIAS = new Set(["cli", "mcp", "webhook"]);
+const isNonHumanAudit = (audit: NonNullable<Scope["audit"]>): boolean =>
+  audit.actor.kind === "agent" ||
+  audit.actor.kind === "automation" ||
+  Boolean(audit.issuedBy) ||
+  AUTOMATION_VIAS.has(audit.via) ||
+  audit.via.startsWith("automation:");
+
+const isTrustedDeterministicFill = (scope: Scope, value: Row): boolean =>
+  Boolean(scope.audit && value["fillMode"] === "deterministic" && !isStatement(value) && !isNonHumanAudit(scope.audit));
+
 export function needsEvidence(scope: Scope, row: Justification) {
   const value = body(row);
+  if (isTrustedDeterministicFill(scope, value)) return false;
   if (isAutomationScope(scope)) return true;
   return value["fillMode"] === "agent" || (isStatement(value) && value["authorKind"] === "agent");
 }
@@ -528,6 +540,17 @@ const handledByBlockPolicy = (row: Justification, value: Row, policy?: NodeWrite
 const isValidPendingProposal = (row: Justification, value: Row, id: unknown): id is string =>
   typeof id === "string" && row.id === `node:${id}` && value["acceptance"] === "proposed";
 
+const matchesApprovalVersion = (row: Justification, value: Row): boolean =>
+  typeof value["version"] === "number" && object(object(row.fact)["ownerApproval"])["version"] === value["version"];
+
+const isOwnerApprovedStatement = (scope: Scope, row: Justification, value: Row, id: unknown): id is string =>
+  authorizedOwner(scope) &&
+  isStatement(value) &&
+  typeof id === "string" &&
+  row.id === `node:${id}` &&
+  value["acceptance"] === "accepted" &&
+  matchesApprovalVersion(row, value);
+
 const isExemptRow = (scope: Scope, row: Justification, value: Row, policy?: NodeWritePolicy) =>
   !needsEvidence(scope, row) ||
   Boolean(row.revokedAt) ||
@@ -545,7 +568,7 @@ async function acceptRow(
   if (isExemptRow(scope, row, value, policy)) return true;
   if (!pendingStatement(row, value)) return backed(state, row);
   const id = value["id"];
-  if (!isValidPendingProposal(row, value, id)) return false;
+  if (!isValidPendingProposal(row, value, id) && !isOwnerApprovedStatement(scope, row, value, id)) return false;
   pending.push(id);
   return true;
 }

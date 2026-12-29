@@ -156,6 +156,8 @@ async function stampApproval(
   return { row: { ...row, fact: { ...obj(row.fact), ownerApproval } } };
 }
 
+const liveNodeBody = (row: J) => (row.id.startsWith("node:") && !row.revokedAt ? body(row) : undefined);
+
 async function ownerFact(
   tx: Tx,
   allRows: readonly J[],
@@ -163,9 +165,10 @@ async function ownerFact(
   row: J,
   approval?: Guard,
 ): Promise<{ row: J } | { gap: G.WriteGap }> {
-  const value = stampableNode(row);
+  const value = liveNodeBody(row);
   if (!value) return { row };
   if (ownerApprovalTarget(row, value, approval)) return stampApproval(tx, allRows, scope, row, value);
+  if (!stampableNode(row)) return { row };
   if (value.entityType !== "statement" && value.fillMode !== "deterministic" && !needsEvidence(scope, row))
     return { row: { ...row, fact: { ...obj(row.fact), ownerCreated: true } } };
   return { row };
@@ -202,7 +205,10 @@ async function checkedBatch(
   if (gaps.length) return { outcome: "rolled_back", gaps } as const;
   const priorMap = new Map(prior.map((row) => [row.id, row]));
   const extra = await collectGroundingInvalidations(tx, rows, priorMap, policy, Date.now());
-  return { rows: extra.length ? [...rows, ...extra] : rows };
+  if (!extra.length) return { rows };
+  const merged = new Map(rows.map((row) => [row.id, row]));
+  for (const row of extra) merged.set(row.id, row);
+  return { rows: [...merged.values()] };
 }
 function transition(c: Action, row?: J): J {
   if (c.action === "support" && row) throw bad("Support already exists");

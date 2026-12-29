@@ -223,7 +223,12 @@ export interface InvalidationPolicy {
 const bumpedVersion = (value: Row): number =>
   typeof value["version"] === "number" && Number.isSafeInteger(value["version"]) ? value["version"] + 1 : 1;
 
-function markStatementNeedsReview(row: Justification, reason: string, atIso: string): Justification | undefined {
+function markStatementNeedsReview(
+  row: Justification,
+  reason: string,
+  atIso: string,
+  keepVersion = false,
+): Justification | undefined {
   const value = bodyOf(row);
   if (value["acceptance"] === "needs-review" && value["freshness"] === "stale") return undefined;
   const nextValue = {
@@ -231,7 +236,7 @@ function markStatementNeedsReview(row: Justification, reason: string, atIso: str
     acceptance: "needs-review",
     freshness: "stale",
     staleReason: reason,
-    version: bumpedVersion(value),
+    version: keepVersion ? value["version"] : bumpedVersion(value),
     updatedAt: atIso,
   };
   const nextFact = { ...obj(row.fact), value: nextValue };
@@ -243,6 +248,7 @@ function markCardNeedsReview(
   row: Justification,
   policy: InvalidationPolicy | undefined,
   atIso: string,
+  keepVersion = false,
 ): Justification | undefined {
   const value = bodyOf(row);
   const statusField = policy?.reviewStatusField ?? "status";
@@ -251,7 +257,12 @@ function markCardNeedsReview(
     id: row.id,
     fact: {
       ...obj(row.fact),
-      value: { ...value, [statusField]: "needs-review", version: bumpedVersion(value), updatedAt: atIso },
+      value: {
+        ...value,
+        [statusField]: "needs-review",
+        version: keepVersion ? value["version"] : bumpedVersion(value),
+        updatedAt: atIso,
+      },
     },
     validFrom: row.validFrom,
   };
@@ -356,7 +367,10 @@ async function scanEntityBlockEdit(ctx: InvCtx, prev: Row, next: Row, id: string
   if (next["status"] === "active") ctx.staleCards.add(id);
 }
 
-async function scanStatementEdit(ctx: InvCtx, prev: Row, next: Row, id: string): Promise<void> {
+async function scanStatementEdit(ctx: InvCtx, prevRow: Justification, next: Row, id: string): Promise<void> {
+  const prev = bodyOf(prevRow);
+  const wasApproved = prev["acceptance"] === "accepted" || Boolean(obj(prevRow.fact)["ownerApproval"]);
+  if (!wasApproved) return;
   const [prevText, nextText] = [str(prev["text"]), str(next["text"])];
   if (prevText && nextText && (await fragmentTextDigest(prevText)) !== (await fragmentTextDigest(nextText))) {
     ctx.staleStatements.set(id, "statement_edited");
@@ -376,7 +390,7 @@ async function scanRow(ctx: InvCtx, row: Justification, prev?: Justification): P
     return;
   }
   if (!prev || prev.revokedAt) return;
-  await (isStmt(v) ? scanStatementEdit(ctx, bodyOf(prev), v, id) : scanEntityBlockEdit(ctx, bodyOf(prev), v, id));
+  await (isStmt(v) ? scanStatementEdit(ctx, prev, v, id) : scanEntityBlockEdit(ctx, bodyOf(prev), v, id));
 }
 
 async function queueDependentCards(ctx: InvCtx, stmtId: string): Promise<void> {
@@ -393,13 +407,29 @@ async function applyStatementInvalidations(
 ) {
   for (const [stmtId, reason] of ctx.staleStatements) {
     const stmtRow = await loadLiveNode(ctx.tx, stmtId, ctx.at, ctx.overrides);
+    const alreadyWritten = Boolean(stmtRow && changedRows.some((r) => r.id === stmtRow.id));
     const already = changedRows.some((r) => r.id === stmtRow?.id && bodyOf(r)["acceptance"] === "needs-review");
-    const updated = stmtRow && !already ? markStatementNeedsReview(stmtRow, reason, ctx.atIso) : undefined;
+    const updated =
+      stmtRow && !already ? markStatementNeedsReview(stmtRow, reason, ctx.atIso, alreadyWritten) : undefined;
     if (updated) {
       extra.set(updated.id, updated);
       ctx.overrides.set(updated.id, updated);
     }
     await queueDependentCards(ctx, stmtId);
+  }
+}
+
+async function applyCardInvalidations(
+  ctx: InvCtx,
+  changedRows: readonly Justification[],
+  extra: Map<string, Justification>,
+) {
+  for (const cardId of ctx.staleCards) {
+    const cardRow = await loadLiveNode(ctx.tx, cardId, ctx.at, ctx.overrides);
+    const alreadyWritten = Boolean(cardRow && changedRows.some((r) => r.id === cardRow.id));
+    const updated =
+      cardRow && markCardNeedsReview(cardRow, ctx.getPolicy?.(bodyOf(cardRow)), ctx.atIso, alreadyWritten);
+    if (updated) extra.set(updated.id, updated);
   }
 }
 
@@ -423,10 +453,6 @@ export async function collectGroundingInvalidations(
   for (const row of changedRows) await scanRow(ctx, row, priorMap.get(row.id));
   const extra = new Map<string, Justification>();
   await applyStatementInvalidations(ctx, changedRows, extra);
-  for (const cardId of ctx.staleCards) {
-    const cardRow = await loadLiveNode(ctx.tx, cardId, ctx.at, ctx.overrides);
-    const updated = cardRow && markCardNeedsReview(cardRow, ctx.getPolicy?.(bodyOf(cardRow)), ctx.atIso);
-    if (updated) extra.set(updated.id, updated);
-  }
+  await applyCardInvalidations(ctx, changedRows, extra);
   return [...extra.values()];
 }

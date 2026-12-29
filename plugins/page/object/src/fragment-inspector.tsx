@@ -351,7 +351,11 @@ function StatusBadge({
     status === "verified" ? "neutral" : status === "needs-review" ? "attention" : "outline";
   if (context.hasReactComponent?.("ui.badge") === false) return <span>{text}</span>;
   const Badge = context.component<UiBadgeProps>("ui.badge");
-  return <Badge variant={variant}>{text}</Badge>;
+  return (
+    <Badge variant={variant} status wrap>
+      {text}
+    </Badge>
+  );
 }
 
 function ApproveError({
@@ -452,7 +456,7 @@ function FragmentText({ context, text }: { readonly context: UiComponentContext;
 }
 
 const inspectorHeading = (address: FragmentAddress) =>
-  address.order
+  address.step && address.order
     ? t("step-inspector", { order: String(address.order) })
     : (address.label ?? t("fragment-inspector-title"));
 
@@ -488,7 +492,7 @@ export function FragmentInspector({
         ← {t("all-card-relations")}
       </Button>
       <Header variant="section" title={inspectorHeading(address)} />
-      <div className="flex flex-col gap-2" data-verification-status={status}>
+      <div className="flex flex-col items-start gap-2" data-verification-status={status}>
         <StatusBadge context={context} status={status} />
         <ApprovalControl context={context} status={status} statement={statement} onChanged={onChanged} />
       </div>
