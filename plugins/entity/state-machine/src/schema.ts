@@ -24,6 +24,39 @@ export const schema = {
       nullable: true,
     },
   },
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          name: "Name the lifecycle model after the entity whose states it governs (e.g. Order Lifecycle).",
+          lifecycle_of: "Identify the exact domain object or field whose status values this machine controls.",
+          description: "Summarize the valid start state, terminal states, and key transition invariants.",
+        },
+        avoid: [
+          "Do not document a single user flow or step list here — use use-case or runtime-scenario.",
+          "Do not create a state-machine for a static enum that has no transition rules.",
+          "Do not skip terminal states or illegal transitions that matter to callers.",
+        ],
+        example:
+          "Good: Order Lifecycle (lifecycle_of: order.status) — draft → paid → shipped → delivered; cancelled allowed only before shipped. Bad: Checkout clicks.",
+      },
+      ru: {
+        hints: {
+          name: "Назовите модель по сущности, чьими состояниями она управляет (например, Жизненный цикл заказа).",
+          lifecycle_of: "Укажите конкретный объект или поле, чьи статусы подчиняются этой машине.",
+          description: "Кратко опишите начальное и конечные состояния и ключевые инварианты переходов.",
+        },
+        avoid: [
+          "Не описывайте здесь пользовательский сценарий по шагам — для этого есть use-case или runtime-scenario.",
+          "Не создавайте state-machine для простого перечисления без правил переходов.",
+          "Не пропускайте терминальные состояния и критичные запреты переходов.",
+        ],
+        example:
+          "Хорошо: Жизненный цикл заказа (lifecycle_of: order.status) — draft → paid → shipped → delivered; отмена только до shipped. Плохо: шаги оплаты.",
+      },
+    },
+  },
   key: ["name"],
   relations: {
     out: ["hasPart", "defines"],
