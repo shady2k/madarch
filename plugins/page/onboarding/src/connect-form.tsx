@@ -9,10 +9,13 @@ import type {
   UiInputProps,
   UiRadioGroupProps,
 } from "@madarch/contract-ui";
+import { LIST_FOLDERS, ServerFolderPicker } from "./folder-picker.tsx";
 import { t } from "./messages.ts";
 import { localized, type SourceTypeOption } from "./source-types.ts";
 
 export type ConnectSource = (type: string, location: string) => void;
+
+const hasFolders = (context: UiComponentContext) => context.operations.some(({ name }) => name === LIST_FOLDERS);
 
 type Props = {
   readonly context: UiComponentContext;
@@ -49,6 +52,52 @@ function TypeField({ context, types, type, busy, change }: TypeProps): ReactElem
   );
 }
 
+type LocationControlProps = {
+  readonly context: UiComponentContext;
+  readonly id?: string;
+  readonly value: string;
+  readonly busy: boolean;
+  readonly placeholder?: string;
+  readonly "aria-invalid"?: boolean;
+  readonly "aria-describedby"?: string;
+  readonly change: (value: string) => void;
+};
+
+function LocationControl(props: LocationControlProps): ReactElement {
+  const { context, busy, change } = props;
+  const Input = context.component<UiInputProps>("ui.input");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  return (
+    <div className="flex flex-wrap items-stretch gap-2">
+      <Input
+        {...(props.id !== undefined ? { id: props.id } : {})}
+        className="min-w-0 flex-1"
+        data-testid="onboarding-source-location"
+        placeholder={props.placeholder ?? t("source-location-placeholder")}
+        value={props.value}
+        disabled={busy}
+        {...(props["aria-describedby"] !== undefined ? { "aria-describedby": props["aria-describedby"] } : {})}
+        {...(props["aria-invalid"] ? { "aria-invalid": true } : {})}
+        onChange={(event) => {
+          change(event.target.value);
+        }}
+      />
+      {hasFolders(context) ? (
+        <ServerFolderPicker
+          context={context}
+          open={pickerOpen}
+          onOpenChange={setPickerOpen}
+          onSelect={(next) => {
+            change(next);
+            setPickerOpen(false);
+          }}
+          disabled={busy}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 function LocationField({
   context,
   label,
@@ -65,7 +114,6 @@ function LocationField({
   readonly change: (value: string) => void;
 }): ReactElement {
   const Field = context.component<UiFormFieldProps>("ui.form-field");
-  const Input = context.component<UiInputProps>("ui.input");
   return (
     <Field
       label={label}
@@ -73,14 +121,7 @@ function LocationField({
       hint={t("source-location-hint")}
       {...(error ? { error } : {})}
     >
-      <Input
-        data-testid="onboarding-source-location"
-        value={value}
-        disabled={busy}
-        onChange={(event) => {
-          change(event.target.value);
-        }}
-      />
+      <LocationControl {...{ context, value, busy, change }} />
     </Field>
   );
 }

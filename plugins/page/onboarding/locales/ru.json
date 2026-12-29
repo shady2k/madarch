@@ -45,5 +45,6 @@
   "fill-later": "Сделать позже",
   "fill-unavailable": "Форма заполнения недоступна.",
   "source-location-placeholder": "/путь/к/папке или https://…",
-  "source-location-hint": "Путь к папке на сервере или адрес Git-репозитория."
+  "source-location-hint": "Путь к папке на сервере или адрес Git-репозитория.",
+  "folders-error": "Не удалось загрузить папки сервера."
 }

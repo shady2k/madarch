@@ -45,5 +45,6 @@
   "fill-later": "Do it later",
   "fill-unavailable": "The fill form is unavailable.",
   "source-location-placeholder": "/path/to/folder or https://…",
-  "source-location-hint": "Folder path on the server or Git repository address."
+  "source-location-hint": "Folder path on the server or Git repository address.",
+  "folders-error": "Could not load server folders."
 }
