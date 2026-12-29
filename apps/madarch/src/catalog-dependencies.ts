@@ -405,6 +405,25 @@ function buildLikeC4Source(
   ].join("\n");
 }
 
+const ARCHIFY_COMPONENT_WIDTH = 220;
+const ARCHIFY_COMPONENT_LABEL_MAX = Math.floor((ARCHIFY_COMPONENT_WIDTH + 8) / 6.6);
+const ARCHIFY_COMPONENT_SUBLABEL_MAX = Math.floor((ARCHIFY_COMPONENT_WIDTH - 8) / 3.6);
+
+function fitArchifyText(value: string, maxChars: number): { readonly text: string; readonly truncated: boolean } {
+  const clean = value
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/ {2,}/g, " ")
+    .trim();
+  const chars = Array.from(clean);
+  if (chars.length <= maxChars) return { text: clean, truncated: false };
+  let head = chars.slice(0, Math.max(1, maxChars - 1)).join("");
+  const minBreak = Math.floor(head.length * 0.7);
+  const boundary = Math.max(head.lastIndexOf(" "), head.lastIndexOf("/"), head.lastIndexOf("-"), head.lastIndexOf("_"));
+  if (boundary >= minBreak) head = head.slice(0, boundary);
+  const trimmed = head.replace(/[\s,.;:/\\_-]+$/u, "");
+  return { text: `${trimmed || head}…`, truncated: true };
+}
+
 function archifyComponents(
   nodes: readonly CatalogDependencyNode[],
   groups: readonly CatalogDependencyGroup[],
@@ -427,11 +446,19 @@ function archifyComponents(
   }));
   const allEntries = [...groupEntries, ...nodeEntries];
   const cols = Math.max(1, Math.ceil(Math.sqrt(Math.max(1, allEntries.length))));
-  return allEntries.map((entry, index) => ({
-    ...entry,
-    pos: [(index % cols) * 280, Math.floor(index / cols) * 140],
-    size: [220, 68],
-  }));
+  return allEntries.map((entry, index) => {
+    const fittedLabel = fitArchifyText(entry.label, ARCHIFY_COMPONENT_LABEL_MAX);
+    const fittedSublabel = fitArchifyText(entry.sublabel, ARCHIFY_COMPONENT_SUBLABEL_MAX);
+    const cleanLabel = entry.label.replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim();
+    return {
+      ...entry,
+      label: fittedLabel.text,
+      sublabel: fittedSublabel.text,
+      ...(fittedLabel.truncated && cleanLabel.length > 0 ? { explanation: cleanLabel.slice(0, 1200) } : {}),
+      pos: [(index % cols) * 280, Math.floor(index / cols) * 140],
+      size: [ARCHIFY_COMPONENT_WIDTH, 68],
+    };
+  });
 }
 
 function buildArchifySource(
