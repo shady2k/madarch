@@ -153,11 +153,51 @@ function lineSlice(text: string, start: number, end: number): string | undefined
   return lines.slice(start, end + 1).join("\n");
 }
 
-function sourceFragments(source: Row, evidence: Row): (string | undefined)[] {
+const fileEvidenceKeys = ["source", "path", "commitSha", "lineStart", "lineEnd"];
+const externalEvidenceKeys = ["url", "quote"];
+const allowedSourceKinds = new Set(["file", "external", "decision"]);
+const hasAnyKey = (ev: Row, keys: readonly string[]) => keys.some((key) => ev[key] !== undefined && ev[key] !== null);
+const kindConflicts = (rawKind: unknown, hasFile: boolean, hasExternal: boolean): boolean => {
+  if (rawKind == null) return false;
+  if (typeof rawKind !== "string" || !allowedSourceKinds.has(rawKind)) return true;
+  if (rawKind === "file") return hasExternal;
+  if (rawKind === "external") return hasFile;
+  return hasFile || hasExternal;
+};
+
+/** Rejects grounded-in edges that mix fields from incompatible source variants (file vs external vs decision). */
+export function hasMixedSourceEvidence(evidence: Row): boolean {
+  const hasFile = hasAnyKey(evidence, fileEvidenceKeys);
+  const hasExternal = hasAnyKey(evidence, externalEvidenceKeys);
+  return (hasFile && hasExternal) || kindConflicts(evidence["sourceKind"], hasFile, hasExternal);
+}
+
+const matchesEvidenceVariant = (evidence: Row, expected: "file" | "external" | "decision"): boolean =>
+  !hasMixedSourceEvidence(evidence) && (evidence["sourceKind"] == null || evidence["sourceKind"] === expected);
+
+const isFileLikeType = (source: Row): boolean => source["entityType"] === "document" || source["entityType"] === "note";
+const isHumanCreatedRow = (fact: Row, source: Row): boolean =>
+  fact["ownerCreated"] === true && source["fillMode"] !== "agent" && source["authorKind"] !== "agent";
+const hasMatchingOwnerApproval = async (fact: Row, source: Row): Promise<boolean> => {
+  const approval = obj(fact["ownerApproval"]);
+  const saved = approval["textDigest"];
+  if (typeof source["version"] !== "number" || approval["version"] !== source["version"] || !isHex64(saved)) {
+    return false;
+  }
+  return saved.toLowerCase() === (await fragmentTextDigest(decisionText(source)));
+};
+
+async function isTrustedFileLikeSource(sourceRow: Justification, source: Row): Promise<boolean> {
+  if (source["fillMode"] === "deterministic") return true;
+  if (!isFileLikeType(source)) return false;
+  const fact = obj(sourceRow.fact);
+  return isHumanCreatedRow(fact, source) || (await hasMatchingOwnerApproval(fact, source));
+}
+
+async function sourceFragments(sourceRow: Justification, evidence: Row): Promise<(string | undefined)[]> {
+  const source = bodyOf(sourceRow);
   const sourceEvidence = obj(source["evidence"]);
-  const fileLike =
-    source["fillMode"] === "deterministic" || source["entityType"] === "document" || source["entityType"] === "note";
-  if (!fileLike || !sameLocator(evidence, sourceEvidence)) return [];
+  if (!(await isTrustedFileLikeSource(sourceRow, source)) || !sameLocator(evidence, sourceEvidence)) return [];
   const offset = source["sourceLineStart"] ?? sourceEvidence["lineStart"];
   const { lineStart, lineEnd } = evidence;
   if (![offset, lineStart, lineEnd].every(Number.isSafeInteger)) return [];
@@ -185,34 +225,42 @@ const acceptedDecision = (value: Row) => value["entityType"] === "adr" && value[
 export const decisionText = (value: Row): string =>
   nonBlank(value["text"]) ? value["text"] : nonBlank(value["decision"]) ? value["decision"] : str(value["title"]);
 
-export async function verifyDecisionSource(sourceRow: Justification | undefined): Promise<VerifiedSource | undefined> {
-  if (!sourceRow) return undefined;
+const isPureDecisionEvidence = (evidence?: Row): boolean =>
+  !evidence ||
+  (matchesEvidenceVariant(evidence, "decision") &&
+    !hasAnyKey(evidence, fileEvidenceKeys) &&
+    !hasAnyKey(evidence, externalEvidenceKeys));
+
+export async function verifyDecisionSource(
+  sourceRow: Justification | undefined,
+  evidence?: Row,
+): Promise<VerifiedSource | undefined> {
+  if (!sourceRow || !isPureDecisionEvidence(evidence)) return undefined;
   const value = bodyOf(sourceRow);
-  const approval = obj(obj(sourceRow.fact)["ownerApproval"]);
-  if (!acceptedDecision(value) || typeof value["version"] !== "number" || approval["version"] !== value["version"]) {
-    return undefined;
-  }
+  if (!acceptedDecision(value) || !(await hasMatchingOwnerApproval(obj(sourceRow.fact), value))) return undefined;
   const currentDigest = await fragmentTextDigest(decisionText(value));
-  const saved = approval["textDigest"];
-  if (!isHex64(saved) || saved.toLowerCase() !== currentDigest) return undefined;
   return { kind: "decision", sourceLocator: decisionSourceLocator(value), sourceDigest: currentDigest };
 }
 
+const hasExternalPayload = (evidence: Row): boolean =>
+  isHttpUrl(evidence["url"]) && nonBlank(evidence["quote"]) && isHex64(evidence["digest"]);
+
 /** Self-signed external URL+quote is never auto-trusted for AI writes; only explicit human review may accept it. */
 export async function verifyHumanExternalSource(source: Row, evidence: Row): Promise<VerifiedSource | undefined> {
-  if (!externalTypes.has(str(source["entityType"]))) return undefined;
-  if (!isHttpUrl(evidence["url"]) || !nonBlank(evidence["quote"]) || !isHex64(evidence["digest"])) {
-    return undefined;
-  }
-  const digest = await fragmentTextDigest(evidence["quote"]);
-  if (digest !== evidence["digest"].toLowerCase()) return undefined;
-  return { kind: "external", sourceLocator: externalSourceLocator(evidence["url"]), sourceDigest: digest };
+  if (!externalTypes.has(str(source["entityType"])) || !matchesEvidenceVariant(evidence, "external")) return undefined;
+  if (hasAnyKey(evidence, fileEvidenceKeys) || !hasExternalPayload(evidence)) return undefined;
+  const digest = await fragmentTextDigest(evidence["quote"] as string);
+  if (digest !== (evidence["digest"] as string).toLowerCase()) return undefined;
+  return { kind: "external", sourceLocator: externalSourceLocator(evidence["url"] as string), sourceDigest: digest };
 }
 
-async function verifyFileSource(source: Row, evidence: Row): Promise<VerifiedSource | undefined> {
-  if (!isHex64(evidence["digest"])) return undefined;
-  const target = evidence["digest"].toLowerCase();
-  for (const fragment of sourceFragments(source, evidence)) {
+const isPureFileEvidence = (evidence: Row): boolean =>
+  matchesEvidenceVariant(evidence, "file") && !hasAnyKey(evidence, externalEvidenceKeys) && isHex64(evidence["digest"]);
+
+async function verifyFileSource(sourceRow: Justification, evidence: Row): Promise<VerifiedSource | undefined> {
+  if (!isPureFileEvidence(evidence)) return undefined;
+  const target = (evidence["digest"] as string).toLowerCase();
+  for (const fragment of await sourceFragments(sourceRow, evidence)) {
     if (!fragment?.trim()) continue;
     const rawHex = await sha256Hex(fragment);
     const normHex = await fragmentTextDigest(fragment);
@@ -224,18 +272,19 @@ async function verifyFileSource(source: Row, evidence: Row): Promise<VerifiedSou
 }
 
 export async function verifySourceRow(sourceRow: Justification, evidence: Row): Promise<VerifiedSource | undefined> {
-  const source = bodyOf(sourceRow);
-  return (await verifyFileSource(source, evidence)) ?? (await verifyDecisionSource(sourceRow));
+  if (hasMixedSourceEvidence(evidence)) return undefined;
+  return (await verifyFileSource(sourceRow, evidence)) ?? (await verifyDecisionSource(sourceRow, evidence));
 }
 
 export async function verifySourceForApproval(
   sourceRow: Justification,
   evidence: Row,
 ): Promise<VerifiedSource | undefined> {
+  if (hasMixedSourceEvidence(evidence)) return undefined;
   const source = bodyOf(sourceRow);
   return (
-    (await verifyFileSource(source, evidence)) ??
-    (await verifyDecisionSource(sourceRow)) ??
+    (await verifyFileSource(sourceRow, evidence)) ??
+    (await verifyDecisionSource(sourceRow, evidence)) ??
     (await verifyHumanExternalSource(source, evidence))
   );
 }

@@ -68,10 +68,24 @@ function formatEvidencePath(evidence: Readonly<Record<string, unknown>>): string
 const fallbackSourceLabel = (g?: Record<string, unknown>) =>
   nonBlank(g?.targetLabel) ? g.targetLabel : nonBlank(g?.toId) ? g.toId : undefined;
 
-function sourceLabel(ground: unknown): string | undefined {
-  const g = record(ground);
-  const evidence = record(g?.evidence);
-  return (evidence ? formatEvidencePath(evidence) : undefined) ?? safeHttpUrl(evidence?.url) ?? fallbackSourceLabel(g);
+type ResolvedGroundKind = "file" | "external" | "decision";
+
+function parseResolvedKind(value: unknown): ResolvedGroundKind | undefined {
+  return value === "file" || value === "external" || value === "decision" ? value : undefined;
+}
+
+function sourceLabelForKind(
+  ground: Record<string, unknown> | undefined,
+  resolvedKind: ResolvedGroundKind | undefined,
+  resolvedEvidence: Record<string, unknown> | undefined,
+): string | undefined {
+  if (resolvedKind === "file") {
+    return (resolvedEvidence ? formatEvidencePath(resolvedEvidence) : undefined) ?? fallbackSourceLabel(ground);
+  }
+  if (resolvedKind === "external") {
+    return safeHttpUrl(resolvedEvidence?.url) ?? fallbackSourceLabel(ground);
+  }
+  return fallbackSourceLabel(ground);
 }
 
 interface SourceApprovalBinding {
@@ -90,6 +104,7 @@ interface ExpectedApprovalPayload extends SourceApprovalBinding {
 
 interface FragmentSource {
   readonly label: string;
+  readonly resolvedKind?: ResolvedGroundKind;
   readonly targetId?: string;
   readonly url?: string;
   readonly quote?: string;
@@ -107,37 +122,69 @@ function buildExcerpt(evidence: Readonly<Record<string, unknown>> | undefined, t
   return { path: evidence.path, commitSha: evidence.commitSha, sourceId: targetId, statementId };
 }
 
-function parseApprovalBinding(raw: unknown): SourceApprovalBinding | undefined {
+function parseApprovalBinding(raw: unknown, resolvedKind: ResolvedGroundKind): SourceApprovalBinding | undefined {
   const b = record(raw);
   if (!b || !nonBlank(b.sourceId) || !nonBlank(b.sourceLocator) || !isHex64(b.sourceDigest)) return undefined;
+  if (!b.sourceLocator.startsWith(`${resolvedKind}:`)) return undefined;
   return { sourceId: b.sourceId, sourceLocator: b.sourceLocator, sourceDigest: b.sourceDigest.toLowerCase() };
 }
 
 const optionalStr = (value: unknown): string | undefined => (nonBlank(value) ? value : undefined);
-function baseSourceFields(
+
+function externalExtras(resolvedEvidence: Record<string, unknown> | undefined): Partial<FragmentSource> {
+  const url = safeHttpUrl(resolvedEvidence?.url);
+  const quote = optionalStr(resolvedEvidence?.quote);
+  return { ...(url ? { url } : {}), ...(quote ? { quote } : {}) };
+}
+
+function fileExtras(
+  resolvedEvidence: Record<string, unknown> | undefined,
+  targetId: string | undefined,
+  row: unknown,
+): Partial<FragmentSource> {
+  const excerpt = targetId ? buildExcerpt(resolvedEvidence, targetId, row) : undefined;
+  return excerpt ? { excerpt } : {};
+}
+
+function resolvedSourceExtras(
+  resolvedKind: ResolvedGroundKind,
+  resolvedEvidence: Record<string, unknown> | undefined,
+  targetId: string | undefined,
+  row: unknown,
+): Partial<FragmentSource> {
+  if (resolvedKind === "external") return externalExtras(resolvedEvidence);
+  if (resolvedKind === "file") return fileExtras(resolvedEvidence, targetId, row);
+  return {};
+}
+
+function describeResolvedSource(
   ground: Record<string, unknown> | undefined,
-  evidence: Record<string, unknown> | undefined,
+  resolvedKind: ResolvedGroundKind,
+  resolvedEvidence: Record<string, unknown> | undefined,
   label: string,
-) {
-  const targetId = typeof ground?.toId === "string" ? ground.toId : undefined;
-  const quote = optionalStr(evidence?.quote);
-  const approvalBinding = parseApprovalBinding(ground?.approvalBinding);
+  row: unknown,
+): FragmentSource {
+  const targetId = optionalStr(ground?.toId);
+  const approvalBinding = parseApprovalBinding(ground?.approvalBinding, resolvedKind);
   return {
     label,
+    resolvedKind,
     ...(targetId ? { targetId } : {}),
-    ...(quote ? { quote } : {}),
     ...(approvalBinding ? { approvalBinding } : {}),
+    ...resolvedSourceExtras(resolvedKind, resolvedEvidence, targetId, row),
   };
 }
 
-function describeSource(raw: unknown, row: unknown, label: string): FragmentSource {
+function describeSource(raw: unknown, row: unknown): FragmentSource | undefined {
   const ground = record(raw);
-  const evidence = record(ground?.evidence);
-  const base = baseSourceFields(ground, evidence, label);
-  const url = safeHttpUrl(evidence?.url);
-  if (url) return { ...base, url };
-  const excerpt = base.targetId ? buildExcerpt(evidence, base.targetId, row) : undefined;
-  return excerpt ? { ...base, excerpt } : base;
+  const resolvedKind = parseResolvedKind(ground?.resolvedKind);
+  const resolvedEvidence = record(ground?.resolvedEvidence);
+  const label = sourceLabelForKind(ground, resolvedKind, resolvedEvidence);
+  if (!label) return undefined;
+  // Build display fields and approvalBinding strictly from the server-resolved variant.
+  if (resolvedKind) return describeResolvedSource(ground, resolvedKind, resolvedEvidence, label, row);
+  const targetId = optionalStr(ground?.toId);
+  return targetId ? { label, targetId } : { label };
 }
 
 function fragmentSources(rows: readonly unknown[], address?: FragmentAddress): FragmentSource[] {
@@ -147,10 +194,8 @@ function fragmentSources(rows: readonly unknown[], address?: FragmentAddress): F
     const grounds = record(row)?.grounds;
     if (!Array.isArray(grounds)) continue;
     for (const ground of grounds as readonly unknown[]) {
-      const label = sourceLabel(ground);
-      if (!label) continue;
-      const source = describeSource(ground, row, label);
-      sources.set(JSON.stringify(source), source);
+      const source = describeSource(ground, row);
+      if (source) sources.set(JSON.stringify(source), source);
     }
   }
   return [...sources.values()];
@@ -323,12 +368,13 @@ function SourceWithQuote({
 }
 
 function SourceLink({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
-  if (source.url)
+  if (source.resolvedKind === "external" && source.url)
     return <SourceWithQuote context={context} label={source.label} href={source.url} quote={source.quote} />;
-  if (canLoadExcerpt(context, source)) return <CitationExcerpt context={context} source={source} />;
+  if (source.resolvedKind === "file" && canLoadExcerpt(context, source))
+    return <CitationExcerpt context={context} source={source} />;
   const ref = source.targetId ? readableRelationTarget(context.operations, source.targetId) : undefined;
   const href = ref ? targetHref({ kind: "object", ref }) : undefined;
-  return <SourceWithQuote context={context} label={source.label} href={href} quote={source.quote} />;
+  return <SourceWithQuote context={context} label={source.label} href={href} />;
 }
 
 function FragmentEvidence({

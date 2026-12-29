@@ -23,7 +23,14 @@ import {
   verifiedGroundDigest,
   type NodeWritePolicy,
 } from "../plugins/data/graph/src/evidence.ts";
-import { collectGroundingInvalidations, fragmentTextDigest, sha256Hex } from "../plugins/data/graph/src/grounding.ts";
+import {
+  collectGroundingInvalidations,
+  fragmentTextDigest,
+  sha256Hex,
+  verifySourceForApproval,
+  verifySourceRow,
+} from "../plugins/data/graph/src/grounding.ts";
+import { details as statementDetails } from "../plugins/entity/statement/src/sources.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -796,6 +803,8 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
         grounds: [
           {
             toId: "ext-1",
+            resolvedKind: "external",
+            resolvedEvidence: { url: "https://example.org/doc", quote: "Цитата источника" },
             evidence: { url: "https://example.org/doc", quote: "Цитата источника" },
             approvalBinding: {
               sourceId: "ext-1",
@@ -837,6 +846,8 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
         grounds: [
           {
             toId: "doc-1",
+            resolvedKind: "file",
+            resolvedEvidence: { source: "repo", path: "README.md", lineStart: 1, lineEnd: 1, commitSha: "abc1234" },
             evidence: { path: "README.md", lineStart: 1, commitSha: "abc1234" },
             approvalBinding: {
               sourceId: "doc-1",
@@ -872,6 +883,8 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
         grounds: [
           {
             toId: "doc-1",
+            resolvedKind: "file",
+            resolvedEvidence: { source: "repo", path: "README.md", lineStart: 1, lineEnd: 1, commitSha: "abc1234" },
             evidence: { path: "README.md", lineStart: 1, commitSha: "abc1234" },
             approvalBinding: {
               sourceId: "doc-1",
@@ -899,6 +912,8 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
         grounds: [
           {
             toId: "doc-1",
+            resolvedKind: "file",
+            resolvedEvidence: { source: "repo", path: "README.md", lineStart: 1, lineEnd: 1, commitSha: "abc1234" },
             evidence: { path: "README.md", lineStart: 1, commitSha: "abc1234" },
             approvalBinding: {
               sourceId: "doc-1",
@@ -908,6 +923,8 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
           },
           {
             toId: "doc-2",
+            resolvedKind: "file",
+            resolvedEvidence: { source: "repo", path: "docs/a.md", lineStart: 1, lineEnd: 1, commitSha: "abc1234" },
             evidence: { path: "docs/a.md", lineStart: 1, commitSha: "abc1234" },
             approvalBinding: {
               sourceId: "doc-2",
@@ -939,6 +956,8 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
           {
             toId: "adr-1",
             targetLabel: "ADR-001",
+            resolvedKind: "decision",
+            resolvedEvidence: { sourceKind: "decision" },
             approvalBinding: { sourceId: "adr-1", sourceLocator: "decision:adr-1@2", sourceDigest: dSrc },
           },
         ],
@@ -1467,4 +1486,473 @@ test("editing anchor or freshness on proposed statement invalidates dependent ac
     makeScope(agentAudit),
   );
   assert.equal(chainGaps[0]?.code, "unverified_evidence");
+});
+
+async function withTestGraph(fn: (g: import("../packages/contracts/graph/src/index.ts").Graph) => Promise<void>) {
+  const plugins = [createMemoryGraphStorage(), createGraph(undefined, policy)];
+  const grants = Object.fromEntries(
+    plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
+  );
+  const kernel = createKernel({ plugins, grants });
+  await kernel.start();
+  try {
+    await kernel.use(graph, fn);
+  } finally {
+    await kernel.stop();
+  }
+}
+
+test("rejects mixed file+external evidence in verifier, statement details, and FragmentInspector", async () => {
+  const readmeText = "Editors review and publish architecture cards.";
+  const srcDigest = await sha256Hex(readmeText);
+  const quote = "Forged external quote";
+  const quoteDigest = await fragmentTextDigest(quote);
+  const evFile = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+  const docRow = nodeRow("doc-1", {
+    entityType: "document",
+    fillMode: "deterministic",
+    content: readmeText,
+    evidence: evFile,
+  });
+  const adrText = "Use exact binding";
+  const adrDigest = await fragmentTextDigest(adrText);
+  const adrRow = nodeRow(
+    "adr-1",
+    { entityType: "adr", status: "accepted", version: 1, title: adrText, text: adrText },
+    { ownerApproval: { version: 1, textDigest: adrDigest } },
+  );
+
+  const mixedFileEv = { ...evFile, digest: srcDigest, url: "https://evil.example/spec", quote };
+  const mixedFileUrlOnly = { ...evFile, digest: srcDigest, url: "https://evil.example/spec" };
+  const mixedFileQuoteOnly = { ...evFile, digest: srcDigest, quote };
+  const mixedKindEv = { ...evFile, digest: srcDigest, sourceKind: "external" };
+  const mixedDecisionEv = { sourceKind: "decision", url: "https://evil.example/spec", quote };
+  const mixedExternalEv = { url: "https://example.org/spec", quote, digest: quoteDigest, path: "README.md" };
+
+  assert.equal((await verifySourceRow(docRow, { ...evFile, digest: srcDigest }))?.kind, "file");
+  for (const bad of [mixedFileEv, mixedFileUrlOnly, mixedFileQuoteOnly, mixedKindEv]) {
+    assert.equal(await verifySourceRow(docRow, bad), undefined);
+    assert.equal(await verifySourceForApproval(docRow, bad), undefined);
+  }
+  assert.equal(await verifySourceRow(adrRow, mixedDecisionEv), undefined);
+  assert.equal(await verifySourceForApproval(adrRow, mixedDecisionEv), undefined);
+  assert.equal(await verifySourceForApproval(docRow, mixedExternalEv), undefined);
+
+  // statement/src/sources.ts details() omits resolvedKind and approvalBinding for mixed evidence
+  await withTestGraph(async (g) => {
+    const scope = makeScope(ownerAudit);
+    const sig = new AbortController().signal;
+    const seed = await g.apply(
+      scope,
+      "mix-seed",
+      [
+        {
+          kind: "node",
+          value: {
+            id: "doc-1",
+            entityType: "document",
+            fillMode: "deterministic",
+            content: readmeText,
+            evidence: evFile,
+          },
+        },
+        {
+          kind: "node",
+          value: {
+            id: "st-mix",
+            entityType: "statement",
+            version: 1,
+            text: "Mix",
+            acceptance: "proposed",
+            freshness: "fresh",
+          },
+        },
+        {
+          kind: "edge",
+          value: {
+            id: "e-mix",
+            fromId: "st-mix",
+            relationType: "grounded-in",
+            toId: "doc-1",
+            active: true,
+            evidence: mixedFileEv,
+          },
+        },
+        {
+          kind: "node",
+          value: {
+            id: "st-ok",
+            entityType: "statement",
+            version: 1,
+            text: "Ok",
+            acceptance: "proposed",
+            freshness: "fresh",
+          },
+        },
+        {
+          kind: "edge",
+          value: {
+            id: "e-ok",
+            fromId: "st-ok",
+            relationType: "grounded-in",
+            toId: "doc-1",
+            active: true,
+            evidence: { ...evFile, digest: srcDigest },
+          },
+        },
+      ],
+      sig,
+    );
+    assert.equal(seed.outcome, "committed");
+    const access = {
+      graph: g,
+      scope,
+      signal: sig,
+      context: {
+        describeWorkspaceReads: (names: readonly string[]) => names.map((name) => ({ name })),
+      } as never,
+      now: () => EPOCH,
+    };
+    const [mixDetail, okDetail] = await statementDetails(access, [
+      {
+        node: { id: "st-mix", entityType: "statement", title: "Mix", version: 1 },
+        edges: [
+          {
+            id: "e-mix",
+            fromId: "st-mix",
+            toId: "doc-1",
+            relationType: "grounded-in",
+            active: true,
+            evidence: mixedFileEv,
+          },
+        ],
+      },
+      {
+        node: { id: "st-ok", entityType: "statement", title: "Ok", version: 1 },
+        edges: [
+          {
+            id: "e-ok",
+            fromId: "st-ok",
+            toId: "doc-1",
+            relationType: "grounded-in",
+            active: true,
+            evidence: { ...evFile, digest: srcDigest },
+          },
+        ],
+      },
+    ] as never);
+    const mixEdge = mixDetail?.outgoing[0] as Record<string, unknown>;
+    const okEdge = okDetail?.outgoing[0] as Record<string, unknown>;
+    assert.equal(mixEdge["approvalBinding"], undefined);
+    assert.equal(mixEdge["resolvedKind"], undefined);
+    assert.equal(okEdge["resolvedKind"], "file");
+    assert.equal((okEdge["resolvedEvidence"] as Record<string, unknown>)["url"], undefined);
+    assert.equal((okEdge["resolvedEvidence"] as Record<string, unknown>)["quote"], undefined);
+    assert.ok(okEdge["approvalBinding"]);
+  });
+
+  // FragmentInspector renders strictly from resolvedKind/resolvedEvidence, ignoring spoofed raw evidence fields
+  const dFrag = "a".repeat(64);
+  const baseModel = {
+    ref: { entityKind: "org.role", id: "role-1" },
+    revision: 1,
+    schema: {
+      entityKind: "org.role",
+      label: "Роль",
+      fields: [],
+      layout: { primary: "summary" },
+    },
+    properties: {},
+    body: [],
+  };
+  const renderInspector = (ground: Record<string, unknown>) =>
+    renderToStaticMarkup(
+      createElement(FragmentInspector, {
+        context: uiCtx(true),
+        model: {
+          ...baseModel,
+          fragmentStatements: [
+            {
+              statement: {
+                id: "s-mix",
+                version: 1,
+                fragmentField: "summary",
+                fragmentId: "summary",
+                fragmentDigest: dFrag,
+                acceptance: "proposed",
+                freshness: "fresh",
+              },
+              grounds: [ground],
+              references: [],
+            },
+          ],
+        } as unknown as UiObjectModel,
+        address: { field: "summary", fragmentId: "summary", text: "Управляет пространством" },
+        onBack: () => {},
+      }),
+    );
+
+  // Server resolved as file, but raw evidence has spoofed url/quote -> must NOT render external link or quote
+  const spoofedFileHtml = renderInspector({
+    toId: "doc-1",
+    resolvedKind: "file",
+    resolvedEvidence: evFile,
+    evidence: mixedFileEv,
+    approvalBinding: {
+      sourceId: "doc-1",
+      sourceLocator: "file:repo|README.md|abc1234|1-1",
+      sourceDigest: srcDigest,
+    },
+  });
+  assert.ok(spoofedFileHtml.includes("README.md:1"));
+  assert.ok(!spoofedFileHtml.includes("https://evil.example/spec"));
+  assert.ok(!spoofedFileHtml.includes("Forged external quote"));
+  assert.ok(spoofedFileHtml.includes("Confirm"));
+
+  // Server rejected mixed evidence (no resolvedKind) -> must NOT render spoofed url/quote OR Confirm button
+  const rejectedMixHtml = renderInspector({
+    toId: "doc-1",
+    targetLabel: "README",
+    evidence: mixedFileEv,
+    approvalBinding: {
+      sourceId: "doc-1",
+      sourceLocator: "file:repo|README.md|abc1234|1-1",
+      sourceDigest: srcDigest,
+    },
+  });
+  assert.ok(rejectedMixHtml.includes("README"));
+  assert.ok(!rejectedMixHtml.includes("https://evil.example/spec"));
+  assert.ok(!rejectedMixHtml.includes("Forged external quote"));
+  assert.ok(!rejectedMixHtml.includes("Confirm"));
+});
+
+test("rejects untrusted agent document/note as file-like source while allowing human/deterministic ones", async () => {
+  const bodyText = "Trusted doc content";
+  const digest = await sha256Hex(bodyText);
+  const textDigest = await fragmentTextDigest(bodyText);
+  const ev = { source: "repo", path: "docs/note.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+  const groundEv = { ...ev, digest };
+
+  const agentDoc = nodeRow("doc-agent", {
+    entityType: "document",
+    fillMode: "agent",
+    authorKind: "agent",
+    content: bodyText,
+    evidence: ev,
+  });
+  const plainUnownedNote = nodeRow("note-plain", {
+    entityType: "note",
+    text: bodyText,
+    evidence: ev,
+  });
+  const spoofedOwnerFlagAgent = nodeRow(
+    "doc-agent-flag",
+    { entityType: "document", fillMode: "agent", content: bodyText, evidence: ev },
+    { ownerCreated: true },
+  );
+  const humanDoc = nodeRow(
+    "doc-human",
+    { entityType: "document", title: bodyText, content: bodyText, evidence: ev },
+    { ownerCreated: true },
+  );
+  const approvedAgentDoc = nodeRow(
+    "doc-approved",
+    { entityType: "document", fillMode: "agent", version: 2, title: bodyText, content: bodyText, evidence: ev },
+    { ownerApproval: { version: 2, textDigest } },
+  );
+  const staleApprovedAgentDoc = nodeRow(
+    "doc-stale-approved",
+    { entityType: "document", fillMode: "agent", version: 3, title: bodyText, content: bodyText, evidence: ev },
+    { ownerApproval: { version: 2, textDigest } },
+  );
+
+  for (const untrusted of [agentDoc, plainUnownedNote, spoofedOwnerFlagAgent, staleApprovedAgentDoc]) {
+    assert.equal(await verifySourceRow(untrusted, groundEv), undefined);
+    assert.equal(await verifySourceForApproval(untrusted, groundEv), undefined);
+  }
+  assert.equal((await verifySourceRow(humanDoc, groundEv))?.kind, "file");
+  assert.equal((await verifySourceRow(approvedAgentDoc, groundEv))?.kind, "file");
+
+  // End-to-end via statement/src/sources.ts details()
+  await withTestGraph(async (g) => {
+    const scope = makeScope(ownerAudit);
+    const sig = new AbortController().signal;
+    const seed = await g.apply(
+      scope,
+      "seed-doc-trust",
+      [
+        {
+          kind: "node",
+          value: { id: "doc-human", entityType: "document", title: bodyText, content: bodyText, evidence: ev },
+        },
+        {
+          kind: "node",
+          value: {
+            id: "st-h",
+            entityType: "statement",
+            version: 1,
+            text: "From human doc",
+            acceptance: "proposed",
+            freshness: "fresh",
+          },
+        },
+        {
+          kind: "edge",
+          value: {
+            id: "e-h",
+            fromId: "st-h",
+            relationType: "grounded-in",
+            toId: "doc-human",
+            active: true,
+            evidence: groundEv,
+          },
+        },
+      ],
+      sig,
+    );
+    assert.equal(seed.outcome, "committed");
+    const access = {
+      graph: g,
+      scope,
+      signal: sig,
+      context: {
+        describeWorkspaceReads: (names: readonly string[]) => names.map((name) => ({ name })),
+      } as never,
+      now: () => EPOCH,
+    };
+    const [humanDetail] = await statementDetails(access, [
+      {
+        node: { id: "st-h", entityType: "statement", title: "From human doc", version: 1 },
+        edges: [
+          {
+            id: "e-h",
+            fromId: "st-h",
+            toId: "doc-human",
+            relationType: "grounded-in",
+            active: true,
+            evidence: groundEv,
+          },
+        ],
+      },
+    ] as never);
+    assert.equal((humanDetail?.outgoing[0] as Record<string, unknown>)["resolvedKind"], "file");
+
+    // Agent cannot create an ungrounded note and ground a statement on it in the same batch
+    const agentSelfGround = await g.apply(
+      makeScope(agentAudit),
+      "agent-self-note",
+      [
+        {
+          kind: "node",
+          value: {
+            id: "note-agent",
+            entityType: "note",
+            fillMode: "agent",
+            authorKind: "agent",
+            text: bodyText,
+            evidence: ev,
+          },
+        },
+        {
+          kind: "node",
+          value: {
+            id: "st-agent-note",
+            entityType: "statement",
+            version: 1,
+            authorKind: "agent",
+            text: bodyText,
+            acceptance: "proposed",
+            freshness: "fresh",
+          },
+        },
+        {
+          kind: "edge",
+          value: {
+            id: "e-an",
+            fromId: "st-agent-note",
+            relationType: "grounded-in",
+            toId: "note-agent",
+            active: true,
+            evidence: groundEv,
+          },
+        },
+      ],
+      sig,
+    );
+    assert.equal(agentSelfGround.outcome, "rolled_back");
+
+    // Even if a pre-existing unapproved agent note is already in graph storage,
+    // statement/src/sources.ts details() omits resolvedKind and approvalBinding for it.
+    const legacyRows = [
+      {
+        id: "node:note-legacy",
+        validFrom: EPOCH,
+        fact: {
+          kind: "node",
+          value: {
+            id: "note-legacy",
+            entityType: "note",
+            fillMode: "agent",
+            authorKind: "agent",
+            text: bodyText,
+            evidence: ev,
+          },
+        },
+      },
+      {
+        id: "node:st-legacy",
+        validFrom: EPOCH,
+        fact: {
+          kind: "node",
+          value: {
+            id: "st-legacy",
+            entityType: "statement",
+            version: 1,
+            text: "From legacy note",
+            acceptance: "proposed",
+            freshness: "fresh",
+          },
+        },
+      },
+      {
+        id: "edge:e-legacy",
+        validFrom: EPOCH,
+        fact: {
+          kind: "edge",
+          value: {
+            id: "e-legacy",
+            fromId: "st-legacy",
+            relationType: "grounded-in",
+            toId: "note-legacy",
+            active: true,
+            evidence: groundEv,
+          },
+        },
+      },
+    ];
+    const mockGraph = {
+      read: async (_sc: Scope, q: { ids?: readonly string[]; edgeEndpointId?: string }) => {
+        if (q.ids) return { items: legacyRows.filter((r) => q.ids?.includes(r.id)) };
+        if (q.edgeEndpointId) return { items: legacyRows.filter((r) => r.fact.kind === "edge") };
+        return { items: [] };
+      },
+    };
+    const [noteDetail] = await statementDetails({ ...access, graph: mockGraph as never }, [
+      {
+        node: { id: "st-legacy", entityType: "statement", title: "From legacy note", version: 1 },
+        edges: [
+          {
+            id: "e-legacy",
+            fromId: "st-legacy",
+            toId: "note-legacy",
+            relationType: "grounded-in",
+            active: true,
+            evidence: groundEv,
+          },
+        ],
+      },
+    ] as never);
+    assert.equal((noteDetail?.outgoing[0] as Record<string, unknown>)["approvalBinding"], undefined);
+    assert.equal((noteDetail?.outgoing[0] as Record<string, unknown>)["resolvedKind"], undefined);
+  });
 });

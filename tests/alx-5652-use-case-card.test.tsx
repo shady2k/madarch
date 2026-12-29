@@ -120,7 +120,13 @@ test("FragmentInspector renders calm section headings via ui.disclosure with col
     fragmentStatements: [
       {
         statement: { id: "st-1", fragmentField: "steps", fragmentStepId: "s2" },
-        grounds: [{ evidence: { path: "docs/spec.md", lineStart: 10, commitSha: "abc1234567" } }],
+        grounds: [
+          {
+            resolvedKind: "file",
+            resolvedEvidence: { path: "docs/spec.md", lineStart: 10, commitSha: "abc1234567" },
+            evidence: { path: "docs/spec.md", lineStart: 10, commitSha: "abc1234567" },
+          },
+        ],
         references: [{ ref: { entityKind: "doc.role", id: "r1" }, label: "Оператор", role: true }],
       },
     ],
