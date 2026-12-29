@@ -84,9 +84,6 @@
   "archify-self-relations-notice": "Archify ERD не поддерживает самосвязи, поэтому они не показаны на схеме: {{relations}}. Для просмотра всех связей переключитесь на Mermaid.",
   "dependency-diagram": "Диаграмма зависимостей типов",
   "dependency-summary": "{{kinds}} · {{links}} · {{layers}}",
-  "dependency-prev": "Назад",
-  "dependency-next": "Далее",
-  "dependency-page": "{{current}} / {{total}}",
   "dependency-kinds_one": "{{count}} тип",
   "dependency-kinds_few": "{{count}} типа",
   "dependency-kinds_many": "{{count}} типов",
@@ -98,5 +95,11 @@
   "dependency-layers_one": "{{count}} слой",
   "dependency-layers_few": "{{count}} слоя",
   "dependency-layers_many": "{{count}} слоёв",
-  "dependency-layers_other": "{{count}} слоя"
+  "dependency-layers_other": "{{count}} слоя",
+  "view-mode-label": "Режим отображения каталога",
+  "view-list": "Список",
+  "view-schema": "Схема",
+  "dependency-loading": "Загрузка диаграммы зависимостей…",
+  "dependency-load-failed": "Не удалось построить диаграмму зависимостей типов.",
+  "dependency-empty": "Для выбранной области нет зависимостей между типами."
 }

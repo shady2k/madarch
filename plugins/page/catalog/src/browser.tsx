@@ -117,24 +117,27 @@ function CatalogNavigationSlot(props: CatalogWorkspaceProps): ReactElement {
 }
 
 function CatalogDirectorySlot(props: CatalogWorkspaceProps): ReactElement {
-  return (
-    <>
-      <CatalogDirectory
-        context={props.context}
-        entries={props.entries}
-        plugins={props.plugins}
-        admin={props.admin}
-        onInspect={props.onInspect}
-        update={props.update}
-      />
+  if (props.state.viewMode === "schema") {
+    return (
       <CatalogDependencySection
         context={props.context}
         entries={props.entries}
         allEntries={props.allEntries}
         scopeLabel={props.state.areaTitle}
-        scopeKey={`${props.state.areaId}|${props.state.selected}|${props.state.query}`}
+        scopeKey={props.state.areaId}
+        onInspect={props.onInspect}
       />
-    </>
+    );
+  }
+  return (
+    <CatalogDirectory
+      context={props.context}
+      entries={props.entries}
+      plugins={props.plugins}
+      admin={props.admin}
+      onInspect={props.onInspect}
+      update={props.update}
+    />
   );
 }
 

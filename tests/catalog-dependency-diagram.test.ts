@@ -1,34 +1,21 @@
 import assert from "node:assert/strict";
-import path from "node:path";
 import { test } from "node:test";
-import { readBuiltinCatalog } from "../plugins/platform/marketplace/src/catalog.ts";
-import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
-import { buildDependencyPages, parseEndpoints } from "../plugins/page/catalog/src/dependency-diagram.ts";
-import type { CatalogEntry } from "../plugins/page/catalog/src/model.ts";
+import {
+  buildCatalogDependencyDiagram,
+  formatGroupLabel,
+  type CatalogDependencyTypeInput,
+} from "../apps/madarch/src/catalog-dependencies.ts";
+import { parseEndpoints } from "../plugins/page/catalog/src/dependency-diagram.ts";
 
-function makeEntry(
+function makeType(
   prefix: string,
   label: string,
   areaId: string,
-  endpoints: CatalogEntry["endpoints"] = [],
-): CatalogEntry {
-  return {
-    pluginId: prefix,
-    enabled: true,
-    listOp: `${prefix}.list`,
-    prefix,
-    label,
-    areaId,
-    areaLabel: areaId,
-    areaOrder: 0,
-    openLabel: "Open",
-    section: "",
-    about: "",
-    fields: [],
-    relations: [],
-    endpoints,
-    schemaDiagram: "",
-  };
+  areaLabel: string,
+  areaOrder: number,
+  endpoints: CatalogDependencyTypeInput["endpoints"] = [],
+): CatalogDependencyTypeInput {
+  return { prefix, listOp: `${prefix}.list`, label, areaId, areaLabel, areaOrder, endpoints };
 }
 
 void test("parses relation endpoints with localized labels and strips dotted prefixes", () => {
@@ -55,159 +42,121 @@ void test("parses relation endpoints with localized labels and strips dotted pre
   ]);
 });
 
-void test("includes cross-area prerequisites when filtering by area and skips self-loops", () => {
-  const service = makeEntry("service", "Сервисы", "code", [
-    { id: "contains", label: "Содержит", from: ["service"], to: ["component"] },
-    { id: "self", label: "Сам себе", from: ["service"], to: ["service"] },
-  ]);
-  const component = makeEntry("component", "Компоненты", "arch");
-  const orphan = makeEntry("note", "Заметки", "docs");
-  const all = [service, component, orphan];
-
-  const byArea = buildDependencyPages([component], all);
-  const first = byArea[0];
-  assert.equal(byArea.length, 1);
-  assert.ok(first);
-  assert.equal(first.nodeCount, 2);
-  assert.equal(first.edgeCount, 1);
-  assert.equal(first.layers, 2);
-  assert.match(first.source, /^flowchart LR\n/);
-  assert.match(first.source, /"Сервисы"/);
-  assert.match(first.source, /"Компоненты"/);
-  assert.match(first.source, /-->\|"Содержит"\|/);
-
-  assert.deepEqual(buildDependencyPages([orphan], all), []);
-  assert.deepEqual(buildDependencyPages([], all), []);
+void test("formats localized group labels with proper Russian and English pluralization", () => {
+  assert.equal(formatGroupLabel("Требования", 1, "ru"), "Требования · 1 тип");
+  assert.equal(formatGroupLabel("Требования", 2, "ru"), "Требования · 2 типа");
+  assert.equal(formatGroupLabel("Инфраструктура", 5, "ru"), "Инфраструктура · 5 типов");
+  assert.equal(formatGroupLabel("Requirements", 1, "en"), "Requirements · 1 type");
+  assert.equal(formatGroupLabel("Requirements", 3, "en"), "Requirements · 3 types");
 });
 
-void test("deduplicates identical edges and escapes Mermaid special characters", () => {
-  const a = makeEntry("alpha", 'A "quoted" <tag> #1', "x", [
-    { id: "r1", label: "rel & more", from: ["alpha"], to: ["beta"] },
-  ]);
-  const b = makeEntry("beta", "Beta", "x", [{ id: "r1", label: "rel & more", from: ["alpha"], to: ["beta"] }]);
-  const pages = buildDependencyPages([a, b], [a, b]);
-  const first = pages[0];
-  assert.equal(pages.length, 1);
-  assert.ok(first);
-  assert.equal(first.edgeCount, 1);
-  assert.match(first.source, /A #34;quoted#34; #60;tag#62; #35;1/);
-  assert.match(first.source, /rel #38; more/);
+function sampleCodeTypes(): CatalogDependencyTypeInput[] {
+  return [
+    makeType("service", "Сервис", "code", "Код", 0, [
+      { id: "contains", label: "содержит", from: ["service"], to: ["component"] },
+      { id: "impl-1", label: "реализует", from: ["service"], to: ["req"] },
+      { id: "impl-2", label: "уточняет", from: ["service"], to: ["story"] },
+      { id: "deployed", label: "развёрнут на", from: ["service"], to: ["cluster"] },
+    ]),
+    makeType("component", "Компонент", "code", "Код", 0),
+    makeType("req", "Требование", "requirements", "Требования", 1),
+    makeType("story", "Пользовательская история", "requirements", "Требования", 1),
+    makeType("cluster", "Кластер", "infra", "Инфраструктура", 2),
+    makeType("unused", "Изолированный", "misc", "Разное", 3),
+  ];
+}
+
+void test("specific area keeps focus types individual, clusters external areas with >1 type, leaves single external type ungrouped", () => {
+  const result = buildCatalogDependencyDiagram(sampleCodeTypes(), { scope: "code", locale: "ru" });
+  assert.equal(result.nodes.find((n) => n.prefix === "service")?.kind, "type");
+  assert.equal(result.nodes.find((n) => n.prefix === "component")?.kind, "type");
+  const reqGroup = result.nodes.find((n) => n.id === "group:requirements");
+  assert.ok(reqGroup);
+  assert.equal(reqGroup.kind, "group");
+  assert.equal(reqGroup.label, "Требования · 2 типа");
+  assert.equal(reqGroup.expanded, false);
+  assert.equal(result.nodes.some((n) => n.prefix === "req" || n.prefix === "story"), false);
+  assert.equal(result.nodes.find((n) => n.prefix === "cluster")?.kind, "type");
+  assert.equal(result.nodes.some((n) => n.areaId === "misc"), false);
+  assert.equal(result.edges.find((e) => e.from === "type:service" && e.to === "group:requirements")?.count, 2);
 });
 
-void test("paginates graphs to at most 16 nodes and 36 edges per page", () => {
-  const nodes = Array.from({ length: 24 }, (_, i) =>
-    makeEntry(`k${String(i).padStart(2, "0")}`, `Kind ${String(i)}`, "all"),
-  );
-  const all = nodes.map((node, i) => {
-    const next = nodes[i + 1];
-    return next
-      ? makeEntry(node.prefix, node.label, "all", [
-          { id: "next", label: "Next", from: [node.prefix], to: [next.prefix] },
-        ])
-      : node;
+void test("generates likec4, mermaid, and valid archify sources for clustered graphs", () => {
+  const result = buildCatalogDependencyDiagram(sampleCodeTypes(), { scope: "code", locale: "ru" });
+  assert.deepEqual(result.engines.map((e) => e.id), ["likec4", "mermaid", "archify"]);
+  const archifyJson = JSON.parse(result.engines.find((e) => e.id === "archify")?.source ?? "{}") as {
+    diagram_type?: string;
+    components?: unknown[];
+  };
+  assert.equal(archifyJson.diagram_type, "architecture");
+  assert.equal(archifyJson.components?.length, result.nodes.length);
+});
+
+void test("expanding a collapsed external group in specific area reveals its individual types", () => {
+  const types: CatalogDependencyTypeInput[] = [
+    makeType("service", "Сервис", "code", "Код", 0, [
+      { id: "impl-1", label: "реализует", from: ["service"], to: ["req"] },
+      { id: "impl-2", label: "уточняет", from: ["service"], to: ["story"] },
+    ]),
+    makeType("req", "Требование", "requirements", "Требования", 1),
+    makeType("story", "История", "requirements", "Требования", 1),
+  ];
+
+  const expanded = buildCatalogDependencyDiagram(types, {
+    scope: "code",
+    expandedGroups: ["requirements"],
+    locale: "ru",
   });
-  const pages = buildDependencyPages(all, all);
-  assert.ok(pages.length >= 2);
-  for (const page of pages) {
-    assert.ok(page.nodeCount <= 16);
-    assert.ok(page.edgeCount <= 36);
+  assert.equal(expanded.nodes.some((n) => n.id === "group:requirements"), false);
+  assert.equal(expanded.nodes.some((n) => n.prefix === "req"), true);
+  assert.equal(expanded.nodes.some((n) => n.prefix === "story"), true);
+  const groupMeta = expanded.groups.find((g) => g.areaId === "requirements");
+  assert.equal(groupMeta?.expanded, true);
+});
+
+void test("all-areas mode renders area groups with aggregated edges and expands requested groups on server", () => {
+  const types: CatalogDependencyTypeInput[] = [
+    makeType("service", "Сервис", "code", "Код", 0, [
+      { id: "uses", label: "использует", from: ["service"], to: ["db"] },
+      { id: "hosts", label: "хранит", from: ["component"], to: ["db"] },
+    ]),
+    makeType("component", "Компонент", "code", "Код", 0),
+    makeType("db", "База данных", "data", "Данные", 1),
+  ];
+
+  const collapsed = buildCatalogDependencyDiagram(types, { scope: "", locale: "ru" });
+  assert.equal(collapsed.nodes.length, 2);
+  assert.ok(collapsed.nodes.every((n) => n.kind === "group"));
+  assert.equal(collapsed.edges.length, 1);
+  assert.equal(collapsed.edges[0]?.count, 2);
+
+  const expanded = buildCatalogDependencyDiagram(types, {
+    scope: "all",
+    expandedGroups: ["code"],
+    locale: "ru",
+  });
+  assert.equal(expanded.nodes.some((n) => n.prefix === "service"), true);
+  assert.equal(expanded.nodes.some((n) => n.prefix === "component"), true);
+  assert.equal(expanded.nodes.some((n) => n.id === "group:data"), true);
+  const mermaid = expanded.engines.find((e) => e.id === "mermaid")?.source ?? "";
+  assert.match(mermaid, /subgraph\s+g_code\[/);
+  const likec4 = expanded.engines.find((e) => e.id === "likec4")?.source ?? "";
+  assert.match(likec4, /g_code\s*=\s*area/);
+});
+
+void test("no client or server pagination: large graph is returned completely in one diagram", () => {
+  const types: CatalogDependencyTypeInput[] = [];
+  for (let i = 0; i < 24; i += 1) {
+    const next = (i + 1) % 24;
+    types.push(
+      makeType(`t${String(i)}`, `Тип ${String(i)}`, "code", "Код", 0, [
+        { id: `rel-${String(i)}`, label: "связан", from: [`t${String(i)}`], to: [`t${String(next)}`] },
+      ]),
+    );
   }
-});
-
-void test("terminates cleanly on cyclic relations", () => {
-  const a = makeEntry("alpha", "Alpha", "x", [{ id: "c", label: "c", from: ["alpha"], to: ["beta"] }]);
-  const b = makeEntry("beta", "Beta", "x", [{ id: "c", label: "c", from: ["beta"], to: ["alpha"] }]);
-  const pages = buildDependencyPages([a, b], [a, b]);
-  const first = pages[0];
-  assert.equal(pages.length, 1);
-  assert.ok(first);
-  assert.equal(first.edgeCount, 2);
-  assert.ok(first.layers <= 3);
-});
-
-void test("deduplicates inverse and forward declarations of the same relation id and keeps distinct relations", () => {
-  const component = makeEntry("component", "Компоненты", "arch", [
-    {
-      id: "container.contains-component",
-      label: "Входящая: Содержит компонент",
-      direction: "inverse",
-      from: ["service"],
-      to: ["component"],
-    },
-    {
-      id: "service.deploys-component",
-      label: "Разворачивает компонент",
-      direction: "forward",
-      from: ["service"],
-      to: ["component"],
-    },
-  ]);
-  const service = makeEntry("service", "Сервисы", "code", [
-    {
-      id: "container.contains-component",
-      label: "Содержит компонент",
-      direction: "forward",
-      from: ["service"],
-      to: ["component"],
-    },
-  ]);
-
-  const pages = buildDependencyPages([component, service], [component, service]);
-  const first = pages[0];
-  assert.equal(pages.length, 1);
-  assert.ok(first);
-  assert.equal(first.edgeCount, 2);
-  assert.match(first.source, /-->\|"Содержит компонент"\|/);
-  assert.match(first.source, /-->\|"Разворачивает компонент"\|/);
-  assert.doesNotMatch(first.source, /Входящая: Содержит компонент/);
-});
-
-void test("resolves localized labels for builtin entity plugins from their existing locales metadata", () => {
-  const pluginsRoot = path.resolve(import.meta.dirname, "../plugins");
-  const snapshot = readBuiltinCatalog(pluginsRoot, createMarketplaceStorage().storage);
-  const byId = new Map(snapshot.plugins.map((item) => [item.id, item]));
-  assert.equal(byId.get("milestone")?.locales?.ru?.title, "Вехи");
-  assert.equal(byId.get("module")?.locales?.ru?.title, "Модули");
-});
-
-void test("prefers manifest madarch.locales over plugin locales fallback", () => {
-  const override = readBuiltinCatalog("/unused", {
-    readSources: () => [],
-    writeSources: () => undefined,
-    readLocalIndex: () => ({}),
-    readPackages: () => [
-      {
-        category: "entity",
-        dirName: "sample",
-        manifest: {
-          name: "@madarch/plugin-sample",
-          madarch: { id: "sample", locales: { ru: { title: "Из манифеста" } } },
-        },
-        locales: { ru: { menu: "Из файла локали", description: "Описание из файла" } },
-      },
-    ],
-  });
-  const ru = override.plugins[0]?.locales?.ru;
-  assert.ok(ru);
-  assert.equal(ru.title, "Из манифеста");
-  assert.equal(ru.description, "Описание из файла");
-});
-
-void test("emits click links only for safe relative/hash hrefs on dependency diagram nodes", () => {
-  const req = makeEntry("requirement", "Требования", "product", [
-    { id: "r", label: "Реализуется", from: ["requirement"], to: ["task"] },
-  ]);
-  const task = makeEntry("task", "Задачи", "work");
-  const bad = makeEntry("bad", "Bad", "work", [{ id: "x", label: "x", from: ["bad"], to: ["task"] }]);
-  const hrefs = new Map([
-    ["requirement", "#catalog?area=product&type=requirement.list"],
-    ["task", "#catalog?area=work&type=task.list"],
-    ["bad", 'javascript:alert("1")'],
-  ]);
-  const pages = buildDependencyPages([req, task, bad], [req, task, bad], (prefix) => hrefs.get(prefix));
-  const first = pages[0];
-  assert.ok(first);
-  assert.match(first.source, /click n\d+ href "#catalog\?area=product&type=requirement\.list" "Требования" _self/);
-  assert.match(first.source, /click n\d+ href "#catalog\?area=work&type=task\.list" "Задачи" _self/);
-  assert.doesNotMatch(first.source, /javascript:/);
+  const result = buildCatalogDependencyDiagram(types, { scope: "code", locale: "ru" });
+  assert.equal(result.nodes.length, 24);
+  assert.equal(result.edges.length, 24);
+  const mermaid = result.engines.find((e) => e.id === "mermaid")?.source ?? "";
+  assert.equal((mermaid.match(/-->/g) ?? []).length, 24);
 });

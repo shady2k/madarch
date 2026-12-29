@@ -18,6 +18,7 @@ import { operations, type Operations } from "@madarch/contract-operations";
 import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
+import { catalogDependenciesGrants, createCatalogDependenciesPlugin } from "./catalog-dependencies.ts";
 import { collectPrebuiltUi, webForServe } from "./web.ts";
 import { builtinCatalogOption } from "./catalog-macro.ts" with { type: "macro" };
 import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
@@ -186,10 +187,8 @@ export function compose(host: Host, pgUrl: string | undefined, serve: boolean, g
   const runtime = buildRuntimeWiring(host, graphMode, serve, runtimeOptions);
   const { g, start, opProvides } = runtime;
   const extra = optionalWiring(host, pgUrl, process.env, (id) => runtime.pluginEnabled(id, "webhooks"));
-  const plugins = runtimePlugins(runtime, extra, serve, pgUrl);
-  const web = composeWeb(serve, getKernel, host, runtime.composition, Boolean(pgUrl), () =>
-    start.workspace.template(host.current().workspaceId),
-  );
+  const plugins = [...runtimePlugins(runtime, extra, serve, pgUrl), createCatalogDependenciesPlugin(() => runtime.composition.web.activeTemplate(start.workspace.template(host.current().workspaceId)))];
+  const web = composeWeb(serve, getKernel, host, runtime.composition, Boolean(pgUrl), () => start.workspace.template(host.current().workspaceId));
   const kernel = createKernel({
     plugins: [...plugins, ...(web?.plugins ?? [])],
     interceptServiceCall: runtime.validator.interceptServiceCall,
@@ -201,6 +200,7 @@ export function compose(host: Host, pgUrl: string | undefined, serve: boolean, g
       ...start.grants,
       ...web?.grants,
       ...rendererGrants,
+      ...catalogDependenciesGrants,
       ...(serve ? { mcp: { read: [], provide: [mcp] } } : {}),
       operations: {
         read: [...g.opReads, ...start.opReads, ...(runtimeOptions.authProvider ? [authOperations] : [])],

@@ -201,6 +201,30 @@ export function CatalogStatusTabs({
   );
 }
 
+export function CatalogViewModeTabs({
+  context,
+  state,
+}: {
+  readonly context: UiComponentContext;
+  readonly state: CatalogState;
+}): ReactElement {
+  const Tabs = context.component<UiTabsProps>("ui.tabs");
+  return (
+    <Tabs
+      label={t("view-mode-label")}
+      data-testid="catalog-view-mode"
+      activeId={state.viewMode}
+      items={[
+        { id: "list", label: t("view-list") },
+        { id: "schema", label: t("view-schema") },
+      ]}
+      onSelect={(value) => {
+        if (value === "list" || value === "schema") state.setViewMode(value);
+      }}
+    />
+  );
+}
+
 export function CatalogToolbar({
   context,
   state,
@@ -214,7 +238,10 @@ export function CatalogToolbar({
         <CatalogSearch context={context} state={state} />
         <CatalogSummary context={context} summary={formatAreaCounts(state.visible)} />
       </div>
-      <CatalogStatusTabs context={context} state={state} />
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <CatalogViewModeTabs context={context} state={state} />
+        <CatalogStatusTabs context={context} state={state} />
+      </div>
     </div>
   );
 }
