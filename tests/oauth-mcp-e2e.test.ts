@@ -28,6 +28,7 @@ const taskOperations: OperationSpec[] = [
   {
     name: "task.list",
     description: "List tasks",
+    locales: { en: { title: "List tasks" }, ru: { title: "Список задач" } },
     mode: "read",
     permission: "task.read",
     entityKind: "work.task",

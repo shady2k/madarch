@@ -11,7 +11,8 @@
     "@madarch/contract-operation-receipt": "workspace:*",
     "@madarch/operation-spec": "workspace:*",
     "@madarch/operation-scope": "workspace:*",
-    "@madarch/contract-audit": "workspace:*"
+    "@madarch/contract-audit": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
   },
   "madarch": {
     "id": "operations"

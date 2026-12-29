@@ -89,6 +89,7 @@ function echoPlugin(): Plugin {
       {
         name: "echo.read",
         description: "Echo text",
+        locales: { en: { title: "Echo text" }, ru: { title: "Эхо текста" } },
         permission: "echo.read",
         mode: "read",
         inputSchema: {
@@ -165,6 +166,7 @@ void test("CLI runs arbitrary provider strictly through operations and handles e
         name: "echo.read",
         owner: "echo",
         description: "Echo text",
+        locales: { en: { title: "Echo text" }, ru: { title: "Эхо текста" } },
         mode: "read",
         inputSchema: {
           type: "object",

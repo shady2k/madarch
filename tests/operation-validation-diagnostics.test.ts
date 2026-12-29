@@ -179,6 +179,7 @@ function validationProvider(token: ServiceToken<OperationProvider>, onCall: () =
       {
         name: "use-case.create",
         description: "Create use case",
+        locales: { en: { title: "Create use case" }, ru: { title: "Создать сценарий" } },
         permission: "use-case.create",
         mode: "write",
         inputSchema: createUseCase,

@@ -168,6 +168,7 @@ function makeBoomKernel() {
           {
             name: "boom.read",
             description: "Fails internally",
+            locales: { en: { title: "Failing read" }, ru: { title: "Ошибочное чтение" } },
             permission: "graph.read",
             mode: "read",
             inputSchema: { type: "object", additionalProperties: false },

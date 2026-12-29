@@ -107,6 +107,21 @@ test("requires en/ru title locales in operation metadata (negative fixture)", ()
   expect(scan(valid.replace("Запуск примера", "sample.run"))).toEqual(["i18n/missing-operation-locales"]);
 });
 
+test("requires en/ru title locales in apps/ operation metadata (negative fixture)", () => {
+  const root = mkdtempSync(join(tmpdir(), "madarch-i18n-app-"));
+  try {
+    const dir = join(root, "apps/madarch/src");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "example.ts"),
+      `export const op = { name: "app.preview", description: "Preview", permission: "diagram.read", handler: async () => ({}) };`,
+    );
+    expect(runI18n(root).map(({ rule }) => rule)).toContain("i18n/missing-operation-locales");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("requires every entity label in both owner dictionaries, including keys missing from both", () => {
   const source = `export const schema = {
     fields: { authoredBy: { type: "text" }, status: { enum: ["proposed"] } },
