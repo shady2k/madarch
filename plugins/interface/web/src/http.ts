@@ -292,7 +292,7 @@ function read(
   if (url.pathname === "/web.css") return themeAsset(ui, url, production);
   if (url.pathname.startsWith("/ui/")) return uiAsset(ui, `${url.pathname}${url.search}`);
   if (url.pathname === "/workspace.js")
-    return workspaceModule(ui.workspaceItems, host, hasLocalization, mutableHeaders, url.search, production);
+    return workspaceModule(ui.workspaceItems, host, hasLocalization, mutableHeaders, url.search);
   if (url.pathname === localizationAssetPath && !hasLocalization()) return error("Not found", 404);
   if (url.pathname === "/api/locales") return localeOverlay(host.localeOverlay, headers);
   if (url.pathname === "/api/ui") return uiList(ui);
