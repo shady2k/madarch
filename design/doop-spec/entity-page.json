@@ -17,7 +17,7 @@
           "name": "Участник получает доступ к пространству.",
           "role": "button",
           "prefix": true,
-          "selector": "[data-groundable-field='goal'] > button",
+          "selector": "[data-groundable-field='goal'] button:has-text('Участник получает доступ к пространству.')",
           "waitFor": "[data-region='fragment-inspector'] [data-verification-status]"
         }
       ],
@@ -33,7 +33,7 @@
           "name": "Проверяет доступ.",
           "role": "button",
           "prefix": true,
-          "selector": "[data-groundable-field='summary'] > button",
+          "selector": "[data-groundable-field='summary'] button:has-text('Проверяет доступ.')",
           "waitFor": "[data-region='fragment-inspector'] [data-verification-status]"
         }
       ]

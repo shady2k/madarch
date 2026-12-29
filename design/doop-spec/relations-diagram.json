@@ -11,32 +11,38 @@
           "name": "Движок схемы:",
           "role": "button",
           "prefix": true,
-          "optional": true
+          "optional": true,
+          "selector": "[data-testid='diagram-engine-menu']:visible"
         },
         {
           "name": "LikeC4",
-          "waitFor": ".dg-zoom-box svg"
+          "waitFor": ".dg-zoom-box svg",
+          "selector": "[data-testid='diagram-engine-switch-likec4']:visible, [data-testid='diagram-engine-menu-likec4']:visible"
         },
         {
           "name": "Движок схемы:",
           "role": "button",
           "prefix": true,
-          "optional": true
+          "optional": true,
+          "selector": "[data-testid='diagram-engine-menu']:visible"
         },
         {
           "name": "Mermaid",
-          "waitFor": ".dg-zoom-box svg"
+          "waitFor": ".dg-zoom-box svg",
+          "selector": "[data-testid='diagram-engine-switch-mermaid']:visible, [data-testid='diagram-engine-menu-mermaid']:visible"
         },
         {
           "name": "Движок схемы:",
           "role": "button",
           "prefix": true,
-          "optional": true
+          "optional": true,
+          "selector": "[data-testid='diagram-engine-menu']:visible"
         },
         {
           "name": "Archify",
           "waitFor": "svg:has(path, text, polygon, rect)",
-          "withinFrame": "iframe[title='Archify']"
+          "withinFrame": "iframe[title='Archify']",
+          "selector": "[data-testid='diagram-engine-switch-archify']:visible, [data-testid='diagram-engine-menu-archify']:visible"
         }
       ],
       "ready": "[data-around-group][data-around-count='2']"

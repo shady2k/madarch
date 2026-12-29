@@ -29,8 +29,7 @@ async function click(page: Page, action: Action) {
   const byLabel = action.role
     ? page.getByRole(action.role, { name: action.name, exact: !action.prefix })
     : page.getByText(action.name, { exact: !action.prefix });
-  const locator = action.selector ? page.locator(action.selector) : byLabel;
-  const visible = locator.and(page.locator(":visible"));
+  const visible = action.selector ? page.locator(action.selector) : byLabel.and(page.locator(":visible"));
   if (action.optional && !(await visible.count())) return;
   await visible.click();
   if (action.waitFor) {
@@ -129,7 +128,6 @@ async function fixtureContext(browser: Browser, suite: Suite, fixture: Fixture, 
     viewport: mode.viewport,
     colorScheme: mode.theme,
     locale: "ru-RU",
-    serviceWorkers: "block",
   });
   try {
     await context.route("**/*", (route) =>

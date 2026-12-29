@@ -262,7 +262,7 @@
             "name": "Участник получает доступ к пространству.",
             "role": "button",
             "prefix": true,
-            "selector": "[data-groundable-field='goal'] > button",
+            "selector": "[data-groundable-field='goal'] button:has-text('Участник получает доступ к пространству.')",
             "waitFor": "[data-region='fragment-inspector'] [data-verification-status]"
           }
         ],
@@ -278,7 +278,7 @@
             "name": "Проверяет доступ.",
             "role": "button",
             "prefix": true,
-            "selector": "[data-groundable-field='summary'] > button",
+            "selector": "[data-groundable-field='summary'] button:has-text('Проверяет доступ.')",
             "waitFor": "[data-region='fragment-inspector'] [data-verification-status]"
           }
         ]
@@ -593,32 +593,38 @@
             "name": "Движок схемы:",
             "role": "button",
             "prefix": true,
-            "optional": true
+            "optional": true,
+            "selector": "[data-testid='diagram-engine-menu']:visible"
           },
           {
             "name": "LikeC4",
-            "waitFor": ".dg-zoom-box svg"
+            "waitFor": ".dg-zoom-box svg",
+            "selector": "[data-testid='diagram-engine-switch-likec4']:visible, [data-testid='diagram-engine-menu-likec4']:visible"
           },
           {
             "name": "Движок схемы:",
             "role": "button",
             "prefix": true,
-            "optional": true
+            "optional": true,
+            "selector": "[data-testid='diagram-engine-menu']:visible"
           },
           {
             "name": "Mermaid",
-            "waitFor": ".dg-zoom-box svg"
+            "waitFor": ".dg-zoom-box svg",
+            "selector": "[data-testid='diagram-engine-switch-mermaid']:visible, [data-testid='diagram-engine-menu-mermaid']:visible"
           },
           {
             "name": "Движок схемы:",
             "role": "button",
             "prefix": true,
-            "optional": true
+            "optional": true,
+            "selector": "[data-testid='diagram-engine-menu']:visible"
           },
           {
             "name": "Archify",
             "waitFor": "svg:has(path, text, polygon, rect)",
-            "withinFrame": "iframe[title='Archify']"
+            "withinFrame": "iframe[title='Archify']",
+            "selector": "[data-testid='diagram-engine-switch-archify']:visible, [data-testid='diagram-engine-menu-archify']:visible"
           }
         ],
         "ready": "[data-around-group][data-around-count='2']"
