@@ -50,6 +50,7 @@ const LAYOUT_MATRIX: readonly LayoutCase[] = [
   { name: "auto-brand", mode: "auto", brand: SUPPORTED_BRAND },
   { name: "manual-default-no-brand", mode: "manual" },
   { name: "manual-default-brand", mode: "manual", brand: SUPPORTED_BRAND },
+  { name: "explicit-20x64", mode: "manual", size: [20, 64] },
   { name: "explicit-80x64", mode: "manual", size: [80, 64] },
   { name: "explicit-120x64", mode: "manual", size: [120, 64] },
   { name: "explicit-120x64-brand", mode: "manual", size: [120, 64], brand: SUPPORTED_BRAND },
@@ -58,6 +59,35 @@ const LAYOUT_MATRIX: readonly LayoutCase[] = [
   { name: "explicit-256x64", mode: "manual", size: [256, 64] },
   { name: "explicit-256x64-brand", mode: "manual", size: [256, 64], brand: SUPPORTED_BRAND },
 ];
+
+const NARROW_DOC: Record<string, unknown> = {
+  schema_version: 1,
+  diagram_type: "architecture",
+  meta: { title: "Narrow widths", subtitle: "4 nodes", locale: "ru", output: "diagram.html" },
+  components: [
+    { id: "w10", type: "backend", label: "A", sublabel: "abcdefghij", tag: "tag123456", pos: [0, 0], size: [10, 64] },
+    { id: "w12", type: "backend", label: "AB", sublabel: "abcdefghij", tag: "日本語", pos: [80, 0], size: [12, 64] },
+    {
+      id: "w20",
+      type: "backend",
+      label: "A",
+      sublabel: "long_ascii_sublabel",
+      tag: "long_tag_value",
+      pos: [160, 0],
+      size: [20, 64],
+    },
+    {
+      id: "w20_cjk",
+      type: "backend",
+      label: "日本語テスト",
+      sublabel: "日本語テスト",
+      tag: "架构文档",
+      pos: [240, 0],
+      size: [20, 64],
+    },
+  ],
+  connections: [],
+};
 
 test("ADR-0008 long title and wiki path render via buildAroundArchify + renderArchifyDocument", async () => {
   const source = buildAroundArchify(ADR_0008_TITLE, "ADR-0008", [
@@ -117,6 +147,34 @@ test("defensive normalizer prevents component-label/sublabel/tag overflow for ra
   assert.ok(archifyTextUnits(second.tag ?? "") <= AUTO_COMPONENT_MAX_SUBLABEL_UNITS);
 
   const rendered = await renderArchifyDocument(rawDoc, { timeoutMs: 15_000 });
+  assert.match(rendered.svg ?? "", /<svg\b/);
+});
+
+function assertFieldUnits(
+  byId: ReadonlyMap<string, { id: string; label: string; sublabel?: string; tag?: string }>,
+  id: string,
+  field: "label" | "sublabel" | "tag",
+  maxUnits: number,
+): void {
+  const value = byId.get(id)?.[field] ?? "";
+  assert.ok(archifyTextUnits(value) <= maxUnits, `${id}.${field} exceeded ${String(maxUnits)} units: ${value}`);
+}
+
+test("narrow explicit components fit label/sublabel/tag strictly within available width", async () => {
+  const normalized = normalizeArchifyDocument(NARROW_DOC) as {
+    components: Array<{ id: string; label: string; sublabel?: string; tag?: string }>;
+  };
+  const byId = new Map(normalized.components.map((c) => [c.id, c]));
+  assert.equal(byId.get("w10")?.sublabel, undefined);
+  assert.equal(byId.get("w10")?.tag, undefined);
+  assertFieldUnits(byId, "w12", "sublabel", 1);
+  assertFieldUnits(byId, "w12", "tag", 1);
+  assertFieldUnits(byId, "w20", "sublabel", 3);
+  assertFieldUnits(byId, "w20", "tag", 3);
+  assertFieldUnits(byId, "w20_cjk", "label", 4);
+  assertFieldUnits(byId, "w20_cjk", "sublabel", 3);
+
+  const rendered = await renderArchifyDocument(NARROW_DOC, { timeoutMs: 15_000 });
   assert.match(rendered.svg ?? "", /<svg\b/);
 });
 
@@ -224,20 +282,45 @@ test("buildArchitectureDocument fits long labels, sublabels, and fullwidth text 
   assert.match(rendered.svg ?? "", /<svg\b/);
 });
 
-test("truncateArchifyText preserves short labels, handles maxUnits=1, and respects fullwidth text units", () => {
+test("truncateArchifyText preserves short labels, handles maxUnits<=1, and respects fullwidth text units", () => {
   assert.equal(truncateArchifyText(ADR_0008_PATH, 46), ADR_0008_PATH);
   assert.equal(truncateArchifyText("", 46), "");
+  assert.equal(truncateArchifyText("abcdef", 0), "");
   assert.equal(truncateArchifyText("abcdef", 1), "…");
   assert.ok(archifyTextUnits(truncateArchifyText("abcdef", 1)) <= 1);
+  assert.equal(truncateArchifyText("abcdefghij", 3), "ab…");
   const cjk = truncateArchifyText("日本語テスト長いラベル文字列あいうえおかきくけこさしすせそ", 20);
   assert.ok(cjk.endsWith("…"));
   assert.ok(archifyTextUnits(cjk) <= 20);
 });
 
-test("archify-normalize gate passes on repo and flags bypass fixtures", () => {
+const UNUSED_NORMALIZE_ENGINE = [
+  'import { writeFileSync } from "node:fs";',
+  'import { join } from "node:path";',
+  'import { normalizeArchifyDocument } from "./normalize.ts";',
+  "export function run(folder: string, document: Record<string, unknown>) {",
+  '  const input = join(folder, "document.json");',
+  "  normalizeArchifyDocument(document);",
+  "  writeFileSync(input, JSON.stringify(document));",
+  "}",
+  "",
+].join("\n");
+
+const ALIASED_NORMALIZE_ENGINE = [
+  'import { writeFileSync } from "node:fs";',
+  'import { join } from "node:path";',
+  'import { normalizeArchifyDocument } from "./normalize.ts";',
+  "export function run(folder: string, document: Record<string, unknown>) {",
+  '  const input = join(folder, "document.json");',
+  "  const normalized = normalizeArchifyDocument(document);",
+  "  writeFileSync(input, JSON.stringify(normalized));",
+  "}",
+  "",
+].join("\n");
+
+test("archify-normalize gate passes on repo and flags unused-result and vendor bypass fixtures", () => {
   const root = path.resolve(import.meta.dir, "..");
-  const clean = checkArchifyNormalize(root, walkFiles(root, TS_EXTS));
-  assert.deepEqual(clean, []);
+  assert.deepEqual(checkArchifyNormalize(root, walkFiles(root, TS_EXTS)), []);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "alx-5721-gate-"));
   try {
@@ -245,11 +328,19 @@ test("archify-normalize gate passes on repo and flags bypass fixtures", () => {
     const otherDir = path.join(tmp, "apps/demo");
     fs.mkdirSync(engineDir, { recursive: true });
     fs.mkdirSync(otherDir, { recursive: true });
-    fs.writeFileSync(path.join(engineDir, "engine.ts"), "export const x = 1;\n");
+    const enginePath = path.join(engineDir, "engine.ts");
+
+    fs.writeFileSync(enginePath, UNUSED_NORMALIZE_ENGINE);
     fs.writeFileSync(path.join(otherDir, "bypass.ts"), 'export const s = "render-architecture.mjs";\n');
-    const violations = checkArchifyNormalize(tmp, ["plugins/renderer/archify/src/engine.ts", "apps/demo/bypass.ts"]);
-    assert.ok(violations.some((v) => v.file === "plugins/renderer/archify/src/engine.ts"));
-    assert.ok(violations.some((v) => v.file === "apps/demo/bypass.ts"));
+    const unusedViolations = checkArchifyNormalize(tmp, [
+      "plugins/renderer/archify/src/engine.ts",
+      "apps/demo/bypass.ts",
+    ]);
+    assert.ok(unusedViolations.some((v) => v.file === "plugins/renderer/archify/src/engine.ts"));
+    assert.ok(unusedViolations.some((v) => v.file === "apps/demo/bypass.ts"));
+
+    fs.writeFileSync(enginePath, ALIASED_NORMALIZE_ENGINE);
+    assert.deepEqual(checkArchifyNormalize(tmp, ["plugins/renderer/archify/src/engine.ts"]), []);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

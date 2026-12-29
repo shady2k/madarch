@@ -70,7 +70,8 @@ function trimAtWordBoundary(head: string): string {
 
 export function truncateArchifyText(raw: string, maxUnits: number): string {
   const clean = normalizeArchifyText(raw);
-  if (maxUnits <= 0 || archifyTextUnits(clean) <= maxUnits) return clean;
+  if (maxUnits <= 0) return "";
+  if (archifyTextUnits(clean) <= maxUnits) return clean;
   const chars = Array.from(clean);
   const end = prefixEndForUnits(chars, Math.max(0, maxUnits - 1));
   if (end <= 0) return ELLIPSIS;
@@ -101,7 +102,7 @@ function labelUnitLimit(width: number | undefined, hasBrand: boolean, autoLayout
   }
   const effectiveWidth = width ?? DEFAULT_COMPONENT_WIDTH_PX;
   const estimatedLimit = Math.floor((effectiveWidth + NODE_HORIZONTAL_PADDING_PX) / EXPLICIT_LABEL_PX_PER_UNIT);
-  if (!hasBrand) return Math.max(4, estimatedLimit);
+  if (!hasBrand) return Math.max(1, estimatedLimit);
   const brandRailLimit = Math.floor((effectiveWidth - BRAND_RESERVE_PX) / MIN_LABEL_PX_PER_UNIT);
   return Math.max(1, Math.min(estimatedLimit, brandRailLimit));
 }
@@ -109,7 +110,7 @@ function labelUnitLimit(width: number | undefined, hasBrand: boolean, autoLayout
 function metaUnitLimit(width: number | undefined, autoLayout: boolean): number {
   if (autoLayout && width === undefined) return AUTO_COMPONENT_MAX_SUBLABEL_UNITS;
   const effectiveWidth = width ?? DEFAULT_COMPONENT_WIDTH_PX;
-  return Math.max(4, Math.floor((effectiveWidth - NODE_HORIZONTAL_PADDING_PX) / MIN_META_PX_PER_UNIT));
+  return Math.max(0, Math.floor((effectiveWidth - NODE_HORIZONTAL_PADDING_PX) / MIN_META_PX_PER_UNIT));
 }
 
 function applyFieldLimits(
@@ -121,6 +122,12 @@ function applyFieldLimits(
   for (const field of ["sublabel", "tag"] as const) {
     const value = component[field];
     if (typeof value !== "string") continue;
+    if (maxMetaUnits <= 0) {
+      if (value.length === 0) continue;
+      Reflect.deleteProperty(next, field);
+      changed = true;
+      continue;
+    }
     const truncated = truncateArchifyText(value, maxMetaUnits);
     if (truncated === value) continue;
     next[field] = truncated;
