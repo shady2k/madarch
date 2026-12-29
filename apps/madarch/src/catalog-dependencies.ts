@@ -804,6 +804,7 @@ export function createCatalogDependenciesPlugin(getTemplate: () => string | unde
             {
               name: "catalog.dependencies",
               description: "Build server-clustered entity type dependency diagram",
+              locales: { en: { title: "Catalog dependency diagram" }, ru: { title: "Схема зависимостей каталога" } },
               permission: "diagram.read",
               scope: "workspace",
               mode: "read",

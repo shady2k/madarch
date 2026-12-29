@@ -62,6 +62,7 @@ function archifyPreview(): Plugin {
             {
               name: "archify.preview",
               description: "Render an Archify diagram preview",
+              locales: { en: { title: "Archify diagram preview" }, ru: { title: "Предпросмотр диаграммы Archify" } },
               permission: "diagram.read",
               scope: "workspace",
               mode: "read",
@@ -98,6 +99,7 @@ function likec4Preview(): Plugin {
             {
               name: "likec4.preview",
               description: "Render an LikeC4 diagram preview",
+              locales: { en: { title: "LikeC4 diagram preview" }, ru: { title: "Предпросмотр диаграммы LikeC4" } },
               permission: "diagram.read",
               scope: "workspace",
               mode: "read",
