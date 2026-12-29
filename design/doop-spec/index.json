@@ -1,4 +1,17 @@
 {
+  "-C_o1xOl_X": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "-C_o1xOl_X",
+        "revision": "2026-12-24T16:35:40.609Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
   "0cDDUKqH05": {
     "fixtures": [],
     "frames": [
@@ -17,10 +30,23 @@
     "frames": [
       {
         "frameId": "1BvToCIp1h",
-        "revision": "2026-12-25T22:00:56.472Z",
+        "revision": "2026-12-25T22:00:56.472Z + EventDetail r29",
         "viewport": {
           "width": 390,
           "height": 2480
+        }
+      }
+    ]
+  },
+  "2HBqsGu606": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "2HBqsGu606",
+        "revision": "2026-12-24T16:35:30.287Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
         }
       }
     ]
@@ -38,6 +64,19 @@
       }
     ]
   },
+  "2pmEunBHTa": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "2pmEunBHTa",
+        "revision": "2026-12-24T16:35:21.017Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      }
+    ]
+  },
   "3jV2856j75": {
     "fixtures": [],
     "frames": [
@@ -51,12 +90,25 @@
       }
     ]
   },
+  "45BKZZCDXQ": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "45BKZZCDXQ",
+        "revision": "2026-12-24T16:35:40.013Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
   "4cdgzqHrI5": {
     "fixtures": [],
     "frames": [
       {
         "frameId": "4cdgzqHrI5",
-        "revision": "2026-12-25T22:21:57.761Z",
+        "revision": "2026-12-29T17:53:17.498Z",
         "viewport": {
           "width": 1440,
           "height": 900
@@ -69,7 +121,7 @@
     "frames": [
       {
         "frameId": "5iprcwAvh1",
-        "revision": "2026-12-25T22:00:56.420Z",
+        "revision": "2026-12-25T22:00:56.420Z + EventDetail r29",
         "viewport": {
           "width": 1440,
           "height": 1820
@@ -83,6 +135,45 @@
       {
         "frameId": "5jM0kHT4a1",
         "revision": "2026-12-25T13:52:53.014Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      }
+    ]
+  },
+  "8KmXCewu3E": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "8KmXCewu3E",
+        "revision": "2026-12-24T16:35:30.410Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
+  "_KCKGbm_Ja": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "_KCKGbm_Ja",
+        "revision": "2026-12-24T16:35:40.095Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
+  "aAjC-iELJR": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "aAjC-iELJR",
+        "revision": "2026-12-24T16:35:40.338Z",
         "viewport": {
           "width": 1440,
           "height": 900
@@ -116,15 +207,309 @@
       }
     ]
   },
+  "automation-run-details": {
+    "fixtures": [
+      {
+        "id": "run-running",
+        "route": "/#automations/fill-from-sources/runs/{fill-running}",
+        "frameIds": ["UOCxNjnKvI", "LKPqPc2Ae8"],
+        "ready": "[aria-label=\"Копировать ID запуска\"]"
+      },
+      {
+        "id": "run-completed",
+        "route": "/#automations/fill-from-sources/runs/{fill-completed}",
+        "frameIds": ["twNbANSez8"],
+        "ready": "[aria-label=\"Копировать ID запуска\"]"
+      },
+      {
+        "id": "run-plan",
+        "route": "/#automations/fill-from-sources/runs/{fill-queued}",
+        "frameIds": ["0zeGaM-5JQ"],
+        "ready": "[aria-label=\"Копировать ID запуска\"]"
+      }
+    ],
+    "frames": [
+      {
+        "frameId": "UOCxNjnKvI",
+        "revision": "2026-12-25T08:28:02.570Z",
+        "viewport": {
+          "width": 1440,
+          "height": 1520
+        }
+      },
+      {
+        "frameId": "LKPqPc2Ae8",
+        "revision": "2026-12-25T08:27:14.190Z",
+        "viewport": {
+          "width": 390,
+          "height": 1380
+        }
+      },
+      {
+        "frameId": "twNbANSez8",
+        "revision": "2026-12-25T08:28:02.228Z",
+        "viewport": {
+          "width": 1440,
+          "height": 1540
+        }
+      },
+      {
+        "frameId": "0zeGaM-5JQ",
+        "revision": "2026-12-25T08:28:02.914Z",
+        "viewport": {
+          "width": 1440,
+          "height": 1320
+        }
+      }
+    ]
+  },
   "automations": {
     "fixtures": [
       {
-        "id": "automations",
+        "id": "rules",
         "route": "/#automations",
-        "frameIds": []
+        "frameIds": ["LgjvcEIf2f", "WBNzJCIRHs"],
+        "ready": "main :text(\"Заполнение из источников\")"
+      },
+      {
+        "id": "runs",
+        "route": "/#automations",
+        "frameIds": ["fMxgg2W22v", "CmwBEa2tNl"],
+        "ready": "main :text(\"Заполнение из источников\")",
+        "setup": [
+          {
+            "name": "Запуски",
+            "waitFor": "main :text(\"Заполнение из источников\")",
+            "role": "tab"
+          }
+        ]
+      },
+      {
+        "id": "edit-rule",
+        "route": "/#automations/fill-from-sources/settings",
+        "frameIds": ["sceaSbIGjI", "RVENBNUJ_d"],
+        "ready": "main form"
+      },
+      {
+        "id": "manual-trigger",
+        "route": "/#automations/fill-from-sources/settings",
+        "frameIds": ["mPEJzkZJK7", "Tk2FozQBVC"],
+        "ready": "main form"
+      },
+      {
+        "id": "run-parameters-empty",
+        "route": "/#automations/fill-from-sources/run",
+        "frameIds": ["kzJPsO_TEL"],
+        "ready": "main form"
+      },
+      {
+        "id": "parameters-one-source",
+        "route": "/#onboarding",
+        "frameIds": ["J96hUlcPsd"],
+        "ready": "[data-testid=\"onboarding-source-location\"]",
+        "setup": [
+          {
+            "name": "Локальная папка",
+            "role": "radio"
+          },
+          {
+            "name": "Путь к папке",
+            "selector": "[data-testid=\"onboarding-source-location\"]",
+            "fill": "{local-source-path}"
+          },
+          {
+            "name": "Подключить",
+            "role": "button",
+            "waitFor": "main :text-is(\"Источник подключён\")"
+          },
+          {
+            "name": "Заполнить сейчас",
+            "role": "button",
+            "waitFor": "main form [data-testid=\"workflow-source-block\"]"
+          }
+        ]
+      },
+      {
+        "id": "automation-event-trigger",
+        "route": "/#automations/fill-from-sources/settings",
+        "frameIds": ["LwA4bXZyUu", "-BlRp_m5kb"],
+        "ready": "main form",
+        "setup": [
+          {
+            "name": "Триггер:",
+            "role": "button",
+            "prefix": true
+          },
+          {
+            "name": "По событию",
+            "role": "menuitemradio",
+            "waitFor": "main button[aria-label=\"Триггер: По событию\"]"
+          }
+        ]
+      },
+      {
+        "id": "automation-schedule-trigger",
+        "route": "/#automations/fill-from-sources/settings",
+        "frameIds": ["Vj3e6BzEMw", "ea4WGIXDLg"],
+        "ready": "main form",
+        "setup": [
+          {
+            "name": "Триггер:",
+            "role": "button",
+            "prefix": true
+          },
+          {
+            "name": "По расписанию",
+            "role": "menuitemradio",
+            "waitFor": "main button[aria-label=\"Триггер: По расписанию\"]"
+          }
+        ]
+      },
+      {
+        "id": "parameters-all-sources",
+        "route": "/#automations/fill-from-sources/run",
+        "frameIds": ["VH8Eihvk1g"],
+        "prepare": [
+          {
+            "operation": "connections.connect",
+            "input": {
+              "type": "source.worktree",
+              "location": "{local-source-path}"
+            }
+          },
+          {
+            "operation": "connections.connect",
+            "input": {
+              "type": "source.worktree",
+              "location": "{second-source-path}"
+            }
+          }
+        ],
+        "ready": "main :text-is(\"Все источники\")"
       }
     ],
-    "frames": []
+    "frames": [
+      {
+        "frameId": "LgjvcEIf2f",
+        "revision": "2026-12-24T16:35:20.511Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "WBNzJCIRHs",
+        "revision": "2026-12-24T16:35:20.555Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      {
+        "frameId": "fMxgg2W22v",
+        "revision": "2026-12-24T16:35:20.591Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "CmwBEa2tNl",
+        "revision": "2026-12-24T16:35:20.637Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      {
+        "frameId": "sceaSbIGjI",
+        "revision": "2026-12-25T08:13:52.737Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "RVENBNUJ_d",
+        "revision": "2026-12-24T16:35:20.717Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      {
+        "frameId": "mPEJzkZJK7",
+        "revision": "2026-12-24T16:35:20.768Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "Tk2FozQBVC",
+        "revision": "2026-12-24T16:35:20.803Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      {
+        "frameId": "kzJPsO_TEL",
+        "revision": "2026-12-27T21:13:15.760Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "J96hUlcPsd",
+        "revision": "2026-12-27T21:13:15.352Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      {
+        "frameId": "LwA4bXZyUu",
+        "revision": "2026-12-24T16:35:20.839Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "-BlRp_m5kb",
+        "revision": "2026-12-24T16:35:20.874Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      {
+        "frameId": "Vj3e6BzEMw",
+        "revision": "2026-12-24T16:35:20.911Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "ea4WGIXDLg",
+        "revision": "2026-12-24T16:35:20.977Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      {
+        "frameId": "VH8Eihvk1g",
+        "revision": "2026-12-27T21:13:15.041Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      }
+    ]
   },
   "Av9ZraFiZ8": {
     "fixtures": [],
@@ -161,6 +546,32 @@
         "viewport": {
           "width": 1440,
           "height": 1420
+        }
+      }
+    ]
+  },
+  "BMe04q1-cL": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "BMe04q1-cL",
+        "revision": "2026-12-24T16:35:40.565Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      }
+    ]
+  },
+  "BZ6frp0XTu": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "BZ6frp0XTu",
+        "revision": "2026-12-24T16:35:30.468Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
         }
       }
     ]
@@ -232,12 +643,158 @@
       }
     ]
   },
+  "component-inspector": {
+    "fixtures": [
+      {
+        "id": "inspector-pick",
+        "route": "/#automations",
+        "frameIds": ["BPV3MSbupa", "K_oJFUGIAK"],
+        "ready": "main :text(\"Заполнение из источников\")",
+        "setup": [
+          {
+            "name": "Открыть инспектор",
+            "waitFor": "[data-testid=\"component-inspector-panel\"]",
+            "key": "Alt+Shift+KeyI"
+          },
+          {
+            "name": "Свойства",
+            "selector": "[data-testid=\"component-inspector-panel\"] :text-is(\"Свойства\"):visible",
+            "optional": true
+          },
+          {
+            "name": "Выбрать кнопку запуска",
+            "selector": "main :is(button,a):text-is(\"Запустить\")",
+            "waitFor": "[data-testid=\"component-inspector-panel\"] h3:text-is(\"ui.button\")"
+          }
+        ]
+      },
+      {
+        "id": "inspector-outlines",
+        "route": "/#automations",
+        "frameIds": ["1aJQd9rarK"],
+        "ready": "main :text(\"Заполнение из источников\")",
+        "setup": [
+          {
+            "name": "Открыть инспектор",
+            "waitFor": "[data-testid=\"component-inspector-panel\"]",
+            "key": "Alt+Shift+KeyI"
+          },
+          {
+            "name": "Все контуры",
+            "waitFor": "[data-testid=\"component-inspector-outline\"]",
+            "selector": "[data-testid=\"component-inspector-panel\"] :text-is(\"Все контуры\")"
+          }
+        ]
+      },
+      {
+        "id": "inspector-discussion",
+        "route": "/#automations",
+        "frameIds": ["wEirvfWRp5"],
+        "ready": "main :text(\"Заполнение из источников\")",
+        "setup": [
+          {
+            "name": "Открыть инспектор",
+            "waitFor": "[data-testid=\"component-inspector-panel\"]",
+            "key": "Alt+Shift+KeyI"
+          },
+          {
+            "name": "Свойства",
+            "selector": "[data-testid=\"component-inspector-panel\"] :text-is(\"Свойства\"):visible",
+            "optional": true
+          },
+          {
+            "name": "Выбрать кнопку запуска",
+            "selector": "main :is(button,a):text-is(\"Запустить\")",
+            "waitFor": "[data-testid=\"component-inspector-panel\"] h3:text-is(\"ui.button\")"
+          },
+          {
+            "name": "Описание",
+            "selector": "[data-testid=\"component-inspector-panel\"] :text-is(\"Описание\"):visible",
+            "optional": true
+          }
+        ]
+      }
+    ],
+    "frames": [
+      {
+        "frameId": "BPV3MSbupa",
+        "revision": "2026-12-24T16:35:13.133Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "K_oJFUGIAK",
+        "revision": "2026-12-24T16:35:13.175Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      {
+        "frameId": "1aJQd9rarK",
+        "revision": "2026-12-24T16:35:13.244Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "wEirvfWRp5",
+        "revision": "2026-12-24T16:35:13.290Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
   "dbD3CvuFL4": {
     "fixtures": [],
     "frames": [
       {
         "frameId": "dbD3CvuFL4",
         "revision": "2026-12-27T13:21:13.949Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      }
+    ]
+  },
+  "dfMh5U2fzT": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "dfMh5U2fzT",
+        "revision": "2026-12-24T16:35:40.817Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
+  "dweGjzr-Yx": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "dweGjzr-Yx",
+        "revision": "2026-12-24T16:35:40.654Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      }
+    ]
+  },
+  "eJJ703Bm2L": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "eJJ703Bm2L",
+        "revision": "2026-12-24T16:35:30.374Z",
         "viewport": {
           "width": 1440,
           "height": 900
@@ -346,7 +903,7 @@
     "frames": [
       {
         "frameId": "EoRiJLaMc8",
-        "revision": "2026-12-25T22:21:56.708Z",
+        "revision": "2026-12-29T17:53:16.642Z",
         "viewport": {
           "width": 1440,
           "height": 900
@@ -354,7 +911,7 @@
       },
       {
         "frameId": "42M1K16rPt",
-        "revision": "2026-12-25T22:21:56.814Z",
+        "revision": "2026-12-29T17:53:16.987Z",
         "viewport": {
           "width": 390,
           "height": 844
@@ -380,7 +937,7 @@
     "frames": [
       {
         "frameId": "f-Q9gFMWXB",
-        "revision": "2026-12-25T22:21:58.059Z",
+        "revision": "2026-12-29T17:53:18.399Z",
         "viewport": {
           "width": 390,
           "height": 920
@@ -481,7 +1038,7 @@
     "frames": [
       {
         "frameId": "jkDjv29eY2",
-        "revision": "2026-12-25T22:00:56.630Z",
+        "revision": "2026-12-25T22:00:56.630Z + EventDetail r29",
         "viewport": {
           "width": 1440,
           "height": 1780
@@ -502,12 +1059,51 @@
       }
     ]
   },
+  "JsDyNGfM4U": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "JsDyNGfM4U",
+        "revision": "2026-12-24T16:35:30.327Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
+  "JXycGx5OpS": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "JXycGx5OpS",
+        "revision": "2026-12-24T16:35:39.969Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      }
+    ]
+  },
   "Lhg4qOMKOs": {
     "fixtures": [],
     "frames": [
       {
         "frameId": "Lhg4qOMKOs",
         "revision": "2026-12-28T22:07:22.980Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
+  "liuWUTNAvB": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "liuWUTNAvB",
+        "revision": "2026-12-24T16:35:30.173Z",
         "viewport": {
           "width": 390,
           "height": 844
@@ -561,10 +1157,23 @@
     "frames": [
       {
         "frameId": "MW1V-Hqg7i",
-        "revision": "2026-12-25T22:00:56.365Z",
+        "revision": "2026-12-25T22:00:56.365Z + EventDetail r29",
         "viewport": {
           "width": 390,
           "height": 2780
+        }
+      }
+    ]
+  },
+  "NF2WBa0p6D": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "NF2WBa0p6D",
+        "revision": "2026-12-24T16:35:40.718Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
         }
       }
     ]
@@ -578,6 +1187,149 @@
         "viewport": {
           "width": 1440,
           "height": 900
+        }
+      }
+    ]
+  },
+  "onboarding": {
+    "fixtures": [
+      {
+        "id": "connect-source",
+        "route": "/#onboarding",
+        "frameIds": ["RbKjEsn-et", "-K0bM0yglp"],
+        "ready": "[data-testid=\"onboarding-source-location\"]",
+        "setup": [
+          {
+            "name": "Локальная папка",
+            "role": "radio"
+          }
+        ]
+      },
+      {
+        "id": "onboarding-connected",
+        "route": "/#onboarding",
+        "frameIds": ["tzKhr1xwR7", "uB3MkQRKuG"],
+        "ready": "[data-testid=\"onboarding-source-location\"]",
+        "setup": [
+          {
+            "name": "Локальная папка",
+            "role": "radio"
+          },
+          {
+            "name": "Путь к папке",
+            "selector": "[data-testid=\"onboarding-source-location\"]",
+            "fill": "{local-source-path}"
+          },
+          {
+            "name": "Подключить",
+            "role": "button",
+            "waitFor": "main :text-is(\"Источник подключён\")"
+          }
+        ]
+      },
+      {
+        "id": "onboarding-select-types",
+        "route": "/#onboarding",
+        "frameIds": ["3tJc-LgMnv", "odsYDoKd_z"],
+        "ready": "[data-testid=\"onboarding-source-location\"]",
+        "setup": [
+          {
+            "name": "Локальная папка",
+            "role": "radio"
+          },
+          {
+            "name": "Путь к папке",
+            "selector": "[data-testid=\"onboarding-source-location\"]",
+            "fill": "{local-source-path}"
+          },
+          {
+            "name": "Подключить",
+            "role": "button",
+            "waitFor": "main :text-is(\"Источник подключён\")"
+          },
+          {
+            "name": "Заполнить сейчас",
+            "role": "button",
+            "waitFor": "main form [data-testid=\"workflow-source-block\"]"
+          }
+        ]
+      },
+      {
+        "id": "onboarding-remote",
+        "route": "/#onboarding",
+        "frameIds": ["NZnwlC8odV", "GmaOMzSiU_"],
+        "ready": "[data-testid=\"onboarding-source-location\"]",
+        "setup": [
+          {
+            "name": "Git-репозиторий",
+            "role": "radio"
+          }
+        ]
+      }
+    ],
+    "frames": [
+      {
+        "frameId": "RbKjEsn-et",
+        "revision": "2026-12-24T16:35:29.865Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "-K0bM0yglp",
+        "revision": "2026-12-24T16:35:29.902Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      {
+        "frameId": "tzKhr1xwR7",
+        "revision": "2026-12-24T16:35:29.944Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "uB3MkQRKuG",
+        "revision": "2026-12-24T16:35:29.984Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      {
+        "frameId": "3tJc-LgMnv",
+        "revision": "2026-12-24T16:35:30.027Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "odsYDoKd_z",
+        "revision": "2026-12-24T16:35:30.078Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      {
+        "frameId": "NZnwlC8odV",
+        "revision": "2026-12-24T16:35:30.212Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "GmaOMzSiU_",
+        "revision": "2026-12-24T16:35:30.248Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
         }
       }
     ]
@@ -708,6 +1460,19 @@
       }
     ]
   },
+  "PfhjNBqYhU": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "PfhjNBqYhU",
+        "revision": "2026-12-24T16:35:40.055Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      }
+    ]
+  },
   "relations-diagram": {
     "fixtures": [
       {
@@ -757,6 +1522,19 @@
       }
     ],
     "frames": []
+  },
+  "rEOl1wvI0_": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "rEOl1wvI0_",
+        "revision": "2026-12-27T21:13:16.177Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      }
+    ]
   },
   "S8Ffv2oVgP": {
     "fixtures": [],
@@ -821,6 +1599,19 @@
       }
     ]
   },
+  "sFcW3lFkKm": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "sFcW3lFkKm",
+        "revision": "2026-12-24T16:35:21.061Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
   "SOFy6oVTes": {
     "fixtures": [],
     "frames": [
@@ -834,12 +1625,109 @@
       }
     ]
   },
+  "sources": {
+    "fixtures": [
+      {
+        "id": "sources-local",
+        "route": "/#sources/connect",
+        "frameIds": ["yprwEL9pZi", "coZJpHGujf"],
+        "ready": "[data-testid=\"source-location\"]"
+      },
+      {
+        "id": "sources-remote",
+        "route": "/#sources/connect",
+        "frameIds": ["l7BCJ4uotu", "PfsVMpio21"],
+        "ready": "[data-testid=\"source-location\"]",
+        "setup": [
+          {
+            "name": "Способ подключения:",
+            "role": "button",
+            "prefix": true
+          },
+          {
+            "name": "Удалённый Git",
+            "role": "menuitemradio",
+            "waitFor": "main button[aria-label=\"Способ подключения: Удалённый Git\"]"
+          }
+        ]
+      },
+      {
+        "id": "sources-folder-picker",
+        "route": "/#sources/connect",
+        "frameIds": ["Kg7fIYJfsm", "liskNOeKq1"],
+        "ready": "[data-testid=\"source-location\"]",
+        "setup": [
+          {
+            "name": "Выбрать папку…",
+            "waitFor": "[data-testid=\"source-folder-item\"]",
+            "role": "button",
+            "selector": "[data-testid=\"source-folder-picker-trigger\"]"
+          },
+          {
+            "name": "Открыть разрешённую папку",
+            "selector": "[data-testid=\"source-folder-item\"]",
+            "waitFor": "[data-testid=\"source-folder-item\"]:has-text(\"example\")"
+          }
+        ]
+      }
+    ],
+    "frames": [
+      {
+        "frameId": "yprwEL9pZi",
+        "revision": "2026-12-24T16:35:40.136Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "coZJpHGujf",
+        "revision": "2026-12-24T16:35:40.179Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      {
+        "frameId": "l7BCJ4uotu",
+        "revision": "2026-12-24T16:35:40.251Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "PfsVMpio21",
+        "revision": "2026-12-24T16:35:40.294Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      },
+      {
+        "frameId": "Kg7fIYJfsm",
+        "revision": "2026-12-24T16:35:40.442Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      },
+      {
+        "frameId": "liskNOeKq1",
+        "revision": "2026-12-24T16:35:40.516Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
   "SselDFq3aY": {
     "fixtures": [],
     "frames": [
       {
         "frameId": "SselDFq3aY",
-        "revision": "2026-12-25T22:00:56.316Z",
+        "revision": "2026-12-25T22:00:56.316Z + EventDetail r29",
         "viewport": {
           "width": 1440,
           "height": 2000
@@ -873,6 +1761,19 @@
       }
     ]
   },
+  "TQionhgVB3": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "TQionhgVB3",
+        "revision": "2026-12-24T16:35:40.767Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      }
+    ]
+  },
   "tZVmPrkDji": {
     "fixtures": [],
     "frames": [
@@ -899,12 +1800,38 @@
       }
     ]
   },
+  "uYCJ3GcFl4": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "uYCJ3GcFl4",
+        "revision": "2026-12-24T16:35:30.510Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
+        }
+      }
+    ]
+  },
   "UyFSGiY9uT": {
     "fixtures": [],
     "frames": [
       {
         "frameId": "UyFSGiY9uT",
-        "revision": "2026-12-25T22:21:58.017Z",
+        "revision": "2026-12-29T17:53:17.951Z",
+        "viewport": {
+          "width": 1440,
+          "height": 900
+        }
+      }
+    ]
+  },
+  "WCLLPXpPjN": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "WCLLPXpPjN",
+        "revision": "2026-12-24T16:35:30.136Z",
         "viewport": {
           "width": 1440,
           "height": 900
@@ -921,6 +1848,19 @@
         "viewport": {
           "width": 1440,
           "height": 1040
+        }
+      }
+    ]
+  },
+  "x64GFRTlf6": {
+    "fixtures": [],
+    "frames": [
+      {
+        "frameId": "x64GFRTlf6",
+        "revision": "2026-12-24T16:35:40.390Z",
+        "viewport": {
+          "width": 390,
+          "height": 844
         }
       }
     ]
@@ -943,7 +1883,7 @@
     "frames": [
       {
         "frameId": "XOKf2NeTUx",
-        "revision": "2026-12-25T22:00:56.524Z",
+        "revision": "2026-12-25T22:00:56.524Z + EventDetail r29",
         "viewport": {
           "width": 1440,
           "height": 1740

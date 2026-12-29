@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { chromium, type Browser, type Page } from "playwright-core";
+import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import manifest from "../../design/doop-manifest.json";
-import { withAppServer } from "../../test-support/app-server.ts";
+import { callApp, withAppServer } from "../../test-support/app-server.ts";
 import { snapshot, verifyCapture, verifyRuntime } from "./screen-checks.ts";
 import { seedScreens, substituteIds } from "./screen-fixtures.ts";
 import type { Action, Fixture, ScreenContract, ScreenIndex, Viewport, Violation } from "./screen-model.ts";
@@ -23,15 +24,26 @@ type Seeds = Awaited<ReturnType<typeof seedScreens>>;
 type Theme = (typeof themes)[number];
 type Mode = { viewport: Viewport; theme: Theme };
 type Result = { fixture: string; viewport: Viewport; theme: Theme; frameId?: string; violations: Violation[] };
-type Suite = { launch: () => Promise<Browser>; origin: string; seed: Seeds; screenshots?: string };
+type Suite = { browser: Browser; origin: string; seed: Seeds; screenshots?: string };
 
-async function click(page: Page, action: Action) {
+async function activate(page: Page, action: Action, suite: Suite) {
+  if (action.key) {
+    await page.keyboard.press(action.key);
+    return true;
+  }
+  const options = { exact: !action.prefix };
   const byLabel = action.role
-    ? page.getByRole(action.role, { name: action.name, exact: !action.prefix })
-    : page.getByText(action.name, { exact: !action.prefix });
+    ? page.getByRole(action.role, { name: action.name, ...options })
+    : page.getByText(action.name, options);
   const visible = action.selector ? page.locator(action.selector) : byLabel.and(page.locator(":visible"));
-  if (action.optional && !(await visible.count())) return;
-  await visible.click();
+  if (action.optional && !(await visible.count())) return false;
+  if (action.fill === undefined) await visible.click();
+  else await visible.fill(substituteIds(action.fill, suite.seed.ids, (value) => value));
+  return true;
+}
+
+async function interact(page: Page, action: Action, suite: Suite) {
+  if (!(await activate(page, action, suite))) return;
   if (action.waitFor) {
     const scope = action.withinFrame ? page.frameLocator(action.withinFrame) : page;
     await scope.locator(action.waitFor).first().waitFor();
@@ -46,10 +58,10 @@ function fixtureUrl(route: string, suite: Suite): URL {
   return url;
 }
 
-async function verifyAction(page: Page, action: Action): Promise<Violation[]> {
+async function verifyAction(page: Page, action: Action, suite: Suite): Promise<Violation[]> {
   const violations: Violation[] = [];
   try {
-    await click(page, action);
+    await interact(page, action, suite);
   } catch (error) {
     violations.push({
       check: "interaction",
@@ -106,7 +118,7 @@ async function observe(
   await page.goto(fixtureUrl(fixture.route, suite).href, { waitUntil: "domcontentloaded" });
   await page.locator("[data-ui-component]").first().waitFor({ timeout: 15_000 });
   if (fixture.ready) await page.locator(fixture.ready).first().waitFor({ timeout: 15_000 });
-  for (const action of fixture.setup ?? []) await click(page, action);
+  for (const action of fixture.setup ?? []) await interact(page, action, suite);
   await page.waitForFunction(() => document.fonts.status === "loaded");
   const captured = await snapshot(page);
   if (reference) violations.push(...verifyCapture(reference, captured, aliases));
@@ -117,7 +129,7 @@ async function observe(
     );
   violations.push(...(await keepScreenshot(page, suite, fixture, mode, "ready")));
   for (const action of fixture.actions ?? []) {
-    violations.push(...(await verifyAction(page, action)));
+    violations.push(...(await verifyAction(page, action, suite)));
     if (action.waitFor) violations.push(...(await keepScreenshot(page, suite, fixture, mode, action.name)));
   }
   return violations;
@@ -145,20 +157,47 @@ async function fixtureContext(browser: Browser, suite: Suite, fixture: Fixture, 
   }
 }
 
+function referenceFor(contract: ScreenContract, fixture: Fixture, { viewport }: Mode) {
+  const candidates = contract.frames.filter(
+    (frame) => fixture.frameIds.includes(frame.frameId) && frame.viewport.width === viewport.width,
+  );
+  // Doop artboards can extend below the browser viewport for scrollable pages.
+  const [first] = candidates;
+  return (
+    candidates.find((frame) => frame.viewport.height === viewport.height) ??
+    (candidates.length === 1 && first && first.viewport.height > viewport.height ? first : undefined)
+  );
+}
+
+async function prepareFixture(fixture: Fixture, suite: Suite) {
+  try {
+    for (const { operation, input } of fixture.prepare ?? []) {
+      const args = substituteIds(JSON.stringify(input), suite.seed.ids, (id) => JSON.stringify(id).slice(1, -1));
+      const result = await callApp(suite.origin, ["invoke", operation, args], suite.seed.cookie);
+      assert.equal(result.status, 0, `${operation}: ${JSON.stringify(result.output)}`);
+    }
+  } catch (error) {
+    return {
+      check: "fixture-setup",
+      path: fixture.route,
+      expected: "successful preparation",
+      actual: error instanceof Error ? error.message : String(error),
+    };
+  }
+  return undefined;
+}
+
 async function verifyFixture(suite: Suite, contract: ScreenContract, fixture: Fixture, mode: Mode): Promise<Result> {
   const meta = { fixture: fixture.id, ...mode };
-  const reference = contract.frames.find(
-    (frame) =>
-      fixture.frameIds.includes(frame.frameId) &&
-      frame.viewport.width === mode.viewport.width &&
-      frame.viewport.height === mode.viewport.height,
-  );
+  const reference = referenceFor(contract, fixture, mode);
   const source = reference ? { frameId: reference.frameId } : {};
-  const browser = await suite.launch();
+  let context: BrowserContext | undefined;
+  let page: Page | undefined;
   try {
-    const context = await fixtureContext(browser, suite, fixture, mode);
-    const page = await context.newPage();
+    context = await fixtureContext(suite.browser, suite, fixture, mode);
+    page = await context.newPage();
     page.setDefaultTimeout(5000);
+    page.setDefaultNavigationTimeout(15_000);
     const violations = await observe(page, fixture, mode, suite, reference);
     return { ...meta, ...source, violations };
   } catch (error) {
@@ -172,18 +211,26 @@ async function verifyFixture(suite: Suite, contract: ScreenContract, fixture: Fi
           expected: "successful scenario",
           actual: error instanceof Error ? error.message : String(error),
         },
+        ...(page ? await keepScreenshot(page, suite, fixture, mode, "interaction-error") : []),
       ],
     };
   } finally {
-    await browser.close();
+    await context?.close();
   }
 }
 
 async function verifyContract(suite: Suite, contract: ScreenContract) {
   const results: Result[] = [];
   for (const fixture of contract.fixtures) {
+    const violation = await prepareFixture(fixture, suite);
     for (const viewport of viewports) {
-      for (const theme of themes) results.push(await verifyFixture(suite, contract, fixture, { viewport, theme }));
+      for (const theme of themes) {
+        results.push(
+          violation
+            ? { fixture: fixture.id, viewport, theme, violations: [violation] }
+            : await verifyFixture(suite, contract, fixture, { viewport, theme }),
+        );
+      }
     }
   }
   return { screenId: contract.screenId, results };
@@ -198,21 +245,35 @@ function readContracts(dir: string, requested: string | undefined): ScreenContra
   });
 }
 
-async function runMatrix(launch: Suite["launch"], contracts: ScreenContract[], screenshots?: string) {
+async function runMatrix(launch: () => Promise<Browser>, contracts: ScreenContract[], screenshots?: string) {
   const pg = process.env.MADARCH_TEST_PG_URL;
   if (!pg) throw new Error("Set MADARCH_TEST_PG_URL to a disposable PostgreSQL database");
   if (screenshots) mkdirSync(screenshots, { recursive: true });
+  const sourceRoot = mkdtempSync(join(tmpdir(), "doop-screen-"));
+  const sourcePath = join(sourceRoot, "example");
+  const secondSourcePath = join(sourceRoot, "another");
+  mkdirSync(sourcePath);
+  mkdirSync(secondSourcePath);
   const screens = await withAppServer(
-    { MADARCH_PG_URL: pg },
+    { MADARCH_PG_URL: pg, MADARCH_SOURCE_LOCAL_ROOTS: sourceRoot },
     async ({ origin }) => {
       const seed = await seedScreens(origin);
-      const suite = { launch, origin, seed, ...(screenshots ? { screenshots } : {}) };
-      const results = [];
-      for (const contract of contracts) results.push(await verifyContract(suite, contract));
-      return results;
+      seed.ids.set("local-source-path", sourcePath);
+      seed.ids.set("second-source-path", secondSourcePath);
+      const browser = await launch();
+      try {
+        const suite = { browser, origin, seed, ...(screenshots ? { screenshots } : {}) };
+        const results = [];
+        for (const contract of contracts) results.push(await verifyContract(suite, contract));
+        return results;
+      } finally {
+        await browser.close();
+      }
     },
     { compiled: true },
-  );
+  ).finally(() => {
+    rmSync(sourceRoot, { recursive: true, force: true });
+  });
   const unbound = screens.filter((screen) => screen.results.length === 0).map((screen) => screen.screenId);
   const passed =
     unbound.length === 0 && screens.every((screen) => screen.results.every((result) => result.violations.length === 0));

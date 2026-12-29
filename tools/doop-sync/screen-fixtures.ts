@@ -2,6 +2,46 @@ import assert from "node:assert/strict";
 import fixtures from "../../design/doop-screen-fixtures.json";
 import { callApp } from "../../test-support/app-server.ts";
 
+type WorkflowRule = { workspaceId: string; principalId: string; ruleId: string; revision: string };
+
+async function seedWorkflowRuns(origin: string, cookie: string, ids: Map<string, string>) {
+  const installed = await callApp(origin, ["invoke", "automation.rule.ensure-defaults"], cookie);
+  assert.equal(installed.status, 0, JSON.stringify(installed.output));
+  const rules = await callApp(origin, ["invoke", "automation.rule.list"], cookie);
+  assert.equal(rules.status, 0, JSON.stringify(rules.output));
+  const rule = (rules.output as { items: WorkflowRule[] }).items.find(({ ruleId }) => ruleId === "fill-from-sources");
+  assert.ok(rule, "The Product Management template needs the fill workflow");
+  const { withStorage, NO_ABORT } = await import("../../tests/pg/pg-helpers.ts");
+  const startedAt = new Date().toISOString();
+  // Persist the lifecycle snapshots without putting jobs on the worker queue.
+  await withStorage("doop_screen_fixtures", 1, async (storage) => {
+    const response = await storage.transaction(NO_ABORT(), async (tx) => {
+      for (const status of ["queued", "running", "completed"] as const) {
+        const runId = crypto.randomUUID();
+        const { workspaceId, ruleId, revision, principalId } = rule;
+        const record = {
+          workspaceId,
+          ruleId,
+          ruleRevision: revision,
+          principalId,
+          runId,
+          name: ruleId,
+          status,
+          startedAt,
+          ...(status === "completed" ? { finishedAt: startedAt } : {}),
+          trigger: { kind: "manual" },
+        };
+        await tx.query(
+          "INSERT INTO automation_runs (workspace_id, run_id, started_at, record) VALUES ($1, $2, $3, $4::jsonb)",
+          [workspaceId, runId, startedAt, JSON.stringify(record)],
+        );
+        ids.set(`fill-${status}`, runId);
+      }
+    });
+    assert.equal(response.outcome, "committed");
+  });
+}
+
 async function loginCookie(origin: string) {
   const login = await fetch(`${origin}/api/auth/local`, {
     method: "POST",
@@ -35,5 +75,6 @@ export async function seedScreens(origin: string) {
       ids.set(saveId, id);
     }
   }
+  await seedWorkflowRuns(origin, cookie, ids);
   return { cookie, ids };
 }

@@ -98,11 +98,17 @@ Keep live routes and fixture actions in `design/doop-screen-routes.json`.
 Group desktop and mobile frame IDs under one fixture. The seed operations and their saved record IDs live in `design/doop-screen-fixtures.json`. Braced IDs in routes
 refer to records created through the compiled server's operations. A reference
 without a binding is imported on its own and reported as unbound.
+Frame IDs named by a fixture are included even when Doop marks them as Draft.
+For an export curated to contain application screens, use `--include-draft` to
+retain draft states that still need a fixture. A tall Doop artboard can supply
+the reference for the shorter browser viewport at the same width when it is
+the only frame of that width in its fixture.
 
 ```sh
 bun tools/doop-sync/run.ts screen-spec \
   --snapshot doop-all-screens-inspect.json \
   --snapshot doop-entity-page-r21-inspect.json \
+  --snapshot doop-live-drafts-inspect.json --include-draft \
   --routes design/doop-screen-routes.json --write
 node_modules/.bin/prettier --write design/doop-spec/*.json
 ```
@@ -125,3 +131,11 @@ Add `--screenshots DIR` to retain rendered screens. The report covers both
 viewports in light and dark, and exits with status 1 for drift, missing
 references or unbound screens. The self-test runs without PostgreSQL and
 injects five independent defects, including markup outside the UI Kit.
+
+Before merging any PR that can change the rendered application, run the full
+`bun run check:doop-screen` matrix against the compiled PR in the test box.
+Publishing the `Doop screen contracts` GitHub Actions workflow is a separate
+step pending the owner’s decision on granting the GitHub App the `workflows`
+permission.
+Resolve every reported mismatch, missing reference or unbound state before
+merging a UI PR.

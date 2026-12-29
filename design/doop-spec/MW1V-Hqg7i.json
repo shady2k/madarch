@@ -4,7 +4,7 @@
   "frames": [
     {
       "frameId": "MW1V-Hqg7i",
-      "revision": "2026-12-25T22:00:56.365Z",
+      "revision": "2026-12-25T22:00:56.365Z + EventDetail r29",
       "viewport": {
         "width": 390,
         "height": 2780
@@ -28,28 +28,59 @@
           },
           "children": [
             {
-              "componentId": "cz9hcoj2e0",
-              "slot": "page",
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
               "props": {},
               "bbox": {
-                "x": 27,
-                "y": 111,
-                "w": 336,
-                "h": 2225
+                "x": 190,
+                "y": 14,
+                "w": 28,
+                "h": 28
               },
+              "children": []
+            },
+            {
+              "componentId": "cvzu705pzu",
+              "slot": "navigation",
+              "props": {
+                "to-catalog": "navigate:ibQ-YzOuDi",
+                "to-glossary": "navigate:vbtx5jK4Dy",
+                "to-home": "navigate:aXGsEjb0bV",
+                "to-milestones": "navigate:q9VCXfcwsi"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "cxjkhwh6ck",
+              "slot": "nav-footer",
+              "props": {
+                "target": "navigate:BQC2KGlNLX"
+              },
+              "bbox": null,
               "children": [
                 {
-                  "componentId": "cu6eby5pbn",
+                  "componentId": "c7of08xccl",
                   "slot": "content",
                   "props": {
-                    "state": "success"
+                    "active": "false",
+                    "children": "Настройки",
+                    "href": "#settings",
+                    "icon": "settings"
                   },
-                  "bbox": {
-                    "x": 27,
-                    "y": 111,
-                    "w": 336,
-                    "h": 2225
-                  },
+                  "bbox": null,
                   "children": []
                 }
               ]
@@ -98,62 +129,31 @@
               ]
             },
             {
-              "componentId": "cxjkhwh6ck",
-              "slot": "nav-footer",
-              "props": {
-                "target": "navigate:BQC2KGlNLX"
+              "componentId": "cz9hcoj2e0",
+              "slot": "page",
+              "props": {},
+              "bbox": {
+                "x": 27,
+                "y": 111,
+                "w": 336,
+                "h": 2318
               },
-              "bbox": null,
               "children": [
                 {
-                  "componentId": "c7of08xccl",
+                  "componentId": "cu6eby5pbn",
                   "slot": "content",
                   "props": {
-                    "active": "false",
-                    "children": "Настройки",
-                    "href": "#settings",
-                    "icon": "settings"
+                    "state": "success"
                   },
-                  "bbox": null,
+                  "bbox": {
+                    "x": 27,
+                    "y": 111,
+                    "w": 336,
+                    "h": 2318
+                  },
                   "children": []
                 }
               ]
-            },
-            {
-              "componentId": "cvzu705pzu",
-              "slot": "navigation",
-              "props": {
-                "to-catalog": "navigate:ibQ-YzOuDi",
-                "to-glossary": "navigate:vbtx5jK4Dy",
-                "to-home": "navigate:aXGsEjb0bV",
-                "to-milestones": "navigate:q9VCXfcwsi"
-              },
-              "bbox": null,
-              "children": []
-            },
-            {
-              "componentId": "crc253xm5c",
-              "slot": "search",
-              "props": {
-                "label": "Поиск по вики",
-                "placeholder": "Поиск по страницам и сущностям",
-                "shell-search": "true",
-                "type": "search"
-              },
-              "bbox": null,
-              "children": []
-            },
-            {
-              "componentId": "c3wufejpvs",
-              "slot": "search",
-              "props": {},
-              "bbox": {
-                "x": 190,
-                "y": 14,
-                "w": 28,
-                "h": 28
-              },
-              "children": []
             }
           ]
         }
