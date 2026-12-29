@@ -422,30 +422,79 @@ export function CardEvidence({
   return sources.length ? <FragmentEvidence context={context} sources={sources} label={t("card-sources")} /> : null;
 }
 
-function parseReference(raw: unknown) {
+export interface ParsedFragmentReference {
+  readonly href: string;
+  readonly entityKind: string;
+  readonly id: string;
+  readonly label: string;
+  readonly surface?: string | undefined;
+  readonly occurrence?: number | undefined;
+  readonly entityLabel?: string | undefined;
+  readonly description?: string | undefined;
+  readonly role: boolean;
+}
+
+const optText = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+const optOcc = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+
+function parseReference(raw: unknown): ParsedFragmentReference | undefined {
   const link = record(raw);
   const ref = record(link?.ref);
   if (typeof ref?.entityKind !== "string" || typeof ref.id !== "string" || typeof link?.label !== "string") return;
   return {
     href: targetHref({ kind: "object", ref: { entityKind: ref.entityKind, id: ref.id } }),
+    entityKind: ref.entityKind,
+    id: ref.id,
     label: link.label,
-    description: typeof link.description === "string" ? link.description : undefined,
+    surface: optText(link.surface),
+    occurrence: optOcc(link.occurrence),
+    entityLabel: optText(link.entityLabel),
+    description: optText(link.description),
     role: link.role === true,
   };
 }
 
-function fragmentReferences(rows: readonly unknown[], address: FragmentAddress) {
-  const links = new Map<string, NonNullable<ReturnType<typeof parseReference>>>();
+const refEntryKey = (link: ParsedFragmentReference): string =>
+  `${link.href}::${link.surface ?? ""}::${String(link.occurrence ?? "")}`;
+
+export function fragmentReferences(rows: readonly unknown[], address: FragmentAddress): ParsedFragmentReference[] {
+  const links = new Map<string, ParsedFragmentReference>();
   for (const row of rows) {
-    if (!matches(row, address)) continue;
-    const references = record(row)?.references;
+    const references = matches(row, address) ? record(row)?.references : undefined;
     if (!Array.isArray(references)) continue;
     for (const raw of references as readonly unknown[]) {
       const link = parseReference(raw);
-      if (link) links.set(link.href, link);
+      if (link) links.set(refEntryKey(link), link);
     }
   }
   return [...links.values()];
+}
+
+function MentionRow({
+  context,
+  item,
+}: {
+  readonly context: UiComponentContext;
+  readonly item: ParsedFragmentReference;
+}) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <li className="border-t border-line py-2.5" data-mention-id={item.id}>
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+          {item.entityLabel ? <small className="text-micro text-secondary">{item.entityLabel}</small> : null}
+          <Button variant="link" size="content" href={item.href} className="font-medium text-ink">
+            {item.label}
+          </Button>
+        </div>
+        <span aria-hidden="true" className="text-secondary">
+          ↗
+        </span>
+      </div>
+      {item.description ? <p className="m-0 mt-1 text-small text-secondary">{item.description}</p> : null}
+    </li>
+  );
 }
 
 function FragmentReferences({
@@ -457,32 +506,17 @@ function FragmentReferences({
   model: UiObjectModel;
   address: FragmentAddress;
 }) {
+  const rawLinks = fragmentReferences(model.fragmentStatements ?? [], address);
+  const links = [...new Map(rawLinks.map((item) => [item.href, item])).values()];
+  if (!links.length) return null;
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
-  const Button = context.component<UiButtonProps>("ui.button");
-  const links = fragmentReferences(model.fragmentStatements ?? [], address);
-  const roles = links.filter((link) => link.role);
-  const list = (items: typeof links) => (
-    <ul>
-      {items.map(({ href, label, description }) => (
-        <li key={href}>
-          <Button variant="link" size="content" href={href}>
-            {label}
-          </Button>
-          {description ? <p>{description}</p> : null}
-        </li>
-      ))}
-    </ul>
-  );
   return (
     <Disclosure appearance="plain" label={t("fragment-references")} collapsible={false}>
-      <div className="flex flex-col gap-2">
-        {links.length ? list(links.filter((link) => !link.role)) : t("no-fragment-references")}
-        {roles.length ? (
-          <Disclosure appearance="plain" label={t("fragment-all-roles")} collapsible={false}>
-            {list(roles)}
-          </Disclosure>
-        ) : null}
-      </div>
+      <ul className="m-0 flex list-none flex-col p-0" data-region="fragment-mentions">
+        {links.map((item) => (
+          <MentionRow key={item.href} context={context} item={item} />
+        ))}
+      </ul>
     </Disclosure>
   );
 }

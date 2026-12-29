@@ -9,6 +9,8 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiDisclosureProps,
+  type UiInlineContentProps,
+  type UiInlineMention,
   type UiMetadataLineProps,
   type UiObjectBinding,
   type UiBadgeProps,
@@ -24,7 +26,12 @@ import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, renderRecordList, safeText } from "./format-value.tsx";
 import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
-import { CardEvidence, type FragmentAddress } from "./fragment-inspector.tsx";
+import {
+  CardEvidence,
+  fragmentReferences,
+  type FragmentAddress,
+  type ParsedFragmentReference,
+} from "./fragment-inspector.tsx";
 import { Confirmation } from "./confirmation.tsx";
 import { StatusControl } from "./status-control.tsx";
 import { fieldLabel, t } from "./messages.ts";
@@ -356,38 +363,107 @@ function textListItems(value: JsonValue): string[] {
 
 const hasSelection = () => typeof window !== "undefined" && Boolean(window.getSelection()?.toString());
 
-function GroundableTextItem({
-  context,
-  field,
-  label,
-  text,
-  index,
-  selectedFragment,
-  onFragment,
+const toUiMentions = (refs: readonly ParsedFragmentReference[]): UiInlineMention[] =>
+  refs.flatMap((r) =>
+    r.surface
+      ? [
+          {
+            id: r.id,
+            entityKind: r.entityKind,
+            href: r.href,
+            label: r.label,
+            surface: r.surface,
+            ...(r.occurrence !== undefined ? { occurrence: r.occurrence } : {}),
+          },
+        ]
+      : [],
+  );
+
+const isAnchorClick = (target: EventTarget | null): boolean =>
+  typeof Element !== "undefined" && target instanceof Element && Boolean(target.closest("a"));
+
+function MentionDiv({
+  active,
+  open,
+  className,
+  attrs,
+  children,
 }: {
+  readonly active: boolean;
+  readonly open: () => void;
+  readonly className: string;
+  readonly attrs?: Readonly<Record<string, string | undefined>>;
+  readonly children: ReactNode;
+}): ReactElement {
+  return (
+    <div
+      {...attrs}
+      role="button"
+      tabIndex={0}
+      aria-current={active ? "true" : undefined}
+      className={className}
+      onClick={(ev) => {
+        if (!isAnchorClick(ev.target)) open();
+      }}
+      onKeyDown={(ev) => {
+        if (ev.target === ev.currentTarget && (ev.key === "Enter" || ev.key === " ")) {
+          ev.preventDefault();
+          open();
+        }
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function renderTextItemBody(
+  context: UiComponentContext,
+  text: string,
+  mentions: readonly UiInlineMention[],
+  open: () => void,
+): ReactNode {
+  if (mentions.length && context.hasReactComponent?.("ui.inline-content")) {
+    return context.component<UiInlineContentProps>("ui.inline-content")({
+      source: text,
+      mentions,
+      onMentionClick: open,
+      as: "span",
+    });
+  }
+  return text;
+}
+
+function GroundableTextItem(p: {
   readonly context: UiComponentContext;
   readonly field: string;
   readonly label: string;
   readonly text: string;
   readonly index: number;
+  readonly mentions: readonly UiInlineMention[];
   readonly selectedFragment?: FragmentAddress | undefined;
   readonly onFragment: (address: FragmentAddress) => void;
 }) {
-  const fragmentId = `item-${String(index)}`;
-  const active = selectedFragment?.field === field && selectedFragment.fragmentId === fragmentId;
-  const Button = context.component<UiButtonProps>("ui.button");
+  const fragmentId = `item-${String(p.index)}`;
+  const active = p.selectedFragment?.field === p.field && p.selectedFragment.fragmentId === fragmentId;
+  const open = () => {
+    if (!hasSelection()) p.onFragment({ field: p.field, fragmentId, order: p.index + 1, label: p.label, text: p.text });
+  };
+  const body = renderTextItemBody(p.context, p.text, p.mentions, open);
+  if (p.mentions.length) {
+    return (
+      <li data-current={active ? "fragment" : undefined}>
+        <MentionDiv active={active} open={open} className="cursor-pointer">
+          {body}
+        </MentionDiv>
+      </li>
+    );
+  }
+  const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <li data-current={active ? "fragment" : undefined}>
-      <Button
-        variant="ghost"
-        size="content"
-        selectable
-        {...(active ? { "aria-current": "true" as const } : {})}
-        onClick={() => {
-          if (!hasSelection()) onFragment({ field, fragmentId, order: index + 1, label, text });
-        }}
-      >
-        {text}
+      <Button variant="ghost" size="content" selectable {...(active ? { "aria-current": "true" as const } : {})} onClick={open}>
+        {body}
       </Button>
     </li>
   );
@@ -398,6 +474,7 @@ function GroundableTextList(props: {
   readonly field: string;
   readonly label: string;
   readonly items: readonly string[];
+  readonly statements: readonly unknown[];
   readonly onFragment: (address: FragmentAddress) => void;
   readonly selectedFragment?: FragmentAddress | undefined;
 }): ReactElement {
@@ -414,6 +491,9 @@ function GroundableTextList(props: {
             label={props.label}
             text={text}
             index={index}
+            mentions={toUiMentions(
+              fragmentReferences(props.statements, { field: props.field, fragmentId: `item-${String(index)}` }),
+            )}
             selectedFragment={props.selectedFragment}
             onFragment={props.onFragment}
           />
@@ -423,37 +503,39 @@ function GroundableTextList(props: {
   );
 }
 
-function GroundableField({
-  context,
-  field,
-  label,
-  value,
-  selectedFragment,
-  onFragment,
-  children,
-}: {
+function GroundableField(p: {
   readonly context: UiComponentContext;
   readonly field: string;
   readonly label: string;
   readonly value: JsonValue;
+  readonly hasMentions: boolean;
   readonly selectedFragment?: FragmentAddress | undefined;
   readonly onFragment: (address: FragmentAddress) => void;
   readonly children: ReactElement;
 }) {
+  const { context, field, label, value, hasMentions, selectedFragment, onFragment, children } = p;
   const text = typeof value === "string" ? value : safeText(value);
   const active = selectedFragment?.field === field && selectedFragment.fragmentId === field;
+  const open = () => {
+    if (!hasSelection()) onFragment({ field, fragmentId: field, label, text });
+  };
+  const attrs = { "data-body-item": field, "data-groundable-field": field, "data-current": active ? "fragment" : undefined };
+  if (hasMentions) {
+    return (
+      <MentionDiv
+        active={active}
+        open={open}
+        className="cursor-pointer rounded-[var(--radius-control)] text-left outline-none focus-visible:ring-2 focus-visible:ring-ink"
+        attrs={attrs}
+      >
+        {children}
+      </MentionDiv>
+    );
+  }
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <div data-body-item={field} data-groundable-field={field} data-current={active ? "fragment" : undefined}>
-      <Button
-        variant="ghost"
-        size="content"
-        selectable
-        {...(active ? { "aria-current": "true" as const } : {})}
-        onClick={() => {
-          if (!hasSelection()) onFragment({ field, fragmentId: field, label, text });
-        }}
-      >
+    <div {...attrs}>
+      <Button variant="ghost" size="content" selectable {...(active ? { "aria-current": "true" as const } : {})} onClick={open}>
         {children}
       </Button>
     </div>
@@ -483,12 +565,22 @@ const blockKindFor = (model: UiObjectModel, id: string) => {
 };
 
 function renderBodyContent(
-  p: Pick<BodyRegionProps, "context" | "binding" | "onFragment" | "selectedFragment"> & {
+  p: Pick<BodyRegionProps, "context" | "model" | "binding" | "onFragment" | "selectedFragment"> & {
     readonly item: Extract<UiObjectModel["body"][number], { kind: "value" }>;
     readonly label: string;
+    readonly mentions?: readonly UiInlineMention[];
   },
 ) {
-  const { context, binding, item, label, onFragment, selectedFragment } = p;
+  const { context, model, binding, item, label, mentions, onFragment, selectedFragment } = p;
+  const statements = model.fragmentStatements ?? [];
+  const stepMentions = (stepId: string) =>
+    toUiMentions(fragmentReferences(statements, { field: item.id, fragmentId: stepId }));
+  const onMentionClick = onFragment
+    ? () => {
+        const text = typeof item.value === "string" ? item.value : safeText(item.value);
+        onFragment({ field: item.id, fragmentId: item.id, label, text });
+      }
+    : undefined;
   return (
     <FormatValue
       context={context}
@@ -497,6 +589,9 @@ function renderBodyContent(
       {...(item.language ? { language: item.language } : {})}
       activeStep={activeStepFor(item.id, selectedFragment)}
       onStep={stepHandler(item.id, label, onFragment)}
+      mentions={mentions}
+      onMentionClick={onMentionClick}
+      stepMentions={stepMentions}
       title={label}
       columnLabel={(key) => fieldLabel(key, binding.owner, binding.collection.locales)}
     />
@@ -512,17 +607,22 @@ function BodyValue(
   const label = fieldLabel(item.id, binding.owner, binding.collection.locales);
   const kind = blockKindFor(model, item.id);
   const items = kind === "text-list" ? textListItems(item.value) : [];
+  const statements = model.fragmentStatements ?? [];
   if (items.length && canGroundClick(context, onFragment)) {
     return (
       <div data-body-item={item.id}>
-        <GroundableTextList {...{ context, field: item.id, label, items, onFragment, selectedFragment }} />
+        <GroundableTextList {...{ context, field: item.id, label, items, statements, onFragment, selectedFragment }} />
       </div>
     );
   }
-  const content = renderBodyContent({ ...p, label });
+  const mentions =
+    kind === "field" ? toUiMentions(fragmentReferences(statements, { field: item.id, fragmentId: item.id })) : [];
+  const content = renderBodyContent({ ...p, label, mentions });
   if (kind === "field" && canGroundClick(context, onFragment)) {
     return (
-      <GroundableField {...{ context, field: item.id, label, value: item.value, selectedFragment, onFragment }}>
+      <GroundableField
+        {...{ context, field: item.id, label, value: item.value, hasMentions: mentions.length > 0, selectedFragment, onFragment }}
+      >
         {content}
       </GroundableField>
     );

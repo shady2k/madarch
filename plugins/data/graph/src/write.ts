@@ -15,7 +15,11 @@ import {
   decisionSourceLocator,
   decisionText,
   extractDeclaredFragments,
+  fragmentDigestWithRefs,
   fragmentTextDigest,
+  parseFragmentRefs,
+  syncFragmentRefAboutEdges,
+  validateAboutEdgeLocks,
   isHex64,
   nonBlank,
   statementMatchesFragment,
@@ -288,7 +292,9 @@ async function resolveExpectedCardBinding(
   }
   const frag = extractDeclaredFragments(card.cardVal, card.blocks).find((f) => statementMatchesFragment(value, f));
   if (!frag) return { gap: approvalGap(statementId) };
-  const digest = await fragmentTextDigest(frag.text);
+  const refs = parseFragmentRefs(value.fragmentRefs);
+  if (!refs) return expectedApprovalGap(statementId, "statement.fragmentRefs is malformed.");
+  const digest = await fragmentDigestWithRefs(frag.text, refs);
   const gap = checkFragmentDigests(statementId, frag.field, digest, fragExp.fragmentDigest, value.fragmentDigest);
   if (gap) return gap;
   return {
@@ -434,6 +440,7 @@ async function checkedBatch(
 ) {
   const applied = batch(changes, prior, allows);
   if (!("rows" in applied)) return applied;
+  const at = Date.now();
   const priorMap = new Map(prior.map((row) => [row.id, row]));
   const owned = await applyOwnerChecks(tx, scope, applied.rows, approval, policy);
   const rows = await markCoverageGaps(tx, owned.rows, policy);
@@ -441,12 +448,15 @@ async function checkedBatch(
     ...owned.gaps,
     ...(await validateReferences(tx, rows, policy, scope, deferredStatements)),
     ...(await validateDependentCards(tx, rows, priorMap, policy)),
+    ...(await validateAboutEdgeLocks(tx, rows, at)),
     ...(await validateEvidence(tx, scope, rows, deferredStatements, policy)),
   ];
   if (gaps.length) return { outcome: "rolled_back", gaps } as const;
-  const extra = await collectGroundingInvalidations(tx, rows, priorMap, policy, Date.now());
-  if (!extra.length) return { rows };
+  const aboutEdges = await syncFragmentRefAboutEdges(tx, rows, at);
+  const extra = await collectGroundingInvalidations(tx, [...rows, ...aboutEdges], priorMap, policy, at);
+  if (!aboutEdges.length && !extra.length) return { rows };
   const merged = new Map(rows.map((row) => [row.id, row]));
+  for (const row of aboutEdges) merged.set(row.id, row);
   for (const row of extra) merged.set(row.id, row);
   return { rows: [...merged.values()] };
 }

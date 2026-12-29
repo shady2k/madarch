@@ -1,6 +1,6 @@
 import type { Graph, Query, Scope } from "@madarch/contract-graph";
-import type { OperationContext } from "@madarch/contract-operations";
-import { enrichEdgeLabel, readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
+import type { OperationContext, OperationDescriptor } from "@madarch/contract-operations";
+import { enrichEdgeLabel, isEntityPublished, readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
 import { schema } from "./schema.ts";
 export type Data = Readonly<Record<string, unknown>>;
 export const object = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -363,17 +363,22 @@ export async function ownerApprovalBindings(a: Access, ids: readonly string[]): 
 export async function ownerApprovedIds(a: Access, ids: readonly string[]): Promise<Set<string>> {
   return new Set((await ownerApprovalBindings(a, ids)).keys());
 }
+const isActiveGroundEdge = (e: Edge, nodeId: string): boolean =>
+  e.relationType === "grounded-in" && e.fromId === nodeId && e.active;
+
 async function enrichOutgoingEdge(
   e: Edge,
   nodeId: string,
   nodes: ReadonlyMap<string, Node>,
   raws: ReadonlyMap<string, Data>,
   allowed: ReadonlySet<string>,
+  descriptors: readonly OperationDescriptor[],
 ) {
   const peer = nodes.get(other(e, nodeId));
   if (!canRead(allowed, peer) || !peer) return restricted;
+  if (e.relationType === "about" && !isSafeFragmentRefTarget(allowed, descriptors, peer)) return undefined;
   const enriched = enrichEdgeLabel(e, peer);
-  if (e.relationType !== "grounded-in" || e.fromId !== nodeId || !e.active) return enriched;
+  if (!isActiveGroundEdge(e, nodeId)) return enriched;
   const raw = raws.get(peer.id);
   const computed = raw ? await computeGroundBinding(peer, raw, asData(e["evidence"])) : undefined;
   return computed
@@ -399,37 +404,108 @@ const readableGroundTargetIds = (
       .map((e) => e.toId),
   );
 
+function decodeRefsJson(raw: unknown): unknown {
+  if (typeof raw !== "string") return raw;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+const isValidOcc = (occ: unknown): boolean =>
+  occ === undefined || (typeof occ === "number" && Number.isSafeInteger(occ) && occ >= 0);
+
+function parseOneRawRef(item: unknown): { targetId: string; surface: string; occurrence?: number } | undefined {
+  if (!object(item) || !nonBlank(item["targetId"]) || !nonBlank(item["surface"]) || !isValidOcc(item["occurrence"])) {
+    return undefined;
+  }
+  const occ = item["occurrence"];
+  return {
+    targetId: item["targetId"].trim(),
+    surface: item["surface"].trim(),
+    ...(typeof occ === "number" ? { occurrence: occ } : {}),
+  };
+}
+
+export function parseRawFragmentRefs(raw: unknown): { targetId: string; surface: string; occurrence?: number }[] | undefined {
+  if (raw === undefined || raw === null || raw === "") return [];
+  const arr = decodeRefsJson(raw);
+  if (!Array.isArray(arr)) return undefined;
+  const out: { targetId: string; surface: string; occurrence?: number }[] = [];
+  for (const item of arr) {
+    const parsed = parseOneRawRef(item);
+    if (!parsed) return undefined;
+    out.push(parsed);
+  }
+  return out;
+}
+
+const publicationNames = (nodes: readonly Node[]) => [
+  ...new Set(nodes.flatMap((n) => [`${n.entityType}.get`, `${n.entityType}.list`])),
+];
+const publicationSchemaFor = (descriptors: readonly OperationDescriptor[], target: Node) => {
+  if (target.entityType === "adr") {
+    return {
+      fields: { status: { type: "value-set-value" } },
+      grounding: { blocks: [], publication: { field: "status", values: ["accepted"] } },
+    };
+  }
+  const listOp = descriptors.find((d) => d.entityType === target.entityType && d.collection);
+  const hasStatus = listOp ? Boolean(listOp.collection?.fieldKeys?.includes("status")) : Object.hasOwn(target, "status");
+  return { fields: hasStatus ? { status: { type: "value-set-value" } } : {} };
+};
+const isSafeFragmentRefTarget = (
+  allowed: ReadonlySet<string>,
+  descriptors: readonly OperationDescriptor[],
+  target: Node | undefined,
+): boolean =>
+  Boolean(target && canRead(allowed, target) && isEntityPublished(publicationSchemaFor(descriptors, target), target));
+
+export async function redactFragmentRefsOnNodes(
+  a: Access,
+  nodes: readonly Data[],
+): Promise<Data[]> {
+  const targetIds = nodes.flatMap((n) => (parseRawFragmentRefs(n["fragmentRefs"]) ?? []).map((r) => r.targetId));
+  if (!targetIds.length) return [...nodes];
+  const targets = await sourceNodes(a, targetIds);
+  const descriptors = a.context.describeWorkspaceReads?.(publicationNames([...targets.values()])) ?? [];
+  const allowed = new Set(descriptors.map((d) => d.name));
+  return nodes.map((n) => {
+    if (!Object.hasOwn(n, "fragmentRefs") || n["fragmentRefs"] == null) return n;
+    const refs = parseRawFragmentRefs(n["fragmentRefs"]);
+    if (!refs) return { ...n, fragmentRefs: null };
+    const safe = refs.filter((r) => isSafeFragmentRefTarget(allowed, descriptors, targets.get(r.targetId)));
+    return { ...n, fragmentRefs: safe.length ? JSON.stringify(safe) : null };
+  });
+}
+
+function publicDetailNode(node: Node, binding: Data | undefined) {
+  return publicNode({ ...node, ownerApproved: Boolean(binding), ...(binding ? { ownerApprovalBinding: binding } : {}) });
+}
+
 export async function details(a: Access, rows: readonly { node: Node; edges: readonly Edge[] }[]) {
-  const nodes = await sourceNodes(
-    a,
-    rows.flatMap(({ node, edges }) => edges.map((e) => other(e, node.id))),
-  );
-  const allowed = visibleTypes(a, [...nodes.values()]);
+  const nodes = await sourceNodes(a, rows.flatMap(({ node, edges }) => edges.map((e) => other(e, node.id))));
+  const descriptors = a.context.describeWorkspaceReads?.(publicationNames([...nodes.values()])) ?? [];
+  const allowed = new Set(descriptors.map((d) => d.name));
   const groundIds = readableGroundTargetIds(rows, nodes, allowed);
   const groundRaws = groundIds.length ? await loadRawNodesByIds(a, groundIds) : new Map<string, Data>();
-  const bindings = await ownerApprovalBindings(
-    a,
-    rows.map(({ node }) => node.id),
-  );
+  const bindings = await ownerApprovalBindings(a, rows.map(({ node }) => node.id));
+  const redactedEntities = await redactFragmentRefsOnNodes(a, rows.map(({ node }) => publicDetailNode(node, bindings.get(node.id))));
   const safeIn = (e: Edge, id: string) => {
     const peer = nodes.get(other(e, id));
     return canRead(allowed, peer) ? enrichEdgeLabel(e, peer) : restricted;
   };
   return Promise.all(
-    rows.map(async ({ node, edges }) => {
-      const binding = bindings.get(node.id);
+    rows.map(async ({ node, edges }, idx) => {
       const outgoing = await Promise.all(
         edges
           .filter((e) => e.fromId === node.id)
-          .map((e) => enrichOutgoingEdge(e, node.id, nodes, groundRaws, allowed)),
+          .map((e) => enrichOutgoingEdge(e, node.id, nodes, groundRaws, allowed, descriptors)),
       );
       return {
-        entity: publicNode({
-          ...node,
-          ownerApproved: Boolean(binding),
-          ...(binding ? { ownerApprovalBinding: binding } : {}),
-        }),
-        outgoing,
+        entity: redactedEntities[idx] ?? publicNode(node),
+        outgoing: outgoing.filter((edge) => edge !== undefined),
         incoming: edges.filter((e) => e.toId === node.id).map((e) => safeIn(e, node.id)),
       };
     }),
