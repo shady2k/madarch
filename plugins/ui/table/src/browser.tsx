@@ -251,6 +251,7 @@ function TableActionCell({
 function columnSizingClass(column: string, colIdx: number, primary: string | undefined, opt: RowOpts): string {
   if (opt.keyColumn && column === opt.keyColumn) return "whitespace-nowrap";
   if (opt.presentation.badgeColumns.has(column.toLowerCase())) return "whitespace-nowrap";
+  if (opt.presentation.columnWidths?.[column]) return "whitespace-normal break-words";
   if (column === primary || colIdx === 0) return "min-w-[14rem] max-w-[28rem] whitespace-normal break-words";
   return "min-w-[8rem] max-w-[24rem] whitespace-normal break-words";
 }
