@@ -4,7 +4,7 @@ import { isVisible } from "./placement.ts";
 export type Row = Readonly<Record<string, unknown>>;
 export type GroundableBlockKind = "field" | "step-list" | "text-list";
 export type GroundableBlockRule = Readonly<{ field: string; kind: GroundableBlockKind; required?: boolean }>;
-export type FragmentEntityRef = Readonly<{ targetId: string; surface: string }>;
+export type FragmentEntityRef = Readonly<{ targetId: string; surface: string; occurrence?: number }>;
 export type FragmentEntry = Readonly<{ field: string; id: string; text: string; required: boolean }>;
 export type FragmentContext = Readonly<{ entityId: string; field: string; id: string; digest: string }>;
 export type VerifiedSource = Readonly<{
@@ -50,18 +50,35 @@ export function fragmentTextDigest(raw: string): Promise<string> {
   return sha256Hex(normalizeFragmentText(raw));
 }
 
+const isNonNegSafeInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+function parseOneRef(item: unknown): FragmentEntityRef | undefined {
+  const r = obj(item);
+  const [targetId, surface, occ] = [r["targetId"], r["surface"], r["occurrence"]];
+  if (!nonBlank(targetId) || !nonBlank(surface)) return undefined;
+  if (occ !== undefined && !isNonNegSafeInt(occ)) return undefined;
+  return {
+    targetId: targetId.trim(),
+    surface: surface.trim(),
+    ...(occ !== undefined ? { occurrence: occ } : {}),
+  };
+}
+
+function compareRefs(a: FragmentEntityRef, b: FragmentEntityRef): number {
+  if (a.targetId !== b.targetId) return a.targetId.localeCompare(b.targetId);
+  if (a.surface !== b.surface) return a.surface.localeCompare(b.surface);
+  return (a.occurrence ?? -1) - (b.occurrence ?? -1);
+}
+
 function parseRefsArray(value: unknown): FragmentEntityRef[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const out: FragmentEntityRef[] = [];
   for (const item of value) {
-    const r = obj(item);
-    const [targetId, surface] = [r["targetId"], r["surface"]];
-    if (!nonBlank(targetId) || !nonBlank(surface)) return undefined;
-    out.push({ targetId: targetId.trim(), surface: surface.trim() });
+    const parsed = parseOneRef(item);
+    if (!parsed) return undefined;
+    out.push(parsed);
   }
-  return out.sort((a, b) =>
-    a.targetId === b.targetId ? a.surface.localeCompare(b.surface) : a.targetId.localeCompare(b.targetId),
-  );
+  return out.sort(compareRefs);
 }
 
 /** Parses canonical fragmentRefs (JSON string or array). Returns undefined if raw is malformed. */
@@ -76,14 +93,30 @@ export function parseFragmentRefs(raw: unknown): readonly FragmentEntityRef[] | 
   }
 }
 
+/** Checks that the requested 0-based occurrence of surface exists in normalized fragment text. */
+export function hasSurfaceOccurrence(text: string, surface: string, occurrence = 0): boolean {
+  const needle = normalizeFragmentText(surface);
+  if (!needle || occurrence < 0) return false;
+  const hay = normalizeFragmentText(text);
+  let from = 0;
+  for (let i = 0; i <= occurrence; i += 1) {
+    const idx = hay.indexOf(needle, from);
+    if (idx < 0) return false;
+    from = idx + needle.length;
+  }
+  return true;
+}
+
 /** Includes sorted entity refs in fragmentDigest when present; backwards-compatible when refs is empty. */
 export function fragmentDigestWithRefs(raw: string, refs?: readonly FragmentEntityRef[]): Promise<string> {
   const text = normalizeFragmentText(raw);
   if (!refs?.length) return sha256Hex(text);
-  const canonical = refs.map((r) => ({ targetId: r.targetId, surface: normalizeFragmentText(r.surface) }));
-  canonical.sort((a, b) =>
-    a.targetId === b.targetId ? a.surface.localeCompare(b.surface) : a.targetId.localeCompare(b.targetId),
-  );
+  const canonical = refs.map((r) => ({
+    targetId: r.targetId,
+    surface: normalizeFragmentText(r.surface),
+    ...(r.occurrence !== undefined ? { occurrence: r.occurrence } : {}),
+  }));
+  canonical.sort(compareRefs);
   return sha256Hex(canonicalValue({ text, refs: canonical }));
 }
 
@@ -558,10 +591,13 @@ function recordEditedSourceEdge(
     ctx.staleStatements.set(ev["fromId"], "reference_unpublished");
 }
 
+const isRowPublished = (ctx: InvCtx, value: Row): boolean =>
+  ctx.getPolicy?.(value)?.published ?? isPublishedEntity(value);
+
 async function scanSourceEdit(ctx: InvCtx, prev: Justification, next: Justification, sourceId: string): Promise<void> {
   const [pv, nv] = [bodyOf(prev), bodyOf(next)];
   if (!sourceContentChanged(pv, nv)) return;
-  const [reason, becameUnpublished] = [editReason(pv, nv), isPublishedEntity(pv) && !isPublishedEntity(nv)];
+  const [reason, becameUnpublished] = [editReason(pv, nv), isRowPublished(ctx, pv) && !isRowPublished(ctx, nv)];
   for (const edge of await liveIncidentEdges(ctx.tx, sourceId, ctx.atIso, ctx.overrides)) {
     recordEditedSourceEdge(ctx, edge, sourceId, reason, becameUnpublished);
   }
@@ -679,4 +715,140 @@ export async function collectGroundingInvalidations(
   await applyStatementInvalidations(ctx, changedRows, extra);
   await applyCardInvalidations(ctx, changedRows, extra);
   return [...extra.values()];
+}
+
+const DERIVED_ABOUT_SOURCE = "fragmentRefs";
+const derivedAboutEdgeId = (stmtId: string, targetId: string) => `about:${stmtId}:${targetId}`;
+
+const isRemovingAboutEdge = (row: Justification): boolean => {
+  const v = bodyOf(row);
+  return kindOf(row) === "edge" && v["relationType"] === "about" && (Boolean(row.revokedAt) || v["active"] === false);
+};
+
+async function aboutEdgeRemovalGap(
+  tx: GraphTransaction,
+  row: Justification,
+  at: number,
+  overrides: ReadonlyMap<string, Justification>,
+) {
+  const v = bodyOf(row);
+  const [fromId, toId] = [v["fromId"], v["toId"]];
+  if (typeof fromId !== "string" || typeof toId !== "string") return undefined;
+  const stmtRow = await loadLiveNode(tx, fromId, at, overrides);
+  if (!stmtRow || !isStmt(bodyOf(stmtRow))) return undefined;
+  const refs = parseFragmentRefs(bodyOf(stmtRow)["fragmentRefs"]);
+  if (!refs?.some((r) => r.targetId === toId)) return undefined;
+  return {
+    code: "missing_relation" as const,
+    entityId: fromId,
+    field: "about",
+    fix: `Remove "${toId}" from statement.fragmentRefs before unlinking its about edge.`,
+  };
+}
+
+/** Forbids unlinking or revoking an about edge still referenced by live statement.fragmentRefs. */
+export async function validateAboutEdgeLocks(
+  tx: GraphTransaction,
+  changedRows: readonly Justification[],
+  at: number,
+) {
+  const gaps = [];
+  if (!changedRows.length) return [];
+  const overrides = new Map(changedRows.map((row) => [row.id, row]));
+  for (const row of changedRows) {
+    if (!isRemovingAboutEdge(row)) continue;
+    const gap = await aboutEdgeRemovalGap(tx, row, at, overrides);
+    if (gap) gaps.push(gap);
+  }
+  return gaps;
+}
+
+const isAboutEdgeFor = (edge: Justification, stmtId: string): boolean => {
+  const v = bodyOf(edge);
+  return kindOf(edge) === "edge" && v["relationType"] === "about" && v["fromId"] === stmtId;
+};
+
+const makeDerivedAboutEdge = (
+  stmtId: string,
+  targetId: string,
+  validFrom: string,
+  atIso: string,
+): Justification => {
+  const id = derivedAboutEdgeId(stmtId, targetId);
+  return {
+    id: `edge:${id}`,
+    validFrom,
+    fact: {
+      kind: "edge",
+      value: { id, fromId: stmtId, toId: targetId, relationType: "about", active: true, derivedFrom: DERIVED_ABOUT_SOURCE, updatedAt: atIso },
+    },
+  };
+};
+
+function addMissingAboutEdges(
+  stmtRow: Justification,
+  stmtId: string,
+  desired: ReadonlySet<string>,
+  existingLive: ReadonlySet<string>,
+  atIso: string,
+  out: Map<string, Justification>,
+): void {
+  for (const targetId of desired) {
+    if (existingLive.has(targetId)) continue;
+    const edge = makeDerivedAboutEdge(stmtId, targetId, stmtRow.validFrom, atIso);
+    out.set(edge.id, edge);
+  }
+}
+
+function pruneStaleDerivedAboutEdges(
+  incident: readonly Justification[],
+  stmtId: string,
+  desired: ReadonlySet<string>,
+  atIso: string,
+  out: Map<string, Justification>,
+): void {
+  for (const edge of incident) {
+    const ev = bodyOf(edge);
+    if (!isAboutEdgeFor(edge, stmtId) || ev["derivedFrom"] !== DERIVED_ABOUT_SOURCE) continue;
+    if (desired.has(str(ev["toId"]))) continue;
+    out.set(edge.id, {
+      id: edge.id,
+      validFrom: edge.validFrom,
+      fact: { kind: "edge", value: { ...ev, active: false, updatedAt: atIso } },
+    });
+  }
+}
+
+async function syncSingleStatementAboutEdges(
+  tx: GraphTransaction,
+  stmtRow: Justification,
+  atIso: string,
+  overrides: ReadonlyMap<string, Justification>,
+  out: Map<string, Justification>,
+): Promise<void> {
+  const stmtId = str(bodyOf(stmtRow)["id"]);
+  const refs = parseFragmentRefs(bodyOf(stmtRow)["fragmentRefs"]);
+  if (!stmtId || !refs) return;
+  const desired = new Set(refs.map((r) => r.targetId));
+  const incident = await liveIncidentEdges(tx, stmtId, atIso, overrides);
+  const existingLive = new Set(incident.filter((e) => isAboutEdgeFor(e, stmtId)).map((e) => str(bodyOf(e)["toId"])));
+  addMissingAboutEdges(stmtRow, stmtId, desired, existingLive, atIso, out);
+  pruneStaleDerivedAboutEdges(incident, stmtId, desired, atIso, out);
+}
+
+/** Atomically maintains derived `about` index edges matching `statement.fragmentRefs` in the same transaction. */
+export async function syncFragmentRefAboutEdges(
+  tx: GraphTransaction,
+  changedRows: readonly Justification[],
+  at: number,
+): Promise<Justification[]> {
+  if (!changedRows.length || !tx.liveEdges) return [];
+  const atIso = new Date(at).toISOString();
+  const overrides = new Map(changedRows.map((row) => [row.id, row]));
+  const out = new Map<string, Justification>();
+  for (const row of changedRows) {
+    if (kindOf(row) !== "node" || row.revokedAt || !isStmt(bodyOf(row))) continue;
+    await syncSingleStatementAboutEdges(tx, row, atIso, overrides, out);
+  }
+  return [...out.values()];
 }

@@ -6,7 +6,7 @@ import {
   type OperationSpec,
 } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
+import { isEntityPublished, readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
 import {
   parseOwnerInput,
   resolveEntityDescriptors,
@@ -52,23 +52,29 @@ async function readNodesByIds(backend: Graph, scope: Scope, ids: readonly string
   return nodes;
 }
 
-type InlineRefEntry = { readonly targetId: string; readonly surface: string };
+type InlineRefEntry = { readonly targetId: string; readonly surface: string; readonly occurrence?: number };
+
+const isValidOcc = (occ: unknown): boolean =>
+  occ === undefined || (typeof occ === "number" && Number.isSafeInteger(occ) && occ >= 0);
+
+const nonBlankText = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+function toInlineRef(item: unknown): InlineRefEntry | undefined {
+  if (typeof item !== "object" || item === null) return undefined;
+  const row = item as Record<string, unknown>;
+  const [targetId, surface, occ] = [nonBlankText(row["targetId"]), nonBlankText(row["surface"]), row["occurrence"]];
+  if (!targetId || !surface || !isValidOcc(occ)) return undefined;
+  return { targetId, surface, ...(typeof occ === "number" ? { occurrence: occ } : {}) };
+}
 
 function parseInlineRefs(raw: unknown): InlineRefEntry[] {
   if (typeof raw !== "string" || !raw.trim()) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.flatMap((item: unknown) => {
-      if (typeof item !== "object" || item === null) return [];
-      const row = item as Record<string, unknown>;
-      return typeof row["targetId"] === "string" &&
-        row["targetId"].trim() &&
-        typeof row["surface"] === "string" &&
-        row["surface"].trim()
-        ? [{ targetId: row["targetId"].trim(), surface: row["surface"].trim() }]
-        : [];
-    });
+    return Array.isArray(parsed) ? parsed.flatMap((item: unknown) => {
+      const ref = toInlineRef(item);
+      return ref ? [ref] : [];
+    }) : [];
   } catch {
     return [];
   }
@@ -100,6 +106,7 @@ type FragmentReference = {
   readonly entityLabel?: string;
   readonly label: string;
   readonly surface?: string;
+  readonly occurrence?: number;
   readonly description?: string;
   readonly role: boolean;
 };
@@ -132,8 +139,17 @@ async function fetchReferences(
   return result;
 }
 
-const isPublishedNode = (entity: Data): boolean =>
-  entity["status"] === undefined || entity["status"] === null || entity["status"] === "active";
+const publicationSchemaFor = (reads: readonly OperationDescriptor[], kind: string, entity: Data) => {
+  if (entity["entityType"] === "adr") {
+    return {
+      fields: { status: { type: "value-set-value" } },
+      grounding: { blocks: [], publication: { field: "status", values: ["accepted"] } },
+    };
+  }
+  const op = reads.find((item) => item.entityKind === kind && item.collection);
+  const hasStatus = Boolean(op?.collection?.fieldKeys?.includes("status"));
+  return { fields: hasStatus ? { status: { type: "value-set-value" } } : {} };
+};
 
 const readCollectionMeta = (reads: readonly OperationDescriptor[], kind: string) => {
   const op = reads.find((item) => item.entityKind === kind && item.collection);
@@ -159,7 +175,9 @@ async function readReference(
     throw error;
   });
   const entity = unwrapDetailEntity(raw, detail);
-  if (entity?.[detail.idField] !== id || !isPublishedNode(entity)) return undefined;
+  if (entity?.[detail.idField] !== id || !isEntityPublished(publicationSchemaFor(reads, kind, entity), entity)) {
+    return undefined;
+  }
   const meta = readCollectionMeta(reads, kind);
   return referenceView(kind, id, entity[detail.titleField ?? "title"], entity["summary"], meta.type, meta.label);
 }
@@ -239,6 +257,12 @@ const blockSummary = (block: Node) => ({
   name: typeof block["name"] === "string" ? block["name"] : "",
 });
 
+const redactStatementFragmentRefs = (entity: Data, inlineRefs: readonly InlineRefEntry[], references: ReadonlyMap<string, FragmentReference>): Data => {
+  if (!Object.hasOwn(entity, "fragmentRefs") || entity["fragmentRefs"] == null) return entity;
+  const safe = inlineRefs.filter((r) => references.has(r.targetId));
+  return { ...entity, fragmentRefs: safe.length ? JSON.stringify(safe) : null };
+};
+
 function formatBlocks(
   ordered: readonly Node[],
   edgeLists: readonly (readonly Edge[])[],
@@ -260,7 +284,7 @@ function formatBlocks(
     for (const { entity, grounds, aboutIds, inlineRefs } of authorized) {
       statements.push({
         blockId: block.id,
-        statement: entity,
+        statement: redactStatementFragmentRefs(entity, inlineRefs, references),
         grounds,
         references: mergeStatementReferences(aboutIds, inlineRefs, references),
       });
@@ -284,19 +308,23 @@ function mergeStatementReferences(
   inlineRefs: readonly InlineRefEntry[],
   references: ReadonlyMap<string, FragmentReference>,
 ): FragmentReference[] {
-  const surfaceById = new Map<string, string>();
-  for (const entry of inlineRefs) {
-    if (!surfaceById.has(entry.targetId)) surfaceById.set(entry.targetId, entry.surface);
-  }
-  const seen = new Set<string>();
   const out: FragmentReference[] = [];
-  for (const id of [...inlineRefs.map((r) => r.targetId), ...aboutIds]) {
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const ref = references.get(id);
+  const covered = new Set<string>();
+  for (const entry of inlineRefs) {
+    const ref = references.get(entry.targetId);
     if (!ref) continue;
-    const surface = surfaceById.get(id);
-    out.push(surface ? { ...ref, surface } : ref);
+    covered.add(entry.targetId);
+    out.push({
+      ...ref,
+      surface: entry.surface,
+      ...(entry.occurrence !== undefined ? { occurrence: entry.occurrence } : {}),
+    });
+  }
+  for (const id of aboutIds) {
+    if (covered.has(id)) continue;
+    covered.add(id);
+    const ref = references.get(id);
+    if (ref) out.push(ref);
   }
   return out;
 }
@@ -312,7 +340,12 @@ function appendDirectStatements(
     if (!auth) continue;
     const links = mergeStatementReferences(auth.aboutIds, auth.inlineRefs, references);
     const field = typeof auth.entity["fragmentField"] === "string" ? auth.entity["fragmentField"] : "";
-    formatted.statements.push({ blockId: field, statement: auth.entity, grounds: auth.grounds, references: links });
+    formatted.statements.push({
+      blockId: field,
+      statement: redactStatementFragmentRefs(auth.entity, auth.inlineRefs, references),
+      grounds: auth.grounds,
+      references: links,
+    });
   }
   return formatted;
 }

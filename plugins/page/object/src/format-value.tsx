@@ -7,6 +7,7 @@ import {
   type UiCodeFrameProps,
   type UiComponentContext,
   type UiInlineContentProps,
+  type UiInlineMention,
   type UiDefinitionListProps,
   type UiStackProps,
 } from "@madarch/contract-ui";
@@ -28,14 +29,39 @@ export function safeText(value: JsonValue, columnLabel?: (key: string) => string
   return entries.length ? entries.join(" · ") : "—";
 }
 
-function renderReading(context: UiComponentContext, format: string, source: string): ReactElement {
-  if (context.rendererFormats?.has(format) !== false && context.hasReactComponent?.("ui.reading-content")) {
+const inlineMentionProps = (
+  mentions?: readonly UiInlineMention[],
+  onMentionClick?: (mention: UiInlineMention) => void,
+) => ({
+  ...(mentions?.length ? { mentions } : {}),
+  ...(mentions?.length && onMentionClick ? { onMentionClick } : {}),
+});
+
+const canUseReadingContent = (context: UiComponentContext, format: string, hasMentions: boolean): boolean =>
+  !hasMentions && context.rendererFormats?.has(format) !== false && Boolean(context.hasReactComponent?.("ui.reading-content"));
+
+function renderReading(
+  context: UiComponentContext,
+  format: string,
+  source: string,
+  mentions?: readonly UiInlineMention[],
+  onMentionClick?: (mention: UiInlineMention) => void,
+): ReactElement {
+  if (canUseReadingContent(context, format, Boolean(mentions?.length))) {
     const ReadingContent = context.component("ui.reading-content");
     return <ReadingContent source={source} format={format} />;
   }
   if (context.hasReactComponent?.("ui.inline-content")) {
     const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
-    return <InlineContent source={source} size="body" as="p" className="whitespace-pre-wrap text-ink" />;
+    return (
+      <InlineContent
+        source={source}
+        size="body"
+        as="p"
+        className="m-0 whitespace-pre-wrap text-ink"
+        {...inlineMentionProps(mentions, onMentionClick)}
+      />
+    );
   }
   return <p className="m-0 whitespace-pre-wrap text-body text-ink">{source}</p>;
 }
@@ -46,8 +72,10 @@ function renderMarkdown(
   source: string,
   title: string | undefined,
   titleAction?: ReactNode,
+  mentions?: readonly UiInlineMention[],
+  onMentionClick?: (mention: UiInlineMention) => void,
 ): ReactElement {
-  return withSectionTitle(context, renderReading(context, format, source), title, titleAction);
+  return withSectionTitle(context, renderReading(context, format, source, mentions, onMentionClick), title, titleAction);
 }
 
 function withSectionTitle(
@@ -295,10 +323,12 @@ function renderStructuredList(
   format: string,
   rows: readonly Record<string, unknown>[],
   title: string | undefined,
-  onStep: ((id: string, order: number) => void) | undefined,
+  onStep: ((id: string, order: number, text?: string) => void) | undefined,
   activeStep: string | undefined,
   titleAction: ReactNode,
   participants: ReadonlyMap<string, ParticipantEntry>,
+  stepMentions?: (stepId: string) => readonly UiInlineMention[],
+  onMentionClick?: (mention: UiInlineMention) => void,
 ): ReactElement | undefined {
   if (format === "step-list" && onStep) {
     const view = (
@@ -308,6 +338,8 @@ function renderStructuredList(
         participants={participants}
         onStep={onStep}
         activeStep={activeStep}
+        stepMentions={stepMentions}
+        onMentionClick={onMentionClick}
       />
     );
     return withSectionTitle(context, view, title);
@@ -327,10 +359,23 @@ function renderListValue(
   activeStep?: string,
   titleAction?: ReactNode,
   participants: ReadonlyMap<string, ParticipantEntry> = new Map(),
+  stepMentions?: (stepId: string) => readonly UiInlineMention[],
+  onMentionClick?: (mention: UiInlineMention) => void,
 ): ReactElement {
   const rows = parseJsonArray(source);
   const structured = rows?.length
-    ? renderStructuredList(context, format, rows, title, onStep, activeStep, titleAction, participants)
+    ? renderStructuredList(
+        context,
+        format,
+        rows,
+        title,
+        onStep,
+        activeStep,
+        titleAction,
+        participants,
+        stepMentions,
+        onMentionClick,
+      )
     : undefined;
   if (structured) return structured;
   const md = format === "label-list" ? formatLabelListMarkdown(source) : formatStepListMarkdown(source, participants);
@@ -451,6 +496,9 @@ interface FormatValueProps {
   readonly activeStep?: string | undefined;
   readonly columnLabel?: (key: string) => string;
   readonly sequenceParticipants?: JsonValue | undefined;
+  readonly mentions?: readonly UiInlineMention[] | undefined;
+  readonly onMentionClick?: ((mention: UiInlineMention) => void) | undefined;
+  readonly stepMentions?: ((stepId: string) => readonly UiInlineMention[]) | undefined;
   readonly onMissingComponent?: (reason: string) => void;
 }
 
@@ -483,7 +531,7 @@ export function FormatValue(p: FormatValueProps): ReactElement {
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent, titleAction);
   }
   if (format === "label-list" || format === "step-list") return renderSequenceListValue({ ...p, source });
-  return renderMarkdown(context, format, source, title, titleAction);
+  return renderMarkdown(context, format, source, title, titleAction, p.mentions, p.onMentionClick);
 }
 
 function stepText(row: Record<string, unknown>): string {
@@ -501,6 +549,8 @@ function renderSequenceListValue(p: {
   readonly activeStep?: string | undefined;
   readonly titleAction?: ReactNode;
   readonly sequenceParticipants?: JsonValue | undefined;
+  readonly stepMentions?: ((stepId: string) => readonly UiInlineMention[]) | undefined;
+  readonly onMentionClick?: ((mention: UiInlineMention) => void) | undefined;
 }): ReactElement {
   const hasTabs = p.sequenceParticipants !== undefined && p.context.hasReactComponent?.("ui.sequence-view") === true;
   const participants = participantIndex(p.sequenceParticipants);
@@ -513,6 +563,8 @@ function renderSequenceListValue(p: {
     p.activeStep,
     p.titleAction,
     participants,
+    p.stepMentions,
+    p.onMentionClick,
   );
   return sequenceList(p.context, list, p.sequenceParticipants, p.source);
 }
@@ -617,26 +669,84 @@ interface StepRowProps {
   readonly order: number;
   readonly text: string;
   readonly active: boolean;
+  readonly mentions?: readonly UiInlineMention[] | undefined;
+  readonly onMentionClick?: ((mention: UiInlineMention) => void) | undefined;
   readonly onStep: (id: string, order: number, text?: string) => void;
 }
 
-function StepRow({ context, row, participants, id, order, text, active, onStep }: StepRowProps): ReactElement {
+const isAnchorClick = (target: EventTarget | null): boolean =>
+  typeof Element !== "undefined" && target instanceof Element && Boolean(target.closest("a"));
+
+function renderStepContent(
+  context: UiComponentContext,
+  text: string,
+  mentions?: readonly UiInlineMention[],
+  onMentionClick?: (mention: UiInlineMention) => void,
+): ReactNode {
+  if (mentions?.length && context.hasReactComponent?.("ui.inline-content")) {
+    const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
+    return (
+      <InlineContent
+        source={text}
+        mentions={mentions}
+        {...(onMentionClick ? { onMentionClick } : {})}
+        as="span"
+      />
+    );
+  }
+  return text;
+}
+
+function MentionStepItem({
+  active,
+  inner,
+  meta,
+  onSelect,
+}: {
+  readonly active: boolean;
+  readonly inner: ReactNode;
+  readonly meta: ReactNode;
+  readonly onSelect: () => void;
+}): ReactElement {
+  return (
+    <li data-current={active ? "step" : undefined}>
+      <div
+        role="button"
+        tabIndex={0}
+        className="record-step-row cursor-pointer"
+        aria-current={active ? "step" : undefined}
+        onClick={(ev) => {
+          if (!isAnchorClick(ev.target) && !hasTextSelection()) onSelect();
+        }}
+        onKeyDown={(ev) => {
+          if (ev.target === ev.currentTarget && (ev.key === "Enter" || ev.key === " ")) {
+            ev.preventDefault();
+            onSelect();
+          }
+        }}
+      >
+        {inner}
+      </div>
+      {meta}
+    </li>
+  );
+}
+
+function StepRow(p: StepRowProps): ReactElement {
+  const { context, row, participants, id, order, text, active, mentions, onMentionClick, onStep } = p;
   const inner = (
     <>
       <span className="record-step-number" aria-hidden="true">
         {String(order)}.
       </span>
-      <span className="record-step-text">{text}</span>
+      <span className="record-step-text">{renderStepContent(context, text, mentions, onMentionClick)}</span>
     </>
   );
   const meta = <StepMeta context={context} row={row} participants={participants} />;
-  if (!id)
-    return (
-      <li>
-        <div className="record-step-row">{inner}</div>
-        {meta}
-      </li>
-    );
+  if (!id) return <li><div className="record-step-row">{inner}</div>{meta}</li>;
+  if (mentions?.length) {
+    return <MentionStepItem active={active} inner={inner} meta={meta} onSelect={() => { onStep(id, order, text); }} />;
+  }
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <li data-current={active ? "step" : undefined}>
@@ -646,9 +756,7 @@ function StepRow({ context, row, participants, id, order, text, active, onStep }
         selectable
         className="record-step-row"
         {...(active ? { "aria-current": "step" as const } : {})}
-        onClick={() => {
-          if (!hasTextSelection()) onStep(id, order, text);
-        }}
+        onClick={() => { if (!hasTextSelection()) onStep(id, order, text); }}
       >
         {inner}
       </Button>
@@ -657,35 +765,38 @@ function StepRow({ context, row, participants, id, order, text, active, onStep }
   );
 }
 
-function SelectableSteps({
-  context,
-  rows,
-  participants,
-  onStep,
-  activeStep,
-}: {
+function SelectableSteps(p: {
   readonly context: UiComponentContext;
   readonly rows: readonly Record<string, unknown>[];
   readonly participants: ReadonlyMap<string, ParticipantEntry>;
   readonly onStep: (id: string, order: number, text?: string) => void;
   readonly activeStep?: string | undefined;
+  readonly stepMentions?: ((stepId: string) => readonly UiInlineMention[]) | undefined;
+  readonly onMentionClick?: ((mention: UiInlineMention) => void) | undefined;
 }): ReactElement {
-  const sorted = [...rows].sort((a, b) => stepOrder(a) - stepOrder(b));
+  const sorted = [...p.rows].sort((a, b) => stepOrder(a) - stepOrder(b));
   return (
     <ol data-slot="record-steps">
       {sorted.map((row, index) => {
         const id = stringField(row, "id");
+        const onMentionClick = id
+          ? () => {
+              p.onStep(id, index + 1, stepText(row));
+            }
+          : p.onMentionClick;
         return (
           <StepRow
             key={id || index}
-            context={context}
+            context={p.context}
             row={row}
-            participants={participants}
+            participants={p.participants}
             id={id}
             order={index + 1}
             text={stepText(row)}
-            active={Boolean(id && id === activeStep)}
-            onStep={onStep}
+            active={Boolean(id && id === p.activeStep)}
+            mentions={id ? p.stepMentions?.(id) : undefined}
+            onMentionClick={onMentionClick}
+            onStep={p.onStep}
           />
         );
       })}

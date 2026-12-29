@@ -399,39 +399,82 @@ const readableGroundTargetIds = (
       .map((e) => e.toId),
   );
 
+function decodeRefsJson(raw: unknown): unknown {
+  if (typeof raw !== "string") return raw;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+const isValidOcc = (occ: unknown): boolean =>
+  occ === undefined || (typeof occ === "number" && Number.isSafeInteger(occ) && occ >= 0);
+
+function parseOneRawRef(item: unknown): { targetId: string; surface: string; occurrence?: number } | undefined {
+  if (!object(item) || !nonBlank(item["targetId"]) || !nonBlank(item["surface"]) || !isValidOcc(item["occurrence"])) {
+    return undefined;
+  }
+  const occ = item["occurrence"];
+  return {
+    targetId: item["targetId"].trim(),
+    surface: item["surface"].trim(),
+    ...(typeof occ === "number" ? { occurrence: occ } : {}),
+  };
+}
+
+export function parseRawFragmentRefs(raw: unknown): { targetId: string; surface: string; occurrence?: number }[] | undefined {
+  if (raw === undefined || raw === null || raw === "") return [];
+  const arr = decodeRefsJson(raw);
+  if (!Array.isArray(arr)) return undefined;
+  const out: { targetId: string; surface: string; occurrence?: number }[] = [];
+  for (const item of arr) {
+    const parsed = parseOneRawRef(item);
+    if (!parsed) return undefined;
+    out.push(parsed);
+  }
+  return out;
+}
+
+export async function redactFragmentRefsOnNodes(
+  a: Access,
+  nodes: readonly Data[],
+): Promise<Data[]> {
+  const targetIds = nodes.flatMap((n) => (parseRawFragmentRefs(n["fragmentRefs"]) ?? []).map((r) => r.targetId));
+  if (!targetIds.length) return [...nodes];
+  const targets = await sourceNodes(a, targetIds);
+  const allowed = visibleTypes(a, [...targets.values()]);
+  return nodes.map((n) => {
+    if (!Object.hasOwn(n, "fragmentRefs") || n["fragmentRefs"] == null) return n;
+    const refs = parseRawFragmentRefs(n["fragmentRefs"]);
+    if (!refs) return { ...n, fragmentRefs: null };
+    const safe = refs.filter((r) => canRead(allowed, targets.get(r.targetId)));
+    return { ...n, fragmentRefs: safe.length ? JSON.stringify(safe) : null };
+  });
+}
+
+function publicDetailNode(node: Node, binding: Data | undefined) {
+  return publicNode({ ...node, ownerApproved: Boolean(binding), ...(binding ? { ownerApprovalBinding: binding } : {}) });
+}
+
 export async function details(a: Access, rows: readonly { node: Node; edges: readonly Edge[] }[]) {
-  const nodes = await sourceNodes(
-    a,
-    rows.flatMap(({ node, edges }) => edges.map((e) => other(e, node.id))),
-  );
+  const nodes = await sourceNodes(a, rows.flatMap(({ node, edges }) => edges.map((e) => other(e, node.id))));
   const allowed = visibleTypes(a, [...nodes.values()]);
   const groundIds = readableGroundTargetIds(rows, nodes, allowed);
   const groundRaws = groundIds.length ? await loadRawNodesByIds(a, groundIds) : new Map<string, Data>();
-  const bindings = await ownerApprovalBindings(
-    a,
-    rows.map(({ node }) => node.id),
-  );
+  const bindings = await ownerApprovalBindings(a, rows.map(({ node }) => node.id));
+  const redactedEntities = await redactFragmentRefsOnNodes(a, rows.map(({ node }) => publicDetailNode(node, bindings.get(node.id))));
   const safeIn = (e: Edge, id: string) => {
     const peer = nodes.get(other(e, id));
     return canRead(allowed, peer) ? enrichEdgeLabel(e, peer) : restricted;
   };
   return Promise.all(
-    rows.map(async ({ node, edges }) => {
-      const binding = bindings.get(node.id);
-      const outgoing = await Promise.all(
-        edges
-          .filter((e) => e.fromId === node.id)
-          .map((e) => enrichOutgoingEdge(e, node.id, nodes, groundRaws, allowed)),
-      );
-      return {
-        entity: publicNode({
-          ...node,
-          ownerApproved: Boolean(binding),
-          ...(binding ? { ownerApprovalBinding: binding } : {}),
-        }),
-        outgoing,
-        incoming: edges.filter((e) => e.toId === node.id).map((e) => safeIn(e, node.id)),
-      };
-    }),
+    rows.map(async ({ node, edges }, idx) => ({
+      entity: redactedEntities[idx] ?? publicNode(node),
+      outgoing: await Promise.all(
+        edges.filter((e) => e.fromId === node.id).map((e) => enrichOutgoingEdge(e, node.id, nodes, groundRaws, allowed)),
+      ),
+      incoming: edges.filter((e) => e.toId === node.id).map((e) => safeIn(e, node.id)),
+    })),
   );
 }

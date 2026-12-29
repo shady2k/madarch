@@ -22,12 +22,20 @@ import {
   parseFragmentRefs,
   sha256Hex,
 } from "../plugins/data/graph/src/grounding.ts";
+import { graph } from "../packages/contracts/graph/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { schema as roleSchema } from "../plugins/entity/role/src/schema.ts";
+import { schema as requirementSchema } from "../plugins/entity/requirement/src/schema.ts";
+import { redactFragmentRefsOnNodes } from "../plugins/entity/statement/src/sources.ts";
 import { FragmentInspector } from "../plugins/page/object/src/fragment-inspector.tsx";
 import { BodyRegion } from "../plugins/page/object/src/regions.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
+import InlineContentPlugin from "../plugins/ui/inline-content/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import type { UiInlineContentProps } from "../packages/contracts/ui/src/index.ts";
 
 const EPOCH = "2026-01-01T00:00:00.000Z";
 const nodeRow = (
@@ -80,14 +88,24 @@ const agentAudit = {
 } as unknown as Audit;
 const agentScope: Scope = { graphId: "g1", subject: "agent-1", revision: "1", audit: agentAudit };
 
-const policy: NodeWritePolicy = (node) =>
-  node["entityType"] === "role"
-    ? {
-        ...resolveGroundingPolicy(roleSchema, node),
-        registeredTarget: () => true,
-        requiredRelations: [],
-      }
-    : undefined;
+const ADR_PUB = {
+  fields: { status: { type: "value-set-value", values: ["proposed", "accepted", "superseded", "deprecated", "rejected"] } },
+  grounding: { blocks: [], publication: { field: "status", values: ["accepted"] } },
+} as const;
+
+const policy: NodeWritePolicy = (node) => {
+  const t = node["entityType"];
+  if (t === "role") {
+    return { ...resolveGroundingPolicy(roleSchema, node), registeredTarget: () => true, requiredRelations: [] };
+  }
+  if (t === "requirement") {
+    return { ...resolveGroundingPolicy(requirementSchema, node), registeredTarget: () => true, requiredRelations: [] };
+  }
+  if (t === "adr") {
+    return { ...resolveGroundingPolicy(ADR_PUB, node), registeredTarget: () => true, requiredRelations: [] };
+  }
+  return undefined;
+};
 
 test("fragmentDigestWithRefs includes sorted refs and stays backwards-compatible when empty", async () => {
   const text = "Редактор публикует карточку сервиса.";
@@ -280,7 +298,8 @@ test("BodyRegion renders inline ep-mention links and FragmentInspector shows Men
       "ui.page-header": (props) =>
         PageHeaderPlugin({ context: {} as never, props: props as unknown as UiPageHeaderProps }),
       "ui.badge": (props) => createElement("span", null, String(props["children"] ?? "")),
-      "ui.inline-content": (props) => createElement("p", null, String(props["source"] ?? "")),
+      "ui.inline-content": (props) =>
+        InlineContentPlugin({ context: ctx as never, props: props as unknown as UiInlineContentProps }),
     };
     const ctx = {
       instanceId: "test",
@@ -368,4 +387,273 @@ test("BodyRegion renders inline ep-mention links and FragmentInspector shows Men
   } finally {
     installLocalization(undefined);
   }
+});
+
+async function withMemoryGraph(fn: (g: import("../packages/contracts/graph/src/index.ts").Graph) => Promise<void>) {
+  const plugins = [createMemoryGraphStorage(), createGraph(undefined, policy)];
+  const grants = Object.fromEntries(
+    plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
+  );
+  const k = createKernel({ plugins, grants });
+  await k.start();
+  try {
+    await k.use(graph, fn);
+  } finally {
+    await k.stop();
+  }
+}
+
+test("fragmentRefs atomically syncs about edge, forbids unlinking it, and invalidates active card on target revoke", async () => {
+  await withMemoryGraph(async (g) => {
+    const sig = new AbortController().signal;
+    const ownerAudit = {
+      actor: { id: "owner", kind: "user", name: "Owner" },
+      via: "web",
+      effectivePrincipal: { id: "owner", revision: "1", scope: { permissions: ["workspace.owner"] } },
+    } as Audit;
+    const scope: Scope = { graphId: "ws-2b", subject: "owner", revision: "1", audit: ownerAudit };
+    const text = "Соблюдает принятое решение.";
+    const ev = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+    const srcDigest = await sha256Hex(text);
+    const refs = [{ targetId: "adr-1", surface: "принятое решение" }];
+    const digest = await fragmentDigestWithRefs(text, refs);
+
+    // Write statement with fragmentRefs and NO explicit about edge!
+    const seed = await g.apply(
+      scope,
+      "seed-2b",
+      [
+        { kind: "node", value: { id: "doc-1", entityType: "document", fillMode: "deterministic", content: text, evidence: ev } },
+        { kind: "node", value: { id: "adr-1", entityType: "adr", version: 1, status: "accepted", title: "ADR-1" } },
+        { kind: "node", value: { id: "role-1", entityType: "role", version: 1, status: "active", name: "Lead", summary: text } },
+        {
+          kind: "node",
+          value: {
+            id: "st-1",
+            entityType: "statement",
+            version: 1,
+            authorKind: "person",
+            acceptance: "proposed",
+            freshness: "fresh",
+            fragmentField: "summary",
+            fragmentId: "summary",
+            fragmentRefs: JSON.stringify(refs),
+            fragmentDigest: digest,
+          },
+        },
+        { kind: "edge", value: { id: "g-1", fromId: "st-1", toId: "doc-1", relationType: "grounded-in", active: true, evidence: { ...ev, digest: srcDigest } } },
+        { kind: "edge", value: { id: "h-1", fromId: "role-1", toId: "st-1", relationType: "has-statement", active: true } },
+      ],
+      sig,
+    );
+    assert.equal(seed.outcome, "committed", JSON.stringify(seed));
+
+    // Derived about edge MUST exist automatically!
+    const snap = await g.read(scope, { edgeEndpointId: "st-1", includeJustifications: true, limit: 50 }, sig);
+    const aboutEdge = (snap.items ?? [])
+      .map((r) => (r as { fact?: { kind?: string; value?: Record<string, unknown> } }).fact)
+      .find((f) => f?.kind === "edge" && f.value?.relationType === "about" && f.value?.toId === "adr-1");
+    assert.ok(aboutEdge?.value && aboutEdge.value.active === true, "expected derived about edge");
+
+    // Trying to unlink the derived about edge while fragmentRefs still references adr-1 MUST roll back!
+    const unlinkBad = await g.apply(
+      scope,
+      "unlink-about",
+      [{ kind: "edge", value: { ...aboutEdge.value, active: false } }],
+      sig,
+    );
+    assert.equal(unlinkBad.outcome, "rolled_back");
+    assert.ok(unlinkBad.gaps?.some((gap) => gap.field === "about"));
+
+    // Unpublishing ADR (accepted -> superseded) invalidates st-1 and role-1 to needs-review!
+    const unpub = await g.apply(
+      scope,
+      "unpub-adr",
+      [{ kind: "node", value: { id: "adr-1", entityType: "adr", version: 2, status: "superseded", title: "ADR-1" } }],
+      sig,
+    );
+    assert.equal(unpub.outcome, "committed");
+    const afterRole = await g.read(scope, { ids: ["node:role-1"], includeJustifications: true, limit: 10 }, sig);
+    assert.equal(
+      ((afterRole.items[0] as { fact?: { value?: { status?: string } } } | undefined)?.fact?.value)?.status,
+      "needs-review",
+    );
+  });
+});
+
+test("fragmentRefs enforces nullable draft vs accepted ADR and old approval without refs fails until re-approved", async () => {
+  const text = "Опирается на требование и решение.";
+  const ev = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+  const doc = nodeRow("doc-1", "document", { fillMode: "deterministic", content: text, evidence: ev });
+  const srcDigest = await sha256Hex(text);
+  const reqDraft = nodeRow("req-1", "requirement", { status: null });
+  const adrAccepted = nodeRow("adr-1", "adr", { status: "accepted" });
+  const adrProposed = nodeRow("adr-1", "adr", { status: "proposed" });
+  const role = nodeRow("role-1", "role", { status: "active", summary: text });
+
+  // Nullable draft requirement MUST NOT pass
+  const reqRefs = [{ targetId: "req-1", surface: "требование" }];
+  const stmtReq = nodeRow("st-1", "statement", {
+    acceptance: "proposed",
+    freshness: "fresh",
+    fragmentField: "summary",
+    fragmentId: "summary",
+    fragmentRefs: JSON.stringify(reqRefs),
+    fragmentDigest: await fragmentDigestWithRefs(text, reqRefs),
+  });
+  const baseEdges = [
+    edgeRow("st-1", "grounded-in", "doc-1", { evidence: { ...ev, digest: srcDigest } }),
+    edgeRow("role-1", "has-statement", "st-1"),
+  ];
+  assert.equal(
+    (await validateReferences(memTx([doc, reqDraft, role, stmtReq, ...baseEdges]), [role], policy, agentScope))[0]?.code,
+    "invalid_target_ref",
+  );
+
+  // Accepted ADR passes; proposed ADR fails
+  const adrRefs = [{ targetId: "adr-1", surface: "решение" }];
+  const adrDigest = await fragmentDigestWithRefs(text, adrRefs);
+  const stmtAdr = nodeRow("st-1", "statement", {
+    version: 2,
+    acceptance: "accepted",
+    freshness: "fresh",
+    text,
+    fragmentField: "summary",
+    fragmentId: "summary",
+    fragmentRefs: JSON.stringify(adrRefs),
+    fragmentDigest: adrDigest,
+  });
+  assert.equal(
+    (await validateReferences(memTx([doc, adrProposed, role, stmtAdr, ...baseEdges]), [role], policy, agentScope))[0]?.code,
+    "invalid_target_ref",
+  );
+
+  // Old approval stamped WITHOUT refs (text-only digest) fails when refs are added
+  const oldApproval = {
+    version: 2,
+    sourceId: "doc-1",
+    sourceKind: "file",
+    sourceLocator: "file:repo|README.md|abc1234|1-1",
+    sourceDigest: srcDigest,
+    entityId: "role-1",
+    fragmentField: "summary",
+    fragmentId: "summary",
+    fragmentDigest: await fragmentTextDigest(text),
+    textDigest: await fragmentTextDigest(text),
+  };
+  const stmtOldApproved = nodeRow("st-1", "statement", {
+    version: 2,
+    acceptance: "accepted",
+    freshness: "fresh",
+    text,
+    fragmentField: "summary",
+    fragmentId: "summary",
+    fragmentRefs: JSON.stringify(adrRefs),
+    fragmentDigest: adrDigest,
+  }, { ownerApproval: oldApproval });
+  assert.equal(
+    (await validateReferences(memTx([doc, adrAccepted, role, stmtOldApproved, ...baseEdges]), [role], policy, agentScope))[0]?.code,
+    "unverified_evidence",
+  );
+
+  // Re-approving with the new refs digest succeeds
+  const stmtReapproved = nodeRow("st-1", "statement", {
+    version: 2,
+    acceptance: "accepted",
+    freshness: "fresh",
+    text,
+    fragmentField: "summary",
+    fragmentId: "summary",
+    fragmentRefs: JSON.stringify(adrRefs),
+    fragmentDigest: adrDigest,
+  }, { ownerApproval: { ...oldApproval, fragmentDigest: adrDigest } });
+  assert.deepEqual(
+    await validateReferences(memTx([doc, adrAccepted, role, stmtReapproved, ...baseEdges]), [role], policy, agentScope),
+    [],
+  );
+});
+
+test("redactFragmentRefsOnNodes strips unreadable targetId and surface from statement read surfaces", async () => {
+  const secretNode = { id: "secret-1", entityType: "rule", status: "active" };
+  const publicNode = { id: "pub-1", entityType: "role", status: "active" };
+  const fakeAccess = {
+    graph: {
+      read: () =>
+        Promise.resolve({
+          items: [
+            { kind: "node", value: secretNode },
+            { kind: "node", value: publicNode },
+          ],
+        }),
+    },
+    scope: { graphId: "ws", subject: "reader", revision: "1" },
+    signal: new AbortController().signal,
+    context: {
+      describeWorkspaceReads: () => [{ name: "role.get" }],
+    },
+    now: () => EPOCH,
+  };
+  const [redacted] = await redactFragmentRefsOnNodes(fakeAccess as never, [
+    {
+      id: "st-1",
+      fragmentRefs: JSON.stringify([
+        { targetId: "secret-1", surface: "секретное правило" },
+        { targetId: "pub-1", surface: "публичная роль" },
+      ]),
+    },
+  ]);
+  const out = String(redacted?.["fragmentRefs"] ?? "");
+  assert.ok(!out.includes("secret-1"));
+  assert.ok(!out.includes("секретное правило"));
+  assert.ok(out.includes("pub-1"));
+  assert.ok(out.includes("публичная роль"));
+});
+
+test("ui.inline-content preserves Markdown and addresses repeated surfaces without deduping by href", () => {
+  const comps: Record<string, (props: Record<string, unknown>) => ReactElement | null> = {
+    "ui.button": (props) => ButtonPlugin({ context: ctx as never, props: props as unknown as UiButtonProps }),
+    "ui.inline-content": (props) =>
+      InlineContentPlugin({ context: ctx as never, props: props as unknown as UiInlineContentProps }),
+  };
+  const ctx = {
+    instanceId: "test",
+    componentId: "ui.inline-content",
+    hasReactComponent: (name: string) => Object.hasOwn(comps, name),
+    component: (name: string) => comps[name] ?? (() => null),
+    operations: [],
+    signal: new AbortController().signal,
+  } as unknown as UiComponentContext;
+
+  const html = renderToStaticMarkup(
+    createElement(InlineContentPlugin, {
+      context: ctx,
+      props: {
+        source: "**Редактор** проверяет `API`, затем Редактор публикует.",
+        as: "p",
+        mentions: [
+          {
+            id: "role-1",
+            entityKind: "org.role",
+            href: "#object/org.role/role-1",
+            label: "Редактор 1",
+            surface: "Редактор",
+            occurrence: 0,
+          },
+          {
+            id: "role-1",
+            entityKind: "org.role",
+            href: "#object/org.role/role-1",
+            label: "Редактор 1",
+            surface: "Редактор",
+            occurrence: 1,
+          },
+        ],
+      },
+    } as never),
+  );
+  assert.ok(html.includes("<strong"));
+  assert.ok(html.includes("<code"));
+  assert.equal((html.match(/data-target="role-1"/g) ?? []).length, 2);
+  assert.ok(html.includes('data-occurrence="0"'));
+  assert.ok(html.includes('data-occurrence="1"'));
 });

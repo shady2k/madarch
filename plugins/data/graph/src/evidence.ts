@@ -7,15 +7,14 @@ import {
   fragmentDigestMatches,
   fragmentDigestWithRefs,
   fragmentTextDigest,
+  hasSurfaceOccurrence,
   isAutomationScope,
   isHex64,
   isLive,
-  isPublishedEntity,
   isStmt,
   isTrustedDeterministicImport,
   kindOf,
   nonBlank,
-  normalizeFragmentText,
   obj,
   parseFragmentRefs,
   validSourceEvidence,
@@ -316,57 +315,91 @@ async function linkedGroundStatements(state: ProofState, id: string): Promise<Ro
   return linked;
 }
 
-async function hasAnyGroundedStatement(state: ProofState, linked: readonly Row[]): Promise<boolean> {
+async function hasAnyGroundedStatement(
+  state: ProofState,
+  linked: readonly Row[],
+  policy?: NodeWritePolicy,
+): Promise<boolean> {
   for (const stmt of linked) {
-    if (typeof stmt["id"] === "string" && (await grounded(state, stmt["id"]))) return true;
+    if (typeof stmt["id"] === "string" && (await grounded(state, stmt["id"], undefined, policy))) return true;
   }
   return false;
 }
 
 async function declaredBlockGaps(
   state: ProofState,
+  scope: Scope,
   id: string,
   value: Row,
   blocks: readonly GroundableBlockRule[],
+  policy?: NodeWritePolicy,
 ): Promise<WriteGap[]> {
   const fragments = extractDeclaredFragments(value, blocks);
   const linked = await linkedGroundStatements(state, id);
   if (!fragments.length) {
-    return (await hasAnyGroundedStatement(state, linked))
+    return (await hasAnyGroundedStatement(state, linked, policy))
       ? []
       : [{ code: "unverified_evidence", entityId: id, fix: fragmentFix(id, blocks[0]?.field ?? "summary", null) }];
   }
   const gaps: WriteGap[] = [];
   for (const frag of fragments) {
-    const gap = await checkSingleFragment(state, id, frag, linked);
+    const gap = await checkSingleFragment(state, scope, id, frag, linked, policy);
     if (gap) gaps.push(gap);
   }
   return gaps;
 }
 
+const canReadTargetType = (scope: Scope, target: Row): boolean => {
+  const allowed = scope.audit?.effectivePrincipal.scope.types;
+  if (!allowed || allowed.includes("*")) return true;
+  return typeof target["entityType"] === "string" && allowed.includes(target["entityType"]);
+};
+
+const refTargetOk = (scope: Scope, target: Row | undefined, policy?: NodeWritePolicy): boolean =>
+  Boolean(target && canReadTargetType(scope, target) && isNodePublished(target, policy));
+
+async function checkSingleRef(
+  state: ProofState,
+  scope: Scope,
+  entityId: string,
+  frag: FragmentEntry,
+  ref: FragmentEntityRef,
+  policy?: NodeWritePolicy,
+): Promise<WriteGap | undefined> {
+  if (!hasSurfaceOccurrence(frag.text, ref.surface, ref.occurrence ?? 0)) {
+    return invalidReference(
+      entityId,
+      `${frag.field}.fragmentRefs`,
+      `Surface "${ref.surface}" (occurrence ${String(ref.occurrence ?? 0)}) is absent in fragment.`,
+    );
+  }
+  if (!refTargetOk(scope, await node(state, ref.targetId), policy)) {
+    return invalidReference(
+      entityId,
+      `${frag.field}.fragmentRefs`,
+      `Referenced entity "${ref.targetId}" must exist, be readable, and be published.`,
+    );
+  }
+  return undefined;
+}
+
 async function checkFragmentRefList(
   state: ProofState,
+  scope: Scope,
   entityId: string,
   frag: FragmentEntry,
   refs: readonly FragmentEntityRef[] | undefined,
+  policy?: NodeWritePolicy,
 ): Promise<WriteGap | undefined> {
   if (!refs)
-    return invalidReference(entityId, `${frag.field}.fragmentRefs`, "Supply valid [{targetId, surface}] refs.");
-  const normText = normalizeFragmentText(frag.text);
+    return invalidReference(
+      entityId,
+      `${frag.field}.fragmentRefs`,
+      "Supply valid [{targetId, surface, occurrence?}] refs.",
+    );
   for (const ref of refs) {
-    if (!normText.includes(normalizeFragmentText(ref.surface)))
-      return invalidReference(
-        entityId,
-        `${frag.field}.fragmentRefs`,
-        `Surface "${ref.surface}" is absent in fragment.`,
-      );
-    const target = await node(state, ref.targetId);
-    if (!target || !isPublishedEntity(target))
-      return invalidReference(
-        entityId,
-        `${frag.field}.fragmentRefs`,
-        `Referenced entity "${ref.targetId}" must exist and be published.`,
-      );
+    const gap = await checkSingleRef(state, scope, entityId, frag, ref, policy);
+    if (gap) return gap;
   }
   return undefined;
 }
@@ -379,17 +412,19 @@ const stmtMatchesFrag = (stmt: Row, frag: FragmentEntry): boolean => {
 
 async function evaluateMatchedStatement(
   state: ProofState,
+  scope: Scope,
   id: string,
   frag: FragmentEntry,
   stmt: Row,
+  policy?: NodeWritePolicy,
 ): Promise<{ ok?: true; refGap?: WriteGap; expectedDigest: string; matchedDigest: boolean }> {
   const refs = parseFragmentRefs(stmt["fragmentRefs"]);
-  const refGap = await checkFragmentRefList(state, id, frag, refs);
+  const refGap = await checkFragmentRefList(state, scope, id, frag, refs, policy);
   const expectedDigest = await fragmentDigestWithRefs(frag.text, refs);
   if (refGap) return { refGap, expectedDigest, matchedDigest: false };
   if (!(await fragmentDigestMatches(stmt, frag))) return { expectedDigest, matchedDigest: false };
   const fragCtx: FragmentContext = { entityId: id, field: frag.field, id: frag.id, digest: expectedDigest };
-  const ok = typeof stmt["id"] === "string" && (await grounded(state, stmt["id"], fragCtx));
+  const ok = typeof stmt["id"] === "string" && (await grounded(state, stmt["id"], fragCtx, policy));
   return ok ? { ok: true, expectedDigest, matchedDigest: true } : { expectedDigest, matchedDigest: true };
 }
 
@@ -412,9 +447,11 @@ function pickFragmentGap(
 
 async function checkSingleFragment(
   state: ProofState,
+  scope: Scope,
   id: string,
   frag: FragmentEntry,
   linked: readonly Row[],
+  policy?: NodeWritePolicy,
 ): Promise<WriteGap | undefined> {
   const matching = frag.text.trim() ? linked.filter((stmt) => stmtMatchesFrag(stmt, frag)) : [];
   if (!matching.length) {
@@ -425,7 +462,7 @@ async function checkSingleFragment(
     expected: await fragmentTextDigest(frag.text),
   };
   for (const stmt of matching) {
-    const res = await evaluateMatchedStatement(state, id, frag, stmt);
+    const res = await evaluateMatchedStatement(state, scope, id, frag, stmt, policy);
     if (res.ok) return undefined;
     agg.expected = res.expectedDigest;
     if (res.refGap) agg.refGap = res.refGap;
@@ -445,9 +482,12 @@ async function nodeGroundingGaps(
   value: Row,
   rules: Rules,
   deferred: boolean,
+  policy?: NodeWritePolicy,
 ): Promise<WriteGap[]> {
   if (rules.groundingBlocks?.length && requiresGroundingCheck(scope, value, rules)) {
-    return canDeferNode(deferred, value, rules) ? [] : declaredBlockGaps(state, id, value, rules.groundingBlocks);
+    return canDeferNode(deferred, value, rules)
+      ? []
+      : declaredBlockGaps(state, scope, id, value, rules.groundingBlocks, policy);
   }
   return rules.fragmentField ? fragmentGaps(state, id, rules.fragmentField, value) : [];
 }
@@ -475,7 +515,7 @@ async function referenceGaps(
     if (items) gaps.push(...(await fieldGaps(state, id, field, items, rules)));
     else gaps.push(invalidReference(id, field, "Supply a valid array of diagram entries."));
   }
-  gaps.push(...(await nodeGroundingGaps(state, scope, id, value, rules, deferred)));
+  gaps.push(...(await nodeGroundingGaps(state, scope, id, value, rules, deferred, policy)));
   if (!canDeferNode(deferred, value, rules)) gaps.push(...(await relationGaps(state, id, rules, policy, new Set())));
   return gaps;
 }
@@ -727,12 +767,12 @@ function bindingMatchesApproval(binding: GroundBinding | undefined, expected: Ap
   );
 }
 
-async function allRefsPublished(state: ProofState, statement: Row): Promise<boolean> {
+async function allRefsPublished(state: ProofState, statement: Row, policy?: NodeWritePolicy): Promise<boolean> {
   const refs = parseFragmentRefs(statement["fragmentRefs"]);
   if (!refs) return false;
   for (const ref of refs) {
     const target = await node(state, ref.targetId);
-    if (!target || !isPublishedEntity(target)) return false;
+    if (!target || !isNodePublished(target, policy)) return false;
   }
   return true;
 }
@@ -743,11 +783,12 @@ async function approvedStatementValid(
   stmtRow: Justification,
   statement: Row,
   fragCtx?: FragmentContext,
+  policy?: NodeWritePolicy,
 ): Promise<boolean> {
   const approval = object(object(stmtRow.fact)["ownerApproval"]);
   const expected = readApprovalSource(approval);
   if (!expected || !(await approvalVersionAndTextOk(approval, statement))) return false;
-  if (!approvalMatchesFragment(approval, fragCtx) || !(await allRefsPublished(state, statement))) return false;
+  if (!approvalMatchesFragment(approval, fragCtx) || !(await allRefsPublished(state, statement, policy))) return false;
   for (const row of await proofEdges(state, id)) {
     if (bindingMatchesApproval(await verifyGroundEdge(state, row, id, true), expected)) return true;
   }
@@ -766,14 +807,14 @@ async function anyVerifiedGround(state: ProofState, id: string): Promise<boolean
   return false;
 }
 
-async function grounded(state: ProofState, id: unknown, fragCtx?: FragmentContext) {
+async function grounded(state: ProofState, id: unknown, fragCtx?: FragmentContext, policy?: NodeWritePolicy) {
   if (typeof id !== "string") return false;
   const stmtRow = await nodeRow(state, id);
   const statement = stmtRow ? body(stmtRow) : undefined;
   if (!stmtRow || !statement || isInactiveStatement(statement)) return false;
   if (!isStatement(statement)) return Boolean(await verifyDecisionSource(stmtRow));
   return statement["acceptance"] === "accepted"
-    ? approvedStatementValid(state, id, stmtRow, statement, fragCtx)
+    ? approvedStatementValid(state, id, stmtRow, statement, fragCtx, policy)
     : anyVerifiedGround(state, id);
 }
 

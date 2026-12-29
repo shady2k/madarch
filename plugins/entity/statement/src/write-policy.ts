@@ -5,6 +5,7 @@ import {
   canRead,
   visibleTypes,
   object,
+  parseRawFragmentRefs,
   record,
   snapshot,
   sourceNodes,
@@ -118,9 +119,25 @@ async function updateWithExpectedApproval(a: Access, i: Data) {
     expectedApproval,
   });
 }
+async function checkFragmentRefsAccess(a: Access, fields: Data) {
+  if (!Object.hasOwn(fields, "fragmentRefs") || fields["fragmentRefs"] == null) return;
+  const refs = parseRawFragmentRefs(fields["fragmentRefs"]);
+  if (!refs) throw new Error("Invalid fragmentRefs");
+  if (!refs.length) return;
+  const targetIds = [...new Set(refs.map((r) => r.targetId))];
+  const targets = await sourceNodes(a, targetIds);
+  const allowed = visibleTypes(a, [...targets.values()]);
+  for (const id of targetIds) {
+    const target = targets.get(id);
+    if (!target || !canRead(allowed, target)) throw new Error("Referenced entity unavailable");
+  }
+}
+
 export const guardStatementWrite = (op: OperationSpec) => async (a: Access, i: Data) => {
   const upd = op.name === "statement.update";
-  validateFields(a, upd ? record(i["patch"]) : i, upd ? i["expectedVersion"] : undefined);
+  const fields = upd ? record(i["patch"]) : i;
+  validateFields(a, fields, upd ? i["expectedVersion"] : undefined);
+  await checkFragmentRefsAccess(a, fields);
   if (!upd) await rejectLegacyName(a, string(i["name"]));
   a.signal.throwIfAborted();
   if (upd && i["expectedApproval"] !== undefined) return updateWithExpectedApproval(a, i);

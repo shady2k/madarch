@@ -428,12 +428,15 @@ export interface ParsedFragmentReference {
   readonly id: string;
   readonly label: string;
   readonly surface?: string | undefined;
+  readonly occurrence?: number | undefined;
   readonly entityLabel?: string | undefined;
   readonly description?: string | undefined;
   readonly role: boolean;
 }
 
 const optText = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+const optOcc = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
 
 function parseReference(raw: unknown): ParsedFragmentReference | undefined {
   const link = record(raw);
@@ -445,21 +448,24 @@ function parseReference(raw: unknown): ParsedFragmentReference | undefined {
     id: ref.id,
     label: link.label,
     surface: optText(link.surface),
+    occurrence: optOcc(link.occurrence),
     entityLabel: optText(link.entityLabel),
     description: optText(link.description),
     role: link.role === true,
   };
 }
 
+const refEntryKey = (link: ParsedFragmentReference): string =>
+  `${link.href}::${link.surface ?? ""}::${String(link.occurrence ?? "")}`;
+
 export function fragmentReferences(rows: readonly unknown[], address: FragmentAddress): ParsedFragmentReference[] {
   const links = new Map<string, ParsedFragmentReference>();
   for (const row of rows) {
-    if (!matches(row, address)) continue;
-    const references = record(row)?.references;
+    const references = matches(row, address) ? record(row)?.references : undefined;
     if (!Array.isArray(references)) continue;
     for (const raw of references as readonly unknown[]) {
       const link = parseReference(raw);
-      if (link) links.set(link.href, link);
+      if (link) links.set(refEntryKey(link), link);
     }
   }
   return [...links.values()];
@@ -500,7 +506,8 @@ function FragmentReferences({
   model: UiObjectModel;
   address: FragmentAddress;
 }) {
-  const links = fragmentReferences(model.fragmentStatements ?? [], address);
+  const rawLinks = fragmentReferences(model.fragmentStatements ?? [], address);
+  const links = [...new Map(rawLinks.map((item) => [item.href, item])).values()];
   if (!links.length) return null;
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   return (

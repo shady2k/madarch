@@ -158,6 +158,7 @@ export type {
   UiCodeFrameLineTone,
   UiCodeFrameProps,
   UiInlineContentProps,
+  UiInlineMention,
   UiMetadataLineItem,
   UiMetadataLineProps,
   UiSpace,
