@@ -127,11 +127,13 @@ function ownerSession(url: string): () => Promise<string> {
 export async function startBrowserServer(
   pgUrl?: string,
   extraEnv?: Readonly<Record<string, string>>,
+  executable?: string,
 ): Promise<MemoryWebServer> {
   const port = await getFreePort();
   const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-ui-browser-"));
   const url = `http://127.0.0.1:${String(port)}`;
-  const proc = spawn(process.execPath, ["apps/madarch/src/main.ts", "serve", "--no-open"], {
+  const args = executable ? ["serve", "--no-open"] : ["apps/madarch/src/main.ts", "serve", "--no-open"];
+  const proc = spawn(executable ?? process.execPath, args, {
     env: serverEnv(port, homeDir, pgUrl, extraEnv),
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -152,7 +154,7 @@ export async function startBrowserServer(
         },
         body: JSON.stringify(input),
       });
-      if (!res.ok) throw new Error(`invoke ${operation} failed: ${String(res.status)}`);
+      if (!res.ok) throw new Error(`invoke ${operation} failed: ${String(res.status)} ${await res.text()}`);
       return ((await res.json()) as { value?: Record<string, unknown> }).value ?? {};
     },
     stop: () =>

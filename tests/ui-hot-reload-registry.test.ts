@@ -15,6 +15,7 @@ import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { deferReactComponent, UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots, type BrowserContribution } from "../plugins/interface/web/src/slots.ts";
 import { WorkspaceApp } from "../plugins/interface/web/src/workspace-app.tsx";
+import { diffSnapshot } from "../plugins/interface/web/src/build-prebuilt.ts";
 import { workspaceLoaderScript } from "../plugins/interface/web/src/workspace-loader.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -202,6 +203,28 @@ function writeRuntimeFixtures(dir: string) {
   return files;
 }
 
+async function assertPageMetadataUpdates(
+  initial: { pageId: string; url: string; page: UiPageDefinition },
+  emit: (type: string, payload: unknown) => void,
+  applied: readonly BrowserContribution[],
+) {
+  let previous = { ...initial, slot: "page" as const, version: "1.0.0" };
+  for (const [revision, title] of [
+    "First template",
+    "Second template",
+    initial.page.title ?? initial.page.id,
+  ].entries()) {
+    const next = { ...previous, page: { ...previous.page, title } };
+    const event = diffSnapshot(new Map([["page:p1", previous]]), [next], revision + 2);
+    assert.deepEqual(event?.changed, [next]);
+    emit("ui-update", event);
+    await flush();
+    const updated = applied.at(-1);
+    assert.equal(updated?.slot === "page" && updated.page?.title, title);
+    previous = next;
+  }
+}
+
 void test("live reload runtime rejects non-function page export via real import and drops out-of-order stale updates", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-hot-runtime-"));
   const files = writeRuntimeFixtures(dir);
@@ -230,6 +253,7 @@ void test("live reload runtime rejects non-function page export via real import 
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(applied.length, 0);
     assert.ok(errors.length > 0);
+    await assertPageMetadataUpdates(initPage, emit, applied);
     emit("ui-update", { revision: 2, changed: [{ ...initBadge, url: `${files.v1}?slow=1` }], removed: [] });
     emit("ui-update", { revision: 3, changed: [{ ...initBadge, url: files.v2 }], removed: [] });
     await new Promise((r) => setTimeout(r, 40));
