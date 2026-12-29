@@ -642,8 +642,9 @@
     "fixtures": [
       {
         "id": "fill",
-        "route": "/#automations/fill-from-sources/run?onboarding=1",
-        "frameIds": ["3tJc-LgMnv", "odsYDoKd_z"]
+        "route": "/#automations/fill-from-sources/run?onboarding=1&source={source}",
+        "frameIds": ["3tJc-LgMnv", "odsYDoKd_z"],
+        "ready": "form button[type='submit']"
       }
     ],
     "frames": [
@@ -673,12 +674,19 @@
         "frameIds": ["Kg7fIYJfsm", "liskNOeKq1"],
         "setup": [
           {
+            "name": "Локальная папка",
+            "role": "radio",
+            "selector": "[data-testid='onboarding-source-type'] [role='radio']:has-text('Локальная папка')",
+            "waitFor": "[data-testid='source-folder-picker-trigger']"
+          },
+          {
             "name": "Выбрать папку…",
             "role": "button",
-            "selector": "[data-testid=source-folder-picker-trigger]",
-            "waitFor": "[data-testid=source-folder-picker]"
+            "selector": "[data-testid='source-folder-picker-trigger']",
+            "waitFor": "[data-testid='source-folder-picker']"
           }
-        ]
+        ],
+        "ready": "[data-testid=onboarding-source-location]"
       }
     ],
     "frames": [

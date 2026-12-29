@@ -200,7 +200,7 @@
         "id": "fill",
         "route": "/#automations/fill-from-sources/run?onboarding=1&source={source}",
         "frameIds": ["3tJc-LgMnv", "odsYDoKd_z"],
-        "ready": "form button[type='submit'], [data-testid='workflow-status'], [role='alert']"
+        "ready": "form button[type='submit']"
       }
     ]
   },

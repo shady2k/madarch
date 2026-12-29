@@ -8,12 +8,19 @@
       "frameIds": ["Kg7fIYJfsm", "liskNOeKq1"],
       "setup": [
         {
+          "name": "Локальная папка",
+          "role": "radio",
+          "selector": "[data-testid='onboarding-source-type'] [role='radio']:has-text('Локальная папка')",
+          "waitFor": "[data-testid='source-folder-picker-trigger']"
+        },
+        {
           "name": "Выбрать папку…",
           "role": "button",
-          "selector": "[data-testid=source-folder-picker-trigger]",
-          "waitFor": "[data-testid=source-folder-picker]"
+          "selector": "[data-testid='source-folder-picker-trigger']",
+          "waitFor": "[data-testid='source-folder-picker']"
         }
-      ]
+      ],
+      "ready": "[data-testid=onboarding-source-location]"
     }
   ],
   "frames": [
