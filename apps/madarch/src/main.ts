@@ -32,6 +32,7 @@ import { createPostgres, storageGrant } from "@madarch/plugin-postgres";
 import { buildAiWiring } from "./ai.ts";
 import { createWebhooks, webhooks } from "@madarch/plugin-webhooks";
 import { buildRuntimeWiring, restoreWorkspace } from "./graph-wiring.ts";
+import { purgeWorkspacePostgres } from "./workspace-cleanup.ts";
 import { readHost, type Host } from "./host.ts";
 import { isServeInvocation, openBrowser, parseServeArgs, resolveServerUrl } from "./start-flow.ts";
 import { telemetryWiring } from "./telemetry.ts";
@@ -172,6 +173,10 @@ function buildExtensionInspector(
 }
 const authProviderOption = (enabled: boolean) =>
   enabled ? { authProvider: { token: authOperations, owner: "auth-local", prefix: "auth" } } : {};
+const deleteWorkspaceOption = (graphMode: GraphMode, getKernel: () => AppKernel) =>
+  graphMode === "postgres"
+    ? { onDeleteWorkspace: (id: string, signal: AbortSignal) => purgeWorkspacePostgres(getKernel(), id, signal) }
+    : {};
 
 export function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
@@ -182,13 +187,21 @@ export function compose(host: Host, pgUrl: string | undefined, serve: boolean, g
     ...seed.options,
     ...authProviderOption(Boolean(pgUrl) && serve),
     initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
+    ...deleteWorkspaceOption(graphMode, getKernel),
     eventRegistry: () => getKernel().events(),
   };
   const runtime = buildRuntimeWiring(host, graphMode, serve, runtimeOptions);
   const { g, start, opProvides } = runtime;
   const extra = optionalWiring(host, pgUrl, process.env, (id) => runtime.pluginEnabled(id, "webhooks"));
-  const plugins = [...runtimePlugins(runtime, extra, serve, pgUrl), createCatalogDependenciesPlugin(() => runtime.composition.web.activeTemplate(start.workspace.template(host.current().workspaceId)))];
-  const web = composeWeb(serve, getKernel, host, runtime.composition, Boolean(pgUrl), () => start.workspace.template(host.current().workspaceId));
+  const plugins = [
+    ...runtimePlugins(runtime, extra, serve, pgUrl),
+    createCatalogDependenciesPlugin(() =>
+      runtime.composition.web.activeTemplate(start.workspace.template(host.current().workspaceId)),
+    ),
+  ];
+  const web = composeWeb(serve, getKernel, host, runtime.composition, Boolean(pgUrl), () =>
+    start.workspace.template(host.current().workspaceId),
+  );
   const kernel = createKernel({
     plugins: [...plugins, ...(web?.plugins ?? [])],
     interceptServiceCall: runtime.validator.interceptServiceCall,

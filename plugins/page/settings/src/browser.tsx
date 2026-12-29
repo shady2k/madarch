@@ -344,6 +344,8 @@ function SpaceSectionView({
     <WorkspaceSection
       context={context}
       workspace={space.workspace}
+      workspaces={space.workspaces}
+      activeWorkspaceId={space.activeWorkspaceId}
       template={space.template}
       onSaved={onSaved}
       headingId={headingId}

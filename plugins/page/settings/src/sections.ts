@@ -69,6 +69,8 @@ const SECTION_IDS = new Set<string>(SETTINGS_SECTIONS.map((s) => s.id));
 
 const ADMIN_OPS = new Set<string>([
   "workspace.update-settings",
+  "workspace.rename",
+  "workspace.delete",
   "template.configure",
   "pairing.approve",
   "pairing.reject",

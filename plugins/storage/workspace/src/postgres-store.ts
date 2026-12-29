@@ -163,8 +163,13 @@ function createPgWorkspaceStore(ref: StoreRef): WorkspaceStateStore {
         const draft = cloneState(before);
         const value = change(draft);
         const diff = computeDiff(before, draft);
+        const afterIds = new Set(draft.workspaces.map((ws) => ws.id));
+        const removedIds = before.workspaces.filter((ws) => !afterIds.has(ws.id)).map((ws) => ws.id);
         const existingIds = diff.filter((entry) => entry.exists).map((entry) => entry.id);
-        await lockRowsById(tx, existingIds);
+        await lockRowsById(tx, [...existingIds, ...removedIds]);
+        if (removedIds.length) {
+          await tx.query("DELETE FROM madarch_workspace_settings WHERE workspace_id = ANY($1::text[])", [removedIds]);
+        }
         for (const entry of diff) {
           await upsertRow(tx, entry.id, entry.exists, entry.recordJson, entry.sourcesJson, entry.isLastTarget);
         }

@@ -273,6 +273,7 @@ type WiringOptions = {
   onReceipt?: Parameters<typeof createOperations>[0]["onReceipt"];
   builtinCatalog?: NonNullable<Parameters<typeof buildStartWiring>[3]>["builtinCatalog"];
   initializeWorkspace?: () => Promise<void>;
+  onDeleteWorkspace?: (workspaceId: string, signal: AbortSignal) => void | Promise<void>;
   eventRegistry?: () => readonly ManifestEvent[];
   domainPacks?: readonly CompiledDomainPackArtifact[];
 };

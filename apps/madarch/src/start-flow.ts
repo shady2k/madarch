@@ -97,6 +97,7 @@ function workspaceActivation(host: Host, initializeWorkspace?: () => Promise<voi
 type StartOptions = {
   builtinCatalog?: BuiltinCatalog | undefined;
   initializeWorkspace?: (() => Promise<void>) | undefined;
+  onDeleteWorkspace?: ((workspaceId: string, signal: AbortSignal) => void | Promise<void>) | undefined;
   policy?: Parameters<typeof createWorkspace>[0]["policy"];
   postgres?: boolean | undefined;
 };
@@ -106,7 +107,7 @@ const createWorkspaceBackend = (postgres?: boolean) =>
   postgres ? createPostgresWorkspaceStorage() : createWorkspaceStorage();
 
 function buildWorkspace(host: Host, stateDir: string, available: ReadonlySet<string>, options: StartOptions) {
-  const { initializeWorkspace, policy } = options;
+  const { initializeWorkspace, onDeleteWorkspace, policy } = options;
   const workspace = createWorkspace({
     stateFile: path.join(stateDir, "workspaces.json"),
     available,
@@ -117,6 +118,11 @@ function buildWorkspace(host: Host, stateDir: string, available: ReadonlySet<str
       pluginCache.invalidate();
       await initializeWorkspace?.();
     }),
+    onActiveClear: () => {
+      pluginCache.invalidate();
+      host.setWorkspace("");
+    },
+    ...(onDeleteWorkspace ? { onDelete: onDeleteWorkspace } : {}),
     navigationDefaults,
   });
   const pluginCache = cachedEnabledPlugins(workspace.enabledPlugins, (listener) => host.subscribe(listener));
@@ -129,7 +135,7 @@ export function buildStartWiring(
   available: ReadonlySet<string>,
   options?: StartOptions,
 ) {
-  const { builtinCatalog, initializeWorkspace, policy, postgres } = options ?? {};
+  const { builtinCatalog, initializeWorkspace, onDeleteWorkspace, policy, postgres } = options ?? {};
   const stateDir = resolveStateDir(env);
   const [workspaceStorage, marketplaceStorage] = [createWorkspaceBackend(postgres), createMarketplaceStorage()];
   const marketplace = createMarketplace({
@@ -137,7 +143,7 @@ export function buildStartWiring(
     ...(builtinCatalog ? { builtin: builtinCatalog } : {}),
     sourcesFile: path.join(stateDir, "marketplace-sources.json"),
   });
-  const workspaceWiring = buildWorkspace(host, stateDir, available, { initializeWorkspace, policy });
+  const workspaceWiring = buildWorkspace(host, stateDir, available, { initializeWorkspace, onDeleteWorkspace, policy });
   const providers = [
     { token: workspaceOperations, owner: "workspace", prefix: "workspace" },
     { token: marketplaceOperations, owner: "marketplace", prefix: "marketplace" },
