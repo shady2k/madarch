@@ -6,6 +6,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-automation": "workspace:*",
     "@madarch/contract-graph": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
@@ -33,6 +34,8 @@
     ],
     "plugins": [
       "graph",
+      "source.git",
+      "source.worktree",
       "data-collection",
       "data-query",
       "saved-view",

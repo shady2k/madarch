@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer } from "../ui-browser-cdp.test.ts";
 import { PG_URL } from "./pg-helpers.ts";
@@ -64,5 +67,78 @@ void test("tracker catalog loads directly at desktop and mobile sizes", { timeou
   } finally {
     await page.close();
     await server.stop();
+  }
+});
+
+async function checkDeveloperPages(page: Awaited<ReturnType<typeof launchCdpPage>>, url: string) {
+  await page.navigate(`${url}/#automations`);
+  await page.waitFor(`location.origin === ${JSON.stringify(url)}`);
+  assert.equal(
+    await page.evalJs(
+      `fetch("/api/auth/local", {method: "POST", headers: {"content-type": "application/json"}, body: "{}"}).then(r => r.status)`,
+    ),
+    204,
+  );
+  await page.evalJs(`localStorage.setItem("madarch.language", "ru"); location.reload()`);
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    await page.setViewport(width, height);
+    await page.waitFor(`Boolean(document.querySelector('header a[href$="/fill-from-sources/run"]'))`);
+    await page.waitFor(
+      `document.body.innerText.includes("Fill from sources") || document.body.innerText.includes("Заполнение из источников")`,
+    );
+    if (process.env.MADARCH_TEST_SCREENSHOTS)
+      await page.screenshot(join(process.env.MADARCH_TEST_SCREENSHOTS, `automations-${String(width)}.png`));
+    await page.evalJs(`location.hash = "#catalog"`);
+    await page.waitFor(`Boolean(document.querySelector("[data-testid=catalog-row-task]"))`);
+    if (process.env.MADARCH_TEST_SCREENSHOTS)
+      await page.screenshot(join(process.env.MADARCH_TEST_SCREENSHOTS, `catalog-${String(width)}.png`));
+    await page.evalJs(`location.hash = "#automations"`);
+  }
+}
+
+async function checkDeveloperOnboarding(page: Awaited<ReturnType<typeof launchCdpPage>>, source: string) {
+  await page.evalJs(`location.hash = "#onboarding"`);
+  const input = `document.querySelector("[data-testid=onboarding-source-location]")`;
+  const folder = `[...document.querySelectorAll("main label, main [role=radio]")].find(el => el.textContent.trim() === "Локальная папка")`;
+  await page.waitFor(`Boolean(${input}) && Boolean(${folder})`);
+  await page.evalJs(`(${folder}).click()`);
+  await page.evalJs(
+    `(() => { const input = ${input}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(source)}); input.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+  );
+  await page.evalJs(`(${input}).closest("form").querySelector("button[type=submit]").click()`);
+  const fillNow = `[...document.querySelectorAll("main button")].find(el => el.textContent.trim() === "Заполнить сейчас")`;
+  await page.waitFor(`Boolean((${fillNow}) && !(${fillNow}).disabled)`);
+  if (process.env.MADARCH_TEST_SCREENSHOTS)
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+    ] as const) {
+      await page.setViewport(width, height);
+      await page.screenshot(join(process.env.MADARCH_TEST_SCREENSHOTS, `connected-${String(width)}.png`));
+    }
+  await page.evalJs(`(${fillNow}).click()`);
+  await page.waitFor(
+    `location.hash.includes("/fill-from-sources/run?") && Boolean(document.querySelector("main form"))`,
+  );
+}
+
+void test("developer workspace exposes its navigation and Fill workflow", { timeout: 40_000 }, async () => {
+  const source = mkdtempSync(join(tmpdir(), "dev-workspace-source-"));
+  const server = await startBrowserServer(PG_URL, { MADARCH_SOURCE_LOCAL_ROOTS: source });
+  const page = await launchCdpPage();
+  try {
+    await server.invoke("workspace.create", { name: "Developer workspace", template: "dev-workspace" });
+    const { navigation } = await server.invoke("workspace.navigation", {});
+    assert.match(JSON.stringify(navigation), /task\.list/);
+    await server.invoke("automation.rule.list", {});
+    await checkDeveloperPages(page, server.url);
+    await checkDeveloperOnboarding(page, source);
+  } finally {
+    await page.close();
+    await server.stop();
+    rmSync(source, { recursive: true, force: true });
   }
 });

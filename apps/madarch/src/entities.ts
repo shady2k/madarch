@@ -177,7 +177,7 @@ export const presets = new Map<string, (typeof presetEntries)[number]>(
 );
 export const presetViews = (id?: string) => {
   const preset = id ? presets.get(id) : undefined;
-  return preset && "views" in preset ? preset.views : undefined;
+  return preset?.views;
 };
 
 const registrations = new Map([
@@ -254,7 +254,9 @@ function activeParents(schema: NonNullable<ReturnType<typeof declaredEntitySchem
 }
 const isCodeSchema = (schema: ReturnType<typeof declaredEntitySchema>) => Boolean(schema?.kind.startsWith("code."));
 const ADR_PUBLICATION = {
-  fields: { status: { type: "value-set-value", values: ["proposed", "accepted", "superseded", "deprecated", "rejected"] } },
+  fields: {
+    status: { type: "value-set-value", values: ["proposed", "accepted", "superseded", "deprecated", "rejected"] },
+  },
   grounding: { blocks: [], publication: { field: "status", values: ["accepted"] } },
 } as const;
 export function entityReferencePolicy(node: Readonly<Record<string, unknown>>) {
