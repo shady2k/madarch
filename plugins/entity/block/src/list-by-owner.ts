@@ -236,6 +236,25 @@ function formatBlocks(
   return { items, blocks, statements };
 }
 
+function appendDirectStatements(
+  formatted: ReturnType<typeof formatBlocks>,
+  directEdges: readonly Edge[],
+  statements: ReadonlyMap<string, AuthorizedStatement>,
+  references: ReadonlyMap<string, FragmentReference>,
+) {
+  for (const edge of directEdges) {
+    const auth = statements.get(edge.toId);
+    if (!auth) continue;
+    const links = auth.aboutIds.flatMap((id) => {
+      const ref = references.get(id);
+      return ref ? [ref] : [];
+    });
+    const field = typeof auth.entity["fragmentField"] === "string" ? auth.entity["fragmentField"] : "";
+    formatted.statements.push({ blockId: field, statement: auth.entity, grounds: auth.grounds, references: links });
+  }
+  return formatted;
+}
+
 async function loadOrderedBlocks(
   backend: Graph,
   scope: Scope,
@@ -246,13 +265,16 @@ async function loadOrderedBlocks(
 ) {
   const ownerSnap = await readSnapshot(backend, scope, signal, 50, { edgeEndpointId: ownerId, limit: 200 });
   const blockEdges = orderedTargets(ownerSnap.edges.values(), ownerId, "has-block");
-  if (!blockEdges.length) return { items: [], blocks: [], statements: [] };
-  const blockNodes = await readNodesByIds(
-    backend,
-    scope,
-    blockEdges.map((e) => e.toId),
-    signal,
-  );
+  const directEdges = orderedTargets(ownerSnap.edges.values(), ownerId, "has-statement");
+  if (!blockEdges.length && !directEdges.length) return { items: [], blocks: [], statements: [] };
+  const blockNodes = blockEdges.length
+    ? await readNodesByIds(
+        backend,
+        scope,
+        blockEdges.map((e) => e.toId),
+        signal,
+      )
+    : new Map<string, Node>();
   const ordered = blockEdges.map((e) => blockNodes.get(e.toId)).filter((n): n is Node => n?.entityType === "block");
   const edgeLists = await Promise.all(
     ordered.map(async (b) => {
@@ -260,11 +282,17 @@ async function loadOrderedBlocks(
       return orderedTargets(snap.edges.values(), b.id, "has-statement");
     }),
   );
-  const stmtIds = edgeLists.flatMap((list) => list.map((e) => e.toId));
+  const stmtIds = [...edgeLists.flatMap((list) => list.map((e) => e.toId)), ...directEdges.map((e) => e.toId)];
   const statements = await fetchAuthorizedStatements(stmtIds, reads, context, signal);
   const targetIds = [...statements.values()].flatMap(({ aboutIds }) => aboutIds);
   const nodes = await readNodesByIds(backend, scope, targetIds, signal);
-  return formatBlocks(ordered, edgeLists, statements, await fetchReferences(nodes, reads, context, signal));
+  const references = await fetchReferences(nodes, reads, context, signal);
+  return appendDirectStatements(
+    formatBlocks(ordered, edgeLists, statements, references),
+    directEdges,
+    statements,
+    references,
+  );
 }
 
 export function createBlockListByOwnerOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {

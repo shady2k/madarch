@@ -6,8 +6,10 @@ import {
   needsEvidence,
   validateEvidence,
   validateReferences,
+  verifiedGroundDigest,
   type NodeWritePolicy,
 } from "./evidence.ts";
+import { collectGroundingInvalidations, decisionText, fragmentTextDigest } from "./grounding.ts";
 import { isVisible, orderedIntent, place } from "./placement.ts";
 export type Fact = { kind?: unknown; value?: Record<string, unknown> } | null;
 type Cond = NonNullable<Parameters<G.Graph["apply"]>[4]>;
@@ -125,15 +127,48 @@ const ownerApprovalTarget = (row: J, value: Rec, approval?: Guard) =>
   Boolean(
     approval && "patch" in approval && row.id === `node:${approval.id}` && explicitApproval(value, obj(approval.patch)),
   );
-function ownerFact(scope: G.Scope, row: J, approval?: Guard): J {
+const approvalGap = (entityId: string): G.WriteGap => ({
+  code: "unverified_evidence",
+  entityId,
+  field: "grounded-in",
+  fix: "Link a readable source excerpt, external URL quote, or accepted decision before approving.",
+});
+
+async function stampApproval(
+  tx: Tx,
+  allRows: readonly J[],
+  scope: G.Scope,
+  row: J,
+  value: Rec,
+): Promise<{ row: J } | { gap: G.WriteGap }> {
+  const id = text(value.id) ? value.id : row.id;
+  const textDigest = await fragmentTextDigest(decisionText(value));
+  const sourceDigest =
+    value.entityType === "statement" ? await verifiedGroundDigest(tx, allRows, id, Date.now()) : textDigest;
+  if (!sourceDigest) return { gap: approvalGap(id) };
+  const ownerApproval = {
+    version: value.version,
+    textDigest,
+    sourceDigest,
+    by: scope.audit?.actor.id ?? scope.subject,
+    at: new Date().toISOString(),
+  };
+  return { row: { ...row, fact: { ...obj(row.fact), ownerApproval } } };
+}
+
+async function ownerFact(
+  tx: Tx,
+  allRows: readonly J[],
+  scope: G.Scope,
+  row: J,
+  approval?: Guard,
+): Promise<{ row: J } | { gap: G.WriteGap }> {
   const value = stampableNode(row);
-  if (!value) return row;
-  const fact = obj(row.fact);
-  if (ownerApprovalTarget(row, value, approval))
-    return { ...row, fact: { ...fact, ownerApproval: { version: value.version } } };
+  if (!value) return { row };
+  if (ownerApprovalTarget(row, value, approval)) return stampApproval(tx, allRows, scope, row, value);
   if (value.entityType !== "statement" && value.fillMode !== "deterministic" && !needsEvidence(scope, row))
-    return { ...row, fact: { ...fact, ownerCreated: true } };
-  return row;
+    return { row: { ...row, fact: { ...obj(row.fact), ownerCreated: true } } };
+  return { row };
 }
 async function checkedBatch(
   tx: Tx,
@@ -148,13 +183,26 @@ async function checkedBatch(
   const applied = batch(changes, prior, allows);
   if (!("rows" in applied)) return applied;
   let rows = applied.rows;
-  if (authorizedOwner(scope)) rows = rows.map((row) => ownerFact(scope, row, approval));
+  const approvalGaps: G.WriteGap[] = [];
+  if (authorizedOwner(scope)) {
+    const stamped: J[] = [];
+    for (const row of rows) {
+      const res = await ownerFact(tx, rows, scope, row, approval);
+      if ("gap" in res) approvalGaps.push(res.gap);
+      else stamped.push(res.row);
+    }
+    rows = stamped;
+  }
   rows = await markCoverageGaps(tx, rows, policy);
   const gaps = [
-    ...(await validateReferences(tx, rows, policy)),
-    ...(await validateEvidence(tx, scope, rows, deferredStatements)),
+    ...approvalGaps,
+    ...(await validateReferences(tx, rows, policy, scope, deferredStatements)),
+    ...(await validateEvidence(tx, scope, rows, deferredStatements, policy)),
   ];
-  return gaps.length ? ({ outcome: "rolled_back", gaps } as const) : { rows };
+  if (gaps.length) return { outcome: "rolled_back", gaps } as const;
+  const priorMap = new Map(prior.map((row) => [row.id, row]));
+  const extra = await collectGroundingInvalidations(tx, rows, priorMap, policy, Date.now());
+  return { rows: extra.length ? [...rows, ...extra] : rows };
 }
 function transition(c: Action, row?: J): J {
   if (c.action === "support" && row) throw bad("Support already exists");

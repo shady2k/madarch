@@ -228,7 +228,7 @@ function createBackend(
   policy: Parameters<typeof write>[3],
 ): Graph {
   const cs = new Map<string, CursorEntry>();
-  const { atomic, storage: st, inAtomic } = atomicGraphStorage(storage);
+  const { atomic, storage: st, inAtomic } = atomicGraphStorage(storage, policy);
   return {
     atomic,
     read: (sc, q, sig) => readPage(st, cs, sc, q, sig),

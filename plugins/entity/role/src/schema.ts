@@ -28,6 +28,11 @@ export const schema = {
       type: "text-list",
       nullable: true,
     },
+    status: {
+      type: "value-set-value",
+      values: ["draft", "active", "needs-review"],
+      nullable: true,
+    },
   },
   authoringGuide: {
     fallback: "en",
@@ -62,7 +67,7 @@ export const schema = {
       ],
       primaryActor: [["use-case"], ["role", "persona"]],
     },
-    out: ["partOf", "relatesTo"],
+    out: ["partOf", "relatesTo", "has-statement"],
     in: ["primaryActor", "holds", "assignedTo", "documents", "relatesTo"],
   },
   presentation: {
@@ -71,6 +76,14 @@ export const schema = {
     bodyFields: [
       { field: "summary", format: "markdown" },
       { field: "responsibilities", format: "plain" },
+    ],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    supportsNeedsReview: true,
+    blocks: [
+      { field: "summary", kind: "field" },
+      { field: "responsibilities", kind: "text-list" },
     ],
   },
 } as const;

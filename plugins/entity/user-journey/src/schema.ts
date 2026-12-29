@@ -1,7 +1,10 @@
+import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "user-journey",
+  sources: [internalEntityCatalogSource],
   catalogId: "local.user-journey",
   kind: "doc.user-journey",
   title: t("title"),

@@ -323,7 +323,7 @@ function renderListValue(
   format: string,
   source: string,
   title: string | undefined,
-  onStep?: (id: string, order: number) => void,
+  onStep?: (id: string, order: number, text?: string) => void,
   activeStep?: string,
   titleAction?: ReactNode,
   participants: ReadonlyMap<string, ParticipantEntry> = new Map(),
@@ -447,7 +447,7 @@ interface FormatValueProps {
   readonly titleAction?: ReactNode;
   readonly language?: string | undefined;
   readonly strict?: boolean;
-  readonly onStep?: ((id: string, order: number) => void) | undefined;
+  readonly onStep?: ((id: string, order: number, text?: string) => void) | undefined;
   readonly activeStep?: string | undefined;
   readonly columnLabel?: (key: string) => string;
   readonly sequenceParticipants?: JsonValue | undefined;
@@ -497,7 +497,7 @@ function renderSequenceListValue(p: {
   readonly format: string;
   readonly source: string;
   readonly title?: string | undefined;
-  readonly onStep?: ((id: string, order: number) => void) | undefined;
+  readonly onStep?: ((id: string, order: number, text?: string) => void) | undefined;
   readonly activeStep?: string | undefined;
   readonly titleAction?: ReactNode;
   readonly sequenceParticipants?: JsonValue | undefined;
@@ -617,7 +617,7 @@ interface StepRowProps {
   readonly order: number;
   readonly text: string;
   readonly active: boolean;
-  readonly onStep: (id: string, order: number) => void;
+  readonly onStep: (id: string, order: number, text?: string) => void;
 }
 
 function StepRow({ context, row, participants, id, order, text, active, onStep }: StepRowProps): ReactElement {
@@ -647,7 +647,7 @@ function StepRow({ context, row, participants, id, order, text, active, onStep }
         className="record-step-row"
         {...(active ? { "aria-current": "step" as const } : {})}
         onClick={() => {
-          if (!hasTextSelection()) onStep(id, order);
+          if (!hasTextSelection()) onStep(id, order, text);
         }}
       >
         {inner}
@@ -667,7 +667,7 @@ function SelectableSteps({
   readonly context: UiComponentContext;
   readonly rows: readonly Record<string, unknown>[];
   readonly participants: ReadonlyMap<string, ParticipantEntry>;
-  readonly onStep: (id: string, order: number) => void;
+  readonly onStep: (id: string, order: number, text?: string) => void;
   readonly activeStep?: string | undefined;
 }): ReactElement {
   const sorted = [...rows].sort((a, b) => stepOrder(a) - stepOrder(b));

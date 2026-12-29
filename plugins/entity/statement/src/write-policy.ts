@@ -17,20 +17,34 @@ async function rejectLegacyName(a: Access, name: string) {
   if ([...nodes.values()].some((n) => n["name"] === name && n.id !== id))
     throw new Error("Statement name requires legacy reconciliation before writing");
 }
+const AUTOMATION_VIAS = new Set(["cli", "mcp", "webhook"]);
+const isDelegated = (audit: NonNullable<Access["context"]["audit"]>) =>
+  Boolean(audit.runId || audit.issuedBy || audit.causedBy || audit.effectivePrincipal.scope.allowedOperations);
+const isAutomationVia = (via: string) => AUTOMATION_VIAS.has(via) || via.startsWith("automation:");
+const isDelegatedOrAutomation = (a: Access) => {
+  const audit = a.context.audit;
+  if (!audit) return false;
+  if (isDelegated(audit) || isAutomationVia(audit.via)) return true;
+  return audit.actor.kind === "agent" || audit.actor.kind === "automation";
+};
 const isAgent = (a: Access, f: Data) =>
   Boolean(
-    a.context.runPrincipal ||
-    a.context.audit?.actor.kind === "agent" ||
-    f["authorKind"] === "agent" ||
-    f["fillMode"] === "agent",
+    a.context.runPrincipal || isDelegatedOrAutomation(a) || f["authorKind"] === "agent" || f["fillMode"] === "agent",
   );
 const isVer = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
+function assertReviewAllowed(a: Access, acceptance: unknown, version: unknown) {
+  if (acceptance === undefined || acceptance === "proposed") return;
+  if (a.context.runPrincipal || isDelegatedOrAutomation(a)) {
+    throw new Error("Review requires an interactive human session");
+  }
+  if (!isVer(version)) throw new Error("Review requires an authorized participant and the exact statement version");
+}
+
 function validateFields(a: Access, f: Data, v: unknown) {
   if (Object.hasOwn(f, "language")) Intl.getCanonicalLocales(string(f["language"]));
   if (Object.hasOwn(f, "evidence")) throw new Error("Use grounded-in relations for evidence");
   if (isAgent(a, f) && f["acceptance"] !== "proposed") throw new Error("Agent changes must be proposed");
-  if (f["acceptance"] !== undefined && f["acceptance"] !== "proposed" && !isVer(v))
-    throw new Error("Review requires an authorized participant and the exact statement version");
+  assertReviewAllowed(a, f["acceptance"], v);
 }
 export const guardStatementWrite = (op: OperationSpec) => async (a: Access, i: Data) => {
   const upd = op.name === "statement.update";

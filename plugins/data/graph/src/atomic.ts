@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Graph, GraphStorage, GraphTransaction, Scope, WriteGap } from "@madarch/contract-graph";
-import { validateEvidence } from "./evidence.ts";
+import { validateEvidence, validateReferences, type NodeWritePolicy } from "./evidence.ts";
 
 type Unit = {
   scope: Scope;
   tx: GraphTransaction;
   statements: Map<string, Scope>;
+  groundable: Map<string, Scope>;
   active: boolean;
 };
 type CurrentUnit = (scope: Scope) => Unit | undefined;
@@ -33,25 +34,34 @@ function currentUnit(current: AsyncLocalStorage<Unit>, scope: Scope) {
   return unit;
 }
 
-async function checkStatements(unit: Unit) {
+async function checkStatements(unit: Unit, policy?: NodeWritePolicy) {
   for (const [id, writer] of unit.statements) {
     const rows = await unit.tx.getByIds([id]);
-    const gaps = await validateEvidence(unit.tx, writer, rows, false);
+    const gaps = await validateEvidence(unit.tx, writer, rows, false, policy);
+    if (gaps.length) throw new UnconfirmedStatement(gaps);
+  }
+  for (const [id, writer] of unit.groundable) {
+    const rows = await unit.tx.getByIds([id]);
+    const gaps = await validateReferences(unit.tx, rows, policy, writer, false);
     if (gaps.length) throw new UnconfirmedStatement(gaps);
   }
 }
 
-function createAtomic(storage: GraphStorage, current: AsyncLocalStorage<Unit>): NonNullable<Graph["atomic"]> {
+function createAtomic(
+  storage: GraphStorage,
+  current: AsyncLocalStorage<Unit>,
+  policy?: NodeWritePolicy,
+): NonNullable<Graph["atomic"]> {
   return async (scope, signal, work) => {
     if (![scope.graphId, scope.subject, scope.revision].every(Boolean) || current.getStore())
       throw new Error("Invalid atomic graph operation");
     let rejection: Error | undefined;
     try {
       return await storage.transaction(scope, signal, async (tx) => {
-        const unit: Unit = { scope, tx, statements: new Map(), active: true };
+        const unit: Unit = { scope, tx, statements: new Map(), groundable: new Map(), active: true };
         try {
           await current.run(unit, work);
-          await checkStatements(unit);
+          await checkStatements(unit, policy);
           signal.throwIfAborted();
         } catch (cause) {
           rejection = rejected(cause);
@@ -72,7 +82,21 @@ function createAtomic(storage: GraphStorage, current: AsyncLocalStorage<Unit>): 
   };
 }
 
-function transaction(storage: GraphStorage, getUnit: CurrentUnit): GraphStorage["transaction"] {
+const isGroundable = (value: Record<string, unknown>, policy?: NodeWritePolicy) =>
+  Boolean(policy?.(value)?.groundingBlocks?.length);
+
+function trackWrittenRow(unit: Unit, scope: Scope, row: { id: string; fact: unknown }, policy?: NodeWritePolicy) {
+  const fact = row.fact as { kind?: unknown; value?: Record<string, unknown> } | null;
+  if (fact?.kind !== "node" || !fact.value) return;
+  if (fact.value.entityType === "statement") unit.statements.set(row.id, scope);
+  else if (isGroundable(fact.value, policy)) unit.groundable.set(row.id, scope);
+}
+
+function transaction(
+  storage: GraphStorage,
+  getUnit: CurrentUnit,
+  policy?: NodeWritePolicy,
+): GraphStorage["transaction"] {
   return async (scope, signal, work) => {
     const unit = getUnit(scope);
     if (!unit) return storage.transaction(scope, signal, work);
@@ -81,10 +105,7 @@ function transaction(storage: GraphStorage, getUnit: CurrentUnit): GraphStorage[
       ...unit.tx,
       async upsert(rows) {
         await unit.tx.upsert(rows);
-        for (const row of rows) {
-          const fact = row.fact as { kind?: unknown; value?: { entityType?: unknown } } | null;
-          if (fact?.kind === "node" && fact.value?.entityType === "statement") unit.statements.set(row.id, scope);
-        }
+        for (const row of rows) trackWrittenRow(unit, scope, row, policy);
       },
     });
     return { outcome: "committed" };
@@ -123,13 +144,13 @@ function bindIndexedReads(storage: GraphStorage, wrapped: GraphStorage, getUnit:
   }
 }
 
-export function atomicGraphStorage(storage: GraphStorage) {
+export function atomicGraphStorage(storage: GraphStorage, policy?: NodeWritePolicy) {
   const current = new AsyncLocalStorage<Unit>();
   const getUnit = (scope: Scope) => currentUnit(current, scope);
   const readRows = read(storage, getUnit);
   const wrapped: GraphStorage = {
     ...storage,
-    transaction: transaction(storage, getUnit),
+    transaction: transaction(storage, getUnit, policy),
     read: readRows,
     getByIds(scope, ids, signal) {
       const unit = getUnit(scope);
@@ -142,7 +163,7 @@ export function atomicGraphStorage(storage: GraphStorage) {
   };
   bindIndexedReads(storage, wrapped, getUnit);
   return {
-    atomic: createAtomic(storage, current),
+    atomic: createAtomic(storage, current, policy),
     storage: wrapped,
     inAtomic: () => current.getStore()?.active === true,
   };

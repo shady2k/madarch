@@ -331,35 +331,203 @@ function wrapRecordSummary(context: UiComponentContext, content: ReactElement): 
   return <RecordSummary>{content}</RecordSummary>;
 }
 
-function BodyValue({
+function textListItems(value: JsonValue): string[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((entry) => {
+      if (typeof entry === "string") return entry.trim() ? [entry] : [];
+      const row = record(entry);
+      const text = typeof row?.text === "string" ? row.text : typeof row?.label === "string" ? row.label : "";
+      return text.trim() ? [text] : [];
+    });
+  }
+  if (typeof value === "string" && value.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (Array.isArray(parsed)) return textListItems(parsed as JsonValue);
+    } catch {
+      return value
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+    }
+  }
+  return [];
+}
+
+const hasSelection = () => typeof window !== "undefined" && Boolean(window.getSelection()?.toString());
+
+function GroundableTextItem({
   context,
-  binding,
-  item,
-  onFragment,
+  field,
+  label,
+  text,
+  index,
   selectedFragment,
-}: Pick<BodyRegionProps, "context" | "binding" | "onFragment" | "selectedFragment"> & {
-  readonly item: Extract<UiObjectModel["body"][number], { kind: "value" }>;
-}): ReactElement {
-  const activeStep = selectedFragment?.field === item.id ? selectedFragment.step : undefined;
-  const onStep = onFragment
-    ? (step: string, order: number) => {
-        onFragment({ field: item.id, step, order });
-      }
-    : undefined;
+  onFragment,
+}: {
+  readonly context: UiComponentContext;
+  readonly field: string;
+  readonly label: string;
+  readonly text: string;
+  readonly index: number;
+  readonly selectedFragment?: FragmentAddress | undefined;
+  readonly onFragment: (address: FragmentAddress) => void;
+}) {
+  const fragmentId = `item-${String(index)}`;
+  const active = selectedFragment?.field === field && selectedFragment.fragmentId === fragmentId;
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <div data-body-item={item.id}>
-      <FormatValue
-        context={context}
-        format={item.format}
-        {...{ value: item.value, sequenceParticipants: item.sequenceParticipants }}
-        {...(item.language ? { language: item.language } : {})}
-        activeStep={activeStep}
-        onStep={onStep}
-        title={fieldLabel(item.id, binding.owner, binding.collection.locales)}
-        columnLabel={(key) => fieldLabel(key, binding.owner, binding.collection.locales)}
-      />
+    <li data-current={active ? "fragment" : undefined}>
+      <Button
+        variant="ghost"
+        size="content"
+        selectable
+        {...(active ? { "aria-current": "true" as const } : {})}
+        onClick={() => {
+          if (!hasSelection()) onFragment({ field, fragmentId, order: index + 1, label, text });
+        }}
+      >
+        {text}
+      </Button>
+    </li>
+  );
+}
+
+function GroundableTextList(props: {
+  readonly context: UiComponentContext;
+  readonly field: string;
+  readonly label: string;
+  readonly items: readonly string[];
+  readonly onFragment: (address: FragmentAddress) => void;
+  readonly selectedFragment?: FragmentAddress | undefined;
+}): ReactElement {
+  const Header = props.context.component<UiPageHeaderProps>("ui.page-header");
+  return (
+    <section className="flex flex-col gap-1.5" data-groundable-list={props.field}>
+      <Header variant="section" title={props.label} />
+      <ul className="m-0 flex list-none flex-col gap-1 p-0">
+        {props.items.map((text, index) => (
+          <GroundableTextItem
+            key={`item-${String(index)}`}
+            context={props.context}
+            field={props.field}
+            label={props.label}
+            text={text}
+            index={index}
+            selectedFragment={props.selectedFragment}
+            onFragment={props.onFragment}
+          />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function GroundableField({
+  context,
+  field,
+  label,
+  value,
+  selectedFragment,
+  onFragment,
+  children,
+}: {
+  readonly context: UiComponentContext;
+  readonly field: string;
+  readonly label: string;
+  readonly value: JsonValue;
+  readonly selectedFragment?: FragmentAddress | undefined;
+  readonly onFragment: (address: FragmentAddress) => void;
+  readonly children: ReactElement;
+}) {
+  const text = typeof value === "string" ? value : safeText(value);
+  const active = selectedFragment?.field === field && selectedFragment.fragmentId === field;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <div data-body-item={field} data-groundable-field={field} data-current={active ? "fragment" : undefined}>
+      <Button
+        variant="ghost"
+        size="content"
+        selectable
+        {...(active ? { "aria-current": "true" as const } : {})}
+        onClick={() => {
+          if (!hasSelection()) onFragment({ field, fragmentId: field, label, text });
+        }}
+      >
+        {children}
+      </Button>
     </div>
   );
+}
+
+function canGroundClick(
+  context: UiComponentContext,
+  onFragment?: (address: FragmentAddress) => void,
+): onFragment is (address: FragmentAddress) => void {
+  return Boolean(onFragment && context.hasReactComponent?.("ui.button") !== false);
+}
+
+const stepHandler = (id: string, label: string, onFragment?: (address: FragmentAddress) => void) =>
+  onFragment
+    ? (step: string, order: number, text?: string) => {
+        onFragment({ field: id, step, fragmentId: step, order, label, ...(text ? { text } : {}) });
+      }
+    : undefined;
+
+const activeStepFor = (field: string, sel?: FragmentAddress) =>
+  sel?.field === field ? (sel.fragmentId ?? sel.step) : undefined;
+
+const blockKindFor = (model: UiObjectModel, id: string) => {
+  const schema = model.schema as UiObjectModel["schema"] | undefined;
+  return schema?.grounding?.blocks.find((b) => b.field === id)?.kind;
+};
+
+function renderBodyContent(
+  p: Pick<BodyRegionProps, "context" | "binding" | "onFragment" | "selectedFragment"> & {
+    readonly item: Extract<UiObjectModel["body"][number], { kind: "value" }>;
+    readonly label: string;
+  },
+) {
+  const { context, binding, item, label, onFragment, selectedFragment } = p;
+  return (
+    <FormatValue
+      context={context}
+      format={item.format}
+      {...{ value: item.value, sequenceParticipants: item.sequenceParticipants }}
+      {...(item.language ? { language: item.language } : {})}
+      activeStep={activeStepFor(item.id, selectedFragment)}
+      onStep={stepHandler(item.id, label, onFragment)}
+      title={label}
+      columnLabel={(key) => fieldLabel(key, binding.owner, binding.collection.locales)}
+    />
+  );
+}
+
+function BodyValue(
+  p: Pick<BodyRegionProps, "context" | "model" | "binding" | "onFragment" | "selectedFragment"> & {
+    readonly item: Extract<UiObjectModel["body"][number], { kind: "value" }>;
+  },
+): ReactElement {
+  const { context, model, binding, item, onFragment, selectedFragment } = p;
+  const label = fieldLabel(item.id, binding.owner, binding.collection.locales);
+  const kind = blockKindFor(model, item.id);
+  const items = kind === "text-list" ? textListItems(item.value) : [];
+  if (items.length && canGroundClick(context, onFragment)) {
+    return (
+      <div data-body-item={item.id}>
+        <GroundableTextList {...{ context, field: item.id, label, items, onFragment, selectedFragment }} />
+      </div>
+    );
+  }
+  const content = renderBodyContent({ ...p, label });
+  if (kind === "field" && canGroundClick(context, onFragment)) {
+    return (
+      <GroundableField {...{ context, field: item.id, label, value: item.value, selectedFragment, onFragment }}>
+        {content}
+      </GroundableField>
+    );
+  }
+  return <div data-body-item={item.id}>{content}</div>;
 }
 
 function buildListLead(

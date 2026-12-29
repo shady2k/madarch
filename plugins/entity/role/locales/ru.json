@@ -22,5 +22,11 @@
   "value-organization": "Организация",
   "value-product": "Продукт",
   "value-system": "Система",
-  "value-team": "Команда"
+  "value-team": "Команда",
+  "field-status": "Статус",
+  "value-draft": "Черновик",
+  "value-active": "Активна",
+  "value-needs-review": "Требует проверки",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

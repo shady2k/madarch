@@ -176,3 +176,31 @@ void test("normalizes direction and derives inverse from the same relation", () 
   assert.deepEqual(outgoing.get("b"), [{ from: "b", to: "a", relation: "parent", class: "owner/manual" }]);
   assert.strictEqual(inverse.get("a")?.[0], outgoing.get("b")?.[0]);
 });
+
+void test("entity dependency gate rejects missing dag or sources on user-journey and real schemas", () => {
+  const real = loadEntityDagDeclarations(process.cwd());
+  assert.deepEqual(validateEntityDag(real, { requireAllSources: true }), []);
+
+  const noDag = real.map((d) => (d.kind === "user-journey" ? { ...d, mode: undefined } : d));
+  assert.match(
+    validateEntityDag(noDag)
+      .map((v) => v.message)
+      .join("\n"),
+    /Declare root or dependencies explicitly/,
+  );
+
+  const noSources = real.map((d) => (d.kind === "user-journey" ? { ...d, sources: undefined } : d));
+  assert.match(
+    validateEntityDag(noSources)
+      .map((v) => v.message)
+      .join("\n"),
+    /Declare at least one catalog source/,
+  );
+
+  assert.match(
+    validateEntityDag([{ ...root, kind: "new-entity" }], { requireAllSources: true })
+      .map((v) => v.message)
+      .join("\n"),
+    /Declare at least one catalog source/,
+  );
+});

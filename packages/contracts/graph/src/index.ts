@@ -151,7 +151,13 @@ interface GraphEventPage {
 /** Machine-readable result of Graph.apply: rolled_back before COMMIT, committed after confirmation,
  * or unknown when confirmation is lost (must not be treated as rollback or blindly retried). */
 export interface WriteGap {
-  readonly code: "unverified_evidence" | "invalid_target_ref" | "missing_relation" | "revoked_node" | "edge_blocked";
+  readonly code:
+    | "unverified_evidence"
+    | "stale_fragment_digest"
+    | "invalid_target_ref"
+    | "missing_relation"
+    | "revoked_node"
+    | "edge_blocked";
   readonly entityId: string;
   readonly field?: string;
   readonly fix: string;

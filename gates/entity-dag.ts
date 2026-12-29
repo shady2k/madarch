@@ -289,29 +289,47 @@ const SOURCE_REQUIRED_TYPES = new Set([
   "diagram",
   "glossary-term",
   "rule",
+  "user-journey",
 ]);
 
-function checkSources(item: Declaration, report: (item: Declaration, message: string) => void): void {
-  const { sources } = item;
-  if (!sources && !SOURCE_REQUIRED_TYPES.has(item.kind)) return;
-  if (!sources?.length) {
-    report(item, "Declare at least one catalog source");
-    return;
-  }
+const requiresSources = (item: Declaration, requireAll: boolean) => requireAll || SOURCE_REQUIRED_TYPES.has(item.kind);
+
+function validateSourceIds(
+  item: Declaration,
+  sources: readonly string[],
+  report: (item: Declaration, message: string) => void,
+): void {
   if (new Set(sources).size !== sources.length) report(item, "Duplicate catalog source");
   for (const id of sources) {
     if (!Object.hasOwn(catalogSources, id)) report(item, `Unknown catalog source: ${id}`);
   }
 }
 
-export function validateEntityDag(declarations: readonly Declaration[]): Violation[] {
+function checkSources(
+  item: Declaration,
+  report: (item: Declaration, message: string) => void,
+  requireAllSources = false,
+): void {
+  const { sources } = item;
+  if (!sources && !requiresSources(item, requireAllSources)) return;
+  if (!sources?.length) {
+    report(item, "Declare at least one catalog source");
+    return;
+  }
+  validateSourceIds(item, sources, report);
+}
+
+export function validateEntityDag(
+  declarations: readonly Declaration[],
+  options?: { readonly requireAllSources?: boolean },
+): Violation[] {
   const indexed = new Map(declarations.map((item) => [item.kind, item]));
   const errors: Violation[] = [];
   const report = (item: Declaration, message: string) =>
     errors.push({ rule: "entity/dag", file: item.file, line: 1, message });
   checkRequiredBridges(indexed, report);
   declarations.forEach((item) => {
-    checkSources(item, report);
+    checkSources(item, report, options?.requireAllSources === true);
   });
   const { outgoing } = normalizeEntityRelations(declarations);
   const visiting = new Set<string>();
@@ -461,5 +479,5 @@ function readDeclaration(
 }
 
 export function checkEntityDag(root: string): Violation[] {
-  return validateEntityDag(loadEntityDagDeclarations(root));
+  return validateEntityDag(loadEntityDagDeclarations(root), { requireAllSources: true });
 }

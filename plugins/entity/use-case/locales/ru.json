@@ -46,5 +46,8 @@
   "title": "Сценарии использования",
   "field-alternativeFlows": "Альтернативные потоки",
   "field-alternativeFlows-purpose": "Ветвления, исключения и обработка ошибок.",
-  "alternativeFlows": "Альтернативные потоки"
+  "alternativeFlows": "Альтернативные потоки",
+  "value-needs-review": "Требует проверки",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

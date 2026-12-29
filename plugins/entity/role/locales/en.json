@@ -22,5 +22,11 @@
   "value-organization": "Organization",
   "value-product": "Product",
   "value-system": "System",
-  "value-team": "Team"
+  "value-team": "Team",
+  "field-status": "Status",
+  "value-draft": "Draft",
+  "value-active": "Active",
+  "value-needs-review": "Needs review",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

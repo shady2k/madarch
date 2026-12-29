@@ -10,6 +10,7 @@ import {
   type EntityDependency,
 } from "@madarch/contract-operations";
 import { resolvePresentation } from "./body-fields.ts";
+import { checkGroundingPolicy, type GroundingPolicy } from "./grounding.ts";
 import { isRecord, type RecordData } from "./graph.ts";
 type FieldType = keyof typeof types;
 interface Field {
@@ -89,6 +90,7 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly relations: RelationRules;
   readonly stampsRelationEvidence?: true;
   readonly presentation?: Readonly<Record<string, unknown>>;
+  readonly grounding?: GroundingPolicy;
   readonly template?: { readonly format: "markdown"; readonly source: string };
 }
 const types = {
@@ -372,6 +374,7 @@ export function validateSchema(s: EntitySchema): EntitySchema {
     if (!Object.hasOwn(s.fields, f)) throw new Error(`Undeclared field: ${f}`);
   for (const [n, f] of Object.entries(s.fields)) checkField(n, f, keys);
   checkAuthoringGuide(s);
+  checkGroundingPolicy(s);
   checkStatusSnapshotRule(s);
   checkRelations(s.relations);
   checkRequired(s);
