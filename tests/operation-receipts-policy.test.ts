@@ -62,6 +62,7 @@ const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugi
         {
           name: "pol.read",
           description: "read",
+          locales: { en: { title: "Policy read" }, ru: { title: "Чтение политики" } },
           permission: "pol.read",
           mode: "read",
           inputSchema: emptySchema,
@@ -71,6 +72,7 @@ const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugi
         {
           name: "pol.write",
           description: "write",
+          locales: { en: { title: "Policy write" }, ru: { title: "Запись политики" } },
           permission: "pol.write",
           mode: "write",
           inputSchema: emptySchema,
@@ -80,6 +82,7 @@ const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugi
         {
           name: "pol.fail",
           description: "fail",
+          locales: { en: { title: "Policy fail" }, ru: { title: "Ошибка политики" } },
           permission: "pol.write",
           mode: "write",
           inputSchema: emptySchema,

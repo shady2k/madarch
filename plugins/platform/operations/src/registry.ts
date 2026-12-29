@@ -16,10 +16,30 @@ export function validateBindings(bs: readonly ProviderBinding[]): readonly Provi
   }
   return Object.freeze(bs.map((b) => Object.freeze({ ...b })));
 }
+const REQUIRED_LOCALES = ["en", "ru"] as const;
+const FALLBACK_TITLES = new Set(["Label unavailable", "Название недоступно"]);
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const readLocaleTitle = (dicts: Record<string, unknown>, lang: string): string => {
+  const dict = dicts[lang];
+  const title = isRecord(dict) && Object.hasOwn(dict, "title") ? dict["title"] : undefined;
+  return typeof title === "string" ? title.trim() : "";
+};
+function assertOperationLocales(name: string, locales: unknown): void {
+  if (!isRecord(locales)) throw new Error(`Invalid operation locales for ${name}: missing locales`);
+  for (const lang of REQUIRED_LOCALES) {
+    const title = readLocaleTitle(locales, lang);
+    if (!title) throw new Error(`Invalid operation locales for ${name}: missing ${lang}.title`);
+    if (title === name)
+      throw new Error(`Invalid operation locales for ${name}: ${lang}.title must not equal operation name`);
+    if (FALLBACK_TITLES.has(title))
+      throw new Error(`Invalid operation locales for ${name}: ${lang}.title must not use fallback placeholder`);
+  }
+}
 function addProvider(table: OperationTable, b: OperationBase, p: Prov, compile: Compile): CompiledOperation[] {
   if (p.owner !== b.owner || p.prefix !== b.prefix) throw new Error(`Provider binding mismatch: ${p.owner}`);
   const [added, seen] = [p.operations.map((s) => compileSpec(b, s, compile)), new Set(table.keys())];
   for (const c of added) {
+    assertOperationLocales(c.descriptor.name, c.descriptor.locales);
     if (seen.has(c.descriptor.name)) throw new Error(`Duplicate operation: ${c.descriptor.name}`);
     seen.add(c.descriptor.name);
   }
