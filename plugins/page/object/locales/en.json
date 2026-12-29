@@ -104,5 +104,6 @@
   "fragment-inspector-title": "Fragment details",
   "fragment-approve": "Confirm",
   "fragment-approve-failed": "Could not confirm fragment.",
-  "fragment-approve-forbidden": "Only a human in an interactive session can confirm."
+  "fragment-approve-forbidden": "Only a human in an interactive session can confirm.",
+  "around-diagram-subtitle": "Nodes: {{nodes}} · Relations: {{edges}}"
 }

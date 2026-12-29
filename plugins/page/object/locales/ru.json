@@ -104,5 +104,6 @@
   "fragment-inspector-title": "Разбор фрагмента",
   "fragment-approve": "Подтвердить",
   "fragment-approve-failed": "Не удалось подтвердить фрагмент.",
-  "fragment-approve-forbidden": "Подтверждать может только человек в интерактивной сессии."
+  "fragment-approve-forbidden": "Подтверждать может только человек в интерактивной сессии.",
+  "around-diagram-subtitle": "Узлы: {{nodes}} · Связи: {{edges}}"
 }

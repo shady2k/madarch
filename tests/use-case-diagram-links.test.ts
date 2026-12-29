@@ -20,6 +20,16 @@ import { COMPONENT_TYPE_RULE as componentSchema } from "../plugins/entity/compon
 import { schema as runtimeSchema } from "../plugins/entity/runtime-scenario/src/schema.ts";
 import { schema as crosscuttingSchema } from "../plugins/entity/crosscutting-concept/src/schema.ts";
 import { schema as ruleSchema } from "../plugins/entity/rule/src/schema.ts";
+import { schema as contractSchema } from "../plugins/entity/contract/src/schema.ts";
+import { schema as apiOperationSchema } from "../plugins/entity/api-operation/src/schema.ts";
+import { schema as externalSystemSchema } from "../plugins/entity/external-system/src/schema.ts";
+import { schema as serviceSchema } from "../plugins/entity/service/src/schema.ts";
+import { schema as stateMachineSchema } from "../plugins/entity/state-machine/src/schema.ts";
+import { schema as riskSchema } from "../plugins/entity/risk/src/schema.ts";
+import { schema as defectSchema } from "../plugins/entity/defect/src/schema.ts";
+import { schema as technicalDebtSchema } from "../plugins/entity/technical-debt/src/schema.ts";
+import { schema as incidentSchema } from "../plugins/entity/incident/src/schema.ts";
+import { TASK_TYPE_RULE as taskSchema } from "../plugins/entity/task/src/spec.ts";
 import { schema } from "../plugins/entity/use-case/src/schema.ts";
 import { authoringGuideProjection } from "../plugins/fill/agent/src/prompt.ts";
 import { runCli } from "../plugins/interface/cli/src/index.ts";
@@ -261,6 +271,45 @@ void test("all eleven wave-two schemas publish bounded, bilingual guidance for d
     runtimeSchema,
     crosscuttingSchema,
     ruleSchema,
+  ]) {
+    const raw: unknown = Reflect.get(descriptor, "authoringGuide");
+    const guide = readAuthoringGuide(raw);
+    assert.ok(guide, descriptor.kind);
+    assert.ok(authoringGuideBytes(raw) <= MAX_AUTHORING_GUIDE_BYTES, descriptor.kind);
+    const paths = Object.keys(guide.locales.en.hints).sort();
+    assert.deepEqual(paths, Object.keys(guide.locales.ru.hints).sort(), descriptor.kind);
+    const fields: readonly string[] = Array.isArray(descriptor.fields)
+      ? descriptor.fields
+      : Object.keys(descriptor.fields);
+    for (const path of paths) assert.ok(fields.includes(path), `${descriptor.kind}: ${path}`);
+  }
+});
+
+void test("all ten wave-3B schemas publish bounded, bilingual guidance for declared fields", () => {
+  for (const descriptor of [
+    contractSchema,
+    apiOperationSchema,
+    externalSystemSchema,
+    serviceSchema,
+    stateMachineSchema,
+    riskSchema,
+    defectSchema,
+    technicalDebtSchema,
+    incidentSchema,
+  ]) {
+    validateSchema(descriptor);
+  }
+  for (const descriptor of [
+    contractSchema,
+    apiOperationSchema,
+    externalSystemSchema,
+    serviceSchema,
+    stateMachineSchema,
+    riskSchema,
+    defectSchema,
+    technicalDebtSchema,
+    incidentSchema,
+    taskSchema,
   ]) {
     const raw: unknown = Reflect.get(descriptor, "authoringGuide");
     const guide = readAuthoringGuide(raw);
