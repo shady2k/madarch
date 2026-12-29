@@ -69,7 +69,7 @@ export function SchedulePreview(props: PreviewProps): ReactElement | null {
       ) : state.items ? (
         <OccurrenceList items={state.items} timeZone={props.timeZone} />
       ) : (
-        <p className="m-0 text-small text-secondary">{t("loading")}</p>
+        <span className="ui-visually-hidden">{t("loading")}</span>
       )}
     </div>
   );

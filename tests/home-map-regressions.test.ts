@@ -40,6 +40,7 @@ const lookup = createComponentLookup(
     ["ui.page-header", { render: PageHeader as typeof Home, framework: "react" }],
     ["ui.sheet", { render: Sheet as typeof Home, framework: "react" }],
     ["ui.skeleton", { render: Skeleton as typeof Home, framework: "react" }],
+    ["ui.page-loading", { render: Skeleton as typeof Home, framework: "react" }],
     ["ui.tabs", { render: Tabs as typeof Home, framework: "react" }],
     ["page.events", { render: EventsView as typeof Home, framework: "react" }],
   ]),

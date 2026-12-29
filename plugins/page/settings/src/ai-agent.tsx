@@ -65,7 +65,7 @@ export function AiAgentSection({ context }: { readonly context: UiComponentConte
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   const state = useAgentSettings(context);
   const [tab, setTab] = useState<AgentTabId>("general");
-  if (state.initial === "loading") return <PageLoading label={t("ai-loading-settings")} />;
+  if (state.initial === "loading") return <PageLoading label={t("ai-loading-settings")} variant="strip" />;
   const activeProfile = state.profiles.find((p) => p.id === state.profileId);
   const badge = activeProfile && state.config ? statusBadge(activeProfile.status) : undefined;
   const tabItems = [
@@ -175,7 +175,6 @@ function ModelChoiceGroup({ context, state }: { context: UiComponentContext; sta
           value={state.model}
           options={mapOpts(state.config?.model)}
           onChange={state.setModel}
-          {...(state.loading ? { loadingLabel: t("ai-loading-models") } : {})}
         />
         <ModelChoiceField
           context={context}
@@ -183,7 +182,6 @@ function ModelChoiceGroup({ context, state }: { context: UiComponentContext; sta
           value={state.thought}
           options={mapOpts(state.config?.thoughtLevel)}
           onChange={state.setThought}
-          {...(state.loading ? { loadingLabel: t("ai-loading-levels") } : {})}
         />
       </div>
       <p className="text-small text-muted">

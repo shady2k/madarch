@@ -81,6 +81,7 @@ const WIDGETS = Object.entries({
   "ui.tooltip": TooltipPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
+  "ui.page-loading": SkeletonPlugin,
   "ui.form": FormPlugin,
   "ui.field-label": FormPlugin,
   "ui.textarea": TextareaPlugin,

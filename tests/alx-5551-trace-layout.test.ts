@@ -48,6 +48,7 @@ const STUBS: Record<string, (props: Record<string, unknown>) => ReactElement> = 
   "ui.icon": (p) => createElement("svg", { "data-icon": str(p.name), "data-size": String(p.size) }),
   "ui.input": (p) => createElement("input", { "aria-hidden": String(p["aria-hidden"] === true) }),
   "ui.skeleton": (p) => createElement("div", { "data-skeleton": str(p.label) }),
+  "ui.page-loading": (p) => createElement("div", { "data-testid": "page-loading-strip", "aria-label": str(p.label) }),
   "ui.page-header": (p) =>
     createElement(
       "header",

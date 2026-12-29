@@ -38,6 +38,7 @@ const COMPONENTS = {
   "ui.automation-workspace": AutomationWorkspace,
   "ui.confirmation-panel": ConfirmationPanel,
   "ui.skeleton": Skeleton,
+  "ui.page-loading": Skeleton,
   "ui.badge": Badge,
   "ui.button": Button,
   "ui.card": Card,

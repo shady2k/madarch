@@ -67,6 +67,7 @@ function makeContext(overrides?: Readonly<Record<string, UiReactComponent>>): Ui
     "ui.page-header": PageHeaderPlugin as UiReactComponent,
     "ui.tabs": TabsPlugin as UiReactComponent,
     "ui.skeleton": SkeletonPlugin as UiReactComponent,
+    "ui.page-loading": SkeletonPlugin as UiReactComponent,
   };
   const map = new Map<string, { render: UiReactComponent; framework: "react" }>(
     Object.entries({ ...base, ...overrides }).map(([id, render]) => [id, { render, framework: "react" as const }]),

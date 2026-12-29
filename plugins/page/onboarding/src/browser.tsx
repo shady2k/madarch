@@ -1,6 +1,12 @@
 import { t } from "./messages.ts";
 import { useState, type ReactElement } from "react";
-import type { UiAlertProps, UiComponentContext, UiPageHeaderProps, UiReactComponentProps } from "@madarch/contract-ui";
+import type {
+  UiAlertProps,
+  UiComponentContext,
+  UiPageHeaderProps,
+  UiPageLoadingProps,
+  UiReactComponentProps,
+} from "@madarch/contract-ui";
 import {
   BlankWorkspaceCard,
   ExistingWorkspacesCard,
@@ -73,7 +79,10 @@ function CreationView({ context, busy, error, runAction, created, templates, wor
 export default function OnboardingView({ context }: UiReactComponentProps): ReactElement {
   const data = useOnboardingData(context);
   const { busy, error, runAction } = useRunAction();
-  if (data === null) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  if (data === null) {
+    const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
+    return <PageLoading label={t("loading")} variant="strip" />;
+  }
   if (data.current && context.route?.[0] === "onboarding" && hasTemplateSources(data, data.current.template)) {
     return (
       <div className="ui-onboarding-view flex flex-col gap-4">

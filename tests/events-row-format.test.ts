@@ -60,6 +60,7 @@ const lookup = createComponentLookup(
     ["ui.disclosure", { render: Disclosure, framework: "react" }],
     ["ui.field-label", { render: Form, framework: "react" }],
     ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
+    ["ui.page-loading", { render: SkeletonPlugin, framework: "react" }],
   ]),
 );
 

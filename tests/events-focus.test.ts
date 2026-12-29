@@ -26,6 +26,7 @@ const lookup = createComponentLookup(
     ["ui.tabs", { render: TabsPlugin, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.skeleton", { render: Skeleton, framework: "react" }],
+    ["ui.page-loading", { render: Skeleton, framework: "react" }],
     ["ui.page-header", { render: PageHeader, framework: "react" }],
     ["ui.disclosure", { render: Disclosure, framework: "react" }],
   ]),

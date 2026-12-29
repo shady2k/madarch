@@ -57,6 +57,7 @@ const WIDGETS = Object.entries({
   "ui.input": InputPlugin,
   "ui.page-header": PageHeaderPlugin,
   "ui.skeleton": SkeletonPlugin,
+  "ui.page-loading": SkeletonPlugin,
   "ui.textarea": TextareaPlugin,
   "ui.workspace-settings": WorkspaceSettingsPlugin,
   "page.settings": SettingsView,

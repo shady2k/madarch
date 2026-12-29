@@ -88,6 +88,7 @@ const lookup = createComponentLookup(
     ["ui.progress-breakdown", { render: ProgressBreakdown, framework: "react" as const }],
     ["ui.record-inspector", { render: RecordInspector, framework: "react" as const }],
     ["ui.skeleton", { render: Skeleton, framework: "react" as const }],
+    ["ui.page-loading", { render: Skeleton, framework: "react" as const }],
     ["ui.server-folder-picker", { render: ServerFolderPicker, framework: "react" as const }],
     ["ui.tabs", { render: Tabs, framework: "react" as const }],
     ["ui.table", { render: Table, framework: "react" as const }],

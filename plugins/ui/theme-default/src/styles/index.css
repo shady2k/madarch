@@ -4659,7 +4659,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
    answer walks stands where it is, so a quick answer never flickers; past the hold the strip at the top edge of the work area
    states the wait, and it is the only mark over the page — nothing dims the page under it, because the translucent page the
    frame keeps is the offline state's (`stalePageContent`) alone, and a page that dimmed on the 301st millisecond would
-   flicker where the strip arrived. A cold open shows the spinner alone. No grey bars anywhere: the shapes a page takes are
+   flicker where the strip arrived. Every load and transition uses this strip alone — no spinner, no grey bars anywhere.
    not a loading mark. */
 .page-loading-strip {
   position: absolute;
@@ -4670,7 +4670,8 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   border-radius: 0;
   background: transparent;
   pointer-events: none;
-  animation: page-loading-strip-in 150ms ease-out;
+  opacity: 0;
+  animation: page-loading-strip-in 150ms ease-out 150ms both;
 }
 /* Radix marks an indeterminate progress with a value it does not hold: the runner sweeps the strip and states no share. */
 .page-loading-strip [data-state="indeterminate"] {
@@ -4704,25 +4705,9 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-/* The cold open's mark sits at the optical centre of the work area: the window less the frame's chrome, a little high. */
-.page-loading-cold {
-  display: flex;
-  min-height: calc(100dvh - 11rem);
-  width: 100%;
-  align-items: center;
-  justify-content: center;
-  padding-bottom: 3rem;
-}
-.page-loading-spinner {
-  width: 24px;
-  height: 24px;
-  border: 2px solid var(--border);
-  border-top-color: var(--text-secondary);
-  border-radius: 50%;
-  animation: diagram-loader-turn 0.9s linear infinite;
-}
 @media (prefers-reduced-motion: reduce) {
   .page-loading-strip {
+    opacity: 1;
     animation: none;
   }
   .page-loading-strip [data-state="indeterminate"] {
@@ -4730,9 +4715,6 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
     width: 100%;
     transform: none;
     background: color-mix(in srgb, var(--text) 40%, transparent);
-  }
-  .page-loading-spinner {
-    animation: none;
   }
 }
 

@@ -236,7 +236,6 @@ function OwnerPickerControl(p: {
       onQueryChange={p.owner.onQueryChange}
       onSelect={p.onChange}
       loading={p.owner.loading}
-      loadingText={t("loading")}
       emptyText={ownerEmptyText(p.owner, p.ownerLabel)}
       searchLabel={t("owner-select", { owner: p.ownerLabel })}
       searchPlaceholder={p.owner.searchable ? t("target-search") : t("owner-select", { owner: p.ownerLabel })}
@@ -394,7 +393,7 @@ export function CreateRecordForm(p: CreateProps): ReactElement {
   return (
     <>
       {state.failed ? <Alert variant="problem">{t("create-failed")}</Alert> : null}
-      {state.schema ? <CreateRecordBody {...p} state={state} /> : !state.failed ? t("loading") : null}
+      {state.schema ? <CreateRecordBody {...p} state={state} /> : !state.failed ? <span className="ui-visually-hidden">{t("loading")}</span> : null}
     </>
   );
 }

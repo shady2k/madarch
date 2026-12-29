@@ -144,7 +144,7 @@ function topicTitle(topic: string, catalog?: EventCatalog): string {
   if (catalog && Object.hasOwn(catalog, topic))
     return catalog[topic] ?? auth ?? missingLabel("page.logs", topic, "title", true);
   if (auth) return auth;
-  if (!catalog) return t("loading");
+  if (!catalog) return "";
   return missingLabel("page.logs", topic, "title", true);
 }
 

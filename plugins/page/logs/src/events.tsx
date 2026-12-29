@@ -318,7 +318,6 @@ function EventFeedBody(p: FeedProps & { embedded: boolean }) {
       {feed.state.status === "moreError" && <Alert>{t("events-more-error")}</Alert>}
       <Collection
         {...collection}
-        {...(feed.state.status === "loading" && { empty: { title: t("loading") } })}
         {...(feed.state.status === "error" && { empty: { title: t("events-unavailable"), reset: feed.reset } })}
       />
       {!embedded && aboutOpen ? <EventsAbout ctx={ctx} open={aboutOpen} onOpenChange={setAboutOpen} /> : null}

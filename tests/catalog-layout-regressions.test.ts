@@ -90,6 +90,7 @@ const WIDGETS = Object.entries({
   "ui.page-header": PageHeaderPlugin,
   "ui.sheet": SheetPlugin,
   "ui.skeleton": SkeletonPlugin,
+  "ui.page-loading": SkeletonPlugin,
   "ui.plugin-directory": PluginDirectory,
   "ui.plugin-switch": PluginSwitch,
   "ui.tabs": TabsPlugin,

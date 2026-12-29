@@ -29,6 +29,7 @@ const lookup = createComponentLookup(
     ["ui.input", { render: Input as UiReactComponent, framework: "react" }],
     ["ui.page-header", { render: PageHeader as UiReactComponent, framework: "react" }],
     ["ui.skeleton", { render: Skeleton as UiReactComponent, framework: "react" }],
+    ["ui.page-loading", { render: Skeleton as UiReactComponent, framework: "react" }],
     ["ui.tabs", { render: Tabs as UiReactComponent, framework: "react" }],
   ]),
 );

@@ -45,6 +45,7 @@ const COMPONENTS = {
   "ui.input": Input,
   "ui.page-header": Header,
   "ui.skeleton": Skeleton,
+  "ui.page-loading": Skeleton,
   "ui.table": Table,
   "ui.tabs": Tabs,
 };

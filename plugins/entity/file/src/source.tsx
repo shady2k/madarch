@@ -6,7 +6,7 @@ import {
   type UiCodeFrameProps,
   type UiComponentContext,
   type UiReactComponentProps,
-  type UiSkeletonProps,
+  type UiPageLoadingProps,
   type UiStackProps,
   type UiTextProps,
 } from "@madarch/contract-ui";
@@ -122,17 +122,10 @@ function useFileText(context: UiComponentContext, id: string | undefined) {
 }
 
 function SourceLoading({ context }: { readonly context: UiComponentContext }): ReactElement {
-  const Skeleton = context.component<UiSkeletonProps>("ui.skeleton");
-  const Stack = context.component<UiStackProps>("ui.stack");
-  const Text = context.component<UiTextProps>("ui.text");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   return (
     <div data-source-state="loading">
-      <Stack gap={2}>
-        <Text size="meta" tone="muted">
-          {t("source-loading")}
-        </Text>
-        <Skeleton label={t("source-loading")} />
-      </Stack>
+      <PageLoading label={t("source-loading")} variant="strip" />
     </div>
   );
 }
@@ -207,7 +200,7 @@ function rangeSummary(state: FileTextState): string | undefined {
 }
 
 function loadButtonLabel(state: FileTextState): string {
-  if (state.loadingMore) return t("source-loading");
+  if (state.loadingMore) return "";
   return isMidLineContinuation(state.continuation) ? t("source-load-line-more") : t("source-load-more");
 }
 

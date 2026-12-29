@@ -47,6 +47,7 @@ const COMPONENTS = {
   "ui.page-header": Header,
   "ui.dialog": Dialog,
   "ui.skeleton": Skeleton,
+  "ui.page-loading": Skeleton,
   "ui.table": Table,
   "ui.tabs": Tabs,
 };

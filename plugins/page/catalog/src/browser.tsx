@@ -9,6 +9,7 @@ import {
   type UiCollectionPageProps,
   type UiComponentContext,
   type UiPageHeaderProps,
+  type UiPageLoadingProps,
   type UiReactComponentProps,
   type UiReaderRoleState,
   type UiRoleDefinition,
@@ -209,7 +210,7 @@ export default function CatalogView({
   context,
   props,
 }: UiReactComponentProps<{ readonly catalog?: CatalogBindings }>): ReactElement {
-  const Skeleton = context.component("ui.skeleton");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   const data = useCatalogData(context, props?.catalog);
   const role = useRole(context);
   const Alert = context.component<UiAlertProps>("ui.alert");
@@ -218,7 +219,7 @@ export default function CatalogView({
       {!data ? (
         <>
           <CatalogHeader context={context} />
-          <Skeleton label={t("title")} />
+          <PageLoading label={t("title")} variant="strip" />
         </>
       ) : null}
       {data && !data.entries ? (
