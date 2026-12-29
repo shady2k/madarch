@@ -18,6 +18,7 @@ import {
   buildReceipt,
   redactResponseValue,
   safeArgsFrom,
+  safeErrorCode,
   sanitizeErrorMessage,
 } from "../packages/operation-scope/src/index.ts";
 import { evidenceBatchSchema } from "../plugins/data/graph-operations/src/graph-operations.operation-schemas.ts";
@@ -544,4 +545,288 @@ void test("sanitizeErrorMessage redacts tokens, secret paths, and truncates long
   assert.ok(longMsg);
   assert.equal(longMsg.length, 500);
   assert.ok(longMsg.endsWith("…"));
+});
+
+const SECRET_CORPUS: readonly { label: string; input: string; forbidden: readonly string[]; expected: RegExp }[] = [
+  {
+    label: "bearer",
+    input: "auth failed: Bearer eyJhbGciOiJIUzI1NiJ9",
+    forbidden: ["eyJhbGciOiJIUzI1NiJ9"],
+    expected: /\[REDACTED\]/,
+  },
+  { label: "basic", input: "header Basic dXNlcjpzZWNyZXQ=", forbidden: ["dXNlcjpzZWNyZXQ="], expected: /\[REDACTED\]/ },
+  {
+    label: "jwt",
+    input: "bad jwt eyJabcdefghij.eyJklmnopqrst.uvwxyz012345",
+    forbidden: ["eyJabcdefghij", "uvwxyz012345"],
+    expected: /\[REDACTED\]/,
+  },
+  {
+    label: "openai-key",
+    input: "provider rejected sk-1234567890abcdef",
+    forbidden: ["sk-1234567890abcdef"],
+    expected: /\[REDACTED\]/,
+  },
+  {
+    label: "ghp",
+    input: "git failed with ghp_1234567890abcdef1234",
+    forbidden: ["ghp_1234567890abcdef1234"],
+    expected: /\[REDACTED\]/,
+  },
+  {
+    label: "github-pat",
+    input: "git failed with github_pat_11ABCDEF0123456789_xyz",
+    forbidden: ["github_pat_11ABCDEF0123456789_xyz"],
+    expected: /\[REDACTED\]/,
+  },
+  {
+    label: "slack",
+    input: "hook xoxb-1234567890-abcdef",
+    forbidden: ["xoxb-1234567890-abcdef"],
+    expected: /\[REDACTED\]/,
+  },
+  {
+    label: "aws-key",
+    input: "sts rejected AKIAIOSFODNN7EXAMPLE",
+    forbidden: ["AKIAIOSFODNN7EXAMPLE"],
+    expected: /\[REDACTED\]/,
+  },
+  {
+    label: "url-pg",
+    input: "connect postgres://admin:pgSecret99@db.internal:5432/app",
+    forbidden: ["pgSecret99"],
+    expected: /postgres:\/\/admin:\[REDACTED\]@db\.internal/,
+  },
+  {
+    label: "url-https",
+    input: "fetch https://bot:urlSecret42@api.example.com/v1",
+    forbidden: ["urlSecret42"],
+    expected: /https:\/\/bot:\[REDACTED\]@api\.example\.com/,
+  },
+  {
+    label: "kv-password",
+    input: "login failed password=hunter2pass",
+    forbidden: ["hunter2pass"],
+    expected: /\[REDACTED\]/,
+  },
+  {
+    label: "kv-client-secret",
+    input: 'oauth client_secret="s3cr3tVal"',
+    forbidden: ["s3cr3tVal"],
+    expected: /\[REDACTED\]/,
+  },
+  {
+    label: "kv-access-token",
+    input: "refresh access_token=tok987654",
+    forbidden: ["tok987654"],
+    expected: /\[REDACTED\]/,
+  },
+  {
+    label: "pem-key",
+    input: "bad key -----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQ\n-----END RSA PRIVATE KEY-----",
+    forbidden: ["MIIEowIBAAKCAQ"],
+    expected: /\[REDACTED_KEY\]/,
+  },
+  {
+    label: "ssh-path",
+    input: "read /home/dev/.ssh/id_rsa failed",
+    forbidden: ["id_rsa", ".ssh"],
+    expected: /\[REDACTED_PATH\]/,
+  },
+  {
+    label: "aws-win-path",
+    input: "read C:\\Users\\dev\\.aws\\credentials failed",
+    forbidden: ["credentials", ".aws"],
+    expected: /\[REDACTED_PATH\]/,
+  },
+  {
+    label: "openbao-path",
+    input: "read /opt/openbao/token failed",
+    forbidden: ["openbao"],
+    expected: /\[REDACTED_PATH\]/,
+  },
+  {
+    label: "vault-path",
+    input: "read /etc/vault/root.key failed",
+    forbidden: ["vault", "root.key"],
+    expected: /\[REDACTED_PATH\]/,
+  },
+  {
+    label: "env-path",
+    input: "load /srv/app/.env.production failed",
+    forbidden: [".env.production"],
+    expected: /\[REDACTED_PATH\]/,
+  },
+  {
+    label: "auth-json",
+    input: "read /home/u/auth.json failed",
+    forbidden: ["auth.json"],
+    expected: /\[REDACTED_PATH\]/,
+  },
+  {
+    label: "credentials-json",
+    input: "read /home/u/credentials.json failed",
+    forbidden: ["credentials.json"],
+    expected: /\[REDACTED_PATH\]/,
+  },
+  {
+    label: "gnupg-path",
+    input: "read /home/u/.gnupg/secring failed",
+    forbidden: [".gnupg", "secring"],
+    expected: /\[REDACTED_PATH\]/,
+  },
+  {
+    label: "kube-path",
+    input: "read /home/u/.kube/config failed",
+    forbidden: [".kube"],
+    expected: /\[REDACTED_PATH\]/,
+  },
+  { label: "npmrc-path", input: "read /home/u/.npmrc failed", forbidden: [".npmrc"], expected: /\[REDACTED_PATH\]/ },
+  { label: "netrc-path", input: "read /home/u/.netrc failed", forbidden: [".netrc"], expected: /\[REDACTED_PATH\]/ },
+  {
+    label: "git-creds-path",
+    input: "read /home/u/.git-credentials failed",
+    forbidden: [".git-credentials"],
+    expected: /\[REDACTED_PATH\]/,
+  },
+  {
+    label: "pem-path",
+    input: "read /etc/ssl/server.pem failed",
+    forbidden: ["server.pem"],
+    expected: /\[REDACTED_PATH\]/,
+  },
+  { label: "p12-path", input: "read /tmp/cert.p12 failed", forbidden: ["cert.p12"], expected: /\[REDACTED_PATH\]/ },
+  { label: "pfx-path", input: "read /tmp/cert.pfx failed", forbidden: ["cert.pfx"], expected: /\[REDACTED_PATH\]/ },
+];
+
+type FailureCase = {
+  label: string;
+  mode: "read" | "write";
+  thrown: unknown;
+  expectedCode?: string | undefined;
+  expectedOutcome: string;
+};
+
+const FAILURE_CASES: readonly FailureCase[] = [
+  { label: "plain-error", mode: "read", thrown: new Error("Boom line 1\n\tline 2"), expectedOutcome: "failed" },
+  {
+    label: "safe-code-error",
+    mode: "read",
+    thrown: Object.assign(new Error("Render failed"), { code: "E_RENDER" }),
+    expectedCode: "E_RENDER",
+    expectedOutcome: "failed",
+  },
+  {
+    label: "unsafe-code-stripped",
+    mode: "read",
+    thrown: Object.assign(new Error("Bad code"), { code: "BAD/CODE WITH SPACE" }),
+    expectedCode: undefined,
+    expectedOutcome: "failed",
+  },
+  { label: "string-throw", mode: "read", thrown: "raw string error secret=topsecret", expectedOutcome: "failed" },
+  {
+    label: "write-failure",
+    mode: "write",
+    thrown: Object.assign(new Error("Write failed token=xyz987"), { code: "E_WRITE" }),
+    expectedCode: "E_WRITE",
+    expectedOutcome: "rolled_back",
+  },
+];
+
+function makeFailureKernel(c: FailureCase, seen: OperationReceipt[]) {
+  const host = makeHost();
+  const tok: ServiceToken<OperationProvider> = { name: `pol.cls.${c.label}`, version: "1.0.0" };
+  const op = {
+    name: `cls.${c.label}`,
+    description: c.label,
+    permission: "pol.read",
+    mode: c.mode,
+    inputSchema: emptySchema,
+    optionalInput: true as const,
+    handler: async () => {
+      await Promise.resolve();
+      throw c.thrown;
+    },
+  };
+  const plugin: Plugin = {
+    manifest: { version: "0.1.0", id: `pol-cls-${c.label}`, requires: [], provides: [tok] },
+    setup: (ctx) => void ctx.provide(tok, { owner: "pol", prefix: "cls", operations: [op] }),
+  };
+  return createKernel({
+    plugins: [
+      plugin,
+      createOperations({
+        host,
+        validator: testValidator,
+        providers: [{ token: tok, owner: "pol", prefix: "cls" }],
+        onReceipt: { append: (r) => void seen.push(r) },
+      }),
+    ],
+    grants: {
+      [`pol-cls-${c.label}`]: { read: [], provide: [tok] },
+      operations: { read: [tok], provide: [operations] },
+    },
+  });
+}
+
+void test("safeErrorCode accepts only bounded safe identifiers across code class", () => {
+  const valid = ["E_RENDER", "ERR.TIMEOUT-1", "a", "A" + "x".repeat(63)];
+  for (const code of valid) assert.equal(safeErrorCode({ code }), code);
+  const invalid: unknown[] = [
+    null,
+    undefined,
+    "E_RENDER",
+    {},
+    { code: "" },
+    { code: "1ERR" },
+    { code: ".hidden" },
+    { code: "ERR WITH SPACE" },
+    { code: "ERR/PATH" },
+    { code: "ERR\nINJECT" },
+    { code: "ERR;DROP" },
+    { code: "A" + "x".repeat(64) },
+    { code: 42 },
+  ];
+  for (const input of invalid) assert.equal(safeErrorCode(input), undefined);
+});
+
+void test("sanitizeErrorMessage redacts entire secret and secret-path corpus", () => {
+  for (const c of SECRET_CORPUS) {
+    const out = sanitizeErrorMessage(new Error(c.input));
+    assert.ok(out, `case ${c.label}: expected non-empty sanitized output`);
+    assert.match(out, c.expected, `case ${c.label}: expected redaction marker in ${out}`);
+    for (const secret of c.forbidden) {
+      assert.equal(out.includes(secret), false, `case ${c.label}: leaked ${secret} in ${out}`);
+    }
+  }
+  assert.equal(sanitizeErrorMessage("   \n\t  "), undefined);
+  assert.equal(sanitizeErrorMessage(""), undefined);
+  assert.equal(sanitizeErrorMessage({ not: "an error" }), undefined);
+  assert.equal(sanitizeErrorMessage("boom", 0), undefined);
+  assert.equal(sanitizeErrorMessage("a\u0000b\u001bc\nd"), "abc d");
+  assert.equal(sanitizeErrorMessage("direct string failure token=abc123"), "direct string failure token=[REDACTED]");
+});
+
+void test("internal failure class preserves sanitized receipt message and safe code across throw shapes", async () => {
+  for (const c of FAILURE_CASES) {
+    const seen: OperationReceipt[] = [];
+    const k = makeFailureKernel(c, seen);
+    await k.start();
+    try {
+      await assert.rejects(() => k.use(operations, (o) => o.invoke(`cls.${c.label}`, {})), /Operation failed/);
+      const [receipt] = seen;
+      assert.ok(receipt, `case ${c.label}: missing receipt`);
+      assert.equal(receipt.outcome, c.expectedOutcome, `case ${c.label}: wrong outcome`);
+      const response = receipt.response;
+      assert.ok(response, `case ${c.label}: missing response`);
+      assert.equal(response.kind, "internal", `case ${c.label}: wrong kind`);
+      assert.equal(response.code, c.expectedCode, `case ${c.label}: wrong code`);
+      const msg = response.message ?? "";
+      assert.ok(msg.length > 0, `case ${c.label}: empty receipt message`);
+      assert.equal(/[\r\n]/.test(msg), false, `case ${c.label}: message must be single-line`);
+      assert.doesNotMatch(msg, /topsecret|xyz987/, `case ${c.label}: leaked secret`);
+    } finally {
+      await k.stop();
+    }
+  }
 });

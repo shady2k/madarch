@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { test } from "node:test";
 import { formatEventJson, formatNestedJson } from "../plugins/page/logs/src/json-format.ts";
 import { receiptResponseDetail } from "../plugins/page/logs/src/messages.ts";
@@ -30,20 +32,112 @@ void test("formatNestedJson expands valid JSON object and array strings inside s
   assert.match(formatted.raw, /\\"schema_version\\"/);
 });
 
+void test("formatNestedJson handles deeply nested, padded, malformed, and primitive JSON strings", () => {
+  const inner = JSON.stringify({ level: 3, escaped: 'a"b', unicode: "привет" });
+  const mid = JSON.stringify({ level: 2, inner, arr: [JSON.stringify({ x: 1 }), "plain", 5] });
+  const input = {
+    args: {
+      outer: `  ${mid}  `,
+      emptyObj: "{}",
+      emptyArr: "[]",
+      malformedObj: "{not-json",
+      malformedArr: "[1,2",
+      primNum: "42",
+      primBool: "true",
+      primNull: "null",
+      primStr: JSON.stringify("hello"),
+    },
+  };
+  const formatted = formatEventJson(input);
+  assert.equal(formatted.hasExpanded, true);
+  assert.equal(formatted.raw, JSON.stringify(input, null, 2));
+  assert.match(formatted.formatted, /"level": 3/);
+  assert.match(formatted.formatted, /"unicode": "привет"/);
+  assert.match(formatted.formatted, /"x": 1/);
+  assert.match(formatted.formatted, /"primNum": "42"/);
+  assert.match(formatted.formatted, /"primBool": "true"/);
+  assert.match(formatted.formatted, /"primNull": "null"/);
+  assert.match(formatted.formatted, /"malformedObj": "\{not-json"/);
+  assert.match(formatted.formatted, /"malformedArr": "\[1,2"/);
+});
+
+void test("formatNestedJson strips prototype keys, caps depth, and preserves raw plain payloads", () => {
+  const plain = { operation: "op.get", args: { id: "abc", count: 2 } };
+  const plainOut = formatEventJson(plain);
+  assert.equal(plainOut.hasExpanded, false);
+  assert.equal(plainOut.formatted, plainOut.raw);
+
+  const polluted = JSON.parse(
+    JSON.stringify({
+      ok: true,
+      nested: JSON.stringify({
+        safe: 1,
+        __proto__: { polluted: true },
+        constructor: { bad: 1 },
+        prototype: { bad: 2 },
+      }),
+    }),
+  ) as Record<string, unknown>;
+  const cleaned = formatNestedJson(polluted) as { ok: boolean; nested: Record<string, unknown> };
+  assert.equal(cleaned.ok, true);
+  assert.equal(cleaned.nested.safe, 1);
+  assert.equal(Object.hasOwn(cleaned.nested, "__proto__"), false);
+  assert.equal(Object.hasOwn(cleaned.nested, "constructor"), false);
+  assert.equal(Object.hasOwn(cleaned.nested, "prototype"), false);
+  assert.equal(({} as Record<string, unknown>).polluted, undefined);
+
+  let deep = JSON.stringify({ leaf: true });
+  for (let i = 0; i < 20; i++) deep = JSON.stringify({ wrap: deep });
+  const deepOut = formatEventJson({ args: { deep } });
+  assert.equal(deepOut.hasExpanded, true);
+  assert.equal(deepOut.raw, JSON.stringify({ args: { deep } }, null, 2));
+});
+
 void test("receiptResponseDetail extracts label, code, and message for failed receipts", () => {
   const detail = receiptResponseDetail({
     topic: "operation.receipt",
     payload: {
       outcome: "failed",
-      response: {
-        kind: "internal",
-        code: "E_RENDER",
-        message: "Archify renderer failed: component-label-overflow",
-      },
+      response: { kind: "internal", code: "E_RENDER", message: "Archify renderer failed: component-label-overflow" },
     },
   });
   assert.ok(detail);
   assert.equal(detail.code, "E_RENDER");
   assert.equal(detail.message, "Archify renderer failed: component-label-overflow");
   assert.ok(detail.label);
+});
+
+void test("receiptResponseDetail handles all receipt response kinds and ignores non-receipt or blank fields", () => {
+  const kinds = ["aborted", "validation", "denied", "internal", "object", "array", "value", "empty"] as const;
+  for (const kind of kinds) {
+    const detail = receiptResponseDetail({
+      topic: "operation.receipt",
+      payload: { outcome: "failed", response: { kind, code: "   ", message: "" } },
+    });
+    assert.ok(detail, `expected detail for kind=${kind}`);
+    assert.ok(detail.label, `expected label for kind=${kind}`);
+    assert.equal(detail.code, undefined);
+    assert.equal(detail.message, undefined);
+  }
+  assert.equal(
+    receiptResponseDetail({ topic: "other.topic", payload: { response: { kind: "internal", message: "x" } } }),
+    undefined,
+  );
+  assert.equal(
+    receiptResponseDetail({ topic: "operation.receipt", payload: { response: { kind: "unknown" } } }),
+    undefined,
+  );
+});
+
+void test("event-detail locale keys exist in both en.json and ru.json", () => {
+  const base = resolve("plugins/page/logs");
+  const source = readFileSync(resolve(base, "src/event-detail.tsx"), "utf8");
+  const en = JSON.parse(readFileSync(resolve(base, "locales/en.json"), "utf8")) as Record<string, string>;
+  const ru = JSON.parse(readFileSync(resolve(base, "locales/ru.json"), "utf8")) as Record<string, string>;
+  const keys = new Set([...source.matchAll(/\bt\("([^"]+)"\)/g)].map((m) => m[1] ?? "").filter(Boolean));
+  assert.ok(keys.has("error-code"), "expected event-detail.tsx to use error-code key");
+  for (const key of keys) {
+    assert.ok(typeof en[key] === "string" && en[key].trim().length > 0, `missing en.json key: ${key}`);
+    assert.ok(typeof ru[key] === "string" && ru[key].trim().length > 0, `missing ru.json key: ${key}`);
+  }
 });

@@ -98,7 +98,19 @@ export const redactAuditValue = (value: unknown): SafeJson => toSafeJson(value);
 
 const SECRET_PATH =
   /(?:[A-Za-z]:\\|\/)?(?:[A-Za-z0-9._-]+[\\/])*(?:\.ssh|\.aws|\.gnupg|\.kube|openbao|vault|secrets?|\.netrc|\.git-credentials|\.npmrc|id_rsa|id_ed25519|auth\.json|credentials\.json|\.env(?:\.[A-Za-z0-9_-]+)?|[A-Za-z0-9._-]+\.(?:pem|key|p12|pfx))(?:[\\/][A-Za-z0-9._-]+)*/gi;
+const PEM_PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gi;
+const URL_CREDENTIALS = /([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:)([^/\s@]+)(@)/gi;
+const FINE_GRAINED_PAT = /github_pat_[A-Za-z0-9_]{16,}/gi;
 const SAFE_ERROR_CODE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+
+function stripControlChars(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code === 0x09 || code === 0x0a || code === 0x0d || (code >= 0x20 && code !== 0x7f)) out += value.charAt(i);
+  }
+  return out;
+}
 
 export function safeErrorCode(error: unknown): string | undefined {
   if (!error || typeof error !== "object" || !("code" in error)) return undefined;
@@ -106,12 +118,25 @@ export function safeErrorCode(error: unknown): string | undefined {
   return typeof code === "string" && SAFE_ERROR_CODE.test(code) ? code : undefined;
 }
 
+function extractErrorText(error: unknown): string | undefined {
+  if (error instanceof Error) return error.message;
+  return typeof error === "string" ? error : undefined;
+}
+
+function redactErrorText(raw: string): string {
+  const withoutBlocks = stripControlChars(raw)
+    .replace(PEM_PRIVATE_KEY, "[REDACTED_KEY]")
+    .replace(URL_CREDENTIALS, "$1[REDACTED]$3")
+    .replace(FINE_GRAINED_PAT, "[REDACTED]");
+  const redacted = redactAuditValue(withoutBlocks);
+  const text = typeof redacted === "string" ? redacted : withoutBlocks;
+  return text.replace(SECRET_PATH, "[REDACTED_PATH]").replace(/\s+/g, " ").trim();
+}
+
 export function sanitizeErrorMessage(error: unknown, maxLength = 500): string | undefined {
-  const raw = error instanceof Error ? error.message : typeof error === "string" ? error : undefined;
-  if (!raw) return undefined;
-  const redacted = redactAuditValue(raw);
-  const text = typeof redacted === "string" ? redacted : raw;
-  const cleaned = text.replace(SECRET_PATH, "[REDACTED_PATH]").replace(/\s+/g, " ").trim();
+  const raw = extractErrorText(error);
+  if (!raw || maxLength <= 0) return undefined;
+  const cleaned = redactErrorText(raw);
   if (!cleaned) return undefined;
   return cleaned.length > maxLength ? `${cleaned.slice(0, Math.max(0, maxLength - 1))}…` : cleaned;
 }
