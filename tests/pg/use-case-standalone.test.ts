@@ -8,16 +8,19 @@ const steps = JSON.stringify([{ id: "request", order: 1, from: "client", to: "ap
 
 type Entity = { id: string; steps: string | null; version: number };
 
+const actors = (targetRef: string) =>
+  JSON.stringify([
+    { id: "client", label: "Client", targetRef },
+    { id: "app", label: "App", targetRef },
+  ]);
+
 async function createAndClear(origin: string, cookie: string) {
   const invoke = (action: string, input: object) =>
     callApp(origin, ["invoke", `use-case.${action}`, JSON.stringify(input)], cookie);
   const input = {
     name: "Example",
     goal: "Example goal",
-    participants: JSON.stringify([
-      { id: "client", label: "Client", targetRef: "role-client" },
-      { id: "app", label: "App", targetRef: "software-system-app" },
-    ]),
+    participants: actors("software-system-app"),
     identifier: "UC-1",
     steps,
   };
@@ -30,7 +33,7 @@ async function createAndClear(origin: string, cookie: string) {
   );
   assert.equal(system.status, 0);
   const ownerId = (system.output as { value: { entity: Entity } }).value.entity.id;
-  const created = await invoke("create", { ...input, ownerId, requestId: "create" });
+  const created = await invoke("create", { ...input, participants: actors(ownerId), ownerId, requestId: "create" });
   assert.equal(created.status, 0, JSON.stringify(created.output));
   const { id } = (created.output as { value: { entity: Entity } }).value.entity;
   const get = async () => {
