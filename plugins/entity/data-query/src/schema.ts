@@ -4,6 +4,7 @@ import { locales, t } from "./messages.ts";
 
 export const schema = {
   dag: "root",
+  systemConfig: true,
   prefix: "data-query",
   sources: [internalEntityCatalogSource],
   catalogId: "local.query",

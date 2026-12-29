@@ -366,9 +366,7 @@ function composeAutomation(
 ) {
   const { graph, pluginEnabled } = composed;
   const wf = (id: string) =>
-    [...presets.values()].flatMap((preset) =>
-      "workflows" in preset && pluginEnabled(id, preset.id) ? preset.workflows : [],
-    );
+    [...presets.values()].flatMap((preset) => (pluginEnabled(id, preset.id) ? preset.workflows : []));
   return automationWiring(
     host,
     graphMode === "postgres",

@@ -177,7 +177,7 @@ export const presets = new Map<string, (typeof presetEntries)[number]>(
 );
 export const presetViews = (id?: string) => {
   const preset = id ? presets.get(id) : undefined;
-  return preset && "views" in preset ? preset.views : undefined;
+  return preset?.views;
 };
 
 const registrations = new Map([
@@ -254,9 +254,12 @@ function activeParents(schema: NonNullable<ReturnType<typeof declaredEntitySchem
 }
 const isCodeSchema = (schema: ReturnType<typeof declaredEntitySchema>) => Boolean(schema?.kind.startsWith("code."));
 const ADR_PUBLICATION = {
-  fields: { status: { type: "value-set-value", values: ["proposed", "accepted", "superseded", "deprecated", "rejected"] } },
+  fields: {
+    status: { type: "value-set-value", values: ["proposed", "accepted", "superseded", "deprecated", "rejected"] },
+  },
   grounding: { blocks: [], publication: { field: "status", values: ["accepted"] } },
 } as const;
+const isSystemConfigSchema = (schema: ReturnType<typeof declaredEntitySchema>) => schema?.systemConfig === true;
 export function entityReferencePolicy(node: Readonly<Record<string, unknown>>) {
   const type = node["entityType"];
   const entry = [...registrations].find(([id]) => id === type)?.[1];
@@ -266,6 +269,7 @@ export function entityReferencePolicy(node: Readonly<Record<string, unknown>>) {
   const grounding = resolveGroundingPolicy(effectiveSchema, node);
   const enforceParents = Boolean(schema && (schema.grounding ? published : node["status"] === "active"));
   return {
+    systemConfig: isSystemConfigSchema(schema),
     requirementCoverage: isCodeSchema(schema),
     ...grounding,
     published,

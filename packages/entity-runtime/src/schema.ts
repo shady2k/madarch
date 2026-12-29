@@ -69,6 +69,8 @@ export interface StatusSnapshotRule {
 }
 export interface EntitySchema extends Pick<Collection, "locales" | "summaryField" | "idPrefix" | "labelListFields"> {
   readonly prefix: string;
+  /** Service configuration, not a claim about the workspace domain. */
+  readonly systemConfig?: true;
   readonly catalogId: string;
   readonly sources?: readonly CatalogSourceId[];
   readonly kind: string;
