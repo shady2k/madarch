@@ -180,11 +180,14 @@ export function workspaceLoaderScript(
         }
         if (item.slot === "object-extension") return { ok: true, source: item, item };
         if (item.slot === "renderer") return { ok: true, source: item, item: { slot: "renderer", declaration: item, handler: { load: lazyLoader(item.url) } } };
-        if (!validateReplacement && item.slot === "component" && item.framework === "react" && item.componentId !== rootId)
+        const deferred = item.slot === "component" && item.framework === "react" && item.componentId !== rootId;
+        if (deferred && !validateReplacement)
           return { ok: true, source: item, item: { ...item, render: deferReactComponent(item.componentId, lazyLoader(item.url)) } };
         const mod = await import(item.url);
         if (badExport(item, mod)) throw new Error("Invalid UI module export");
-        return { ok: true, source: item, item: { ...item, render: mod.default } };
+        // Keep each validated revision in its own React tree so hook order can change.
+        const render = deferred ? deferReactComponent(item.componentId, () => Promise.resolve(mod.default)) : mod.default;
+        return { ok: true, source: item, item: { ...item, render } };
       } catch (err) { return { ok: false, source: item, item, err }; }
     };`,
     ...HOT_RELOAD_LINES,

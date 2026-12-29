@@ -327,7 +327,7 @@ void test(
       const changed = { ...items[1], url: "/ui/component-1.js?v=edited" };
       await sendComponentUpdate(page, changed.url);
       await page.waitFor("window.changed?.[0]?.url.endsWith('?v=edited')");
-      assert.equal(await page.evalJs("window.changed[0].render()"), "?v=edited");
+      assert.equal(await page.evalJs("window.changed[0].render().then((render) => render())"), "?v=edited");
       assert.deepEqual(requests, [
         "/ui/root.js",
         "/ui/component-1.js",

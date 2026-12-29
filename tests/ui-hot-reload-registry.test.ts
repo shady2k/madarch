@@ -178,7 +178,11 @@ async function loadGeneratedRuntime(dir: string) {
     .filter((l) => !l.startsWith("import ") && !l.startsWith("Promise.all("))
     .join("\n");
   const modPath = path.join(dir, "runtime.mjs");
-  fs.writeFileSync(modPath, `${body}\nexport { loadItem, attachLiveReload };\n`);
+  const registry = new URL("../plugins/interface/web/src/react-registry.tsx", import.meta.url).href;
+  fs.writeFileSync(
+    modPath,
+    `import { deferReactComponent } from ${JSON.stringify(registry)};\n${body}\nexport { loadItem, attachLiveReload };\n`,
+  );
   return (await import(modPath)) as {
     attachLiveReload: (handle: { applyUpdate: (c: readonly BrowserContribution[]) => void }, loaded: unknown[]) => void;
   };
@@ -293,5 +297,81 @@ void test("an invalid deferred export recovers after a registry update", async (
       root.unmount();
     });
     host.remove();
+  }
+});
+
+async function assertHookReplacements(
+  dir: string,
+  events: EventTarget,
+  source: BrowserContribution,
+  host: HTMLElement,
+) {
+  for (const [version, hooks, expected] of [
+    ["2", "const [a] = useState(2); return String(a);", "2"],
+    ["3", "const [a] = useState(3); const [b] = useState(4); return String(a + b);", "7"],
+  ] as const) {
+    const url = path.join(dir, `${version}.mjs`);
+    fs.writeFileSync(
+      url,
+      `import { useState } from ${JSON.stringify(import.meta.resolve("react"))}; export default function Editor() { ${hooks} }`,
+    );
+    events.dispatchEvent(
+      new MessageEvent("ui-update", { data: JSON.stringify({ changed: [{ ...source, version, url }] }) }),
+    );
+    await flush();
+    assert.equal(host.textContent, expected);
+  }
+}
+
+async function mountEditorForReplacement(root: ReturnType<typeof createRoot>, slots: ReturnType<typeof loadSlots>) {
+  const Editor = slots.component("ui.editor");
+  await act(() => {
+    root.render(
+      createElement(
+        UiRuntimeContext.Provider,
+        { value: { componentId: "fixture", instanceId: "fixture" } },
+        createElement(Editor),
+      ),
+    );
+  });
+  await flush();
+}
+
+void test("successive SSE replacements can change the hooks of a mounted React component", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-hot-hooks-"));
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const OriginalEventSource = globalThis.EventSource;
+  const events = new EventTarget();
+  try {
+    globalThis.EventSource = class {
+      addEventListener = events.addEventListener.bind(events);
+    } as unknown as typeof EventSource;
+    const rt = await loadGeneratedRuntime(dir);
+    const initial = lazyEditor(
+      "1",
+      deferReactComponent("ui.editor", () => Promise.resolve(makeEditor(() => {}))),
+    );
+    const source = { ...initial, render: undefined };
+    const slots = loadSlots([initial]);
+    rt.attachLiveReload(
+      {
+        applyUpdate: (items) => {
+          slots.update(items);
+        },
+      },
+      [source],
+    );
+    await mountEditorForReplacement(root, slots);
+    assert.ok(host.querySelector('[data-testid="editor"]'));
+    await assertHookReplacements(dir, events, source, host);
+  } finally {
+    await act(() => {
+      root.unmount();
+    });
+    host.remove();
+    globalThis.EventSource = OriginalEventSource;
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
