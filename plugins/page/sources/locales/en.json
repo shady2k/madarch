@@ -29,7 +29,7 @@
   "close": "Close",
   "choose-folder": "Choose folder…",
   "location-placeholder": "/srv/sources/project",
-  "location-hint": "Enter an absolute server path, for example /srv/sources/project, or an HTTPS/SSH Git URL.",
+  "location-hint": "Enter an absolute server path, for example /srv/sources/project.",
   "folders-title": "Choose a folder",
   "folders-loading": "Loading folders…",
   "folders-error": "Could not load server folders.",

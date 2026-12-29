@@ -29,7 +29,7 @@
   "close": "Закрыть",
   "choose-folder": "Выбрать папку…",
   "location-placeholder": "/srv/sources/project",
-  "location-hint": "Укажите абсолютный путь на сервере, например /srv/sources/project, или HTTPS-/SSH-адрес Git-репозитория.",
+  "location-hint": "Укажите абсолютный путь на сервере, например /srv/sources/project.",
   "folders-title": "Выбор папки",
   "folders-loading": "Загрузка папок…",
   "folders-error": "Не удалось загрузить папки сервера.",

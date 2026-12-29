@@ -272,6 +272,7 @@ function LocalPreview({
       <Button
         type="button"
         variant="outline"
+        className="sm:justify-self-start"
         disabled={busy || checking || !value.trim()}
         onClick={() => {
           void checkLocal();

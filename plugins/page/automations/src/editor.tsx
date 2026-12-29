@@ -235,8 +235,8 @@ export function RuleEditor(props: Props) {
         <Layout>
           <Fields context={context} bindings={bindings} state={state} />
           {state.failed && <Alert variant="problem">{t("write-error")}</Alert>}
-          <Actions context={context} bindings={bindings} state={state} />
         </Layout>
+        <Actions context={context} bindings={bindings} state={state} />
       </Form>
     </Dialog>
   );
