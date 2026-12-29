@@ -28,6 +28,7 @@ const actions = {
   connect: "connections.connect",
   remove: "connections.remove",
   folders: "connections.folders",
+  preview: "connections.preview",
 };
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 const translated = (v: unknown) => {
@@ -120,8 +121,8 @@ export function Connections({ context }: { context: UiComponentContext }) {
     setOpen(false);
   };
   const state = useConnections(context, close);
-  const connect = (type: string, location: string) => {
-    void state.write(actions.connect, { type, location });
+  const connect = (type: string, location: string, name?: string, branch?: string) => {
+    void state.write(actions.connect, { type, location, ...(name ? { name } : {}), ...(branch ? { branch } : {}) });
   };
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const canConnect = has(context, actions.connect);
@@ -216,7 +217,7 @@ type FormProps = {
   context: UiComponentContext;
   state: State;
   cancel: () => void;
-  connect: (type: string, location: string) => void;
+  connect: (type: string, location: string, name?: string, branch?: string) => void;
 };
 function useConnectInput(state: State) {
   const { types, setFieldError } = state;
@@ -234,9 +235,165 @@ function useConnectInput(state: State) {
   return { type, id: text(type?.id), value, changeLocation, changeType };
 }
 
+function useLocalPreview(context: UiComponentContext, id: string, value: string) {
+  const [preview, setPreview] = useState<{ location: string; branch: string; commit: string }>();
+  const [checking, setChecking] = useState(false);
+  async function checkLocal() {
+    const location = value.trim();
+    if (!location || checking) return;
+    setChecking(true);
+    setPreview(undefined);
+    try {
+      const result = record(await context.invoke(actions.preview, { type: id, location }, context.signal));
+      if (result) setPreview({ location, branch: text(result.branch), commit: text(result.commit) });
+    } catch {
+      setPreview({ location, branch: "", commit: "" });
+    } finally {
+      setChecking(false);
+    }
+  }
+  return { preview, checking, checkLocal };
+}
+function LocalPreview({
+  context,
+  id,
+  value,
+  busy,
+}: {
+  context: UiComponentContext;
+  id: string;
+  value: string;
+  busy: boolean;
+}) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const { preview, checking, checkLocal } = useLocalPreview(context, id, value);
+  return has(context, actions.preview) ? (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        disabled={busy || checking || !value.trim()}
+        onClick={() => {
+          void checkLocal();
+        }}
+      >
+        {t("check-local")}
+      </Button>
+      {preview?.location === value.trim() && (
+        <p role="status">
+          {preview.commit
+            ? `${t("repository-found")} · ${preview.branch || "HEAD"} · ${preview.commit.slice(0, 7)}`
+            : t("repository-not-found")}
+        </p>
+      )}
+    </>
+  ) : null;
+}
+
+function LocationMode({
+  context,
+  remote,
+  setRemote,
+  changeLocation,
+}: {
+  context: UiComponentContext;
+  remote: boolean;
+  setRemote: (v: boolean) => void;
+  changeLocation: (v: string) => void;
+}) {
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
+  const Choice = context.component<UiChoiceMenuProps>("ui.choice-menu");
+  return (
+    <Field label={t("location-mode")}>
+      <Choice
+        label={t("location-mode")}
+        value={remote ? "remote" : "local"}
+        options={[
+          { value: "local", label: t("local-folder") },
+          { value: "remote", label: t("remote-git") },
+        ]}
+        onChange={(mode) => {
+          setRemote(mode === "remote");
+          changeLocation("");
+        }}
+      />
+    </Field>
+  );
+}
+type ConnectFieldsProps = {
+  context: UiComponentContext;
+  state: State;
+  input: ReturnType<typeof useConnectInput>;
+  remote: boolean;
+  setRemote: (v: boolean) => void;
+  name: string;
+  setName: (v: string) => void;
+  branch: string;
+  setBranch: (v: string) => void;
+  canRemote: boolean;
+};
+function SourceText({
+  context,
+  busy,
+  field,
+  value,
+  change,
+}: {
+  context: UiComponentContext;
+  busy: boolean;
+  field: string;
+  value: string;
+  change: (v: string) => void;
+}) {
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
+  const Input = context.component<UiInputProps>("ui.input");
+  return (
+    <Field label={t(field)}>
+      <Input
+        value={value}
+        disabled={busy}
+        onChange={(event) => {
+          change(event.target.value);
+        }}
+      />
+    </Field>
+  );
+}
+function locationLabel(canRemote: boolean, remote: boolean, labels: unknown) {
+  return canRemote ? t(remote ? "repository-url" : "local-folder") : translated(labels);
+}
+function ConnectFields(props: ConnectFieldsProps) {
+  const { context, state, input, remote, setRemote, name, setName, branch, setBranch, canRemote } = props;
+  const { type, id, value, changeLocation } = input;
+  const { busy, fieldError } = state;
+  return (
+    <>
+      {canRemote && <LocationMode {...{ context, remote, setRemote, changeLocation }} />}
+      <SourceText {...{ context, busy }} field="source-name" value={name} change={setName} />
+      {type && (
+        <Location
+          {...{ context, value, busy }}
+          remote={canRemote && remote}
+          field={locationLabel(canRemote, remote, type.locationLabels)}
+          error={fieldError}
+          change={changeLocation}
+        />
+      )}
+      {canRemote && !remote && <LocalPreview key={id} {...{ context, id, value, busy }} />}
+      {canRemote && remote && (
+        <SourceText {...{ context, busy }} field="source-branch" value={branch} change={setBranch} />
+      )}
+    </>
+  );
+}
 function ConnectForm({ context, state, cancel, connect }: FormProps) {
   const { types, busy, fieldError, setFieldError } = state;
-  const { type, id, value, changeLocation, changeType } = useConnectInput(state);
+  const input = useConnectInput(state);
+  const { type, id, value, changeType } = input;
+  const [remote, setRemote] = useState(false);
+  const [name, setName] = useState("");
+  const [branch, setBranch] = useState("");
+  const canRemote = type?.supportsRemote === true;
   const Form = context.component<UiFormProps>("ui.form");
   const Layout = context.component<UiFormLayoutProps>("ui.form-layout");
   const Actions = context.component<UiFormActionsProps>("ui.form-actions");
@@ -248,20 +405,13 @@ function ConnectForm({ context, state, cancel, connect }: FormProps) {
       onSubmit={(e) => {
         e.preventDefault();
         if (!id || busy) return;
-        if (value.trim()) connect(id, value.trim());
+        if (value.trim()) connect(id, value.trim(), name.trim(), canRemote && remote ? branch.trim() : undefined);
         else setFieldError(t("location-required"));
       }}
     >
       <Layout>
         <SourceTypeField {...{ context, types, busy, id }} change={changeType} />
-        {type && (
-          <Location
-            {...{ context, value, busy }}
-            field={translated(type.locationLabels)}
-            error={fieldError}
-            change={changeLocation}
-          />
-        )}
+        <ConnectFields {...{ context, state, input, remote, setRemote, name, setName, branch, setBranch, canRemote }} />
         <Actions>
           <Button type="submit" disabled={busy || !id}>
             {t("connect")}
@@ -307,6 +457,7 @@ type LocationControlProps = {
   readonly id?: string;
   readonly value: string;
   readonly busy: boolean;
+  readonly remote: boolean;
   readonly placeholder?: string;
   readonly "aria-invalid"?: boolean;
   readonly "aria-describedby"?: string;
@@ -332,7 +483,7 @@ function LocationControl(p: LocationControlProps) {
           change(e.target.value);
         }}
       />
-      {has(context, actions.folders) ? (
+      {!p.remote && has(context, actions.folders) ? (
         <ServerFolderPicker
           context={context}
           open={pickerOpen}
@@ -351,6 +502,7 @@ function LocationControl(p: LocationControlProps) {
 function Location({
   context,
   field,
+  remote,
   value,
   busy,
   error,
@@ -358,6 +510,7 @@ function Location({
 }: {
   context: UiComponentContext;
   field: string;
+  remote: boolean;
   value: string;
   busy: boolean;
   error: string | undefined;
@@ -367,11 +520,11 @@ function Location({
   return (
     <Field
       label={field}
-      placeholder={t("location-placeholder")}
-      hint={t("location-hint")}
+      placeholder={remote ? "https://example.org/team/repo.git" : t("location-placeholder")}
+      hint={t(remote ? "remote-location-hint" : "location-hint")}
       {...(error !== undefined ? { error } : {})}
     >
-      <LocationControl {...{ context, value, busy, change }} />
+      <LocationControl {...{ context, value, busy, remote, change }} />
     </Field>
   );
 }

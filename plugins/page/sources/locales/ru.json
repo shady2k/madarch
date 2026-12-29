@@ -36,5 +36,15 @@
   "folders-root": "Разрешённые папки сервера",
   "folders-empty": "Здесь нет подпапок.",
   "folders-up": "На уровень выше",
-  "folders-select": "Выбрать эту папку"
+  "folders-select": "Выбрать эту папку",
+  "location-mode": "Способ подключения",
+  "local-folder": "Локальная папка",
+  "remote-git": "Удалённый Git",
+  "source-name": "Название источника",
+  "repository-url": "Адрес репозитория",
+  "source-branch": "Ветка",
+  "remote-location-hint": "Введите HTTPS- или SSH-адрес репозитория.",
+  "check-local": "Проверить репозиторий",
+  "repository-found": "Найден Git-репозиторий",
+  "repository-not-found": "Не удалось проверить репозиторий"
 }
