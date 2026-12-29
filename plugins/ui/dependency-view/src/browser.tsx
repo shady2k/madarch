@@ -83,8 +83,7 @@ function NodeDetails({
   readonly node: UiDependencyNode;
   readonly titleById: ReadonlyMap<string, string>;
 }): ReactElement | null {
-  const unit = node.unit && !isOpaque(node.unit) ? node.unit : undefined;
-  const rawDetails = [node.pluginName, node.kind, unit, node.summary, node.error, node.skipReason];
+  const rawDetails = [node.summary, node.error, node.skipReason];
   const details = [...new Set(rawDetails.filter((value): value is string => Boolean(value) && value !== node.title))];
   const deps = node.dependsOn
     .map((id) => titleById.get(id) ?? (isOpaque(id) ? undefined : id))

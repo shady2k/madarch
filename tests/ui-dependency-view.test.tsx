@@ -177,3 +177,45 @@ test("dependency view hides opaque IDs and filesystem paths from visible card te
   expect(host.textContent).not.toContain(uuid);
   expect(host.textContent).not.toContain("repo:code.repository");
 });
+
+test("dependency view hides raw plugin, kind, and unit metadata while keeping readable details", () => {
+  stubMobile(false);
+  const metaNodes: UiDependencyViewProps["nodes"] = [
+    {
+      id: "people",
+      title: "Участники",
+      kind: "entity.person",
+      unit: "people",
+      pluginId: "people",
+      pluginName: "People",
+      dependsOn: [],
+      reason: "selected",
+      status: "pending",
+      counters: {},
+    },
+    {
+      id: "docs",
+      title: "Документация",
+      kind: "entity.document",
+      unit: "docs",
+      pluginId: "markdown",
+      pluginName: "Markdown",
+      dependsOn: ["people"],
+      reason: "dependency",
+      status: "waiting",
+      summary: "Готово к запуску",
+      counters: {},
+    },
+  ];
+  const host = mount({ nodes: metaNodes, defaultView: "responsive" });
+  expect(host.textContent).toContain("Участники");
+  expect(host.textContent).toContain("Документация");
+  expect(host.textContent).toContain("Готово к запуску");
+  expect(host.textContent).toContain("Depends on: Участники");
+  expect(host.textContent).not.toContain("People");
+  expect(host.textContent).not.toContain("entity.person");
+  expect(host.textContent).not.toContain("people");
+  expect(host.textContent).not.toContain("Markdown");
+  expect(host.textContent).not.toContain("entity.document");
+  expect(host.textContent).not.toContain("docs");
+});
