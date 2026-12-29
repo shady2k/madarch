@@ -95,6 +95,12 @@ void test("generates likec4, mermaid, and valid archify sources for clustered gr
   assert.equal(archifyJson.components?.length, result.nodes.length);
 });
 
+function findArchifyComponent(result: ReturnType<typeof buildCatalogDependencyDiagram>, id: string) {
+  const source = result.engines.find((e) => e.id === "archify")?.source ?? "{}";
+  const parsed = JSON.parse(source) as { components?: readonly { id?: string; sublabel?: string }[] };
+  return parsed.components?.find((c) => c.id === id);
+}
+
 void test("expanding a collapsed external group in specific area reveals its individual types", () => {
   const types: CatalogDependencyTypeInput[] = [
     makeType("service", "Сервис", "code", "Код", 0, [
@@ -119,6 +125,9 @@ void test("expanding a collapsed external group in specific area reveals its ind
   assert.match(mermaid, /subgraph\s+g_requirements\[/);
   const likec4 = expanded.engines.find((e) => e.id === "likec4")?.source ?? "";
   assert.match(likec4, /g_requirements\s*=\s*area\s+'[^']+'\s*\{/);
+  const archifyGroup = findArchifyComponent(expanded, "g_requirements");
+  assert.ok(archifyGroup, "Archify must emit a clickable group node for expanded external group");
+  assert.equal(archifyGroup.sublabel, "Свернуть группу");
 });
 
 void test("empty visiblePrefixes returns empty diagram instead of full catalog", () => {
@@ -207,6 +216,7 @@ void test("all-areas mode renders area groups with aggregated edges and expands 
   assert.match(mermaid, /subgraph\s+g_code\[/);
   const likec4 = expanded.engines.find((e) => e.id === "likec4")?.source ?? "";
   assert.match(likec4, /g_code\s*=\s*area/);
+  assert.ok(findArchifyComponent(expanded, "g_code"));
 });
 
 void test("no client or server pagination: large graph is returned completely in one diagram", () => {

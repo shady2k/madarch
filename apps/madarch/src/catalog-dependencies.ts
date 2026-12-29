@@ -405,21 +405,43 @@ function buildLikeC4Source(
   ].join("\n");
 }
 
-function buildArchifySource(
+function archifyComponents(
   nodes: readonly CatalogDependencyNode[],
-  edges: readonly CatalogDependencyEdge[],
-  title: string,
+  groups: readonly CatalogDependencyGroup[],
   locale: "ru" | "en",
-): string {
-  const cols = Math.max(1, Math.ceil(Math.sqrt(Math.max(1, nodes.length))));
-  const components = nodes.map((node, index) => ({
+) {
+  const expanded = expandedGroupsMap(groups);
+  const groupEntries = [...expanded.values()]
+    .filter((group) => nodes.some((n) => n.kind === "type" && n.areaId === group.areaId))
+    .map((group) => ({
+      id: group.renderId,
+      type: "cloud",
+      label: group.label,
+      sublabel: locale === "ru" ? "Свернуть группу" : "Collapse group",
+    }));
+  const nodeEntries = nodes.map((node) => ({
     id: node.renderId,
     type: node.kind === "group" ? "cloud" : "backend",
     label: node.label,
     sublabel: node.kind === "group" ? (locale === "ru" ? "Область каталога" : "Catalog area") : node.areaLabel,
+  }));
+  const allEntries = [...groupEntries, ...nodeEntries];
+  const cols = Math.max(1, Math.ceil(Math.sqrt(Math.max(1, allEntries.length))));
+  return allEntries.map((entry, index) => ({
+    ...entry,
     pos: [(index % cols) * 280, Math.floor(index / cols) * 140],
     size: [220, 68],
   }));
+}
+
+function buildArchifySource(
+  nodes: readonly CatalogDependencyNode[],
+  groups: readonly CatalogDependencyGroup[],
+  edges: readonly CatalogDependencyEdge[],
+  title: string,
+  locale: "ru" | "en",
+): string {
+  const components = archifyComponents(nodes, groups, locale);
   const connections = edges.map((edge, index) => ({
     id: `e${String(index)}`,
     from: edge.fromRenderId,
@@ -604,7 +626,7 @@ export function buildCatalogDependencyDiagram(
     engines: [
       { id: "likec4", label: "LikeC4", format: "likec4", source: buildLikeC4Source(draft.nodes, draft.groups, edges, title) },
       { id: "mermaid", label: "Mermaid", format: "mermaid", source: buildMermaidSource(draft.nodes, draft.groups, edges) },
-      { id: "archify", label: "Archify", format: "archify", source: buildArchifySource(draft.nodes, edges, title, locale) },
+      { id: "archify", label: "Archify", format: "archify", source: buildArchifySource(draft.nodes, draft.groups, edges, title, locale) },
     ],
     nodes: draft.nodes,
     groups: draft.groups,
