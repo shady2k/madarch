@@ -6,8 +6,19 @@ import {
   needsEvidence,
   validateEvidence,
   validateReferences,
+  verifiedGroundBinding,
   type NodeWritePolicy,
 } from "./evidence.ts";
+import {
+  collectGroundingInvalidations,
+  decisionSourceLocator,
+  decisionText,
+  extractDeclaredFragments,
+  fragmentTextDigest,
+  isHex64,
+  nonBlank,
+  statementMatchesFragment,
+} from "./grounding.ts";
 import { isVisible, orderedIntent, place } from "./placement.ts";
 export type Fact = { kind?: unknown; value?: Record<string, unknown> } | null;
 type Cond = NonNullable<Parameters<G.Graph["apply"]>[4]>;
@@ -46,7 +57,9 @@ export function checkScope({ graphId, subject, revision }: G.Scope) {
 }
 const body = (r?: J) => (r?.fact as Fact)?.value;
 const intent = (g: Guard, actor: string) =>
-  "patch" in g ? [actor, g.id, g.expectedVersion, g.patch] : ["delete", actor, g.entityType, g.id, g.expectedVersion];
+  "patch" in g
+    ? [actor, g.id, g.expectedVersion, g.patch, ...(g.expectedApproval !== undefined ? [g.expectedApproval] : [])]
+    : ["delete", actor, g.entityType, g.id, g.expectedVersion];
 function ids(cs: Action[], g?: Guard) {
   if (!g) return [...new Set(cs.flatMap((c) => [c.id, ...endpoints(c)]))];
   const [id, c] = [`node:${g.id}`, cs[0]] as const;
@@ -125,16 +138,289 @@ const ownerApprovalTarget = (row: J, value: Rec, approval?: Guard) =>
   Boolean(
     approval && "patch" in approval && row.id === `node:${approval.id}` && explicitApproval(value, obj(approval.patch)),
   );
-function ownerFact(scope: G.Scope, row: J, approval?: Guard): J {
-  const value = stampableNode(row);
-  if (!value) return row;
-  const fact = obj(row.fact);
-  if (ownerApprovalTarget(row, value, approval))
-    return { ...row, fact: { ...fact, ownerApproval: { version: value.version } } };
-  if (value.entityType !== "statement" && value.fillMode !== "deterministic" && !needsEvidence(scope, row))
-    return { ...row, fact: { ...fact, ownerCreated: true } };
-  return row;
+const approvalGap = (entityId: string): G.WriteGap => ({
+  code: "unverified_evidence",
+  entityId,
+  field: "grounded-in",
+  fix: "Link a readable source excerpt, external URL quote, or accepted decision before approving.",
+});
+const ownerApprovalRequiredGap = (entityId: string): G.WriteGap => ({
+  code: "unverified_evidence",
+  entityId,
+  field: "ownerApproval",
+  fix: "Owner approval requires an interactive human workspace owner.",
+});
+
+const isHasStatementEdge = (edge: J, statementId: string): boolean => {
+  const ev = body(edge);
+  return !edge.revokedAt && ev?.active !== false && ev?.relationType === "has-statement" && ev.toId === statementId;
+};
+
+const mergeEdgeRows = (existing: readonly J[], allRows: readonly J[]): J[] => {
+  const merged = new Map(existing.map((r) => [r.id, r]));
+  for (const r of allRows) if ((r.fact as Fact)?.kind === "edge") merged.set(r.id, r);
+  return [...merged.values()];
+};
+
+const expectedApprovalKeys = new Set([
+  "entityId",
+  "fragmentField",
+  "fragmentId",
+  "fragmentDigest",
+  "sourceId",
+  "sourceLocator",
+  "sourceDigest",
+  "statementVersion",
+]);
+
+type ParsedExpectedApproval = Readonly<{
+  sourceId: string;
+  sourceLocator: string;
+  sourceDigest: string;
+  statementVersion: number;
+  fragment?: Readonly<{ entityId: string; fragmentField: string; fragmentId: string; fragmentDigest: string }>;
+}>;
+
+const expectedApprovalGap = (entityId: string, fix: string): { gap: G.WriteGap } => ({
+  gap: { code: "unverified_evidence", entityId, field: "expectedApproval", fix },
+});
+
+function parseExpectedFragment(raw: Rec): ParsedExpectedApproval["fragment"] | "invalid" {
+  const vals = [raw.entityId, raw.fragmentField, raw.fragmentId, raw.fragmentDigest];
+  if (vals.every((v) => v === undefined)) return undefined;
+  const [entityId, fragmentField, fragmentId, fragmentDigest] = vals;
+  if (!nonBlank(entityId) || !nonBlank(fragmentField) || !nonBlank(fragmentId) || !isHex64(fragmentDigest)) {
+    return "invalid";
+  }
+  return { entityId, fragmentField, fragmentId, fragmentDigest: fragmentDigest.toLowerCase() };
 }
+
+const isPosSafeInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
+const asApprovalRec = (raw: unknown): Rec | undefined =>
+  raw && typeof raw === "object" && !Array.isArray(raw) && Object.keys(raw).every((k) => expectedApprovalKeys.has(k))
+    ? (raw as Rec)
+    : undefined;
+function parseExpectedSource(rec: Rec) {
+  const { sourceId, sourceLocator, sourceDigest, statementVersion } = rec;
+  if (!nonBlank(sourceId) || !nonBlank(sourceLocator) || !isHex64(sourceDigest) || !isPosSafeInt(statementVersion)) {
+    return undefined;
+  }
+  return { sourceId, sourceLocator, sourceDigest: sourceDigest.toLowerCase(), statementVersion };
+}
+function parseExpectedApproval(raw: unknown): ParsedExpectedApproval | undefined {
+  const rec = asApprovalRec(raw);
+  const source = rec ? parseExpectedSource(rec) : undefined;
+  const fragment = rec ? parseExpectedFragment(rec) : "invalid";
+  return source && fragment !== "invalid" ? { ...source, ...(fragment ? { fragment } : {}) } : undefined;
+}
+
+async function incomingCardEdges(tx: Tx, allRows: readonly J[], statementId: string): Promise<string[]> {
+  const existing = (await tx.liveEdges?.(statementId, new Date().toISOString())) ?? [];
+  return mergeEdgeRows(existing, allRows).flatMap((edge) => {
+    const ev = body(edge);
+    return isHasStatementEdge(edge, statementId) && typeof ev?.fromId === "string" ? [ev.fromId] : [];
+  });
+}
+
+async function hasBoundCardEdge(
+  tx: Tx,
+  allRows: readonly J[],
+  statementId: string,
+  policy?: NodeWritePolicy,
+): Promise<boolean> {
+  for (const cardId of await incomingCardEdges(tx, allRows, statementId)) {
+    const key = `node:${cardId}`;
+    const cardVal = liveNodeBody(allRows.find((r) => r.id === key) ?? (await tx.getByIds([key]))[0]);
+    if (cardVal && policy?.(cardVal)?.groundingBlocks?.length) return true;
+  }
+  return false;
+}
+
+function staleDigestGap(statementId: string, field: string, digest: string): { gap: G.WriteGap } {
+  return {
+    gap: {
+      code: "stale_fragment_digest",
+      entityId: statementId,
+      field,
+      fix: `Update statement.fragmentDigest to ${digest} before approving.`,
+    },
+  };
+}
+
+async function loadCardBlocks(tx: Tx, allRows: readonly J[], entityId: string, policy?: NodeWritePolicy) {
+  const key = `node:${entityId}`;
+  const cardVal = liveNodeBody(allRows.find((r) => r.id === key) ?? (await tx.getByIds([key]))[0]);
+  const blocks = cardVal ? policy?.(cardVal)?.groundingBlocks : undefined;
+  return cardVal && blocks?.length ? { cardVal, blocks } : undefined;
+}
+function anchorMatchesExpected(value: Rec, fragExp: NonNullable<ParsedExpectedApproval["fragment"]>): boolean {
+  const stmtId = value.fragmentId ?? value.fragmentStepId ?? value.fragmentField;
+  return value.fragmentField === fragExp.fragmentField && stmtId === fragExp.fragmentId;
+}
+function checkFragmentDigests(
+  statementId: string,
+  field: string,
+  digest: string,
+  expDigest: string,
+  stmtDigest: unknown,
+): { gap: G.WriteGap } | undefined {
+  if (digest !== expDigest) return staleDigestGap(statementId, field, digest);
+  return isHex64(stmtDigest) && stmtDigest.toLowerCase() !== digest
+    ? staleDigestGap(statementId, field, digest)
+    : undefined;
+}
+async function resolveExpectedCardBinding(
+  tx: Tx,
+  allRows: readonly J[],
+  statementId: string,
+  value: Rec,
+  fragExp: NonNullable<ParsedExpectedApproval["fragment"]>,
+  policy?: NodeWritePolicy,
+): Promise<{ binding: Rec } | { gap: G.WriteGap }> {
+  if (!(await incomingCardEdges(tx, allRows, statementId)).includes(fragExp.entityId)) {
+    return expectedApprovalGap(statementId, "Statement is not linked to the expected card via has-statement.");
+  }
+  const card = await loadCardBlocks(tx, allRows, fragExp.entityId, policy);
+  if (!card) return expectedApprovalGap(statementId, "Expected card does not declare grounding blocks.");
+  if (!anchorMatchesExpected(value, fragExp)) {
+    return expectedApprovalGap(statementId, "Statement fragment anchor does not match the expected approval pair.");
+  }
+  const frag = extractDeclaredFragments(card.cardVal, card.blocks).find((f) => statementMatchesFragment(value, f));
+  if (!frag) return { gap: approvalGap(statementId) };
+  const digest = await fragmentTextDigest(frag.text);
+  const gap = checkFragmentDigests(statementId, frag.field, digest, fragExp.fragmentDigest, value.fragmentDigest);
+  if (gap) return gap;
+  return {
+    binding: { entityId: fragExp.entityId, fragmentField: frag.field, fragmentId: frag.id, fragmentDigest: digest },
+  };
+}
+
+async function resolveExpectedBinding(
+  tx: Tx,
+  allRows: readonly J[],
+  statementId: string,
+  value: Rec,
+  expected: ParsedExpectedApproval | undefined,
+  policy?: NodeWritePolicy,
+): Promise<{ binding: Rec } | { gap: G.WriteGap }> {
+  if (expected?.fragment) {
+    return resolveExpectedCardBinding(tx, allRows, statementId, value, expected.fragment, policy);
+  }
+  if (await hasBoundCardEdge(tx, allRows, statementId, policy)) {
+    return expectedApprovalGap(
+      statementId,
+      "Card-bound approval requires complete expectedApproval (entityId, fragmentField, fragmentId, fragmentDigest, sourceId, sourceLocator, sourceDigest, statementVersion).",
+    );
+  }
+  // Standalone approval carries no entityId/fragment fields, so attaching it to a card later cannot verify the card.
+  return { binding: {} };
+}
+
+const withApproval = (row: J, ownerApproval: Rec): { row: J } => ({
+  row: { ...row, fact: { ...obj(row.fact), ownerApproval } },
+});
+
+function parseGuardExpected(id: string, approval?: Guard): { expected?: ParsedExpectedApproval } | { gap: G.WriteGap } {
+  const raw = approval && "patch" in approval ? approval.expectedApproval : undefined;
+  if (raw === undefined) return {};
+  const expected = parseExpectedApproval(raw);
+  if (!expected) {
+    return expectedApprovalGap(
+      id,
+      "expectedApproval is incomplete or invalid; include sourceId, sourceLocator, sourceDigest, statementVersion and all 4 fragment fields for card approval.",
+    );
+  }
+  if (approval && expected.statementVersion !== approval.expectedVersion) {
+    return expectedApprovalGap(id, "expectedApproval.statementVersion does not match the reviewed statement version.");
+  }
+  return { expected };
+}
+
+async function stampApproval(
+  tx: Tx,
+  allRows: readonly J[],
+  scope: G.Scope,
+  row: J,
+  value: Rec,
+  approval?: Guard,
+  policy?: NodeWritePolicy,
+): Promise<{ row: J } | { gap: G.WriteGap }> {
+  const id = text(value.id) ? value.id : row.id;
+  const textDigest = await fragmentTextDigest(decisionText(value));
+  const meta = { by: scope.audit?.actor.id ?? scope.subject, at: new Date().toISOString(), textDigest };
+  if (value.entityType !== "statement") {
+    return withApproval(row, {
+      version: value.version,
+      status: value.status,
+      sourceId: id,
+      sourceKind: "decision",
+      sourceLocator: decisionSourceLocator(value),
+      sourceDigest: textDigest,
+      ...meta,
+    });
+  }
+  const parsed = parseGuardExpected(id, approval);
+  if ("gap" in parsed) return parsed;
+  const ground = await verifiedGroundBinding(tx, allRows, id, Date.now(), true, parsed.expected);
+  if (!ground) return { gap: approvalGap(id) };
+  const fragRes = await resolveExpectedBinding(tx, allRows, id, value, parsed.expected, policy);
+  if ("gap" in fragRes) return fragRes;
+  return withApproval(row, {
+    version: value.version,
+    sourceId: ground.sourceId,
+    sourceKind: ground.kind,
+    sourceLocator: ground.sourceLocator,
+    sourceDigest: ground.sourceDigest,
+    ...fragRes.binding,
+    ...meta,
+  });
+}
+
+const liveNodeBody = (row: J | undefined) => (row?.id.startsWith("node:") && !row.revokedAt ? body(row) : undefined);
+
+async function ownerFact(
+  tx: Tx,
+  allRows: readonly J[],
+  scope: G.Scope,
+  row: J,
+  approval?: Guard,
+  policy?: NodeWritePolicy,
+): Promise<{ row: J } | { gap: G.WriteGap }> {
+  const value = liveNodeBody(row);
+  if (!value) return { row };
+  if (ownerApprovalTarget(row, value, approval)) return stampApproval(tx, allRows, scope, row, value, approval, policy);
+  if (!stampableNode(row)) return { row };
+  if (value.entityType !== "statement" && value.fillMode !== "deterministic" && !needsEvidence(scope, row))
+    return { row: { ...row, fact: { ...obj(row.fact), ownerCreated: true } } };
+  return { row };
+}
+
+async function applyOwnerChecks(
+  tx: Tx,
+  scope: G.Scope,
+  rows: readonly J[],
+  approval?: Guard,
+  policy?: NodeWritePolicy,
+): Promise<{ rows: J[]; gaps: G.WriteGap[] }> {
+  if (!authorizedOwner(scope)) {
+    const gaps = rows.flatMap((row) => {
+      const value = liveNodeBody(row);
+      return value && ownerApprovalTarget(row, value, approval)
+        ? [ownerApprovalRequiredGap(text(value.id) ? value.id : row.id)]
+        : [];
+    });
+    return { rows: [...rows], gaps };
+  }
+  const stamped: J[] = [];
+  const gaps: G.WriteGap[] = [];
+  for (const row of rows) {
+    const res = await ownerFact(tx, rows, scope, row, approval, policy);
+    if ("gap" in res) gaps.push(res.gap);
+    else stamped.push(res.row);
+  }
+  return { rows: stamped, gaps };
+}
+
 async function checkedBatch(
   tx: Tx,
   scope: G.Scope,
@@ -147,14 +433,20 @@ async function checkedBatch(
 ) {
   const applied = batch(changes, prior, allows);
   if (!("rows" in applied)) return applied;
-  let rows = applied.rows;
-  if (authorizedOwner(scope)) rows = rows.map((row) => ownerFact(scope, row, approval));
-  rows = await markCoverageGaps(tx, rows, policy);
+  const owned = await applyOwnerChecks(tx, scope, applied.rows, approval, policy);
+  const rows = await markCoverageGaps(tx, owned.rows, policy);
   const gaps = [
-    ...(await validateReferences(tx, rows, policy)),
-    ...(await validateEvidence(tx, scope, rows, deferredStatements)),
+    ...owned.gaps,
+    ...(await validateReferences(tx, rows, policy, scope, deferredStatements)),
+    ...(await validateEvidence(tx, scope, rows, deferredStatements, policy)),
   ];
-  return gaps.length ? ({ outcome: "rolled_back", gaps } as const) : { rows };
+  if (gaps.length) return { outcome: "rolled_back", gaps } as const;
+  const priorMap = new Map(prior.map((row) => [row.id, row]));
+  const extra = await collectGroundingInvalidations(tx, rows, priorMap, policy, Date.now());
+  if (!extra.length) return { rows };
+  const merged = new Map(rows.map((row) => [row.id, row]));
+  for (const row of extra) merged.set(row.id, row);
+  return { rows: [...merged.values()] };
 }
 function transition(c: Action, row?: J): J {
   if (c.action === "support" && row) throw bad("Support already exists");

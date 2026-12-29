@@ -28,6 +28,25 @@ const presentationExtras = (pres?: Pick<UiObjectSchema, "selfEmbed" | "layout" |
   ...(pres?.layout !== undefined ? { layout: pres.layout } : {}),
 });
 
+const isGroundableKind = (kind: unknown): kind is "field" | "step-list" | "text-list" =>
+  kind === "field" || kind === "step-list" || kind === "text-list";
+
+function parseGroundingBlock(entry: unknown) {
+  const row = record(entry);
+  if (!row || typeof row.field !== "string" || !isGroundableKind(row.kind)) return undefined;
+  return { field: row.field, kind: row.kind, ...(row.required === true ? { required: true as const } : {}) };
+}
+
+function parseGroundingSchema(raw: unknown): UiObjectSchema["grounding"] {
+  const g = record(raw);
+  if (!Array.isArray(g?.blocks)) return undefined;
+  const blocks = g.blocks.flatMap((entry: unknown) => {
+    const parsed = parseGroundingBlock(entry);
+    return parsed ? [parsed] : [];
+  });
+  return blocks.length ? { blocks } : undefined;
+}
+
 function buildSchema(
   schemaRaw: Readonly<Record<string, unknown>>,
   binding: UiObjectBinding,
@@ -39,6 +58,7 @@ function buildSchema(
   const fieldRules = extractFieldRules(schemaRaw, binding.collection.fields);
   const bodyFields = extractBodyFields(schemaRaw, titleField, id.presentation?.bodyFields);
   const acceptsBlocks = id.presentation?.acceptsBlocks ?? false;
+  const grounding = parseGroundingSchema(schemaRaw.grounding);
   return {
     entityType: id.entityType,
     kind: ref.entityKind,
@@ -51,6 +71,7 @@ function buildSchema(
     acceptsBlocks,
     ...presentationExtras(id.presentation),
     relationSections: id.presentation?.relationSections,
+    ...(grounding ? { grounding } : {}),
   };
 }
 

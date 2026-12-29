@@ -38,7 +38,10 @@ export const schema = {
         ["role", "persona"],
         ["product", "software-system", "organization"],
       ],
-      primaryActor: [["use-case"], ["role", "persona"]],
+      primaryActor: [
+        ["use-case", "user-journey"],
+        ["role", "persona"],
+      ],
       forPersona: [["use-case", "feature", "user-story"], ["persona"]],
     },
   },

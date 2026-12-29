@@ -95,5 +95,15 @@
   "fragment-references": "Термины и роли из фрагмента",
   "no-fragment-references": "Нет связанных терминов или ролей.",
   "fragment-all-roles": "Все роли",
+  "fragment-text": "Фрагмент",
+  "fragment-status": "Статус проверки",
+  "fragment-status-verified": "Проверено человеком",
+  "fragment-status-grounded": "Подтверждено источником · не проверено человеком",
+  "fragment-status-needs-review": "Требует проверки",
+  "fragment-status-ungrounded": "Нет основания",
+  "fragment-inspector-title": "Разбор фрагмента",
+  "fragment-approve": "Подтвердить",
+  "fragment-approve-failed": "Не удалось подтвердить фрагмент.",
+  "fragment-approve-forbidden": "Подтверждать может только человек в интерактивной сессии.",
   "around-diagram-subtitle": "Узлы: {{nodes}} · Связи: {{edges}}"
 }

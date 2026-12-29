@@ -57,5 +57,8 @@
   "value-unavailable": "Недоступно",
   "value-unknown": "Неизвестно",
   "value-unsupported": "Не подтверждено доказательствами",
-  "value-unverified": "Не проверено"
+  "value-unverified": "Не проверено",
+  "field-fragmentId": "Идентификатор фрагмента",
+  "field-fragmentDigest": "Дайджест фрагмента",
+  "field-fragmentRefs": "Ссылки фрагмента на сущности"
 }

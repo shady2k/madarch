@@ -123,6 +123,20 @@ function BaseDocumentContent(p: LayoutSharedProps & { readonly body: ReactElemen
   );
 }
 
+function renderBaseRelations(p: LayoutSharedProps, fragment: ReturnType<typeof useFragment>): ReactElement {
+  const extra = p.actions ? { actions: p.actions } : {};
+  if (!fragment.address) return <RelationsRegion context={p.context} model={p.model} {...extra} />;
+  return (
+    <FragmentInspector
+      context={p.context}
+      model={p.model}
+      address={fragment.address}
+      onBack={fragment.clear}
+      onChanged={p.actions?.onChanged}
+    />
+  );
+}
+
 export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
   const { context, model, binding, actions, role } = p;
   const fragment = useFragment(model);
@@ -130,11 +144,7 @@ export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
   const body = <BodyRegion context={context} model={model} binding={binding} {...fragment.body} />;
   const document = wrapRoleRegion(context, role, "body", t("body"), <BaseDocumentContent {...p} body={body} />);
   const properties = <PropertiesRegion context={context} model={model} binding={binding} {...extra} />;
-  const relations = fragment.address ? (
-    <FragmentInspector context={context} model={model} address={fragment.address} onBack={fragment.clear} />
-  ) : (
-    <RelationsRegion context={context} model={model} {...extra} />
-  );
+  const relations = renderBaseRelations(p, fragment);
   const EntityPage = context.component<UiEntityPageProps>("ui.entity-page");
   return (
     <div

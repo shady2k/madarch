@@ -23,6 +23,13 @@ export interface UiObjectSchema {
   readonly selfEmbed?: true;
   readonly navigationSourceField?: string;
   readonly layout?: UiLayout;
+  readonly grounding?: {
+    readonly blocks: readonly {
+      readonly field: string;
+      readonly kind: "field" | "step-list" | "text-list";
+      readonly required?: true;
+    }[];
+  };
 }
 
 export interface UiRelation {

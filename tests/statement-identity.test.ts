@@ -28,16 +28,26 @@ const draft = {
   freshness: "fresh",
 };
 type Value = { entity: { id: string; version: number } };
-const resolveScope = ({ principal, workspaceId, revision }: OperationContext) => ({
+const ownerAudit = {
+  actor: { kind: "user" as const, id: "fixture", name: "Fixture Owner" },
+  via: "web" as const,
+  effectivePrincipal: {
+    id: "fixture",
+    revision: "r1",
+    scope: { permissions: ["statement.read", "statement.write", "workspace.owner"] },
+  },
+};
+const resolveScope = ({ principal, workspaceId, revision, audit }: OperationContext) => ({
   graphId: workspaceId,
   subject: principal.id,
   revision,
+  audit: audit ?? ownerAudit,
 });
 type Invoke = (name: string, input: unknown) => Promise<unknown>;
 type Seed = (kind: "node" | "edge", value: Record<string, unknown>) => Promise<void>;
 async function withStatements(run: (invoke: Invoke, seed: Seed, scoped: Invoke, revoke: () => void) => Promise<void>) {
   const graphId = `statement-${crypto.randomUUID()}`;
-  const host = createTestHost("fixture", graphId, ["statement.read", "statement.write"]);
+  const host = createTestHost("fixture", graphId, ["statement.read", "statement.write", "workspace.owner"]);
   const registry = createOperations({
     host,
     validator: createContractValidator(),
@@ -62,7 +72,7 @@ async function withStatements(run: (invoke: Invoke, seed: Seed, scoped: Invoke, 
     const invoke: Invoke = (name, input) => kernel.use(operations, (o) => o.invoke(`statement.${name}`, input));
     const seed: Seed = (kind, value) =>
       kernel.use(graph, async (g) => {
-        const scope = { graphId, subject: "fixture", revision: "r1" };
+        const scope = { graphId, subject: "fixture", revision: "r1", audit: ownerAudit };
         const result = await g.apply(scope, crypto.randomUUID(), [{ kind, value }], new AbortController().signal);
         assert.equal(result.outcome, "committed");
       });
@@ -149,11 +159,30 @@ void test("statement delete requires the current version and no live relations, 
     assert.equal(await invoke("get", { id: entity.id }), null);
   }));
 
+async function seedDocAndGround(invoke: Invoke, seed: Seed, stmtId: string) {
+  const text = "Shared statement source excerpt";
+  const ev = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+  const digest = Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
+    (b) => b.toString(16).padStart(2, "0"),
+  ).join("");
+  await seed("node", { id: "doc-src", entityType: "document", fillMode: "deterministic", content: text, evidence: ev });
+  const linked = await invoke("relation.link", {
+    requestId: `ground-${stmtId}`,
+    relationType: "grounded-in",
+    fromId: stmtId,
+    toId: "doc-src",
+    evidence: { ...ev, digest },
+  });
+  assert.equal((linked as { outcome: string }).outcome, "committed");
+}
+
 void test("only the authorized participant can accept the exact version", () =>
-  withStatements(async (invoke, _seed, scoped, revoke) => {
+  withStatements(async (invoke, seed, scoped, revoke) => {
     const {
       value: { entity },
     } = (await invoke("upsert", { ...draft, requestId: "create" })) as { value: Value };
+    await seedDocAndGround(invoke, seed, entity.id);
     const review = {
       id: entity.id,
       expectedVersion: entity.version,
@@ -202,10 +231,11 @@ for (const [label, delegated, patch, expectedVersion] of [
   ["acceptance with version zero", false, { acceptance: "accepted" }, 0],
 ] as const) {
   void test(`rejects ${label} and preserves the accepted statement`, () =>
-    withStatements(async (invoke, _seed, scoped) => {
+    withStatements(async (invoke, seed, scoped) => {
       const {
         value: { entity },
       } = (await invoke("upsert", { ...draft, requestId: "create" })) as { value: Value };
+      await seedDocAndGround(invoke, seed, entity.id);
       const accepted = await invoke("update", {
         id: entity.id,
         expectedVersion: entity.version,

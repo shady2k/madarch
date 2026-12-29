@@ -1,10 +1,38 @@
 import type { GraphTransaction, Justification, Scope, WriteGap } from "@madarch/contract-graph";
-import { isVisible } from "./placement.ts";
+import {
+  authorizedOwner,
+  bodyOf,
+  decisionText,
+  extractDeclaredFragments,
+  fragmentDigestMatches,
+  fragmentTextDigest,
+  isAutomationScope,
+  isHex64,
+  isLive,
+  isStmt,
+  kindOf,
+  nonBlank,
+  obj,
+  validSourceEvidence,
+  verifyDecisionSource,
+  verifySourceForApproval,
+  verifySourceRow,
+  type FragmentContext,
+  type FragmentEntry,
+  type GroundBinding,
+  type GroundableBlockRule,
+  type Row,
+} from "./grounding.ts";
 
-type Row = Readonly<Record<string, unknown>>;
+export { authorizedOwner, isAutomationScope };
+
 export type NodeWritePolicy = (node: Row) =>
   | Readonly<{
       requirementCoverage?: boolean;
+      groundingBlocks?: readonly GroundableBlockRule[];
+      strictAutomationDraft?: boolean;
+      supportsNeedsReview?: boolean;
+      reviewStatusField?: string;
       fragmentField?: string | undefined;
       referenceFields: readonly string[];
       requiredReferenceFields?: readonly string[];
@@ -20,12 +48,11 @@ export type NodeWritePolicy = (node: Row) =>
     }>
   | undefined;
 type ProofState = { tx: GraphTransaction; rows: Map<string, Justification>; at: number };
-const object = (value: unknown): Row =>
-  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Row) : {};
-const body = (row: Justification) => object(object(row.fact)["value"]);
-const kind = (row: Justification) => object(row.fact)["kind"];
-const live = (row: Justification, at: number) => !row.revokedAt && isVisible(row, at);
-const isStatement = (value: Row) => value["entityType"] === "statement";
+const object = obj;
+const body = bodyOf;
+const kind = kindOf;
+const live = isLive;
+const isStatement = isStmt;
 
 function referenceItems(value: unknown): readonly unknown[] | undefined {
   if (value == null) return [];
@@ -191,7 +218,13 @@ function fragmentFix(id: string, field: string, step: unknown): string {
     writes: [
       {
         operation: "statement.upsert",
-        input: { ...EXAMPLE_STATEMENT_BASE, fragmentField: field, fragmentStepId: stepId },
+        input: {
+          ...EXAMPLE_STATEMENT_BASE,
+          fragmentField: field,
+          fragmentId: stepId ?? field,
+          fragmentStepId: stepId,
+          fragmentDigest: "<sha256-of-normalized-fragment>",
+        },
       },
       {
         operation: "statement.relation.link",
@@ -232,7 +265,117 @@ async function fragmentGaps(state: ProofState, id: string, field: string, value:
     }));
 }
 
-async function referenceGaps(state: ProofState, row: Justification, policy: NodeWritePolicy) {
+const freshLinkedStatement = (stmt: Row | undefined): stmt is Row =>
+  Boolean(
+    stmt &&
+    isStatement(stmt) &&
+    stmt["freshness"] === "fresh" &&
+    stmt["acceptance"] !== "rejected" &&
+    stmt["acceptance"] !== "needs-review",
+  );
+
+async function linkedGroundStatements(state: ProofState, id: string): Promise<Row[]> {
+  const linked: Row[] = [];
+  for (const edge of await proofEdges(state, id)) {
+    const target = relationTarget(state, edge, id, "has-statement");
+    if (!target) continue;
+    const stmt = await node(state, target);
+    if (freshLinkedStatement(stmt)) linked.push(stmt);
+  }
+  return linked;
+}
+
+async function hasAnyGroundedStatement(state: ProofState, linked: readonly Row[]): Promise<boolean> {
+  for (const stmt of linked) {
+    if (typeof stmt["id"] === "string" && (await grounded(state, stmt["id"]))) return true;
+  }
+  return false;
+}
+
+async function declaredBlockGaps(
+  state: ProofState,
+  id: string,
+  value: Row,
+  blocks: readonly GroundableBlockRule[],
+): Promise<WriteGap[]> {
+  const fragments = extractDeclaredFragments(value, blocks);
+  const linked = await linkedGroundStatements(state, id);
+  if (!fragments.length) {
+    return (await hasAnyGroundedStatement(state, linked))
+      ? []
+      : [{ code: "unverified_evidence", entityId: id, fix: fragmentFix(id, blocks[0]?.field ?? "summary", null) }];
+  }
+  const gaps: WriteGap[] = [];
+  for (const frag of fragments) {
+    const gap = await checkSingleFragment(state, id, frag, linked);
+    if (gap) gaps.push(gap);
+  }
+  return gaps;
+}
+
+async function checkSingleFragment(
+  state: ProofState,
+  id: string,
+  frag: FragmentEntry,
+  linked: readonly Row[],
+): Promise<WriteGap | undefined> {
+  if (!frag.text.trim()) {
+    return { code: "unverified_evidence", entityId: id, field: frag.field, fix: fragmentFix(id, frag.field, frag.id) };
+  }
+  const matching = linked.filter((stmt) => {
+    if (stmt["fragmentField"] !== frag.field) return false;
+    const storedId = stmt["fragmentId"] ?? stmt["fragmentStepId"];
+    return storedId == null ? frag.id === frag.field : storedId === frag.id;
+  });
+  if (!matching.length) {
+    return { code: "unverified_evidence", entityId: id, field: frag.field, fix: fragmentFix(id, frag.field, frag.id) };
+  }
+  const expected = await fragmentTextDigest(frag.text);
+  const fragCtx: FragmentContext = { entityId: id, field: frag.field, id: frag.id, digest: expected };
+  let digestMatched = false;
+  for (const stmt of matching) {
+    if (!(await fragmentDigestMatches(stmt, frag))) continue;
+    digestMatched = true;
+    if (typeof stmt["id"] === "string" && (await grounded(state, stmt["id"], fragCtx))) return undefined;
+  }
+  if (!digestMatched) {
+    return {
+      code: "stale_fragment_digest",
+      entityId: id,
+      field: frag.field,
+      fix: `Update statement.fragmentDigest to ${expected} for ${frag.field} (${frag.id}) to match the normalized fragment text.`,
+    };
+  }
+  return { code: "unverified_evidence", entityId: id, field: frag.field, fix: fragmentFix(id, frag.field, frag.id) };
+}
+
+async function nodeGroundingGaps(
+  state: ProofState,
+  scope: Scope,
+  id: string,
+  value: Row,
+  rules: Rules,
+  deferred: boolean,
+): Promise<WriteGap[]> {
+  if (rules.groundingBlocks?.length && requiresGroundingCheck(scope, value, rules)) {
+    return deferred ? [] : declaredBlockGaps(state, id, value, rules.groundingBlocks);
+  }
+  return rules.fragmentField ? fragmentGaps(state, id, rules.fragmentField, value) : [];
+}
+
+function requiresGroundingCheck(scope: Scope, value: Row, rules: Rules): boolean {
+  if (value["status"] === "active") return true;
+  if (value["fillMode"] === "agent") return true;
+  return Boolean(rules.strictAutomationDraft && isAutomationScope(scope));
+}
+
+async function referenceGaps(
+  state: ProofState,
+  scope: Scope,
+  row: Justification,
+  policy: NodeWritePolicy,
+  deferred = false,
+) {
   const value = body(row);
   const rules = policy(value);
   const id = value["id"];
@@ -244,7 +387,8 @@ async function referenceGaps(state: ProofState, row: Justification, policy: Node
     else gaps.push(invalidReference(id, field, "Supply a valid array of diagram entries."));
   }
   gaps.push(...(await relationGaps(state, id, rules, policy, new Set())));
-  if (rules.fragmentField) gaps.push(...(await fragmentGaps(state, id, rules.fragmentField, value)));
+  const groundingGaps = await nodeGroundingGaps(state, scope, id, value, rules, deferred);
+  gaps.push(...groundingGaps);
   return gaps;
 }
 
@@ -272,61 +416,38 @@ export async function validateReferences(
   tx: GraphTransaction,
   rows: readonly Justification[],
   policy?: NodeWritePolicy,
+  scope?: Scope,
+  deferred = false,
 ) {
   if (!policy) return [];
   const state: ProofState = { tx, rows: new Map(rows.map((row) => [row.id, row])), at: Date.now() };
   const gaps: WriteGap[] = [];
   for (const row of rows) {
-    if (kind(row) === "node" && live(row, state.at)) gaps.push(...(await referenceGaps(state, row, policy)));
+    if (kind(row) === "node" && live(row, state.at)) {
+      gaps.push(
+        ...(await referenceGaps(state, scope ?? { graphId: "", subject: "", revision: "" }, row, policy, deferred)),
+      );
+    }
   }
   return gaps;
 }
 
+const AUTOMATION_VIAS = new Set(["cli", "mcp", "webhook"]);
+const isNonHumanAudit = (audit: NonNullable<Scope["audit"]>): boolean =>
+  audit.actor.kind === "agent" ||
+  audit.actor.kind === "automation" ||
+  Boolean(audit.issuedBy) ||
+  AUTOMATION_VIAS.has(audit.via) ||
+  audit.via.startsWith("automation:");
+
+const isTrustedDeterministicFill = (scope: Scope, value: Row): boolean =>
+  Boolean(scope.audit && value["fillMode"] === "deterministic" && !isStatement(value) && !isNonHumanAudit(scope.audit));
+
 export function needsEvidence(scope: Scope, row: Justification) {
-  const { audit } = scope;
   const value = body(row);
-  if (audit && (audit.via === "cli" || audit.via === "mcp" || audit.actor.kind === "agent")) return true;
+  if (isTrustedDeterministicFill(scope, value)) return false;
+  if (isAutomationScope(scope)) return true;
   return value["fillMode"] === "agent" || (isStatement(value) && value["authorKind"] === "agent");
-}
-
-const locatorKeys = ["source", "path", "commitSha"];
-const locatorFields = (locator: Row) =>
-  locatorKeys.every((key) => {
-    const value = locator[key];
-    return typeof value === "string" && value.trim() !== "";
-  });
-const sameLocator = (locator: Row, source: Row) =>
-  locatorFields(locator) && locatorKeys.every((key) => locator[key] === source[key]);
-function validSourceEvidence(evidence: Row) {
-  const { digest, lineStart, lineEnd } = evidence;
-  return (
-    locatorFields(evidence) &&
-    typeof digest === "string" &&
-    /^[a-f\d]{64}$/i.test(digest) &&
-    Number.isSafeInteger(lineStart) &&
-    Number.isSafeInteger(lineEnd) &&
-    Number(lineStart) > 0 &&
-    Number(lineEnd) >= Number(lineStart)
-  );
-}
-
-function sourceFragments(source: Row, evidence: Row) {
-  const sourceEvidence = object(source["evidence"]);
-  if (source["fillMode"] !== "deterministic" || !sameLocator(evidence, sourceEvidence)) return [];
-  const offset = source["sourceLineStart"] ?? sourceEvidence["lineStart"];
-  const { lineStart, lineEnd } = evidence;
-  if (![offset, lineStart, lineEnd].every(Number.isSafeInteger)) return [];
-  const start = Number(lineStart) - Number(offset);
-  const end = Number(lineEnd) - Number(offset);
-  return [source["content"], source["code"]].map((text) =>
-    typeof text === "string" ? lineSlice(text, start, end) : undefined,
-  );
-}
-
-function lineSlice(text: string, start: number, end: number) {
-  const lines = text.split(/\r?\n/);
-  if (start < 0 || end < start || end >= lines.length) return undefined;
-  return lines.slice(start, end + 1).join("\n");
 }
 
 async function nodeRow({ tx, rows, at }: ProofState, id: unknown) {
@@ -341,52 +462,59 @@ async function node(state: ProofState, id: unknown) {
   return row ? body(row) : undefined;
 }
 
-const delegatedAudit = (audit: NonNullable<Scope["audit"]>) => Boolean(audit.runId || audit.issuedBy || audit.causedBy);
-export function authorizedOwner(scope: Scope) {
-  const audit = scope.audit;
-  return Boolean(
-    audit &&
-    !delegatedAudit(audit) &&
-    (audit.actor.kind === "user" || (audit.actor.kind === "system" && audit.actor.id === "local")) &&
-    audit.effectivePrincipal.scope.permissions.includes("workspace.owner") &&
-    !audit.effectivePrincipal.scope.allowedOperations,
-  );
+async function verifyGroundEdge(
+  state: ProofState,
+  row: Justification,
+  statementId: unknown,
+  allowHumanExternal: boolean,
+): Promise<GroundBinding | undefined> {
+  const edge = body(row);
+  if (!grounds(edge) || edge["fromId"] !== statementId || !live(row, state.at)) return undefined;
+  const sourceRow = await nodeRow(state, edge["toId"]);
+  if (!sourceRow) return undefined;
+  const evidence = object(edge["evidence"]);
+  const verified = allowHumanExternal
+    ? await verifySourceForApproval(sourceRow, evidence)
+    : await verifySourceRow(sourceRow, evidence);
+  if (!verified || typeof edge["toId"] !== "string") return undefined;
+  return { sourceId: edge["toId"], ...verified };
 }
 
-const acceptedDecision = (value: Row) =>
-  isStatement(value)
-    ? value["acceptance"] === "accepted"
-    : value["entityType"] === "adr" && value["status"] === "accepted";
-async function ownerApproved(state: ProofState, id: string, value: Row) {
-  if (!acceptedDecision(value)) return false;
-  const key = `node:${id}`;
-  const row = state.rows.get(key) ?? (await state.tx.getByIds([key]))[0];
-  const approval = object(object(row?.fact)["ownerApproval"]);
-  return typeof value["version"] === "number" && approval["version"] === value["version"];
-}
+export type ExpectedSourceBinding = Readonly<{
+  sourceId: string;
+  sourceLocator: string;
+  sourceDigest: string;
+}>;
 
-async function locator(state: ProofState, id: unknown, evidence: Row) {
-  const source = await node(state, id);
-  if (!source) return false;
-  for (const fragment of sourceFragments(source, evidence)) {
-    if (!fragment?.trim()) continue;
-    const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(fragment));
-    const hex = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
-    if (hex === evidence["digest"]) return true;
+export async function verifiedGroundBinding(
+  tx: GraphTransaction,
+  rows: readonly Justification[],
+  statementId: string,
+  at: number,
+  allowHumanExternal = false,
+  expected?: ExpectedSourceBinding,
+): Promise<GroundBinding | undefined> {
+  const state: ProofState = { tx, rows: new Map(rows.map((r) => [r.id, r])), at };
+  for (const row of await proofEdges(state, statementId)) {
+    const binding = await verifyGroundEdge(state, row, statementId, allowHumanExternal);
+    if (!binding) continue;
+    if (!expected || bindingMatchesApproval(binding, expected)) return binding;
   }
-  return false;
+  return undefined;
+}
+
+export async function verifiedGroundDigest(
+  tx: GraphTransaction,
+  rows: readonly Justification[],
+  statementId: string,
+  at: number,
+): Promise<string | undefined> {
+  return (await verifiedGroundBinding(tx, rows, statementId, at))?.sourceDigest;
 }
 
 const grounds = (value: Row) => value["relationType"] === "grounded-in" && value["active"] === true;
 async function verifiedGround(state: ProofState, row: Justification, statementId: unknown) {
-  const edge = body(row);
-  const evidence = object(edge["evidence"]);
-  return (
-    grounds(edge) &&
-    edge["fromId"] === statementId &&
-    live(row, state.at) &&
-    (await locator(state, edge["toId"], evidence))
-  );
+  return Boolean(await verifyGroundEdge(state, row, statementId, false));
 }
 
 async function proofEdges(state: ProofState, id: string) {
@@ -396,14 +524,87 @@ async function proofEdges(state: ProofState, id: string) {
   return edges.values();
 }
 
-async function grounded(state: ProofState, id: unknown) {
-  if (typeof id !== "string") return false;
-  const statement = await node(state, id);
-  if (!statement || statement["acceptance"] === "rejected") return false;
-  if (await ownerApproved(state, id, statement)) return true;
-  if (!isStatement(statement)) return false;
-  for (const row of await proofEdges(state, id)) if (await verifiedGround(state, row, id)) return true;
+const exactNonBlank = (value: unknown, expected: string): boolean => nonBlank(value) && value === expected;
+const digestMatches = (saved: unknown, expected: string): boolean =>
+  isHex64(saved) && saved.toLowerCase() === expected.toLowerCase();
+
+function approvalMatchesFragment(approval: Row, fragCtx?: FragmentContext): boolean {
+  if (!fragCtx) return true;
+  return (
+    digestMatches(approval["fragmentDigest"], fragCtx.digest) &&
+    exactNonBlank(approval["entityId"], fragCtx.entityId) &&
+    exactNonBlank(approval["fragmentField"], fragCtx.field) &&
+    exactNonBlank(approval["fragmentId"], fragCtx.id)
+  );
+}
+
+type ApprovalSource = Readonly<{ sourceId: string; sourceLocator: string; sourceDigest: string }>;
+
+function readApprovalSource(approval: Row): ApprovalSource | undefined {
+  const [sourceId, sourceLocator, sourceDigest] = [
+    approval["sourceId"],
+    approval["sourceLocator"],
+    approval["sourceDigest"],
+  ];
+  if (!nonBlank(sourceId) || !nonBlank(sourceLocator) || !isHex64(sourceDigest)) return undefined;
+  return { sourceId, sourceLocator, sourceDigest: sourceDigest.toLowerCase() };
+}
+
+async function approvalVersionAndTextOk(approval: Row, statement: Row): Promise<boolean> {
+  if (typeof statement["version"] !== "number" || approval["version"] !== statement["version"]) return false;
+  const savedTextDigest = approval["textDigest"];
+  return (
+    isHex64(savedTextDigest) && savedTextDigest.toLowerCase() === (await fragmentTextDigest(decisionText(statement)))
+  );
+}
+
+function bindingMatchesApproval(binding: GroundBinding | undefined, expected: ApprovalSource): boolean {
+  return Boolean(
+    binding &&
+    binding.sourceId === expected.sourceId &&
+    binding.sourceLocator === expected.sourceLocator &&
+    binding.sourceDigest.toLowerCase() === expected.sourceDigest,
+  );
+}
+
+async function approvedStatementValid(
+  state: ProofState,
+  id: string,
+  stmtRow: Justification,
+  statement: Row,
+  fragCtx?: FragmentContext,
+): Promise<boolean> {
+  const approval = object(object(stmtRow.fact)["ownerApproval"]);
+  const expected = readApprovalSource(approval);
+  if (!expected || !(await approvalVersionAndTextOk(approval, statement))) return false;
+  if (!approvalMatchesFragment(approval, fragCtx)) return false;
+  for (const row of await proofEdges(state, id)) {
+    if (bindingMatchesApproval(await verifyGroundEdge(state, row, id, true), expected)) return true;
+  }
   return false;
+}
+
+const isInactiveStatement = (statement: Row): boolean =>
+  statement["acceptance"] === "rejected" ||
+  statement["acceptance"] === "needs-review" ||
+  statement["freshness"] === "stale";
+
+async function anyVerifiedGround(state: ProofState, id: string): Promise<boolean> {
+  for (const row of await proofEdges(state, id)) {
+    if (await verifiedGround(state, row, id)) return true;
+  }
+  return false;
+}
+
+async function grounded(state: ProofState, id: unknown, fragCtx?: FragmentContext) {
+  if (typeof id !== "string") return false;
+  const stmtRow = await nodeRow(state, id);
+  const statement = stmtRow ? body(stmtRow) : undefined;
+  if (!stmtRow || !statement || isInactiveStatement(statement)) return false;
+  if (!isStatement(statement)) return Boolean(await verifyDecisionSource(stmtRow));
+  return statement["acceptance"] === "accepted"
+    ? approvedStatementValid(state, id, stmtRow, statement, fragCtx)
+    : anyVerifiedGround(state, id);
 }
 
 const ownerNode = (row: Justification, value: Row) =>
@@ -441,12 +642,48 @@ function pendingStatement(row: Justification, value: Row) {
   return kind(row) === "node" && isStatement(value);
 }
 
-async function acceptRow(state: ProofState, scope: Scope, row: Justification, pending: string[]) {
+const handledByBlockPolicy = (row: Justification, value: Row, policy?: NodeWritePolicy) =>
+  kind(row) === "node" && Boolean(policy?.(value)?.groundingBlocks?.length);
+
+const isValidPendingProposal = (row: Justification, value: Row, id: unknown): id is string =>
+  typeof id === "string" && row.id === `node:${id}` && value["acceptance"] === "proposed";
+
+const matchesApprovalBinding = (row: Justification, value: Row): boolean => {
+  const approval = object(object(row.fact)["ownerApproval"]);
+  return (
+    typeof value["version"] === "number" &&
+    approval["version"] === value["version"] &&
+    nonBlank(approval["sourceLocator"]) &&
+    isHex64(approval["sourceDigest"])
+  );
+};
+
+const isOwnerApprovedStatement = (scope: Scope, row: Justification, value: Row, id: unknown): id is string =>
+  authorizedOwner(scope) &&
+  isStatement(value) &&
+  typeof id === "string" &&
+  row.id === `node:${id}` &&
+  value["acceptance"] === "accepted" &&
+  matchesApprovalBinding(row, value);
+
+const isExemptRow = (scope: Scope, row: Justification, value: Row, policy?: NodeWritePolicy) =>
+  !needsEvidence(scope, row) ||
+  Boolean(row.revokedAt) ||
+  value["active"] === false ||
+  handledByBlockPolicy(row, value, policy);
+
+async function acceptRow(
+  state: ProofState,
+  scope: Scope,
+  row: Justification,
+  pending: string[],
+  policy?: NodeWritePolicy,
+) {
   const value = body(row);
-  if (!needsEvidence(scope, row) || row.revokedAt || value["active"] === false) return true;
+  if (isExemptRow(scope, row, value, policy)) return true;
   if (!pendingStatement(row, value)) return backed(state, row);
   const id = value["id"];
-  if (typeof id !== "string" || row.id !== `node:${id}` || value["acceptance"] !== "proposed") return false;
+  if (!isValidPendingProposal(row, value, id) && !isOwnerApprovedStatement(scope, row, value, id)) return false;
   pending.push(id);
   return true;
 }
@@ -457,6 +694,7 @@ export async function validateEvidence(
   scope: Scope,
   rows: readonly Justification[],
   deferredStatements: boolean,
+  policy?: NodeWritePolicy,
 ) {
   const gaps: WriteGap[] = [];
   const gap = (entityId: string): WriteGap => ({
@@ -468,7 +706,7 @@ export async function validateEvidence(
   const state: ProofState = { tx, rows: new Map(), at: Date.now() };
   const pending: string[] = [];
   for (const row of rows) {
-    if (!(await acceptRow(state, scope, row, pending))) {
+    if (!(await acceptRow(state, scope, row, pending, policy))) {
       gaps.push(gap(row.id));
       continue;
     }

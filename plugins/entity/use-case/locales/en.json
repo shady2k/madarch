@@ -46,5 +46,8 @@
   "title": "Use cases",
   "field-alternativeFlows": "Alternative flows",
   "field-alternativeFlows-purpose": "Branches, exceptions, and error handling.",
-  "alternativeFlows": "Alternative flows"
+  "alternativeFlows": "Alternative flows",
+  "value-needs-review": "Needs review",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }
