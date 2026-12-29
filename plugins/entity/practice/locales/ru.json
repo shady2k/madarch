@@ -1,0 +1,21 @@
+{
+  "description": "Рабочая практика команды или агентов, закрепляемая правилами и проверками",
+  "field-identifier": "Код",
+  "field-scope": "Область применения",
+  "field-status": "Статус",
+  "field-summary": "Краткое описание",
+  "field-title": "Название",
+  "menu": "Практики",
+  "rel-dependsOn:forward": "Зависит от",
+  "rel-dependsOn:inverse": "Блокирует",
+  "rel-documents:forward": "Документирует",
+  "rel-documents:inverse": "Документируется",
+  "rel-enforcedBy:forward": "Закрепляется через",
+  "rel-enforcedBy:inverse": "Закрепляет",
+  "rel-refines:forward": "Уточняет",
+  "rel-refines:inverse": "Уточняется",
+  "rel-uses:forward": "Использует",
+  "rel-uses:inverse": "Используется",
+  "space": "Сущности",
+  "title": "Практика"
+}

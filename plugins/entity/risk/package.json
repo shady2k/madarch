@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-risk",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "risk",
+    "title": "Risk",
+    "description": "Product, architecture, or milestone risk and its mitigation measures",
+    "locales": {
+      "en": {
+        "title": "Risk",
+        "description": "Product, architecture, or milestone risk and its mitigation measures"
+      },
+      "ru": {
+        "title": "Риск",
+        "description": "Риск продукта, архитектуры или вехи и меры снижения"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

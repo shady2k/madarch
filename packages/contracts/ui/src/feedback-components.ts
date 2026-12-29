@@ -6,7 +6,7 @@ export interface UiConfirmationPanelProps extends UiHtmlProps {
 
 export interface UiPageLoadingProps extends UiHtmlProps {
   readonly label: string;
-  readonly variant?: "page" | "strip";
+  readonly variant?: "strip";
   readonly active?: boolean;
   readonly testId?: string;
 }

@@ -1,4 +1,5 @@
 import type { Auth, AuthGrant } from "@madarch/contract-auth";
+import { auditUnauthorized, type AuthAudit } from "./auth-audit.ts";
 import type { Operations } from "@madarch/contract-operations";
 
 type AuthLike = Pick<Auth, "authenticate">;
@@ -16,6 +17,7 @@ export type McpRoute = Readonly<{
   readonly scope?: () => Scope | undefined;
   readonly resource: string;
   readonly metadataUrl: string;
+  readonly audit?: AuthAudit;
 }>;
 const json = (message: string, status: number, extra: Record<string, string> = {}) =>
   Response.json({ error: message }, { status, headers: { "cache-control": "no-store", ...extra } });
@@ -68,6 +70,7 @@ const clientGrant = (grant: AuthGrant & { readonly workspaceId: string }, scope:
     revision: scope.revision,
     actions: grant.actions,
     types: grant.types,
+    ...(grant.name ? { name: grant.name } : {}),
     live: () => !signal.aborted && expiry > Date.now(),
   };
 };
@@ -75,7 +78,10 @@ async function postMcp(request: Request, route: McpRoute): Promise<Response> {
   const auth = route.services.auth();
   if (!auth) return unauthorized(route.metadataUrl);
   const grant = await verifiedGrant(request, auth);
-  if (!grant) return unauthorized(route.metadataUrl);
+  if (!grant) {
+    await auditUnauthorized(request, bearer(request), route.audit);
+    return unauthorized(route.metadataUrl);
+  }
   if (!resourceAllowed(grant, route.resource)) return unauthorized(route.metadataUrl);
   const target = mcpTarget(route);
   if (!target) return json("Not found", 404);

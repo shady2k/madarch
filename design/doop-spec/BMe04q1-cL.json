@@ -1,0 +1,32 @@
+{
+  "screenId": "BMe04q1-cL",
+  "canvasId": "2Mw4H2grE_",
+  "frames": [
+    {
+      "frameId": "BMe04q1-cL",
+      "revision": "2026-12-24T16:35:40.565Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "place": "sources",
+            "preview": "invalid"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
+    }
+  ],
+  "fixtures": []
+}

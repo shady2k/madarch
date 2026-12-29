@@ -6,6 +6,9 @@ export const { token: entityTable, create: createEntityTable, kind: tableKind } 
 export const writesTableRelation = "code.writes-table" satisfies (typeof schema.relations.in)[number];
 export const tableFieldKeys = Object.freeze({
   name: "name",
+  columns: "columns",
+  indexes: "indexes",
+  erDiagram: "erDiagram",
   schema: "schema",
   constraint: "constraint",
 } as const satisfies Readonly<Record<string, keyof typeof schema.fields>>);

@@ -1,7 +1,12 @@
 import { graph, type Graph, type Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
+import {
+  readOperationErrorCode,
+  type OperationContext,
+  type OperationDescriptor,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
+import { isEntityPublished, readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
 import {
   parseOwnerInput,
   resolveEntityDescriptors,
@@ -47,12 +52,161 @@ async function readNodesByIds(backend: Graph, scope: Scope, ids: readonly string
   return nodes;
 }
 
+type InlineRefEntry = { readonly targetId: string; readonly surface: string; readonly occurrence?: number };
+
+const isValidOcc = (occ: unknown): boolean =>
+  occ === undefined || (typeof occ === "number" && Number.isSafeInteger(occ) && occ >= 0);
+
+const nonBlankText = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+function toInlineRef(item: unknown): InlineRefEntry | undefined {
+  if (typeof item !== "object" || item === null) return undefined;
+  const row = item as Record<string, unknown>;
+  const [targetId, surface, occ] = [nonBlankText(row["targetId"]), nonBlankText(row["surface"]), row["occurrence"]];
+  if (!targetId || !surface || !isValidOcc(occ)) return undefined;
+  return { targetId, surface, ...(typeof occ === "number" ? { occurrence: occ } : {}) };
+}
+
+function parseInlineRefs(raw: unknown): InlineRefEntry[] {
+  if (typeof raw !== "string" || !raw.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.flatMap((item: unknown) => {
+      const ref = toInlineRef(item);
+      return ref ? [ref] : [];
+    }) : [];
+  } catch {
+    return [];
+  }
+}
+
+type AuthorizedStatement = {
+  readonly entity: Data;
+  readonly grounds: readonly Data[];
+  readonly aboutIds: readonly string[];
+  readonly inlineRefs: readonly InlineRefEntry[];
+};
+
+function statementEdges(raw: unknown, type: string): Data[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (edge: unknown): edge is Data =>
+      typeof edge === "object" &&
+      edge !== null &&
+      "active" in edge &&
+      "relationType" in edge &&
+      edge.active === true &&
+      edge.relationType === type,
+  );
+}
+
+type FragmentReference = {
+  readonly ref: { readonly entityKind: string; readonly id: string };
+  readonly entityType?: string;
+  readonly entityLabel?: string;
+  readonly label: string;
+  readonly surface?: string;
+  readonly occurrence?: number;
+  readonly description?: string;
+  readonly role: boolean;
+};
+
+async function fetchReferences(
+  nodes: ReadonlyMap<string, Node>,
+  reads: readonly OperationDescriptor[],
+  context: OperationContext,
+  signal: AbortSignal,
+): Promise<ReadonlyMap<string, FragmentReference>> {
+  const result = new Map<string, FragmentReference>();
+  const invoke = context.invoke;
+  if (!invoke) return result;
+  const kinds = new Map(reads.map((op) => [op.entityType, op.entityKind]));
+  const targets = [...nodes.values()];
+  const batchSize = 16;
+  for (let offset = 0; offset < targets.length; offset += batchSize) {
+    signal.throwIfAborted();
+    const batch = targets.slice(offset, offset + batchSize);
+    const references = await Promise.all(
+      batch.map((node) => {
+        const kind = kinds.get(node.entityType);
+        return kind ? readReference(node.id, kind, reads, invoke, signal) : Promise.resolve(undefined);
+      }),
+    );
+    for (const reference of references) {
+      if (reference) result.set(reference.ref.id, reference);
+    }
+  }
+  return result;
+}
+
+const publicationSchemaFor = (reads: readonly OperationDescriptor[], kind: string, entity: Data) => {
+  if (entity["entityType"] === "adr") {
+    return {
+      fields: { status: { type: "value-set-value" } },
+      grounding: { blocks: [], publication: { field: "status", values: ["accepted"] } },
+    };
+  }
+  const op = reads.find((item) => item.entityKind === kind && item.collection);
+  const hasStatus = Boolean(op?.collection?.fieldKeys?.includes("status"));
+  return { fields: hasStatus ? { status: { type: "value-set-value" } } : {} };
+};
+
+const readCollectionMeta = (reads: readonly OperationDescriptor[], kind: string) => {
+  const op = reads.find((item) => item.entityKind === kind && item.collection);
+  return { type: op?.entityType, label: op?.collection?.label };
+};
+
+const isMaskedReadError = (error: unknown): boolean =>
+  readOperationErrorCode(error) === "access_denied" ||
+  (error instanceof Error && error.message === "Operation not found");
+
+async function readReference(
+  id: string,
+  kind: string,
+  reads: readonly OperationDescriptor[],
+  invoke: NonNullable<OperationContext["invoke"]>,
+  signal: AbortSignal,
+) {
+  const detail = resolveEntityDescriptors(reads, kind)?.detail;
+  if (!detail) return undefined;
+  const raw = await invoke(detail.operation, { [detail.inputField]: id }, signal).catch((error: unknown) => {
+    signal.throwIfAborted();
+    if (isMaskedReadError(error)) return undefined;
+    throw error;
+  });
+  const entity = unwrapDetailEntity(raw, detail);
+  if (entity?.[detail.idField] !== id || !isEntityPublished(publicationSchemaFor(reads, kind, entity), entity)) {
+    return undefined;
+  }
+  const meta = readCollectionMeta(reads, kind);
+  return referenceView(kind, id, entity[detail.titleField ?? "title"], entity["summary"], meta.type, meta.label);
+}
+
+function referenceView(
+  entityKind: string,
+  id: string,
+  label: unknown,
+  description: unknown,
+  entityType?: string,
+  entityLabel?: string,
+): FragmentReference | undefined {
+  if (typeof label !== "string" || !label.trim()) return undefined;
+  return {
+    ref: { entityKind, id },
+    ...(entityType ? { entityType } : {}),
+    ...(entityLabel ? { entityLabel } : {}),
+    label,
+    role: entityKind === "org.role",
+    ...(typeof description === "string" && description.trim() ? { description } : {}),
+  };
+}
+
 async function fetchAuthorizedStatements(
   stmtIds: readonly string[],
   reads: readonly OperationDescriptor[],
   context: OperationContext,
   signal: AbortSignal,
-): Promise<ReadonlyMap<string, Data>> {
+): Promise<ReadonlyMap<string, AuthorizedStatement>> {
   if (!stmtIds.length) return new Map();
   const binding = resolveEntityDescriptors(reads, "doc.statement");
   if (!binding || !context.invoke) throw new Error("Statement read forbidden");
@@ -60,12 +214,18 @@ async function fetchAuthorizedStatements(
   const results = await Promise.all(
     uniq.map(async (id) => {
       const raw = await context.invoke?.(binding.detail.operation, { [binding.detail.inputField]: id }, signal);
-      return [id, unwrapDetailEntity(raw, binding.detail)] as const;
+      const entity = unwrapDetailEntity(raw, binding.detail);
+      const outgoing = raw && typeof raw === "object" && "outgoing" in raw ? raw.outgoing : undefined;
+      const aboutIds = statementEdges(outgoing, "about").flatMap((edge) =>
+        typeof edge["toId"] === "string" ? [edge["toId"]] : [],
+      );
+      const inlineRefs = entity ? parseInlineRefs(entity["fragmentRefs"]) : [];
+      return [id, entity, { grounds: statementEdges(outgoing, "grounded-in"), aboutIds, inlineRefs }] as const;
     }),
   );
-  const map = new Map<string, Data>();
-  for (const [id, entity] of results) {
-    if (entity && entity[binding.detail.idField] === id) map.set(id, entity);
+  const map = new Map<string, AuthorizedStatement>();
+  for (const [id, entity, links] of results) {
+    if (entity && entity[binding.detail.idField] === id) map.set(id, { entity, ...links });
   }
   return map;
 }
@@ -97,27 +257,119 @@ const blockSummary = (block: Node) => ({
   name: typeof block["name"] === "string" ? block["name"] : "",
 });
 
+const redactStatementFragmentRefs = (entity: Data, inlineRefs: readonly InlineRefEntry[], references: ReadonlyMap<string, FragmentReference>): Data => {
+  if (!Object.hasOwn(entity, "fragmentRefs") || entity["fragmentRefs"] == null) return entity;
+  const safe = inlineRefs.filter((r) => references.has(r.targetId));
+  return { ...entity, fragmentRefs: safe.length ? JSON.stringify(safe) : null };
+};
+
 function formatBlocks(
   ordered: readonly Node[],
   edgeLists: readonly (readonly Edge[])[],
-  stmtMap: ReadonlyMap<string, Data>,
+  stmtMap: ReadonlyMap<string, AuthorizedStatement>,
+  references: ReadonlyMap<string, FragmentReference>,
 ) {
   const items: BlockBodyItem[] = [];
-  const blocks: { readonly id: string; readonly title: string; readonly name: string }[] = [];
+  const blocks: ReturnType<typeof blockSummary>[] = [];
+  const statements: { blockId: string; statement: Data; grounds: readonly Data[]; references: FragmentReference[] }[] =
+    [];
   for (let i = 0; i < ordered.length; i += 1) {
     const block = ordered[i];
     if (!block) continue;
     blocks.push(blockSummary(block));
+    const authorized = (edgeLists[i] ?? []).flatMap((edge) => {
+      const statement = stmtMap.get(edge.toId);
+      return statement ? [statement] : [];
+    });
+    for (const { entity, grounds, aboutIds, inlineRefs } of authorized) {
+      statements.push({
+        blockId: block.id,
+        statement: redactStatementFragmentRefs(entity, inlineRefs, references),
+        grounds,
+        references: mergeStatementReferences(aboutIds, inlineRefs, references),
+      });
+    }
     const embed = blockEmbedItem(block);
     if (embed) {
       items.push(embed);
       continue;
     }
-    const stmts = (edgeLists[i] ?? []).map((e) => stmtMap.get(e.toId)).filter((s): s is Data => s !== undefined);
-    const value = blockValue(block, stmts);
+    const value = blockValue(
+      block,
+      authorized.map(({ entity }) => entity),
+    );
     if (value) items.push({ kind: "value", id: block.id, format: "plain", value });
   }
-  return { items, blocks };
+  return { items, blocks, statements };
+}
+
+function mergeStatementReferences(
+  aboutIds: readonly string[],
+  inlineRefs: readonly InlineRefEntry[],
+  references: ReadonlyMap<string, FragmentReference>,
+): FragmentReference[] {
+  const out: FragmentReference[] = [];
+  const covered = new Set<string>();
+  for (const entry of inlineRefs) {
+    const ref = references.get(entry.targetId);
+    if (!ref) continue;
+    covered.add(entry.targetId);
+    out.push({
+      ...ref,
+      surface: entry.surface,
+      ...(entry.occurrence !== undefined ? { occurrence: entry.occurrence } : {}),
+    });
+  }
+  for (const id of aboutIds) {
+    if (covered.has(id)) continue;
+    covered.add(id);
+    const ref = references.get(id);
+    if (ref) out.push(ref);
+  }
+  return out;
+}
+
+function appendDirectStatements(
+  formatted: ReturnType<typeof formatBlocks>,
+  directEdges: readonly Edge[],
+  statements: ReadonlyMap<string, AuthorizedStatement>,
+  references: ReadonlyMap<string, FragmentReference>,
+) {
+  for (const edge of directEdges) {
+    const auth = statements.get(edge.toId);
+    if (!auth) continue;
+    const links = mergeStatementReferences(auth.aboutIds, auth.inlineRefs, references);
+    const field = typeof auth.entity["fragmentField"] === "string" ? auth.entity["fragmentField"] : "";
+    formatted.statements.push({
+      blockId: field,
+      statement: redactStatementFragmentRefs(auth.entity, auth.inlineRefs, references),
+      grounds: auth.grounds,
+      references: links,
+    });
+  }
+  return formatted;
+}
+
+const collectStatementTargetIds = (statements: ReadonlyMap<string, AuthorizedStatement>): string[] =>
+  [...statements.values()].flatMap(({ aboutIds, inlineRefs }) => [...aboutIds, ...inlineRefs.map((r) => r.targetId)]);
+
+async function loadBlockNodesAndEdges(backend: Graph, scope: Scope, blockEdges: readonly Edge[], signal: AbortSignal) {
+  const blockNodes = blockEdges.length
+    ? await readNodesByIds(
+        backend,
+        scope,
+        blockEdges.map((e) => e.toId),
+        signal,
+      )
+    : new Map<string, Node>();
+  const ordered = blockEdges.map((e) => blockNodes.get(e.toId)).filter((n): n is Node => n?.entityType === "block");
+  const edgeLists = await Promise.all(
+    ordered.map(async (b) => {
+      const snap = await readSnapshot(backend, scope, signal, 50, { edgeEndpointId: b.id, limit: 200 });
+      return orderedTargets(snap.edges.values(), b.id, "has-statement");
+    }),
+  );
+  return { ordered, edgeLists };
 }
 
 async function loadOrderedBlocks(
@@ -130,22 +382,19 @@ async function loadOrderedBlocks(
 ) {
   const ownerSnap = await readSnapshot(backend, scope, signal, 50, { edgeEndpointId: ownerId, limit: 200 });
   const blockEdges = orderedTargets(ownerSnap.edges.values(), ownerId, "has-block");
-  if (!blockEdges.length) return { items: [], blocks: [] };
-  const blockNodes = await readNodesByIds(
-    backend,
-    scope,
-    blockEdges.map((e) => e.toId),
-    signal,
+  const directEdges = orderedTargets(ownerSnap.edges.values(), ownerId, "has-statement");
+  if (!blockEdges.length && !directEdges.length) return { items: [], blocks: [], statements: [] };
+  const { ordered, edgeLists } = await loadBlockNodesAndEdges(backend, scope, blockEdges, signal);
+  const stmtIds = [...edgeLists.flatMap((list) => list.map((e) => e.toId)), ...directEdges.map((e) => e.toId)];
+  const statements = await fetchAuthorizedStatements(stmtIds, reads, context, signal);
+  const nodes = await readNodesByIds(backend, scope, collectStatementTargetIds(statements), signal);
+  const references = await fetchReferences(nodes, reads, context, signal);
+  return appendDirectStatements(
+    formatBlocks(ordered, edgeLists, statements, references),
+    directEdges,
+    statements,
+    references,
   );
-  const ordered = blockEdges.map((e) => blockNodes.get(e.toId)).filter((n): n is Node => n?.entityType === "block");
-  const edgeLists = await Promise.all(
-    ordered.map(async (b) => {
-      const snap = await readSnapshot(backend, scope, signal, 50, { edgeEndpointId: b.id, limit: 200 });
-      return orderedTargets(snap.edges.values(), b.id, "has-statement");
-    }),
-  );
-  const stmtIds = edgeLists.flatMap((list) => list.map((e) => e.toId));
-  return formatBlocks(ordered, edgeLists, await fetchAuthorizedStatements(stmtIds, reads, context, signal));
 }
 
 export function createBlockListByOwnerOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {

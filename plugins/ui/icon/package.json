@@ -12,6 +12,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-icon"
+    "id": "ui-icon",
+    "provides": [
+      {
+        "name": "ui.icon",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

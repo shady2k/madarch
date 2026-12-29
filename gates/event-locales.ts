@@ -66,18 +66,52 @@ function isEventConstructor(source: ts.SourceFile, node: ts.Node): boolean {
   );
 }
 
-function rejectInlineEvent(node: ts.Node, source: ts.SourceFile, out: Violation[]) {
-  if (!ts.isObjectLiteralExpression(node) || isEventConstructor(source, node)) return;
+function propertyExpression(node: ts.ObjectLiteralExpression, key: string): ts.Expression | undefined {
+  const prop = property(node, key);
+  if (!prop) return undefined;
+  if (ts.isPropertyAssignment(prop)) return prop.initializer;
+  return ts.isShorthandPropertyAssignment(prop) ? prop.name : undefined;
+}
+
+const isWrapped = (node: ts.Expression) =>
+  ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node);
+
+function hasTitleText(node: ts.Expression | undefined): boolean {
+  if (!node) return false;
+  if (isWrapped(node)) return hasTitleText(node.expression);
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text.trim() !== "";
+  if (!ts.isTemplateExpression(node)) return true;
+  return [node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join("").trim() !== "";
+}
+
+function eventSlotLiteral(node: ts.Node): ts.StringLiteralLike | undefined {
+  if (!ts.isObjectLiteralExpression(node)) return undefined;
   const slot = property(node, "slot");
-  if (!slot || !ts.isPropertyAssignment(slot) || !ts.isStringLiteralLike(slot.initializer)) return;
-  if (slot.initializer.text === "event")
-    add(
-      out,
-      "i18n/missing-event-locales",
-      source.fileName,
-      lineOf(source, slot.getStart(source)),
-      "Declare events with localizedEvent and owner dictionaries",
-    );
+  if (!slot || !ts.isPropertyAssignment(slot) || !ts.isStringLiteralLike(slot.initializer)) return undefined;
+  return slot.initializer.text === "event" ? slot.initializer : undefined;
+}
+
+function hasLocaleTitle(locales: ts.ObjectLiteralExpression, language: string): boolean {
+  const dictionary = propertyExpression(locales, language);
+  if (!dictionary || !ts.isObjectLiteralExpression(dictionary)) return false;
+  return hasTitleText(propertyExpression(dictionary, "title"));
+}
+
+function checkInlineEvent(node: ts.Node, source: ts.SourceFile, out: Violation[]) {
+  if (!ts.isObjectLiteralExpression(node) || isEventConstructor(source, node)) return;
+  const slot = eventSlotLiteral(node);
+  if (!slot) return;
+  const report = (message: string): void => {
+    add(out, "i18n/missing-event-locales", source.fileName, lineOf(source, slot.getStart(source)), message);
+  };
+  const locales = propertyExpression(node, "locales");
+  if (!locales || !ts.isObjectLiteralExpression(locales)) {
+    report("Event declaration must include en and ru title locales");
+    return;
+  }
+  for (const language of ["en", "ru"]) {
+    if (!hasLocaleTitle(locales, language)) report(`${language}: title`);
+  }
 }
 
 export function runEventLocales(root: string, owners: ReadonlyMap<string, Locales>): Violation[] {
@@ -92,7 +126,7 @@ export function runEventLocales(root: string, owners: ReadonlyMap<string, Locale
         ["localizedEvent", "graphEvent"].includes(node.expression.text)
       )
         checkEvent(source, node, owners.get(dir), out);
-      rejectInlineEvent(node, source, out);
+      checkInlineEvent(node, source, out);
       ts.forEachChild(node, visit);
     }
     visit(source);

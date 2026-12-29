@@ -4,14 +4,45 @@ import { t } from "./messages.ts";
 import type { CatalogBindings } from "./bindings.ts";
 import { groupAreas, loadCatalogEntries, matchesQuery, type CatalogEntry } from "./model.ts";
 
-import { availableEntries, canManagePlugins, loadPlugins, updatePlugin } from "./plugins.ts";
+import { availableEntries, canManagePlugins, loadPlugins, pluginTypeLabels, updatePlugin } from "./plugins.ts";
 
 const STORAGE_KEY = "madarch.catalog.state";
+
+export type CatalogViewMode = "list" | "schema";
 
 interface SavedCatalogState {
   readonly query: string;
   readonly areaId: string;
   readonly menuOpen: boolean;
+  readonly viewMode: CatalogViewMode;
+}
+
+const LIVE_DEBOUNCE_MS = 200;
+
+function useLiveRefreshTick(subscribeEvent: UiComponentContext["subscribeEvent"], signal: AbortSignal): number {
+  const [liveTick, setLiveTick] = useState(0);
+  useEffect(() => {
+    if (!subscribeEvent) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (signal.aborted) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!signal.aborted) setLiveTick((n) => n + 1);
+      }, LIVE_DEBOUNCE_MS);
+    };
+    const offCounts = subscribeEvent("graph.counts.live", "1.0.0", (payload) => {
+      if (typeof record(payload)?.revision === "string") schedule();
+    });
+    const offFill = subscribeEvent("fill.changed", "1.0.0", schedule);
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      offFill();
+      offCounts();
+    };
+  }, [subscribeEvent, signal]);
+  return liveTick;
 }
 
 export function useCatalogData(context: UiComponentContext, config?: CatalogBindings) {
@@ -20,21 +51,29 @@ export function useCatalogData(context: UiComponentContext, config?: CatalogBind
     entries?: readonly CatalogEntry[];
     plugins?: Awaited<ReturnType<typeof loadPlugins>>;
   }>();
+  const liveTick = useLiveRefreshTick(context.subscribeEvent, context.signal);
   useEffect(() => {
     let active = true;
-    void Promise.all([loadCatalogEntries(context, config), loadPlugins(context)]).then(
-      ([entries, plugins]) => {
-        if (active && !context.signal.aborted)
-          setData({ context, entries: [...entries, ...availableEntries(plugins, config ?? {})], plugins });
-      },
-      () => {
-        if (active && !context.signal.aborted) setData({ context });
-      },
-    );
+    void loadPlugins(context)
+      .then(
+        async (plugins) => {
+          const entries = await loadCatalogEntries(context, config, pluginTypeLabels(plugins));
+          return { entries: [...entries, ...availableEntries(plugins, config ?? {})], plugins };
+        },
+        async () => ({ entries: await loadCatalogEntries(context, config) }),
+      )
+      .then(
+        (result) => {
+          if (active && !context.signal.aborted) setData({ context, ...result });
+        },
+        () => {
+          if (active && !context.signal.aborted) setData({ context });
+        },
+      );
     return () => {
       active = false;
     };
-  }, [context, config]);
+  }, [context, config, liveTick]);
   return data?.context === context ? data : undefined;
 }
 
@@ -76,6 +115,7 @@ function readSavedStorage(): SavedCatalogState | undefined {
       query: typeof parsed.query === "string" ? parsed.query : "",
       areaId: typeof parsed.areaId === "string" ? parsed.areaId : "",
       menuOpen: parsed.menuOpen === true,
+      viewMode: parsed.viewMode === "schema" ? "schema" : "list",
     };
   } catch {
     return undefined;
@@ -88,7 +128,10 @@ function initialCatalogState(entries: readonly CatalogEntry[]) {
   const saved = readSavedStorage();
   const knownAreas = new Set(entries.map((item) => item.areaId));
   const { query, areaId } = resolveInitialFilter(params, saved, knownAreas);
-  return { query, areaId, menuOpen: saved?.menuOpen ?? false };
+  const rawView = params.get("view");
+  const viewMode: CatalogViewMode =
+    rawView === "schema" ? "schema" : rawView === "list" ? "list" : (saved?.viewMode ?? "list");
+  return { query, areaId, menuOpen: saved?.menuOpen ?? false, viewMode };
 }
 
 const orEmpty = (value: string | null | undefined): string => value ?? "";
@@ -109,12 +152,13 @@ function resolveInitialFilter(
   return { query, areaId: knownAreas.has(rawArea) ? rawArea : "" };
 }
 
-function writeCatalogHash(query: string, areaId: string, detailOp: string): void {
+function writeCatalogHash(query: string, areaId: string, detailOp: string, viewMode: CatalogViewMode): void {
   const path = catalogHashPath();
   if (!path) return;
   const params = new URLSearchParams();
   if (query) params.set("q", query);
   if (areaId) params.set("area", areaId);
+  if (viewMode === "schema") params.set("view", "schema");
   if (detailOp) params.set("type", detailOp);
   const suffix = params.toString();
   const next = suffix ? `${path}?${suffix}` : path;
@@ -122,15 +166,15 @@ function writeCatalogHash(query: string, areaId: string, detailOp: string): void
 }
 
 function persistCatalogState(state: SavedCatalogState, detailOp: string): void {
-  const { query, areaId, menuOpen } = state;
+  const { query, areaId, menuOpen, viewMode } = state;
   try {
-    const empty = !query && !areaId && !menuOpen;
+    const empty = !query && !areaId && !menuOpen && viewMode === "list";
     if (empty) sessionStorage.removeItem(STORAGE_KEY);
     else sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Storage may be unavailable in restricted contexts.
   }
-  writeCatalogHash(query, areaId, detailOp);
+  writeCatalogHash(query, areaId, detailOp, viewMode);
 }
 
 function deriveCatalog(entries: readonly CatalogEntry[], query: string, areaId: string) {
@@ -198,6 +242,7 @@ export function useCatalogState(entries: readonly CatalogEntry[], serviceIds: Re
   const [query, setQuery] = useState(initial.query);
   const [areaId, setAreaId] = useState(initial.areaId);
   const [menuOpen, setMenuOpen] = useState(initial.menuOpen);
+  const [viewMode, setViewMode] = useState<CatalogViewMode>(initial.viewMode);
   const [detailOp, setDetailOp] = useDetailOp(entries);
   const filters = useStatusFilter(query, admin, setAreaId);
   const filtered = entries.filter((entry) => {
@@ -205,8 +250,8 @@ export function useCatalogState(entries: readonly CatalogEntry[], serviceIds: Re
     return filters.selected === "all" || entry.enabled === (filters.selected === "active");
   });
   useEffect(() => {
-    persistCatalogState({ query, areaId, menuOpen }, detailOp);
-  }, [query, areaId, menuOpen, detailOp]);
+    persistCatalogState({ query, areaId, menuOpen, viewMode }, detailOp);
+  }, [query, areaId, menuOpen, viewMode, detailOp]);
   const derived = deriveCatalog(filtered, query, areaId);
   const detailEntry = entries.find((entry) => entry.listOp === detailOp && (entry.enabled || filtered.includes(entry)));
   const pickArea = (next: string) => {
@@ -223,6 +268,8 @@ export function useCatalogState(entries: readonly CatalogEntry[], serviceIds: Re
     areaId,
     menuOpen,
     setMenuOpen,
+    viewMode,
+    setViewMode,
     setDetailOp,
     ...derived,
     detailEntry,

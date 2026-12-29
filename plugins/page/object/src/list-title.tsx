@@ -1,4 +1,3 @@
-import { messages } from "@madarch/contract-i18n";
 import { useState, type ReactNode, type ReactElement } from "react";
 import {
   catalogTypeLocation,
@@ -7,12 +6,10 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiDialogProps,
+  type UiEntityWorkspaceProps,
   type UiIconProps,
   type UiObjectBinding,
   type UiObjectModel,
-  type UiPageHeaderProps,
-  type UiRecordHeaderProps,
-  type UiTabsProps,
 } from "@madarch/contract-ui";
 import { ObjectEditPanel, type ObjectEditActions } from "./edit-actions.tsx";
 import { CreateRecordForm } from "./list-create.tsx";
@@ -23,17 +20,11 @@ export interface ListTitleProps {
   readonly model: UiObjectModel;
   readonly binding: UiObjectBinding;
   readonly actions?: ObjectEditActions | undefined;
+  readonly sourceOperation?: string | undefined;
+  readonly lead?: ReactNode | undefined;
 }
 
 type CatalogLocation = ReturnType<typeof catalogTypeLocation>;
-
-function areaLabel(catalog: CatalogLocation, fallback: string): string {
-  if (!catalog?.areaId) return fallback;
-  const key = `catalog-area-${catalog.areaId}`;
-  const presentation = catalog.presentation;
-  const label = presentation && messages(presentation.namespace, presentation.locales)(key);
-  return label && label !== key ? label : catalog.areaId;
-}
 
 function createBinding(context: UiComponentContext, kind: string | undefined) {
   const binding = kind && resolveObjectBinding(context.operations, kind);
@@ -45,12 +36,12 @@ function createBinding(context: UiComponentContext, kind: string | undefined) {
     : undefined;
 }
 
-function sourceDetails({ context, binding, actions }: ListTitleProps) {
-  const source = context.operations.find((op) => op.name === actions?.loaded.sourceOperation && op.collection);
+function sourceDetails({ context, actions, sourceOperation }: ListTitleProps) {
+  const operation = sourceOperation ?? actions?.loaded.sourceOperation;
+  const source = context.operations.find((op) => op.name === operation && op.collection);
   const catalog = source ? catalogTypeLocation(context.pages, source.name) : undefined;
   return {
     catalog,
-    area: areaLabel(catalog, source?.collection?.space ?? binding.collection.label),
     create: createBinding(context, source?.entityKind),
   };
 }
@@ -113,10 +104,17 @@ function CreateDialog({
   );
 }
 
+function listTabItems(catalog: CatalogLocation) {
+  return [
+    { id: "records", label: t("records") },
+    ...(catalog ? [{ id: "type", label: t("about-type"), href: catalog.typeHref }] : []),
+  ];
+}
+
 interface ListWorkspaceProps extends ListTitleProps {
   readonly total?: number | undefined;
   readonly viewTitle?: string | undefined;
-  readonly renderBody?: (createAction?: ReactNode, onAbout?: () => void) => ReactNode;
+  readonly renderBody?: (createAction?: ReactNode, onAbout?: () => void, emptyCreateAction?: ReactNode) => ReactNode;
   readonly onCreated?: () => void;
 }
 
@@ -126,63 +124,21 @@ function listBadge(context: UiComponentContext, total: number | undefined): Reac
   return <Badge variant="neutral">{String(total)}</Badge>;
 }
 
-function listTabs(context: UiComponentContext, model: UiObjectModel, catalog: CatalogLocation): ReactElement {
-  const Tabs = context.component<UiTabsProps>("ui.tabs");
-  const items = [
-    { id: "records", label: t("records") },
-    ...(catalog ? [{ id: "type", label: t("about-type"), href: catalog.typeHref }] : []),
-  ];
-  return <Tabs label={model.title} activeId="records" items={items} />;
-}
-
-function ListHeader({
+function CreateAction({
   context,
-  model,
-  total,
-  catalog,
-  area,
-}: Pick<ListWorkspaceProps, "context" | "model" | "total"> & {
-  readonly catalog: CatalogLocation;
-  readonly area: string;
+  open,
+  label,
+}: {
+  readonly context: UiComponentContext;
+  readonly open: () => void;
+  readonly label?: string;
 }) {
-  const crumbs = [
-    { label: t("home"), href: "#" },
-    { label: area, ...(catalog ? { href: catalog.areaHref } : {}) },
-  ];
-  const badge = listBadge(context, total);
-  const actions = listTabs(context, model, catalog);
-  if (context.hasReactComponent?.("ui.record-header") === true) {
-    const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
-    return (
-      <RecordHeader
-        title={model.title}
-        className="mb-0"
-        trail={crumbs}
-        {...(badge ? { badge } : {})}
-        actions={actions}
-      />
-    );
-  }
-  const Header = context.component<UiPageHeaderProps>("ui.page-header");
-  const Breadcrumb = context.component("ui.breadcrumb");
-  return (
-    <Header
-      title={model.title}
-      className="mb-0"
-      breadcrumbs={<Breadcrumb items={crumbs} />}
-      {...(badge ? { badge } : {})}
-      actions={actions}
-    />
-  );
-}
-
-function CreateAction({ context, open }: { readonly context: UiComponentContext; readonly open: () => void }) {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <Button type="button" size="sm" onClick={open}>
-      <Icon name="plus" size={14} />
-      {t("create")}
+    <Button type="button" size="sm" className="!gap-1 !border-0 !font-medium" onClick={open}>
+      <Icon name="plus" size={12} className="stroke-[2.2]" />
+      {label ?? t("create")}
     </Button>
   );
 }
@@ -200,10 +156,39 @@ function useListAbout(actions: ObjectEditActions | undefined) {
   return { showAbout, open, close };
 }
 
+function WorkspaceView({
+  context,
+  model,
+  total,
+  catalog,
+  lead,
+  body,
+}: {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+  readonly total: number | undefined;
+  readonly catalog: CatalogLocation;
+  readonly lead?: ReactNode | undefined;
+  readonly body: ReactNode;
+}): ReactElement {
+  const EntityWorkspace = context.component<UiEntityWorkspaceProps>("ui.entity-workspace");
+  return (
+    <EntityWorkspace
+      title={model.title}
+      badge={listBadge(context, total)}
+      tabs={listTabItems(catalog)}
+      activeTab="records"
+      tabsLabel={model.title}
+      {...(lead !== undefined ? { lead } : {})}
+      records={body}
+    />
+  );
+}
+
 export function ListTitleRegion(p: ListWorkspaceProps): ReactElement {
   const { context, model, actions } = p;
   const [creating, setCreating] = useState(false);
-  const { create, catalog, area } = sourceDetails(p);
+  const { create, catalog } = sourceDetails(p);
   const about = useListAbout(actions);
   const openCreate = () => {
     setCreating(true);
@@ -212,11 +197,13 @@ export function ListTitleRegion(p: ListWorkspaceProps): ReactElement {
     setCreating(false);
   };
   const createAction = create ? <CreateAction context={context} open={openCreate} /> : undefined;
-
+  const emptyCreateAction = create ? (
+    <CreateAction context={context} open={openCreate} label={t("create-record")} />
+  ) : undefined;
+  const body = p.renderBody?.(createAction, about.open, emptyCreateAction);
   return (
     <>
-      <ListHeader context={context} model={model} total={p.total} catalog={catalog} area={area} />
-      {p.renderBody?.(createAction, about.open)}
+      <WorkspaceView context={context} model={model} total={p.total} catalog={catalog} lead={p.lead} body={body} />
       {about.showAbout ? (
         <ListSettingsDialog
           context={context}

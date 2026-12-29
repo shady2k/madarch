@@ -2,6 +2,7 @@ import { useId, useRef, useState, type ReactElement } from "react";
 import {
   invokeFormWrite,
   type UiButtonProps,
+  type UiCollectionMessageProps,
   type UiComponentContext,
   type UiFieldLabelProps,
   type UiFormProps,
@@ -108,6 +109,7 @@ function EditorActions({ context, state: s }: { context: UiComponentContext; sta
 export function LanguageControls(p: Props): ReactElement {
   const s = useEditor(p);
   const Form = p.context.component<UiFormProps>("ui.form");
+  const Message = p.context.component<UiCollectionMessageProps>("ui.collection-message");
   return (
     <Form
       onSubmit={(e) => {
@@ -117,11 +119,7 @@ export function LanguageControls(p: Props): ReactElement {
     >
       <LanguageField p={p} helpId={useId()} state={s} />
       {p.canEdit && s.dirty ? <EditorActions context={p.context} state={s} /> : null}
-      {s.status ? (
-        <p role="status" className="m-0 text-small text-secondary">
-          {s.status}
-        </p>
-      ) : null}
+      {s.status ? <Message kind="message" text={s.status} className="text-secondary" /> : null}
     </Form>
   );
 }
