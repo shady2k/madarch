@@ -180,9 +180,31 @@ void test("graph writes validate supplied diagram references even in draft", { t
               },
             ],
           });
-        assert.deepEqual(await write("draft", "draft"), { outcome: "committed" });
+        const writeNode = (id: string, entityType: string) =>
+          ops.invoke("graph.apply", {
+            requestId: `seed-${id}`,
+            changes: [
+              {
+                kind: "support",
+                value: {
+                  id: `node:${id}`,
+                  validFrom: new Date().toISOString(),
+                  fact: { kind: "node", value: { id, entityType } },
+                },
+              },
+            ],
+          });
+        await writeNode("role-ok", "role");
+        await writeNode("persona-ok", "persona");
+        await writeNode("sys-ok", "software-system");
+        await writeNode("task-wrong", "task");
+        assert.deepEqual(await write("draft-role", "draft", "role-ok"), { outcome: "committed" });
+        assert.deepEqual(await write("draft-persona", "draft", "persona-ok"), { outcome: "committed" });
+        assert.deepEqual(await write("draft-sys", "draft", "sys-ok"), { outcome: "committed" });
+        assert.match(JSON.stringify(await write("missing-ref", "draft")), /invalid_target_ref/);
         assert.match(JSON.stringify(await write("bad-draft", "draft", "missing")), /invalid_target_ref/);
-        assert.match(JSON.stringify(await write("active", "active")), /missing_relation/);
+        assert.match(JSON.stringify(await write("wrong-type", "draft", "task-wrong")), /invalid_target_ref/);
+        assert.match(JSON.stringify(await write("active", "active", "role-ok")), /missing_relation/);
       });
     } finally {
       await k.stop();

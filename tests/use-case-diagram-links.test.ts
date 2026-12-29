@@ -19,8 +19,8 @@ import { resolveScope, withOperations } from "./wiki-data-operations.ts";
 
 const unsafeLabel = 'Read "#lt;" <value> |\nend; %% comment :';
 const participants = [
-  { id: "a-b", label: unsafeLabel, href: "/entities/caller" },
-  { id: "a_b", label: "Service" },
+  { id: "a-b", label: unsafeLabel, href: "/entities/caller", targetRef: "role-caller" },
+  { id: "a_b", label: "Service", targetRef: "software-system-service" },
 ];
 const steps = [
   { id: "reply", order: 20, from: "a_b", to: "a-b", label: "Reply", href: "javascript:invalid" },

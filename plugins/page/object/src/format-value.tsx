@@ -163,11 +163,7 @@ function participantIndex(source: JsonValue | undefined): ReadonlyMap<string, Pa
 
 function renderTargetAnchor(context: UiComponentContext, href: string, label: string): ReactElement {
   if (context.hasReactComponent?.("ui.button") === false) {
-    return (
-      <a href={href} className="text-ink underline underline-offset-2">
-        {label}
-      </a>
-    );
+    return <span className="text-ink">{label}</span>;
   }
   const Button = context.component<UiButtonProps>("ui.button");
   return (

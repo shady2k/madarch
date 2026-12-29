@@ -7,6 +7,8 @@ export const useCasePrimaryActor = {
   requiredFor: ["active", "fill"],
 } as const;
 
+export const useCaseParticipantTargets = ["role", "persona", "software-system"] as const;
+
 export const schema = {
   dag: "dependencies",
   prefix: "use-case",

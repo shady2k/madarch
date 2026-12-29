@@ -283,3 +283,20 @@ test("FormatValue label-list renders targetRef participants with type badge and 
   expect(html).toContain("Внешний сервис");
   expect(html).not.toContain("UNKNOWN-9");
 });
+
+test("FormatValue does not render raw anchor element outside UI Kit when ui.button is absent", () => {
+  const participants = JSON.stringify([{ id: "editor", label: "Редактор", targetRef: "ROLE-001" }]);
+  const html = renderToStaticMarkup(
+    createElement(FormatValue, {
+      context: makeContext({
+        operations: actorOps,
+        hasReactComponent: (id) => id !== "ui.button" && Object.hasOwn(components, id),
+      }),
+      format: "label-list",
+      value: participants,
+      title: "Участники",
+    }),
+  );
+  expect(html).not.toContain("<a ");
+  expect(html).toContain("Редактор");
+});

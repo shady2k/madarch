@@ -128,7 +128,7 @@ test("entity-runtime get enriches outgoing relations with human-readable label a
         ownerId: system.value.entity.id,
         name: "Создать сценарий",
         goal: "Создать use-case",
-        participants: JSON.stringify([{ id: "u", label: "Пользователь" }]),
+        participants: JSON.stringify([{ id: "u", label: "Пользователь", targetRef: system.value.entity.id }]),
       });
       const detail = await invoke<{
         outgoing: { relationType: string; toId: string; targetType?: string; label?: string }[];
