@@ -13,7 +13,7 @@ import type {
   UiObjectModel,
   UiPageHeaderProps,
 } from "../packages/contracts/ui/src/index.ts";
-import { resolveGroundingPolicy } from "../packages/entity-runtime/src/grounding.ts";
+import { entityExtensions, resolveGroundingPolicy } from "../packages/entity-runtime/src/index.ts";
 import { validateReferences, type NodeWritePolicy } from "../plugins/data/graph/src/evidence.ts";
 import {
   collectGroundingInvalidations,
@@ -28,7 +28,9 @@ import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { schema as roleSchema } from "../plugins/entity/role/src/schema.ts";
 import { schema as requirementSchema } from "../plugins/entity/requirement/src/schema.ts";
-import { redactFragmentRefsOnNodes } from "../plugins/entity/statement/src/sources.ts";
+import { details, redactFragmentRefsOnNodes } from "../plugins/entity/statement/src/sources.ts";
+import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
+import { get as statementGet, page as statementPage } from "../plugins/entity/statement/src/queries.ts";
 import { FragmentInspector } from "../plugins/page/object/src/fragment-inspector.tsx";
 import { BodyRegion } from "../plugins/page/object/src/regions.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
@@ -394,7 +396,11 @@ async function withMemoryGraph(fn: (g: import("../packages/contracts/graph/src/i
   const grants = Object.fromEntries(
     plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
   );
-  const k = createKernel({ plugins, grants });
+  const k = createKernel({
+    plugins,
+    grants,
+    inspectExtensions: ({ name }) => (name === entityStatement.name ? entityExtensions : undefined),
+  });
   await k.start();
   try {
     await k.use(graph, fn);
@@ -656,4 +662,184 @@ test("ui.inline-content preserves Markdown and addresses repeated surfaces witho
   assert.equal((html.match(/data-target="role-1"/g) ?? []).length, 2);
   assert.ok(html.includes('data-occurrence="0"'));
   assert.ok(html.includes('data-occurrence="1"'));
+});
+
+test("statement.get/list/page/detail omit fragmentRefs to unpublished targets after publication revoke", async () => {
+  const sig = new AbortController().signal;
+  const ownerAudit = {
+    actor: { id: "owner", kind: "user", name: "Owner" },
+    via: "web",
+    effectivePrincipal: { id: "owner", revision: "1", scope: { permissions: ["workspace.owner"] } },
+  } as Audit;
+  const scope: Scope = { graphId: "ws-unpub", subject: "owner", revision: "1", audit: ownerAudit };
+  const docText = "ADR rule defines access policy.";
+  const docEv = { source: "repo", path: "README.md", commitSha: "a".repeat(40), lineStart: 1, lineEnd: 1 };
+  const docDigest = await sha256Hex(docText);
+  const refs = [
+    { targetId: "adr-1", surface: "ADR-1" },
+    { targetId: "role-1", surface: "Редактор" },
+    { targetId: "svc-1", surface: "Сервис" },
+    { targetId: "role-null", surface: "Черновик" },
+  ];
+  const stmtNode = {
+    id: "st-1",
+    entityType: "statement",
+    name: "st-1",
+    title: "st-1",
+    page: "role",
+    section: null,
+    order: 0,
+    text: "ADR-1 и Редактор и Сервис и Черновик",
+    language: "ru",
+    author: "owner",
+    authorKind: "human",
+    availability: "available",
+    support: "supported",
+    acceptance: "accepted",
+    freshness: "fresh",
+    staleReason: null,
+    version: 1,
+    createdAt: EPOCH,
+    updatedAt: EPOCH,
+    updatedBy: "owner",
+    fragmentRefs: JSON.stringify(refs),
+  };
+  const descriptors = [
+    { name: "adr.get", entityType: "adr" },
+    { name: "adr.list", entityType: "adr", collection: { fieldKeys: ["status"] } },
+    { name: "role.get", entityType: "role" },
+    { name: "role.list", entityType: "role", collection: { fieldKeys: ["status"] } },
+    { name: "service.get", entityType: "service" },
+    { name: "service.list", entityType: "service", collection: { fieldKeys: ["name"] } },
+    { name: "document.get", entityType: "document" },
+  ];
+  const policy: NodeWritePolicy = (n) => {
+    const base = {
+      referenceFields: [],
+      registeredTarget: () => true,
+      requiredRelations: [],
+    };
+    if (n["entityType"] === "adr") return { ...base, published: n["status"] === "accepted" };
+    if (n["entityType"] === "role") return { ...base, published: n["status"] === "active" };
+    if (n["entityType"] === "service") return { ...base, published: true };
+    return undefined;
+  };
+  const plugins = [
+    createMemoryGraphStorage(),
+    createGraph(() => true, policy),
+    createEntityStatement({ resolveScope: () => scope, now: () => EPOCH }),
+  ];
+  const grants = Object.fromEntries(
+    plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
+  );
+  const k = createKernel({
+    plugins,
+    grants,
+    inspectExtensions: ({ name }) => (name === entityStatement.name ? entityExtensions : undefined),
+  });
+  await k.start();
+  try {
+    await k.use(graph, async (g) => {
+      const seed = await g.apply(
+        scope,
+        "seed",
+        [
+          {
+            kind: "node",
+            value: { id: "doc-1", entityType: "document", fillMode: "deterministic", content: docText, evidence: docEv },
+          },
+          { kind: "node", value: { id: "adr-1", entityType: "adr", title: "ADR-1", status: "accepted" } },
+          { kind: "node", value: { id: "role-1", entityType: "role", title: "Role 1", status: "active" } },
+          { kind: "node", value: { id: "role-null", entityType: "role", title: "Null role", status: null } },
+          { kind: "node", value: { id: "svc-1", entityType: "service", title: "Service 1" } },
+          { kind: "node", value: stmtNode },
+          {
+            kind: "edge",
+            value: {
+              id: "g-1",
+              relationType: "grounded-in",
+              fromId: "st-1",
+              toId: "doc-1",
+              active: true,
+              evidence: { ...docEv, digest: docDigest },
+            },
+          },
+        ],
+        sig,
+      );
+      assert.equal(seed.outcome, "committed");
+
+      const ctx = {
+        workspaceId: scope.graphId,
+        principal: { id: "owner", types: ["*"] },
+        revision: "1",
+        signal: sig,
+        describeWorkspaceReads: (names: readonly string[]) => descriptors.filter((d) => names.includes(d.name)),
+      };
+      const access = { graph: g, scope, signal: sig, context: ctx as never, now: () => EPOCH };
+
+      // Before unpublishing: accepted ADR, active role, and status-less service are kept; null-status role is omitted
+      const beforeGet = (await statementGet(access, { id: "st-1" })) as { entity: { fragmentRefs?: string | null } };
+      const beforeIds = (JSON.parse(String(beforeGet.entity.fragmentRefs ?? "[]")) as { targetId: string }[]).map(
+        (r) => r.targetId,
+      );
+      assert.deepEqual(beforeIds, ["adr-1", "role-1", "svc-1"]);
+
+      // Unpublish ADR-1 and Role-1; invalidation marks statement stale
+      const revoke = await g.apply(
+        scope,
+        "unpublish",
+        [
+          { kind: "node", value: { id: "adr-1", entityType: "adr", title: "ADR-1", status: "superseded" } },
+          { kind: "node", value: { id: "role-1", entityType: "role", title: "Role 1", status: "draft" } },
+        ],
+        sig,
+      );
+      assert.equal(revoke.outcome, "committed");
+
+      const readList = await k.use(entityStatement, async (st) => {
+        const listOp = st.operations.find((op) => op.name === "statement.list")!;
+        return (await listOp.handler({}, ctx as never)) as {
+          items: { fragmentRefs?: string | null; freshness?: string }[];
+        };
+      });
+      const listItem = readList.items[0];
+      assert.equal(listItem?.freshness, "stale");
+      assert.deepEqual(
+        (JSON.parse(String(listItem?.fragmentRefs ?? "[]")) as { targetId: string }[]).map((r) => r.targetId),
+        ["svc-1"],
+      );
+
+      const afterGet = (await statementGet(access, { id: "st-1" })) as {
+        entity: { fragmentRefs?: string | null; freshness?: string };
+      };
+      assert.equal(afterGet.entity.freshness, "stale");
+      assert.deepEqual(
+        (JSON.parse(String(afterGet.entity.fragmentRefs ?? "[]")) as { targetId: string }[]).map((r) => r.targetId),
+        ["svc-1"],
+      );
+
+      const afterThin = (await statementPage(access, { page: "role", includeRelations: false })) as {
+        items: { entity: { fragmentRefs?: string | null } }[];
+      };
+      assert.deepEqual(
+        (JSON.parse(String(afterThin.items[0]?.entity.fragmentRefs ?? "[]")) as { targetId: string }[]).map(
+          (r) => r.targetId,
+        ),
+        ["svc-1"],
+      );
+
+      const [afterDetail] = await details(access, [
+        { node: { ...stmtNode, freshness: "stale" } as never, edges: [] },
+      ]);
+      assert.deepEqual(
+        (JSON.parse(String(afterDetail?.entity["fragmentRefs"] ?? "[]")) as { targetId: string }[]).map(
+          (r) => r.targetId,
+        ),
+        ["svc-1"],
+      );
+    });
+  } finally {
+    await k.stop();
+  }
 });

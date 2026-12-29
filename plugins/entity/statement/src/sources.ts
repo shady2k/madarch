@@ -1,6 +1,6 @@
 import type { Graph, Query, Scope } from "@madarch/contract-graph";
-import type { OperationContext } from "@madarch/contract-operations";
-import { enrichEdgeLabel, readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
+import type { OperationContext, OperationDescriptor } from "@madarch/contract-operations";
+import { enrichEdgeLabel, isEntityPublished, readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
 import { schema } from "./schema.ts";
 export type Data = Readonly<Record<string, unknown>>;
 export const object = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -436,6 +436,27 @@ export function parseRawFragmentRefs(raw: unknown): { targetId: string; surface:
   return out;
 }
 
+const publicationNames = (nodes: readonly Node[]) => [
+  ...new Set(nodes.flatMap((n) => [`${n.entityType}.get`, `${n.entityType}.list`])),
+];
+const publicationSchemaFor = (descriptors: readonly OperationDescriptor[], target: Node) => {
+  if (target.entityType === "adr") {
+    return {
+      fields: { status: { type: "value-set-value" } },
+      grounding: { blocks: [], publication: { field: "status", values: ["accepted"] } },
+    };
+  }
+  const listOp = descriptors.find((d) => d.entityType === target.entityType && d.collection);
+  const hasStatus = listOp ? Boolean(listOp.collection?.fieldKeys?.includes("status")) : Object.hasOwn(target, "status");
+  return { fields: hasStatus ? { status: { type: "value-set-value" } } : {} };
+};
+const isSafeFragmentRefTarget = (
+  allowed: ReadonlySet<string>,
+  descriptors: readonly OperationDescriptor[],
+  target: Node | undefined,
+): boolean =>
+  Boolean(target && canRead(allowed, target) && isEntityPublished(publicationSchemaFor(descriptors, target), target));
+
 export async function redactFragmentRefsOnNodes(
   a: Access,
   nodes: readonly Data[],
@@ -443,12 +464,13 @@ export async function redactFragmentRefsOnNodes(
   const targetIds = nodes.flatMap((n) => (parseRawFragmentRefs(n["fragmentRefs"]) ?? []).map((r) => r.targetId));
   if (!targetIds.length) return [...nodes];
   const targets = await sourceNodes(a, targetIds);
-  const allowed = visibleTypes(a, [...targets.values()]);
+  const descriptors = a.context.describeWorkspaceReads?.(publicationNames([...targets.values()])) ?? [];
+  const allowed = new Set(descriptors.map((d) => d.name));
   return nodes.map((n) => {
     if (!Object.hasOwn(n, "fragmentRefs") || n["fragmentRefs"] == null) return n;
     const refs = parseRawFragmentRefs(n["fragmentRefs"]);
     if (!refs) return { ...n, fragmentRefs: null };
-    const safe = refs.filter((r) => canRead(allowed, targets.get(r.targetId)));
+    const safe = refs.filter((r) => isSafeFragmentRefTarget(allowed, descriptors, targets.get(r.targetId)));
     return { ...n, fragmentRefs: safe.length ? JSON.stringify(safe) : null };
   });
 }
