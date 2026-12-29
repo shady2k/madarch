@@ -19,5 +19,7 @@
   "rel-relatesTo:forward": "Связано с",
   "rel-relatesTo:inverse": "Связано из",
   "space": "Сущности",
-  "title": "Команда"
+  "title": "Команда",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

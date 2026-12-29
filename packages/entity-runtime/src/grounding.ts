@@ -10,6 +10,10 @@ export interface GroundedRelationRule {
   readonly relation: string;
   readonly targets: readonly string[];
   readonly count: number;
+  readonly minCount?: true;
+  readonly incoming?: true;
+  readonly parent?: true;
+  readonly requirePublished?: true;
   readonly requiredFor: readonly ("active" | "fill")[];
 }
 
@@ -48,7 +52,15 @@ export function checkGroundingPolicy(s: GroundableSchema): void {
 function activeRelationRules(rules: readonly GroundedRelationRule[], active: boolean, fill: boolean) {
   return rules
     .filter((r) => (active && r.requiredFor.includes("active")) || (fill && r.requiredFor.includes("fill")))
-    .map(({ relation, targets, count }) => ({ relation, targets, count }));
+    .map(({ relation, targets, count, minCount, incoming, parent, requirePublished }) => ({
+      relation,
+      targets,
+      count,
+      ...(minCount ? { minCount: true } : {}),
+      ...(incoming ? { incoming: true } : {}),
+      ...(parent ? { parent: true } : {}),
+      ...(requirePublished ? { requirePublished: true } : {}),
+    }));
 }
 
 function supportsReviewStatus(schema: GroundableSchema | undefined): boolean {

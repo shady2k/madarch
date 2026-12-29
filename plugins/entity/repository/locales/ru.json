@@ -31,5 +31,7 @@
   "rel-product.uses-repository:forward": "Исходящая: Использует репозиторий",
   "rel-product.uses-repository:inverse": "Использует репозиторий",
   "space": "Сущности",
-  "title": "Репозиторий"
+  "title": "Репозиторий",
+  "rel-code.module-repository:forward": "Репозиторий",
+  "rel-code.module-repository:inverse": "Содержит модуль"
 }

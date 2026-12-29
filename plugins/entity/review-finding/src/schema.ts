@@ -42,7 +42,7 @@ export const schema = {
   },
   key: ["title"],
   relations: {
-    out: ["targets", "documents", "refines"],
+    out: ["targets", "documents", "refines", "has-statement"],
     in: ["documents", "refines"],
     endpoints: {
       targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
@@ -54,6 +54,22 @@ export const schema = {
     bodyFields: [
       { field: "description", format: "markdown" },
       { field: "recommendation", format: "markdown" },
+    ],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    blocks: [
+      { field: "description", kind: "field" },
+      { field: "recommendation", kind: "field" },
+    ],
+    requiredRelations: [
+      {
+        relation: "targets",
+        targets: ["pull-request", "design-frame", "screen", "file"],
+        count: 1,
+        minCount: true,
+        requiredFor: ["active"],
+      },
     ],
   },
 } as const;

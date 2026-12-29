@@ -31,5 +31,7 @@
   "rel-product.uses-repository:forward": "Outgoing: Uses repository",
   "rel-product.uses-repository:inverse": "Uses repository",
   "space": "Entities",
-  "title": "Repository"
+  "title": "Repository",
+  "rel-code.module-repository:forward": "Repository",
+  "rel-code.module-repository:inverse": "Contains module"
 }

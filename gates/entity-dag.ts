@@ -21,6 +21,7 @@ export interface Declaration {
   readonly sources?: readonly string[] | undefined;
   readonly file: string;
   readonly mode?: string | undefined;
+  readonly hasGrounding?: boolean | undefined;
   readonly relations: readonly string[];
   readonly out?: readonly string[];
   readonly in?: readonly string[];
@@ -88,6 +89,16 @@ const REQUIRED_BRIDGES: readonly RequiredBridge[] = [
   { from: "requirement", relation: "partOf", to: "feature" },
   { from: "use-case", relation: "partOf", to: "feature" },
   { from: "task", relation: "partOf", to: "feature" },
+  { from: "user-journey", relation: "primaryActor", to: "role" },
+  { from: "user-journey", relation: "primaryActor", to: "persona" },
+  { from: "user-journey", relation: "journey-use-case", to: "use-case" },
+  { from: "user-journey", relation: "partOf", to: "product" },
+  { from: "module", relation: "code.module-repository", to: "repository" },
+  { from: "bounded-context", relation: "ddd.context-domain", to: "domain" },
+  { from: "service", relation: "service-system", to: "software-system" },
+  { from: "milestone", relation: "milestone-product", to: "product" },
+  { from: "known-issue", relation: "known-issue-scope", to: "product" },
+  { from: "known-issue", relation: "known-issue-scope", to: "software-system" },
 ];
 
 function checkDuplicateRelations(item: Declaration, report: (item: Declaration, message: string) => void): void {
@@ -208,6 +219,8 @@ function checkDeclaration(
 ): void {
   if (item.mode !== (item.parents.length ? "dependencies" : "root"))
     report(item, "Declare root or dependencies explicitly");
+  if (item.hasGrounding && !item.out?.includes("has-statement"))
+    report(item, "Schema declares grounding but relations.out is missing has-statement");
   checkDuplicateRelations(item, report);
   checkDirectionsAndKeyEdges(item, indexed, report);
 }
@@ -469,6 +482,7 @@ function readDeclaration(
     file,
     sources: field(schema, "sources") ? strings(field(schema, "sources")) : undefined,
     mode: text(dag) ?? textMode(field(dag, "root"), checker),
+    hasGrounding: Boolean(field(schema, "grounding")),
     relations: [...out, ...inn],
     out,
     in: inn,

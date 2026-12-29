@@ -28,5 +28,13 @@
   "value-active": "Активный",
   "value-archived": "В архиве",
   "value-draft": "Черновик",
-  "value-paused": "На паузе"
+  "value-paused": "На паузе",
+  "rel-milestone-product:forward": "Продукт",
+  "rel-milestone-product:inverse": "Вехи",
+  "rel-appliesTo:forward": "Применимо к",
+  "rel-appliesTo:inverse": "Входящая: Применимо к",
+  "rel-affects:forward": "Затрагивает",
+  "rel-affects:inverse": "Затронут",
+  "rel-known-issue-scope:forward": "Относится к",
+  "rel-known-issue-scope:inverse": "Известные проблемы"
 }

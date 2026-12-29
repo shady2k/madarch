@@ -40,10 +40,12 @@ export const schema = {
   key: ["identifier"],
   relations: {
     out: ["hasGoal", "hasSystem", "ownedBy", "hasPart", "relatesTo"],
-    in: ["partOf", "owns", "documents", "relatesTo"],
+    in: ["partOf", "owns", "documents", "relatesTo", "milestone-product", "appliesTo", "affects", "known-issue-scope"],
     endpoints: {
       hasGoal: [["product"], ["goal"]],
       hasSystem: [["product"], ["software-system"]],
+      "milestone-product": [["milestone"], ["product"]],
+      "known-issue-scope": [["known-issue"], ["product", "software-system"]],
     },
   },
   presentation: {

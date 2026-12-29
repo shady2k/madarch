@@ -85,7 +85,7 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    out: ["affects", "fixedBy", "hasPart", "work.depends-on"],
+    out: ["affects", "fixedBy", "hasPart", "work.depends-on", "has-statement"],
     in: ["foundBy", "partOf", "work.depends-on"],
   },
   presentation: {
@@ -95,6 +95,17 @@ export const schema = {
       { field: "steps", format: "markdown" },
       { field: "expected", format: "markdown" },
       { field: "actual", format: "markdown" },
+    ],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    blocks: [
+      { field: "steps", kind: "field" },
+      { field: "expected", kind: "field" },
+      { field: "actual", kind: "field" },
+    ],
+    requiredRelations: [
+      { relation: "affects", targets: ["product", "software-system"], count: 1, minCount: true, requiredFor: ["active"] },
     ],
   },
 } as const;

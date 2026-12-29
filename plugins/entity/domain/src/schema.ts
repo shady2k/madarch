@@ -48,8 +48,10 @@ export const schema = {
   key: ["name"],
   relations: {
     out: ["contains", "uses", "domain.contains"],
-    in: ["domain.contains", "architecture.serves-domain", "partOf"],
+    in: ["domain.contains", "architecture.serves-domain", "partOf", "ddd.context-domain"],
+    keyOnly: ["ddd.context-domain"],
     endpoints: {
+      "ddd.context-domain": [["bounded-context"], ["domain"]],
       "domain.contains": [["domain"], ["domain"]],
       "architecture.serves-domain": [["software-system", "component"], ["domain"]],
     },

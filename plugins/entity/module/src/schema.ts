@@ -1,6 +1,6 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   sources: ["c4.abstractions"],
   prefix: "module",
   catalogId: "local.module",
@@ -20,8 +20,24 @@ export const schema = {
     },
   },
   key: ["name"],
+  legacyUnscopedId: true,
+  keyEdge: {
+    role: "code.module-repository",
+    relationType: "code.module-repository",
+    side: "from",
+    target: "repository",
+  },
   relations: {
-    out: ["contains", "dependsOn", "providesApi", "consumesApi", "code.module.contains", "code.module-folder"],
+    out: [
+      "contains",
+      "dependsOn",
+      "providesApi",
+      "consumesApi",
+      "code.module.contains",
+      "code.module-folder",
+      "code.module-repository",
+      "has-statement",
+    ],
     in: ["verifies", "realises", "partOf", "code.module.contains", "component.implemented-by"],
     endpoints: {
       verifies: [
@@ -46,11 +62,16 @@ export const schema = {
       realises: [["ui-component"], ["file", "module"]],
       "component.implemented-by": [["component"], ["module"]],
       "code.module-folder": [["module"], ["directory"]],
+      "code.module-repository": [["module"], ["repository"]],
     },
   },
   presentation: {
     version: "1.0.0",
     acceptsBlocks: true,
     bodyFields: [{ field: "responsibility", format: "markdown" }],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    blocks: [{ field: "responsibility", kind: "field" }],
   },
 } as const;

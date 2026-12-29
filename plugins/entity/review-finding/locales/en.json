@@ -15,5 +15,7 @@
   "rel-targets:forward": "Targets",
   "rel-targets:inverse": "Has review finding",
   "space": "Entities",
-  "title": "Review finding"
+  "title": "Review finding",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

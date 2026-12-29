@@ -42,8 +42,10 @@ export type NodeWritePolicy = (node: Row) =>
         relation: string;
         targets: readonly string[];
         count: number;
+        minCount?: boolean;
         parent?: boolean;
         incoming?: boolean;
+        requirePublished?: boolean;
       }[];
     }>
   | undefined;
@@ -127,6 +129,13 @@ function relationTarget(state: ProofState, edge: Justification, id: string, rela
     ? to
     : undefined;
 }
+const targetMatchesRule = (value: Row | undefined, rule: Rules["requiredRelations"][number]): value is Row =>
+  Boolean(
+    value &&
+    rule.targets.some((type) => type === value["entityType"]) &&
+    (!rule.requirePublished || value["status"] === "active"),
+  );
+
 async function matchingParents(
   state: ProofState,
   edges: readonly Justification[],
@@ -138,10 +147,21 @@ async function matchingParents(
     const to = relationTarget(state, edge, id, rule.relation, rule.incoming);
     if (!to || found.has(to)) continue;
     const value = await node(state, to);
-    if (value && rule.targets.some((type) => type === value["entityType"])) found.set(to, value);
+    if (targetMatchesRule(value, rule)) found.set(to, value);
   }
   return found;
 }
+
+const relationCountInvalid = (size: number, count: number, minCount?: boolean): boolean =>
+  minCount ? size < count : size !== count;
+
+const relationFixMessage = (rule: Rules["requiredRelations"][number]): string => {
+  const qualifier = rule.minCount ? "at least" : "exactly";
+  const stateNote = rule.requirePublished ? "published " : "";
+  const dirNote = rule.incoming ? "incoming " : "";
+  return `Link ${qualifier} ${String(rule.count)} ${stateNote}${rule.targets.join(" or ")} via ${dirNote}${rule.relation}.`;
+};
+
 async function relationGaps(
   state: ProofState,
   id: string,
@@ -154,19 +174,14 @@ async function relationGaps(
   const gaps: WriteGap[] = [];
   if (!rules.requiredRelations.length) return gaps;
   const edges = [...(await proofEdges(state, id))];
-  for (const { relation, targets, count, parent, incoming } of rules.requiredRelations) {
-    const matches = await matchingParents(state, edges, id, { relation, targets, count, incoming: Boolean(incoming) });
+  for (const rule of rules.requiredRelations) {
+    const matches = await matchingParents(state, edges, id, rule);
     for (const [to, target] of matches) {
-      const required = parent && policy({ ...target, status: "active" });
+      const required = rule.parent && policy({ ...target, status: "active" });
       if (required) gaps.push(...(await relationGaps(state, to, required, policy, path)));
     }
-    if (matches.size !== count)
-      gaps.push({
-        code: "missing_relation",
-        entityId: id,
-        field: relation,
-        fix: `Link exactly ${String(count)} existing ${targets.join(" or ")} via ${relation}.`,
-      });
+    if (relationCountInvalid(matches.size, rule.count, rule.minCount))
+      gaps.push({ code: "missing_relation", entityId: id, field: rule.relation, fix: relationFixMessage(rule) });
   }
   return gaps;
 }

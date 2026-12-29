@@ -10,5 +10,9 @@
   "rel-refines:forward": "Refines",
   "rel-refines:inverse": "Refined by",
   "space": "Entities",
-  "title": "Known issue"
+  "title": "Known issue",
+  "rel-known-issue-scope:forward": "Applies to",
+  "rel-known-issue-scope:inverse": "Known issues",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

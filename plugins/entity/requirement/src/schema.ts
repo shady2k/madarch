@@ -58,7 +58,7 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
-    out: ["refines", "verifies", "satisfies", "partOf"],
+    out: ["refines", "verifies", "satisfies", "partOf", "has-statement"],
     in: ["verifies", "affects", "satisfies", "refines", "documents", "implements"],
     endpoints: {
       verifies: [
@@ -82,9 +82,20 @@ export const schema = {
       ],
       affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
       implements: [["task", "feature"], ["requirement"]],
-      partOf: [["requirement"], ["feature"]],
+      partOf: [["requirement"], ["feature", "product", "software-system"]],
     },
     legacyIds: ["implements"],
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [{ field: "statement", format: "markdown" }],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    blocks: [{ field: "statement", kind: "field", required: true }],
+    requiredRelations: [
+      { relation: "partOf", targets: ["product", "software-system"], count: 1, minCount: true, requiredFor: ["active"] },
+    ],
+  },
 } as const;

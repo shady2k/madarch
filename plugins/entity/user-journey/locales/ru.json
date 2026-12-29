@@ -9,5 +9,9 @@
   "rel-journey-use-case:forward": "Сценарии маршрута",
   "rel-journey-use-case:inverse": "Входит в пользовательский маршрут",
   "space": "Сущности",
-  "menu": "Пользовательские маршруты"
+  "menu": "Пользовательские маршруты",
+  "rel-partOf:forward": "Является частью",
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

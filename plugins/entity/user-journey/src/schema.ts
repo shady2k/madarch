@@ -20,19 +20,36 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
-    out: ["primaryActor", "journey-use-case"],
+    out: ["primaryActor", "journey-use-case", "partOf", "has-statement"],
     in: [],
     required: { primaryActor: { target: ["role", "persona"], count: 1 } },
     ordered: ["journey-use-case"],
     endpoints: {
       primaryActor: [["user-journey"], ["role", "persona"]],
       "journey-use-case": [["user-journey"], ["use-case"]],
+      partOf: [["user-journey"], ["product"]],
     },
   },
   presentation: {
     version: "1.0.0",
     acceptsBlocks: false,
     bodyFields: [{ field: "outcome", format: "plain" }],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    blocks: [{ field: "outcome", kind: "field", required: true }],
+    requiredRelations: [
+      { relation: "partOf", targets: ["product"], count: 1, minCount: true, requiredFor: ["active"] },
+      { relation: "primaryActor", targets: ["role", "persona"], count: 1, requiredFor: ["active", "fill"] },
+      {
+        relation: "journey-use-case",
+        targets: ["use-case"],
+        count: 1,
+        minCount: true,
+        requirePublished: true,
+        requiredFor: ["active"],
+      },
+    ],
   },
   authoringGuide: {
     fallback: "en",

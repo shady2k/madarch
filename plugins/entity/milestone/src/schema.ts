@@ -38,7 +38,7 @@ export const schema = {
   key: ["identifier"],
   legacyKey: ["name"],
   relations: {
-    out: ["work-executor", "parent", "blocks", "hasPart", "work.depends-on"],
+    out: ["work-executor", "parent", "blocks", "hasPart", "work.depends-on", "milestone-product", "has-statement"],
     in: [
       "verifies",
       "affects",
@@ -74,6 +74,7 @@ export const schema = {
       ],
       affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
       inMilestone: [["feature"], ["milestone"]],
+      "milestone-product": [["milestone"], ["product"]],
     },
   },
   presentation: {
@@ -82,6 +83,16 @@ export const schema = {
     bodyFields: [
       { field: "criterion", format: "markdown" },
       { field: "criteria", format: "plain" },
+    ],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    blocks: [
+      { field: "criterion", kind: "field" },
+      { field: "criteria", kind: "text-list" },
+    ],
+    requiredRelations: [
+      { relation: "milestone-product", targets: ["product"], count: 1, minCount: true, requiredFor: ["active"] },
     ],
   },
   authoringGuide: {

@@ -24,5 +24,11 @@
   "rel-software-system.contains:forward": "Contains",
   "rel-software-system.contains:inverse": "Contained in",
   "space": "Entities",
-  "title": "Software system"
+  "title": "Software system",
+  "rel-service-system:forward": "System",
+  "rel-service-system:inverse": "Contains service",
+  "rel-affects:forward": "Affects",
+  "rel-affects:inverse": "Affected by",
+  "rel-known-issue-scope:forward": "Applies to",
+  "rel-known-issue-scope:inverse": "Known issues"
 }
