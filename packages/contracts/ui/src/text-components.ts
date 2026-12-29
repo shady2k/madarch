@@ -21,6 +21,8 @@ export interface UiStackProps extends UiHtmlProps {
     | "text"
     | "contents"
     | "navigation"
+    | "steps"
+    | "stepCards"
     | "shell";
   readonly unstyled?: boolean;
   readonly row?: boolean;
@@ -137,5 +139,7 @@ export interface UiCodeFrameProps extends UiHtmlProps {
   readonly actions?: unknown;
   readonly lineNumbers?: boolean;
   readonly startLine?: number;
+  readonly copy?: string | boolean;
+  readonly wrap?: boolean;
   readonly children?: unknown;
 }

@@ -48,7 +48,7 @@ void test("/api/ui exposes separate EN/RU titles for logs and events pages witho
 
     assert.deepEqual(logsPage.locales, { en: { title: "Fill logs" }, ru: { title: "Логи заполнения" } });
     assert.deepEqual(eventsPage.locales, { en: { title: "Events" }, ru: { title: "События" } });
-    assert.deepEqual(eventsPage.nav, { icon: "activity", section: "bottom", anyOperation: ["events.list"] });
+    assert.deepEqual(eventsPage.nav, { icon: "clock", section: "bottom", anyOperation: ["events.list"] });
 
     await bootLocalization({});
     const i18n = localization();

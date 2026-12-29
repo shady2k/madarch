@@ -1,21 +1,38 @@
 import type { Plugin, ServiceCall } from "@madarch/plugin-api";
 import { validators } from "../../../../vendor/contract-validator/generated.mjs";
-import { assertCallbackRecord, assertJsonData } from "./json-data.ts";
+import { assertCallbackRecord, assertJsonData, MAX_JSON_INPUT_NODES } from "./json-data.ts";
 import { schemaKey } from "./schema-key.ts";
+import {
+  collectDeclaredPropertyNames,
+  inputTooLargeFailure,
+  invalidJsonFailure,
+  validationFailure,
+  validationIssuesFrom,
+} from "./validation.ts";
+
+type ValidatorWithErrors = ((input: unknown) => boolean) & { errors?: readonly unknown[] | null };
+
+function assertRuntimeInput(input: unknown): void {
+  try {
+    assertJsonData(input, "$", MAX_JSON_INPUT_NODES);
+  } catch (error) {
+    if (error instanceof Error && error.message.endsWith("exceeds maximum JSON node count")) {
+      throw inputTooLargeFailure();
+    }
+    throw invalidJsonFailure();
+  }
+}
 
 function compile(schema: unknown): (input: unknown) => void {
   assertJsonData(schema);
-  const validator = validators.get(schemaKey(schema));
+  const validator = validators.get(schemaKey(schema)) as ValidatorWithErrors | undefined;
   if (!validator)
     throw new Error("Declare the schema in *.operation-schemas.ts and run bun tools/contract-validator/build.ts");
+  const declaredNames = collectDeclaredPropertyNames(schema);
   return (input) => {
-    try {
-      assertJsonData(input);
-      if (validator(input)) return;
-    } catch {
-      // Do not expose input or diagnostic paths at this boundary.
-    }
-    throw new Error("Invalid input");
+    assertRuntimeInput(input);
+    if (validator(input)) return;
+    throw validationFailure(validationIssuesFrom(validator, input, declaredNames));
   };
 }
 
@@ -54,7 +71,8 @@ export function createContractValidator(options: { mode?: "strict" | "boundary" 
     ...plugin,
     compile,
     assertInput(input: unknown) {
-      if (input !== undefined) assertJsonData(input);
+      if (input === undefined) return;
+      assertRuntimeInput(input);
     },
     interceptServiceCall: ({ args, controls, service, method }: ServiceCall) => {
       if (mode !== "strict") return;

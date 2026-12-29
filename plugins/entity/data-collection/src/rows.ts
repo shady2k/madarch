@@ -9,8 +9,8 @@ import {
 } from "@madarch/contract-object";
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { readListRows, readRelatedIds, readSnapshot, rowSetHints, type Node } from "@madarch/entity-runtime";
-import { compareRows, matchFilter, matchSearch, toJsonRows, type Row } from "./filter.ts";
+import { readSnapshot, rowSetHints, verifyParentAccess, type Node } from "@madarch/entity-runtime";
+import { toJsonRows } from "./filter.ts";
 import { rowsInput } from "./rows.operation-schemas.ts";
 import { schema } from "./schema.ts";
 
@@ -47,13 +47,22 @@ const fieldLabelOf = (
 const localeLabels = (col: OperationDescriptor["collection"]): Readonly<Record<string, string>> =>
   col?.locales?.ru ?? col?.locales?.en ?? {};
 
-function buildFields(desc: OperationDescriptor, rows: readonly Row[]): RowFieldMeta[] {
+function buildFields(desc: OperationDescriptor): RowFieldMeta[] {
   const col = desc.collection;
   const fieldMap = col?.fields ?? {};
   const baseCols = col?.columns ?? [];
-  const rowKeys = rows[0] ? Object.keys(rows[0]) : [];
   const labels = localeLabels(col);
-  return [...new Set([...baseCols, ...Object.keys(fieldMap), ...rowKeys])]
+  if (col?.fieldKeys)
+    return col.fieldKeys.flatMap((key) => {
+      const label = labels[`field-${key}`] ?? fieldMap[key];
+      if (!label) return [];
+      const localized = Object.entries(col.locales ?? {}).flatMap(([lang, messages]) => {
+        const value = messages[`field-${key}`];
+        return value ? [[lang, value] as const] : [];
+      });
+      return [{ key, label, labels: Object.fromEntries(localized), format: "text", sortable: true }];
+    });
+  return [...new Set([...baseCols, ...Object.keys(fieldMap)])]
     .filter((k) => k !== "entityType")
     .map((key) => ({ key, label: fieldLabelOf(key, labels, fieldMap), format: "text", sortable: true }));
 }
@@ -72,32 +81,25 @@ function buildView(node: Node, desc: OperationDescriptor, sort: ViewSpec["sort"]
   return { ...(cols ? { columns: cols } : {}), ...(sort ? { sort } : {}), ...settings };
 }
 
-function filterAndOrder(rows: readonly Row[], node: Node, input: ReturnType<typeof normalizeRowsInput>) {
-  const filter = input.settings?.filter ?? parseJsonField(node["defaultFilterJson"], parseQueryFilter);
-  const sort = input.settings?.sort ?? parseJsonField(node["defaultSortJson"], parseQuerySort);
-  const matched = rows.filter((r) => (!filter || matchFilter(r, filter)) && matchSearch(r, input.search));
-  return { ordered: sort ? [...matched].sort((a, b) => compareRows(a, b, sort)) : matched, sort };
-}
-
 function buildRowsResult(
   node: Node,
   desc: OperationDescriptor,
-  rawRows: unknown,
+  rawPage: unknown,
   input: ReturnType<typeof normalizeRowsInput>,
-  related?: ReadonlySet<string>,
+  sort: ViewSpec["sort"],
 ): RowsResult {
-  const allRows = toJsonRows(rawRows);
+  const rows = toJsonRows(rawPage);
   const col = desc.collection;
   const idField = col?.detail?.idField ?? "id";
-  const rows = related
-    ? allRows.filter((row) => typeof row[idField] === "string" && related.has(row[idField]))
-    : allRows;
-  const { ordered, sort } = filterAndOrder(rows, node, input);
+  const total =
+    typeof rawPage === "object" && rawPage !== null && typeof (rawPage as { total?: unknown }).total === "number"
+      ? (rawPage as { total: number }).total
+      : rows.length;
   return {
     format: "row-set",
     version: "1.0.0",
-    rows: ordered.slice(input.offset, input.offset + input.limit),
-    total: ordered.length,
+    rows,
+    total,
     offset: input.offset,
     limit: input.limit,
     source: { entityKind: schema.kind, id: input.id },
@@ -105,7 +107,7 @@ function buildRowsResult(
     idField,
     ...rowSetHints(col),
     operation: desc.name,
-    fields: buildFields(desc, allRows),
+    fields: buildFields(desc),
     view: buildView(node, desc, sort, input.settings),
   };
 }
@@ -134,10 +136,26 @@ async function runCollectionRows(
   const node = (await readSnapshot(backend, scope, signal, 50, { ids: [`node:${input.id}`] })).nodes.get(input.id);
   if (!node || node.entityType !== "data-collection") throw new Error("Collection not found");
   const { desc, invoke, reads } = resolveSourceDesc(node, context);
-  const related = input.relationScope
-    ? await readRelatedIds(backend, scope, input.relationScope, reads, invoke, signal)
-    : undefined;
-  return buildRowsResult(node, desc, await readListRows(invoke, desc.name, signal), input, related);
+  const relations: { originId: string; key: string; direction: "in" | "out" }[] = [];
+  if (input.relationScope) {
+    await verifyParentAccess(input.relationScope.origin, reads, invoke, signal);
+    relations.push({
+      originId: input.relationScope.origin.id,
+      key: input.relationScope.key,
+      direction: input.relationScope.direction,
+    });
+  }
+  const filter = input.settings?.filter ?? parseJsonField(node["defaultFilterJson"], parseQueryFilter);
+  const sort = input.settings?.sort ?? parseJsonField(node["defaultSortJson"], parseQuerySort);
+  const pageInput = {
+    limit: input.limit,
+    offset: input.offset,
+    ...(filter ? { filter } : {}),
+    ...(sort ? { sort } : {}),
+    ...(input.search ? { search: input.search } : {}),
+    ...(relations.length ? { relations } : {}),
+  };
+  return buildRowsResult(node, desc, await invoke(desc.name, pageInput, signal), input, sort);
 }
 
 export function createCollectionRowsOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {

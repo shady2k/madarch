@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-product",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "product",
+    "title": "Product",
+    "description": "Long-lived product value and top-level project charter",
+    "locales": {
+      "en": {
+        "title": "Product",
+        "description": "Long-lived product value and top-level project charter"
+      },
+      "ru": {
+        "title": "Продукт",
+        "description": "Долгоживущая продуктовая ценность и верхний паспорт проекта"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}
