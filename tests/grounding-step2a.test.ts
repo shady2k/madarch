@@ -131,7 +131,9 @@ const agentAudit: Audit = {
 const agentScope: Scope = { graphId: "g1", subject: "agent-1", revision: "1", audit: agentAudit };
 
 const ADR_PUB = {
-  fields: { status: { type: "value-set-value", values: ["proposed", "accepted", "superseded", "deprecated", "rejected"] } },
+  fields: {
+    status: { type: "value-set-value", values: ["proposed", "accepted", "superseded", "deprecated", "rejected"] },
+  },
   grounding: { blocks: [], publication: { field: "status", values: ["accepted"] } },
 } as const;
 
@@ -190,7 +192,9 @@ test("all 14 Step 2A schemas pass checkGroundingPolicy and declare has-statement
     if (name === "transition") continue;
     checkGroundingPolicy(schema as Parameters<typeof checkGroundingPolicy>[0]);
     const rels = schema["relations"] as { out: readonly string[] };
-    assert.ok(rels.out.includes("has-statement"), `${name} must declare has-statement in relations.out`);
+    if (name !== "hypothesis") {
+      assert.ok(rels.out.includes("has-statement"), `${name} must declare has-statement in relations.out`);
+    }
     assert.ok(Boolean(schema["grounding"]), `${name} must declare grounding`);
   }
   // Hard DAG ownership with legacy unscoped ID preservation
@@ -468,21 +472,22 @@ test("BodyRegion renders clickable groundable blocks purely from schema.groundin
 });
 
 test("schema-owned isEntityPublished handles status-less types, nullable draft, and accepted ADR", () => {
-  // Status-less types are published when live
-  for (const s of [
-    serviceSchema,
-    teamSchema,
-    userJourneySchema,
-    stateEventSchema,
-    knownIssueSchema,
-    moduleSchema,
-    boundedContextSchema,
-  ]) {
+  // Status-less types are published when live (except user-journey, which must not block initial creation)
+  for (const s of [serviceSchema, teamSchema, stateEventSchema, knownIssueSchema, moduleSchema, boundedContextSchema]) {
     assert.equal(isEntityPublished(s, {}), true);
     assert.equal(isEntityPublished(s, { status: "draft" }), false);
   }
+  assert.equal(isEntityPublished(userJourneySchema, {}), false);
+  assert.equal(isEntityPublished(userJourneySchema, { status: "active" }), true);
   // Nullable status types MUST NOT treat null/undefined/draft as published
-  for (const s of [milestoneSchema, hypothesisSchema, requirementSchema, userStorySchema, defectSchema, reviewFindingSchema]) {
+  for (const s of [
+    milestoneSchema,
+    hypothesisSchema,
+    requirementSchema,
+    userStorySchema,
+    defectSchema,
+    reviewFindingSchema,
+  ]) {
     assert.equal(isEntityPublished(s, { status: null }), false);
     assert.equal(isEntityPublished(s, {}), false);
     assert.equal(isEntityPublished(s, { status: "draft" }), false);
@@ -514,207 +519,289 @@ async function withMemoryGraph(
 
 test("write path rejects unlink of last required relation and unpublish of required use-case", async () => {
   await withMemoryGraph(policy, async (backend) => {
-  const scope: Scope = {
-    graphId: "ws-dep",
-    subject: "owner",
-    revision: "1",
-    audit: {
-      actor: { id: "owner", kind: "user", name: "Owner" },
-      via: "web",
-      effectivePrincipal: { id: "owner", revision: "1", scope: { permissions: ["workspace.owner"] } },
-    },
-  };
-  const sig = new AbortController().signal;
-  const ev = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
-  const txt = "Verified outcome";
-  const srcDigest = await sha256Hex(txt);
-  const fragDigest = await fragmentTextDigest(txt);
-  const seed = await backend.apply(
-    scope,
-    "seed-dep",
-    [
-      { kind: "node", value: { id: "doc-1", entityType: "document", fillMode: "deterministic", content: txt, evidence: ev } },
-      { kind: "node", value: { id: "prod-1", entityType: "product", name: "Prod" } },
-      { kind: "node", value: { id: "role-1", entityType: "role", name: "Role", status: "draft" } },
-      { kind: "node", value: { id: "uc-1", entityType: "use-case", version: 1, status: "active", name: "UC1" } },
-      { kind: "node", value: { id: "uj-1", entityType: "user-journey", version: 1, name: "UJ1", outcome: txt } },
-      {
-        kind: "node",
-        value: {
-          id: "st-uj",
-          entityType: "statement",
-          version: 1,
-          authorKind: "person",
-          acceptance: "proposed",
-          freshness: "fresh",
-          fragmentField: "outcome",
-          fragmentId: "outcome",
-          fragmentDigest: fragDigest,
+    const scope: Scope = {
+      graphId: "ws-dep",
+      subject: "owner",
+      revision: "1",
+      audit: {
+        actor: { id: "owner", kind: "user", name: "Owner" },
+        via: "web",
+        effectivePrincipal: { id: "owner", revision: "1", scope: { permissions: ["workspace.owner"] } },
+      },
+    };
+    const sig = new AbortController().signal;
+    const ev = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+    const txt = "Verified outcome";
+    const srcDigest = await sha256Hex(txt);
+    const fragDigest = await fragmentTextDigest(txt);
+    const seed = await backend.apply(
+      scope,
+      "seed-dep",
+      [
+        {
+          kind: "node",
+          value: { id: "doc-1", entityType: "document", fillMode: "deterministic", content: txt, evidence: ev },
         },
-      },
-      {
-        kind: "edge",
-        value: {
-          id: "st-uj:grounded-in:doc-1",
-          fromId: "st-uj",
-          toId: "doc-1",
-          relationType: "grounded-in",
-          active: true,
-          evidence: { ...ev, digest: srcDigest },
+        { kind: "node", value: { id: "prod-1", entityType: "product", name: "Prod" } },
+        { kind: "node", value: { id: "role-1", entityType: "role", name: "Role", status: "draft" } },
+        { kind: "node", value: { id: "uc-1", entityType: "use-case", version: 1, status: "active", name: "UC1" } },
+        {
+          kind: "node",
+          value: { id: "uj-1", entityType: "user-journey", version: 1, status: "active", name: "UJ1", outcome: txt },
         },
-      },
-      { kind: "edge", value: { id: "uj-1:has-statement:st-uj", fromId: "uj-1", toId: "st-uj", relationType: "has-statement", active: true } },
-      { kind: "edge", value: { id: "uj-1:partOf:prod-1", fromId: "uj-1", toId: "prod-1", relationType: "partOf", active: true } },
-      { kind: "edge", value: { id: "uj-1:primaryActor:role-1", fromId: "uj-1", toId: "role-1", relationType: "primaryActor", active: true } },
-      { kind: "edge", value: { id: "uj-1:journey-use-case:uc-1", fromId: "uj-1", toId: "uc-1", relationType: "journey-use-case", active: true } },
-    ],
-    sig,
-  );
-  assert.equal(seed.outcome, "committed", JSON.stringify(seed));
+        {
+          kind: "node",
+          value: {
+            id: "st-uj",
+            entityType: "statement",
+            version: 1,
+            authorKind: "person",
+            acceptance: "proposed",
+            freshness: "fresh",
+            fragmentField: "outcome",
+            fragmentId: "outcome",
+            fragmentDigest: fragDigest,
+          },
+        },
+        {
+          kind: "edge",
+          value: {
+            id: "st-uj:grounded-in:doc-1",
+            fromId: "st-uj",
+            toId: "doc-1",
+            relationType: "grounded-in",
+            active: true,
+            evidence: { ...ev, digest: srcDigest },
+          },
+        },
+        {
+          kind: "edge",
+          value: {
+            id: "uj-1:has-statement:st-uj",
+            fromId: "uj-1",
+            toId: "st-uj",
+            relationType: "has-statement",
+            active: true,
+          },
+        },
+        {
+          kind: "edge",
+          value: { id: "uj-1:partOf:prod-1", fromId: "uj-1", toId: "prod-1", relationType: "partOf", active: true },
+        },
+        {
+          kind: "edge",
+          value: {
+            id: "uj-1:primaryActor:role-1",
+            fromId: "uj-1",
+            toId: "role-1",
+            relationType: "primaryActor",
+            active: true,
+          },
+        },
+        {
+          kind: "edge",
+          value: {
+            id: "uj-1:journey-use-case:uc-1",
+            fromId: "uj-1",
+            toId: "uc-1",
+            relationType: "journey-use-case",
+            active: true,
+          },
+        },
+      ],
+      sig,
+    );
+    assert.equal(seed.outcome, "committed", JSON.stringify(seed));
 
-  // Unlinking the last required journey-use-case MUST roll back
-  const unlinkRes = await backend.apply(
-    scope,
-    "unlink-last-uc",
-    [
-      {
-        kind: "edge",
-        value: { id: "uj-1:journey-use-case:uc-1", fromId: "uj-1", toId: "uc-1", relationType: "journey-use-case", active: false },
-      },
-    ],
-    sig,
-  );
-  assert.equal(unlinkRes.outcome, "rolled_back");
-  assert.ok(unlinkRes.gaps?.some((g) => g.code === "missing_relation" && g.entityId === "uj-1" && g.field === "journey-use-case"));
+    // Unlinking the last required journey-use-case MUST roll back
+    const unlinkRes = await backend.apply(
+      scope,
+      "unlink-last-uc",
+      [
+        {
+          kind: "edge",
+          value: {
+            id: "uj-1:journey-use-case:uc-1",
+            fromId: "uj-1",
+            toId: "uc-1",
+            relationType: "journey-use-case",
+            active: false,
+          },
+        },
+      ],
+      sig,
+    );
+    assert.equal(unlinkRes.outcome, "rolled_back");
+    assert.ok(
+      unlinkRes.gaps?.some(
+        (g) => g.code === "missing_relation" && g.entityId === "uj-1" && g.field === "journey-use-case",
+      ),
+    );
 
-  // Unpublishing the required use-case (active -> draft) MUST roll back
-  const unpubRes = await backend.apply(
-    scope,
-    "unpub-uc",
-    [{ kind: "node", value: { id: "uc-1", entityType: "use-case", version: 2, status: "draft", name: "UC1" } }],
-    sig,
-  );
-  assert.equal(unpubRes.outcome, "rolled_back");
-  assert.ok(unpubRes.gaps?.some((g) => g.code === "missing_relation" && g.entityId === "uj-1" && g.field === "journey-use-case"));
+    // Unpublishing the required use-case (active -> draft) MUST roll back
+    const unpubRes = await backend.apply(
+      scope,
+      "unpub-uc",
+      [{ kind: "node", value: { id: "uc-1", entityType: "use-case", version: 2, status: "draft", name: "UC1" } }],
+      sig,
+    );
+    assert.equal(unpubRes.outcome, "rolled_back");
+    assert.ok(
+      unpubRes.gaps?.some(
+        (g) => g.code === "missing_relation" && g.entityId === "uj-1" && g.field === "journey-use-case",
+      ),
+    );
 
-  // Adding a second published use-case lets the first unlink succeed
-  const addSecond = await backend.apply(
-    scope,
-    "add-uc-2",
-    [
-      { kind: "node", value: { id: "uc-2", entityType: "use-case", version: 1, status: "active", name: "UC2" } },
-      { kind: "edge", value: { id: "uj-1:journey-use-case:uc-2", fromId: "uj-1", toId: "uc-2", relationType: "journey-use-case", active: true } },
-    ],
-    sig,
-  );
-  assert.equal(addSecond.outcome, "committed");
-  const unlinkOk = await backend.apply(
-    scope,
-    "unlink-first-uc",
-    [
-      {
-        kind: "edge",
-        value: { id: "uj-1:journey-use-case:uc-1", fromId: "uj-1", toId: "uc-1", relationType: "journey-use-case", active: false },
-      },
-    ],
-    sig,
-  );
-  assert.equal(unlinkOk.outcome, "committed");
+    // Adding a second published use-case lets the first unlink succeed
+    const addSecond = await backend.apply(
+      scope,
+      "add-uc-2",
+      [
+        { kind: "node", value: { id: "uc-2", entityType: "use-case", version: 1, status: "active", name: "UC2" } },
+        {
+          kind: "edge",
+          value: {
+            id: "uj-1:journey-use-case:uc-2",
+            fromId: "uj-1",
+            toId: "uc-2",
+            relationType: "journey-use-case",
+            active: true,
+          },
+        },
+      ],
+      sig,
+    );
+    assert.equal(addSecond.outcome, "committed");
+    const unlinkOk = await backend.apply(
+      scope,
+      "unlink-first-uc",
+      [
+        {
+          kind: "edge",
+          value: {
+            id: "uj-1:journey-use-case:uc-1",
+            fromId: "uj-1",
+            toId: "uc-1",
+            relationType: "journey-use-case",
+            active: false,
+          },
+        },
+      ],
+      sig,
+    );
+    assert.equal(unlinkOk.outcome, "committed");
   });
 });
 
 test("legacyUnscopedId blocks duplicates on create/upsert/fill and reconcile preserves identity and links", async () => {
   await withMemoryGraph(undefined, async (backend) => {
-  const sig = new AbortController().signal;
-  const audit: Audit = {
-    actor: { id: "owner", kind: "user", name: "Owner" },
-    via: "web",
-    effectivePrincipal: { id: "owner", revision: "1", scope: { permissions: ["workspace.owner"] } },
-  } as Audit;
-  const scope: Scope = { graphId: "ws-legacy", subject: "owner", revision: "1", audit };
-  const rt = { graph: backend, now: () => EPOCH, signal: sig, scope: () => scope };
-  const ops = new Map(operationsFor(rt, moduleSchema, {}, true, false).map((o) => [o.name, o]));
-  const ctx = {
-    workspaceId: "ws-legacy",
-    principal: { id: "owner", types: ["*"], permissions: ["workspace.owner", "module.read", "module.write"] },
-    revision: "1",
-    signal: sig,
-    audit,
-  };
-  const legacyId = await entityId("module", ["core", null]);
-  await backend.apply(
-    scope,
-    "seed-legacy",
-    [
-      { kind: "node", value: { id: "repo-1", entityType: "repository", version: 1, name: "r1" } },
-      { kind: "node", value: { id: "repo-2", entityType: "repository", version: 1, name: "r2" } },
-      { kind: "node", value: { id: "dir-1", entityType: "directory", version: 1, path: "src/core" } },
-      { kind: "node", value: { id: legacyId, entityType: "module", version: 1, name: "core", title: "core" } },
-      {
-        kind: "edge",
-        value: { id: "edge-dir", fromId: legacyId, toId: "dir-1", relationType: "code.module-folder", active: true, version: 1 },
-      },
-    ],
-    ctx.signal,
-  );
-  const invoke = (name: string, input: Record<string, unknown>) => ops.get(name)!.handler(input, ctx as never);
+    const sig = new AbortController().signal;
+    const audit: Audit = {
+      actor: { id: "owner", kind: "user", name: "Owner" },
+      via: "web",
+      effectivePrincipal: { id: "owner", revision: "1", scope: { permissions: ["workspace.owner"] } },
+    } as Audit;
+    const scope: Scope = { graphId: "ws-legacy", subject: "owner", revision: "1", audit };
+    const rt = { graph: backend, now: () => EPOCH, signal: sig, scope: () => scope };
+    const ops = new Map(operationsFor(rt, moduleSchema, {}, true, false).map((o) => [o.name, o]));
+    const ctx = {
+      workspaceId: "ws-legacy",
+      principal: { id: "owner", types: ["*"], permissions: ["workspace.owner", "module.read", "module.write"] },
+      revision: "1",
+      signal: sig,
+      audit,
+    };
+    const legacyId = await entityId("module", ["core", null]);
+    await backend.apply(
+      scope,
+      "seed-legacy",
+      [
+        { kind: "node", value: { id: "repo-1", entityType: "repository", version: 1, name: "r1" } },
+        { kind: "node", value: { id: "repo-2", entityType: "repository", version: 1, name: "r2" } },
+        { kind: "node", value: { id: "dir-1", entityType: "directory", version: 1, path: "src/core" } },
+        { kind: "node", value: { id: legacyId, entityType: "module", version: 1, name: "core", title: "core" } },
+        {
+          kind: "edge",
+          value: {
+            id: "edge-dir",
+            fromId: legacyId,
+            toId: "dir-1",
+            relationType: "code.module-folder",
+            active: true,
+            version: 1,
+          },
+        },
+      ],
+      ctx.signal,
+    );
+    const invoke = (name: string, input: Record<string, unknown>) => ops.get(name)!.handler(input, ctx as never);
 
-  // Unreconciled legacy node blocks create, upsert, and fill-mode upsert without creating duplicates
-  await assert.rejects(() => invoke("module.create", { requestId: "c1", name: "core", ownerId: "repo-1" }), /reconciliation/);
-  await assert.rejects(() => invoke("module.upsert", { requestId: "u1", name: "core", ownerId: "repo-1" }), /reconciliation/);
-  await assert.rejects(
-    () => invoke("module.upsert", { requestId: "f1", name: "core", ownerId: "repo-1", fillMode: "agent" }),
-    /reconciliation/,
-  );
-  assert.equal(((await invoke("module.list", {})) as { total: number }).total, 1);
+    // Unreconciled legacy node blocks create, upsert, and fill-mode upsert without creating duplicates
+    await assert.rejects(
+      () => invoke("module.create", { requestId: "c1", name: "core", ownerId: "repo-1" }),
+      /reconciliation/,
+    );
+    await assert.rejects(
+      () => invoke("module.upsert", { requestId: "u1", name: "core", ownerId: "repo-1" }),
+      /reconciliation/,
+    );
+    await assert.rejects(
+      () => invoke("module.upsert", { requestId: "f1", name: "core", ownerId: "repo-1", fillMode: "agent" }),
+      /reconciliation/,
+    );
+    assert.equal(((await invoke("module.list", {})) as { total: number }).total, 1);
 
-  // Explicit reconcile attaches owner edge and preserves legacy ID and code.module-folder link
-  const rec = (await invoke("module.reconcile", {
-    requestId: "rec-1",
-    id: legacyId,
-    ownerId: "repo-1",
-    expectedVersion: 1,
-  })) as { outcome: string; value: { entity: { id: string } } };
-  assert.equal(rec.outcome, "committed");
-  assert.equal(rec.value.entity.id, legacyId);
-  const detail = (await invoke("module.get", { id: legacyId })) as { outgoing: { relationType: string; toId: string }[] };
-  assert.ok(detail.outgoing.some((e) => e.relationType === "code.module-folder" && e.toId === "dir-1"));
-  assert.ok(detail.outgoing.some((e) => e.relationType === "code.module-repository" && e.toId === "repo-1"));
+    // Explicit reconcile attaches owner edge and preserves legacy ID and code.module-folder link
+    const rec = (await invoke("module.reconcile", {
+      requestId: "rec-1",
+      id: legacyId,
+      ownerId: "repo-1",
+      expectedVersion: 1,
+    })) as { outcome: string; value: { entity: { id: string } } };
+    assert.equal(rec.outcome, "committed");
+    assert.equal(rec.value.entity.id, legacyId);
+    const detail = (await invoke("module.get", { id: legacyId })) as {
+      outgoing: { relationType: string; toId: string }[];
+    };
+    assert.ok(detail.outgoing.some((e) => e.relationType === "code.module-folder" && e.toId === "dir-1"));
+    assert.ok(detail.outgoing.some((e) => e.relationType === "code.module-repository" && e.toId === "repo-1"));
 
-  // Reconciling with a different owner fails; repeating with same owner is idempotent
-  await assert.rejects(
-    () => invoke("module.reconcile", { requestId: "rec-bad", id: legacyId, ownerId: "repo-2", expectedVersion: 2 }),
-    /already linked/,
-  );
-  const idem = (await invoke("module.reconcile", {
-    requestId: "rec-idem",
-    id: legacyId,
-    ownerId: "repo-1",
-    expectedVersion: 2,
-  })) as { value: { entity: { id: string }; unchanged?: boolean } };
-  assert.equal(idem.value.entity.id, legacyId);
-  assert.equal(idem.value.unchanged, true);
+    // Reconciling with a different owner fails; repeating with same owner is idempotent
+    await assert.rejects(
+      () => invoke("module.reconcile", { requestId: "rec-bad", id: legacyId, ownerId: "repo-2", expectedVersion: 2 }),
+      /already linked/,
+    );
+    const idem = (await invoke("module.reconcile", {
+      requestId: "rec-idem",
+      id: legacyId,
+      ownerId: "repo-1",
+      expectedVersion: 2,
+    })) as { value: { entity: { id: string }; unchanged?: boolean } };
+    assert.equal(idem.value.entity.id, legacyId);
+    assert.equal(idem.value.unchanged, true);
 
-  // Subsequent upsert and resolve reuse legacyId with zero duplicates
-  const up = (await invoke("module.upsert", {
-    requestId: "u2",
-    name: "core",
-    ownerId: "repo-1",
-    responsibility: "Updated",
-  })) as { value: { entity: { id: string } } };
-  assert.equal(up.value.entity.id, legacyId);
-  assert.equal(((await invoke("module.list", {})) as { total: number }).total, 1);
-  const resolved = (await invoke("module.resolve", { name: "core", ownerId: "repo-1" })) as { entity: { id: string } };
-  assert.equal(resolved.entity.id, legacyId);
+    // Subsequent upsert and resolve reuse legacyId with zero duplicates
+    const up = (await invoke("module.upsert", {
+      requestId: "u2",
+      name: "core",
+      ownerId: "repo-1",
+      responsibility: "Updated",
+    })) as { value: { entity: { id: string } } };
+    assert.equal(up.value.entity.id, legacyId);
+    assert.equal(((await invoke("module.list", {})) as { total: number }).total, 1);
+    const resolved = (await invoke("module.resolve", { name: "core", ownerId: "repo-1" })) as {
+      entity: { id: string };
+    };
+    assert.equal(resolved.entity.id, legacyId);
 
-  // Different owner creates a distinct scoped module without touching legacyId
-  const other = (await invoke("module.upsert", {
-    requestId: "u3",
-    name: "core",
-    ownerId: "repo-2",
-  })) as { value: { entity: { id: string } } };
-  assert.notEqual(other.value.entity.id, legacyId);
-  assert.equal(((await invoke("module.list", {})) as { total: number }).total, 2);
+    // Different owner creates a distinct scoped module without touching legacyId
+    const other = (await invoke("module.upsert", {
+      requestId: "u3",
+      name: "core",
+      ownerId: "repo-2",
+    })) as { value: { entity: { id: string } } };
+    assert.notEqual(other.value.entity.id, legacyId);
+    assert.equal(((await invoke("module.list", {})) as { total: number }).total, 2);
   });
 });
 

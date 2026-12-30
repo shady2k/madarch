@@ -39,12 +39,27 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
+    exact: [
+      {
+        relation: "leads-to",
+        to: "hypothesis",
+        labels: { en: ["Leads to", "Originated from"], ru: ["Ведёт к", "Выросло из"] },
+      },
+      {
+        relation: "leads-to",
+        to: "open-question",
+        labels: { en: ["Leads to", "Originated from"], ru: ["Ведёт к", "Выросло из"] },
+      },
+      {
+        relation: "leads-to",
+        to: "feature",
+        labels: { en: ["Leads to", "Originated from"], ru: ["Ведёт к", "Выросло из"] },
+      },
+    ],
     out: ["partOf", "leads-to"],
     in: ["investigates", "describes", "documents"],
     endpoints: {
       partOf: [["idea"], ["product", "software-system"]],
-      "leads-to": [["idea"], ["hypothesis", "open-question", "feature"]],
-      investigates: [["research"], ["idea", "hypothesis", "open-question"]],
     },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

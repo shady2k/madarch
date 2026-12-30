@@ -51,5 +51,7 @@
   "rel-has-statement:forward": "Has statement",
   "rel-has-statement:inverse": "Statement for",
   "field-steps%5B%5D.label": "Step label",
-  "field-status-purpose": "Lifecycle status of the use case."
+  "field-status-purpose": "Lifecycle status of the use case.",
+  "rel-forPersona:forward": "For persona",
+  "rel-forPersona:inverse": "Used by"
 }

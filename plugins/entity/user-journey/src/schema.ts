@@ -20,13 +20,28 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
+    exact: [
+      {
+        relation: "primaryActor",
+        to: "role",
+        labels: { en: ["Primary actor", "Primary actor for"], ru: ["Основной участник", "Основной участник для"] },
+      },
+      {
+        relation: "primaryActor",
+        to: "persona",
+        labels: { en: ["Primary actor", "Primary actor for"], ru: ["Основной участник", "Основной участник для"] },
+      },
+      {
+        relation: "journey-use-case",
+        to: "use-case",
+        labels: { en: ["Use cases", "Part of a user journey"], ru: ["Сценарии маршрута", "Входит в маршрут"] },
+      },
+    ],
     out: ["primaryActor", "journey-use-case", "partOf", "has-statement"],
     in: [],
     required: { primaryActor: { target: ["role", "persona"], count: 1 } },
     ordered: ["journey-use-case"],
     endpoints: {
-      primaryActor: [["user-journey"], ["role", "persona"]],
-      "journey-use-case": [["user-journey"], ["use-case"]],
       partOf: [["user-journey"], ["product"]],
     },
   },
@@ -36,6 +51,7 @@ export const schema = {
     bodyFields: [{ field: "outcome", format: "plain" }],
   },
   grounding: {
+    publication: { values: ["active"] },
     strictAutomationDraft: true,
     blocks: [{ field: "outcome", kind: "field", required: true }],
     requiredRelations: [

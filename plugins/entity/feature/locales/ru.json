@@ -42,5 +42,7 @@
   "field-name-purpose": "Название функции.",
   "field-priority-purpose": "Приоритет реализации функции.",
   "field-status-purpose": "Текущий статус функции.",
-  "field-summary-purpose": "Краткое описание ценности функции для пользователя."
+  "field-summary-purpose": "Краткое описание ценности функции для пользователя.",
+  "rel-leads-to:forward": "Ведёт к",
+  "rel-leads-to:inverse": "Выросло из"
 }

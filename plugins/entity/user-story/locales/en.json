@@ -32,5 +32,12 @@
   "field-soThat-purpose": "Value or benefit gained by the user.",
   "field-status-purpose": "Workflow status of the user story.",
   "field-summary-purpose": "Brief summary of the user story.",
-  "field-title-purpose": "Short title of the user story."
+  "field-title-purpose": "Short title of the user story.",
+  "value-active": "Active",
+  "value-archived": "Archived",
+  "value-cancelled": "Cancelled",
+  "value-done": "Done",
+  "value-draft": "Draft",
+  "value-in_progress": "In progress",
+  "value-planned": "Planned"
 }

@@ -78,7 +78,7 @@ export const schema = {
   key: ["identifier"],
   relations: {
     out: ["affects", "mitigatedBy", "refines"],
-    in: ["mitigates", "documents", "refines"],
+    in: ["mitigates", "documents", "refines", "identifies"],
   },
   presentation: {
     version: "1.0.0",
