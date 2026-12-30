@@ -4,7 +4,7 @@ import { launchCdpPage, startBrowserServer, type CdpPage } from "../ui-browser-c
 import { PG_URL } from "./pg-helpers.ts";
 
 const labels = {
-  en: { check: "Checks criterion", verify: "Verifies requirement", inverse: "Verified by test" },
+  en: { check: "Checks criterion", verify: "Verifies requirement", inverse: "Checked by test" },
   ru: { check: "Проверяет критерий", verify: "Проверяет требование", inverse: "Проверяется тестом" },
 } as const;
 
@@ -17,11 +17,11 @@ async function openTypePage(page: CdpPage, url: string, language: string, owner:
   return page.evalJs<string>(`document.querySelector("[data-testid='catalog-type-page']").textContent`);
 }
 
-async function assertRequirementTypePage(page: CdpPage, url: string, language: "en" | "ru"): Promise<void> {
-  const text = await openTypePage(page, url, language, "requirement");
+async function assertCriterionTypePage(page: CdpPage, url: string, language: "en" | "ru"): Promise<void> {
+  const text = await openTypePage(page, url, language, "acceptance-criterion");
   assert.equal(await page.evalJs(`Boolean(document.querySelector("[role=dialog]"))`), false);
   assert.equal(
-    await page.evalJs(`location.hash.includes("type=requirement.list")`),
+    await page.evalJs(`location.hash.includes("type=acceptance-criterion.list")`),
     true,
     "type page must be addressable by hash",
   );
@@ -57,7 +57,7 @@ for (const language of ["en", "ru"] as const) {
         await page.evalJs(`localStorage.setItem("madarch.language", ${JSON.stringify(language)})`);
         await page.navigate(`${server.url}/?ui=${language}#catalog`);
         await page.waitFor('Boolean(document.querySelector(".cat-page"))', 55_000);
-        await assertRequirementTypePage(page, server.url, language);
+        await assertCriterionTypePage(page, server.url, language);
 
         const { check, verify } = labels[language];
         const testCase = await openTypePage(page, server.url, language, "test-case");
