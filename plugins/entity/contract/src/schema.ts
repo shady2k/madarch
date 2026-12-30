@@ -12,7 +12,7 @@ export const schema = {
   titleField: "title",
   summaryField: "format",
   fields: {
-    path: { type: "path" },
+    path: { type: "path", sourceFile: "single" },
     title: { type: "text" },
     format: { type: "text", nullable: true },
     specVersion: { type: "text", nullable: true },
