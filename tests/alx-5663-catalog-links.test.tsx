@@ -1,9 +1,9 @@
+import { catalogRelation as rel } from "../test-support/catalog-relation.ts";
 import { expect, test } from "bun:test";
 import { createElement, type ComponentType, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { catalogTypeHref, type CatalogEntry } from "../plugins/page/catalog/src/model.ts";
-import { parseRelations } from "../plugins/page/catalog/src/presentation.ts";
 import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
 
 type StubProps = Readonly<Record<string, unknown>>;
@@ -95,61 +95,13 @@ test("catalogTypeHref builds stable type links for enabled entries only", () => 
   expect(catalogTypeHref(undefined, makeEntry("file", "Файлы", true))).toBeUndefined();
 });
 
-test("parseRelations preserves target prefixes alongside localized labels", () => {
-  const rels = parseRelations(
-    {
-      relations: {
-        out: ["repo.contains-file"],
-        endpoints: { "repo.contains-file": [["code.repository"], ["code.file"]] },
-      },
-    },
-    new Map(),
-    undefined,
-    "repository",
-    "repository",
-    {
-      labels: new Map([
-        ["repository", "Репозитории"],
-        ["file", "Файлы"],
-      ]),
-      outByRel: new Map(),
-      inByRel: new Map(),
-    },
-  );
-  expect(rels[0]?.targetTypes).toEqual(["Файлы"]);
-  expect(rels[0]?.targets).toEqual([{ prefix: "file", label: "Файлы" }]);
-});
-
 const repoWithRelations = () =>
   makeEntry("repository", "Репозитории", true, [
-    {
-      id: "owner",
-      label: "Owner",
-      direction: "forward",
-      role: "required",
-      targetTypes: ["Каталоги"],
-      targets: [{ prefix: "directory", label: "Каталоги" }],
-    },
-    {
-      id: "contains",
-      label: "Contains",
-      direction: "forward",
-      targetTypes: ["Файлы", "Недоступный тип"],
-      targets: [
-        { prefix: "file", label: "Файлы" },
-        { prefix: "ghost", label: "Недоступный тип" },
-      ],
-    },
-    {
-      id: "deployed-in",
-      label: "Deployed in",
-      direction: "inverse",
-      targetTypes: ["Окружения", "Отключённый"],
-      targets: [
-        { prefix: "environment", label: "Окружения" },
-        { prefix: "disabled", label: "Отключённый" },
-      ],
-    },
+    rel("repository", "owner", "forward", "directory", "Owner", "Каталоги", { required: true }),
+    rel("repository", "contains", "forward", "file", "Contains", "Файлы"),
+    rel("repository", "contains", "forward", "ghost", "Contains", "Недоступный тип"),
+    rel("repository", "deployed-in", "inverse", "environment", "Deployed in", "Окружения"),
+    rel("repository", "deployed-in", "inverse", "disabled", "Deployed in", "Отключённый"),
   ]);
 
 test("CatalogTypePage renders links across all three relation columns and omits links for unavailable targets", () => {
@@ -164,9 +116,9 @@ test("CatalogTypePage renders links across all three relation columns and omits 
   const html = renderToStaticMarkup(
     createElement(CatalogTypePage, { context: makeContext(catalogPages), entry: repo, allEntries }),
   );
-  expect(html).toContain('<a href="#catalog?area=code&amp;type=directory.list">Каталоги</a>');
-  expect(html).toContain('<a href="#catalog?area=code&amp;type=file.list">Файлы</a>');
-  expect(html).toContain('<a href="#catalog?area=deploy&amp;type=environment.list">Окружения</a>');
-  expect(html).toContain('<span class="min-w-0 truncate text-ink">Недоступный тип</span>');
-  expect(html).toContain('<span class="min-w-0 truncate text-ink">Отключённый</span>');
+  expect(html).toContain('<a href="#catalog?area=code&amp;type=directory.list">Owner · Каталоги</a>');
+  expect(html).toContain('<a href="#catalog?area=code&amp;type=file.list">Contains · Файлы</a>');
+  expect(html).toContain('<a href="#catalog?area=deploy&amp;type=environment.list">Deployed in · Окружения</a>');
+  expect(html).toContain('<span class="min-w-0 break-words text-ink">Contains · Недоступный тип</span>');
+  expect(html).toContain('<span class="min-w-0 break-words text-ink">Deployed in · Отключённый</span>');
 });

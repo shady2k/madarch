@@ -1,6 +1,12 @@
 import { effectiveIdPrefix, nextIdentifier, unpackCreate, withIdentifierLock } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
-import { createRelationOps, describeCatalogSources, filterRelations, readSnapshot } from "@madarch/entity-runtime";
+import {
+  createRelationOps,
+  describeCatalogSources,
+  describeSchemaRelations,
+  filterRelations,
+  readSnapshot,
+} from "@madarch/entity-runtime";
 import {
   operationActor,
   type OperationContext,
@@ -40,6 +46,7 @@ function schemaOp(): OperationSpec {
       Promise.resolve({
         ...TASK_TYPE_RULE,
         createFields: { causeId: { type: "text", required: true } },
+        directedRelations: describeSchemaRelations(TASK_TYPE_RULE),
         catalogSources: describeCatalogSources(TASK_TYPE_RULE.sources),
       }),
   };

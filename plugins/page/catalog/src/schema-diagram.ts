@@ -1,5 +1,5 @@
 import { localization } from "@madarch/contract-i18n";
-import { record, type UiDiagramRelationGroup } from "@madarch/contract-ui";
+import { type UiDiagramRelationGroup } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { CatalogRelation } from "./presentation.ts";
 
@@ -18,6 +18,7 @@ export interface SchemaRelationLink {
   readonly direction: RelationDirection;
   readonly target: string;
   readonly label: string;
+  readonly required: boolean;
 }
 
 export interface SchemaRelationGroupTarget {
@@ -28,6 +29,7 @@ export interface SchemaRelationGroupTarget {
 
 export interface SchemaRelationGroup extends Omit<UiDiagramRelationGroup, "targets"> {
   readonly targets: readonly SchemaRelationGroupTarget[];
+  readonly required: boolean;
 }
 
 const HEADER = "erDiagram";
@@ -52,125 +54,25 @@ function kindName(kind: string): string {
   return parts[parts.length - 1] || kind;
 }
 
-function kindsOf(value: unknown): readonly string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-}
-
-function relationEndpointTargets(
-  prefix: string,
-  pair: unknown,
-): readonly { readonly direction: RelationDirection; readonly target: string }[] {
-  if (!Array.isArray(pair)) return [];
-  const fromRaw = kindsOf(pair[0]);
-  const toRaw = kindsOf(pair[1]);
-  const fromNames = fromRaw.map(kindName);
-  const toNames = toRaw.map(kindName);
-  const out: { direction: RelationDirection; target: string }[] = [];
-  if (fromNames.includes(prefix)) {
-    for (const target of toRaw) out.push({ direction: "outgoing", target });
-  }
-  if (toNames.includes(prefix)) {
-    for (const target of fromRaw) out.push({ direction: "inverse", target });
-  }
-  return out;
-}
-
-function readDirectedTarget(item: unknown, endpoint: "from" | "to") {
-  const edge = record(item);
-  const id = edge?.relation;
-  const type = edge?.[endpoint];
-  return typeof id === "string" && typeof type === "string" ? { id, type } : undefined;
-}
-
-function directedLabel(directed: Record<string, unknown>, side: RelationDirection, id: string, edge: unknown) {
-  const direction = side === "outgoing" ? "forward" : "inverse";
-  const endpoints = record(edge);
-  const label = record(directed.labels)?.[JSON.stringify([direction, id, endpoints?.from, endpoints?.to])];
-  return typeof label === "string" ? label : undefined;
-}
-
-function normalizedTargets(schema: Record<string, unknown>): readonly SchemaRelationLink[] | undefined {
-  const directed = record(schema.directedRelations);
-  if (!directed) return undefined;
-  const targets = new Map<string, SchemaRelationLink>();
-  for (const [side, endpoint] of [
-    ["outgoing", "to"],
-    ["inverse", "from"],
-  ] as const) {
-    const edges: unknown = directed[side];
-    if (!Array.isArray(edges)) continue;
-    for (const item of edges as unknown[]) {
-      const target = readDirectedTarget(item, endpoint);
-      if (!target) continue;
-      const { id, type } = target;
-      const label =
-        directedLabel(directed, side, id, item) ?? t(side === "outgoing" ? "relations-outgoing" : "relations-incoming");
-      targets.set(JSON.stringify([side, id, type]), { id, direction: side, target: type, label });
-    }
-  }
-  return [...targets.values()];
-}
-
-function endpointTargets(input: DiagramInput): readonly SchemaRelationLink[] {
-  const { prefix, schema, relations } = input;
-  const endpoints = record(record(schema.relations)?.endpoints) ?? {};
-  const labels = new Map(relations.map((rel) => [rel.id, rel.label]));
-  const ids = new Set([...Object.keys(endpoints), ...labels.keys()]);
-  const out = new Map<string, SchemaRelationLink>();
-  for (const id of ids) {
-    for (const item of relationEndpointTargets(prefix, endpoints[id])) {
-      if (targetLabel(input, item.target) === undefined) continue;
-      const fallback = t(item.direction === "outgoing" ? "relations-outgoing" : "relations-incoming");
-      out.set(JSON.stringify([item.direction, id, item.target]), {
-        id,
-        direction: item.direction,
-        target: item.target,
-        label: labels.get(id) ?? fallback,
-      });
-    }
-  }
-  return [...out.values()];
-}
-
 function relationTargets(input: DiagramInput): readonly SchemaRelationLink[] {
-  const normalized = normalizedTargets(input.schema);
-  if (normalized) return normalized.filter(({ target }) => targetLabel(input, target) !== undefined);
-  return endpointTargets(input);
-}
-
-function relationLabel(labels: ReadonlyMap<string, string>, id: string): string {
-  return quote(labels.get(id) ?? t("relations-incoming"));
-}
-
-interface DagEdgeEntry {
-  readonly id: string;
-  readonly target: string;
-  readonly style: string;
-  readonly label: string;
-}
-
-function collectDagEdges(input: DiagramInput, labels: ReadonlyMap<string, string>): readonly DagEdgeEntry[] {
-  const dependencies = record(input.schema.dag)?.dependencies;
-  if (!Array.isArray(dependencies)) return [];
-  const edges: DagEdgeEntry[] = [];
-  for (const entry of dependencies) {
-    const dependency = record(entry);
-    if (!dependency || typeof dependency.relationType !== "string") continue;
-    const id = dependency.relationType;
-    const style = dependency.requiredForFillOnly ? "o|..o{" : "||--o{";
-    const label = relationLabel(labels, id);
-    for (const target of kindsOf(dependency.targets).filter((kind) => targetLabel(input, kind) !== undefined)) {
-      edges.push({ id, target, style, label });
-    }
-  }
-  return edges;
+  return input.relations.flatMap((rel) => {
+    if (targetLabel(input, rel.target.prefix) === undefined) return [];
+    return [
+      {
+        id: rel.id,
+        direction: rel.direction === "forward" ? "outgoing" : "inverse",
+        target: rel.target.prefix,
+        label: rel.label,
+        required: rel.required,
+      },
+    ];
+  });
 }
 
 interface PartitionedRelations {
   readonly groups: readonly SchemaRelationGroup[];
   readonly ungroupedLinks: readonly SchemaRelationLink[];
   readonly selfLinks: readonly SchemaRelationLink[];
-  readonly dagEdges: readonly DagEdgeEntry[];
   readonly replaceViewport: boolean;
 }
 
@@ -188,34 +90,17 @@ function linkKey(link: SchemaRelationLink): string {
   return JSON.stringify([link.direction, link.id, link.target, link.label]);
 }
 
-function recordDagDegrees(
-  degrees: Map<string, Set<string>>,
-  candidateLinks: readonly SchemaRelationLink[],
-  dagEdges: readonly DagEdgeEntry[],
-): void {
-  const candidateTargets = new Set(
-    candidateLinks.map((link) => JSON.stringify([link.id, identifier(link.target, "related")])),
-  );
-  for (const edge of dagEdges) {
-    const targetId = identifier(edge.target, "related");
-    if (!candidateTargets.has(JSON.stringify([edge.id, targetId])))
-      recordEdgeDegree(degrees, targetId, `dag:${edge.id}`);
-  }
-}
-
 function leafBuckets(
   candidateLinks: readonly SchemaRelationLink[],
-  dagEdges: readonly DagEdgeEntry[],
 ): ReadonlyMap<string, readonly SchemaRelationLink[]> {
   const degrees = new Map<string, Set<string>>();
-  recordDagDegrees(degrees, candidateLinks, dagEdges);
   for (const link of candidateLinks) {
     recordEdgeDegree(degrees, identifier(link.target, "related"), `${link.direction}:${link.id}`);
   }
   const buckets = new Map<string, SchemaRelationLink[]>();
   for (const link of candidateLinks) {
     if ((degrees.get(identifier(link.target, "related"))?.size ?? 0) !== 1) continue;
-    const key = JSON.stringify([link.direction, link.id, link.label]);
+    const key = JSON.stringify([link.direction, link.id, link.label, link.required]);
     const list = buckets.get(key) ?? [];
     list.push(link);
     buckets.set(key, list);
@@ -234,7 +119,8 @@ function buildRelationGroup(input: DiagramInput, list: readonly SchemaRelationLi
   }
   if (uniqueByTarget.size < RELATION_GROUP_THRESHOLD) return undefined;
   return {
-    id: identifier(`${first.id}_${first.direction}_group`, "group"),
+    id: identifier(`${first.id}_${first.direction}_${first.required ? "required_" : ""}group`, "group"),
+    required: first.required,
     origin: input.label,
     relation: first.label,
     heading: t("relation-group-heading"),
@@ -243,50 +129,26 @@ function buildRelationGroup(input: DiagramInput, list: readonly SchemaRelationLi
   };
 }
 
-function dagEdgeKey(id: string, target: string): string {
-  return JSON.stringify(["inverse", id, identifier(target, "related")]);
-}
-
-function filterDagCandidates(
-  externalLinks: readonly SchemaRelationLink[],
-  dagEdges: readonly DagEdgeEntry[],
-  includeDag: boolean,
-): readonly SchemaRelationLink[] {
-  if (!includeDag) return externalLinks;
-  const includedDag = new Set(dagEdges.map((edge) => dagEdgeKey(edge.id, edge.target)));
-  return externalLinks.filter(
-    (link) => !includedDag.has(JSON.stringify([link.direction, link.id, identifier(link.target, "related")])),
-  );
-}
-
-function partitionRelations(input: DiagramInput, includeDag: boolean): PartitionedRelations {
+function partitionRelations(input: DiagramInput): PartitionedRelations {
   const entity = identifier(input.prefix, "entity");
   const allLinks = relationTargets(input);
   const selfLinks = allLinks.filter((link) => isSelfRelation(input.prefix, entity, link.target));
   const externalLinks = allLinks.filter((link) => !isSelfRelation(input.prefix, entity, link.target));
-  const labels = new Map(input.relations.map((relation) => [relation.id, relation.label]));
-  const rawDagEdges = includeDag ? collectDagEdges(input, labels) : [];
-  const candidateLinks = filterDagCandidates(externalLinks, rawDagEdges, includeDag);
 
   const groupedKeys = new Set<string>();
-  const groupedDagTargets = new Set<string>();
   const groups: SchemaRelationGroup[] = [];
-  for (const list of leafBuckets(candidateLinks, rawDagEdges).values()) {
+  for (const list of leafBuckets(externalLinks).values()) {
     const group = buildRelationGroup(input, list);
     if (!group) continue;
     for (const item of list) {
       groupedKeys.add(linkKey(item));
-      groupedDagTargets.add(JSON.stringify([item.id, identifier(item.target, "related")]));
     }
     groups.push(group);
   }
-  const dagEdges = rawDagEdges.filter(
-    (edge) => !groupedDagTargets.has(JSON.stringify([edge.id, identifier(edge.target, "related")])),
-  );
-  const ungroupedLinks = candidateLinks.filter((link) => !groupedKeys.has(linkKey(link)));
+  const ungroupedLinks = externalLinks.filter((link) => !groupedKeys.has(linkKey(link)));
   const replaceViewport =
-    input.fields.length === 0 && groups.length > 0 && ungroupedLinks.length === 0 && dagEdges.length === 0;
-  return { groups, ungroupedLinks, selfLinks, dagEdges, replaceViewport };
+    input.fields.length === 0 && groups.length > 0 && ungroupedLinks.length === 0 && selfLinks.length === 0;
+  return { groups, ungroupedLinks, selfLinks, replaceViewport };
 }
 
 function relationLines(
@@ -296,27 +158,27 @@ function relationLines(
   groupNodes: Map<string, string>,
   includeGroups: boolean,
 ): readonly string[] {
-  const dagLines = partition.dagEdges.map((edge) => {
-    const targetId = identifier(edge.target, "related");
-    targets.set(targetId, edge.target);
-    return `  ${targetId} ${edge.style} ${entity} : "${edge.label}"`;
-  });
   const groupLines = includeGroups
     ? partition.groups.map((group) => {
         groupNodes.set(group.id, groupNodeLabel(group));
+        const style = group.required ? "||--o{" : "o|..o{";
         return group.direction === "inverse"
-          ? `  ${group.id} o|..o{ ${entity} : "${quote(group.relation)}"`
-          : `  ${entity} o|..o{ ${group.id} : "${quote(group.relation)}"`;
+          ? `  ${group.id} ${style} ${entity} : "${quote(group.relation)}"`
+          : `  ${entity} ${style} ${group.id} : "${quote(group.relation)}"`;
       })
     : [];
-  const otherLines = partition.ungroupedLinks.map((link) => {
+  const otherLines = [
+    ...partition.ungroupedLinks,
+    ...partition.selfLinks.filter((link) => link.direction === "outgoing"),
+  ].map((link) => {
     const id = identifier(link.target, "related");
     targets.set(id, link.target);
+    const style = link.required ? "||--o{" : "o|..o{";
     return link.direction === "inverse"
-      ? `  ${id} o|..o{ ${entity} : "${quote(link.label)}"`
-      : `  ${entity} o|..o{ ${id} : "${quote(link.label)}"`;
+      ? `  ${id} ${style} ${entity} : "${quote(link.label)}"`
+      : `  ${entity} ${style} ${id} : "${quote(link.label)}"`;
   });
-  return [...dagLines, ...groupLines, ...otherLines];
+  return [...groupLines, ...otherLines];
 }
 
 export interface DiagramInput {
@@ -324,7 +186,6 @@ export interface DiagramInput {
   readonly label: string;
   readonly typeLabels: ReadonlyMap<string, string>;
   readonly typeFields?: ReadonlyMap<string, readonly FieldEntry[]>;
-  readonly schema: Record<string, unknown>;
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
 }
@@ -615,15 +476,15 @@ function archifyErdLayout(
 }
 
 function bundleArchifyLinks(links: readonly ArchifyLink[]): readonly ArchifyLink[] {
-  const grouped = new Map<string, { target: string; labels: Set<string>; direction?: RelationDirection }>();
+  const grouped = new Map<string, { target: string; labels: string[]; direction?: RelationDirection }>();
   for (const link of links) {
     const key = JSON.stringify([link.target, link.direction ?? "outgoing"]);
     const entry = grouped.get(key) ?? {
       target: link.target,
-      labels: new Set<string>(),
+      labels: [],
       ...(link.direction ? { direction: link.direction } : {}),
     };
-    entry.labels.add(link.label);
+    entry.labels.push(link.label);
     grouped.set(key, entry);
   }
   return [...grouped.values()].map(({ target, labels, direction }) => ({
@@ -721,39 +582,35 @@ function buildMermaidWithPartition(input: DiagramInput, partition: PartitionedRe
 
 export function schemaNodePrefixes(input: DiagramInput): ReadonlyMap<string, string> {
   const entity = identifier(input.prefix, "entity");
-  const partition = partitionRelations(input, true);
   const targets = new Map(relationTargets(input).map(({ target }) => [identifier(target, "related"), target]));
-  for (const edge of partition.dagEdges) targets.set(identifier(edge.target, "related"), edge.target);
   targets.delete(entity);
   return new Map([...targets].map(([id, target]) => [id, kindName(target)]));
 }
 
 export function buildSchemaDiagram(input: DiagramInput): string {
-  return buildMermaidWithPartition(input, partitionRelations(input, true));
+  return buildMermaidWithPartition(input, partitionRelations(input));
 }
 
 export function buildSchemaDiagramEngines(input: DiagramInput): readonly DiagramEngineSource[] {
-  const plainPartition = partitionRelations(input, false);
-  const mermaidPartition = partitionRelations(input, true);
-  const plainOverride = plainPartition.groups.length > 0 && !plainPartition.replaceViewport;
-  const mermaidOverride = mermaidPartition.groups.length > 0 && !mermaidPartition.replaceViewport;
+  const partition = partitionRelations(input);
+  const viewportOverride = partition.groups.length > 0 && !partition.replaceViewport;
   return [
     {
       id: "likec4",
       label: "LikeC4",
       format: "likec4",
-      source: buildLikeC4Schema(input, plainPartition),
-      ...(plainOverride ? { viewportSource: buildLikeC4Schema(input, plainPartition, false) } : {}),
-      ...groupMeta(plainPartition),
+      source: buildLikeC4Schema(input, partition),
+      ...(viewportOverride ? { viewportSource: buildLikeC4Schema(input, partition, false) } : {}),
+      ...groupMeta(partition),
     },
     {
       id: "mermaid",
       label: "Mermaid",
       format: "mermaid",
-      source: buildMermaidWithPartition(input, mermaidPartition),
-      ...(mermaidOverride ? { viewportSource: buildMermaidWithPartition(input, mermaidPartition, false) } : {}),
-      ...groupMeta(mermaidPartition),
+      source: buildMermaidWithPartition(input, partition),
+      ...(viewportOverride ? { viewportSource: buildMermaidWithPartition(input, partition, false) } : {}),
+      ...groupMeta(partition),
     },
-    archifyErdEngine(input, plainPartition),
+    archifyErdEngine(input, partition),
   ];
 }

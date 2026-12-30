@@ -1,3 +1,4 @@
+import { catalogRelation as rel } from "../test-support/catalog-relation.ts";
 import pullRequestPackage from "../plugins/entity/pull-request/package.json";
 import repositoryRu from "../plugins/entity/repository/locales/ru.json";
 import presetRu from "../plugins/preset/product-management/locales/ru.json";
@@ -69,15 +70,9 @@ const sampleEntry: CatalogEntry = {
     { name: "note", label: "Note", kind: "Text", rules: ["Optional"] },
   ],
   relations: [
-    { id: "constrains", label: "Constrains", direction: "forward", targetTypes: ["Rule"] },
-    { id: "hasPart", label: "Part of", direction: "inverse", targetTypes: ["Feature"] },
-    {
-      id: "transition-from",
-      label: "Transition source",
-      direction: "inverse",
-      role: "managed",
-      targetTypes: ["Transition"],
-    },
+    rel("state", "constrains", "forward", "rule", "Constrains", "Rule", { required: true }),
+    rel("state", "hasPart", "inverse", "feature", "Part of", "Feature"),
+    rel("state", "transition-from", "inverse", "transition", "Transition source", "Transition", { managed: true }),
   ],
   schemaDiagram: "erDiagram\n  state { text name }",
 };
@@ -100,6 +95,7 @@ function catalogRegistry(): Record<string, StubComponent> {
         items.map((item) => createElement("div", { key: item.id }, `${item.label}:${item.value}`)),
       );
     },
+    "ui.card": (p) => createElement("div", null, p.content as ReactNode),
     "ui.badge": BadgeStub,
     "ui.button": ButtonStub,
     "ui.tabs": (p) => {
@@ -146,16 +142,16 @@ const engines = [
 
 test("groupRelations splits required owner, outgoing references, and incoming references", () => {
   const groups = groupRelations([
-    { id: "blocks", label: "Blocks", direction: "forward" },
-    { id: "owner", label: "Owner", direction: "forward", role: "required" },
-    { id: "depends", label: "Depends on", direction: "inverse" },
-    { id: "transition-from", label: "From state", direction: "inverse", role: "managed" },
-    { id: "parent-key", label: "Parent", direction: "inverse", role: "key-only" },
+    rel("state", "blocks", "forward", "other", "Blocks"),
+    rel("state", "owner", "forward", "other", "Owner", "Other", { required: true }),
+    rel("state", "depends", "inverse", "other", "Depends on"),
+    rel("state", "transition-from", "inverse", "other", "From state", "Other", { managed: true }),
+    rel("state", "parent-key", "inverse", "other", "Parent", "Other", { keyOnly: true }),
   ]);
   expect(groups.map((g) => g.id)).toEqual(["required", "outgoing", "incoming"]);
-  expect(groups[0]?.items.map((r) => r.label)).toEqual(["Owner", "From state", "Parent"]);
+  expect(groups[0]?.items.map((r) => r.label)).toEqual(["Owner"]);
   expect(groups[1]?.items.map((r) => r.label)).toEqual(["Blocks"]);
-  expect(groups[2]?.items.map((r) => r.label)).toEqual(["Depends on"]);
+  expect(groups[2]?.items.map((r) => r.label)).toEqual(["Depends on", "From state", "Parent"]);
 });
 
 test("CatalogTypePage renders type passport, 3 relation groups, and rules column", () => {
@@ -171,7 +167,7 @@ test("CatalogTypePage renders type passport, 3 relation groups, and rules column
   expect(html).toContain("min-[741px]:grid-cols-3");
   expect(html).not.toContain("grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_minmax(0,0.8fr)]");
   expect(html).toContain("Transition");
-  expect(html).not.toContain("Transition source");
+  expect(html).toContain("Transition source · Transition");
   expect(html).toContain('data-cols="label,kind,rules,purpose"');
   expect(html).toContain('data-title-style="sans"');
   expect(html).toContain('data-section="System context and relations"');
@@ -185,7 +181,7 @@ test("CatalogTypePage caps long relation columns and renders toggle button", () 
   const targetTypes = Array.from({ length: 12 }, (_, idx) => `Type ${String(idx + 1)}`);
   const entry: CatalogEntry = {
     ...sampleEntry,
-    relations: [{ id: "links", label: "Links", direction: "forward", targetTypes }],
+    relations: targetTypes.map((target) => rel("state", "links", "forward", target, "Links")),
   };
   const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry }));
   expect(html).toContain("Type 5");
@@ -310,46 +306,20 @@ test("DiagramFrame renders code pane and error recovery pane", () => {
   expect(errorHtml).toContain('data-testid="diagram-switch-engine"');
 });
 
-test("CatalogTypePage shows connected type labels in relation groups when targetTypes are provided", () => {
+test("CatalogTypePage shows both predicates for the same related type", () => {
   const context = makeContext(catalogRegistry());
-  const entryWithTypes: CatalogEntry = {
+  const entry: CatalogEntry = {
     ...sampleEntry,
     relations: [
-      {
-        id: "doc.use-case-system",
-        label: "Belongs to system",
-        direction: "forward",
-        role: "required",
-        targetTypes: ["Программная система"],
-      },
-      { id: "hasPart", label: "Has part", direction: "forward", targetTypes: ["Требование", "Участник"] },
-      { id: "refines", label: "Refines", direction: "forward", targetTypes: ["Требование"] },
-      { id: "documents", label: "Documents", direction: "inverse", targetTypes: ["Спецификация"] },
+      rel("state", "hasPart", "forward", "requirement", "Has part", "Требование"),
+      rel("state", "refines", "forward", "requirement", "Refines", "Требование"),
+      rel("state", "documents", "inverse", "specification", "Documents", "Спецификация"),
     ],
   };
-  const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry: entryWithTypes }));
-  expect(html).toContain("Программная система");
-  expect(html).toContain("Требование");
-  expect(html).toContain("Участник");
-  expect(html).toContain("Спецификация");
-  expect(html).not.toContain("Has part");
-  expect(html).not.toContain("Refines");
-});
-
-test("CatalogTypePage omits relations without resolved targetTypes instead of falling back to relation labels", () => {
-  const context = makeContext(catalogRegistry());
-  const entryWithFallback: CatalogEntry = {
-    ...sampleEntry,
-    relations: [
-      { id: "parent", label: "Родитель", direction: "forward" },
-      { id: "parent", label: "Входящая: Родитель", direction: "inverse" },
-      { id: "blocks", label: "Блокирует", direction: "forward", targetTypes: ["Задача"] },
-    ],
-  };
-  const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry: entryWithFallback }));
-  expect(html).toContain("Задача");
-  expect(html).not.toContain("Родитель");
-  expect(html).not.toContain("Входящая: Родитель");
+  const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry }));
+  expect(html).toContain("Has part · Требование");
+  expect(html).toContain("Refines · Требование");
+  expect(html).toContain("Documents · Спецификация");
 });
 
 test("DiagramFrame omits inline error notice when ui.toast is available and keeps raw details collapsible", () => {
@@ -403,15 +373,11 @@ test("buildSchemaDiagramEngines generates real LikeC4, Mermaid, and Archify sour
     prefix: "state",
     label: "States",
     typeLabels: new Map([["rule", "Rules"]]),
-    schema: {
-      fieldRules: { name: { type: "text" }, count: { type: "number" } },
-      relations: { endpoints: { constrains: [["entity.state"], ["entity.rule"]] } },
-    },
     fields: [
       { name: "name", label: "Name", kind: "Text" },
       { name: "count", label: "Count", kind: "Number" },
     ],
-    relations: [{ id: "constrains", label: "Constrains", direction: "forward" }],
+    relations: [rel("state", "constrains", "forward", "entity.rule", "Constrains")],
   });
   expect(result.map((e) => e.id)).toEqual(["likec4", "mermaid", "archify"]);
   expect(result[0]?.source).toContain("element entity");
@@ -428,19 +394,10 @@ test("buildSchemaDiagramEngines omits self-relationships from Archify ERD output
     prefix: "state",
     label: "States",
     typeLabels: new Map([["rule", "Rules"]]),
-    schema: {
-      fieldRules: { name: { type: "text" } },
-      relations: {
-        endpoints: {
-          constrains: [["entity.state"], ["entity.rule"]],
-          supersedes: [["entity.state"], ["entity.state"]],
-        },
-      },
-    },
     fields: [{ name: "name", label: "Name", kind: "Text" }],
     relations: [
-      { id: "constrains", label: "Constrains", direction: "forward" },
-      { id: "supersedes", label: "Supersedes", direction: "forward" },
+      rel("state", "constrains", "forward", "entity.rule", "Constrains"),
+      rel("state", "supersedes", "forward", "entity.state", "Supersedes"),
     ],
   });
   const archify = JSON.parse(result[2]?.source ?? "{}") as { relationships?: { from: string; to: string }[] };
@@ -526,12 +483,8 @@ test("CatalogTypePage passes multi-engine schemaDiagrams to DiagramFrame", () =>
     prefix: "state",
     label: "States",
     typeLabels: new Map([["rule", "Rules"]]),
-    schema: {
-      fieldRules: { name: { type: "text" } },
-      relations: { endpoints: { constrains: [["entity.state"], ["entity.rule"]] } },
-    },
     fields: [{ name: "name", label: "Name", kind: "Text" }],
-    relations: [{ id: "constrains", label: "Constrains", direction: "forward" }],
+    relations: [rel("state", "constrains", "forward", "entity.rule", "Constrains")],
   });
   const captured: { props?: StubProps | undefined } = {};
   const registry = catalogRegistry();
@@ -596,9 +549,8 @@ for (const [label, target, relation, field, kind] of [
       prefix: "decision",
       label: label,
       typeLabels: new Map([["milestone", target]]),
-      schema: { relations: { endpoints: { applies_to: [["entity.decision"], ["entity.milestone"]] } } },
       fields: [{ name: "decision_reason", label: field, kind: kind }],
-      relations: [{ id: "applies_to", label: relation, direction: "forward" }],
+      relations: [rel("decision", "applies_to", "forward", "entity.milestone", relation)],
     });
     for (const diagram of diagrams) {
       for (const value of [label, target, relation, field, kind]) expect(diagram.source).toContain(value);
@@ -632,9 +584,8 @@ test("Schema diagram resolves disabled target plugin labels across Archify, Merm
     prefix: "use-case",
     label: "Сценарии использования",
     typeLabels: new Map([["feature", "Фича"]]),
-    schema: { relations: { endpoints: { implements: [["feature"], ["use-case"]] } } },
     fields: [{ name: "name", label: "Название", kind: "Текст" }],
-    relations: [{ id: "implements", label: "Реализуется", direction: "inverse" }],
+    relations: [rel("use-case", "implements", "inverse", "feature", "Реализуется")],
   });
   for (const diagram of diagrams) {
     expect(diagram.source).toContain("Фича");
@@ -655,17 +606,11 @@ test("repository schema shows only public targets with Russian labels across eng
     prefix: "repository",
     label: "Репозитории",
     typeLabels: new Map([["pull-request", pullRequestRu.menu]]),
-    schema: {
-      directedRelations: {
-        outgoing: [{ relation: "code.contains", from: "repository", to: "gitlink" }],
-        inverse: [{ relation: "pr-repository", from: "pull-request", to: "repository" }],
-        labels: {
-          '["inverse","pr-repository","pull-request","repository"]': pullRequestRu["rel-pr-repository:inverse"],
-        },
-      },
-    },
     fields: [],
-    relations: [],
+    relations: [
+      rel("repository", "code.contains", "forward", "gitlink", "Contains"),
+      rel("repository", "pr-repository", "inverse", "pull-request", pullRequestRu["rel-pr-repository:inverse"]),
+    ],
   });
   for (const diagram of diagrams) {
     expect(diagram.source).toContain("Запрос на слияние");

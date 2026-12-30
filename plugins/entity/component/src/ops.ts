@@ -1,7 +1,12 @@
 import { isEntity } from "./store.ts";
 import { buildNodeListQuery, readNodePage, readOrderedList, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
-import { createRelationOps, describeCatalogSources, filterRelations } from "@madarch/entity-runtime";
+import {
+  createRelationOps,
+  describeCatalogSources,
+  describeSchemaRelations,
+  filterRelations,
+} from "@madarch/entity-runtime";
 import { componentId, createOp } from "./fill-ops.ts";
 import {
   operationActor,
@@ -62,7 +67,11 @@ function componentRead(
 }
 function schemaOp(): OperationSpec {
   return componentRead("schema", "Return the component entity type descriptor", emptySchema, () =>
-    Promise.resolve({ ...COMPONENT_TYPE_RULE, catalogSources: describeCatalogSources(COMPONENT_TYPE_RULE.sources) }),
+    Promise.resolve({
+      ...COMPONENT_TYPE_RULE,
+      directedRelations: describeSchemaRelations(COMPONENT_TYPE_RULE),
+      catalogSources: describeCatalogSources(COMPONENT_TYPE_RULE.sources),
+    }),
   );
 }
 function resolveOp(rt: EntityRuntime): OperationSpec {

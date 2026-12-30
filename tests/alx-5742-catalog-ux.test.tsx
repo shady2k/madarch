@@ -1,3 +1,4 @@
+import { catalogRelation as rel } from "../test-support/catalog-relation.ts";
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -187,8 +188,8 @@ test("Archify ERD renders high-fan-in entity schemas without marker-capacity err
     typeLabels.set(name, label);
     schemas.set(name, { schema: mod.schema, ru, label });
   }
-  const outgoing = new Map<string, Record<string, string>[]>();
-  const inverse = new Map<string, Record<string, string>[]>();
+  const outgoing = new Map<string, { relation: string; from: string; to: string }[]>();
+  const inverse = new Map<string, { relation: string; from: string; to: string }[]>();
   for (const { schema } of schemas.values()) {
     const endpoints = (schema.relations as { endpoints?: Record<string, unknown> } | undefined)?.endpoints ?? {};
     for (const [relation, pair] of Object.entries(endpoints)) {
@@ -213,16 +214,11 @@ test("Archify ERD renders high-fan-in entity schemas without marker-capacity err
       prefix: name,
       label: entryData.label,
       typeLabels,
-      schema: {
-        ...entryData.schema,
-        directedRelations: {
-          outgoing: outgoing.get(name) ?? [],
-          inverse: inverse.get(name) ?? [],
-          labels: {},
-        },
-      },
       fields,
-      relations: [],
+      relations: [
+        ...(outgoing.get(name) ?? []).map(({ relation, to }) => rel(name, relation, "forward", to, relation)),
+        ...(inverse.get(name) ?? []).map(({ relation, from }) => rel(name, relation, "inverse", from, relation)),
+      ],
     });
     const archify = engines.find((e) => e.id === "archify")!;
     const hasSelf =
@@ -324,22 +320,12 @@ test("Archify ERD handles 3+ parallel relationships to a 0-field target without 
     prefix: "requirement",
     label: "Требования",
     typeLabels: new Map([["task", "Задачи"]]),
-    schema: {
-      directedRelations: {
-        outgoing: [
-          { relation: "verifies", from: "requirement", to: "task" },
-          { relation: "affects", from: "requirement", to: "task" },
-        ],
-        inverse: [{ relation: "implements", from: "task", to: "requirement" }],
-        labels: {
-          [JSON.stringify(["forward", "verifies", "requirement", "task"])]: "Проверяет",
-          [JSON.stringify(["forward", "affects", "requirement", "task"])]: "Влияет на",
-          [JSON.stringify(["inverse", "implements", "task", "requirement"])]: "Реализовано",
-        },
-      },
-    },
     fields: ["f1", "f2", "f3", "f4", "f5"].map((k) => ({ name: k, label: k, kind: "Текст" })),
-    relations: [],
+    relations: [
+      rel("requirement", "verifies", "forward", "task", "verifies"),
+      rel("requirement", "affects", "forward", "task", "affects"),
+      rel("requirement", "implements", "inverse", "task", "implements"),
+    ],
   });
   const archify = engines.find((e) => e.id === "archify")!;
   const rendered = await renderArchifyDocument(JSON.parse(archify.source) as Record<string, unknown>);
@@ -352,19 +338,12 @@ test("Archify ERD bundles 16 parallel relationships to a 0-field target without 
     from: "requirement",
     to: "task",
   }));
-  const labels = Object.fromEntries(
-    outgoing.map((edge) => [
-      JSON.stringify(["forward", edge.relation, "requirement", "task"]),
-      `Связь ${edge.relation}`,
-    ]),
-  );
   const engines = buildSchemaDiagramEngines({
     prefix: "requirement",
     label: "Требования",
     typeLabels: new Map([["task", "Задачи"]]),
-    schema: { directedRelations: { outgoing, inverse: [], labels } },
     fields: ["f1", "f2", "f3", "f4", "f5"].map((k) => ({ name: k, label: k, kind: "Текст" })),
-    relations: [],
+    relations: outgoing.map(({ relation, from, to }) => rel(from, relation, "forward", to, `Связь ${relation}`)),
   });
   const archify = engines.find((e) => e.id === "archify")!;
   const doc = JSON.parse(archify.source) as { relationships: unknown[] };

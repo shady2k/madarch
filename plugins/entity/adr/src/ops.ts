@@ -10,7 +10,12 @@ import {
   withPage,
 } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
-import { createRelationOps, describeCatalogSources, filterRelations } from "@madarch/entity-runtime";
+import {
+  createRelationOps,
+  describeCatalogSources,
+  describeSchemaRelations,
+  filterRelations,
+} from "@madarch/entity-runtime";
 import {
   operationActor,
   type OperationContext,
@@ -46,7 +51,12 @@ const schemaOp = (): OperationSpec => ({
   permission: "adr.read",
   inputSchema: emptySchema,
   mode: "read",
-  handler: () => Promise.resolve({ ...ADR_TYPE_RULE, catalogSources: describeCatalogSources(ADR_TYPE_RULE.sources) }),
+  handler: () =>
+    Promise.resolve({
+      ...ADR_TYPE_RULE,
+      directedRelations: describeSchemaRelations(ADR_TYPE_RULE),
+      catalogSources: describeCatalogSources(ADR_TYPE_RULE.sources),
+    }),
 });
 const getOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.get",

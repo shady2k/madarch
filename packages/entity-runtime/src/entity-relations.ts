@@ -13,6 +13,7 @@ export interface RelationDeclaration {
     readonly relation?: string | undefined;
     readonly targets: readonly string[];
     readonly fillOnly?: boolean;
+    readonly side?: "from" | "to";
   }[];
   readonly endpoints?: Readonly<Record<string, { readonly from: readonly string[]; readonly to: readonly string[] }>>;
 }
@@ -32,7 +33,8 @@ function* declaredRelations(item: RelationDeclaration): Iterable<DirectedRelatio
   for (const parent of item.parents) {
     const kind = parent.fillOnly ? "fill-only" : parent.targets.length > 1 ? "one-of" : "owner/manual";
     for (const to of parent.targets) {
-      yield { from: item.kind, to, relation: parent.relation, class: kind };
+      const endpoints = parent.side === "to" ? { from: to, to: item.kind } : { from: item.kind, to };
+      yield { ...endpoints, relation: parent.relation, class: kind };
     }
   }
   for (const { relation, to, labels } of item.exact ?? []) {

@@ -1,6 +1,11 @@
 import { buildNodeListQuery, readNodePage, readOrderedList, unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
-import { createRelationOps, describeCatalogSources, filterRelations } from "@madarch/entity-runtime";
+import {
+  createRelationOps,
+  describeCatalogSources,
+  describeSchemaRelations,
+  filterRelations,
+} from "@madarch/entity-runtime";
 import {
   operationActor,
   type OperationContext,
@@ -36,7 +41,11 @@ function schemaOp(): OperationSpec {
     inputSchema: emptySchema,
     mode: "read",
     handler: () =>
-      Promise.resolve({ ...DIAGRAM_TYPE_RULE, catalogSources: describeCatalogSources(DIAGRAM_TYPE_RULE.sources) }),
+      Promise.resolve({
+        ...DIAGRAM_TYPE_RULE,
+        directedRelations: describeSchemaRelations(DIAGRAM_TYPE_RULE),
+        catalogSources: describeCatalogSources(DIAGRAM_TYPE_RULE.sources),
+      }),
   };
 }
 function getOp(rt: EntityRuntime): OperationSpec {

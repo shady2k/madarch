@@ -412,34 +412,43 @@ export function describeDependencies(s: Pick<EntitySchema, "keyEdge" | "relation
 }
 type RelationSchema = Pick<EntitySchema, "prefix" | "relations" | "keyEdge">;
 
-function relationDeclaration(s: RelationSchema) {
+function relationDeclaration(s: RelationSchema, graphDirection = false) {
   const endpoints = Object.fromEntries(
     Object.entries(s.relations.endpoints ?? {}).map(([name, [from, to]]) => [name, { from, to }]),
   );
+  const key = s.keyEdge;
+  // describeDependencies places the key dependency first when it contributes one.
+  const reverseKey = graphDirection && key?.side === "to" && (!key.optional || key.requiredForFill);
   return {
     kind: s.prefix,
     endpoints,
     ...(s.relations.exact && { exact: s.relations.exact }),
-    parents: describeDependencies(s).dependencies.map(({ relationType, targets, requiredForFillOnly }) => ({
+    parents: describeDependencies(s).dependencies.map(({ relationType, targets, requiredForFillOnly }, index) => ({
       relation: relationType,
       targets,
       fillOnly: requiredForFillOnly,
+      ...(reverseKey && index === 0 ? { side: "to" as const } : {}),
     })),
   };
 }
 
 export function describeRelationIndex(schemas: readonly RelationSchema[]) {
-  return normalizeEntityRelations(schemas.map(relationDeclaration));
+  return normalizeEntityRelations(schemas.map((schema) => relationDeclaration(schema)));
+}
+
+/** Graph direction for type pages. Dependency planning has its own child-to-parent direction. */
+export function describeSchemaRelations(s: RelationSchema) {
+  const { outgoing, inverse } = normalizeEntityRelations([relationDeclaration(s, true)]);
+  return { outgoing: outgoing.get(s.prefix) ?? [], inverse: inverse.get(s.prefix) ?? [] };
 }
 
 export const schemaView = (s: EntitySchema) => {
   const dag = describeDependencies(s);
-  const { outgoing, inverse } = describeRelationIndex([s]);
   return Object.freeze({
     ...structuredClone(s),
     catalogSources: describeCatalogSources(s.sources),
     dag,
-    directedRelations: { outgoing: outgoing.get(s.prefix) ?? [], inverse: inverse.get(s.prefix) ?? [] },
+    directedRelations: describeSchemaRelations(s),
     baseAttributes: entityBaseAttributes,
     individualAttributes: Object.keys(s.fields).filter(
       (name) => name !== s.titleField && name !== s.summaryField && !(s.idPrefix && name === "identifier"),

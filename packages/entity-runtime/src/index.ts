@@ -159,7 +159,7 @@ export function loadDomainPack(artifact: CompiledDomainPackArtifact): LoadedDoma
   return loadDomainPackWith(artifact, defineEntity);
 }
 
-export { describeDependencies, describeRelationIndex } from "./schema.ts";
+export { describeDependencies, describeRelationIndex, describeSchemaRelations } from "./schema.ts";
 export {
   isEntityPublished,
   resolveGroundingPolicy,
