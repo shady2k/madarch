@@ -449,14 +449,21 @@ function quoteGroundWrite(via: string, statement: string) {
     },
   };
 }
-async function quoteProofWrites(via: string, text: string, statement: string) {
+const quoteExamples = {
+  en: { report: "  Let me save drafts.  ", interpretation: "The operator can save the draft." },
+  ru: { report: "  Дайте мне сохранять черновики.  ", interpretation: "Оператор может сохранить черновик." },
+} as const;
+type QuoteLanguage = keyof typeof quoteExamples;
+
+async function quoteProofWrites(via: string, language: QuoteLanguage, statement: string) {
+  const { report, interpretation: text } = quoteExamples[language];
   return [
     {
       operation: "quote.create",
       label: "quote",
       input: {
         requestId: `${via}-quote`,
-        text: "  Let me save drafts.  ",
+        text: report,
         author: "Owner",
         context: "2026-12-30 interview",
       },
@@ -470,7 +477,7 @@ async function quoteProofWrites(via: string, text: string, statement: string) {
         page: "requirements",
         order: 0,
         text,
-        language: "en",
+        language,
         author: "agent",
         authorKind: "agent",
         availability: "available",
@@ -485,19 +492,18 @@ async function quoteProofWrites(via: string, text: string, statement: string) {
   ];
 }
 
-async function quoteBatch(via: "cli" | "mcp") {
-  const text = "The operator can save the draft.";
+async function quoteBatch(via: "cli" | "mcp", language: QuoteLanguage) {
   const statement = "@local:interpretation:statement";
   const requirement = "@local:requirement:requirement";
   return [
-    ...(await quoteProofWrites(via, text, statement)),
+    ...(await quoteProofWrites(via, language, statement)),
     {
       operation: "requirement.create",
       label: "requirement",
       input: {
         requestId: `${via}-requirement`,
         identifier: via === "cli" ? "FR-001" : "FR-002",
-        statement: text,
+        statement: quoteExamples[language].interpretation,
         status: "draft",
         evidence: statement,
       },
@@ -515,9 +521,15 @@ async function quoteBatch(via: "cli" | "mcp") {
   ];
 }
 
-async function assertQuoteDraft(g: Graph, ops: Operations, revision: string, via: "cli" | "mcp") {
+async function assertQuoteDraft(
+  g: Graph,
+  ops: Operations,
+  revision: string,
+  via: "cli" | "mcp",
+  language: QuoteLanguage,
+) {
   const client = makeClient(ops, revision, via);
-  const writes = await quoteBatch(via);
+  const writes = await quoteBatch(via, language);
   const res = (await runViaAdapter(client, via, "graph.apply-evidence", { writes })) as BatchView & {
     entities?: Record<string, { id: string; href: string }>;
   };
@@ -527,12 +539,13 @@ async function assertQuoteDraft(g: Graph, ops: Operations, revision: string, via
   assert.ok(card && quote);
   assert.equal(card.href, `#object/doc.requirement/${card.id}`);
   const read = (await runViaAdapter(client, via, "quote.get", { id: quote.id })) as { entity: Record<string, unknown> };
-  assert.equal(read.entity["text"], "  Let me save drafts.  ");
+  assert.equal(read.entity["text"], quoteExamples[language].report);
   assert.equal(read.entity["captureVia"], via);
   assert.equal(read.entity["reportedBy"], `grant-${via}`);
   const view = (await runViaAdapter(client, via, "requirement.get", { id: card.id })) as {
     entity: Record<string, unknown>;
   };
+  assert.equal(view.entity["status"], "draft");
   const proof = res.entities?.["interpretation"];
   assert.ok(proof);
   await assertQuoteActivation(g, client, revision, via, view.entity, card.id, proof.id, read.entity);
@@ -617,6 +630,7 @@ async function assertActiveWithProposedQuote(client: Operations, via: "cli" | "m
   };
   assert.equal(proof.entity["acceptance"], "proposed");
   assert.equal(proof.entity["authorKind"], "agent");
+  assert.equal(proof.entity["support"], "unverified");
   const active = (await runViaAdapter(client, via, "requirement.get", { id: cardId })) as {
     entity: Record<string, unknown>;
   };
@@ -640,20 +654,23 @@ async function runClientKernel() {
   }
 }
 
-void it("records and activates quote-backed requirements through CLI and MCP using the app policies", async () => {
-  const host = createTestHost("owner", scope.graphId, clientPermissions);
-  const kernel = buildClientKernel(host, createGraph(allowsEntityRelation, entityReferencePolicy));
-  await kernel.start();
-  try {
-    await kernel.use(graph, (g) =>
-      kernel.use(operations, async (ops) => {
-        for (const via of ["cli", "mcp"] as const) await assertQuoteDraft(g, ops, host.current().revision, via);
-      }),
-    );
-  } finally {
-    await kernel.stop();
-  }
-});
+for (const language of ["en", "ru"] as const) {
+  void it(`records and activates quote-backed requirements (${language}) through CLI and MCP`, async () => {
+    const host = createTestHost("owner", scope.graphId, clientPermissions);
+    const kernel = buildClientKernel(host, createGraph(allowsEntityRelation, entityReferencePolicy));
+    await kernel.start();
+    try {
+      await kernel.use(graph, (g) =>
+        kernel.use(operations, async (ops) => {
+          for (const via of ["cli", "mcp"] as const)
+            await assertQuoteDraft(g, ops, host.current().revision, via, language);
+        }),
+      );
+    } finally {
+      await kernel.stop();
+    }
+  });
+}
 
 void describe("ALX-5677 rollback diagnostics and agent-guide", () => {
   void it("documents graph.apply-evidence, step order, statement reuse, and valid example in agent-guide", () => {
