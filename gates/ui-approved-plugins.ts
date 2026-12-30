@@ -31,6 +31,7 @@ export const APPROVED_UI_PLUGINS: Readonly<Record<string, readonly string[]>> = 
   "plugins/ui/schema-view": ["ui.schema-view"],
   "plugins/ui/type-definition": ["ui.type-definition"],
   "plugins/ui/type-catalog": ["ui.type-catalog"],
+  "plugins/ui/type-authoring-guide": ["ui.type-authoring-guide"],
   "plugins/ui/confirmation-panel": ["ui.confirmation-panel"],
   "plugins/ui/date-time-field": ["ui.date-time-field"],
   "plugins/ui/date-time-panel": ["ui.date-time-panel"],

@@ -1298,6 +1298,13 @@
       "sourcePath": null,
       "description": "События пространства. Лента по дням с поиском, отбором по типу, подробностями и переходом к записям. Данные примера передаются через model.",
       "revision": 1
+    },
+    {
+      "id": "ciu5a0ahnl",
+      "name": "TypeAuthoringGuide",
+      "sourcePath": "plugins/ui/type-authoring-guide/src/browser.tsx",
+      "description": "Карточка типа в каталоге. Подсказки по полям, типичные ошибки, пример и библиография.",
+      "revision": 4
     }
   ]
 }

@@ -273,6 +273,7 @@
         "@madarch/plugin-ui-toggle": "workspace:*",
         "@madarch/plugin-ui-tooltip": "workspace:*",
         "@madarch/plugin-ui-trace-tree": "workspace:*",
+        "@madarch/plugin-ui-type-authoring-guide": "workspace:*",
         "@madarch/plugin-ui-type-catalog": "workspace:*",
         "@madarch/plugin-ui-type-definition": "workspace:*",
         "@madarch/plugin-ui-typography": "workspace:*",
@@ -2382,6 +2383,15 @@
     },
     "plugins/ui/trace-tree": {
       "name": "@madarch/plugin-ui-trace-tree",
+      "version": "0.1.0",
+      "dependencies": {
+        "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-ui": "workspace:*",
+        "react": "19.3.0",
+      },
+    },
+    "plugins/ui/type-authoring-guide": {
+      "name": "@madarch/plugin-ui-type-authoring-guide",
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",

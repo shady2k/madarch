@@ -514,6 +514,13 @@
       "status": "synced"
     },
     {
+      "plugin": "type-authoring-guide",
+      "doopComponentId": "ciu5a0ahnl",
+      "approvedRevision": "4",
+      "sourcePath": "plugins/ui/type-authoring-guide",
+      "status": "synced"
+    },
+    {
       "plugin": "type-catalog",
       "doopComponentId": "cjhi7ga605",
       "approvedRevision": "8",
