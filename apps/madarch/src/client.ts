@@ -1,6 +1,8 @@
 import { runCli } from "@madarch/plugin-cli";
 import {
   PublicOperationError,
+  isWriteVersionConflict,
+  operationLocale,
   readOperationErrorCode,
   readOperationValidationIssues,
   type OperationDescriptor,
@@ -92,11 +94,14 @@ function parsePairingFrame(frame: string) {
   return undefined;
 }
 
+const cliLocale = () => operationLocale(process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "");
+
 function client(explicit?: string, adapter: Adapter = "cli") {
   let connection: ReturnType<typeof target> | undefined;
   async function request(path: string, init?: RequestInit) {
     const { origin, token } = await (connection ??= target(explicit, adapter));
     const headers = new Headers(init?.headers);
+    headers.set("accept-language", cliLocale());
     if (path !== "/health" && !token)
       throw new Error(
         adapter === "mcp"
@@ -105,7 +110,7 @@ function client(explicit?: string, adapter: Adapter = "cli") {
       );
     if (token) headers.set("authorization", `Bearer ${token}`);
     const res = await fetchApi(origin, path, { ...init, headers });
-    return await checked(res);
+    return await checked(res, path.startsWith("/api/operations/invoke?"));
   }
   const list = async () =>
     (await (await request("/api/operations?include=descriptors")).json()) as OperationDescriptor[];
@@ -128,22 +133,23 @@ function client(explicit?: string, adapter: Adapter = "cli") {
 }
 
 export async function runClient(args: readonly string[]) {
-  const result = await runCli(args, { client, connect, mcp: (url) => runMcpApp(client(url, "mcp")) });
+  const result = await runCli(args, {
+    locale: cliLocale(),
+    client,
+    connect,
+    mcp: (url) => runMcpApp(client(url, "mcp")),
+  });
   if (result.output !== undefined)
     console.log(result.format === "text" ? result.output : JSON.stringify(result.output));
   process.exitCode = result.exitCode;
 }
 
 async function throwResponseError(res: Response): Promise<never> {
-  if (res.status === 422) {
-    const body: unknown = await res.json().catch(() => undefined);
-    const code = readOperationErrorCode(body);
-    const issues = code === "validation" ? readOperationValidationIssues(body) : undefined;
-    if (code) throw new PublicOperationError(code, undefined, issues);
-  }
   if (res.status !== 404) {
-    const body: unknown = await res.json().catch(() => null);
+    const body: unknown = await res.json().catch(() => undefined);
+    const code = res.status === 422 ? readOperationErrorCode(body) : undefined;
     const issues = readOperationValidationIssues(body);
+    if (code) throw new PublicOperationError(code, undefined, code === "validation" ? issues : undefined);
     if (issues?.length) {
       const summaries = [...new Set(issues.map((issue) => issue.message))].join("; ");
       throw Object.assign(new Error(`Invalid input: ${summaries}`), { issues });
@@ -152,7 +158,14 @@ async function throwResponseError(res: Response): Promise<never> {
   throw new Error(res.status === 404 ? "Operation not found" : "Operation failed");
 }
 
-async function checked(res: Response) {
+async function checked(res: Response, invoking: boolean) {
+  if (invoking && res.status === 409) {
+    const body = (await res
+      .clone()
+      .json()
+      .catch(() => undefined)) as { value?: unknown } | undefined;
+    if (isWriteVersionConflict(body?.value)) return res;
+  }
   if (res.status === 401) throw new Error("Connection required. Run madarch connect.");
   if (!res.ok) await throwResponseError(res);
   return res;

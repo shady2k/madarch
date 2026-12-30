@@ -1,3 +1,4 @@
+import { PublicOperationError } from "@madarch/contract-operations";
 import { operationActor } from "@madarch/contract-operations";
 import type { Edge, Node } from "@madarch/entity-runtime";
 import { availability } from "./schema.ts";
@@ -8,7 +9,7 @@ const optional = (v: unknown) => (v === undefined ? undefined : string(v));
 function input(i: Data) {
   const status = optional(i["availability"]);
   if (status !== undefined && !availability.values.some((option) => option === status))
-    throw new Error("Invalid availability");
+    throw new PublicOperationError("statement_availability_invalid");
   return {
     source: string(i["sourceId"]),
     requestId: string(i["requestId"]),

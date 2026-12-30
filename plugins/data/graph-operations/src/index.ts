@@ -16,7 +16,10 @@ import {
 } from "@madarch/contract-graph";
 import {
   operationWriteTransaction,
+  PublicOperationError,
   readOperationErrorCode,
+  readOperationValidationIssues,
+  type OperationValidationIssue,
   type OperationContext,
   type OperationProvider,
   type OperationSpec,
@@ -244,20 +247,31 @@ const buildApplyOp = (rt: OpRuntime, applySchema: ReturnType<typeof makeApplySch
   });
 type EvidenceWrite = { operation: string; input: unknown; label?: string };
 type EvidenceBatch = { writes: readonly EvidenceWrite[] };
-type EvidenceFailure = { code: string; reason?: ApplyOutcome["reason"]; gaps?: ApplyOutcome["gaps"] };
+type EvidenceFailure = {
+  code: string;
+  reason?: ApplyOutcome["reason"];
+  gaps?: ApplyOutcome["gaps"];
+  conflict?: ApplyOutcome["conflict"];
+  issues?: readonly OperationValidationIssue[];
+};
 type EvidenceWriteResult = { failure: EvidenceFailure } | { entity: ReturnType<typeof writtenEntity> };
+function evidenceRollback(code: string, result?: ApplyOutcome): EvidenceFailure {
+  const { reason, gaps, conflict } = result ?? {};
+  return { code, ...(reason && { reason }), ...(gaps && { gaps }), ...(conflict && { conflict }) };
+}
 function evidenceWriteResult(result: unknown, label: string | undefined, owner: string): EvidenceWriteResult {
   const { outcome } = extractOutcome(result);
-  const { reason, gaps } = (result as ApplyOutcome | undefined) ?? {};
-  if (outcome !== "committed") return { failure: { code: outcome, ...(reason && { reason }), ...(gaps && { gaps }) } };
+  if (outcome !== "committed") return { failure: evidenceRollback(outcome, result as ApplyOutcome | undefined) };
   if (label === undefined) return { entity: undefined };
   const entity = writtenEntity(result);
   return entity?.entityType === owner ? { entity } : { failure: { code: "local_label_requires_entity" } };
 }
 
-function evidenceFailureCode(error: unknown): string {
-  if (error instanceof EvidenceReferenceError) return error.code;
-  return readOperationErrorCode(error) ?? "operation_failed";
+function evidenceFailure(error: unknown): EvidenceFailure {
+  if (error instanceof EvidenceReferenceError) return { code: error.code };
+  const code = error instanceof PublicOperationError ? readOperationErrorCode(error) : undefined;
+  const issues = code === "validation" ? readOperationValidationIssues(error) : undefined;
+  return { code: code ?? "operation_failed", ...(issues && { issues }) };
 }
 
 async function runEvidenceWrite(
@@ -274,7 +288,7 @@ async function runEvidenceWrite(
     const resolved = resolveEvidenceInput(input, entities, rt.evidenceReferenceFields?.(owner) ?? []);
     return evidenceWriteResult(await invoke(operation, resolved, signal), label, owner);
   } catch (error) {
-    return { failure: { code: evidenceFailureCode(error) } };
+    return { failure: evidenceFailure(error) };
   }
 }
 
@@ -302,7 +316,8 @@ const buildEvidenceBatchOp = (rt: OpRuntime): OperationSpec => ({
     const { scope, signal } = readAccess(rt, context);
     const atomic = rt.backend.atomic?.bind(rt.backend);
     const { invoke, audit } = context;
-    if (!atomic || !invoke || audit?.actor.kind !== "agent") throw new Error("Forbidden");
+    if (!atomic || !invoke || audit?.actor.kind !== "agent")
+      throw new PublicOperationError("evidence_batch_access_denied");
     const entities = new Map<string, NonNullable<ReturnType<typeof writtenEntity>>>();
     let failure: ({ index: number; operation: string } & EvidenceFailure) | undefined;
     const result = await atomic(scope, signal, async () => {

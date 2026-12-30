@@ -1,5 +1,17 @@
 export * from "./authoring-guide.ts";
 export { listOperations, operationListSchema } from "./discovery.ts";
+export {
+  isOperationErrorCode,
+  isWriteVersionConflict,
+  localizeWriteRefusal,
+  operationLocale,
+  PublicOperationError,
+  publicOperationFailure,
+  readOperationErrorCode,
+  readOperationValidationIssues,
+  type OperationErrorCode,
+  type OperationValidationIssue,
+} from "./refusal.ts";
 import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 export type OperationScope = "app" | "workspace";
@@ -311,29 +323,6 @@ export const operationRegistry: ServiceToken<OperationRegistry> = {
   contract: { requiredMethods: ["register"], controls: { register: { 0: "operation-provider" } } },
 };
 
-const publicErrorCodes = [
-  "validation",
-  "owner_id_required",
-  "source_absolute_path_required",
-  "source_git_url_invalid",
-  "access_denied",
-  "source_root_not_allowed",
-  "source_location_unavailable",
-  "source_git_root_required",
-  "source_git_host_not_allowed",
-] as const;
-
-export type OperationErrorCode = (typeof publicErrorCodes)[number];
-
-export function isOperationErrorCode(value: unknown): value is OperationErrorCode {
-  return publicErrorCodes.some((code) => code === value);
-}
-
-export function readOperationErrorCode(error: unknown): OperationErrorCode | undefined {
-  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
-  return isOperationErrorCode(code) ? code : undefined;
-}
-
 const diagnosticErrorCodes = [
   "internal",
   "render_failed",
@@ -427,57 +416,5 @@ export class OperationDiagnosticError extends Error {
     super(entry?.message ?? "Operation failed");
     this.code = entry?.code ?? "internal";
     this.name = "OperationDiagnosticError";
-  }
-}
-export interface OperationValidationIssue {
-  readonly path: string;
-  readonly code: string;
-  readonly expected?: string;
-  readonly received?: string;
-  readonly message: string;
-  readonly fix: string;
-}
-const MAX_VALIDATION_ISSUES = 20;
-const MAX_ISSUE_TEXT = 240;
-function safeIssueText(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.slice(0, MAX_ISSUE_TEXT) : undefined;
-}
-function optionalIssueFields(raw: Record<string, unknown>): Pick<OperationValidationIssue, "expected" | "received"> {
-  const expected = safeIssueText(raw.expected);
-  const received = safeIssueText(raw.received);
-  const result: { expected?: string; received?: string } = {};
-  if (expected) result.expected = expected;
-  if (received) result.received = received;
-  return result;
-}
-function readIssue(value: unknown): OperationValidationIssue | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const raw = value as Record<string, unknown>;
-  const [path, code, message, fix] = [raw.path, raw.code, raw.message, raw.fix].map(safeIssueText);
-  if (!path || !code || !message || !fix) return undefined;
-  return { path, code, message, fix, ...optionalIssueFields(raw) };
-}
-export function readOperationValidationIssues(error: unknown): readonly OperationValidationIssue[] | undefined {
-  if (!error || typeof error !== "object" || !("issues" in error)) return undefined;
-  const raw = (error as { issues?: unknown }).issues;
-  if (!Array.isArray(raw)) return undefined;
-  const issues = raw
-    .slice(0, MAX_VALIDATION_ISSUES)
-    .map(readIssue)
-    .filter((issue): issue is OperationValidationIssue => issue !== undefined);
-  return issues.length ? Object.freeze(issues.map((issue) => Object.freeze(issue))) : undefined;
-}
-
-/** Only a fixed code and safe validation diagnostics cross the public operation boundary. */
-export class PublicOperationError extends Error {
-  readonly issues?: readonly OperationValidationIssue[];
-  constructor(
-    readonly code: OperationErrorCode,
-    message: string = code,
-    issues?: readonly OperationValidationIssue[],
-  ) {
-    super(message);
-    const safe = readOperationValidationIssues({ issues });
-    if (safe) this.issues = safe;
   }
 }
