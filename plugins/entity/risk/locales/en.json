@@ -12,6 +12,8 @@
   "rel-affects:inverse": "Affected by",
   "rel-documents:forward": "Documents",
   "rel-documents:inverse": "Documented by",
+  "rel-identifies:forward": "Identifies",
+  "rel-identifies:inverse": "Identified by",
   "rel-mitigatedBy:forward": "Mitigated by",
   "rel-mitigatedBy:inverse": "Mitigates",
   "rel-mitigates:forward": "Mitigates",
@@ -26,5 +28,7 @@
   "field-mitigation-purpose": "Plan to reduce likelihood or impact.",
   "field-status-purpose": "Current tracking status of the risk.",
   "field-summary-purpose": "Brief description of the risk scenario.",
-  "field-title-purpose": "Short title of the risk."
+  "field-title-purpose": "Short title of the risk.",
+  "rel-identifies:forward": "Identifies",
+  "rel-identifies:inverse": "Identified by"
 }

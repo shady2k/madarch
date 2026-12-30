@@ -39,11 +39,21 @@ export const schema = {
   },
   key: ["uid"],
   relations: {
+    exact: [
+      {
+        relation: "belongsTo",
+        to: "person",
+        labels: { en: ["Belongs to", "Account"], ru: ["Принадлежит", "Учётная запись"] },
+      },
+      {
+        relation: "maintainedBy",
+        to: "person",
+        labels: { en: ["Maintained by", "Maintains"], ru: ["Поддерживается", "Поддерживает"] },
+      },
+    ],
     out: ["belongsTo", "maintainedBy"],
     in: ["authoredBy"],
     endpoints: {
-      belongsTo: [["account"], ["person"]],
-      maintainedBy: [["account"], ["person"]],
       authoredBy: [["commit"], ["account"]],
     },
     endpointValues: {

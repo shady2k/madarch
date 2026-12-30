@@ -71,8 +71,9 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
+    acyclic: ["partOf"],
     out: ["affects", "partOf", "dependsOn", "refines"],
-    in: ["implements", "documents", "refines"],
+    in: ["implements", "documents", "refines", "identifies"],
   },
   presentation: {
     version: "1.0.0",

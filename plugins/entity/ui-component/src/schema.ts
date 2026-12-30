@@ -34,7 +34,6 @@ export const schema = {
     in: ["usesComponent", "documents", "refines", "dependsOn"],
     endpoints: {
       realises: [["ui-component"], ["file", "module"]],
-      usesComponent: [["screen", "design-frame"], ["ui-component"]],
     },
   },
   presentation: {
@@ -43,8 +42,6 @@ export const schema = {
     bodyFields: [{ field: "description", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "description", kind: "field" },
-    ],
+    blocks: [{ field: "description", kind: "field" }],
   },
 } as const;

@@ -28,6 +28,32 @@ export const schema = {
     target: "repository",
   },
   relations: {
+    exact: [
+      {
+        relation: "code.module.contains",
+        to: "module",
+        labels: {
+          en: ["Module contains", "Contained in module"],
+          ru: ["Модуль содержит", "Входит в модуль"],
+        },
+      },
+      {
+        relation: "code.module-folder",
+        to: "directory",
+        labels: {
+          en: ["Module directory", "Directory of module"],
+          ru: ["Каталог модуля", "Содержит модуль"],
+        },
+      },
+      {
+        relation: "code.module-repository",
+        to: "repository",
+        labels: {
+          en: ["Module repository", "Contains module"],
+          ru: ["Репозиторий модуля", "Содержит модуль"],
+        },
+      },
+    ],
     out: [
       "contains",
       "dependsOn",
@@ -42,8 +68,6 @@ export const schema = {
     endpoints: {
       realises: [["ui-component"], ["file", "module"]],
       "component.implemented-by": [["component"], ["module"]],
-      "code.module-folder": [["module"], ["directory"]],
-      "code.module-repository": [["module"], ["repository"]],
     },
   },
   presentation: {

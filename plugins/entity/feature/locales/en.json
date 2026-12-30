@@ -42,5 +42,7 @@
   "field-name-purpose": "Short name of the feature.",
   "field-priority-purpose": "Relative delivery priority of the feature.",
   "field-status-purpose": "Current lifecycle state of the feature.",
-  "field-summary-purpose": "Brief description of the user value provided."
+  "field-summary-purpose": "Brief description of the user value provided.",
+  "rel-leads-to:forward": "Leads to",
+  "rel-leads-to:inverse": "Originated from"
 }

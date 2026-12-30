@@ -59,11 +59,12 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    required: { partOf: { target: ["product", "software-system", "organization"], count: 1 } },
+    acyclic: ["partOf"],
+    required: { partOf: { target: ["product", "software-system", "organization", "team"], count: 1 } },
     endpoints: {
       partOf: [
         ["role", "persona"],
-        ["product", "software-system", "organization"],
+        ["product", "software-system", "organization", "team"],
       ],
       primaryActor: [
         ["use-case", "user-journey"],

@@ -30,7 +30,7 @@ import { createEntityHost, entityHost } from "@madarch/plugin-host";
 import { createEntityAccount, entityAccount } from "@madarch/plugin-account";
 import { createEntityPerson, entityPerson } from "@madarch/plugin-person";
 import { createEntityStatement, entityStatement } from "@madarch/plugin-statement";
-import { blocksRelation, createEntityTask, entityTask, implementsRelation } from "@madarch/plugin-task";
+import { blocksRelation, createEntityTask, entityTask, implementsRelation, TASK_TYPE_RULE } from "@madarch/plugin-task";
 import { createEntityUserJourney, entityUserJourney } from "@madarch/plugin-user-journey";
 import { createEntityUseCase, entityUseCase } from "@madarch/plugin-use-case";
 import { createEntityBoundedContext, entityBoundedContext } from "@madarch/plugin-bounded-context";
@@ -237,40 +237,64 @@ const declaredSchemas = [...registrations.values()].flatMap(({ token }) => {
   const schema = declaredEntitySchema(token);
   return schema ? [schema] : [];
 });
-const exactRelationTypes = new Set(
-  declaredSchemas.flatMap(({ relations }) => relations.exact?.map((edge) => edge.relation) ?? []),
-);
+const indexedSchemas = [...declaredSchemas, TASK_TYPE_RULE];
 const migratedSchemas = new Map(
-  declaredSchemas.filter(({ relations }) => relations.exact !== undefined).map((schema) => [schema.prefix, schema]),
+  indexedSchemas
+    .filter(({ relations }) => relations.exact !== undefined)
+    .map(({ prefix, relations }) => [prefix, new Set<string>(relations.out)]),
 );
-const exactRelationPairs = new Set(
-  declaredSchemas.flatMap(
-    ({ prefix, relations }) => relations.exact?.map((edge) => JSON.stringify([prefix, edge.relation])) ?? [],
-  ),
+const isRemovedFromMigrated = (from: string, type: string): boolean => {
+  const outgoing = migratedSchemas.get(from);
+  return outgoing !== undefined && !outgoing.has(type);
+};
+const exactRelationTypes = new Set(
+  indexedSchemas.flatMap(({ relations }) => relations.exact?.map((edge) => edge.relation) ?? []),
 );
-const legacyOutRelations = new Set<string>();
-for (const { relations } of declaredSchemas) {
-  const exactOut = new Set(relations.exact?.map((edge) => edge.relation) ?? []);
-  for (const rel of relations.out) {
-    if (!exactOut.has(rel)) legacyOutRelations.add(rel);
+const exactSourcesByRelation = new Map<string, Set<string>>();
+const legacySourcesByRelation = new Map<string, Set<string>>();
+const legacyEndpointsBySource = new Map<string, Set<string>>();
+for (const { prefix, relations } of indexedSchemas) {
+  const exactForPrefix = new Set(relations.exact?.map((edge) => edge.relation) ?? []);
+  for (const relation of exactForPrefix) {
+    const sources = exactSourcesByRelation.get(relation) ?? new Set<string>();
+    sources.add(prefix);
+    exactSourcesByRelation.set(relation, sources);
+  }
+  for (const relation of relations.out) {
+    if (exactForPrefix.has(relation)) continue;
+    const sources = legacySourcesByRelation.get(relation) ?? new Set<string>();
+    sources.add(prefix);
+    legacySourcesByRelation.set(relation, sources);
+    if (relations.endpoints && Object.hasOwn(relations.endpoints, relation)) {
+      const withEndpoints = legacyEndpointsBySource.get(prefix) ?? new Set<string>();
+      withEndpoints.add(relation);
+      legacyEndpointsBySource.set(prefix, withEndpoints);
+    }
   }
 }
 const acyclicRelations = new Set<string>([
   ...ADR_TYPE_RULE.relations.acyclic,
-  ...declaredSchemas.flatMap(({ relations }) => relations.acyclic ?? []),
+  ...indexedSchemas.flatMap(({ relations }) => relations.acyclic ?? []),
 ]);
 
 export function entityAcyclicGroup(type: unknown): string | undefined {
   return typeof type === "string" && acyclicRelations.has(type) ? type : undefined;
 }
 
-let lastActive: readonly (typeof declaredSchemas)[number][] = [];
+let lastActive: readonly (typeof indexedSchemas)[number][] = [];
+let lastKnown = new Set<string>();
 let lastIndex = describeRelationIndex(lastActive);
 
 export function workspaceRelationIndex(enabled: (id: string) => boolean) {
-  const active = declaredSchemas.filter(({ prefix }) => enabled(prefix));
-  if (active.length === lastActive.length && active.every((schema, i) => schema === lastActive[i])) return lastIndex;
-  const known = new Set(active.map(({ prefix }) => prefix));
+  const active = indexedSchemas.filter(({ prefix }) => enabled(prefix));
+  const known = new Set([...registrations.keys()].filter((id) => enabled(id)));
+  if (
+    active.length === lastActive.length &&
+    active.every((schema, i) => schema === lastActive[i]) &&
+    known.size === lastKnown.size &&
+    [...known].every((id) => lastKnown.has(id))
+  )
+    return lastIndex;
   const index = describeRelationIndex(active);
   for (const source of [index.outgoing, index.inverse]) {
     for (const [kind, edges] of source) {
@@ -283,22 +307,12 @@ export function workspaceRelationIndex(enabled: (id: string) => boolean) {
     }
   }
   lastActive = active;
+  lastKnown = known;
   lastIndex = index;
   return index;
 }
 
-const isGloballyExactRelation = (type: unknown): type is string =>
-  typeof type === "string" && exactRelationTypes.has(type) && !legacyOutRelations.has(type);
-
-const hasDeclaredExactEdge = (type: string, from: string, to: string, enabled: (id: string) => boolean): boolean =>
-  workspaceRelationIndex(enabled)
-    .outgoing.get(from)
-    ?.some((edge) => edge.labels && edge.relation === type && edge.to === to) ?? false;
-
-const isRemovedFromMigrated = (from: string, type: string): boolean => {
-  const migrated = migratedSchemas.get(from);
-  return migrated !== undefined && !migrated.relations.out.includes(type);
-};
+const isExactRelationType = (type: unknown): type is string => typeof type === "string" && exactRelationTypes.has(type);
 
 export function allowsWorkspaceEntityRelation(
   type: unknown,
@@ -306,12 +320,26 @@ export function allowsWorkspaceEntityRelation(
   to: unknown,
   enabled: (id: string) => boolean,
 ): boolean {
-  if (typeof type !== "string" || typeof from !== "string" || typeof to !== "string") {
-    return !isGloballyExactRelation(type) && allowsLegacyRelation(type, from, to);
-  }
-  if (isRemovedFromMigrated(from, type)) return false;
-  if (exactRelationPairs.has(JSON.stringify([from, type]))) return hasDeclaredExactEdge(type, from, to, enabled);
-  return !isGloballyExactRelation(type) && allowsLegacyRelation(type, from, to);
+  if (typeof from === "string" && typeof type === "string" && isRemovedFromMigrated(from, type)) return false;
+  if (!isExactRelationType(type)) return allowsLegacyRelation(type, from, to);
+  if (typeof from !== "string" || typeof to !== "string") return false;
+  return allowsIndexedRelation(type, from, to, enabled);
+}
+
+const allowsLegacySource = (type: string, from: string): boolean =>
+  !exactSourcesByRelation.get(type)?.has(from) && (legacySourcesByRelation.get(type)?.has(from) ?? false);
+
+const usesLegacyEndpoints = (type: string, from: string): boolean =>
+  legacyEndpointsBySource.get(from)?.has(type) ?? false;
+
+function allowsIndexedRelation(type: string, from: string, to: string, enabled: (id: string) => boolean): boolean {
+  const outgoing = workspaceRelationIndex(enabled).outgoing.get(from) ?? [];
+  const matches = (edge: { relation?: string | undefined; to: string }): boolean =>
+    edge.relation === type && edge.to === to;
+  if (outgoing.some((edge) => Boolean(edge.labels) && matches(edge))) return true;
+  if (!enabled(from) || !enabled(to) || !allowsLegacySource(type, from)) return false;
+  if (usesLegacyEndpoints(type, from) && !outgoing.some(matches)) return false;
+  return allowsLegacyRelation(type, from, to);
 }
 
 export function allowsEntityRelation(type: unknown, from: unknown, to: unknown): boolean {

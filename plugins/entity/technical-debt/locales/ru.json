@@ -13,6 +13,8 @@
   "rel-dependsOn:inverse": "Блокирует",
   "rel-documents:forward": "Документирует",
   "rel-documents:inverse": "Документируется",
+  "rel-identifies:forward": "Выявляет",
+  "rel-identifies:inverse": "Выявлено в",
   "rel-implements:forward": "Реализует",
   "rel-implements:inverse": "Реализуется",
   "rel-partOf:forward": "Является частью",
@@ -26,5 +28,7 @@
   "field-severity-purpose": "Критичность влияния на поддержку и надёжность.",
   "field-status-purpose": "Текущий статус работы над долгом.",
   "field-summary-purpose": "Краткое описание технического долга.",
-  "field-title-purpose": "Заголовок записи техдолга."
+  "field-title-purpose": "Заголовок записи техдолга.",
+  "rel-identifies:forward": "Выявляет",
+  "rel-identifies:inverse": "Выявлено в"
 }

@@ -32,5 +32,12 @@
   "field-soThat-purpose": "Ценность или польза для пользователя.",
   "field-status-purpose": "Текущий статус истории.",
   "field-summary-purpose": "Краткое описание истории.",
-  "field-title-purpose": "Заголовок пользовательской истории."
+  "field-title-purpose": "Заголовок пользовательской истории.",
+  "value-active": "Активно",
+  "value-archived": "В архиве",
+  "value-cancelled": "Отменено",
+  "value-done": "Готово",
+  "value-draft": "Черновик",
+  "value-in_progress": "В работе",
+  "value-planned": "Запланировано"
 }

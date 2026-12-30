@@ -24,6 +24,7 @@ export const schema = {
     },
     status: {
       type: "value-set-value",
+      values: ["draft", "planned", "open", "active", "done", "archived", "cancelled"],
       nullable: true,
     },
     criterion: {
@@ -38,6 +39,13 @@ export const schema = {
   key: ["identifier"],
   legacyKey: ["name"],
   relations: {
+    exact: [
+      {
+        relation: "milestone-product",
+        to: "product",
+        labels: { en: ["Product", "Milestones"], ru: ["Продукт", "Вехи"] },
+      },
+    ],
     out: ["work-executor", "parent", "blocks", "hasPart", "work.depends-on", "milestone-product", "has-statement"],
     in: [
       "verifies",
@@ -54,8 +62,6 @@ export const schema = {
     ],
     endpoints: {
       affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
-      inMilestone: [["feature"], ["milestone"]],
-      "milestone-product": [["milestone"], ["product"]],
     },
   },
   presentation: {

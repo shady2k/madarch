@@ -53,11 +53,19 @@ export const schema = {
     target: "domain",
   },
   relations: {
+    exact: [
+      {
+        relation: "ddd.context-domain",
+        to: "domain",
+        labels: {
+          en: ["Domain", "Contains bounded context"],
+          ru: ["Домен", "Содержит ограниченный контекст"],
+        },
+      },
+    ],
     out: ["hasPart", "partOf", "ddd.context-domain", "has-statement"],
     in: ["partOf", "hasPart", "contains"],
-    endpoints: {
-      "ddd.context-domain": [["bounded-context"], ["domain"]],
-    },
+    endpoints: {},
   },
   presentation: {
     version: "1.0.0",

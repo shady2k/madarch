@@ -13,6 +13,8 @@
   "rel-dependsOn:inverse": "Depended on by",
   "rel-documents:forward": "Documents",
   "rel-documents:inverse": "Documented by",
+  "rel-identifies:forward": "Identifies",
+  "rel-identifies:inverse": "Identified by",
   "rel-implements:forward": "Implements",
   "rel-implements:inverse": "Implemented by",
   "rel-partOf:forward": "Part of",
@@ -26,5 +28,7 @@
   "field-severity-purpose": "Impact severity on maintenance or reliability.",
   "field-status-purpose": "Tracking status of the debt item.",
   "field-summary-purpose": "Brief description of the technical compromise.",
-  "field-title-purpose": "Short title of the debt item."
+  "field-title-purpose": "Short title of the debt item.",
+  "rel-identifies:forward": "Identifies",
+  "rel-identifies:inverse": "Identified by"
 }

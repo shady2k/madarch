@@ -2,7 +2,32 @@ import { readSnapshot, type Edge, type IdPrefixOverrides } from "@madarch/entity
 import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
+const IMPLEMENTS_TARGETS = [
+  "requirement",
+  "feature",
+  "defect",
+  "incident",
+  "technical-debt",
+  "research",
+  "component",
+  "user-story",
+  "use-case",
+  "api-operation",
+  "diagram",
+  "adr",
+] as const;
+
 export const RELATION_RULES = Object.freeze({
+  acyclic: Object.freeze(["partOf"] as const),
+  exact: Object.freeze(
+    IMPLEMENTS_TARGETS.map((to) =>
+      Object.freeze({
+        relation: "implements",
+        to,
+        labels: { en: ["Implements", "Implemented by"], ru: ["Реализует", "Реализуется"] } as const,
+      }),
+    ),
+  ),
   out: Object.freeze(["implements", "blocks", "depends_on", "partOf"] as const),
   in: Object.freeze(["verifies", "affects", "blocks", "decides", "describes", "depends_on", "implements"] as const),
   endpoints: {
