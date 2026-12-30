@@ -13,7 +13,7 @@ import {
   type Scope,
   GRAPH_EVENTS,
 } from "../packages/contracts/graph/src/index.ts";
-import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { operations, type Operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
@@ -163,12 +163,7 @@ function createMemoryStorage(hooks: Hooks = {}): GraphStorage {
     },
     getByIds(scope, ids) {
       hooks.onRead?.(ids);
-      return Promise.resolve(
-        ids.flatMap((id) => {
-          const row = rows.get(scope.graphId)?.get(id);
-          return row ? [row] : [];
-        }),
-      );
+      return Promise.resolve(ids.map((id) => rows.get(scope.graphId)?.get(id)).filter((row) => row !== undefined));
     },
     readNodes: fixtureNodeReader(rows, hooks),
     readEdges: fixtureEdgeReader(rows, hooks),
@@ -183,7 +178,10 @@ function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks) {
   const store: Plugin = {
     manifest: { version: "0.1.0", id: "graph-storage-test", requires: [], provides: [graphStorage] },
     setup: (ctx) => {
-      ctx.provide(graphStorage, { ...createMemoryStorage(hooks), ...(hooks?.observe ? { observe: hooks.observe } : {}) });
+      ctx.provide(graphStorage, {
+        ...createMemoryStorage(hooks),
+        ...(hooks?.observe ? { observe: hooks.observe } : {}),
+      });
     },
   };
   return createKernel({
@@ -590,3 +588,122 @@ void test("graph.schema and default graph.show do not request a full storage sna
     await kernel.stop();
   }
 });
+
+const impactNode = (id: string, entityType: string) => sup(id, { kind: "node", value: { id, entityType } }, T0);
+
+type SeedImpact = (changes: ReturnType<typeof sup>[]) => Promise<void>;
+async function seedImpact(seed: SeedImpact) {
+  const edge = (fromId: string, toId: string, relationType: string) => {
+    const id = fromId + toId;
+    return sup(id, { kind: "edge", value: { id, fromId, toId, relationType } }, T0);
+  };
+  await seed([
+    impactNode("a", "service"),
+    impactNode("b", "module"),
+    impactNode("c", "service"),
+    impactNode("d", "service"),
+    edge("a", "b", "uses"),
+    edge("b", "c", "uses"),
+    edge("d", "a", "owns"),
+  ]);
+}
+
+type ImpactResult = {
+  revision: string;
+  cursor?: string;
+  truncated: boolean;
+  items: { id: string; depth: number; path: unknown[] }[];
+};
+const callImpact = (ops: Operations) => async (input: Record<string, unknown>) =>
+  (await ops.invoke("graph.impact", { id: "a", ...input })) as ImpactResult;
+
+async function checkImpactTraversal(ops: Operations) {
+  const call = callImpact(ops);
+  const mcpCall = await import("../plugins/interface/mcp/src/tools.ts");
+  const incoming = (await mcpCall.invokeTool(
+    ops,
+    "madarch_impact",
+    { id: "a", direction: "dependents" },
+    new AbortController().signal,
+  )) as ImpactResult;
+  assert.deepEqual(
+    incoming.items.map(({ id }) => id),
+    ["d"],
+  );
+  const tool = (await mcpCall.listTools(ops)).tools.find(({ name }) => name === "madarch_impact");
+  assert.deepEqual(tool?.inputSchema, ops.describe("graph.impact")?.inputSchema);
+  assert.ok(tool);
+  const byRelation = await call({ edgeTypes: ["uses"], direction: "both" });
+  assert.deepEqual(
+    byRelation.items.map(({ id }) => id),
+    ["b", "c"],
+  );
+  const filtered = await call({ edgeTypes: ["uses"], entityTypes: ["service"], direction: "both" });
+  assert.deepEqual(
+    filtered.items.map(({ id, depth }) => [id, depth]),
+    [["c", 2]],
+  );
+  assert.deepEqual((await call({ to: "c" })).items[0]?.path, [
+    { from: "a", relation: "uses", to: "b", reversed: false },
+    { from: "b", relation: "uses", to: "c", reversed: false },
+  ]);
+  assert.deepEqual((await call({ to: "c", depth: 1 })).items, []);
+}
+async function checkImpactPages(ops: Operations, seed: SeedImpact) {
+  const call = callImpact(ops);
+  const first = await call({ limit: 1 });
+  assert.equal(first.truncated, true);
+  assert.deepEqual(Reflect.get(first, "countsByDepth"), { 1: 2, 2: 1 });
+  assert.deepEqual(Reflect.get(first, "countsByType"), { module: 1, service: 2 });
+  assert.ok(first.cursor);
+  const second = await call({ limit: 1, cursor: first.cursor });
+  assert.equal(Object.hasOwn(second, "countsByDepth"), false);
+  assert.equal(Object.hasOwn(second, "countsByType"), false);
+  assert.equal(second.revision, first.revision);
+  assert.notEqual(second.items[0]?.id, first.items[0]?.id);
+  assert.ok(second.cursor);
+  await seed([impactNode("e", "service")]);
+  await assert.rejects(call({ cursor: second.cursor }));
+  await checkImpactSize(ops, seed);
+}
+void test("impact traverses visible dependencies and pages a consistent revision through MCP", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const seed: SeedImpact = async (changes) => {
+        await kernel.use(graphStorage, async (storage) => {
+          const scope = { graphId: "a", subject: "alice", revision: "1" };
+          const result = await storage.transaction(scope, new AbortController().signal, (tx) =>
+            tx.upsert(changes.map(({ value }) => value)),
+          );
+          assert.equal(result.outcome, "committed");
+        });
+      };
+      await seedImpact(seed);
+      await checkImpactTraversal(ops);
+      await checkImpactPages(ops, seed);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+async function checkImpactSize(ops: Operations, seed: SeedImpact) {
+  const changes = Array.from({ length: 16 }, (_, index) => {
+    const id = `wide-${String(index)}`;
+    return [
+      impactNode(id, "service"),
+      sup(
+        id + "-edge",
+        { kind: "edge", value: { id: id + "-edge", fromId: "a", toId: id, relationType: "x".repeat(3000) } },
+        T0,
+      ),
+    ];
+  }).flat();
+  await seed(changes);
+  const page = await callImpact(ops)({ limit: 100 });
+  assert.equal(page.truncated, true);
+  assert.ok(page.cursor);
+  assert.ok(Buffer.byteLength(JSON.stringify(page)) <= 32_768);
+}

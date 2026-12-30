@@ -1,8 +1,10 @@
+import { analyzeImpact, type ImpactInput } from "./impact.ts";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import type { GraphObservation, GraphSearch, GraphSearchPage, Page, Query, Scope } from "@madarch/contract-graph";
 import {
   batchSchema,
   emptySchema,
+  impactSchema,
   neighborsSchema,
   searchSchema,
   showSchema,
@@ -82,6 +84,12 @@ const READS = Object.freeze({
     "Read cards in input order (up to 100 ids, 64 KiB total). Optionally select fields. Resubmit ids starting at processed if hasMore is true.",
     { en: { title: "Read graph cards" }, ru: { title: "Чтение карточек графа" } },
     batchSchema,
+  ),
+  impact: define(
+    "graph.impact",
+    "Analyze dependencies (outgoing), dependents (incoming), or both. Supply to for a shortest path.",
+    { en: { title: "Analyze impact" }, ru: { title: "Анализ влияния" } },
+    impactSchema,
   ),
   text: define(
     "graph.text",
@@ -254,12 +262,48 @@ function freshness(snapshot: Snapshot) {
   return latest ?? { verifiedAt: null, commitSha: null };
 }
 
+function impactOffset(access: Access, input: ImpactInput, revision: string, cursors: CursorStore) {
+  const { id, to, direction, depth, edgeTypes, entityTypes, cursor } = input;
+  const prefix = JSON.stringify([id, to, direction, depth, edgeTypes, entityTypes, revision]) + ":";
+  const saved = cursors.resolve(cursor === undefined ? {} : { cursor }, access.scope).cursor;
+  if (saved !== undefined && !saved.startsWith(prefix)) throw new Error("Impact cursor expired; restart analysis");
+  return { prefix, offset: saved === undefined ? 0 : Number(saved.slice(prefix.length)) };
+}
+
+function impact(access: Access, input: ImpactInput, cursors: CursorStore) {
+  const { items, ...summary } = analyzeImpact(access.snapshot, input);
+  const { prefix, offset } = impactOffset(access, input, summary.revision, cursors);
+  const page = items.slice(offset, offset + (input.limit ?? 20));
+  const response = (next?: string) => ({
+    revision: summary.revision,
+    ...(offset === 0 && { countsByDepth: summary.countsByDepth, countsByType: summary.countsByType }),
+    items: page,
+    truncated: offset + page.length < items.length,
+    ...(next && { cursor: next }),
+  });
+  const size = () => new TextEncoder().encode(JSON.stringify(response("00000000-0000-0000-0000-000000000000"))).length;
+  while (page.length > 1 && size() > 32_768) page.pop();
+  if (size() > 32_768) throw new Error("Impact result exceeds the response size limit");
+  const next = offset + page.length;
+  const stored = cursors.save(
+    { items: [], ...(next < items.length && { cursor: prefix + String(next) }) },
+    access.scope,
+    access.signal,
+  );
+  return response(stored.cursor);
+}
+
 function readOp<T>(
   load: Load,
   { name, description, locales }: ReadMeta,
   inputSchema: OperationSpec["inputSchema"],
   run: (access: Access, input: T) => object,
-  opts?: { parse?: (input: unknown) => T; validate?: (input: unknown) => boolean; target?: (input: T) => Lookup },
+  opts?: {
+    parse?: (input: unknown) => T;
+    validate?: (input: unknown) => boolean;
+    target?: (input: T) => Lookup;
+    freshness?: false;
+  },
 ): OperationSpec {
   return Object.freeze({
     name,
@@ -272,7 +316,7 @@ function readOp<T>(
     handler: async (input: unknown, context: OperationContext) => {
       const parsed = opts?.parse ? opts.parse(input) : (input as T);
       const access = await load(context, opts?.target?.(parsed));
-      return { ...run(access, parsed), freshness: freshness(access.snapshot) };
+      return { ...run(access, parsed), ...(opts?.freshness !== false && { freshness: freshness(access.snapshot) }) };
     },
   });
 }
@@ -350,6 +394,9 @@ export function progressiveReads(load: Load, cursors: CursorStore, source?: Read
     neighborsOperation(load, cursors),
     readOp<BatchInput>(load, READS.batch, batchSchema, ({ snapshot }, input) => batchGet(snapshot, input), {
       target: (input) => ({ ids: input.ids }),
+    }),
+    readOp<ImpactInput>(load, READS.impact, impactSchema, (access, input) => impact(access, input, cursors), {
+      freshness: false,
     }),
     readOp(load, READS.text, textSchema, ({ snapshot }, input) => readText(snapshot, input), {
       parse: normalizeText,

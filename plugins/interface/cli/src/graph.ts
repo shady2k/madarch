@@ -87,6 +87,17 @@ function addCat(program: Command, invoke: Invoke) {
     );
 }
 function addNavigationCommands(command: (name: string, description: string) => Command, invoke: Invoke): void {
+  command("impact", "Analyze dependencies and dependents by node ID or key")
+    .argument("<id>")
+    .option("--direction <direction>", "dependents, dependencies, or both (default)")
+    .option("--depth <n>", "Maximum traversal depth, 1–20 (default 3, or 20 with --to)", positive)
+    .option("--to <id>", "Find the shortest path to this node")
+    .option("--edge-types <types>", "Comma-separated relation types to traverse", commaList)
+    .option("--entity-types <types>", "Comma-separated entity types to return", commaList)
+    .option("--limit <n>", "Maximum results per page, 1–100", positive)
+    .option("--cursor <cursor>", "Continue with the same query and graph revision")
+    .addHelpText("after", "\nExample: madarch impact api --direction dependents --depth 2 --json")
+    .action((id: string, { json, ...input }: { json?: boolean }) => invoke("graph.impact", { id, ...input }, !!json));
   command("neighbors", "List direct graph neighbors by ID or key")
     .argument("<id>")
     .option("--direction <direction>", "Edge direction (in, out, both; default both)")
@@ -179,7 +190,28 @@ export function formatGraph(output: unknown, operation?: string): string {
     .join("\n");
 }
 
+function formatImpact(row: Row, items: unknown[]): string {
+  const lines = [
+    `revision	${cell(row.revision)}`,
+    ...Object.entries((row.countsByDepth ?? {}) as Row).map(([depth, count]) => `depth ${depth}	${cell(count)}`),
+    ...Object.entries((row.countsByType ?? {}) as Row).map(([type, count]) => `type ${type}	${cell(count)}`),
+  ];
+  for (const { id, type, depth, path } of items as Row[]) {
+    lines.push([id, type, depth].map(cell).join("\t"));
+    for (const { from, to, relation, reversed } of path as Row[]) {
+      lines.push(
+        reversed
+          ? `  ${cell(from)} <- ${cell(relation)} <- ${cell(to)}`
+          : `  ${cell(from)} -> ${cell(relation)} -> ${cell(to)}`,
+      );
+    }
+  }
+  if (typeof row.cursor === "string") lines.push(`cursor	${row.cursor}`);
+  return lines.join("\n");
+}
+
 function formatItems(row: Row, items: unknown[], operation?: string): string {
+  if (operation === "graph.impact") return formatImpact(row, items);
   if (operation === "graph.batch_get") {
     return [...table(items, ["id", "status", "node"]), `${String(row.processed)}/${String(row.total)} processed`].join(
       "\n",

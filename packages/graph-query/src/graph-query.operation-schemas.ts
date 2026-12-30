@@ -76,7 +76,24 @@ export const batchSchema = {
   },
 } as const;
 
+const typeList = { type: "array", items: nonEmpty, maxItems: 100 } as const;
+export const impactSchema = {
+  ...emptySchema,
+  required: ["id"],
+  properties: {
+    id: nonEmpty,
+    to: nonEmpty,
+    direction: { type: "string", enum: ["dependents", "dependencies", "both"] },
+    depth: { ...positiveInt, maximum: 20 },
+    edgeTypes: typeList,
+    entityTypes: typeList,
+    cursor: nonEmpty,
+    limit: { ...positiveInt, maximum: 100 },
+  },
+} as const;
+
 export const operationSchemas = [
+  impactSchema,
   emptySchema,
   showSchema,
   textSchema,
