@@ -1,10 +1,11 @@
 import type { OperationSpec } from "@madarch/contract-operations";
 import { load, type Edge, type RecordData, type Runtime } from "./graph.ts";
-import { createDeleteOp } from "./operations.ts";
-import { relationOpHandler, type EdgeIdFn, type RelationRule } from "./relations.ts";
+import { createDeleteOp, opLocales } from "./operations.ts";
+import { compareRelationOrder, relationOpHandler, type EdgeIdFn, type RelationRule } from "./relations.ts";
 import { relationInputs, relationTypes } from "./relation-inputs.ts";
+import type { EntitySchema } from "./schema.ts";
 type ListIn = { entityId?: string; relationType?: string; direction: "out" | "in" | "both"; includeInactive: boolean };
-type Opts = { readonly edgeId?: EdgeIdFn; readonly deletable?: true };
+type Opts = { readonly edgeId?: EdgeIdFn; readonly deletable?: true; readonly locales?: EntitySchema["locales"] };
 const hitDir = (e: Edge, id: string, d: ListIn["direction"]) =>
   d === "out" ? e.fromId === id : d === "in" ? e.toId === id : e.fromId === id || e.toId === id;
 const matchType = (e: Edge, i: ListIn, allowed?: readonly string[]) =>
@@ -17,7 +18,9 @@ type Edges = { readonly edges: ReadonlyMap<string, Edge> };
 export const filterRelations = (sn: Edges, i: ListIn, allowed?: readonly string[]) =>
   [...sn.edges.values()]
     .filter((e) => matchEdge(e, i, allowed))
-    .sort((a, b) => a.relationType.localeCompare(b.relationType) || a.id.localeCompare(b.id));
+    .sort(
+      (a, b) => a.relationType.localeCompare(b.relationType) || compareRelationOrder(a, b) || a.id.localeCompare(b.id),
+    );
 export function countActiveRelations(
   sn: { readonly entities: ReadonlyMap<string, unknown>; readonly edges: ReadonlyMap<string, Edge> },
   types: readonly string[],
@@ -31,25 +34,20 @@ export function countActiveRelations(
   return counts;
 }
 type OpFn = OperationSpec["handler"];
-const REL_TITLES: Readonly<Record<string, readonly [string, string]>> = {
-  list: ["List relations", "Список связей"],
-  link: ["Link relation", "Добавление связи"],
-  unlink: ["Unlink relation", "Удаление связи"],
-};
 const mk = (
   r: RelationRule,
   n: string,
   mode: "read" | "write",
   inputSchema: OperationSpec["inputSchema"],
   handler: OpFn,
+  locales: Opts["locales"],
 ) => {
-  const [en, ru] = REL_TITLES[n] ?? [n, n];
   return {
     name: `${r.prefix}.relation.${n}`,
     description: `${n} relations for ${r.prefix}`,
-    locales: { en: { title: `${en} (${r.prefix})` }, ru: { title: `${ru} (${r.prefix})` } },
+    locales: opLocales(locales, `relation.${n}`),
     permission: `${r.prefix}.${mode}`,
-    ...(r.kind ? { entityKind: r.kind } : {}),
+    ...(r.kind ? { entityKind: r.kind, entityType: r.prefix } : {}),
     mode,
     inputSchema,
     handler,
@@ -72,9 +70,11 @@ export function createRelationOps(rt: Runtime, r: RelationRule, opts?: Opts): Op
     return { items, total: items.length };
   };
   return [
-    ...(opts?.deletable && r.kind ? [createDeleteOp(rt, { prefix: r.prefix, kind: r.kind })] : []),
-    mk(r, "list", "read", inputs.list, listFn),
-    mk(r, "link", "write", inputs.link, run(true)),
-    mk(r, "unlink", "write", inputs.unlink, run(false)),
+    ...(opts?.deletable && r.kind
+      ? [createDeleteOp(rt, { prefix: r.prefix, kind: r.kind, ...(opts.locales && { locales: opts.locales }) })]
+      : []),
+    mk(r, "list", "read", inputs.list, listFn, opts?.locales),
+    mk(r, "link", "write", inputs.link, run(true), opts?.locales),
+    mk(r, "unlink", "write", inputs.unlink, run(false), opts?.locales),
   ];
 }

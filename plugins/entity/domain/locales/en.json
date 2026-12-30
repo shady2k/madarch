@@ -18,5 +18,7 @@
   "title": "Domain",
   "value-core": "Core",
   "value-generic": "Generic",
-  "value-supporting": "Supporting"
+  "value-supporting": "Supporting",
+  "rel-ddd.context-domain:forward": "Domain",
+  "rel-ddd.context-domain:inverse": "Contains bounded context"
 }

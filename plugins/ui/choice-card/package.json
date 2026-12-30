@@ -17,6 +17,16 @@
         "name": "ui.choice-card",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Карточка выбора",
+        "description": "Компонент интерфейса «Карточка выбора»."
+      },
+      "en": {
+        "title": "Choice card",
+        "description": "Interface component for choice card."
+      }
+    }
   }
 }

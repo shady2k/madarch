@@ -4,6 +4,8 @@
   "field-statement": "Формулировка",
   "field-status": "Статус",
   "menu": "Критерии приёмки",
+  "rel-checks:forward": "Проверяет критерий",
+  "rel-checks:inverse": "Проверяется тестом",
   "rel-verifies:forward": "Проверяет",
   "rel-verifies:inverse": "Проверяется",
   "space": "Сущности",

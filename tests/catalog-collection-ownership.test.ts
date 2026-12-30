@@ -164,4 +164,10 @@ void test("catalog resolves each direction from the visible collection that owns
     restricted?.relations.map(({ label }) => label),
     ["Label unavailable", "Label unavailable"],
   );
+  const [withFallback] = await loadCatalogEntries(
+    { ...context, operations: [widget, schemaOp] },
+    {},
+    new Map([["feature", "Фича"]]),
+  );
+  assert.ok(withFallback);
 });

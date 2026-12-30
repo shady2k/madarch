@@ -74,7 +74,7 @@ function maybeAddModule(ctx: BuildCtx, rel: string, parent: string, content: str
   const modRef = refFor(ctx.kinds.module, modName);
   const targetRef = parent ? refFor(ctx.kinds.directory, ctx.meta.name, parent) : ctx.repoRef;
   const targetKind = parent ? ctx.kinds.directory : ctx.kinds.repository;
-  addEntity(ctx, ctx.kinds.module, modRef, { name: modName }, ev);
+  addEntity(ctx, ctx.kinds.module, modRef, { name: modName }, ev, { ref: ctx.repoRef, kind: ctx.kinds.repository });
   addRelation(ctx, ctx.relations.contains, modRef, ctx.kinds.module, targetRef, targetKind, ev);
   if (parent)
     addRelation(ctx, ctx.relations.moduleFolder, modRef, ctx.kinds.module, targetRef, ctx.kinds.directory, ev);

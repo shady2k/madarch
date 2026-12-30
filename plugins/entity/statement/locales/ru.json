@@ -1,4 +1,8 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
+  "field-fragmentField": "Ключ поля фрагмента",
+  "field-fragmentStepId": "Идентификатор шага фрагмента",
   "description": "Факты и их основания",
   "field-acceptance": "Приёмка",
   "field-author": "Автор",
@@ -53,5 +57,8 @@
   "value-unavailable": "Недоступно",
   "value-unknown": "Неизвестно",
   "value-unsupported": "Не подтверждено доказательствами",
-  "value-unverified": "Не проверено"
+  "value-unverified": "Не проверено",
+  "field-fragmentId": "Идентификатор фрагмента",
+  "field-fragmentDigest": "Дайджест фрагмента",
+  "field-fragmentRefs": "Ссылки фрагмента на сущности"
 }

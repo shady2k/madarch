@@ -109,7 +109,7 @@ export const runConfiguredSchema = {
 const connectionText = { type: "string", minLength: 1, maxLength: 2048 } as const;
 export const connectSchema = {
   ...emptySchema,
-  properties: { type: connectionText, location: connectionText },
+  properties: { type: connectionText, location: connectionText, name: connectionText, branch: connectionText },
   required: ["type", "location"],
 } as const;
 export const disconnectSchema = { ...emptySchema, properties: { id: connectionText }, required: ["id"] } as const;
