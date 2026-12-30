@@ -1,4 +1,4 @@
-import { erDiagram } from "./diagram.ts";
+import { erDiagram, relatedTables, tableLookupKey } from "./diagram.ts";
 import type { FillBatch, FillEntityIntent, FillEvidence, FillIntent, FillRelationIntent } from "@madarch/contract-fill";
 import { makeEvidence, sha256Hex, type SchemaRepo } from "./files.ts";
 import { parseSchemaChanges, resolveSchemaChanges, type ParsedTable } from "./parse.ts";
@@ -11,6 +11,7 @@ export interface DbSchemaKinds {
 }
 export interface DbSchemaRelations {
   readonly writesTable: string;
+  readonly referencesTable: string;
   readonly contains: string;
 }
 export interface DbSchemaDatabaseFields {
@@ -81,7 +82,13 @@ function collectFindings(repo: SchemaRepo): {
 
 const tableIdentity = (table: ParsedTable): string => (table.schema ? `${table.schema}.${table.name}` : table.name);
 
-function addTable(ctx: BuildCtx, table: ParsedTable, digest: string, tables: readonly ParsedTable[]): void {
+function addTable(
+  ctx: BuildCtx,
+  table: ParsedTable,
+  digest: string,
+  tables: readonly ParsedTable[],
+  lookup: ReadonlyMap<string, ParsedTable>,
+): void {
   const tableRef = refFor(ctx.kinds.table, ctx.repo.sourceName, tableIdentity(table));
   const fileRef = refFor(ctx.kinds.file, ctx.repo.sourceName, table.path);
   const ev: FillEvidence = makeEvidence(
@@ -116,6 +123,18 @@ function addTable(ctx: BuildCtx, table: ParsedTable, digest: string, tables: rea
     validFrom: ctx.validFrom,
   });
   addTableRelations(ctx, table, fileRef, tableRef, ev);
+  for (const { to } of relatedTables(table, lookup)) {
+    addRelation(ctx, {
+      intent: "relation",
+      relationType: ctx.relations.referencesTable,
+      fromRef: tableRef,
+      fromKind: ctx.kinds.table,
+      toRef: refFor(ctx.kinds.table, ctx.repo.sourceName, tableIdentity(to)),
+      toKind: ctx.kinds.table,
+      evidence: ev,
+      validFrom: ctx.validFrom,
+    });
+  }
 }
 function addTableRelations(
   ctx: BuildCtx,
@@ -155,11 +174,12 @@ function addTables(
   fallbackDigest: string,
 ): void {
   const seen = new Set<string>();
+  const lookup = new Map(tables.map((table) => [tableLookupKey(table.schema, table.name), table]));
   for (const table of tables) {
     const identity = tableIdentity(table);
     if (seen.has(identity)) continue;
     seen.add(identity);
-    addTable(ctx, table, digests.get(table.path) ?? fallbackDigest, tables);
+    addTable(ctx, table, digests.get(table.path) ?? fallbackDigest, tables, lookup);
   }
 }
 

@@ -11,6 +11,7 @@ import {
   type UiInlineMention,
   type UiDefinitionListProps,
   type UiStackProps,
+  type UiTableLayoutProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { readableRelationTarget } from "./relations.ts";
@@ -39,7 +40,9 @@ const inlineMentionProps = (
 });
 
 const canUseReadingContent = (context: UiComponentContext, format: string, hasMentions: boolean): boolean =>
-  !hasMentions && context.rendererFormats?.has(format) !== false && Boolean(context.hasReactComponent?.("ui.reading-content"));
+  !hasMentions &&
+  context.rendererFormats?.has(format) !== false &&
+  Boolean(context.hasReactComponent?.("ui.reading-content"));
 
 const activationProps = (onActivate?: UiRenderOptions["onActivate"], activeFragmentId?: string) => ({
   ...(onActivate ? { onActivate } : {}),
@@ -479,6 +482,22 @@ export function renderRecordList(
   titleAction?: ReactNode,
 ): ReactElement {
   const rows = recordRows(value, columnLabel);
+  if (Array.isArray(value) && context.hasReactComponent?.("ui.table") === true) {
+    const Table = context.component<UiTableLayoutProps>("ui.table");
+    const ids = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+    return withSectionTitle(
+      context,
+      <Table
+        layout={{
+          responsive: "scroll",
+          columns: ids.map((id) => ({ id, label: columnLabel?.(id) ?? id, cellClass: "px-3 py-2 align-top" })),
+          rows: rows.map((cells, index) => ({ id: String(index), cells })),
+        }}
+      />,
+      title,
+      titleAction,
+    );
+  }
   const DefinitionList = context.component<UiDefinitionListProps>("ui.definition-list");
   const Stack = context.hasReactComponent?.("ui.stack") ? context.component<UiStackProps>("ui.stack") : undefined;
   const body = rows.map((row, index) => (
@@ -550,7 +569,17 @@ export function FormatValue(p: FormatValueProps): ReactElement {
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent, titleAction);
   }
   if (format === "label-list" || format === "step-list") return renderSequenceListValue({ ...p, source });
-  return renderMarkdown(context, format, source, title, titleAction, p.mentions, p.onMentionClick, p.onActivate, p.activeFragmentId);
+  return renderMarkdown(
+    context,
+    format,
+    source,
+    title,
+    titleAction,
+    p.mentions,
+    p.onMentionClick,
+    p.onActivate,
+    p.activeFragmentId,
+  );
 }
 
 function stepText(row: Record<string, unknown>): string {
@@ -705,12 +734,7 @@ function renderStepContent(
   if (mentions?.length && context.hasReactComponent?.("ui.inline-content")) {
     const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
     return (
-      <InlineContent
-        source={text}
-        mentions={mentions}
-        {...(onMentionClick ? { onMentionClick } : {})}
-        as="span"
-      />
+      <InlineContent source={text} mentions={mentions} {...(onMentionClick ? { onMentionClick } : {})} as="span" />
     );
   }
   return text;
@@ -762,9 +786,24 @@ function StepRow(p: StepRowProps): ReactElement {
     </>
   );
   const meta = <StepMeta context={context} row={row} participants={participants} />;
-  if (!id) return <li><div className="record-step-row">{inner}</div>{meta}</li>;
+  if (!id)
+    return (
+      <li>
+        <div className="record-step-row">{inner}</div>
+        {meta}
+      </li>
+    );
   if (mentions?.length) {
-    return <MentionStepItem active={active} inner={inner} meta={meta} onSelect={() => { onStep(id, order, text); }} />;
+    return (
+      <MentionStepItem
+        active={active}
+        inner={inner}
+        meta={meta}
+        onSelect={() => {
+          onStep(id, order, text);
+        }}
+      />
+    );
   }
   const Button = context.component<UiButtonProps>("ui.button");
   return (
@@ -775,7 +814,9 @@ function StepRow(p: StepRowProps): ReactElement {
         selectable
         className="record-step-row"
         {...(active ? { "aria-current": "step" as const } : {})}
-        onClick={() => { if (!hasTextSelection()) onStep(id, order, text); }}
+        onClick={() => {
+          if (!hasTextSelection()) onStep(id, order, text);
+        }}
       >
         {inner}
       </Button>

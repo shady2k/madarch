@@ -3,9 +3,14 @@ import { cn, type UiTableLayout } from "@madarch/contract-ui";
 
 const MOBILE_HIDDEN = "hidden lg:table-cell";
 
-function LayoutHeader({ columns }: Pick<UiTableLayout, "columns">) {
+function LayoutHeader({ columns, responsive }: Pick<UiTableLayout, "columns" | "responsive">) {
   return (
-    <thead className="sr-only border-b border-line bg-page text-small text-muted lg:not-sr-only lg:sticky lg:top-0">
+    <thead
+      className={cn(
+        "border-b border-line bg-page text-small text-muted",
+        responsive === "scroll" ? "" : "sr-only lg:not-sr-only lg:sticky lg:top-0",
+      )}
+    >
       <tr>
         {columns.map((column) => (
           <th key={column.id} scope="col" className={column.cellClass}>
@@ -17,16 +22,16 @@ function LayoutHeader({ columns }: Pick<UiTableLayout, "columns">) {
   );
 }
 
-export function LayoutTable({ columns, rows }: UiTableLayout) {
+export function LayoutTable({ columns, rows, responsive }: UiTableLayout) {
   return (
-    <div className="min-w-0">
-      <table className="ui-table-layout w-full table-fixed text-left">
+    <div className={cn("min-w-0", responsive === "scroll" && "overflow-x-auto")}>
+      <table className={cn("ui-table-layout w-full text-left", responsive === "scroll" ? "table-auto" : "table-fixed")}>
         <colgroup>
           {columns.map((column) => (
             <col key={column.id} className={cn(column.widthClass, column.hideOnMobile && "hidden lg:table-column")} />
           ))}
         </colgroup>
-        <LayoutHeader columns={columns} />
+        <LayoutHeader columns={columns} responsive={responsive} />
         <tbody className="divide-y divide-line">
           {rows.map((row) => (
             <tr key={row.id} data-testid={row.testId}>

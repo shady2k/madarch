@@ -4,6 +4,7 @@ import { schema } from "./schema.ts";
 
 export const { token: entityTable, create: createEntityTable, kind: tableKind } = defineEntity(schema, { readers });
 export const writesTableRelation = "code.writes-table" satisfies (typeof schema.relations.in)[number];
+export const referencesTableRelation = "code.references-table" satisfies (typeof schema.relations.out)[number];
 export const tableFieldKeys = Object.freeze({
   name: "name",
   columns: "columns",

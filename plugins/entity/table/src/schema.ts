@@ -58,9 +58,10 @@ export const schema = {
     target: "database",
   },
   relations: {
-    out: ["contains", "code.table-database"],
-    in: ["partOf", "code.reads-table", "code.writes-table"],
+    out: ["contains", "code.table-database", "code.references-table"],
+    in: ["partOf", "code.reads-table", "code.writes-table", "code.references-table"],
     endpoints: {
+      "code.references-table": [["table"], ["table"]],
       "code.reads-table": [["symbol"], ["table"]],
       "code.writes-table": [["file", "symbol"], ["table"]],
     },

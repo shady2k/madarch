@@ -1769,6 +1769,12 @@ likec4-view,
   background-color: var(--surface-card) !important;
 }
 
+.diagram-mermaid-browser > svg :is(.edgeLabel rect, .edgeLabel polygon, .relationshipLabelBox) {
+  fill: var(--surface-card) !important;
+  opacity: 1 !important;
+  fill-opacity: 1 !important;
+}
+
 .diagram-mermaid-browser > svg :is(.edgeLabel span, .edgeLabel p, .nodeLabel, .label) {
   color: var(--text) !important;
 }
