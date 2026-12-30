@@ -4,6 +4,21 @@ import { LikeC4ModelProvider, ReactLikeC4, type LikeC4DiagramProps } from "likec
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 
+// ReactLikeC4 renders its canvas in a shadow root. The app's theme tokens
+// inherit into it, but the canvas rules must be installed inside that root.
+const canvasStyles = `
+  .likec4-shadow-root [data-likec4-color] {
+    --likec4-palette-fill: var(--surface-active) !important;
+    --likec4-palette-stroke: var(--border) !important;
+    --likec4-palette-hiContrast: var(--text) !important;
+    --likec4-palette-loContrast: var(--text-secondary) !important;
+    --likec4-palette-relation-stroke: var(--border) !important;
+    --likec4-palette-relation-label: var(--text) !important;
+    --likec4-palette-relation-label-bg: var(--surface-page) !important;
+  }
+  .likec4-shadow-root .react-flow__attribution { display: none; }
+`;
+
 function modelOf(result: unknown) {
   const reply = result as { status?: unknown; model?: { views?: Record<string, unknown> } } | null;
   if (reply?.status !== "ok" || !reply.model?.views) return undefined;
@@ -78,6 +93,7 @@ function mountLikeC4(
         fitView: true,
         minZoom: 0.05,
         ...interactionProps(onActivate),
+        children: createElement("style", null, canvasStyles),
       }),
     ),
   );
