@@ -102,7 +102,8 @@ function assertModeClasses(box: Element, mode: "actual" | "fit"): void {
   const expectedHeight =
     mode === "fit" ? "[--diagram-svg-max-height:min(var(--diagram-fit-max-h,72vh)," : "[--diagram-svg-max-height:none]";
   const content = box.querySelector(".dg-zoom-content");
-  assert.ok(content?.className.includes(expectedWidth));
+  assert.ok(content);
+  assert.ok(content.className.includes(expectedWidth));
   assert.ok(content.className.includes(expectedHeight));
 }
 
