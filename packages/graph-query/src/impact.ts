@@ -34,7 +34,7 @@ function adjacency(snapshot: Snapshot, input: ImpactInput) {
     list.push(step);
     edges.set(step.from, list);
   }
-  for (const [, { fields }] of [...snapshot.edges].sort(([a], [b]) => (a < b ? -1 : 1))) {
+  for (const [, { fields }] of [...snapshot.edges].sort(([a], [b]) => (a < b ? -1 : Number(a !== b)))) {
     const edge = visibleEdge(snapshot, fields, selected);
     if (!edge) continue;
     const { fromId, toId, relationType } = edge;
@@ -65,7 +65,11 @@ function entityType(snapshot: Snapshot, id: string) {
 function snapshotRevision(snapshot: Snapshot) {
   const nodes = [...snapshot.nodes.keys()]
     .sort()
-    .map((id) => [id, entityType(snapshot, id), snapshot.nodes.get(id)?.fields.key]);
+    .map((id) => [
+      id,
+      entityType(snapshot, id),
+      snapshot.nodes.get(id)?.fields.key ?? snapshot.nodes.get(id)?.fields.identifier,
+    ]);
   const relationships = [...snapshot.edges.keys()].sort().map((id) => {
     const fields = snapshot.edges.get(id)?.fields;
     return [id, fields?.fromId, fields?.toId, fields?.relationType];

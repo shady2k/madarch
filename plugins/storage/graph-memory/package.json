@@ -16,6 +16,16 @@
         "name": "graph.storage",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Граф в памяти",
+        "description": "Хранилище «Граф в памяти»."
+      },
+      "en": {
+        "title": "Graph memory",
+        "description": "Storage plugin for graph memory."
+      }
+    }
   }
 }

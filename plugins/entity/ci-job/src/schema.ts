@@ -1,13 +1,14 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "ci-job",
+  sources: ["otel.cicd-attributes"],
   catalogId: "otel.cicd-task",
   kind: "code.ci-job",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "cijob-",
   titleField: "name",
   summaryField: "working_directory",
   fields: {
@@ -35,10 +36,28 @@ export const schema = {
     target: "ci-workflow",
   },
   relations: {
-    out: ["partOf", "code.ci-job-workflow"],
-    in: ["hasPart"],
-    endpoints: {
-      "code.ci-job-workflow": [["ci-job"], ["ci-workflow"]],
-    },
+    exact: [
+      {
+        relation: "code.ci-job-workflow",
+        to: "ci-workflow",
+        labels: { en: ["Job in workflow", "Has CI job"], ru: ["Задача в процессе CI", "Содержит задачу CI"] },
+      },
+    ],
+    out: ["code.ci-job-workflow"],
+    in: [],
+  },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [
+      { field: "steps", format: "plain" },
+      { field: "uses", format: "plain" },
+    ],
+  },
+  grounding: {
+    blocks: [
+      { field: "steps", kind: "text-list" },
+      { field: "uses", kind: "text-list" },
+    ],
   },
 } as const;

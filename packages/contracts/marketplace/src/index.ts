@@ -23,6 +23,7 @@ export interface CatalogItem {
   readonly plugins?: readonly string[];
   readonly provides?: readonly ContractRef[];
   readonly requires?: readonly ContractRef[];
+  readonly optional?: readonly ContractRef[];
   readonly extensions?: readonly ExtensionDeclaration[];
   /** Hide service types from the ordinary entity directory. */
   readonly catalogService?: boolean;

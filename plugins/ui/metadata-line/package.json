@@ -17,6 +17,16 @@
         "name": "ui.metadata-line",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Строка метаданных",
+        "description": "Компонент интерфейса «Строка метаданных»."
+      },
+      "en": {
+        "title": "Metadata line",
+        "description": "Interface component for metadata line."
+      }
+    }
   }
 }

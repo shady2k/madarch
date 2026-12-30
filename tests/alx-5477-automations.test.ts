@@ -1,3 +1,4 @@
+import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -12,6 +13,7 @@ import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
+import AutomationWorkspace from "../plugins/ui/automation-workspace/src/browser.tsx";
 import ConfirmationPanel from "../plugins/ui/confirmation-panel/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
@@ -20,7 +22,6 @@ import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
-import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Automations from "../plugins/page/automations/src/browser.tsx";
@@ -34,6 +35,7 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 const COMPONENTS = {
   "ui.alert": Alert,
+  "ui.automation-workspace": AutomationWorkspace,
   "ui.confirmation-panel": ConfirmationPanel,
   "ui.badge": Badge,
   "ui.button": Button,
@@ -42,7 +44,7 @@ const COMPONENTS = {
   "ui.filter-bar": FilterBar,
   "ui.input": Input,
   "ui.page-header": Header,
-  "ui.skeleton": Skeleton,
+  "ui.page-loading": PageLoading,
   "ui.table": Table,
   "ui.tabs": Tabs,
 };

@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-user-story",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "user-story",
+    "title": "User story",
+    "description": "User need phrased from a role perspective, refined by use cases and requirements",
+    "locales": {
+      "en": {
+        "title": "User story",
+        "description": "User need phrased from a role perspective, refined by use cases and requirements"
+      },
+      "ru": {
+        "title": "Пользовательская история",
+        "description": "Пользовательская история, уточняемая сценариями и требованиями"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

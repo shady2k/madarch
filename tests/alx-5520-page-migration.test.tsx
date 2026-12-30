@@ -5,6 +5,10 @@ import type { UiCollectionViewProps, UiComponentContext, UiObjectModel } from ".
 import { PropertiesRegion } from "../plugins/page/object/src/regions.tsx";
 import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
 import { FieldsView } from "../plugins/ui/collection-view/src/fields.tsx";
+import InlineContent from "../plugins/ui/inline-content/src/browser.tsx";
+import Typography from "../plugins/ui/typography/src/browser.tsx";
+import SchemaViewPlugin from "../plugins/ui/schema-view/src/browser.tsx";
+import TypeDefinitionPlugin from "../plugins/ui/type-definition/src/browser.tsx";
 
 const asStr = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
 
@@ -45,17 +49,21 @@ const catalogEntry = {
   queryHref: "#object/task/list",
 };
 
-function catalogContext(): UiComponentContext {
-  return makeContext({
-    "ui.record-header": (p) =>
+function catalogComponents(holder: { context?: UiComponentContext }) {
+  const context = () => holder.context as UiComponentContext;
+  return {
+    "ui.record-header": (p: Record<string, unknown>) =>
       createElement(
         "header",
         { "data-record-header": asStr(p.title), "data-trail": JSON.stringify(p.trail) },
         p.actions as ReactNode,
       ),
-    "ui.action-binding": (p) => createElement("a", { "data-action-binding": asStr(p.href) }, p.label as ReactNode),
+    "ui.action-binding": (p: Record<string, unknown>) =>
+      createElement("a", { "data-action-binding": asStr(p.href) }, p.label as ReactNode),
     "ui.field-heading": () => createElement("span"),
-    "ui.collection-view": (p) => {
+    "ui.collection-message": (p: Record<string, unknown>) =>
+      createElement("p", { "data-collection-message": asStr(p.kind) }, p.text as ReactNode),
+    "ui.collection-view": (p: Record<string, unknown>) => {
       const config = p.fieldHeading as { testId?: string } | undefined;
       const data = p.data as { rows?: { name?: string; label?: string; kind?: string }[] };
       return createElement(
@@ -66,9 +74,27 @@ function catalogContext(): UiComponentContext {
         ),
       );
     },
-    "ui.page-header": (p) => createElement("h2", { "data-section": asStr(p.title) }),
-    "ui.badge": (p) => createElement("span", { "data-badge": "outline" }, p.children as ReactNode),
-  });
+    "ui.page-header": (p: Record<string, unknown>) => createElement("h2", { "data-section": asStr(p.title) }),
+    "ui.badge": (p: Record<string, unknown>) =>
+      createElement("span", { "data-badge": "outline" }, p.children as ReactNode),
+    "ui.breadcrumb": (p: Record<string, unknown>) =>
+      createElement("nav", { "data-breadcrumb": JSON.stringify(p.items ?? []) }),
+    "ui.inline-content": (p: Record<string, unknown>) =>
+      createElement(InlineContent, { context: context(), props: p } as never),
+    "ui.typography": (p: Record<string, unknown>) =>
+      createElement(Typography, { context: context(), props: p } as never),
+    "ui.schema-view": (p: Record<string, unknown>) =>
+      createElement(SchemaViewPlugin, { context: context(), props: p } as never),
+    "ui.type-definition": (p: Record<string, unknown>) =>
+      createElement(TypeDefinitionPlugin, { context: context(), props: p } as never),
+  };
+}
+
+function catalogContext(): UiComponentContext {
+  const holder: { context?: UiComponentContext } = {};
+  const context = makeContext(catalogComponents(holder));
+  holder.context = context;
+  return context;
 }
 
 test("catalog type page assembles header, fields and action through record plugins", () => {
