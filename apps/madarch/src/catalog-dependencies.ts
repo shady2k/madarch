@@ -1,3 +1,4 @@
+import { readPresentation, relationSources, resolveRelationLabel, type UiPresentation, type UiRelationSourceMap } from "@madarch/contract-ui";
 import {
   operationRegistry,
   type OperationContext,
@@ -81,6 +82,7 @@ export interface CatalogDependencySummary {
   readonly nodeCount: number;
   readonly typeCount: number;
   readonly groupCount: number;
+  readonly areaCount: number;
   readonly edgeCount: number;
   readonly layers: number;
 }
@@ -649,7 +651,14 @@ export function buildCatalogDependencyDiagram(
     scope,
     expandedGroups: [...expandedSet].sort(),
     locale,
-    summary: { nodeCount: draft.nodes.length, typeCount, groupCount: draft.nodes.length - typeCount, edgeCount: edges.length, layers: countLayers(draft.nodes, edges) },
+    summary: {
+      nodeCount: draft.nodes.length,
+      typeCount,
+      groupCount: draft.nodes.length - typeCount,
+      areaCount: new Set(draft.nodes.map(({ areaId }) => areaId)).size,
+      edgeCount: edges.length,
+      layers: countLayers(draft.nodes, edges),
+    },
     engines: [
       { id: "likec4", label: "LikeC4", format: "likec4", source: buildLikeC4Source(draft.nodes, draft.groups, edges, title) },
       { id: "mermaid", label: "Mermaid", format: "mermaid", source: buildMermaidSource(draft.nodes, draft.groups, edges) },
@@ -690,19 +699,11 @@ function kindSuffix(raw: string): string {
   return parts[parts.length - 1] || raw;
 }
 
-function opRelationLabel(
-  id: string,
-  relLocales: Dictionaries | undefined,
-  presetLocales: Dictionaries | undefined,
-  locale: "ru" | "en",
-): string {
-  return pickLabel(relLocales, locale, `relation-${id}`) ?? pickLabel(presetLocales, locale, `relation-${id}`) ?? id;
-}
-
 function extractEndpoints(
   schema: Record<string, unknown> | undefined,
-  relLocales: Dictionaries | undefined,
-  presetLocales: Dictionaries | undefined,
+  sources: UiRelationSourceMap,
+  preset: UiPresentation | undefined,
+  owner: string,
   locale: "ru" | "en",
 ): CatalogDependencyEndpointInput[] {
   const rawEndpoints = asRecord(asRecord(schema?.relations)?.endpoints) ?? {};
@@ -710,9 +711,16 @@ function extractEndpoints(
     if (!Array.isArray(pair)) return [];
     const from = asStringList(pair[0]).map(kindSuffix);
     const to = asStringList(pair[1]).map(kindSuffix);
-    return from.length && to.length
-      ? [{ id, label: opRelationLabel(id, relLocales, presetLocales, locale), direction: "forward", from, to }]
-      : [];
+    if (!from.length || !to.length) return [];
+    const missing = () => (locale === "ru" ? "Связь" : "Relation");
+    const label = resolveRelationLabel(id, (source, key) => dictValue(source.locales[locale], key), {
+      owner,
+      sources,
+      preset,
+      missing,
+      ...(from.length === 1 && to.length === 1 && from[0] && to[0] ? { endpoints: [from[0], to[0]] } : {}),
+    });
+    return [{ id, label, direction: "forward", from, to }];
   });
 }
 
@@ -722,6 +730,8 @@ export function descriptorsToDependencyTypes(
   locale: "ru" | "en",
   schemasByOp: ReadonlyMap<string, Record<string, unknown> | undefined> = new Map(),
 ): CatalogDependencyTypeInput[] {
+  const sources = relationSources(descriptors);
+  const preset = readPresentation(config.presentation);
   return descriptors
     .filter((op) => op.name.endsWith(".list") && op.collection !== undefined)
     .map((op) => {
@@ -734,7 +744,7 @@ export function descriptorsToDependencyTypes(
         listOp: op.name,
         label,
         ...place,
-        endpoints: extractEndpoints(schemasByOp.get(op.name), locales, config.presentation?.locales, locale),
+        endpoints: extractEndpoints(schemasByOp.get(op.name), sources, preset, op.owner, locale),
       };
     });
 }

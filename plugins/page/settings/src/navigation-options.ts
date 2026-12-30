@@ -8,6 +8,7 @@ import {
   type UiWorkspaceNavigationPageOption,
   type UiWorkspaceNavigationViewOption,
   type WorkspaceNavigation,
+  type WorkspaceNavigationView,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
@@ -71,12 +72,14 @@ function operationViews(
   operation: Operation,
   declared: ReturnType<typeof readNavigationViews>,
 ): readonly UiWorkspaceNavigationViewOption[] {
-  const label = operation.collection?.label ?? operation.name;
+  const collectionLabel = operation.collection?.label;
+  const label =
+    collectionLabel && collectionLabel !== operation.name ? collectionLabel : t("navigation-unavailable-view");
   const views = declared.get(operation.name);
   if (!views?.length) return defaultView(operation, label);
   return views.map((view): UiWorkspaceNavigationViewOption => {
     const resolved = presentationLabel(context, view.labelKey);
-    const viewLabel = resolved ?? (view.key === DEFAULT_COLLECTION_VIEW ? label : view.labelKey);
+    const viewLabel = resolved ?? label;
     return {
       operation: operation.name,
       view: view.key,
@@ -115,22 +118,26 @@ function appendMissingPages(
   return [...options, ...missing];
 }
 
+export function unavailableView(
+  context: UiComponentContext,
+  view: WorkspaceNavigationView,
+): UiWorkspaceNavigationViewOption {
+  const views = readNavigationViews(context.pages).get(view.operation);
+  const declared = views?.find(({ key }) => key === view.view);
+  const label = declared ? presentationLabel(context, declared.labelKey) : undefined;
+  const collectionLabel = presentationLabel(context, `section-${view.operation.replace(/\.list$/, "")}`);
+  return { ...view, label: label ?? collectionLabel ?? t("navigation-unavailable-view") };
+}
+
 function appendMissingViews(
+  context: UiComponentContext,
   options: readonly UiWorkspaceNavigationViewOption[],
   navigation: WorkspaceNavigation | null,
 ): readonly UiWorkspaceNavigationViewOption[] {
   if (!navigation) return options;
   const known = new Set(options.map(navigationViewKey));
-  const missing = navigation.views
-    .filter((view) => !known.has(navigationViewKey(view)))
-    .map(
-      (view): UiWorkspaceNavigationViewOption => ({
-        operation: view.operation,
-        view: view.view,
-        label: view.view === DEFAULT_COLLECTION_VIEW ? view.operation : `${view.operation} · ${view.view}`,
-        group: view.operation,
-      }),
-    );
+  const missing = navigation.views.filter((view) => !known.has(navigationViewKey(view)))
+    .map((view) => unavailableView(context, view));
   return [...options, ...missing];
 }
 
@@ -140,6 +147,6 @@ export function buildNavigationOptions(
 ): NavigationOptions {
   return {
     pages: appendMissingPages(pageOptions(context), navigation),
-    views: appendMissingViews(viewOptions(context), navigation),
+    views: appendMissingViews(context, viewOptions(context), navigation),
   };
 }

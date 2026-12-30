@@ -29,6 +29,7 @@ export interface PluginEntry {
   readonly title: string;
   readonly description: string;
   readonly category: Category;
+  readonly locales?: Readonly<Record<string, unknown>>;
   readonly available: boolean;
   readonly enabled: boolean;
   readonly required: boolean;
@@ -76,7 +77,8 @@ function parseIdentity(row: Partial<Record<keyof PluginEntry, unknown>>) {
   const { id, title, description, category } = row;
   if (typeof id !== "string" || typeof title !== "string" || typeof description !== "string" || !isCategory(category))
     return null;
-  return { id, title, description, category };
+  const locales = record(row.locales);
+  return { id, title, description, category, ...(locales ? { locales } : {}) };
 }
 
 function parseStatus(row: Readonly<Record<string, unknown>>) {
@@ -108,6 +110,12 @@ export async function readWorkspacePlugins(context: UiComponentContext): Promise
   const items = record(result)?.plugins;
   if (!Array.isArray(items)) return null;
   return items.map(parseEntry).filter((item) => item !== null);
+}
+
+export function pluginText(plugin: PluginEntry, field: "title" | "description"): string {
+  const language = localization()?.language().split("-")[0] ?? "en";
+  const translated = record(plugin.locales?.[language])?.[field] ?? record(plugin.locales?.en)?.[field];
+  return typeof translated === "string" && translated.trim() ? translated : plugin[field];
 }
 
 function requiredReason(plugin: PluginEntry): string {
@@ -149,7 +157,7 @@ export function pluginGroups(
   canWrite: boolean,
   pending: string | undefined,
 ): UiPluginDirectoryProps["groups"] {
-  const names = new Map(all.map(({ id, title }) => [id, title]));
+  const names = new Map(all.map((plugin) => [plugin.id, pluginText(plugin, "title")]));
   const lost = new Map(
     all.flatMap((plugin) =>
       (plugin.dependentContracts ?? []).map(({ id, contracts }) => [
@@ -171,8 +179,8 @@ export function pluginGroups(
       .map(
         (plugin): UiPluginDirectoryItem => ({
           id: plugin.id,
-          label: plugin.title || plugin.id,
-          description: plugin.description,
+          label: pluginText(plugin, "title"),
+          description: pluginText(plugin, "description"),
           state: switchState(plugin, canWrite, pending),
           dependenciesToEnable: labels(plugin.enables),
           dependents: { mode: "blocking", plugins: labels(plugin.dependents, plugin.id) },

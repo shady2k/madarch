@@ -91,7 +91,7 @@ export default ((_, source, _dispatch, options) => {
       if (!layout || signal.aborted || !host.isConnected) return;
       const theme = document.documentElement.dataset["theme"];
       const dark = theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-      host.className = "block h-[65vh] w-full";
+      host.className = "dg-likec4-view";
       mountLikeC4(host, layout, dark, options.onActivate, signal);
     })
     .catch(() => undefined);

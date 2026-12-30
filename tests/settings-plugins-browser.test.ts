@@ -19,7 +19,7 @@ async function query(page: CdpPage, text: string) {
 }
 
 async function verifyDesktop(page: CdpPage, url: string, task: string, graph: string) {
-  await page.setViewport(1440, 850);
+  await page.setViewport(1440, 900);
   await page.navigate(`${url}/#settings?section=plugins`);
   await page.waitFor(`Boolean(${toggle(task)})`);
   for (const title of ["Entities", "Fill and sources", "Interface and pages", "Platform and storage"]) {
@@ -39,7 +39,7 @@ async function verifyDesktop(page: CdpPage, url: string, task: string, graph: st
 }
 
 async function verifyMobile(page: CdpPage, url: string, task: string, graph: string, settings: string) {
-  await page.setViewport(390, 850);
+  await page.setViewport(390, 844);
   await page.evalJs('localStorage.setItem("madarch.language", "ru")');
   await page.navigate(`${url}/?locale-test=ru#settings?section=plugins`);
   await page.waitFor(`Boolean(${toggle(graph)}) && document.body.innerText.includes('Сущности')`);
@@ -82,18 +82,24 @@ void test(
     try {
       await server.invoke("workspace.create", { name: "Plugin settings test" });
       const readPlugins = async () =>
-        (await server.invoke("workspace.plugins", {})).plugins as { id: string; title: string; enabled: boolean }[];
+        (await server.invoke("workspace.plugins", {})).plugins as {
+          id: string;
+          title: string;
+          enabled: boolean;
+          locales?: Record<string, { title?: string }>;
+        }[];
       const initial = await readPlugins();
-      const title = (id: string) => {
+      const title = (id: string, language: "en" | "ru") => {
         const entry = initial.find((plugin) => plugin.id === id);
         assert.ok(entry, id);
-        return entry.title;
+        return entry.locales?.[language]?.title ?? entry.locales?.en?.title ?? entry.title;
       };
       const page = await launchCdpPage();
       try {
-        await verifyDesktop(page, server.url, title("task"), title("graph"));
+        await verifyDesktop(page, server.url, title("task", "en"), title("graph", "en"));
         assert.equal((await readPlugins()).find((p) => p.id === "graph")?.enabled, true);
-        await verifyMobile(page, server.url, title("task"), title("graph"), title("page.settings"));
+        assert.notEqual(title("task", "ru"), title("task", "en"));
+        await verifyMobile(page, server.url, title("task", "ru"), title("graph", "ru"), title("page.settings", "ru"));
         assert.equal((await readPlugins()).find((p) => p.id === "task")?.enabled, false);
       } finally {
         await page.close();

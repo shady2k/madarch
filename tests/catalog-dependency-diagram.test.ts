@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   buildCatalogDependenciesHandler,
   buildCatalogDependencyDiagram,
+  descriptorsToDependencyTypes,
   formatGroupLabel,
   type CatalogDependencyTypeInput,
 } from "../apps/madarch/src/catalog-dependencies.ts";
@@ -162,6 +163,33 @@ function sampleHandlerDescriptors(): OperationDescriptor[] {
     },
   ];
 }
+
+void test("catalog schema resolves canonical relation labels for every diagram engine", () => {
+  const descriptors = sampleHandlerDescriptors().map((op) => {
+    if (op.name !== "svc.list" || !op.collection) return op;
+    return {
+      ...op,
+      collection: {
+        ...op.collection,
+        locales: {
+          en: { "rel-partOf:forward": "Part of" },
+          ru: { "rel-partOf:forward": "Является частью" },
+        },
+      },
+    };
+  });
+  const schemas = new Map([
+    ["svc.list", { relations: { endpoints: { partOf: [["code.svc"], ["code.secret"]] } } }],
+  ]);
+  const types = descriptorsToDependencyTypes(descriptors, {}, "ru", schemas);
+  const diagram = buildCatalogDependencyDiagram(types, { expandedGroups: ["space:code"], locale: "ru" });
+  assert.equal(diagram.summary.areaCount, 1);
+  assert.equal(diagram.edges[0]?.label, "Является частью");
+  for (const engine of diagram.engines) {
+    assert.ok(engine.source.includes("Является частью"), engine.id);
+    assert.ok(!engine.source.includes("partOf"), engine.id);
+  }
+});
 
 void test("operation handler uses caller context and caches schemas per workspace revision", async () => {
   const descriptors = sampleHandlerDescriptors();
