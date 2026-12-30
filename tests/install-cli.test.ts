@@ -29,7 +29,7 @@ test("install-cli installs executable wrapper pointing to compiled binary and fo
     fs.mkdirSync(binDir, { recursive: true });
     const fakeBin = writeFakeBinary(binDir);
 
-    const install = spawnSync("bun", [SCRIPT, "--bin", fakeBin, "--dir", installDir], { encoding: "utf8" });
+    const install = spawnSync("bun", [SCRIPT, `--bin=${fakeBin}`, `--dir=${installDir}`], { encoding: "utf8" });
     expect(install.status).toBe(0);
 
     const wrapperPath = path.join(installDir, "madarch");
@@ -65,6 +65,45 @@ test("install-cli replaces stale source-based wrapper atomically", () => {
     const content = fs.readFileSync(wrapperPath, "utf8");
     expect(content).not.toContain("apps/madarch/src/main.ts");
     expect(content).toContain(fakeBin);
+  });
+});
+
+test("install-cli refuses to overwrite the compiled binary with a self-referencing wrapper", () => {
+  withTempDir((tmp) => {
+    const installDir = path.join(tmp, "local-bin");
+    fs.mkdirSync(installDir, { recursive: true });
+    const fakeBin = writeFakeBinary(installDir);
+    const original = fs.readFileSync(fakeBin, "utf8");
+
+    const install = spawnSync("bun", [SCRIPT, "--bin", fakeBin, "--dir", installDir], { encoding: "utf8" });
+    expect(install.status).toBe(1);
+    expect(install.stderr).toContain("Refusing to overwrite compiled binary");
+    expect(fs.readFileSync(fakeBin, "utf8")).toBe(original);
+  });
+});
+
+test("install-cli refuses cyclic symlink and hardlink targets pointing to the compiled binary", () => {
+  withTempDir((tmp) => {
+    const installDir = path.join(tmp, "local-bin");
+    fs.mkdirSync(installDir, { recursive: true });
+    const fakeBin = writeFakeBinary(installDir);
+    const original = fs.readFileSync(fakeBin, "utf8");
+
+    const symBin = path.join(tmp, "madarch-link");
+    fs.symlinkSync(fakeBin, symBin);
+    const symInstall = spawnSync("bun", [SCRIPT, "--bin", symBin, "--dir", installDir], { encoding: "utf8" });
+    expect(symInstall.status).toBe(1);
+    expect(symInstall.stderr).toContain("self-referencing loop");
+    expect(fs.readFileSync(fakeBin, "utf8")).toBe(original);
+
+    const hardDir = path.join(tmp, "hard-bin");
+    fs.mkdirSync(hardDir, { recursive: true });
+    const hardBin = path.join(hardDir, "madarch");
+    fs.linkSync(fakeBin, hardBin);
+    const hardInstall = spawnSync("bun", [SCRIPT, "--bin", hardBin, "--dir", installDir], { encoding: "utf8" });
+    expect(hardInstall.status).toBe(1);
+    expect(hardInstall.stderr).toContain("same file");
+    expect(fs.readFileSync(fakeBin, "utf8")).toBe(original);
   });
 });
 

@@ -2,32 +2,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { Command } from "commander";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DEFAULT_BIN = path.join(REPO_ROOT, ".tmp", "madarch");
 const DEFAULT_NAME = "madarch";
 
-interface InstallOptions {
-  binPath: string;
-  installDir: string;
+interface InstallCliOptions {
+  bin: string;
+  dir: string;
   name: string;
-  help: boolean;
 }
-
-const HELP_TEXT = `Usage: bun scripts/install-cli.ts [options]
-
-Install a wrapper that executes the compiled madarch binary (never apps/madarch/src/main.ts).
-
-Options:
-  --bin <path>    Path to the compiled madarch binary (default: ${DEFAULT_BIN}, env: MADARCH_BIN)
-  --dir <path>    Target directory for the wrapper (default: ~/.local/bin, env: MADARCH_INSTALL_DIR)
-  --name <name>   Installed command filename (default: ${DEFAULT_NAME})
-  -h, --help      Show this help message
-
-Examples:
-  bun run install:cli
-  bun scripts/install-cli.ts --bin /home/dev/kernel-v2-stand/.tmp/madarch --dir /home/dev/.local/bin
-`;
 
 function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
@@ -37,48 +22,21 @@ function defaultInstallDir(): string {
   return process.env.MADARCH_INSTALL_DIR?.trim() || path.join(os.homedir(), ".local", "bin");
 }
 
-function requireValue(argv: string[], index: number, flag: string): string {
-  const value = argv[index + 1];
-  if (!value || value.startsWith("-")) {
-    throw new Error(`Missing value for ${flag}`);
-  }
-  return value;
-}
-
-function applyFlag(opts: InstallOptions, argv: string[], index: number): number {
-  const arg = argv[index] ?? "";
-  if (arg === "-h" || arg === "--help") {
-    opts.help = true;
-    return index;
-  }
-  if (arg === "--bin") {
-    opts.binPath = requireValue(argv, index, arg);
-    return index + 1;
-  }
-  if (arg === "--dir") {
-    opts.installDir = requireValue(argv, index, arg);
-    return index + 1;
-  }
-  if (arg === "--name") {
-    opts.name = requireValue(argv, index, arg);
-    return index + 1;
-  }
-  throw new Error(`Unknown option: ${arg}`);
-}
-
-function parseArgs(argv: string[]): InstallOptions {
-  const opts: InstallOptions = {
-    binPath: process.env.MADARCH_BIN?.trim() || DEFAULT_BIN,
-    installDir: defaultInstallDir(),
-    name: DEFAULT_NAME,
-    help: false,
-  };
-
-  for (let i = 0; i < argv.length; i += 1) {
-    i = applyFlag(opts, argv, i);
-  }
-
-  return opts;
+function createProgram(): Command {
+  return new Command()
+    .name("bun scripts/install-cli.ts")
+    .description("Install a wrapper that executes the compiled madarch binary (never apps/madarch/src/main.ts).")
+    .option(
+      "--bin <path>",
+      "Path to the compiled madarch binary (env: MADARCH_BIN)",
+      process.env.MADARCH_BIN?.trim() || DEFAULT_BIN,
+    )
+    .option("--dir <path>", "Target directory for the wrapper (env: MADARCH_INSTALL_DIR)", defaultInstallDir())
+    .option("--name <name>", "Installed command filename", DEFAULT_NAME)
+    .addHelpText(
+      "after",
+      "\nExamples:\n  bun run install:cli\n  bun scripts/install-cli.ts --bin=/home/dev/kernel-v2-stand/.tmp/madarch --dir=/home/dev/.local/bin\n",
+    );
 }
 
 function validateCommandName(name: string): string {
@@ -112,6 +70,49 @@ function validateCompiledBinary(binPath: string): string {
   return resolved;
 }
 
+function realPathIfExists(filePath: string): string | undefined {
+  try {
+    return fs.realpathSync(filePath);
+  } catch {
+    return undefined;
+  }
+}
+
+function lstatIfExists(filePath: string): fs.Stats | undefined {
+  try {
+    return fs.lstatSync(filePath);
+  } catch {
+    return undefined;
+  }
+}
+
+function sameFile(a: string, b: string): boolean {
+  try {
+    const statA = fs.statSync(a);
+    const statB = fs.statSync(b);
+    return statA.dev === statB.dev && statA.ino === statB.ino;
+  } catch {
+    return false;
+  }
+}
+
+function assertNotSelfOverwrite(resolvedBin: string, targetPath: string): void {
+  const realBin = fs.realpathSync(resolvedBin);
+  const realDir = realPathIfExists(path.dirname(targetPath)) ?? path.dirname(targetPath);
+  const realTargetPath = path.join(realDir, path.basename(targetPath));
+
+  if (resolvedBin === targetPath || realBin === targetPath || realBin === realTargetPath) {
+    throw new Error(
+      `Refusing to overwrite compiled binary at ${realBin} with a wrapper at ${targetPath} (self-referencing loop).`,
+    );
+  }
+
+  const targetLstat = lstatIfExists(targetPath);
+  if (targetLstat && !targetLstat.isSymbolicLink() && sameFile(realBin, targetPath)) {
+    throw new Error(`Refusing to overwrite compiled binary at ${realBin} with a wrapper at ${targetPath} (same file).`);
+  }
+}
+
 function renderWrapper(binPath: string): string {
   const quoted = shellQuote(binPath);
   return `#!/bin/sh
@@ -129,9 +130,10 @@ export function installCli(options: { binPath: string; installDir: string; name?
   const name = validateCommandName(options.name ?? DEFAULT_NAME);
   const resolvedBin = validateCompiledBinary(options.binPath);
   const resolvedDir = path.resolve(options.installDir);
-  fs.mkdirSync(resolvedDir, { recursive: true });
-
   const targetPath = path.join(resolvedDir, name);
+  assertNotSelfOverwrite(resolvedBin, targetPath);
+
+  fs.mkdirSync(resolvedDir, { recursive: true });
   const tempPath = path.join(resolvedDir, `.${name}.tmp.${String(process.pid)}.${String(Date.now())}`);
   const content = renderWrapper(resolvedBin);
 
@@ -148,13 +150,11 @@ export function installCli(options: { binPath: string; installDir: string; name?
 }
 
 function main(): void {
-  const opts = parseArgs(process.argv.slice(2));
-  if (opts.help) {
-    process.stdout.write(HELP_TEXT);
-    return;
-  }
-  const target = installCli(opts);
-  process.stdout.write(`Installed ${target} -> ${path.resolve(opts.binPath)}\n`);
+  const program = createProgram();
+  program.parse(process.argv);
+  const opts = program.opts<InstallCliOptions>();
+  const target = installCli({ binPath: opts.bin, installDir: opts.dir, name: opts.name });
+  process.stdout.write(`Installed ${target} -> ${path.resolve(opts.bin)}\n`);
 }
 
 if (import.meta.main) {

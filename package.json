@@ -44,6 +44,7 @@
     "@types/pg": "8.23.1",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "commander": "14.0.2",
     "dependency-cruiser": "17.3.2",
     "eslint": "9.39.2",
     "knip": "5.85.0",
