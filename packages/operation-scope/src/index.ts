@@ -57,7 +57,7 @@ export async function buildReceipt(r: Omit<OperationReceipt, "resultDigest" | "o
 }
 export { safeArgsFrom } from "./safe-args.ts";
 const A = Object.fromEntries(
-  "list=read get=read search=read schema=read show=read text=read relation.list=read create=create relation.link=create upsert=create,update update=update delete=delete relation.unlink=delete"
+  "list=read get=read search=read schema=read show=read text=read types=read relation.list=read create=create relation.link=create upsert=create,update update=update delete=delete relation.unlink=delete"
     .split(" ")
     .map((x) => x.split("=") as [string, string]),
 );
@@ -73,6 +73,8 @@ export const clientOperation = ({ scope, descriptor }: Op, r?: CR): boolean => {
   if (!m) return false;
   const [, t, op] = m;
   if (!t || !op || !r || !r.actions.length || !r.types.length) return false;
+  if (op === "schema" && descriptor.entityKind)
+    return r.actions.includes("read") && (r.types.includes("*") || r.types.includes(t));
   return okOp(opActs(op), t, r);
 };
 const grants = (g: ClientGrant | null | undefined) => {

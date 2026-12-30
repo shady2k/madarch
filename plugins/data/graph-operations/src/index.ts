@@ -2,6 +2,7 @@ import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { graph, type ApplyOutcome, type Change, type Graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
 import { z } from "zod";
+import { typesOperation } from "./types.ts";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { progressiveReads, snapshotOf } from "@madarch/graph-query";
 import { countsSchema, makeApplySchema, nodesSchema, readSchema } from "./graph-operations.operation-schemas.ts";
@@ -234,6 +235,7 @@ export function createGraphOperations(options: GraphOperationsOptions): Plugin {
         buildNodesOp(rt),
         buildApplyOp(rt, applySchema),
         ...reads,
+        typesOperation,
       ]);
       ctx.provide(graphOperations, Object.freeze({ owner: "graph-operations", prefix: "graph", operations: ops }));
     },

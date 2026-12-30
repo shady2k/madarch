@@ -18,10 +18,18 @@ function lines(raw: string) {
 export function addGraphCommands(program: Command, invoke: Invoke): void {
   const command = (name: string, description: string) =>
     program.command(name).description(description).option("--json", "Write JSON to stdout");
+  command("types", "List or describe enabled types (example: madarch types --query design)")
+    .argument("[type]")
+    .option("--query <query>", "Filter by type identifier or name")
+    .action((type: string | undefined, { json, query }: { json?: boolean; query?: string }) => {
+      if (type !== undefined && query !== undefined)
+        throw new InvalidArgumentError("Choose a type or --query, not both");
+      return invoke("graph.types", type !== undefined ? { type } : query !== undefined ? { query } : {}, !!json);
+    });
   command("ls", "List graph types or the nodes of one type")
     .argument("[type]")
     .action((type: string | undefined, opts: { json?: boolean }) =>
-      type ? invoke("graph.search", { type }, !!opts.json) : invoke("graph.schema", {}, !!opts.json),
+      type ? invoke("graph.search", { type }, !!opts.json) : invoke("graph.types", {}, !!opts.json),
     );
   command("grep", "Search the graph for text")
     .argument("<query>")
@@ -55,7 +63,7 @@ export function formatGraph(output: unknown): string {
   const row = output as Row;
   if (row.status === "unknown") return "unknown";
   if (typeof row.text === "string") return row.text;
-  if (Array.isArray(row.types)) return table(row.types, ["type", "count"]).join("\n");
+  if (Array.isArray(row.types)) return table(row.types, ["type", "title"]).join("\n");
   if (Array.isArray(row.items)) {
     const items = table(row.items, ["id", "type", "title", "snippet"]);
     return [...items, `${String(row.count)}/${String(row.total)} matches`].join("\n");

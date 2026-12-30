@@ -35,11 +35,19 @@ const discovery = [
   },
 ];
 const graphNames = ["graph.schema", "graph.search", "graph.show", "graph.text"];
+const typesInput = {
+  ...noInput,
+  properties: { type: { type: "string" as const, minLength: 1 }, query: { type: "string" as const, minLength: 1 } },
+  maxProperties: 1,
+};
 export async function listTools(ops: McpOperations) {
   const names = new Set(await ops.list());
   return {
     tools: [
       ...discovery,
+      ...(names.has("graph.types")
+        ? [{ name: "madarch_types", description: "List or describe enabled types.", inputSchema: typesInput }]
+        : []),
       ...graphNames
         .filter((name) => names.has(name))
         .map((name) => ({ name, description: name, inputSchema: name === "graph.schema" ? noInput : generic })),
@@ -60,6 +68,7 @@ export async function invokeTool(
   args: Readonly<Record<string, unknown>> & { readonly name?: unknown; readonly input?: unknown },
   signal: AbortSignal,
 ): Promise<unknown> {
+  if (name === "madarch_types") return ops.invoke("graph.types", args, signal);
   if (name === "operations.list") return { operations: await ops.list() };
   if (name !== "operations.describe" && name !== "operations.invoke") return ops.invoke(name, args, signal);
   if (name === "operations.invoke") {
