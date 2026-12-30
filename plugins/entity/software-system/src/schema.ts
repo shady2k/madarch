@@ -58,6 +58,24 @@ export const schema = {
     linkable: true,
   },
   relations: {
+    exact: [
+      {
+        relation: "software-system.contains",
+        to: "software-system",
+        labels: {
+          en: ["Contains", "Contained in"],
+          ru: ["Содержит", "Входит в систему"],
+        },
+      },
+      {
+        relation: "architecture.serves-domain",
+        to: "domain",
+        labels: {
+          en: ["Serves domain", "Served by system"],
+          ru: ["Обслуживает домен", "Обслуживается системой"],
+        },
+      },
+    ],
     out: ["hasPart", "partOf", "software-system.contains", "architecture.serves-domain"],
     in: [
       "partOf",
@@ -75,13 +93,10 @@ export const schema = {
     ],
     keyOnly: ["doc.use-case-system", "arc42.runtime-scenario-system"],
     endpoints: {
-      "software-system.contains": [["software-system"], ["software-system"]],
-      "architecture.serves-domain": [["software-system", "component"], ["domain"]],
       "doc.use-case-system": [["use-case"], ["software-system"]],
       "arc42.runtime-scenario-system": [["runtime-scenario"], ["software-system"]],
       "doc.adr-system": [["adr"], ["software-system"]],
       hasSystem: [["product"], ["software-system"]],
-      "service-system": [["service"], ["software-system"]],
       "known-issue-scope": [["known-issue"], ["product", "software-system"]],
     },
   },
@@ -91,8 +106,6 @@ export const schema = {
     bodyFields: [{ field: "description", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "description", kind: "field" },
-    ],
+    blocks: [{ field: "description", kind: "field" }],
   },
 } as const;
