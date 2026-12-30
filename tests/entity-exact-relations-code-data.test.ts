@@ -5,6 +5,8 @@ import {
   allowsWorkspaceEntityRelation,
   workspaceRelationIndex,
 } from "../apps/madarch/src/entities.ts";
+import { REPO_KINDS, REPO_RELATIONS } from "../apps/madarch/src/fill-kinds.ts";
+import { buildRepoBatch } from "../plugins/fill/repo/src/builder.ts";
 import { describeRelationIndex, isEntityPublished } from "../packages/entity-runtime/src/index.ts";
 import { schema as commit } from "../plugins/entity/commit/src/schema.ts";
 import { schema as database } from "../plugins/entity/database/src/schema.ts";
@@ -104,4 +106,80 @@ void test("typed owners do not overlap with generic partOf/hasPart/contains or t
 void test("state-event without status is not blocked as published on initial creation", () => {
   assert.equal(isEntityPublished(stateEvent, { name: "submitted" }), false);
   assert.equal(isEntityPublished(stateEvent, { name: "submitted", status: "active" }), true);
+});
+
+void test("repo fill emits exact code.contains triples and skips duplicate file->contains->symbol", () => {
+  const kindToPrefix = new Map<string, string>([
+    [REPO_KINDS.repository, "repository"],
+    [REPO_KINDS.directory, "directory"],
+    [REPO_KINDS.file, "file"],
+    [REPO_KINDS.module, "module"],
+    [REPO_KINDS.symbol, "symbol"],
+    [REPO_KINDS.account, "account"],
+    [REPO_KINDS.commit, "commit"],
+  ]);
+  const batch = buildRepoBatch(
+    {
+      name: "demo",
+      url: "https://example.com/demo.git",
+      defaultBranch: "main",
+      commitSha: "abc123",
+      files: [
+        {
+          path: "src/helper.ts",
+          bytes: 40,
+          binary: false,
+          digest: "d1",
+          content: "export function helper() { return 1; }\n",
+        },
+        {
+          path: "src/index.ts",
+          bytes: 80,
+          binary: false,
+          digest: "d2",
+          content: 'import { helper } from "./helper";\nexport function run() { return helper(); }\n',
+        },
+      ],
+      commits: [],
+    },
+    REPO_KINDS,
+    REPO_RELATIONS,
+    "2026-12-30T00:00:00Z",
+    "2026-12-30T00:00:00Z",
+    new AbortController().signal,
+  );
+  const rels = batch.intents.flatMap((i) => (i.intent === "relation" ? [i] : []));
+  assert.ok(rels.length > 0);
+  for (const r of rels) {
+    const from = kindToPrefix.get(r.fromKind);
+    const to = kindToPrefix.get(r.toKind);
+    assert.ok(from && to, `unknown kinds ${r.fromKind} -> ${r.toKind}`);
+    assert.equal(
+      allowsEntityRelation(r.relationType, from, to),
+      true,
+      `disallowed relation ${from} -${r.relationType}-> ${to}`,
+    );
+  }
+  assert.equal(
+    rels.some(
+      (r) =>
+        r.relationType === "code.contains" && r.fromKind === REPO_KINDS.repository && r.toKind === REPO_KINDS.directory,
+    ),
+    true,
+  );
+  assert.equal(
+    rels.some(
+      (r) => r.relationType === "code.contains" && r.fromKind === REPO_KINDS.directory && r.toKind === REPO_KINDS.file,
+    ),
+    true,
+  );
+  assert.equal(
+    rels.some(
+      (r) => r.relationType === "contains" && r.fromKind === REPO_KINDS.file && r.toKind === REPO_KINDS.symbol,
+    ),
+    false,
+  );
+  const sym = batch.intents.find((i) => i.intent === "entity" && i.entityKind === REPO_KINDS.symbol);
+  assert.ok(sym && sym.intent === "entity");
+  assert.equal(sym.ownerKind, REPO_KINDS.file);
 });
