@@ -40,8 +40,18 @@ export const schema = {
     requiredForFill: true,
   },
   relations: {
+    exact: [
+      {
+        relation: "code.database-repository",
+        to: "repository",
+        labels: {
+          en: ["Database in repository", "Has database"],
+          ru: ["База данных в репозитории", "Содержит базу данных"],
+        },
+      },
+    ],
     out: ["contains", "ownedBy", "code.database-repository"],
-    in: ["dependsOn", "partOf", "code.table-database"],
+    in: ["dependsOn", "code.table-database"],
     keyOnly: ["code.table-database"],
   },
   presentation: { version: "1.0.0", acceptsBlocks: true, bodyFields: [{ field: "erDiagram", format: "erd" }] },

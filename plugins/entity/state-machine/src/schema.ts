@@ -59,13 +59,9 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    out: ["hasPart", "defines"],
+    out: ["defines"],
     in: ["defines", "partOf", "constrains", "state-belongs-to-machine", "transition-machine"],
     keyOnly: ["state-belongs-to-machine", "transition-machine"],
-    endpoints: {
-      "state-belongs-to-machine": [["state"], ["state-machine"]],
-      "transition-machine": [["transition"], ["state-machine"]],
-    },
   },
   presentation: {
     version: "1.0.0",
@@ -73,8 +69,6 @@ export const schema = {
     bodyFields: [{ field: "description", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "description", kind: "field" },
-    ],
+    blocks: [{ field: "description", kind: "field" }],
   },
 } as const;

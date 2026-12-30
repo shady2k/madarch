@@ -473,7 +473,6 @@ test("schema-owned isEntityPublished handles status-less types, nullable draft, 
     serviceSchema,
     teamSchema,
     userJourneySchema,
-    stateEventSchema,
     knownIssueSchema,
     moduleSchema,
     boundedContextSchema,
@@ -482,7 +481,15 @@ test("schema-owned isEntityPublished handles status-less types, nullable draft, 
     assert.equal(isEntityPublished(s, { status: "draft" }), false);
   }
   // Nullable status types MUST NOT treat null/undefined/draft as published
-  for (const s of [milestoneSchema, hypothesisSchema, requirementSchema, userStorySchema, defectSchema, reviewFindingSchema]) {
+  for (const s of [
+    milestoneSchema,
+    hypothesisSchema,
+    requirementSchema,
+    userStorySchema,
+    defectSchema,
+    reviewFindingSchema,
+    stateEventSchema,
+  ]) {
     assert.equal(isEntityPublished(s, { status: null }), false);
     assert.equal(isEntityPublished(s, {}), false);
     assert.equal(isEntityPublished(s, { status: "draft" }), false);
