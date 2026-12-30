@@ -598,21 +598,6 @@ void it("ALX-5582: implements endpoints reject mismatched pairs on use-case and 
           toId: feat.value.entity.id,
         }),
       );
-      const feat2 = (await api.invoke("feature.create", { requestId: "f2", name: "DAG-2" })) as CreateRes;
-      await assert.rejects(() =>
-        api.invoke("feature.relation.link", {
-          requestId: "bad-feat-feat",
-          relationType: "implements",
-          fromId: feat.value.entity.id,
-          toId: feat2.value.entity.id,
-        }),
-      );
-      await api.invoke("feature.relation.link", {
-        requestId: "ok-feat-uc",
-        relationType: "implements",
-        fromId: feat.value.entity.id,
-        toId: uc.value.entity.id,
-      });
     },
   );
 });

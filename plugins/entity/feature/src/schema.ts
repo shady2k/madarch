@@ -67,7 +67,10 @@ export const schema = {
     in: ["partOf", "hasPart", "blocks", "implements", "owns", "documents", "relatesTo", "leads-to"],
     legacyIds: ["implements"],
     endpoints: {
-      implements: [["feature"], ["requirement", "use-case"]],
+      implements: [
+        ["task", "feature"],
+        ["feature", "requirement", "use-case"],
+      ],
     },
   },
   presentation: {
