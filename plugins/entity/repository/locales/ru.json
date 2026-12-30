@@ -33,5 +33,10 @@
   "space": "Сущности",
   "title": "Репозиторий",
   "rel-code.module-repository:forward": "Репозиторий",
-  "rel-code.module-repository:inverse": "Содержит модуль"
+  "rel-code.module-repository:inverse": "Содержит модуль",
+  "field-default_branch-purpose": "Основная ветка репозитория.",
+  "field-history_shallow-purpose": "Признак неполной (shallow) истории Git.",
+  "field-name-purpose": "Название репозитория.",
+  "field-tree_snapshot-purpose": "Снимок дерева файлов (коммит).",
+  "field-url-purpose": "URL удалённого репозитория."
 }

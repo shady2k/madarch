@@ -60,11 +60,12 @@ function RuleBadges({
     return <span className="text-meta text-muted">—</span>;
   }
   const Badge = context.hasReactComponent?.("ui.badge") ? context.component<UiBadgeProps>("ui.badge") : undefined;
-  if (!Badge) return <span className="text-meta text-secondary">{parts.join(" · ")}</span>;
+  if (!Badge)
+    return <span className="min-w-0 [overflow-wrap:anywhere] text-meta text-secondary">{parts.join(" · ")}</span>;
   return (
-    <div className="flex flex-wrap items-center gap-1">
+    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
       {parts.map((part) => (
-        <Badge key={part} variant="outline">
+        <Badge key={part} variant="outline" wrap>
           {part}
         </Badge>
       ))}
@@ -110,7 +111,7 @@ function FieldsDesktopRow({
       <div role="cell" className="min-w-0">
         <Heading label={label} {...(key ? { name: key } : {})} />
       </div>
-      <div role="cell" className="min-w-0 whitespace-nowrap text-meta text-secondary">
+      <div role="cell" className="min-w-0 [overflow-wrap:anywhere] text-meta text-secondary">
         {fieldText(row, config.typeField) ?? "—"}
       </div>
       <div role="cell" className="min-w-0">
@@ -196,7 +197,9 @@ function FieldsMobileCard({
         <div className="min-w-0 flex-1">
           <Heading label={label} {...(key ? { name: key } : {})} {...(copy ? { copyValue: copy } : {})} />
         </div>
-        {type ? <span className="shrink-0 whitespace-nowrap text-meta text-secondary">{type}</span> : null}
+        {type ? (
+          <span className="min-w-0 max-w-1/2 [overflow-wrap:anywhere] text-meta text-secondary">{type}</span>
+        ) : null}
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         {rulesCol ? <span className="shrink-0 text-meta text-muted">{rulesCol}:</span> : null}

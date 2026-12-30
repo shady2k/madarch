@@ -28,5 +28,10 @@
   "value-active": "Активна",
   "value-needs-review": "Требует проверки",
   "rel-has-statement:forward": "Имеет утверждение",
-  "rel-has-statement:inverse": "Утверждение для"
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-name-purpose": "Название роли.",
+  "field-responsibilities-purpose": "Основные обязанности роли.",
+  "field-scope-purpose": "Область действия роли.",
+  "field-status-purpose": "Текущий статус роли.",
+  "field-summary-purpose": "Краткое описание назначения роли."
 }

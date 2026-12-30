@@ -15,5 +15,14 @@
   "rel-hasPart:forward": "Содержит часть",
   "rel-hasPart:inverse": "Является частью",
   "space": "Сущности",
-  "title": "Инцидент"
+  "title": "Инцидент",
+  "field-acknowledged_at-purpose": "Дата и время подтверждения инцидента.",
+  "field-detected_at-purpose": "Дата и время обнаружения инцидента.",
+  "field-identifier-purpose": "Уникальный код инцидента.",
+  "field-mitigated_at-purpose": "Дата и время снятия острого влияния.",
+  "field-name-purpose": "Короткое название инцидента.",
+  "field-resolved_at-purpose": "Дата и время полного устранения инцидента.",
+  "field-severity-purpose": "Критичность инцидента.",
+  "field-started_at-purpose": "Дата и время начала инцидента.",
+  "field-summary-purpose": "Краткое описание влияния и причины."
 }

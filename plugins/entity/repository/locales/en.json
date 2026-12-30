@@ -33,5 +33,10 @@
   "space": "Entities",
   "title": "Repository",
   "rel-code.module-repository:forward": "Repository",
-  "rel-code.module-repository:inverse": "Contains module"
+  "rel-code.module-repository:inverse": "Contains module",
+  "field-default_branch-purpose": "Primary branch name of the repository.",
+  "field-history_shallow-purpose": "Whether Git history was fetched shallowly.",
+  "field-name-purpose": "Name of the repository.",
+  "field-tree_snapshot-purpose": "Commit or snapshot reference for the indexed tree.",
+  "field-url-purpose": "Remote Git URL of the repository."
 }

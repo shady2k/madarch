@@ -16,5 +16,11 @@
   "rel-references:forward": "Ссылается на",
   "rel-references:inverse": "Упоминается в",
   "space": "Сущности",
-  "title": "Передача работы"
+  "title": "Передача работы",
+  "field-fromSession-purpose": "Исходная сессия, передающая контекст.",
+  "field-nextAction-purpose": "Следующее действие для принимающей стороны.",
+  "field-status-purpose": "Текущий статус передачи работы.",
+  "field-summary-purpose": "Краткое резюме сделанного и оставшегося.",
+  "field-title-purpose": "Заголовок передачи контекста.",
+  "field-toSession-purpose": "Целевая сессия, принимающая контекст."
 }

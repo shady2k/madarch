@@ -19,5 +19,8 @@
   "rel-scenario-step-scenario:forward": "Сценарий выполнения",
   "rel-scenario-step-scenario:inverse": "Содержит шаг",
   "space": "Сущности",
-  "title": "Сценарий выполнения"
+  "title": "Сценарий выполнения",
+  "field-description-purpose": "Описание сценария взаимодействия во время выполнения.",
+  "field-name-purpose": "Название сценария выполнения.",
+  "field-trigger-purpose": "Событие, запускающее сценарий."
 }

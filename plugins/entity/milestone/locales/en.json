@@ -51,5 +51,11 @@
   "rel-milestone-product:forward": "Product",
   "rel-milestone-product:inverse": "Milestones",
   "rel-has-statement:forward": "Has statement",
-  "rel-has-statement:inverse": "Statement for"
+  "rel-has-statement:inverse": "Statement for",
+  "field-criteria-purpose": "List of acceptance criteria required to finish the milestone.",
+  "field-criterion-purpose": "Primary completion criterion for the milestone.",
+  "field-identifier-purpose": "Unique code of the milestone.",
+  "field-name-purpose": "Display name of the milestone.",
+  "field-status-purpose": "Current progress status of the milestone.",
+  "field-target_date-purpose": "Planned target completion date."
 }

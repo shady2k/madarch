@@ -28,5 +28,7 @@
   "rel-code.module-repository:forward": "Репозиторий",
   "rel-code.module-repository:inverse": "Содержит модуль",
   "rel-has-statement:forward": "Имеет утверждение",
-  "rel-has-statement:inverse": "Утверждение для"
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-name-purpose": "Имя модуля.",
+  "field-responsibility-purpose": "Основная зона ответственности модуля."
 }

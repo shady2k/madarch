@@ -1,6 +1,10 @@
 import path from "node:path";
 import { runEventLocales } from "./event-locales.ts";
-import { checkForeignRelationLabels, runEntityLocales } from "./entity-locales.ts";
+import {
+  checkForeignRelationLabels,
+  checkSchemaPresentationFieldPurposes,
+  runEntityLocales,
+} from "./entity-locales.ts";
 import { isLocaleDictionary, LOCALE_FILE } from "./locale-format.ts";
 import { runOperationLocales } from "./operation-locales.ts";
 import ts from "typescript";
@@ -242,6 +246,7 @@ export function runI18n(root: string): Violation[] {
   out.push(...runEventLocales(root, plugins));
   out.push(...runOperationLocales(root));
   checkForeignRelationLabels(plugins, out);
+  checkSchemaPresentationFieldPurposes(out);
   out.push(
     ...runEntityLocales(
       root,

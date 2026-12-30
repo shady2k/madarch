@@ -14,5 +14,9 @@
   "rel-ops.release-repository:forward": "Выпуск в репозитории",
   "rel-ops.release-repository:inverse": "Содержит выпуск",
   "space": "Сущности",
-  "title": "Выпуск"
+  "title": "Выпуск",
+  "field-name-purpose": "Название или версия релиза.",
+  "field-notes-purpose": "Описание изменений и заметки к релизу.",
+  "field-released_at-purpose": "Дата и время выпуска релиза.",
+  "field-status-purpose": "Текущий статус релиза."
 }

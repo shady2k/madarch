@@ -14,5 +14,7 @@
   "rel-ddd.context-domain:forward": "Домен",
   "rel-ddd.context-domain:inverse": "Содержит ограниченный контекст",
   "rel-has-statement:forward": "Имеет утверждение",
-  "rel-has-statement:inverse": "Утверждение для"
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-description-purpose": "Назначение, состав и границы ограниченного контекста.",
+  "field-name-purpose": "Название ограниченного контекста."
 }

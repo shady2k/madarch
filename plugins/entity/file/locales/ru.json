@@ -58,5 +58,18 @@
   "source-retry": "Повторить",
   "source-too-large": "Файл превышает текущий лимит предпросмотра исходного кода (1 МиБ).",
   "space": "Сущности",
-  "title": "Файл"
+  "title": "Файл",
+  "field-added_at-purpose": "Дата и время добавления файла.",
+  "field-blob-purpose": "Хеш объекта blob файла в Git.",
+  "field-bytes-purpose": "Размер файла в байтах.",
+  "field-class-purpose": "Класс файла (исходник, тест, конфиг и т. п.).",
+  "field-commit_count-purpose": "Количество коммитов, изменявших файл.",
+  "field-form-purpose": "Форма или разновидность файла.",
+  "field-language-purpose": "Основной язык программирования или разметки.",
+  "field-languages-purpose": "Список языков, обнаруженных в файле.",
+  "field-last_change-purpose": "Дата и время последнего изменения.",
+  "field-lines-purpose": "Количество строк в файле.",
+  "field-mode-purpose": "Права доступа и режим файла.",
+  "field-path-purpose": "Относительный путь к файлу в репозитории.",
+  "field-removed_at-purpose": "Дата и время удаления файла."
 }
