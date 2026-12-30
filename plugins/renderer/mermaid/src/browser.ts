@@ -49,10 +49,7 @@ function bindInteractiveSvgElement(
   };
 }
 
-function bindGraphElements(
-  safe: DocumentFragment,
-  onActivate: NonNullable<UiRenderOptions["onActivate"]>,
-): void {
+function bindGraphElements(safe: DocumentFragment, onActivate: NonNullable<UiRenderOptions["onActivate"]>): void {
   for (const node of safe.querySelectorAll<SVGElement>("g.node[id]")) {
     const rawId = node.getAttribute("id");
     if (rawId) bindInteractiveSvgElement(node, "node", extractFlowchartId(rawId), onActivate);
@@ -123,6 +120,6 @@ export default ((format, source, _dispatch, options) => {
   const code = sequence ? sequenceMermaid(sequence) : source;
   node.append(el("pre", code));
   const input = sequence ? { format: "mermaid" as const, sequence } : { format: "mermaid" as const, source };
-  void drawDiagram(node, code, input, sequence ? options : undefined);
+  void drawDiagram(node, code, input, options);
   return node;
 }) satisfies UiSlots["renderer"];

@@ -13,7 +13,14 @@ function LayoutHeader({ columns, responsive }: Pick<UiTableLayout, "columns" | "
     >
       <tr>
         {columns.map((column) => (
-          <th key={column.id} scope="col" className={column.cellClass}>
+          <th
+            key={column.id}
+            scope="col"
+            className={cn(
+              column.cellClass,
+              responsive === "scroll" && column === columns[0] && "sticky left-0 z-10 bg-page",
+            )}
+          >
             {column.label}
           </th>
         ))}
@@ -31,12 +38,19 @@ export function LayoutTable({ columns, rows, responsive }: UiTableLayout) {
             <col key={column.id} className={cn(column.widthClass, column.hideOnMobile && "hidden lg:table-column")} />
           ))}
         </colgroup>
-        <LayoutHeader columns={columns} responsive={responsive} />
+        <LayoutHeader columns={columns} {...(responsive ? { responsive } : {})} />
         <tbody className="divide-y divide-line">
           {rows.map((row) => (
             <tr key={row.id} data-testid={row.testId}>
               {columns.map((column) => (
-                <td key={column.id} className={cn(column.cellClass, column.hideOnMobile && MOBILE_HIDDEN)}>
+                <td
+                  key={column.id}
+                  className={cn(
+                    column.cellClass,
+                    column.hideOnMobile && MOBILE_HIDDEN,
+                    responsive === "scroll" && column === columns[0] && "sticky left-0 z-10 bg-page",
+                  )}
+                >
                   {row.cells[column.id] as ReactNode}
                 </td>
               ))}
