@@ -319,11 +319,14 @@ function archifyErdLayout(
   const buckets = distributeArchifyTargets(visible, counts, archifyVerticalSideCapacity(input.fields.length));
   const m = archifyGridMetrics(buckets);
   const placed = placeArchifyTargets(input, buckets, m);
+  const maxHorizontalPorts = Math.max(buckets.top.length, buckets.bottom.length);
+  const width = maxHorizontalPorts > 15 ? 32 + (maxHorizontalPorts - 1) * 14 : undefined;
   const main = {
     id: entity,
     label: input.label,
     row: m.mainRow,
     col: m.mainCol,
+    ...(width === undefined ? {} : { width }),
     attributes: input.fields.map((field) => ({ name: field.label, type: field.kind })),
   };
   return {
@@ -334,12 +337,22 @@ function archifyErdLayout(
   };
 }
 
+function bundleArchifyLinks(links: readonly { readonly target: string; readonly label: string }[]) {
+  const grouped = new Map<string, Set<string>>();
+  for (const link of links) {
+    const labels = grouped.get(link.target) ?? new Set<string>();
+    labels.add(link.label);
+    grouped.set(link.target, labels);
+  }
+  return [...grouped.entries()].map(([target, labels]) => ({ target, label: [...labels].join(", ") }));
+}
+
 function archifyErdEngine(input: DiagramInput): DiagramEngineSource {
   const entity = identifier(input.prefix, "entity");
   const allLinks = relationTargets(input);
   const selfLinks = allLinks.filter((link) => isSelfRelation(input.prefix, entity, link.target));
-  const links = allLinks.filter((link) => !isSelfRelation(input.prefix, entity, link.target));
-  const related = [...new Set(links.map((link) => link.target))];
+  const links = bundleArchifyLinks(allLinks.filter((link) => !isSelfRelation(input.prefix, entity, link.target)));
+  const related = links.map((link) => link.target);
   const { entities, relationships } = archifyErdLayout(input, entity, related, links);
   const source = JSON.stringify(
     {
