@@ -36,6 +36,9 @@ import { createEntityPage, entityPageUi } from "@madarch/plugin-ui-entity-page";
 import { createEntityWorkspace, entityWorkspaceUi } from "@madarch/plugin-ui-entity-workspace";
 import { createTypeDefinition, typeDefinitionUi } from "@madarch/plugin-ui-type-definition";
 import { createSchemaView, schemaViewUi } from "@madarch/plugin-ui-schema-view";
+import { createReadingLayout, readingLayoutUi } from "@madarch/plugin-ui-reading-layout";
+import { createRelationRail, relationRailUi } from "@madarch/plugin-ui-relation-rail";
+import { createTypeAuthoringGuide, typeAuthoringGuideUi } from "@madarch/plugin-ui-type-authoring-guide";
 import { createTypeCatalog, typeCatalogUi } from "@madarch/plugin-ui-type-catalog";
 import { createDependencyView, dependencyViewUi } from "@madarch/plugin-ui-dependency-view";
 import { createServerFolderPicker, serverFolderPickerUi } from "@madarch/plugin-ui-server-folder-picker";
@@ -281,6 +284,9 @@ const UI_ENTRIES = [
   [entityWorkspaceUi, createEntityWorkspace],
   [typeDefinitionUi, createTypeDefinition],
   [schemaViewUi, createSchemaView],
+  [readingLayoutUi, createReadingLayout],
+  [relationRailUi, createRelationRail],
+  [typeAuthoringGuideUi, createTypeAuthoringGuide],
   [typeCatalogUi, createTypeCatalog],
   [dependencyViewUi, createDependencyView],
   [serverFolderPickerUi, createServerFolderPicker],

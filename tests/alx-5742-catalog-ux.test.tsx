@@ -19,6 +19,11 @@ import {
 } from "../plugins/page/catalog/src/model.ts";
 import { catalogFieldLabel } from "../plugins/page/catalog/src/field-labels.ts";
 import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
+import ReadingLayoutPlugin from "../plugins/ui/reading-layout/src/browser.tsx";
+import RelationRailPlugin from "../plugins/ui/relation-rail/src/browser.tsx";
+import TypeAuthoringGuidePlugin from "../plugins/ui/type-authoring-guide/src/browser.tsx";
+import { FieldsView } from "../plugins/ui/collection-view/src/fields.tsx";
+import { schemaView, type EntitySchema } from "../packages/entity-runtime/src/schema.ts";
 import { buildSchemaDiagramEngines } from "../plugins/page/catalog/src/schema-diagram.ts";
 import { renderArchifyDocument } from "../plugins/renderer/archify/src/engine.ts";
 
@@ -83,7 +88,11 @@ test("CatalogTypePage localizes authoringGuide field labels instead of rendering
     </dl>
   );
   const stub = () => null;
+  const InlineContent = ({ source }: { readonly source?: string }) => <span>{source ?? ""}</span>;
+  const FieldHeading = ({ label }: { readonly label: string }) => <strong>{label}</strong>;
+  const Icon = ({ name }: { readonly name: string }) => <span data-icon={name} />;
   const map: Record<string, (props: never) => ReactNode> = {
+    "ui.icon": Icon as (props: never) => ReactNode,
     "ui.page-header": Header as (props: never) => ReactNode,
     "ui.definition-list": DefinitionList as (props: never) => ReactNode,
     "ui.record-header": stub,
@@ -91,18 +100,30 @@ test("CatalogTypePage localizes authoringGuide field labels instead of rendering
     "ui.button": stub,
     "ui.badge": stub,
     "ui.collection-message": stub,
-    "ui.inline-content": stub,
+    "ui.inline-content": InlineContent as (props: never) => ReactNode,
+    "ui.field-heading": FieldHeading as (props: never) => ReactNode,
     "ui.typography": stub,
     "ui.schema-view": stub,
   };
   const context = {
     component: (id: string) => map[id] ?? stub,
-    hasReactComponent: () => false,
+    hasReactComponent: (id: string) => id in map,
     operations: [],
     pages: [],
     invoke: async () => ({}),
     signal: new AbortController().signal,
   } as unknown as UiComponentContext;
+  map["ui.reading-layout"] = ((p: Record<string, unknown>) => ReadingLayoutPlugin({ context, props: p as never })) as (
+    props: never,
+  ) => ReactNode;
+  map["ui.relation-rail"] = ((p: Record<string, unknown>) => RelationRailPlugin({ context, props: p as never })) as (
+    props: never,
+  ) => ReactNode;
+  map["ui.type-authoring-guide"] = ((p: Record<string, unknown>) =>
+    TypeAuthoringGuidePlugin({ context, props: p as never })) as (props: never) => ReactNode;
+  map["ui.collection-view"] = ((p: Record<string, unknown>) => FieldsView({ context, raw: p as never })) as (
+    props: never,
+  ) => ReactNode;
 
   const req = entry({
     prefix: "requirement",
@@ -126,8 +147,11 @@ test("CatalogTypePage localizes authoringGuide field labels instead of rendering
 
   const html = renderToStaticMarkup(<CatalogTypePage context={context} entry={req} />);
   expect(html).toContain('data-testid="catalog-authoring-guide"');
-  expect(html).toContain("<dt>Формулировка</dt>");
-  expect(html).toContain("<dt>Тип</dt>");
+  expect(html).toContain("Формулировка");
+  expect(html).toContain("Проверяемое требование");
+  expect(html).toContain("Тип");
+  expect(html).toContain("Функциональное или нефункциональное");
+  expect(html).not.toContain('data-testid="type-authoring-fill"');
   expect(html).not.toContain("<dt>statement</dt>");
   expect(html).not.toContain("<dt>type</dt>");
 });
@@ -261,6 +285,8 @@ test("loadCatalogEntries populates authoringGuideLabels and CatalogTypePage rend
       </dl>
     );
     const stub = () => null;
+    const InlineContent = ({ source }: { readonly source?: string }) => <span>{source ?? ""}</span>;
+    const FieldHeading = ({ label }: { readonly label: string }) => <strong>{label}</strong>;
     const map: Record<string, (props: never) => ReactNode> = {
       "ui.page-header": Header as (props: never) => ReactNode,
       "ui.definition-list": DefinitionList as (props: never) => ReactNode,
@@ -269,13 +295,14 @@ test("loadCatalogEntries populates authoringGuideLabels and CatalogTypePage rend
       "ui.button": stub,
       "ui.badge": stub,
       "ui.collection-message": stub,
-      "ui.inline-content": stub,
+      "ui.inline-content": InlineContent as (props: never) => ReactNode,
+      "ui.field-heading": FieldHeading as (props: never) => ReactNode,
       "ui.typography": stub,
       "ui.schema-view": stub,
     };
     const context = {
       component: (id: string) => map[id] ?? stub,
-      hasReactComponent: () => false,
+      hasReactComponent: (id: string) => id in map,
       operations: [
         {
           name: "requirement.list",
@@ -294,9 +321,22 @@ test("loadCatalogEntries populates authoringGuideLabels and CatalogTypePage rend
         },
       ],
       pages: [],
-      invoke: async (op: string) => (op === "requirement.schema" ? reqMod.schema : { items: [], total: 0 }),
+      invoke: async (op: string) => (op === "requirement.schema" ? schemaView(reqMod.schema as unknown as EntitySchema) : { items: [], total: 0 }),
       signal: new AbortController().signal,
     } as unknown as UiComponentContext;
+
+    const Icon = ({ name }: { readonly name: string }) => <span data-icon={name} />;
+    map["ui.icon"] = Icon as (props: never) => ReactNode;
+    map["ui.reading-layout"] = ((p: Record<string, unknown>) =>
+      ReadingLayoutPlugin({ context, props: p as never })) as (props: never) => ReactNode;
+    map["ui.relation-rail"] = ((p: Record<string, unknown>) => RelationRailPlugin({ context, props: p as never })) as (
+      props: never,
+    ) => ReactNode;
+    map["ui.type-authoring-guide"] = ((p: Record<string, unknown>) =>
+      TypeAuthoringGuidePlugin({ context, props: p as never })) as (props: never) => ReactNode;
+    map["ui.collection-view"] = ((p: Record<string, unknown>) => FieldsView({ context, raw: p as never })) as (
+      props: never,
+    ) => ReactNode;
 
     const loaded = await loadCatalogEntries(context);
     const req = loaded.find((item) => item.prefix === "requirement");
@@ -305,8 +345,9 @@ test("loadCatalogEntries populates authoringGuideLabels and CatalogTypePage rend
     expect(req!.authoringGuideLabels?.type).toBe("Тип");
 
     const html = renderToStaticMarkup(<CatalogTypePage context={context} entry={req!} />);
-    expect(html).toContain("<dt>Формулировка</dt>");
-    expect(html).toContain("<dt>Тип</dt>");
+    expect(html).toContain("Формулировка");
+    expect(html).toContain("Тип");
+    expect(html).not.toContain('data-testid="type-authoring-fill"');
     expect(html).not.toContain("<dt>statement</dt>");
     expect(html).not.toContain("<dt>type</dt>");
     expect(html).not.toContain("[missing:");

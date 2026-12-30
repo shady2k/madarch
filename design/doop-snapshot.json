@@ -1211,9 +1211,9 @@
     {
       "id": "cjypzbjt4w",
       "name": "ReadingLayout",
-      "sourcePath": null,
+      "sourcePath": "plugins/ui/reading-layout/src/browser.tsx",
       "description": "Адаптивная страница чтения. Вторая колонка следует за основным текстом на телефоне.",
-      "revision": 4
+      "revision": 6
     },
     {
       "id": "c01ndihgmu",
@@ -1298,6 +1298,20 @@
       "sourcePath": null,
       "description": "События пространства. Лента по дням с поиском, отбором по типу, подробностями и переходом к записям. Данные примера передаются через model.",
       "revision": 1
+    },
+    {
+      "id": "cdy5iujzm3",
+      "name": "RelationRail",
+      "sourcePath": "plugins/ui/relation-rail/src/browser.tsx",
+      "description": "Боковая панель ReadingLayout. Переключение на десктопе с клавиатуры или мышью, на телефоне всегда открыта после полей.",
+      "revision": 4
+    },
+    {
+      "id": "ciu5a0ahnl",
+      "name": "TypeAuthoringGuide",
+      "sourcePath": "plugins/ui/type-authoring-guide/src/browser.tsx",
+      "description": "Карточка типа в каталоге. Типичные ошибки, пример, схема и библиография.",
+      "revision": 5
     }
   ]
 }

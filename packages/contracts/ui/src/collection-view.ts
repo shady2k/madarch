@@ -78,6 +78,7 @@ export interface UiCollectionViewProps {
     readonly typeField?: string;
     readonly rulesField?: string;
     readonly purposeField?: string;
+    readonly hintField?: string;
     readonly copyField?: string;
     readonly testId?: string;
   };
