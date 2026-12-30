@@ -36,11 +36,15 @@ export const schema = {
     target: "ci-workflow",
   },
   relations: {
-    out: ["partOf", "code.ci-job-workflow"],
-    in: ["hasPart"],
-    endpoints: {
-      "code.ci-job-workflow": [["ci-job"], ["ci-workflow"]],
-    },
+    exact: [
+      {
+        relation: "code.ci-job-workflow",
+        to: "ci-workflow",
+        labels: { en: ["Job in workflow", "Has CI job"], ru: ["Задача в процессе CI", "Содержит задачу CI"] },
+      },
+    ],
+    out: ["code.ci-job-workflow"],
+    in: [],
   },
   presentation: {
     version: "1.0.0",

@@ -30,11 +30,20 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    exact: [
+      {
+        relation: "known-issue-scope",
+        to: "product",
+        labels: { en: ["Applies to", "Known issues"], ru: ["Относится к", "Известные проблемы"] },
+      },
+      {
+        relation: "known-issue-scope",
+        to: "software-system",
+        labels: { en: ["Applies to", "Known issues"], ru: ["Относится к", "Известные проблемы"] },
+      },
+    ],
     out: ["refines", "documents", "known-issue-scope", "has-statement"],
     in: ["refines", "documents"],
-    endpoints: {
-      "known-issue-scope": [["known-issue"], ["product", "software-system"]],
-    },
   },
   presentation: {
     version: "1.0.0",
@@ -45,6 +54,7 @@ export const schema = {
     ],
   },
   grounding: {
+    publication: { field: "status", values: ["active"] },
     strictAutomationDraft: true,
     blocks: [
       { field: "symptom", kind: "field" },

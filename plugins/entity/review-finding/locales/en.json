@@ -24,5 +24,9 @@
   "field-recommendation-purpose": "Suggested fix to resolve the finding.",
   "field-severity-purpose": "Impact severity of the finding.",
   "field-status-purpose": "Resolution status of the finding.",
-  "field-title-purpose": "Short summary title of the finding."
+  "field-title-purpose": "Short summary title of the finding.",
+  "value-open": "Open",
+  "value-active": "Active",
+  "value-resolved": "Resolved",
+  "value-dismissed": "Dismissed"
 }

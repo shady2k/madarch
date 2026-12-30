@@ -37,8 +37,8 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    out: ["hosts", "hasHost", "partOf", "contains", "ownedBy"],
-    in: ["hostedOn", "hasHost", "partOf", "contains", "owns", "describes", "documents"],
+    out: ["partOf", "contains", "ownedBy"],
+    in: ["hostedOn", "partOf", "contains", "owns", "describes", "documents"],
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;
