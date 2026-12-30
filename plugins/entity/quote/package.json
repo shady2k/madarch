@@ -1,0 +1,34 @@
+{
+  "name": "@madarch/plugin-quote",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "quote",
+    "title": "Quote",
+    "description": "Verbatim human words as reported by an agent",
+    "locales": {
+      "en": {
+        "title": "Quote",
+        "description": "Verbatim human words as reported by an agent"
+      },
+      "ru": {
+        "title": "Цитата",
+        "description": "Дословные слова человека в передаче агента"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

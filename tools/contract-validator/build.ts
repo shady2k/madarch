@@ -43,7 +43,7 @@ function entityModules(files: readonly string[]): string[] {
 }
 
 function readDeclarations(root: string) {
-  const files = [...new Bun.Glob(`{packages,plugins}/**/${MODULE}`).scanSync({ cwd: root })].sort();
+  const files = [...new Bun.Glob(`{apps,packages,plugins}/**/${MODULE}`).scanSync({ cwd: root })].sort();
   // Generate the same contracts the runtime derives from the registered entity descriptors.
   const entityFiles = [...new Bun.Glob("plugins/entity/*/src/schema.ts").scanSync({ cwd: root })].sort();
   const result = Bun.spawnSync([process.execPath, "run", "-"], {

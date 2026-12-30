@@ -1,5 +1,8 @@
 import { MAX_JSON_DEPTH } from "@madarch/plugin-api";
 
+export const MAX_JSON_INPUT_NODES = 10_000;
+type WalkBudget = { remaining: number };
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== "object") return false;
   const proto = Reflect.getPrototypeOf(value);
@@ -25,7 +28,13 @@ function assertFiniteJsonNumber(value: number, path: string): void {
   if (!Number.isFinite(value)) throw new Error(`${path} must be a finite number`);
 }
 
-function walkArray(value: readonly unknown[], path: string, depth: number, seen: Set<object>): void {
+function walkArray(
+  value: readonly unknown[],
+  path: string,
+  depth: number,
+  seen: Set<object>,
+  budget?: WalkBudget,
+): void {
   if (Reflect.ownKeys(value).length !== value.length + 1) throw new Error(`${path} must be a dense JSON array`);
   for (let index = 0; index < value.length; index++) {
     const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
@@ -34,18 +43,23 @@ function walkArray(value: readonly unknown[], path: string, depth: number, seen:
     }
   }
   for (let index = 0; index < value.length; index++) {
-    walkJson(value[index], `${path}[${String(index)}]`, depth + 1, seen);
+    walkJson(value[index], `${path}[${String(index)}]`, depth + 1, seen, budget);
   }
 }
 
-function walkRecord(value: object, path: string, depth: number, seen: Set<object>): void {
+function walkRecord(value: object, path: string, depth: number, seen: Set<object>, budget?: WalkBudget): void {
   if (!isPlainObject(value)) throw new Error(`${path} must be a plain object`);
   const keys = Object.keys(value);
   assertDataDescriptors(value, path, keys, keys.length);
-  for (const key of keys) walkJson(value[key], `${path}.${key}`, depth + 1, seen);
+  for (const key of keys) walkJson(value[key], `${path}.${key}`, depth + 1, seen, budget);
 }
 
-function walkJson(value: unknown, path: string, depth: number, seen: Set<object>): void {
+function consumeBudget(path: string, budget?: WalkBudget): void {
+  if (budget !== undefined && --budget.remaining < 0) throw new Error(`${path} exceeds maximum JSON node count`);
+}
+
+function walkJson(value: unknown, path: string, depth: number, seen: Set<object>, budget?: WalkBudget): void {
+  consumeBudget(path, budget);
   if (depth > MAX_JSON_DEPTH) throw new Error(`${path} exceeds maximum JSON depth`);
   if (isJsonPrimitive(value)) return;
   if (typeof value === "number") {
@@ -56,15 +70,16 @@ function walkJson(value: unknown, path: string, depth: number, seen: Set<object>
   if (seen.has(value)) throw new Error(`${path} must not be cyclic`);
   seen.add(value);
   try {
-    if (Array.isArray(value)) walkArray(value, path, depth, seen);
-    else walkRecord(value, path, depth, seen);
+    if (Array.isArray(value)) walkArray(value, path, depth, seen, budget);
+    else walkRecord(value, path, depth, seen, budget);
   } finally {
     seen.delete(value);
   }
 }
 
-export function assertJsonData(value: unknown, path = "$"): void {
-  walkJson(value, path, 0, new Set<object>());
+export function assertJsonData(value: unknown, path = "$", maxNodes?: number): void {
+  const budget = maxNodes === undefined ? undefined : { remaining: maxNodes };
+  walkJson(value, path, 0, new Set<object>(), budget);
 }
 
 // Only the named own, enumerable data property may carry a callback; do not invoke it here.

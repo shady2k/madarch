@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui.dialog"
+    "id": "ui.dialog",
+    "locales": {
+      "ru": {
+        "title": "Диалог",
+        "description": "Компонент интерфейса «Диалог»."
+      },
+      "en": {
+        "title": "Dialog",
+        "description": "Interface component for dialog."
+      }
+    }
   }
 }

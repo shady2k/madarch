@@ -24,6 +24,16 @@
         "name": "storage",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Хранилище графа",
+        "description": "Хранилище «Хранилище графа»."
+      },
+      "en": {
+        "title": "Graph",
+        "description": "Storage plugin for graph."
+      }
+    }
   }
 }
