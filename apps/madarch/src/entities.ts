@@ -307,17 +307,14 @@ export function allowsWorkspaceEntityRelation(
 ): boolean {
   if (!isExactRelationType(type)) return allowsLegacyRelation(type, from, to);
   if (typeof from !== "string" || typeof to !== "string") return false;
-  if (
-    workspaceRelationIndex(enabled)
-      .outgoing.get(from)
-      ?.some((edge) => edge.labels && edge.relation === type && edge.to === to)
-  )
-    return true;
+  const outgoing = workspaceRelationIndex(enabled).outgoing.get(from);
+  if (outgoing?.some((edge) => edge.labels && edge.relation === type && edge.to === to)) return true;
   if (
     enabled(from) &&
     enabled(to) &&
     !exactSourcesByRelation.get(type)?.has(from) &&
-    legacySourcesByRelation.get(type)?.has(from)
+    legacySourcesByRelation.get(type)?.has(from) &&
+    outgoing?.some((edge) => edge.relation === type && edge.to === to)
   ) {
     return allowsLegacyRelation(type, from, to);
   }
