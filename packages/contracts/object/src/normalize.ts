@@ -55,8 +55,11 @@ export function extractBodyFields(
   schemaRaw: Readonly<Record<string, unknown>>,
   titleField: string,
   declared?: readonly ObjectBodyField[],
+  groundedFields?: ReadonlySet<string>,
 ): readonly ObjectBodyField[] {
-  if (declared && declared.length > 0) return declared.filter((f) => f.field !== titleField);
+  if (declared && declared.length > 0) {
+    return declared.filter((f) => f.field !== titleField || groundedFields?.has(f.field));
+  }
   if (!isPlainRecord(schemaRaw.content)) return [];
   const field = nonEmptyString(schemaRaw.content.field);
   if (!field || field === titleField) return [];

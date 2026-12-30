@@ -279,13 +279,21 @@ const mixedGrounds = [
     toId: "doc-1",
     resolvedKind: "file",
     resolvedEvidence: { path: "docs/spec.md", lineStart: 10, lineEnd: 12, commitSha: "abc1234" },
-    approvalBinding: { sourceId: "doc-1", sourceLocator: "file:repo|docs/spec.md|abc1234|10-12", sourceDigest: MIXED_DIGEST },
+    approvalBinding: {
+      sourceId: "doc-1",
+      sourceLocator: "file:repo|docs/spec.md|abc1234|10-12",
+      sourceDigest: MIXED_DIGEST,
+    },
   },
   {
     toId: "ext-1",
     resolvedKind: "external",
     resolvedEvidence: { url: "https://example.com/spec", quote: "excerpt" },
-    approvalBinding: { sourceId: "ext-1", sourceLocator: "external:https://example.com/spec", sourceDigest: MIXED_DIGEST },
+    approvalBinding: {
+      sourceId: "ext-1",
+      sourceLocator: "external:https://example.com/spec",
+      sourceDigest: MIXED_DIGEST,
+    },
   },
 ];
 

@@ -47,6 +47,9 @@ function parseGroundingSchema(raw: unknown): UiObjectSchema["grounding"] {
   return blocks.length ? { blocks } : undefined;
 }
 
+const groundedFieldSet = (grounding: UiObjectSchema["grounding"]): ReadonlySet<string> | undefined =>
+  grounding ? new Set(grounding.blocks.map((b) => b.field)) : undefined;
+
 function buildSchema(
   schemaRaw: Readonly<Record<string, unknown>>,
   binding: UiObjectBinding,
@@ -56,9 +59,9 @@ function buildSchema(
   if (!id) return undefined;
   const titleField = resolveTitleField(id.titleField, binding);
   const fieldRules = extractFieldRules(schemaRaw, binding.collection.fields);
-  const bodyFields = extractBodyFields(schemaRaw, titleField, id.presentation?.bodyFields);
-  const acceptsBlocks = id.presentation?.acceptsBlocks ?? false;
   const grounding = parseGroundingSchema(schemaRaw.grounding);
+  const bodyFields = extractBodyFields(schemaRaw, titleField, id.presentation?.bodyFields, groundedFieldSet(grounding));
+  const acceptsBlocks = id.presentation?.acceptsBlocks ?? false;
   return {
     entityType: id.entityType,
     kind: ref.entityKind,
