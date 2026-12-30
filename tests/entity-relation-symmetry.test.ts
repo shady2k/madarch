@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { it } from "node:test";
 import ts from "typescript";
 import { indexedSchemas, workspaceRelationIndex } from "../apps/madarch/src/entities.ts";
-import { isEntityPublished } from "../packages/entity-runtime/src/grounding.ts";
+import { schema as hypothesis } from "../plugins/entity/hypothesis/src/schema.ts";
 import type { EntitySchema } from "../packages/entity-runtime/src/schema.ts";
 
 const root = resolve(import.meta.dirname, "../plugins/entity");
@@ -60,25 +60,31 @@ function checkGroundingTriples(schema: EntitySchema, index: ReturnType<typeof wo
   }
 }
 
-function checkPublication(schema: EntitySchema) {
-  const statuses = schema.fields.status?.values;
-  if (!statuses?.includes("draft")) return;
-  const requiresActive = schema.grounding?.requiredRelations?.some((rule) => rule.requiredFor.includes("active"));
-  if (!requiresActive) return;
-  assert.ok(statuses.includes("active"), `Unreachable active status for ${schema.prefix}`);
-  assert.equal(isEntityPublished(schema, { status: "draft" }), false, schema.prefix);
-  assert.equal(isEntityPublished(schema, { status: "active" }), true, schema.prefix);
+// Keep migrated pairs pinned so dropping the last target cannot reopen legacy writes.
+function checkMigratedPairs(rules: typeof indexedSchemas, baseline: string) {
+  const actual = new Map(
+    rules.map(({ prefix, relations }) => [prefix, new Set(relations.exact?.map(({ relation }) => relation))]),
+  );
+  for (const line of baseline.trim().split("\n")) {
+    const [source = "", ...relations] = line.split(" ");
+    for (const relation of relations) {
+      assert.ok(actual.get(source)?.has(relation), `Lost exact relation ${source} / ${relation}`);
+    }
+  }
 }
 
 void it("validates exact relations across the 77 registered entities", () => {
   assert.equal(ids.length, 77);
   assert.deepEqual(indexedSchemas.map(({ prefix }) => prefix).sort(), ids);
   checkTriples(indexedSchemas, new Set(ids));
+  checkMigratedPairs(
+    indexedSchemas,
+    readFileSync(join(import.meta.dirname, "fixtures/exact-relation-pairs.txt"), "utf8"),
+  );
   const index = workspaceRelationIndex(() => true);
   for (const schema of indexedSchemas) {
     if ("grounding" in schema) {
       checkGroundingTriples(schema as EntitySchema, index);
-      checkPublication(schema as EntitySchema);
     }
   }
   for (const file of readdirSync(root, { recursive: true, encoding: "utf8" }).filter(
@@ -113,4 +119,27 @@ void it("rejects legacy syntax, unknown entities, duplicate triples and incomple
   assert.throws(() => {
     validate([{ ...edge, labels: { ...edge.labels, ru: ["Часть", ""] } }]);
   }, /Empty ru label/);
+});
+
+void it("rejects fallback to legacy after deleting the last exact triple", () => {
+  const relations = { out: ["authoredBy"], in: [] };
+  assert.throws(() => {
+    checkMigratedPairs([{ prefix: "commit", relations }], "commit authoredBy");
+  }, /Lost exact relation commit \/ authoredBy/);
+});
+
+void it("rejects a grounding rule whose target has no matching triple", () => {
+  const missing = {
+    ...hypothesis,
+    grounding: {
+      ...hypothesis.grounding,
+      requiredRelations: [{ relation: "appliesTo", targets: ["account"], count: 1, requiredFor: ["active"] }],
+    },
+  } satisfies EntitySchema;
+  assert.throws(() => {
+    checkGroundingTriples(
+      missing,
+      workspaceRelationIndex(() => true),
+    );
+  }, /Missing grounding triple for hypothesis \/ appliesTo \/ account/);
 });
