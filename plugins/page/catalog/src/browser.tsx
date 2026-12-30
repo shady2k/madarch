@@ -147,7 +147,10 @@ function CatalogDirectorySlot(props: CatalogWorkspaceProps): ReactElement {
 
 function useOrderedCatalog(state: ReturnType<typeof useCatalogState>, role: UiRoleDefinition | undefined) {
   const areas = useMemo(() => orderByRole(state.allAreas, (area) => area.id, role), [state.allAreas, role]);
-  const visible = useMemo(() => orderByRole(state.visible, (entry) => entry.areaId, role), [state.visible, role]);
+  const visible = useMemo(
+    () => (state.query.trim() ? state.visible : orderByRole(state.visible, (entry) => entry.areaId, role)),
+    [state.query, state.visible, role],
+  );
   return { areas, visible };
 }
 

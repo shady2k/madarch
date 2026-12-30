@@ -401,11 +401,17 @@ function TypeSources({ context, entry }: { readonly context: UiComponentContext;
   );
 }
 
+function authoringHintLabel(entry: CatalogEntry, path: string): string {
+  return entry.authoringGuideLabels?.[path] ?? entry.fields.find((field) => field.name === path)?.label ?? path;
+}
+
 function TypeAuthoringGuide({
   context,
+  entry,
   guide,
 }: {
   readonly context: UiComponentContext;
+  readonly entry: CatalogEntry;
   readonly guide: NonNullable<CatalogEntry["authoringGuide"]>;
 }): ReactElement {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
@@ -416,7 +422,7 @@ function TypeAuthoringGuide({
       <DefinitionList
         items={Object.entries(guide.hints).map(([path, hint]) => ({
           id: path,
-          label: path,
+          label: authoringHintLabel(entry, path),
           value: hint,
         }))}
       />
@@ -485,7 +491,9 @@ export function CatalogTypePage({
         <Header variant="section" titleStyle="sans" title={t("fields")} className="!mb-0" />
         <FieldsList context={context} fields={entry.fields} />
       </section>
-      {entry.authoringGuide ? <TypeAuthoringGuide context={context} guide={entry.authoringGuide} /> : null}
+      {entry.authoringGuide ? (
+        <TypeAuthoringGuide context={context} entry={entry} guide={entry.authoringGuide} />
+      ) : null}
       <TypeSources context={context} entry={entry} />
       <TypeSchemaSection context={context} entry={entry} />
     </section>

@@ -205,7 +205,13 @@ function buildLikeC4Schema(input: DiagramInput): string {
   ].join("\n");
 }
 
-function archifyRelationship(entity: string, link: { readonly target: string; readonly label: string }) {
+type ArchifySide = "top" | "bottom" | "left" | "right";
+
+function archifyRelationship(
+  entity: string,
+  link: { readonly target: string; readonly label: string },
+  sides?: { readonly fromSide: ArchifySide; readonly toSide: ArchifySide },
+) {
   return {
     from: entity,
     to: identifier(link.target, "related"),
@@ -214,6 +220,7 @@ function archifyRelationship(entity: string, link: { readonly target: string; re
     toCardinality: "many",
     fromOptional: true,
     toOptional: true,
+    ...(sides ? { fromSide: sides.fromSide, toSide: sides.toSide } : {}),
   };
 }
 
@@ -228,40 +235,96 @@ function selfRelationNotice(label: string, selfLinks: readonly { readonly label:
   });
 }
 
-function archifyErdEntities(
+function archifyVerticalSideCapacity(fieldCount: number): number {
+  const height = 30 + Math.max(1, fieldCount) * 20 + 6;
+  return Math.max(1, 1 + Math.floor(Math.max(0, height - 32) / 14));
+}
+
+interface ArchifyBuckets {
+  readonly right: string[];
+  readonly left: string[];
+  readonly top: string[];
+  readonly bottom: string[];
+}
+
+function distributeArchifyTargets(
+  visible: readonly string[],
+  counts: ReadonlyMap<string, number>,
+  sideCap: number,
+): ArchifyBuckets {
+  const buckets: ArchifyBuckets = { right: [], left: [], top: [], bottom: [] };
+  let rightPorts = 0;
+  let leftPorts = 0;
+  for (const target of visible) {
+    const need = counts.get(target) ?? 1;
+    if (rightPorts <= leftPorts && rightPorts + need <= sideCap) {
+      buckets.right.push(target);
+      rightPorts += need;
+    } else if (leftPorts + need <= sideCap) {
+      buckets.left.push(target);
+      leftPorts += need;
+    } else {
+      (buckets.top.length <= buckets.bottom.length ? buckets.top : buckets.bottom).push(target);
+    }
+  }
+  return buckets;
+}
+
+function archifyGridMetrics(buckets: ArchifyBuckets) {
+  const totalCols = Math.max(buckets.left.length > 0 ? 3 : 2, buckets.top.length, buckets.bottom.length);
+  const centerCol = Math.floor((totalCols - 1) / 2);
+  const mainRow = buckets.top.length > 0 ? 1 : 0;
+  return {
+    mainRow,
+    mainCol: totalCols === 2 ? 0 : centerCol,
+    leftCol: Math.max(0, centerCol - 1),
+    rightCol: totalCols === 2 ? 1 : Math.min(totalCols - 1, centerCol + 1),
+    bottomRow: mainRow + Math.max(buckets.left.length, buckets.right.length, 1),
+    useExplicitSides: buckets.top.length > 0 || buckets.bottom.length > 0,
+  };
+}
+
+function placeArchifyTargets(input: DiagramInput, buckets: ArchifyBuckets, m: ReturnType<typeof archifyGridMetrics>) {
+  const entities: Record<string, unknown>[] = [];
+  const sides = new Map<string, { readonly fromSide: ArchifySide; readonly toSide: ArchifySide }>();
+  const add = (target: string, row: number, col: number, fromSide: ArchifySide, toSide: ArchifySide) => {
+    const label = targetLabel(input, target);
+    if (label === undefined) return;
+    entities.push({ id: identifier(target, "related"), label, row, col, attributes: [] });
+    sides.set(target, { fromSide, toSide });
+  };
+  for (const [i, target] of buckets.right.entries()) add(target, m.mainRow + i, m.rightCol, "right", "left");
+  for (const [i, target] of buckets.left.entries()) add(target, m.mainRow + i, m.leftCol, "left", "right");
+  for (const [i, target] of buckets.top.entries()) add(target, 0, i, "top", "bottom");
+  for (const [i, target] of buckets.bottom.entries()) add(target, m.bottomRow, i, "bottom", "top");
+  return { entities, sides };
+}
+
+function archifyErdLayout(
   input: DiagramInput,
   entity: string,
   related: readonly string[],
-): readonly Record<string, unknown>[] {
-  // Keep relationship ports on both sides of the main table. Archify rejects
-  // dense single-sided layouts when the cardinality markers cannot fit.
-  const split = related.length > 1;
-  return [
-    {
-      id: entity,
-      label: input.label,
-      row: 0,
-      col: split ? 1 : 0,
-      attributes: input.fields.map((field) => ({
-        name: field.label,
-        type: field.kind,
-      })),
-    },
-    ...related.flatMap((target, index) => {
-      const label = targetLabel(input, target);
-      return label === undefined
-        ? []
-        : [
-            {
-              id: identifier(target, "related"),
-              label,
-              row: Math.floor(index / 2),
-              col: split ? (index % 2 === 0 ? 2 : 0) : 1,
-              attributes: [],
-            },
-          ];
-    }),
-  ];
+  links: readonly { readonly target: string; readonly label: string }[],
+) {
+  const visible = related.filter((target) => targetLabel(input, target) !== undefined);
+  const counts = new Map<string, number>();
+  for (const link of links) counts.set(link.target, (counts.get(link.target) ?? 0) + 1);
+  const buckets = distributeArchifyTargets(visible, counts, archifyVerticalSideCapacity(input.fields.length));
+  const m = archifyGridMetrics(buckets);
+  const placed = placeArchifyTargets(input, buckets, m);
+  const main = {
+    id: entity,
+    label: input.label,
+    row: m.mainRow,
+    col: m.mainCol,
+    attributes: input.fields.map((field) => ({ name: field.label, type: field.kind })),
+  };
+  return {
+    entities: [main, ...placed.entities],
+    relationships: links.map((link) =>
+      archifyRelationship(entity, link, m.useExplicitSides ? placed.sides.get(link.target) : undefined),
+    ),
+  };
 }
 
 function archifyErdEngine(input: DiagramInput): DiagramEngineSource {
@@ -270,14 +333,15 @@ function archifyErdEngine(input: DiagramInput): DiagramEngineSource {
   const selfLinks = allLinks.filter((link) => isSelfRelation(input.prefix, entity, link.target));
   const links = allLinks.filter((link) => !isSelfRelation(input.prefix, entity, link.target));
   const related = [...new Set(links.map((link) => link.target))];
+  const { entities, relationships } = archifyErdLayout(input, entity, related, links);
   const source = JSON.stringify(
     {
       schema_version: 1,
       diagram_type: "erd",
       meta: { title: input.label, locale: localization()?.language() ?? "en", output: "diagram.html" },
       layout: { mode: "grid" },
-      entities: archifyErdEntities(input, entity, related),
-      relationships: links.map((link) => archifyRelationship(entity, link)),
+      entities,
+      relationships,
     },
     null,
     2,
