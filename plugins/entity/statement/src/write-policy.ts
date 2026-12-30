@@ -1,4 +1,4 @@
-import type { OperationSpec } from "@madarch/contract-operations";
+import { PublicOperationError, type OperationSpec } from "@madarch/contract-operations";
 import { entityId } from "@madarch/entity-runtime";
 import { schema } from "./schema.ts";
 import {
@@ -17,7 +17,7 @@ async function rejectLegacyName(a: Access, name: string) {
   const id = await entityId("statement", [name, null]);
   const { nodes } = await snapshot(a, { nodeType: "statement", nodeFields: [{ field: "name", value: name }] });
   if ([...nodes.values()].some((n) => n["name"] === name && n.id !== id))
-    throw new Error("Statement name requires legacy reconciliation before writing");
+    throw new PublicOperationError("statement_legacy_name");
 }
 const AUTOMATION_VIAS = new Set(["cli", "mcp", "webhook"]);
 const isDelegated = (audit: NonNullable<Access["context"]["audit"]>) =>
@@ -37,15 +37,21 @@ const isVer = (v: unknown): v is number => typeof v === "number" && Number.isSaf
 function assertReviewAllowed(a: Access, acceptance: unknown, version: unknown) {
   if (acceptance === undefined || acceptance === "proposed") return;
   if (a.context.runPrincipal || isDelegatedOrAutomation(a)) {
-    throw new Error("Review requires an interactive human session");
+    throw new PublicOperationError("statement_review_session_required");
   }
-  if (!isVer(version)) throw new Error("Review requires an authorized participant and the exact statement version");
+  if (!isVer(version)) throw new PublicOperationError("statement_review_version_required");
 }
 
 function validateFields(a: Access, f: Data, v: unknown) {
-  if (Object.hasOwn(f, "language")) Intl.getCanonicalLocales(string(f["language"]));
-  if (Object.hasOwn(f, "evidence")) throw new Error("Use grounded-in relations for evidence");
-  if (isAgent(a, f) && f["acceptance"] !== "proposed") throw new Error("Agent changes must be proposed");
+  if (Object.hasOwn(f, "language")) {
+    try {
+      Intl.getCanonicalLocales(string(f["language"]));
+    } catch {
+      throw new PublicOperationError("statement_language_invalid");
+    }
+  }
+  if (Object.hasOwn(f, "evidence")) throw new PublicOperationError("statement_evidence_relation_required");
+  if (isAgent(a, f) && f["acceptance"] !== "proposed") throw new PublicOperationError("agent_changes_must_be_proposed");
   assertReviewAllowed(a, f["acceptance"], v);
 }
 const fieldRuleValid = (
@@ -64,8 +70,9 @@ function validateStatementPatch(patch: Data): Data {
   >;
   for (const [key, value] of Object.entries(patch)) {
     const rule = Object.hasOwn(fields, key) ? fields[key] : undefined;
-    if (!rule || !fieldRuleValid(rule, value)) throw new Error(`Invalid field: ${key}`);
-    if (schema.key.includes(key as (typeof schema.key)[number])) throw new Error(`Immutable key: ${key}`);
+    if (!rule || !fieldRuleValid(rule, value)) throw new PublicOperationError("statement_patch_invalid");
+    if (schema.key.includes(key as (typeof schema.key)[number]))
+      throw new PublicOperationError("statement_key_immutable");
   }
   return patch;
 }
@@ -73,7 +80,7 @@ function parseExpectedApproval(raw: unknown) {
   const r = record(raw);
   const version = r["statementVersion"];
   if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) {
-    throw new Error("Expected positive safe integer statementVersion");
+    throw new PublicOperationError("statement_approval_invalid");
   }
   const opt = (k: string) => (r[k] === undefined ? {} : { [k]: string(r[k]) });
   return {
@@ -90,7 +97,7 @@ function parseExpectedApproval(raw: unknown) {
 async function updateWithExpectedApproval(a: Access, i: Data) {
   const [id, requestId, patch] = [string(i["id"]), string(i["requestId"]), record(i["patch"])];
   const expected = i["expectedVersion"];
-  if (!isVer(expected)) throw new Error("Expected positive safe integer expectedVersion");
+  if (!isVer(expected)) throw new PublicOperationError("statement_approval_invalid");
   const expectedApproval = parseExpectedApproval(i["expectedApproval"]);
   const cur = (await sourceNodes(a, [id])).get(id);
   if (cur?.["version"] !== expected) {
@@ -122,14 +129,14 @@ async function updateWithExpectedApproval(a: Access, i: Data) {
 async function checkFragmentRefsAccess(a: Access, fields: Data) {
   if (!Object.hasOwn(fields, "fragmentRefs") || fields["fragmentRefs"] == null) return;
   const refs = parseRawFragmentRefs(fields["fragmentRefs"]);
-  if (!refs) throw new Error("Invalid fragmentRefs");
+  if (!refs) throw new PublicOperationError("statement_fragment_refs_invalid");
   if (!refs.length) return;
   const targetIds = [...new Set(refs.map((r) => r.targetId))];
   const targets = await sourceNodes(a, targetIds);
   const allowed = visibleTypes(a, [...targets.values()]);
   for (const id of targetIds) {
     const target = targets.get(id);
-    if (!target || !canRead(allowed, target)) throw new Error("Referenced entity unavailable");
+    if (!target || !canRead(allowed, target)) throw new PublicOperationError("statement_reference_unavailable");
   }
 }
 
@@ -144,22 +151,24 @@ export const guardStatementWrite = (op: OperationSpec) => async (a: Access, i: D
   return op.handler(i, { ...a.context, signal: a.signal });
 };
 function prepLink(i: Data, now: () => string) {
-  if (i["relationType"] === "grounded-in" && i["evidence"] === undefined) throw new Error("Evidence required");
+  if (i["relationType"] === "grounded-in" && i["evidence"] === undefined)
+    throw new PublicOperationError("statement_evidence_required");
   return object(i["evidence"]) ? { ...i, evidence: { verifiedAt: now(), ...i["evidence"] } } : i;
 }
 async function checkGrounding(a: Access, i: Data, name: string) {
   if (i["relationType"] !== "grounded-in" || !isAgent(a, i)) return;
-  if (name !== "statement.relation.link") throw new Error("Agent cannot retract a source link");
+  if (name !== "statement.relation.link") throw new PublicOperationError("statement_evidence_retraction_denied");
   const sourceId = string(i["toId"]);
   const source = (await sourceNodes(a, [sourceId])).get(sourceId);
-  if (!source || !canRead(visibleTypes(a, [source]), source)) throw new Error("Evidence source unavailable");
+  if (!source || !canRead(visibleTypes(a, [source]), source))
+    throw new PublicOperationError("statement_evidence_source_unavailable");
   if (source.entityType === "quote" && i["evidence"] !== "quote")
-    throw new Error("Quote grounding requires quote evidence");
+    throw new PublicOperationError("statement_evidence_required");
 }
 export const guardStatementRelation = (op: OperationSpec) => async (a: Access, i: Data) => {
   const id = i["relationType"] === "has-statement" && typeof i["fromId"] === "string" ? i["fromId"].trim() : "";
   if (id && (await sourceNodes(a, [id])).get(id)?.entityType === "block")
-    throw new Error("Block-owned has-statement relations must be written via block provider");
+    throw new PublicOperationError("block_statement_relation_requires_provider");
   await checkGrounding(a, i, op.name);
   a.signal.throwIfAborted();
   return op.handler(op.name === "statement.relation.link" ? prepLink(i, a.now) : i, { ...a.context, signal: a.signal });

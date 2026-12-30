@@ -9,9 +9,10 @@ import type { InputStamp } from "./bundle-store.ts";
 import { localeOverlay } from "./locale-overlay.ts";
 import type { PrebuiltUiAssets, uiAssets } from "./ui-assets.ts";
 import {
-  PublicOperationError,
-  isOperationErrorCode,
-  readOperationValidationIssues,
+  isWriteVersionConflict,
+  localizeWriteRefusal,
+  operationLocale,
+  publicOperationFailure,
   type Operations,
 } from "@madarch/contract-operations";
 import type { PluginContext, PluginManifest } from "@madarch/plugin-api";
@@ -65,26 +66,18 @@ const error = (message: string, status: number) => json({ error: message }, stat
 function isJson(request: Request): boolean {
   return request.headers.get("content-type")?.split(";")[0]?.trim() === "application/json";
 }
-function jsonValue(value: unknown): Response {
-  const conflict =
-    value !== null &&
-    typeof value === "object" &&
-    "outcome" in value &&
-    value.outcome === "rolled_back" &&
-    "conflict" in value &&
-    value.conflict === "version";
-  return json({ value: value ?? null }, conflict ? 409 : 200);
+function jsonValue(value: unknown, locale: ReturnType<typeof operationLocale>): Response {
+  return json({ value: localizeWriteRefusal(value, locale) ?? null }, isWriteVersionConflict(value) ? 409 : 200);
 }
-function operationFailure(failure: unknown): Response {
-  const message = "Operation failed. Check the input and current access.";
-  if (failure instanceof PublicOperationError && isOperationErrorCode(failure.code)) {
-    const issues = failure.code === "validation" ? readOperationValidationIssues(failure) : undefined;
-    const errorMessage = issues
-      ? `Invalid input: ${[...new Set(issues.map((issue) => issue.message))].join("; ")}`
-      : message;
-    return json({ error: errorMessage, code: failure.code, ...(issues && { issues }) }, 422);
-  }
-  return error(message, 422);
+function operationFailure(failure: unknown, locale: ReturnType<typeof operationLocale>): Response {
+  const publicFailure = publicOperationFailure(failure, locale);
+  if (publicFailure) return json(publicFailure, 422);
+  return error(
+    locale === "ru"
+      ? "Не удалось выполнить операцию. Проверьте ввод и права доступа."
+      : "Operation failed. Check the input and current access.",
+    422,
+  );
 }
 async function invoke(request: Request, url: URL, operations: Operations): Promise<Response> {
   if (request.headers.get("x-madarch-request") !== "invoke") return error("Request header required", 403);
@@ -100,10 +93,11 @@ async function invoke(request: Request, url: URL, operations: Operations): Promi
   } catch {
     return error("Invalid JSON", 400);
   }
+  const locale = operationLocale(request.headers.get("accept-language"));
   try {
-    return jsonValue(await operations.invoke(name, input, request.signal));
+    return jsonValue(await operations.invoke(name, input, request.signal), locale);
   } catch (failure) {
-    return operationFailure(failure);
+    return operationFailure(failure, locale);
   }
 }
 function publicPlugins(host: WebHost) {

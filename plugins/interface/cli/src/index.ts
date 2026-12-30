@@ -2,9 +2,11 @@ import { actions } from "./operations.ts";
 import { failedFill } from "./fill-outcome.ts";
 import { Command, CommanderError } from "commander";
 import {
-  PublicOperationError,
+  isWriteVersionConflict,
+  localizeWriteRefusal,
+  operationLocale,
+  publicOperationFailure,
   listOperations,
-  readOperationErrorCode,
   readOperationValidationIssues,
   type OperationValidationIssue,
   type Operations,
@@ -40,13 +42,9 @@ function validationError(issues: readonly OperationValidationIssue[] | undefined
   return issues?.length ? `Invalid input: ${[...new Set(issues.map((issue) => issue.message))].join("; ")}` : undefined;
 }
 function safeError(err: unknown, issues?: readonly OperationValidationIssue[]): string {
-  const validation = validationError(issues);
-  if (validation) return validation;
-  const code = err instanceof PublicOperationError ? readOperationErrorCode(err) : undefined;
-  if (code === "owner_id_required") return "Invalid input: ownerId is required";
-  if (code === "validation") return "Invalid input";
-  if (code) return `Operation failed: ${code}`;
-  return err instanceof Error && SAFE_ERRORS.has(err.message) ? err.message : "Operation failed";
+  return (
+    validationError(issues) ?? (err instanceof Error && SAFE_ERRORS.has(err.message) ? err.message : "Operation failed")
+  );
 }
 const safeCommand = (program: Command, arg = "status") =>
   program.commands.some((command) => command.name() === arg) ? arg : "unknown";
@@ -77,9 +75,12 @@ async function handleInvoke(
   rawJson: string,
   ops: Pick<Operations, "invoke">,
   signal?: AbortSignal,
+  locale = operationLocale(""),
 ): Promise<CliResult> {
-  const output = await ops.invoke(name, parseJsonInput(rawJson), signal);
-  return name === "fill.run" && failedFill(output) ? { exitCode: 1, output } : ok(output);
+  const output = localizeWriteRefusal(await ops.invoke(name, parseJsonInput(rawJson), signal), locale);
+  return isWriteVersionConflict(output) || (name === "fill.run" && failedFill(output))
+    ? { exitCode: 1, output }
+    : ok(output);
 }
 function configureIo(program: Command, sink: ParseSink): Command {
   const writeOut = (chunk: string) => (sink.out += chunk);
@@ -131,7 +132,7 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
     return info ? ok(info) : fail("Operation not found");
   });
   add("invoke <operation> [json]", "Invoke an operation with JSON", (name = "", raw = "{}") =>
-    handleInvoke(name, raw, ops(), signal),
+    handleInvoke(name, raw, ops(), signal, rt.locale),
   );
   addConnectCommands(program, rt, sink, url);
   if (rt.mcp) {
@@ -153,6 +154,15 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
 }
 const commanderResult = (error: CommanderError, sink: ParseSink) =>
   error.exitCode ? fail((sink.err.trim() || error.message).replace(/^error:\s*/i, "")) : textOk(sink.out.trimEnd());
+function commandFailure(error: unknown, runtime: CliRuntime, command: string, sink: ParseSink): CliResult {
+  if (error instanceof CommanderError) return commanderResult(error, sink);
+  const publicFailure = publicOperationFailure(error, runtime.locale);
+  const issues = readOperationValidationIssues(error);
+  const message = publicFailure?.error ?? safeError(error, issues);
+  if (runtime.observability) logEvent(runtime.observability, "cli.error", { command, error: message });
+  return publicFailure ? { exitCode: 1, output: publicFailure } : fail(message, issues);
+}
+
 export async function runCli(args: readonly string[], runtime: CliRuntime, signal?: AbortSignal): Promise<CliResult> {
   if (signal?.aborted) return fail("Aborted");
   const sink: ParseSink = { out: "", err: "" };
@@ -169,11 +179,6 @@ export async function runCli(args: readonly string[], runtime: CliRuntime, signa
     await program.parseAsync([...args], { from: "user" });
     return sink.result ?? textOk(sink.out.trimEnd());
   } catch (error) {
-    if (error instanceof CommanderError) return commanderResult(error, sink);
-    const issues = readOperationValidationIssues(error);
-    const message = safeError(error, issues);
-    if (runtime.observability)
-      logEvent(runtime.observability, "cli.error", { command: safeCommand(program, args[0]), error: message });
-    return fail(message, issues);
+    return commandFailure(error, runtime, safeCommand(program, args[0]), sink);
   }
 }

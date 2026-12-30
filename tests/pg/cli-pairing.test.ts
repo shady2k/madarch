@@ -74,14 +74,18 @@ async function verifyEvidenceIntake(call: (args: string[]) => Promise<unknown>, 
     outcome: "rolled_back",
     failure: { index: 0, operation: name, code: "unresolved_local_reference" },
   };
-  assert.deepEqual(await call(["invoke", batchName, JSON.stringify(batch)]), expected);
+  const localized = {
+    ...expected,
+    failure: { ...expected.failure, message: "The local reference must point to an earlier labeled write" },
+  };
+  assert.deepEqual(await call(["invoke", batchName, JSON.stringify(batch)]), localized);
   await withMcpProcess([binary], env, async (request) => {
     const invoke = async (name: string, input: object) => {
       const result = await request("tools/call", { name: "operations.invoke", arguments: { name, input } });
       return (result as { structuredContent?: unknown }).structuredContent;
     };
     assertEvidenceRefusal(await invoke(name, { ...input, requestId: "unsupported-mcp" }));
-    assert.deepEqual(await invoke(batchName, batch), expected);
+    assert.deepEqual(await invoke(batchName, batch), localized);
   });
 }
 async function seedSourceEvidence(post: Post, auth: string) {
@@ -294,8 +298,88 @@ async function verifyMissingOwner(env: NodeJS.ProcessEnv) {
   const invalid = pairCommand(env, ["invoke", "use-case.create", JSON.stringify(payload)]);
   const diagnostic = await new Response(invalid.stdout).text();
   assert.equal(await invalid.exited, 1);
-  assert.deepEqual(parse(diagnostic), { error: "Invalid input: ownerId is required" });
+  assert.deepEqual(parse(diagnostic), { code: "owner_id_required", error: "Invalid input: ownerId is required" });
 }
+async function verifyWriteRefusal(env: NodeJS.ProcessEnv, post: Post, machine: Record<string, string>) {
+  const operation = "statement.upsert";
+  const [statement] = statementWrites("Rejected", "unused", "unused", {});
+  assert.ok(statement);
+  const input = { ...statement.input, acceptance: "accepted" };
+  const expected = { code: "agent_changes_must_be_proposed", error: "Agent changes must be proposed" };
+  const path = `/api/operations/invoke?name=${operation}`;
+  const denied = await post(path, input, { ...machine, "accept-language": "en" });
+  assert.equal(denied.status, 422);
+  assert.deepEqual(await denied.json(), expected);
+  const russian = { ...expected, error: "Изменения агента должны быть предложениями" };
+  assert.deepEqual(await (await post(path, input, { ...machine, "accept-language": "ru-RU" })).json(), russian);
+  const cli = pairCommand({ ...env, LC_ALL: "ru_RU.UTF-8" }, ["invoke", operation, JSON.stringify(input)]);
+  const output = await new Response(cli.stdout).text();
+  assert.equal(await cli.exited, 1);
+  assert.deepEqual(parse(output), russian);
+  const batchPath = "/api/operations/invoke?name=graph.apply-evidence";
+  const batch = await post(batchPath, { writes: [{ operation, input }] }, machine);
+  assert.equal(batch.status, 200);
+  assert.deepEqual(await batch.json(), {
+    value: { outcome: "rolled_back", failure: { index: 0, operation, code: expected.code, message: expected.error } },
+  });
+  await verifyValidation(env, post, machine, operation, input);
+}
+
+async function verifyValidation(
+  env: NodeJS.ProcessEnv,
+  post: Post,
+  machine: Record<string, string>,
+  operation: string,
+  input: object,
+) {
+  const batchPath = "/api/operations/invoke?name=graph.apply-evidence";
+  const invalid = { ...input, requestId: 42 };
+  const invalidBatch = await post(batchPath, { writes: [{ operation, input: invalid }] }, machine);
+  const { value } = (await invalidBatch.json()) as { value: { failure: { code: string; issues: { path: string }[] } } };
+  assert.equal(value.failure.code, "validation");
+  assert.ok(value.failure.issues.some(({ path }) => path === "$.requestId"));
+  const invalidCli = pairCommand(env, ["invoke", operation, JSON.stringify(invalid)]);
+  const diagnostic = (await new Response(invalidCli.stdout).json()) as {
+    code: string;
+    error: string;
+    issues: { path: string }[];
+  };
+  assert.equal(await invalidCli.exited, 1);
+  assert.equal(diagnostic.code, "validation");
+  assert.match(diagnostic.error, /expected string/);
+  assert.ok(diagnostic.issues.some(({ path }) => path === "$.requestId"));
+}
+
+async function verifyLocalizedEvidence(env: NodeJS.ProcessEnv, post: Post, machine: Record<string, string>) {
+  const evidenceOp = "service.upsert";
+  const evidenceInput = { name: "No proof", requestId: "unverified-ru" };
+  const refusal = await post(`/api/operations/invoke?name=${evidenceOp}`, evidenceInput, {
+    ...machine,
+    "accept-language": "en;q=0.2, ru-RU;q=1",
+  });
+  const result = (await refusal.json()) as { value: { outcome: string; gaps: { code: string; message: string }[] } };
+  assertEvidenceRefusal(result.value);
+  assert.equal(result.value.gaps[0]?.message, "Для записи требуется проверенное основание");
+  const evidenceCli = pairCommand({ ...env, LC_ALL: "ru_RU.UTF-8" }, [
+    "invoke",
+    evidenceOp,
+    JSON.stringify(evidenceInput),
+  ]);
+  assert.deepEqual(await new Response(evidenceCli.stdout).json(), result.value);
+  assert.equal(await evidenceCli.exited, 0);
+}
+
+async function verifyWriteDiagnostics(
+  call: (args: string[]) => Promise<unknown>,
+  env: NodeJS.ProcessEnv,
+  post: Post,
+  machine: Record<string, string>,
+) {
+  await verifyWriteRefusal(env, post, machine);
+  await verifyLocalizedEvidence(env, post, machine);
+  await verifyEvidenceIntake(call, env);
+}
+
 async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post, evidenceOnly: boolean) {
   const command = (args: string[]) => pairCommand(env, args);
   const call = async (args: string[]) => {
@@ -320,7 +404,7 @@ async function verifyServer(env: NodeJS.ProcessEnv, auth: string, post: Post, ev
   const machine = { authorization: `Bearer ${second}`, "x-madarch-request": "invoke" };
   assert.equal((await post("/api/operations/invoke?name=workspace.create", { name: "Denied" }, machine)).status, 404);
   await pairMcp(env, auth, post);
-  if (evidenceOnly) return verifyEvidenceIntake(call, env);
+  if (evidenceOnly) return verifyWriteDiagnostics(call, env, post, machine);
   await verifyMissingOwner(env);
   await verifyCrud(call, await createSystem(post, auth), post, auth, env);
   await verifyRevocation(post, auth, machine);
@@ -367,6 +451,7 @@ async function verifyPairing(approval: string | undefined, evidenceOnly = false)
   const fixture = approval === undefined ? makeMdFixture() : undefined;
   const env = {
     ...process.env,
+    LC_ALL: "C",
     MADARCH_HOME: root,
     XDG_CONFIG_HOME: root,
     MADARCH_WEB_PORT: String(port),

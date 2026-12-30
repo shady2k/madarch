@@ -137,7 +137,9 @@ void test("an existing legacy name never acquires a second identity", () =>
   withStatements(async (invoke, seed) => {
     const id = await entityId("statement", ["archived", "legacy", null]);
     await seed("node", { ...draft, id, entityType: "statement", name: "legacy", page: "archived" });
-    await assert.rejects(invoke("upsert", { ...draft, name: "legacy", requestId: "duplicate" }), /operation failed/i);
+    await assert.rejects(invoke("upsert", { ...draft, name: "legacy", requestId: "duplicate" }), {
+      code: "statement_legacy_name",
+    });
     const list = (await invoke("list", {})) as { total: number };
     assert.equal(list.total, 1);
   }));
@@ -190,7 +192,7 @@ void test("only the authorized participant can accept the exact version", () =>
       requestId: "review",
     };
     const read = () => invoke("get", { id: entity.id }) as Promise<{ entity: { acceptance: string } }>;
-    await assert.rejects(scoped("update", review), /operation failed/i);
+    await assert.rejects(scoped("update", review), { code: "agent_changes_must_be_proposed" });
     assert.equal((await read()).entity.acceptance, "proposed");
     const edit = { ...review, requestId: "edit", patch: { text: "New wording" } };
     assert.equal(((await invoke("update", edit)) as { outcome: string }).outcome, "committed");
@@ -253,7 +255,14 @@ for (const [label, delegated, patch, expectedVersion] of [
           ...(expectedVersion === undefined ? {} : { expectedVersion }),
           requestId: "try",
         }),
-        expectedVersion === 0 ? /Invalid input/ : /operation failed/i,
+        {
+          code:
+            expectedVersion === 0
+              ? "validation"
+              : expectedVersion === undefined
+                ? "statement_review_version_required"
+                : "agent_changes_must_be_proposed",
+        },
       );
       assert.deepEqual(await read(), before);
     }));

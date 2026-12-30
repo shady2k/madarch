@@ -1,3 +1,4 @@
+import { PublicOperationError } from "@madarch/contract-operations";
 import { operationActor } from "@madarch/contract-operations";
 import type { Edge, Node } from "@madarch/entity-runtime";
 import { dependentRows } from "./queries.ts";
@@ -18,13 +19,13 @@ type Row = { node: Node; edge: Edge };
 const optional = (v: unknown) => (v === undefined ? undefined : string(v));
 function assertKeys(v: Data, allowed: ReadonlySet<string>) {
   const unknown = Object.keys(v).find((key) => !allowed.has(key));
-  if (unknown) throw new Error(`Unknown field: ${unknown}`);
+  if (unknown) throw new PublicOperationError("statement_recheck_invalid");
 }
 function parseCheck(raw: unknown): Check {
   const v = record(raw);
   assertKeys(v, CHECK_KEYS);
   const outcome = string(v["outcome"]) as Outcome;
-  if (!OUTCOMES.includes(outcome)) throw new Error("Invalid outcome");
+  if (!OUTCOMES.includes(outcome)) throw new PublicOperationError("statement_recheck_invalid");
   const [edgeId, statementId, reason] = [optional(v["edgeId"]), optional(v["statementId"]), optional(v["reason"])];
   const digest = v["digest"] === null ? null : optional(v["digest"]);
   return {
@@ -39,7 +40,7 @@ export function recheckInput(input: unknown) {
   const v = record(input ?? {});
   assertKeys(v, INPUT_KEYS);
   const checks = v["checks"];
-  if (!Array.isArray(checks) || !checks.length) throw new Error("Invalid checks");
+  if (!Array.isArray(checks) || !checks.length) throw new PublicOperationError("statement_recheck_invalid");
   const commit = optional(v["commitSha"]);
   const reason = optional(v["reason"]);
   return {
@@ -54,7 +55,7 @@ function selected(rows: readonly Row[], check: Check): Row[] {
   const matched = rows.filter((row) =>
     check.edgeId ? row.edge.id === check.edgeId : row.node.id === check.statementId,
   );
-  if (!matched.length) throw new Error("Unknown grounded evidence");
+  if (!matched.length) throw new PublicOperationError("statement_grounded_evidence_unknown");
   return matched;
 }
 function nextEvidence(edge: Edge, check: Check, commit: string | undefined) {
