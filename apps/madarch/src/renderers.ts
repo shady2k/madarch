@@ -1,5 +1,11 @@
 import { archifyPreviewInput } from "./archify-preview.operation-schemas.ts";
-import { operationRegistry } from "@madarch/contract-operations";
+import {
+  OperationDiagnosticError,
+  operationDiagnosticMessages,
+  operationRegistry,
+  type OperationDiagnosticCode,
+  type OperationDiagnosticId,
+} from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
 import { archifyRenderer, likec4Renderer, mermaidRenderer, renderer } from "@madarch/contract-renderer";
 import { createArchify } from "@madarch/plugin-archify";
@@ -30,12 +36,78 @@ export const rendererGrants = {
   },
 };
 
-function validatePreviewSource(source: string): void {
-  const model = JSON.parse(source) as {
+export interface ArchifyDiagnosticSummary {
+  readonly diagnosticId: OperationDiagnosticId;
+  readonly code: OperationDiagnosticCode;
+  readonly message: string;
+}
+
+function summaryFor(diagnosticId: OperationDiagnosticId): ArchifyDiagnosticSummary {
+  const entry = operationDiagnosticMessages[diagnosticId];
+  return { diagnosticId, code: entry.code, message: entry.message };
+}
+
+const ARCHIFY_DIAGNOSTIC_RULES: readonly {
+  readonly match: string;
+  readonly diagnosticId: OperationDiagnosticId;
+}[] = [
+  { match: "component-label-overflow", diagnosticId: "render_label_overflow" },
+  { match: "non-finite-component-geometry", diagnosticId: "render_invalid_geometry" },
+  { match: "invalid-component-size", diagnosticId: "render_invalid_size" },
+  { match: "header-text-capacity", diagnosticId: "render_header_capacity" },
+  { match: "attribute-text-capacity", diagnosticId: "render_attribute_capacity" },
+  { match: "domain-not-drawn", diagnosticId: "render_domain_layout" },
+  { match: "repository-evidence", diagnosticId: "preview_repo_evidence_rejected" },
+  { match: "Archify renderer produced no output file", diagnosticId: "render_output_missing" },
+  { match: "Vendored archify renderer not found", diagnosticId: "render_unavailable" },
+  { match: "Archify renderer entry not found", diagnosticId: "render_unavailable" },
+  { match: "Archify JSON source must be an object", diagnosticId: "preview_invalid_source" },
+  { match: "Archify input requires", diagnosticId: "preview_source_required" },
+  { match: "timed out", diagnosticId: "render_timeout" },
+];
+
+const ARCHIFY_CODE_DIAGNOSTICS: Readonly<Record<string, OperationDiagnosticId>> = {
+  RENDERER_STOPPED: "render_unavailable",
+  ABORTED: "render_aborted",
+};
+
+/** Maps raw renderer diagnostics to closed-set diagnostic IDs without leaking stderr, labels, or IDs. */
+export function classifyArchifyRenderFailure(diagnostic?: {
+  readonly code?: string;
+  readonly message?: string;
+}): ArchifyDiagnosticSummary {
+  const byCode = diagnostic?.code ? ARCHIFY_CODE_DIAGNOSTICS[diagnostic.code] : undefined;
+  if (byCode) return summaryFor(byCode);
+  const rawMessage = diagnostic?.message ?? "";
+  for (const rule of ARCHIFY_DIAGNOSTIC_RULES) {
+    if (rawMessage.includes(rule.match)) return summaryFor(rule.diagnosticId);
+  }
+  return summaryFor("render_failed");
+}
+
+function parsePreviewModel(source: string): {
+  meta?: { repository?: unknown };
+  entities?: unknown;
+  components?: unknown;
+} {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(source);
+  } catch {
+    throw new OperationDiagnosticError("preview_invalid_source");
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new OperationDiagnosticError("preview_invalid_source");
+  }
+  return parsed as {
     meta?: { repository?: unknown };
     entities?: unknown;
     components?: unknown;
   };
+}
+
+function validatePreviewSource(source: string): void {
+  const model = parsePreviewModel(source);
   if (
     model.meta?.repository ||
     [model.entities, model.components].some(
@@ -43,11 +115,16 @@ function validatePreviewSource(source: string): void {
         Array.isArray(nodes) && nodes.some((node: unknown) => node && typeof node === "object" && "sources" in node),
     )
   ) {
-    throw new Error("Repository evidence is not supported by diagram previews");
+    throw new OperationDiagnosticError("preview_repo_evidence_rejected");
   }
 }
 
-function archifyPreview(): Plugin {
+const ARCHIFY_PREVIEW_LOCALES = {
+  en: { title: "Archify diagram preview" },
+  ru: { title: "Предпросмотр диаграммы Archify" },
+};
+
+export function archifyPreview(): Plugin {
   const binding = { owner: "archify-preview", prefix: "archify" };
   return {
     manifest: { id: binding.owner, version: "0.1.0", requires: [operationRegistry, archifyRenderer], provides: [] },
@@ -62,7 +139,7 @@ function archifyPreview(): Plugin {
             {
               name: "archify.preview",
               description: "Render an Archify diagram preview",
-              locales: { en: { title: "Archify diagram preview" }, ru: { title: "Предпросмотр диаграммы Archify" } },
+              locales: ARCHIFY_PREVIEW_LOCALES,
               permission: "diagram.read",
               scope: "workspace",
               mode: "read",
@@ -71,7 +148,10 @@ function archifyPreview(): Plugin {
                 const source = (input as { source: string }).source;
                 validatePreviewSource(source);
                 const result = await engine.render({ format: "archify", source, timeoutMs: 5000 }, context.signal);
-                if (result.status !== "ok" || !result.html) throw new Error("Archify rendering failed");
+                if (result.status !== "ok" || !result.html) {
+                  const summary = classifyArchifyRenderFailure(result.diagnostics[0]);
+                  throw new OperationDiagnosticError(summary.diagnosticId);
+                }
                 return { html: result.html };
               },
             },

@@ -150,5 +150,20 @@
   "kpi-author": "Исполнитель",
   "kpi-caused-by": "По поручению: {{name}}",
   "kpi-via": "Способ запуска",
-  "kpi-time": "Время"
+  "kpi-time": "Время",
+  "error-code": "Код ошибки",
+  "diag-archify-label-overflow": "Подпись компонента не помещается в блок",
+  "diag-archify-geometry": "Некорректная геометрия компонента в диаграмме Archify",
+  "diag-archify-size": "Некорректный размер компонента в диаграмме Archify",
+  "diag-archify-header-capacity": "Текст заголовка не помещается в элемент ERD",
+  "diag-archify-attribute-capacity": "Текст атрибута не помещается в элемент ERD",
+  "diag-archify-domain-layout": "Не удалось разместить домен ERD",
+  "diag-archify-repo-evidence": "Ссылки на репозиторий не поддерживаются в предпросмотре диаграмм",
+  "diag-archify-no-output": "Рендерер Archify не создал выходной файл",
+  "diag-archify-unavailable": "Рендерер Archify недоступен",
+  "diag-archify-invalid-source": "Источник Archify должен быть корректным JSON-объектом",
+  "diag-archify-source-required": "Не указан источник диаграммы Archify",
+  "diag-archify-timeout": "Превышено время ожидания рендеринга Archify",
+  "diag-archify-aborted": "Рендеринг Archify был прерван",
+  "diag-archify-failed": "Не удалось отрендерить диаграмму Archify"
 }

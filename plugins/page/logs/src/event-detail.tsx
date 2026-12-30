@@ -20,11 +20,14 @@ import {
   type TraceTreeProps,
 } from "@madarch/contract-ui";
 import { toFeedItem, type AutomationTitles, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
+import { formatEventJson } from "./json-format.ts";
 import { asRows } from "./feed-types.ts";
 import { parseReceipt } from "./receipt.ts";
 import {
   outcomeLabel,
+  receiptResponseDetail,
   receiptResponseLabel,
+  type ReceiptResponseDetail,
   receiptValidationIssues,
   t,
   type ReceiptValidationIssue,
@@ -250,16 +253,16 @@ export function ResponseCard({
 }
 
 function EventPayload({ context, event }: { context: UiComponentContext; event: EventItem }): ReactElement {
-  const source = JSON.stringify(event, null, 2);
+  const { formatted, raw } = formatEventJson(event);
   if (context.hasReactComponent?.("ui.code-frame")) {
     const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
-    return <CodeFrame code={source} language="json" copy={source} wrap />;
+    return <CodeFrame code={formatted} language="json" copy={raw} wrap />;
   }
   if (context.hasReactComponent?.("ui.technical-text")) {
     const TechnicalText = context.component<UiTechnicalTextProps>("ui.technical-text");
-    return <TechnicalText className="max-w-full p-3">{source}</TechnicalText>;
+    return <TechnicalText className="max-w-full p-3">{formatted}</TechnicalText>;
   }
-  return <pre className="m-0 max-w-full overflow-x-auto p-3 font-mono text-code">{source}</pre>;
+  return <pre className="m-0 max-w-full overflow-x-auto p-3 font-mono text-code">{formatted}</pre>;
 }
 
 type DefinitionRow = { readonly id: string; readonly label: string; readonly value: ReactNode };
@@ -366,10 +369,12 @@ function RequestCard({
   context,
   operation,
   args,
+  argsCopy,
 }: {
   context: UiComponentContext;
   operation: string | undefined;
   args: string;
+  argsCopy: string;
 }) {
   const Card = context.component("ui.card");
   const List = context.component<UiDefinitionListProps>("ui.definition-list");
@@ -381,7 +386,7 @@ function RequestCard({
       content={
         <div className="flex min-w-0 flex-col gap-3">
           <List variant="compact" items={[{ id: "operation", label: t("operation"), value: operation ?? "—" }]} />
-          <Code title="json · safeArgs" language="json" code={args} copy={args} wrap />
+          <Code title="json · safeArgs" language="json" code={args} copy={argsCopy} wrap />
         </div>
       }
     />
@@ -515,6 +520,33 @@ type ResponseCardProps = {
   issues: readonly ReceiptValidationIssue[];
 };
 
+function ResponseDetailBody({
+  context,
+  detail,
+  issues,
+}: {
+  context: UiComponentContext;
+  detail: ReceiptResponseDetail | undefined;
+  issues: readonly ReceiptValidationIssue[];
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {detail?.code ? (
+        <span className="text-meta text-muted">
+          {t("error-code")}: <code className="font-mono text-code">{detail.code}</code>
+        </span>
+      ) : null}
+      {detail?.message ? (
+        <p className="m-0 break-words font-mono text-code text-ink" data-testid="event-response-message">
+          {detail.message}
+        </p>
+      ) : null}
+      {issues.length ? <EventValidationIssues context={context} issues={issues} /> : null}
+      {detail?.message ? null : <p className="m-0 text-small text-secondary">{t("response-note")}</p>}
+    </div>
+  );
+}
+
 function ReceiptResponseContent({
   context,
   event,
@@ -541,10 +573,7 @@ function ReceiptResponseContent({
   return (
     <>
       <Alert variant={alert.variant} title={alert.title}>
-        <div className="flex min-w-0 flex-col gap-2">
-          {issues.length ? <EventValidationIssues context={context} issues={issues} /> : null}
-          <p className="m-0 text-small text-secondary">{t("response-note")}</p>
-        </div>
+        <ResponseDetailBody context={context} detail={receiptResponseDetail(event)} issues={issues} />
       </Alert>
       <Code title="json · response" language="json" code={response} copy={response} wrap />
     </>
@@ -577,12 +606,18 @@ function responseJson(
   kind: unknown,
   outcome: string | undefined,
   issues: readonly ReceiptValidationIssue[],
+  detail?: ReceiptResponseDetail,
 ): string {
   return JSON.stringify(
     {
       ...(outcome !== undefined && { outcome }),
       ...(typeof kind === "string" && {
-        response: { kind, ...(issues.length ? { issues } : {}) },
+        response: {
+          kind,
+          ...(detail?.code ? { code: detail.code } : {}),
+          ...(detail?.message ? { message: detail.message } : {}),
+          ...(issues.length ? { issues } : {}),
+        },
       }),
       resultDigest: payload.resultDigest,
     },
@@ -605,15 +640,21 @@ function ReceiptSections({ context, event, item }: { context: UiComponentContext
   if (event.topic !== "operation.receipt") return null;
   const payload = record(event.payload);
   if (!payload) return null;
-  const args = JSON.stringify(payload.args ?? null, null, 2);
+  const args = formatEventJson(payload.args ?? null);
   const outcome = parseReceipt(event)?.outcome;
   const kind = nonEmptyString(record(payload.response)?.kind);
   const resultDigest = nonEmptyString(payload.resultDigest);
   const issues = receiptValidationIssues(event);
-  const response = responseJson(payload, kind, outcome, issues);
+  const detail = receiptResponseDetail(event);
+  const response = responseJson(payload, kind, outcome, issues, detail);
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <RequestCard context={context} operation={receiptOperation(event, payload)} args={args} />
+      <RequestCard
+        context={context}
+        operation={receiptOperation(event, payload)}
+        args={args.formatted}
+        argsCopy={args.raw}
+      />
       <ContextCard context={context} event={event} item={item} payload={payload} />
       <ReceiptResponseCard
         context={context}
