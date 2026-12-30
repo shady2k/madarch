@@ -1,6 +1,8 @@
-# Symmetric CLI and MCP surface
+# Universal operations and their CLI and MCP commands
 
-This is the target contract for the seven command pairs. Stage 1 delivers discovery only; the other rows describe the target behavior, not commands available in this release. The CLI delegates to the server and renders its result; MCP exposes the same semantics as structured data. Authentication, project selection, input validation and authorization apply on the server, before returning data or applying changes.
+The seven universal operations are the single server-side layer for entity workflows in the web UI, CLI, MCP, fill, and automations. Each surface calls the same implementation; adapters only translate inputs and render results. Plugins can still expose genuinely custom operations, such as starting a fill, managing an automation, or using the marketplace. Authentication, project selection, input validation, and authorization apply on the server before returning data or applying changes.
+
+Stage 1 delivers discovery only. The remaining rows describe the target contract, not additional commands delivered by Stage 1. CLI and MCP adopt the seven commands directly, without a second family of equivalent commands.
 
 | CLI                                      | MCP tool            | Contract                                                                                                             |
 | ---------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------- |
@@ -29,6 +31,8 @@ Arguments and result schemas outside discovery are defined by the stages impleme
 
 ## Compatibility and ownership
 
-`status`, `connect`, `connect-mcp`, and `mcp` remain. `ls`, `grep`, and `cat` remain CLI aliases; bare `ls` uses discovery to show all enabled types visible to the caller. Existing `<type>.*`, `list` / `describe` / `invoke`, and `graph.apply-evidence` remain available as the compatible lower layer.
+`status`, `connect`, `connect-mcp`, and `mcp` remain lifecycle commands. The CLI may retain `ls`, `grep`, and `cat` as shortcuts into the same server operations; bare `ls` uses `types`. Generic `list` / `describe` / `invoke` are tooling for allowed operations, not another implementation of entity workflows.
+
+Existing generated `<type>.*` operations and `graph.apply-evidence` are migration dependencies only, not a permanent compatibility layer. After all surfaces have switched to the universal operations, Stage 4 removes those legacy operations entirely. No surface retains a fallback to them after removal.
 
 The owning plugins provide type descriptors; the CLI and kernel do not maintain type registries. Graph contracts stay outside the kernel and the operations platform plugin. Graph does not import PostgreSQL or Drizzle implementation details.
