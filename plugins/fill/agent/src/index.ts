@@ -138,6 +138,7 @@ export function createFillAgent(): Plugin {
         Object.freeze<FillProducer>({
           id: PRODUCER_ID,
           name: "Agent gap fill",
+          locales: { en: { title: "Agent gap fill" }, ru: { title: "Восполнение пробелов агентом" } },
           coverage: "gaps",
           capabilities: Object.freeze(["ai", "graph.read"]),
           requiresAi: true,

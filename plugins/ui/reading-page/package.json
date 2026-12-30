@@ -11,6 +11,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-reading-page"
+    "id": "ui-reading-page",
+    "locales": {
+      "ru": {
+        "title": "Страница чтения",
+        "description": "Компонент интерфейса «Страница чтения»."
+      },
+      "en": {
+        "title": "Reading page",
+        "description": "Interface component for reading page."
+      }
+    }
   }
 }

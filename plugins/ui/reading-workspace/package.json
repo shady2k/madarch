@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-reading-workspace"
+    "id": "ui-reading-workspace",
+    "locales": {
+      "ru": {
+        "title": "Рабочая область чтения",
+        "description": "Компонент интерфейса «Рабочая область чтения»."
+      },
+      "en": {
+        "title": "Reading workspace",
+        "description": "Interface component for reading workspace."
+      }
+    }
   }
 }

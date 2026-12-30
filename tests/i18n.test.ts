@@ -193,7 +193,9 @@ test("requires en and ru titles on every inline slot event declaration", () => {
   };`;
   expect(scan(valid, {}, "storage")).toEqual([]);
   expect(scan(valid.replace(', ru: { title: "Изменено" }', ""), {}, "storage")).toContain("i18n/missing-event-locales");
-  expect(scan(valid.replace("Изменено", "   "), {}, "storage")).toContain("i18n/missing-event-locales");
+  for (const text of ["   ", "demo.updated", "demo.updated.title", "Название недоступно"]) {
+    expect(scan(valid.replace("Изменено", text), {}, "storage")).toContain("i18n/missing-event-locales");
+  }
 });
 
 test("rejects single-brace interpolation placeholders and accepts double-brace placeholders", () => {

@@ -32,10 +32,14 @@ export const schema = {
     target: "test-case",
   },
   relations: {
+    exact: [
+      {
+        relation: "test-result-test",
+        to: "test-case",
+        labels: { en: ["Result of test", "Has test result"], ru: ["Результат теста", "Имеет результат теста"] },
+      },
+    ],
     out: ["partOf", "evidences", "test-result-test"],
     in: ["hasPart", "evidences"],
-    endpoints: {
-      "test-result-test": [["test-result"], ["test-case"]],
-    },
   },
 } as const;

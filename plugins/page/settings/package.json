@@ -13,6 +13,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "page.settings"
+    "id": "page.settings",
+    "locales": {
+      "ru": {
+        "title": "Настройки",
+        "description": "Страница приложения «Настройки»."
+      },
+      "en": {
+        "title": "Settings",
+        "description": "Application page for settings."
+      }
+    }
   }
 }

@@ -110,18 +110,23 @@ export function declaredValueLabel(owner: string, locales: Dictionaries | undefi
 }
 
 /** Metadata received from the plugin registry is untrusted at the UI boundary. */
-export function metadataTitle(plugin: string, key: string, locales: unknown, quiet = false): string {
+export function lookupMetadataTitle(plugin: string, key: string, locales: unknown): string | undefined {
   const namespace = `${plugin}:${key}`;
   const overlay = { [namespace]: locales };
-  const label = isLocaleOverlay(overlay) ? lookupLabel(namespace, overlay[namespace], "title") : undefined;
-  return label ?? missingLabel(plugin, key, "title", quiet);
+  return isLocaleOverlay(overlay) ? lookupLabel(namespace, overlay[namespace], "title") : undefined;
+}
+
+export function metadataTitle(plugin: string, key: string, locales: unknown, quiet = false): string {
+  return lookupMetadataTitle(plugin, key, locales) ?? missingLabel(plugin, key, "title", quiet);
+}
+
+export function lookupRecordTitle(title: unknown, id?: unknown): string | undefined {
+  const label = typeof title === "string" ? title.trim() : "";
+  return label && label !== id && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(label) ? label : undefined;
 }
 
 export function recordTitle(plugin: string, title: unknown, id?: unknown, quiet = false): string {
-  const label = typeof title === "string" ? title.trim() : "";
-  return label && label !== id && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(label)
-    ? label
-    : missingLabel(plugin, typeof id === "string" ? id : "title", "title", quiet);
+  return lookupRecordTitle(title, id) ?? missingLabel(plugin, typeof id === "string" ? id : "title", "title", quiet);
 }
 
 export function catalogTitle(topic: string, entry: unknown, viewer: string, quiet = false): string {

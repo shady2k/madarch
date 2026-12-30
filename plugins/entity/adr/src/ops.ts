@@ -245,7 +245,7 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
     createOp(rt),
     upsertOp(rt),
     updateOp(rt),
-    ...createRelationOps(runtime, ADR_TYPE_RULE, { edgeId: relationId, deletable: true }),
+    ...createRelationOps(runtime, ADR_TYPE_RULE, { locales, edgeId: relationId, deletable: true }),
   ];
   return Object.freeze({
     owner: "adr",

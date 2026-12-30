@@ -18,6 +18,16 @@
         "name": "ui.stage-list",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Список этапов",
+        "description": "Компонент интерфейса «Список этапов»."
+      },
+      "en": {
+        "title": "Stage list",
+        "description": "Interface component for stage list."
+      }
+    }
   }
 }

@@ -10,7 +10,14 @@ let diagramId = 0;
 let initializedTheme: string | undefined;
 const VIEWBOX =
   /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\s*,\s*|\s+)[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\s*,\s*|\s+)([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*,\s*|\s+)([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*$/;
-const INIT = { startOnLoad: false, securityLevel: "strict", htmlLabels: false, suppressErrorRendering: true } as const;
+const INIT = {
+  startOnLoad: false,
+  securityLevel: "strict",
+  htmlLabels: false,
+  suppressErrorRendering: true,
+  flowchart: { wrappingWidth: 260 },
+  er: { minEntityWidth: 140 },
+} as const;
 const el = (t: "pre" | "summary" | "p", c: string) => Object.assign(document.createElement(t), { textContent: c });
 function applyNaturalSize(safe: DocumentFragment): void {
   const root = safe.querySelector("svg");

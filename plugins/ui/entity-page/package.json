@@ -17,6 +17,16 @@
         "name": "ui.entity-page",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Страница сущности",
+        "description": "Компонент интерфейса «Страница сущности»."
+      },
+      "en": {
+        "title": "Entity page",
+        "description": "Interface component for entity page."
+      }
+    }
   }
 }

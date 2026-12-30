@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { CatalogBindings } from "./bindings.ts";
-import { groupAreas, loadCatalogEntries, matchesQuery, type CatalogEntry } from "./model.ts";
+import { groupAreas, loadCatalogEntries, rankCatalogEntries, type CatalogEntry } from "./model.ts";
 
 import { availableEntries, canManagePlugins, loadPlugins, pluginTypeLabels, updatePlugin } from "./plugins.ts";
 
@@ -178,10 +178,10 @@ function persistCatalogState(state: SavedCatalogState, detailOp: string): void {
 }
 
 function deriveCatalog(entries: readonly CatalogEntry[], query: string, areaId: string) {
-  const queryMatches = entries.filter((item) => matchesQuery(item, query));
+  const queryMatches = rankCatalogEntries(entries, query);
   const allAreas = groupAreas(entries).map((area) => ({
     ...area,
-    items: area.items.filter((item) => matchesQuery(item, query)),
+    items: rankCatalogEntries(area.items, query),
   }));
   const visible = areaId ? queryMatches.filter((i) => i.areaId === areaId) : queryMatches;
   const areaTitle = areaId ? (allAreas.find((a) => a.id === areaId)?.label ?? t("all-areas")) : t("all-areas");

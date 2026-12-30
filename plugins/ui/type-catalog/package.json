@@ -31,6 +31,16 @@
         "name": "ui.collection-message",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Каталог типов",
+        "description": "Компонент интерфейса «Каталог типов»."
+      },
+      "en": {
+        "title": "Type catalog",
+        "description": "Interface component for type catalog."
+      }
+    }
   }
 }

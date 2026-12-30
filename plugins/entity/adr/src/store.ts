@@ -4,6 +4,7 @@ import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph"
 import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
 export const RELATION_RULES = Object.freeze({
+  acyclic: ["supersedes"] as const,
   out: Object.freeze(["decides", "blocks", "depends_on", "partOf", "supersedes", "informs", "doc.adr-system"] as const),
   in: Object.freeze([
     "verifies",
@@ -17,25 +18,6 @@ export const RELATION_RULES = Object.freeze({
     "supersedes",
   ] as const),
   endpoints: Object.freeze({
-    verifies: [
-      ["acceptance-criterion", "requirement", "test-case"],
-      [
-        "requirement",
-        "use-case",
-        "rule",
-        "statement",
-        "adr",
-        "task",
-        "milestone",
-        "component",
-        "contract",
-        "api-operation",
-        "service",
-        "module",
-        "user-story",
-        "hypothesis",
-      ],
-    ],
     "based-on": [["rule"], ["adr"]],
     affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
     "resolved-by": [["open-question"], ["adr"]],

@@ -17,6 +17,16 @@
         "name": "ui.field-heading",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Заголовок поля",
+        "description": "Компонент интерфейса «Заголовок поля»."
+      },
+      "en": {
+        "title": "Field heading",
+        "description": "Interface component for field heading."
+      }
+    }
   }
 }

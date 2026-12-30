@@ -316,6 +316,7 @@ const mobileLayoutProps = (raw: UiCollectionViewProps) => ({
   ...(raw.mobileColumns ? { mobileColumns: raw.mobileColumns } : {}),
   ...(raw.mobileHeaderColumns ? { mobileHeaderColumns: raw.mobileHeaderColumns } : {}),
   ...(raw.mobileFooterColumns ? { mobileFooterColumns: raw.mobileFooterColumns } : {}),
+  ...(raw.mobileLabeledRows ? { mobileLabeledRows: true } : {}),
 });
 
 function rowControlProps(raw: ContentProps["raw"]) {

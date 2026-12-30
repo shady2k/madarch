@@ -17,6 +17,16 @@
         "name": "ui.collection-entry",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Элемент коллекции",
+        "description": "Компонент интерфейса «Элемент коллекции»."
+      },
+      "en": {
+        "title": "Collection entry",
+        "description": "Interface component for collection entry."
+      }
+    }
   }
 }

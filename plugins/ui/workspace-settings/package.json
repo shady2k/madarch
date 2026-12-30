@@ -18,6 +18,16 @@
         "name": "ui.workspace-settings",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Настройки пространства",
+        "description": "Компонент интерфейса «Настройки пространства»."
+      },
+      "en": {
+        "title": "Workspace settings",
+        "description": "Interface component for workspace settings."
+      }
+    }
   }
 }

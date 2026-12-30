@@ -18,6 +18,16 @@
         "name": "ui.stage-item",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Элемент этапа",
+        "description": "Компонент интерфейса «Элемент этапа»."
+      },
+      "en": {
+        "title": "Stage item",
+        "description": "Interface component for stage item."
+      }
+    }
   }
 }

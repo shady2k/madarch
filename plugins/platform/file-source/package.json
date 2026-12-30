@@ -21,6 +21,16 @@
         "name": "source.git",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Доступ к файлам источника",
+        "description": "Модуль приложения «Доступ к файлам источника»."
+      },
+      "en": {
+        "title": "File source",
+        "description": "Application plugin for file source."
+      }
+    }
   }
 }

@@ -18,6 +18,16 @@
         "name": "ui.record-picker",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Выбор записи",
+        "description": "Компонент интерфейса «Выбор записи»."
+      },
+      "en": {
+        "title": "Record picker",
+        "description": "Interface component for record picker."
+      }
+    }
   }
 }

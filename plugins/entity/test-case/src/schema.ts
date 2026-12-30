@@ -52,32 +52,28 @@ export const schema = {
     target: "file",
   },
   relations: {
+    exact: [
+      {
+        relation: "checks",
+        to: "acceptance-criterion",
+        labels: { en: ["Checks criterion", "Checked by test"], ru: ["Проверяет критерий", "Проверяется тестом"] },
+      },
+      {
+        relation: "verifies",
+        to: "requirement",
+        labels: {
+          en: ["Verifies requirement", "Verified by test"],
+          ru: ["Проверяет требование", "Проверяется тестом"],
+        },
+      },
+      {
+        relation: "code.test-case-file",
+        to: "file",
+        labels: { en: ["Defined in file", "Defines test case"], ru: ["Определён в файле", "Определяет тест"] },
+      },
+    ],
     out: ["checks", "verifies", "hasTestCase", "partOf", "code.test-case-file"],
     in: ["hasTest", "partOf", "test-result-test"],
     keyOnly: ["test-result-test"],
-    endpoints: {
-      verifies: [
-        ["acceptance-criterion", "requirement", "test-case"],
-        [
-          "requirement",
-          "use-case",
-          "rule",
-          "statement",
-          "adr",
-          "task",
-          "milestone",
-          "component",
-          "contract",
-          "api-operation",
-          "service",
-          "module",
-          "user-story",
-          "hypothesis",
-        ],
-      ],
-      checks: [["test-case"], ["acceptance-criterion"]],
-      "code.test-case-file": [["test-case"], ["file"]],
-      "test-result-test": [["test-result"], ["test-case"]],
-    },
   },
 } as const;

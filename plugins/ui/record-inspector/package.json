@@ -18,6 +18,16 @@
         "name": "ui.record-inspector",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Панель просмотра записи",
+        "description": "Компонент интерфейса «Панель просмотра записи»."
+      },
+      "en": {
+        "title": "Record inspector",
+        "description": "Interface component for record inspector."
+      }
+    }
   }
 }
