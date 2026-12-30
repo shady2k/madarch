@@ -48,7 +48,7 @@ function validateCommandName(name: string): string {
 
 function validateCompiledBinary(binPath: string): string {
   const resolved = path.resolve(binPath);
-  if (/\.(?:[cm]?ts|[cm]?js|tsx|jsx)$/.test(resolved)) {
+  if (isSourceFilePath(resolved)) {
     throw new Error(
       `Refusing to install wrapper pointing to a source file (${resolved}). Build the compiled binary first with 'bun run build'.`,
     );
@@ -67,7 +67,17 @@ function validateCompiledBinary(binPath: string): string {
   } catch {
     throw new Error(`Compiled binary is not executable: ${resolved}`);
   }
-  return resolved;
+  const realBin = fs.realpathSync(resolved);
+  if (isSourceFilePath(realBin)) {
+    throw new Error(
+      `Refusing to install wrapper pointing to a source file (${realBin}). Build the compiled binary first with 'bun run build'.`,
+    );
+  }
+  return realBin;
+}
+
+function isSourceFilePath(filePath: string): boolean {
+  return /\.(?:[cm]?ts|[cm]?js|tsx|jsx)$/.test(filePath);
 }
 
 function realPathIfExists(filePath: string): string | undefined {
@@ -96,12 +106,11 @@ function sameFile(a: string, b: string): boolean {
   }
 }
 
-function assertNotSelfOverwrite(resolvedBin: string, targetPath: string): void {
-  const realBin = fs.realpathSync(resolvedBin);
+function assertNotSelfOverwrite(realBin: string, targetPath: string): void {
   const realDir = realPathIfExists(path.dirname(targetPath)) ?? path.dirname(targetPath);
   const realTargetPath = path.join(realDir, path.basename(targetPath));
 
-  if (resolvedBin === targetPath || realBin === targetPath || realBin === realTargetPath) {
+  if (realBin === targetPath || realBin === realTargetPath) {
     throw new Error(
       `Refusing to overwrite compiled binary at ${realBin} with a wrapper at ${targetPath} (self-referencing loop).`,
     );
@@ -128,14 +137,14 @@ exec "$BIN" "$@"
 
 export function installCli(options: { binPath: string; installDir: string; name?: string }): string {
   const name = validateCommandName(options.name ?? DEFAULT_NAME);
-  const resolvedBin = validateCompiledBinary(options.binPath);
+  const realBin = validateCompiledBinary(options.binPath);
   const resolvedDir = path.resolve(options.installDir);
   const targetPath = path.join(resolvedDir, name);
-  assertNotSelfOverwrite(resolvedBin, targetPath);
+  assertNotSelfOverwrite(realBin, targetPath);
 
   fs.mkdirSync(resolvedDir, { recursive: true });
   const tempPath = path.join(resolvedDir, `.${name}.tmp.${String(process.pid)}.${String(Date.now())}`);
-  const content = renderWrapper(resolvedBin);
+  const content = renderWrapper(realBin);
 
   fs.writeFileSync(tempPath, content, { encoding: "utf8", mode: 0o755 });
   try {
@@ -154,7 +163,7 @@ function main(): void {
   program.parse(process.argv);
   const opts = program.opts<InstallCliOptions>();
   const target = installCli({ binPath: opts.bin, installDir: opts.dir, name: opts.name });
-  process.stdout.write(`Installed ${target} -> ${path.resolve(opts.bin)}\n`);
+  process.stdout.write(`Installed ${target} -> ${fs.realpathSync(path.resolve(opts.bin))}\n`);
 }
 
 if (import.meta.main) {

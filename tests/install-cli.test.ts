@@ -131,6 +131,38 @@ test("install-cli refuses to point wrapper at a TypeScript/JavaScript source ent
     const install = spawnSync("bun", [SCRIPT, "--bin", sourcePath, "--dir", installDir], { encoding: "utf8" });
     expect(install.status).toBe(1);
     expect(install.stderr).toContain("Refusing to install wrapper pointing to a source file");
+
+    const symSource = path.join(tmp, "madarch-link");
+    fs.symlinkSync(sourcePath, symSource);
+    const symInstall = spawnSync("bun", [SCRIPT, "--bin", symSource, "--dir", installDir], { encoding: "utf8" });
+    expect(symInstall.status).toBe(1);
+    expect(symInstall.stderr).toContain("Refusing to install wrapper pointing to a source file");
+  });
+});
+
+test("install-cli writes canonical binary path when installing through a symlink chain over target", () => {
+  withTempDir((tmp) => {
+    const binDir = path.join(tmp, "bin-src");
+    const installDir = path.join(tmp, "local-bin");
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.mkdirSync(installDir, { recursive: true });
+    const realBin = writeFakeBinary(binDir);
+    const targetPath = path.join(installDir, "madarch");
+    fs.symlinkSync(realBin, targetPath);
+
+    const chainLink = path.join(tmp, "madarch-chain");
+    fs.symlinkSync(targetPath, chainLink);
+
+    const install = spawnSync("bun", [SCRIPT, `--bin=${chainLink}`, `--dir=${installDir}`], { encoding: "utf8" });
+    expect(install.status).toBe(0);
+
+    const content = fs.readFileSync(targetPath, "utf8");
+    expect(content).toContain(fs.realpathSync(realBin));
+    expect(content).not.toContain(chainLink);
+
+    const run = spawnSync(targetPath, ["status"], { encoding: "utf8" });
+    expect(run.status).toBe(0);
+    expect(run.stdout.trim()).toBe("args:status");
   });
 });
 
