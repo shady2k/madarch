@@ -134,7 +134,7 @@ export default function RelationRailPlugin({
           aria-label={expanded ? collapseLabel : expandLabel}
           data-testid={`${testId}-toggle`}
           onClick={() => setExpanded((prev) => !prev)}
-          className="hidden min-h-[34px] shrink-0 whitespace-nowrap items-center gap-2 px-2 text-secondary hover:text-ink min-[1041px]:inline-flex"
+          className="rr-toggle min-h-[34px] shrink-0 whitespace-nowrap items-center gap-2 px-2 text-secondary hover:text-ink"
         >
           <Icon name={expanded ? "panel-right-close" : "panel-right-open"} size={18} />
           <span className={expanded ? "sr-only" : undefined}>{expandLabel}</span>

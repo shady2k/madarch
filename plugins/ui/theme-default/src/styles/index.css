@@ -6388,7 +6388,14 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   }
 }
 
+.ui-reading-layout .rr-panel .rr-toggle {
+  display: none;
+}
+
 @media (min-width: 1041px) {
+  .ui-reading-layout .rr-panel .rr-toggle {
+    display: inline-flex;
+  }
   .ui-reading-layout .rl-grid-with-aside {
     grid-template-columns: minmax(0, 1.65fr) minmax(285px, 1fr);
     grid-template-areas:
