@@ -18,6 +18,16 @@
         "name": "ui.offline-action",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Действие при отсутствии сети",
+        "description": "Компонент интерфейса «Действие при отсутствии сети»."
+      },
+      "en": {
+        "title": "Offline action",
+        "description": "Interface component for offline action."
+      }
+    }
   }
 }

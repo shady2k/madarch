@@ -33,7 +33,7 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
 });
 
 async function setup() {
-  const graphHarness = createMemoryGraph();
+  const graphHarness = createMemoryGraph("graph-audit");
   const host = createTestHost("alice", "graph-audit", PERMS);
   let tick = 10;
   const now = () => `2026-12-19T20:10:${String(tick++).padStart(2, "0")}.000Z`;
@@ -79,18 +79,21 @@ async function verifyTaskCompositeIdentity(call: Caller): Promise<void> {
   assert.deepEqual(schema.uniqueKeys, [{ fields: ["tracker", "externalKey"], optional: true }]);
   assert.ok(schema.statuses.includes("deferred") && schema.statuses.includes("tombstone"));
   const gh = await call<WriteResult<{ entity: TaskEntity }>>("task.create", {
+    causeId: "fixture-cause",
     requestId: "t-gh",
     title: "Issue 42",
     tracker: "github",
     externalKey: "42",
   });
   const gl = await call<WriteResult<{ entity: TaskEntity }>>("task.create", {
+    causeId: "fixture-cause",
     requestId: "t-gl",
     title: "Issue 42",
     tracker: "gitlab",
     externalKey: "42",
   });
   const local = await call<WriteResult<{ entity: TaskEntity }>>("task.create", {
+    causeId: "fixture-cause",
     requestId: "t-loc",
     title: "Issue 42",
   });
@@ -102,20 +105,48 @@ async function verifyTaskCompositeIdentity(call: Caller): Promise<void> {
     byRef.items.map((t) => t.id),
     [gl.value?.entity.id],
   );
-  await call("task.create", { requestId: "t-loc2", title: "Issue 42" });
+  await call("task.create", { causeId: "fixture-cause", requestId: "t-loc2", title: "Issue 42" });
   assert.equal((await call<ListView<TaskEntity>>("task.list", {})).total, 4);
 }
 
+async function createDelimiterCollisionFixtures(call: Caller): Promise<void> {
+  await call("task.create", {
+    causeId: "fixture-cause",
+    requestId: "d1",
+    id: "t-d1",
+    title: "D1",
+    tracker: "a:b",
+    externalKey: "c",
+  });
+  await call("task.create", {
+    causeId: "fixture-cause",
+    requestId: "d2",
+    id: "t-d2",
+    title: "D2",
+    tracker: "a",
+    externalKey: "b:c",
+  });
+}
+
 async function verifyTaskGuardsAndStatuses(call: Caller): Promise<void> {
-  await call("task.create", { requestId: "d1", id: "t-d1", title: "D1", tracker: "a:b", externalKey: "c" });
-  await call("task.create", { requestId: "d2", id: "t-d2", title: "D2", tracker: "a", externalKey: "b:c" });
+  await createDelimiterCollisionFixtures(call);
   await assert.rejects(
-    () => call("task.create", { requestId: "dup", title: "Dup", tracker: " GitHub ", externalKey: " 42 " }),
+    () =>
+      call("task.create", {
+        causeId: "fixture-cause",
+        requestId: "dup",
+        title: "Dup",
+        tracker: " GitHub ",
+        externalKey: " 42 ",
+      }),
     /Operation failed/,
   );
-  await assert.rejects(() => call("task.create", { requestId: "h1", title: "H", tracker: "jira" }), /Operation failed/);
   await assert.rejects(
-    () => call("task.create", { requestId: "h2", title: "H", externalKey: "99" }),
+    () => call("task.create", { causeId: "fixture-cause", requestId: "h1", title: "H", tracker: "jira" }),
+    /Operation failed/,
+  );
+  await assert.rejects(
+    () => call("task.create", { causeId: "fixture-cause", requestId: "h2", title: "H", externalKey: "99" }),
     /Operation failed/,
   );
   await assert.rejects(

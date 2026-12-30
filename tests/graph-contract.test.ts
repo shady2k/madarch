@@ -184,8 +184,20 @@ void test("targeted revoke reads and writes only the touched justification in a 
     ],
     [1, 1, 1, 1, 1, 1],
   );
-  assert.equal((await service.read(scope, { asOf: "2026-01-15T00:00:00Z" }, signal)).items.length, 1000);
-  assert.equal((await service.read(scope, { asOf: "2026-02-15T00:00:00Z" }, signal)).items.length, 999);
+  for (const [asOf, expected] of [
+    ["2026-01-15T00:00:00Z", 1000],
+    ["2026-02-15T00:00:00Z", 999],
+  ] as const) {
+    let page = await service.read(scope, { asOf }, signal);
+    assert.equal(page.items.length, 100);
+    let total = page.items.length;
+    while (page.cursor) {
+      page = await service.read(scope, { asOf, cursor: page.cursor, limit: 1000 }, signal);
+      assert.ok(page.items.length <= 500);
+      total += page.items.length;
+    }
+    assert.equal(total, expected);
+  }
 });
 
 void test("retry after unknown matches canonical receipt regardless of key order and rejects malformed commands", async () => {

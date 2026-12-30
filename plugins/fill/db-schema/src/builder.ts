@@ -1,6 +1,7 @@
+import { erdDocument, relatedTables, tableLookupKey } from "./diagram.ts";
 import type { FillBatch, FillEntityIntent, FillEvidence, FillIntent, FillRelationIntent } from "@madarch/contract-fill";
 import { makeEvidence, sha256Hex, type SchemaRepo } from "./files.ts";
-import { parseSchemaFile, type ParsedTable } from "./parse.ts";
+import { parseSchemaChanges, resolveSchemaChanges, type ParsedTable } from "./parse.ts";
 const PRODUCER_ID = "db-schema";
 export interface DbSchemaKinds {
   readonly repository: string;
@@ -10,15 +11,20 @@ export interface DbSchemaKinds {
 }
 export interface DbSchemaRelations {
   readonly writesTable: string;
+  readonly referencesTable: string;
   readonly contains: string;
 }
 export interface DbSchemaDatabaseFields {
   readonly name: string;
+  readonly erDiagram: string;
 }
 export interface DbSchemaTableFields {
   readonly name: string;
   readonly schema: string;
   readonly constraint: string;
+  readonly columns: string;
+  readonly indexes: string;
+  readonly erDiagram: string;
 }
 const MIGRATION_PATH_RE = /(migration|schema|statements)/i;
 interface BuildCtx {
@@ -61,23 +67,23 @@ function collectFindings(repo: SchemaRepo): {
   digests: Map<string, string>;
   migrationPaths: string[];
 } {
-  const tables: ParsedTable[] = [];
+  const changes: ReturnType<typeof parseSchemaChanges> = [];
   const digests = new Map<string, string>();
   const migrationSet = new Set<string>();
   for (const file of repo.files) {
     digests.set(file.path, file.digest);
-    const parsed = parseSchemaFile(file.path, file.content, file.isSql);
+    const parsed = parseSchemaChanges(file.path, file.content, file.isSql);
     if (parsed.length === 0) continue;
-    tables.push(...parsed);
+    changes.push(...parsed);
     if (file.isSql || MIGRATION_PATH_RE.test(file.path)) migrationSet.add(file.path);
   }
-  return { tables, digests, migrationPaths: [...migrationSet].sort() };
+  return { tables: resolveSchemaChanges(changes), digests, migrationPaths: [...migrationSet].sort() };
 }
 
-function addTable(ctx: BuildCtx, table: ParsedTable, digest: string): void {
-  const tableRef = refFor(ctx.kinds.table, ctx.repo.sourceName, table.name);
-  const fileRef = refFor(ctx.kinds.file, ctx.repo.sourceName, table.path);
-  const ev: FillEvidence = makeEvidence(
+const tableIdentity = (table: ParsedTable): string => (table.schema ? `${table.schema}.${table.name}` : table.name);
+
+function tableEvidence(ctx: BuildCtx, table: ParsedTable, digest: string): FillEvidence {
+  return makeEvidence(
     ctx.repo.sourceName,
     table.path,
     table.lineStart,
@@ -86,14 +92,34 @@ function addTable(ctx: BuildCtx, table: ParsedTable, digest: string): void {
     digest,
     ctx.verifiedAt,
   );
+}
+
+function addTable(
+  ctx: BuildCtx,
+  table: ParsedTable,
+  digest: string,
+  tables: readonly ParsedTable[],
+  lookup: ReadonlyMap<string, ParsedTable>,
+): void {
+  const tableRef = refFor(ctx.kinds.table, ctx.repo.sourceName, tableIdentity(table));
+  const fileRef = refFor(ctx.kinds.file, ctx.repo.sourceName, table.path);
+  const ev = tableEvidence(ctx, table, digest);
   addEntity(ctx, {
     intent: "entity",
     ref: tableRef,
     entityKind: ctx.kinds.table,
     fields: {
-      [ctx.tableFields.name]: table.name,
+      [ctx.tableFields.name]: tableIdentity(table),
       [ctx.tableFields.schema]: table.schema,
       [ctx.tableFields.constraint]: table.constraints,
+      [ctx.tableFields.columns]: table.columns.map(({ references, ...column }) => ({
+        ...column,
+        references: references
+          ? [references.schema, references.table, references.column].filter(Boolean).join(".")
+          : null,
+      })),
+      [ctx.tableFields.indexes]: table.indexes,
+      [ctx.tableFields.erDiagram]: JSON.stringify(erdDocument(tables, table)),
     },
     ownerRef: ctx.dbRef,
     ownerKind: ctx.kinds.database,
@@ -101,6 +127,28 @@ function addTable(ctx: BuildCtx, table: ParsedTable, digest: string): void {
     validFrom: ctx.validFrom,
   });
   addTableRelations(ctx, table, fileRef, tableRef, ev);
+  addForeignKeys(ctx, table, lookup, tableRef, ev);
+}
+
+function addForeignKeys(
+  ctx: BuildCtx,
+  table: ParsedTable,
+  lookup: ReadonlyMap<string, ParsedTable>,
+  tableRef: string,
+  ev: FillEvidence,
+): void {
+  for (const { to } of relatedTables(table, lookup)) {
+    addRelation(ctx, {
+      intent: "relation",
+      relationType: ctx.relations.referencesTable,
+      fromRef: tableRef,
+      fromKind: ctx.kinds.table,
+      toRef: refFor(ctx.kinds.table, ctx.repo.sourceName, tableIdentity(to)),
+      toKind: ctx.kinds.table,
+      evidence: ev,
+      validFrom: ctx.validFrom,
+    });
+  }
 }
 function addTableRelations(
   ctx: BuildCtx,
@@ -140,10 +188,12 @@ function addTables(
   fallbackDigest: string,
 ): void {
   const seen = new Set<string>();
+  const lookup = new Map(tables.map((table) => [tableLookupKey(table.schema, table.name), table]));
   for (const table of tables) {
-    if (seen.has(table.name)) continue;
-    seen.add(table.name);
-    addTable(ctx, table, digests.get(table.path) ?? fallbackDigest);
+    const identity = tableIdentity(table);
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    addTable(ctx, table, digests.get(table.path) ?? fallbackDigest, tables, lookup);
   }
 }
 
@@ -153,7 +203,7 @@ function addDatabase(
   migrationPaths: readonly string[],
   firstPath: string,
 ): string {
-  const dbDigest = sha256Hex(`${ctx.repo.sourceName}:${ctx.repo.commitSha}:${tables.map((t) => t.name).join(",")}`);
+  const dbDigest = sha256Hex(`${ctx.repo.sourceName}:${ctx.repo.commitSha}:${tables.map(tableIdentity).join(",")}`);
   const dbEv = makeEvidence(ctx.repo.sourceName, firstPath, 1, 1, ctx.repo.commitSha, dbDigest, ctx.verifiedAt);
   addEntity(ctx, {
     intent: "entity",
@@ -161,6 +211,7 @@ function addDatabase(
     entityKind: ctx.kinds.database,
     fields: {
       [ctx.databaseFields.name]: ctx.repo.sourceName,
+      [ctx.databaseFields.erDiagram]: JSON.stringify(erdDocument(tables)),
       migrations: migrationPaths.join(", ") || "not-described",
       dbms: chooseDbms(tables),
       path: firstPath,

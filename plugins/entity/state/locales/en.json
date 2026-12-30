@@ -18,5 +18,9 @@
   "rel-transition-to:forward": "To state",
   "rel-transition-to:inverse": "Incoming transition",
   "space": "Entities",
-  "title": "State"
+  "title": "State",
+  "field-final-purpose": "Whether this is a terminal state.",
+  "field-initial-purpose": "Whether this is the starting state.",
+  "field-name-purpose": "Internal identifier name of the state.",
+  "field-stateLabel-purpose": "Human-readable label shown for the state."
 }

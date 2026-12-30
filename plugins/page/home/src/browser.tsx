@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import {
+  graphCountTopic,
+  graphCountVersion,
+  hashHref,
+  loadQueryHrefs,
   readerRole,
   record,
   resolveRole,
-  staticCollection,
-  text,
   type UiAlertProps,
   type UiBadgeProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiDisclosureProps,
   type UiEventsProps,
+  type UiPageLoadingProps,
   type UiReaderRoleState,
   type UiRoleDefinition,
 } from "@madarch/contract-ui";
@@ -123,39 +126,80 @@ function ActivityCollection({
   context,
   title,
   items,
+  emptyDescription,
+  emptyAction,
 }: {
   context: UiComponentContext;
   title: string;
   items: readonly GroupItem[];
+  emptyDescription?: string;
+  emptyAction?: NonNullable<UiCollectionViewProps["empty"]>["action"];
 }) {
-  const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
-  const Header = context.component("ui.page-header");
-  const rows = items.map(({ label, href, description }, index) => ({
-    id: `${href}:${String(index)}`,
-    label,
-    href,
-    description: description ?? "",
-  }));
+  const Projection = context.component("ui.collection-projection");
   return (
-    <>
-      <Header variant="section" title={title} />
-      <Collection
-        {...staticCollection({ entityKind: "page", id: "home" }, rows, [{ key: "label", label: title }])}
-        empty={{ title: t("empty-section") }}
-        rowControls={(row) => ({ href: text(row.href), subtitle: text(row.description) })}
-      />
-    </>
+    <Projection
+      title={title}
+      source={{ entityKind: "page", id: "home" }}
+      items={items}
+      fields={[{ key: "label", label: title }]}
+      empty={{
+        title: t("empty-section"),
+        ...(emptyDescription ? { description: emptyDescription } : {}),
+        ...(emptyAction ? { action: emptyAction } : {}),
+      }}
+    />
+  );
+}
+function firstWorkLink(config: HomeConfig, context: UiComponentContext) {
+  for (const sec of config.sections) {
+    for (const item of sec.items) {
+      if (item.kind === "link" && has(context, item.operation)) return item;
+    }
+  }
+  return undefined;
+}
+function useWorkActionHref(
+  context: UiComponentContext,
+  operation: string | undefined,
+  enabled: boolean,
+): string | undefined {
+  const [href, setHref] = useState<string | undefined>();
+  useEffect(() => {
+    if (!enabled || !operation) return;
+    const ctrl = new AbortController();
+    const signal = AbortSignal.any([context.signal, ctrl.signal]);
+    void loadQueryHrefs(context.operations, context.invoke, signal)
+      .then((map) => {
+        if (!signal.aborted) setHref(map.get(operation));
+      })
+      .catch(() => undefined);
+    return () => {
+      ctrl.abort();
+    };
+  }, [context, operation, enabled]);
+  return href;
+}
+function WorkActivity({ context, config, data }: Pick<Props, "context" | "config" | "data">) {
+  const items = data.sections.filter((s) => s.hasLinks).flatMap(combinedItems);
+  const link = firstWorkLink(config, context);
+  const queryHref = useWorkActionHref(context, link?.operation, items.length === 0);
+  const catalogHref = context.pages?.find((page) => page.pageId === "catalog")?.href ?? hashHref("catalog");
+  const action =
+    queryHref && link
+      ? { label: tKey(link.labelKey), href: queryHref }
+      : { label: t("start-catalog"), href: catalogHref };
+  return (
+    <ActivityCollection
+      context={context}
+      title={t("work")}
+      items={items}
+      emptyDescription={t("empty-work-description")}
+      emptyAction={action}
+    />
   );
 }
 function Activity({ context, config, data, changes }: Props & { readonly changes: boolean }) {
-  if (!changes)
-    return (
-      <ActivityCollection
-        context={context}
-        title={t("work")}
-        items={data.sections.filter((s) => s.hasLinks).flatMap(combinedItems)}
-      />
-    );
+  if (!changes) return <WorkActivity context={context} config={config} data={data} />;
   const items = bodySections(data.sections)
     .flatMap((s) => s.cards.flatMap((c) => c.items))
     .filter((i) => i.date)
@@ -204,11 +248,12 @@ function HomePage(props: Props & { readonly running: boolean }) {
     </Badge>
   ) : null;
   const label = items.find((i) => i.id === tab)?.label ?? t("project-map");
+  const headerTitle = tab === "map" ? (data.project ? t("project-map") : data.title) : label;
   return (
     <div className="ui-home-view home-project-map">
       <RolePrompt context={context} />
       <Tabs activeId={tab} label={t("project-map")} items={items} onSelect={onSelect} />
-      <Header titleScale="project" title={data.project ? t("project-map") : data.title} actions={actions} />
+      <Header titleScale="project" title={headerTitle} actions={actions} />
       <div role="tabpanel" aria-label={label}>
         {tab === "map" ? <MapPanel {...props} /> : <Activity {...props} changes={tab === "changes"} />}
       </div>
@@ -226,11 +271,12 @@ export default function HomeView({
   const config = useMemo(() => parseHomeConfig(raw), [JSON.stringify(raw ?? null)]);
   const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
   const role = context.roles ? resolveRole(context.roles, roleState.role) : undefined;
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   const state = useHomeData(context, config);
   return state ? (
     <HomePage context={context} config={config} {...state} role={role} />
   ) : (
-    <p role="status">{t("loading")}</p>
+    <PageLoading label={t("loading")} variant="strip" />
   );
 }
 
@@ -251,7 +297,7 @@ function useHomeData(context: UiComponentContext, config: ReturnType<typeof pars
       if (scoped.signal.aborted || current !== generation) return;
       save({ data: next, running: record(fill)?.running === true });
     }
-    const off = context.subscribeEvent?.("graph.counts.live", "1.0.0", (payload) => {
+    const off = context.subscribeEvent?.(graphCountTopic, graphCountVersion, (payload) => {
       const event = record(payload);
       if (typeof event?.revision !== "string") return;
       live = record(event.counts);

@@ -12,5 +12,11 @@
   "rel-has-statement:forward": "Has statement",
   "rel-has-statement:inverse": "In block",
   "space": "Entities",
-  "title": "Block"
+  "title": "Block",
+  "field-embedSourceId-purpose": "Identifier of the embedded source object.",
+  "field-embedSourceKind-purpose": "Type of the embedded source object.",
+  "field-embedViewId-purpose": "Identifier of the embedded view configuration.",
+  "field-embedViewKind-purpose": "Type of the embedded view configuration.",
+  "field-name-purpose": "Internal name of the block.",
+  "field-title-purpose": "Display heading shown for the block."
 }

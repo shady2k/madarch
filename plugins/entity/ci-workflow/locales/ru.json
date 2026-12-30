@@ -13,5 +13,8 @@
   "rel-hasPart:forward": "Содержит часть",
   "rel-hasPart:inverse": "Является частью",
   "space": "Сущности",
-  "title": "Процесс CI"
+  "title": "Процесс CI",
+  "field-name-purpose": "Название рабочего процесса CI.",
+  "field-on-purpose": "События, запускающие рабочий процесс.",
+  "field-path-purpose": "Путь к файлу описания процесса в репозитории."
 }

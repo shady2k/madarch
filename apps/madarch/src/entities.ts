@@ -1,5 +1,13 @@
-import { graph } from "@madarch/contract-graph";
+import {
+  declaredEntitySchema,
+  describeDependencies,
+  describeRelationIndex,
+  isEntityPublished,
+  resolveGroundingPolicy,
+} from "@madarch/entity-runtime";
 import { ADR_TYPE_RULE, createEntityAdr, decidesRelation, entityAdr } from "@madarch/plugin-adr";
+import { createEntityIdea, entityIdea } from "@madarch/plugin-idea";
+import { createEntityResearch, entityResearch } from "@madarch/plugin-research";
 import { createEntityOpenQuestion, entityOpenQuestion } from "@madarch/plugin-open-question";
 import { createEntityRule, entityRule } from "@madarch/plugin-rule";
 import { createEntityRuleCheck, entityRuleCheck } from "@madarch/plugin-rule-check";
@@ -23,6 +31,7 @@ import { createEntityAccount, entityAccount } from "@madarch/plugin-account";
 import { createEntityPerson, entityPerson } from "@madarch/plugin-person";
 import { createEntityStatement, entityStatement } from "@madarch/plugin-statement";
 import { blocksRelation, createEntityTask, entityTask, implementsRelation } from "@madarch/plugin-task";
+import { createEntityUserJourney, entityUserJourney } from "@madarch/plugin-user-journey";
 import { createEntityUseCase, entityUseCase } from "@madarch/plugin-use-case";
 import { createEntityBoundedContext, entityBoundedContext } from "@madarch/plugin-bounded-context";
 import { createEntityContract, entityContract } from "@madarch/plugin-contract";
@@ -48,22 +57,37 @@ import { createEntityCiWorkflow, entityCiWorkflow } from "@madarch/plugin-ci-wor
 import { createEntityCiJob, entityCiJob } from "@madarch/plugin-ci-job";
 import { createEntityIncident, entityIncident } from "@madarch/plugin-incident";
 import { createEntityKnownIssue, entityKnownIssue } from "@madarch/plugin-known-issue";
-import { buildCodeWiring } from "./code-entities.ts";
-
-interface ScopeInput {
-  readonly workspaceId: string;
-  readonly principal: { readonly id: string };
-  readonly revision: string;
-}
-
-type TemplateName = "product-management" | "dev-workspace";
+import { createEntityProduct, entityProduct } from "@madarch/plugin-product";
+import { createEntityGoal, entityGoal } from "@madarch/plugin-goal";
+import { createEntityPersona, entityPersona } from "@madarch/plugin-persona";
+import { createEntityFeature, entityFeature } from "@madarch/plugin-feature";
+import { createEntityOrganization, entityOrganization } from "@madarch/plugin-organization";
+import { createEntityTeam, entityTeam } from "@madarch/plugin-team";
+import { createEntityRole, entityRole } from "@madarch/plugin-role";
+import { createEntityNote, entityNote } from "@madarch/plugin-note";
+import { createEntityScreen, entityScreen } from "@madarch/plugin-screen";
+import { createEntityDesignFrame, entityDesignFrame } from "@madarch/plugin-design-frame";
+import { createEntityUiComponent, entityUiComponent } from "@madarch/plugin-ui-component";
+import { createEntityPullRequest, entityPullRequest } from "@madarch/plugin-pull-request";
+import { createEntityReviewFinding, entityReviewFinding } from "@madarch/plugin-review-finding";
+import { createEntityUserStory, entityUserStory } from "@madarch/plugin-user-story";
+import { createEntityHypothesis, entityHypothesis } from "@madarch/plugin-hypothesis";
+import { createEntityRisk, entityRisk } from "@madarch/plugin-risk";
+import { createEntityTechnicalDebt, entityTechnicalDebt } from "@madarch/plugin-technical-debt";
+import { createEntityPractice, entityPractice } from "@madarch/plugin-practice";
+import { createEntitySkill, entitySkill } from "@madarch/plugin-skill";
+import { createEntityHandoff, entityHandoff } from "@madarch/plugin-handoff";
+import { codeEntities } from "./code-entities.ts";
 
 const ENTITY_REGISTRY = {
   statement: { token: entityStatement, create: createEntityStatement },
   task: { token: entityTask, create: createEntityTask },
   requirement: { token: entityRequirement, create: createEntityRequirement },
+  "user-journey": { token: entityUserJourney, create: createEntityUserJourney },
   "use-case": { token: entityUseCase, create: createEntityUseCase },
   milestone: { token: entityMilestone, create: createEntityMilestone },
+  idea: { token: entityIdea, create: createEntityIdea },
+  research: { token: entityResearch, create: createEntityResearch },
   adr: { token: entityAdr, create: createEntityAdr },
   "open-question": { token: entityOpenQuestion, create: createEntityOpenQuestion },
   rule: { token: entityRule, create: createEntityRule },
@@ -102,62 +126,215 @@ const ENTITY_REGISTRY = {
   "ci-job": { token: entityCiJob, create: createEntityCiJob },
   incident: { token: entityIncident, create: createEntityIncident },
   "known-issue": { token: entityKnownIssue, create: createEntityKnownIssue },
+  product: { token: entityProduct, create: createEntityProduct },
+  goal: { token: entityGoal, create: createEntityGoal },
+  persona: { token: entityPersona, create: createEntityPersona },
+  feature: { token: entityFeature, create: createEntityFeature },
+  organization: { token: entityOrganization, create: createEntityOrganization },
+  team: { token: entityTeam, create: createEntityTeam },
+  role: { token: entityRole, create: createEntityRole },
+  note: { token: entityNote, create: createEntityNote },
+  screen: { token: entityScreen, create: createEntityScreen },
+  "design-frame": { token: entityDesignFrame, create: createEntityDesignFrame },
+  "ui-component": { token: entityUiComponent, create: createEntityUiComponent },
+  "pull-request": { token: entityPullRequest, create: createEntityPullRequest },
+  "review-finding": { token: entityReviewFinding, create: createEntityReviewFinding },
+  "user-story": { token: entityUserStory, create: createEntityUserStory },
+  hypothesis: { token: entityHypothesis, create: createEntityHypothesis },
+  risk: { token: entityRisk, create: createEntityRisk },
+  "technical-debt": { token: entityTechnicalDebt, create: createEntityTechnicalDebt },
+  practice: { token: entityPractice, create: createEntityPractice },
+  skill: { token: entitySkill, create: createEntitySkill },
+  handoff: { token: entityHandoff, create: createEntityHandoff },
 } as const;
 
-function resolveTemplate(templateEnv?: string, seedEnv?: string): TemplateName {
-  const explicit = templateEnv?.trim().toLowerCase() ?? "";
-  if (explicit === "dev-workspace") return "dev-workspace";
-  if (!explicit && seedEnv?.trim().toLowerCase() === "dev-workspace") return "dev-workspace";
-  return "product-management";
+type WiringOptions = Parameters<typeof createEntityTask>[0];
+
+const presetEntries = [
+  {
+    ...PRODUCT_MANAGEMENT_PRESET,
+    provider: { token: productManagement, owner: PRODUCT_MANAGEMENT_PRESET.id, prefix: "template" },
+    create: createProductManagement,
+  },
+  {
+    ...DEV_WORKSPACE_PRESET,
+    provider: { token: devWorkspace, owner: DEV_WORKSPACE_PRESET.id, prefix: "dev" },
+    create: (opts: WiringOptions) =>
+      createDevWorkspace({
+        ...opts,
+        relations: {
+          implements: implementsRelation,
+          blocks: blocksRelation,
+          decides: decidesRelation,
+          describes: describesRelation,
+          depends_on: dependsOnRelation,
+        },
+      }),
+  },
+] as const;
+
+export const presets = new Map<string, (typeof presetEntries)[number]>(
+  presetEntries.map((preset) => [preset.id, preset]),
+);
+export const presetViews = (id?: string) => {
+  const preset = id ? presets.get(id) : undefined;
+  return preset?.views;
+};
+
+const registrations = new Map([
+  ...Object.entries(ENTITY_REGISTRY).map(([id, entry]) => [id, entry] as const),
+  ...codeEntities.map(([id, token, create]) => [id, { token, create }] as const),
+]);
+
+const legacySelections = new Set(presetEntries.flatMap(({ id, pluginIds }) => [id, ...pluginIds]));
+
+export function compositionPermissions(enabled: ReadonlySet<string> = legacySelections) {
+  return [
+    ...[...registrations.keys()].flatMap((id) => (enabled.has(id) ? [`${id}.read`, `${id}.write`] : [])),
+    ...presetEntries.flatMap(({ id, provider }) =>
+      enabled.has(id) ? [`${provider.prefix}.read`, `${provider.prefix}.write`] : [],
+    ),
+  ];
 }
 
-export function buildEntityWiring(
-  resolveScope: (ctx: ScopeInput) => { graphId: string; subject: string; revision: string },
-  templateEnv?: string,
-  seedEnv?: string,
-  now = () => new Date().toISOString(),
-) {
-  const opts = { resolveScope, pageSize: 200, now };
-  const template = resolveTemplate(templateEnv, seedEnv);
-  const preset = template === "dev-workspace" ? DEV_WORKSPACE_PRESET : PRODUCT_MANAGEMENT_PRESET;
-  const entries = preset.plugins.flatMap(({ entityType, owner, prefix }) =>
-    entityType === "service" ? [] : [{ ...ENTITY_REGISTRY[entityType], owner, prefix }],
-  );
-  const entityPlugins = entries.map(({ create }) => create(opts));
-  const entityProviders = entries.map(({ token, owner, prefix }) => ({ token, owner, prefix }));
-  const devSeedRelations = {
-    implements: implementsRelation,
-    blocks: blocksRelation,
-    decides: decidesRelation,
-    describes: describesRelation,
-    depends_on: dependsOnRelation,
-  };
-  const presetPlugin =
-    template === "dev-workspace"
-      ? createDevWorkspace({ ...opts, relations: devSeedRelations })
-      : createProductManagement(opts);
-  const presetProvider =
-    template === "dev-workspace"
-      ? { token: devWorkspace, owner: "dev-workspace", prefix: "dev" }
-      : { token: productManagement, owner: "product-management", prefix: "template" };
-  const code = buildCodeWiring(opts);
-  const providers = [...entityProviders, ...code.providers, presetProvider];
-  const entityGrants = Object.fromEntries(
-    entityPlugins.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
-  );
+export function wireEntityPlugins(opts: WiringOptions, selected?: ReadonlySet<string>) {
+  const entries = [...registrations].filter(([id]) => !selected || selected.has(id));
+  const recipes = presetEntries.filter(({ id }) => !selected || selected.has(id));
+  const plugins = [...entries.map(([, { create }]) => create(opts)), ...recipes.map(({ create }) => create(opts))];
+  const providers = [
+    ...entries.map(([id, { token }]) => ({ token, owner: id, prefix: id })),
+    ...recipes.map(({ provider }) => provider),
+  ];
   return {
-    plugins: [...entityPlugins, ...code.plugins, presetPlugin],
+    plugins,
     providers,
-    grants: { ...preset.grants, ...entityGrants, ...code.grants },
+    grants: Object.fromEntries(
+      plugins.map(({ manifest }) => [
+        manifest.id,
+        { read: [...manifest.requires, ...(manifest.optional ?? [])], provide: manifest.provides },
+      ]),
+    ),
     opReads: providers.map(({ token }) => token),
   };
 }
 
+export function buildEntityWiring(
+  resolveScope: WiringOptions["resolveScope"],
+  templateEnv?: string,
+  seedEnv?: string,
+  now = () => new Date().toISOString(),
+  idPrefixes?: WiringOptions["idPrefixes"],
+) {
+  const id = templateEnv?.trim().toLowerCase() || seedEnv?.trim().toLowerCase() || PRODUCT_MANAGEMENT_PRESET.id;
+  const preset = presets.get(id) ?? presetEntries[0];
+  return wireEntityPlugins(
+    { resolveScope, pageSize: 200, now, ...(idPrefixes && { idPrefixes }) },
+    new Set([preset.id, ...preset.pluginIds]),
+  );
+}
+
+const declaredSchemas = [...registrations.values()].flatMap(({ token }) => {
+  const schema = declaredEntitySchema(token);
+  return schema ? [schema] : [];
+});
+const exactRelationTypes = new Set(
+  declaredSchemas.flatMap(({ relations }) => relations.exact?.map((edge) => edge.relation) ?? []),
+);
+const acyclicRelations = new Set<string>([
+  ...ADR_TYPE_RULE.relations.acyclic,
+  ...declaredSchemas.flatMap(({ relations }) => relations.acyclic ?? []),
+]);
+
+export function entityAcyclicGroup(type: unknown): string | undefined {
+  return typeof type === "string" && acyclicRelations.has(type) ? type : undefined;
+}
+
+let lastActive: readonly (typeof declaredSchemas)[number][] = [];
+let lastIndex = describeRelationIndex(lastActive);
+
+export function workspaceRelationIndex(enabled: (id: string) => boolean) {
+  const active = declaredSchemas.filter(({ prefix }) => enabled(prefix));
+  if (active.length === lastActive.length && active.every((schema, i) => schema === lastActive[i])) return lastIndex;
+  const known = new Set(active.map(({ prefix }) => prefix));
+  const index = describeRelationIndex(active);
+  for (const source of [index.outgoing, index.inverse]) {
+    for (const [kind, edges] of source) {
+      if (known.has(kind))
+        source.set(
+          kind,
+          edges.filter(({ from, to }) => known.has(from) && known.has(to)),
+        );
+      else source.delete(kind);
+    }
+  }
+  lastActive = active;
+  lastIndex = index;
+  return index;
+}
+
+const isExactRelationType = (type: unknown): type is string => typeof type === "string" && exactRelationTypes.has(type);
+
+export function allowsWorkspaceEntityRelation(
+  type: unknown,
+  from: unknown,
+  to: unknown,
+  enabled: (id: string) => boolean,
+): boolean {
+  if (!isExactRelationType(type)) return allowsLegacyRelation(type, from, to);
+  if (typeof from !== "string" || typeof to !== "string") return false;
+  return (
+    workspaceRelationIndex(enabled)
+      .outgoing.get(from)
+      ?.some((edge) => edge.labels && edge.relation === type && edge.to === to) ?? false
+  );
+}
+
 export function allowsEntityRelation(type: unknown, from: unknown, to: unknown): boolean {
+  return allowsWorkspaceEntityRelation(type, from, to, () => true);
+}
+
+function allowsLegacyRelation(type: unknown, from: unknown, to: unknown): boolean {
   const adr = ADR_TYPE_RULE.prefix;
   if (from !== adr && to !== adr) return true;
   const policies: Readonly<Record<string, readonly [readonly string[], readonly string[]]>> =
     ADR_TYPE_RULE.relations.endpoints;
   const rule = typeof type === "string" && Object.hasOwn(policies, type) ? policies[type] : undefined;
   return !rule || (rule[0].some((kind) => kind === from) && rule[1].some((kind) => kind === to));
+}
+
+function activeParents(schema: NonNullable<ReturnType<typeof declaredEntitySchema>>) {
+  return describeDependencies(schema)
+    .dependencies.filter((d) => !d.requiredForFillOnly)
+    .map((d) => ({
+      relation: d.relationType,
+      targets: d.targets,
+      count: 1,
+      parent: true,
+      incoming: schema.keyEdge?.relationType === d.relationType && schema.keyEdge.side === "to",
+    }));
+}
+const isCodeSchema = (schema: ReturnType<typeof declaredEntitySchema>) => Boolean(schema?.kind.startsWith("code."));
+const ADR_PUBLICATION = {
+  fields: {
+    status: { type: "value-set-value", values: ["proposed", "accepted", "superseded", "deprecated", "rejected"] },
+  },
+  grounding: { blocks: [], publication: { field: "status", values: ["accepted"] } },
+} as const;
+const isSystemConfigSchema = (schema: ReturnType<typeof declaredEntitySchema>) => schema?.systemConfig === true;
+export function entityReferencePolicy(node: Readonly<Record<string, unknown>>) {
+  const type = node["entityType"];
+  const entry = [...registrations].find(([id]) => id === type)?.[1];
+  const schema = entry && declaredEntitySchema(entry.token);
+  const effectiveSchema = type === ADR_TYPE_RULE.prefix ? ADR_PUBLICATION : schema;
+  const published = isEntityPublished(effectiveSchema, node);
+  const grounding = resolveGroundingPolicy(effectiveSchema, node);
+  const enforceParents = Boolean(schema && (schema.grounding ? published : node["status"] === "active"));
+  return {
+    systemConfig: isSystemConfigSchema(schema),
+    requirementCoverage: isCodeSchema(schema),
+    ...grounding,
+    published,
+    registeredTarget: (kind: unknown) => [...registrations.keys()].some((id) => id === kind),
+    requiredRelations: [...grounding.requiredRelations, ...(enforceParents && schema ? activeParents(schema) : [])],
+  };
 }

@@ -10,6 +10,7 @@ export interface MarketplacePackage {
   readonly category: string;
   readonly dirName: string;
   readonly manifest: unknown;
+  readonly locales?: Readonly<Record<string, unknown>>;
 }
 
 export interface MarketplaceFiles {
