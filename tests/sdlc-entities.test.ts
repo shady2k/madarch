@@ -24,7 +24,7 @@ import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 type Rec = Readonly<Record<string, unknown>>;
 type Entry = readonly [string, typeof commit.entityCommit, typeof commit.createEntityCommit, Rec, boolean?];
 type Call = <T>(name: string, input: unknown) => Promise<T>;
-type SchemaInfo = { entityType: string; idPrefix: string; locales: { en: Rec; ru: Rec } };
+type SchemaInfo = { entityType: string; idPrefix?: string; locales: { en: Rec; ru: Rec } };
 type EdgeList = { outgoing: Array<{ relationType: string; toId: string }> };
 
 const TS = "2026-12-22T17:00:00.000Z";
@@ -130,7 +130,13 @@ async function verifyIsolated(entry: Entry): Promise<void> {
   try {
     const schema = await env.call<SchemaInfo>(`${prefix}.schema`, {});
     assert.equal(schema.entityType, prefix);
-    assert.ok(schema.idPrefix.endsWith("-") && schema.idPrefix !== "rel-");
+    const expectedPrefixes: Readonly<Record<string, string>> = {
+      "acceptance-criterion": "AC",
+      defect: "DEF",
+      incident: "INC",
+      requirement: "FR",
+    };
+    assert.equal(schema.idPrefix, expectedPrefixes[prefix]);
     assert.deepEqual(Object.keys(schema.locales.en).sort(), Object.keys(schema.locales.ru).sort());
     assert.equal((await env.call<{ total: number }>(`${prefix}.list`, {})).total, 0);
     const targetId =
@@ -249,8 +255,14 @@ void it("boots each of the 10 SDLC entity plugins in isolation", async () => {
   const env = await bootSubset(PLUGINS);
   try {
     const ids = new Set<string>();
-    for (const [prefix] of PLUGINS) ids.add((await env.call<SchemaInfo>(`${prefix}.schema`, {})).idPrefix);
-    assert.equal(ids.size, PLUGINS.length);
+    for (const [prefix] of PLUGINS) {
+      const { idPrefix } = await env.call<SchemaInfo>(`${prefix}.schema`, {});
+      if (idPrefix === undefined) continue;
+      assert.match(idPrefix, /^[A-Z][A-Z0-9]*$/);
+      assert.ok(!ids.has(idPrefix), `Duplicate idPrefix: ${idPrefix}`);
+      ids.add(idPrefix);
+    }
+    assert.deepEqual([...ids].sort(), ["AC", "DEF", "INC"]);
   } finally {
     await env.kernel.stop();
   }

@@ -10,21 +10,31 @@ export interface Props {
   readonly saved: () => void;
 }
 const trigOf = (r: Row, b: Bindings) => (b.ruleFields ? record(r[b.ruleFields.trigger]) : undefined);
+const initialInput = (rule: Row, b: Bindings) => jsonInput(b.ruleFields ? rule[b.ruleFields.input] : undefined);
 const jsonInput = (v: unknown) => (v === undefined ? "" : JSON.stringify(v));
+function initialTrigger(rule: Row, b: Bindings) {
+  const trig = trigOf(rule, b);
+  const tf = b.triggerFields;
+  const topic = fText(trig, tf?.topic);
+  const cron = fText(trig, tf?.cron);
+  return { mode: topic ? "event" : cron ? "schedule" : "manual", topic, cron, zone: fText(trig, tf?.timeZone) };
+}
 function initial(rule: Row, b: Bindings) {
-  const [rf, tf, trig] = [b.ruleFields, b.triggerFields, trigOf(rule, b)];
+  const rf = b.ruleFields;
   return {
+    ...initialTrigger(rule, b),
     name: fText(rule, rf?.name),
     enabled: !rf || rule[rf.enabled] !== false,
-    topic: fText(trig, tf?.topic),
-    cron: fText(trig, tf?.cron),
-    zone: fText(trig, tf?.timeZone),
     operation: fText(rule, rf?.operation),
-    input: jsonInput(rf ? rule[rf.input] : undefined),
+    input: initialInput(rule, b),
   };
 }
 const triggerOf = (f: ReturnType<typeof initial>, tf: Bindings["triggerFields"]) =>
-  !tf ? {} : f.topic.trim() ? { [tf.topic]: f.topic } : { [tf.cron]: f.cron, [tf.timeZone]: f.zone };
+  !tf || f.mode === "manual"
+    ? { manual: true }
+    : f.mode === "event"
+      ? { [tf.topic]: f.topic }
+      : { [tf.cron]: f.cron, [tf.timeZone]: f.zone };
 const bodyOf = (f: ReturnType<typeof initial>, b: Bindings) => ({
   name: f.name,
   operation: f.operation,

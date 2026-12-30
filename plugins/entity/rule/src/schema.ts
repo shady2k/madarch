@@ -1,12 +1,15 @@
+import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
+  sources: [internalEntityCatalogSource],
   prefix: "rule",
   catalogId: "local.rule",
   kind: "arch.rule",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "rule-",
+  idPrefix: "RULE",
   summaryField: "rationale",
   titleField: "statement",
   fields: {
@@ -21,20 +24,89 @@ export const schema = {
     },
     status: {
       type: "value-set-value",
-      values: ["active", "retired"],
+      values: ["active", "retired", "needs-review"],
+    },
+  },
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          statement: "State what is allowed or forbidden, under what condition, and in which scope.",
+          rationale: "Explain why the constraint exists, separately from how it is enforced.",
+        },
+        avoid: [
+          "Do not specify UI behaviour or error wording as a domain rule.",
+          "Do not write a prohibition without its condition.",
+        ],
+        example: "My Meetings (MeetingCannotBeChangedAfterStartRule): a meeting cannot be changed once it has started.",
+      },
+      ru: {
+        hints: {
+          statement: "Укажите, что допустимо или запрещено, при каком условии и где действует правило.",
+          rationale: "Объясните причину ограничения отдельно от способа его проверки.",
+        },
+        avoid: [
+          "Не выдавайте поведение интерфейса или текст ошибки за правило предметной области.",
+          "Не пишите запрет без условия его применения.",
+        ],
+        example: "My Meetings (MeetingCannotBeChangedAfterStartRule): после начала встречи её нельзя изменить.",
+      },
     },
   },
   key: ["identifier"],
   relations: {
-    out: ["based-on", "enforced-by", "partOf", "appliesTo"],
-    in: ["decides", "describes", "documents", "rule-check-rule"],
+    exact: [
+      {
+        relation: "has-statement",
+        to: "statement",
+        labels: { en: ["Has statement", "Statement for"], ru: ["Имеет утверждение", "Утверждение для"] },
+      },
+      {
+        relation: "partOf",
+        to: "milestone",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
+        relation: "based-on",
+        to: "adr",
+        labels: { en: ["Based on", "Incoming: Based on"], ru: ["Основано на", "Входящая: Основано на"] },
+      },
+      {
+        relation: "enforced-by",
+        to: "file",
+        labels: {
+          en: ["Enforced by", "Enforces rule"],
+          ru: ["Обеспечивается", "Обеспечивает правило"],
+        },
+      },
+      {
+        relation: "enforced-by",
+        to: "symbol",
+        labels: {
+          en: ["Enforced by", "Enforces rule"],
+          ru: ["Обеспечивается", "Обеспечивает правило"],
+        },
+      },
+    ],
+    out: ["based-on", "enforced-by", "partOf", "appliesTo", "has-statement"],
+    in: ["verifies", "decides", "describes", "documents", "rule-check-rule"],
     keyOnly: ["rule-check-rule"],
-    endpoints: {
-      "based-on": [["rule"], ["adr"]],
-      "enforced-by": [["rule"], ["file", "symbol"]],
-      partOf: [["rule"], ["milestone"]],
-      "rule-check-rule": [["rule-check"], ["rule"]],
-    },
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "statement", format: "markdown" },
+      { field: "rationale", format: "markdown" },
+    ],
+  },
+  grounding: {
+    strictAutomationDraft: true,
+    supportsNeedsReview: true,
+    blocks: [
+      { field: "statement", kind: "field", required: true },
+      { field: "rationale", kind: "field", required: true },
+    ],
+  },
 } as const;

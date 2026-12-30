@@ -1,0 +1,9 @@
+{
+  "count_one": "{{count}} record",
+  "count_other": "{{count}} records",
+  "empty": "No records",
+  "filter": "No matching records",
+  "message": "Nothing to show",
+  "selected": "{{selected}} of {{total}} selected",
+  "shown": "{{shown}} of {{total}}"
+}

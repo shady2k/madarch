@@ -1,3 +1,4 @@
+import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import { createElement } from "react";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
@@ -10,6 +11,7 @@ import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
+import AutomationWorkspace from "../plugins/ui/automation-workspace/src/browser.tsx";
 import ConfirmationPanel from "../plugins/ui/confirmation-panel/src/browser.tsx";
 import OfflineAction from "../plugins/ui/offline-action/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
@@ -27,7 +29,10 @@ import Icon from "../plugins/ui/icon/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
-import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
+import MetadataLine from "../plugins/ui/metadata-line/src/browser.tsx";
+import ProgressBreakdown from "../plugins/ui/progress-breakdown/src/browser.tsx";
+import SegmentedChoice from "../plugins/ui/segmented-choice/src/browser.tsx";
+import RecordInspector from "../plugins/ui/record-inspector/src/browser.tsx";
 import ServerFolderPicker from "../plugins/ui/server-folder-picker/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
@@ -59,6 +64,7 @@ function TestInput(wp: Parameters<typeof Input>[0]) {
 const lookup = createComponentLookup(
   new Map([
     ["ui.alert", { render: Alert, framework: "react" as const }],
+    ["ui.automation-workspace", { render: AutomationWorkspace, framework: "react" as const }],
     ["ui.confirmation-panel", { render: ConfirmationPanel, framework: "react" as const }],
     ["ui.offline-action", { render: OfflineAction, framework: "react" as const }],
     ["ui.breadcrumb", { render: Breadcrumb, framework: "react" as const }],
@@ -81,7 +87,11 @@ const lookup = createComponentLookup(
     ["ui.input", { render: TestInput, framework: "react" as const }],
     ["ui.page-header", { render: Header, framework: "react" as const }],
     ["ui.plugin-directory", { render: PluginDirectory, framework: "react" as const }],
-    ["ui.skeleton", { render: Skeleton, framework: "react" as const }],
+    ["ui.metadata-line", { render: MetadataLine, framework: "react" as const }],
+    ["ui.progress-breakdown", { render: ProgressBreakdown, framework: "react" as const }],
+    ["ui.segmented-choice", { render: SegmentedChoice, framework: "react" as const }],
+    ["ui.record-inspector", { render: RecordInspector, framework: "react" as const }],
+    ["ui.page-loading", { render: PageLoading, framework: "react" as const }],
     ["ui.server-folder-picker", { render: ServerFolderPicker, framework: "react" as const }],
     ["ui.tabs", { render: Tabs, framework: "react" as const }],
     ["ui.table", { render: Table, framework: "react" as const }],

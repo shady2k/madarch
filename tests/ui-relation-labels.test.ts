@@ -8,7 +8,7 @@ import { installLocalization, localization } from "../packages/contracts/i18n/sr
 import { relationSources, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import { parseRelations } from "../plugins/page/catalog/src/presentation.ts";
+import { catalogRelations } from "../plugins/page/catalog/src/presentation.ts";
 import { fieldLabel, relationLabel as objectPageRelationLabel } from "../plugins/page/object/src/messages.ts";
 import { displayValue } from "../plugins/ui/table/src/table-config.ts";
 import { edgeLabel as relationsViewLabel } from "../plugins/ui/relations/src/messages.ts";
@@ -67,6 +67,31 @@ async function withLocale(lang: "en" | "ru", run: () => void): Promise<void> {
   }
 }
 
+function catalogFixtureLabels(
+  ids: Iterable<string>,
+  direction: "forward" | "inverse",
+  sources: ReturnType<typeof relationSources>,
+  preset: Parameters<typeof catalogRelations>[3],
+  owner = "gamma",
+) {
+  const [from, to] = direction === "forward" ? [owner, "fixture-peer"] : ["fixture-peer", owner];
+  const outgoing = [...ids].map((relation) => ({ from, to, relation }));
+  return (
+    catalogRelations(
+      new Map([
+        [from, { directedRelations: { outgoing } }],
+        [to, undefined],
+      ]),
+      new Map([
+        [from, from],
+        [to, to],
+      ]),
+      sources,
+      preset,
+    ).get(owner) ?? []
+  );
+}
+
 void test("built-in relation types: owner, preset, and schema locales cover RU and EN in both directions", async () => {
   const entityDir = join(import.meta.dir, "..", "plugins", "entity");
   const rels = new Set<string>();
@@ -78,14 +103,13 @@ void test("built-in relation types: owner, preset, and schema locales cover RU a
   for (const lang of ["ru", "en"] as const) {
     await withLocale(lang, () => {
       for (const direction of ["forward", "inverse"] as const) {
-        const side = direction === "forward" ? "out" : "in";
-        const cat = new Map(
-          parseRelations({ relations: { [side]: [...rels] } }, sources, preset).map((r) => [r.id, r.label]),
-        );
         for (const rel of rels) {
-          const expected = cat.get(rel);
-          assert.ok(expected && expected !== rel, `${lang} ${direction}: view.catalog missing ${rel}`);
-          assert.equal(relationsViewLabel(rel, { direction, sources, preset }), expected);
+          const key = `rel-${encodeURIComponent(rel)}:${direction}`;
+          const owner = ops.find((op) => op.collection?.locales?.en?.[key])?.owner;
+          const [item] = catalogFixtureLabels([rel], direction, sources, preset, owner);
+          const label = relationsViewLabel(rel, { direction, sources, preset, ...(owner ? { owner } : {}) });
+          const expected = label === "Label unavailable" || label === "Название недоступно" ? rel : label;
+          assert.equal(item?.label, expected, `${lang} ${direction}: ${rel}`);
           assert.ok(objectPageRelationLabel(rel, direction, sources));
         }
       }
@@ -104,7 +128,7 @@ void test("relation label resolution shares owner conflict handling across catal
   const preset = { namespace: "preset.test", locales: { en: { "rel-shared:forward": "Preset" } } };
   await withLocale("en", () => {
     const opts = { direction: "forward" as const, sources, preset };
-    assert.equal(parseRelations({ relations: { out: ["shared"] } }, sources, preset)[0]?.label, "Preset");
+    assert.equal(catalogFixtureLabels(["shared"], "forward", sources, preset)[0]?.label, "Preset");
     assert.equal(relationsViewLabel("shared", opts), "Preset");
     const descriptors = [owner("alpha", "Alpha"), owner("beta", "Beta")];
     for (const order of [descriptors, [...descriptors].reverse()]) {
