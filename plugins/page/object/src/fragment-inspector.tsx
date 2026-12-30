@@ -106,6 +106,8 @@ interface FragmentSource {
   readonly label: string;
   readonly resolvedKind?: ResolvedGroundKind;
   readonly targetId?: string;
+  readonly filePath?: string;
+  readonly href?: string;
   readonly url?: string;
   readonly quote?: string;
   readonly approvalBinding?: SourceApprovalBinding;
@@ -367,14 +369,119 @@ function SourceWithQuote({
   );
 }
 
+function findPathCollectionOps(operations: UiComponentContext["operations"]) {
+  return operations.filter(
+    (op) =>
+      op.entityKind &&
+      op.collection?.detail &&
+      op.collection.titleField === "path" &&
+      Boolean(op.collection.fieldKeys?.includes("bytes")),
+  );
+}
+
+function readRowId(row: unknown, idField: string): string | undefined {
+  const rec = record(row);
+  const direct = rec?.[idField];
+  if (typeof direct === "string" && direct) return direct;
+  const entity = record(rec?.entity);
+  const nested = entity?.[idField];
+  return typeof nested === "string" && nested ? nested : undefined;
+}
+
+function readRowPath(row: unknown, titleField: string): string | undefined {
+  const rec = record(row);
+  const direct = rec?.[titleField];
+  if (typeof direct === "string" && direct) return direct;
+  const entity = record(rec?.entity);
+  const nested = entity?.[titleField];
+  return typeof nested === "string" && nested ? nested : undefined;
+}
+
+function extractListRows(raw: unknown): readonly unknown[] {
+  const res = record(raw);
+  if (!res) return [];
+  for (const key of ["items", "rows", "entities"]) {
+    if (Array.isArray(res[key])) return res[key];
+  }
+  return [];
+}
+
+interface PathMatch {
+  readonly entityKind: string;
+  readonly id: string;
+}
+
+function readDetailIdField(collection: NonNullable<UiComponentContext["operations"][number]["collection"]>): string {
+  const detail = record(collection.detail);
+  return typeof detail?.idField === "string" ? detail.idField : "id";
+}
+
+async function lookupPathMatch(
+  context: UiComponentContext,
+  op: UiComponentContext["operations"][number],
+  filePath: string,
+): Promise<PathMatch | undefined> {
+  const { entityKind, collection } = op;
+  if (!entityKind || !collection) return undefined;
+  const pathField = collection.titleField ?? "path";
+  const raw = await context.invoke(op.name, { where: { [pathField]: filePath }, limit: 1 }, context.signal);
+  const hit = extractListRows(raw).find((row) => readRowPath(row, pathField) === filePath);
+  const id = hit ? readRowId(hit, readDetailIdField(collection)) : undefined;
+  return id ? { entityKind, id } : undefined;
+}
+
+export async function resolveFileHrefByPath(
+  context: UiComponentContext,
+  filePath: string,
+): Promise<string | undefined> {
+  const ops = findPathCollectionOps(context.operations);
+  if (!ops.length) return undefined;
+  const results = await Promise.allSettled(ops.map((op) => lookupPathMatch(context, op, filePath)));
+  const best = results
+    .filter((r): r is PromiseFulfilledResult<PathMatch | undefined> => r.status === "fulfilled")
+    .map((r) => r.value)
+    .find((v): v is PathMatch => v !== undefined);
+  return best ? targetHref({ kind: "object", ref: { entityKind: best.entityKind, id: best.id } }) : undefined;
+}
+
+function EvidenceFileLink({
+  context,
+  label,
+  filePath,
+}: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+  readonly filePath: string;
+}) {
+  const [href, setHref] = useState<string>();
+  useEffect(() => {
+    let cancelled = false;
+    void resolveFileHrefByPath(context, filePath).then((next) => {
+      if (!cancelled && next) setHref(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [context, filePath]);
+  return <SourceWithQuote context={context} label={label} href={href} />;
+}
+
+function resolveDirectHref(context: UiComponentContext, source: FragmentSource): string | undefined {
+  if (source.href) return source.href;
+  const ref = source.targetId ? readableRelationTarget(context.operations, source.targetId) : undefined;
+  return ref ? targetHref({ kind: "object", ref }) : undefined;
+}
+
 function SourceLink({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
   if (source.resolvedKind === "external" && source.url)
     return <SourceWithQuote context={context} label={source.label} href={source.url} quote={source.quote} />;
   if (source.resolvedKind === "file" && canLoadExcerpt(context, source))
     return <CitationExcerpt context={context} source={source} />;
-  const ref = source.targetId ? readableRelationTarget(context.operations, source.targetId) : undefined;
-  const href = ref ? targetHref({ kind: "object", ref }) : undefined;
-  return <SourceWithQuote context={context} label={source.label} href={href} />;
+  const href = resolveDirectHref(context, source);
+  if (href) return <SourceWithQuote context={context} label={source.label} href={href} />;
+  if (source.resolvedKind === "file" && source.filePath)
+    return <EvidenceFileLink context={context} label={source.label} filePath={source.filePath} />;
+  return <SourceWithQuote context={context} label={source.label} />;
 }
 
 function FragmentEvidence({
@@ -735,11 +842,57 @@ function useMobileInspectorFocus(address: FragmentAddress) {
   return backButton;
 }
 
+function matchingFileRelation(model: UiObjectModel, filePath: string, candidateId?: string) {
+  return model.relations.find(
+    (r) =>
+      r.direction === "out" && (r.label === filePath || (candidateId !== undefined && r.target.id === candidateId)),
+  );
+}
+
+function fileEvidenceSource(model: UiObjectModel, ev: Record<string, unknown>): FragmentSource | undefined {
+  const label = formatEvidencePath(ev);
+  if (!label || typeof ev.path !== "string") return undefined;
+  const candidateId = optionalStr(ev.fileId) ?? optionalStr(ev.sourceId);
+  const rel = matchingFileRelation(model, ev.path, candidateId);
+  return {
+    label,
+    resolvedKind: "file",
+    ...(rel
+      ? { targetId: rel.target.id, href: targetHref({ kind: "object", ref: rel.target }) }
+      : candidateId
+        ? { targetId: candidateId }
+        : {}),
+    filePath: ev.path,
+  };
+}
+
+function propertyEvidenceSource(model: UiObjectModel): FragmentSource | undefined {
+  const ev = record(model.evidence ?? model.properties.evidence);
+  if (!ev) return undefined;
+  const externalUrl = safeHttpUrl(ev.url);
+  return externalUrl
+    ? { label: externalUrl, resolvedKind: "external", url: externalUrl }
+    : fileEvidenceSource(model, ev);
+}
+
+function resolveEffectiveAddress(rows: readonly unknown[], address: FragmentAddress): FragmentAddress | undefined {
+  if (matchingStatements(rows, address).length > 0) return address;
+  const fieldAddr: FragmentAddress = { field: address.field, fragmentId: address.field };
+  if (address.fragmentId !== address.field && matchingStatements(rows, fieldAddr).length > 0) return fieldAddr;
+  if (rows.some((row) => matches(row, undefined))) return undefined;
+  return address;
+}
+
 function inspectorState(context: UiComponentContext, model: UiObjectModel, address: FragmentAddress) {
   const rows = model.fragmentStatements ?? [];
-  const sources = fragmentSources(rows, address);
-  const { status, statement } = verificationStatus(rows, model.ref, address, sources);
-  const expectedApprovals = collectExpectedApprovals(model.ref, statement, sources);
+  const effectiveAddr = resolveEffectiveAddress(rows, address);
+  const statementSources = fragmentSources(rows, effectiveAddr);
+  const fallbackSource = statementSources.length === 0 ? propertyEvidenceSource(model) : undefined;
+  const sources = fallbackSource ? [fallbackSource] : statementSources;
+  const { status, statement } = effectiveAddr
+    ? verificationStatus(rows, model.ref, effectiveAddr, statementSources)
+    : { status: (statementSources.length ? "grounded" : "ungrounded") as VerificationStatus, statement: undefined };
+  const expectedApprovals = collectExpectedApprovals(model.ref, statement, statementSources);
   const multiApprove = canApproveStatus(context, status, statement) && expectedApprovals.length > 1;
   return { sources, status, statement, expectedApprovals, multiApprove };
 }

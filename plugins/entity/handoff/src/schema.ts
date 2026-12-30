@@ -50,4 +50,10 @@ export const schema = {
       { field: "nextAction", format: "markdown" },
     ],
   },
+  grounding: {
+    blocks: [
+      { field: "summary", kind: "field" },
+      { field: "nextAction", kind: "field" },
+    ],
+  },
 } as const;

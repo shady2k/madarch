@@ -61,4 +61,10 @@ export const schema = {
       { field: "commands", format: "plain" },
     ],
   },
+  grounding: {
+    blocks: [
+      { field: "content", kind: "field" },
+      { field: "commands", kind: "text-list" },
+    ],
+  },
 } as const;

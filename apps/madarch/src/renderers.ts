@@ -179,6 +179,7 @@ function likec4Preview(): Plugin {
             {
               name: "likec4.preview",
               description: "Render an LikeC4 diagram preview",
+              locales: { en: { title: "LikeC4 diagram preview" }, ru: { title: "Предпросмотр диаграммы LikeC4" } },
               permission: "diagram.read",
               scope: "workspace",
               mode: "read",

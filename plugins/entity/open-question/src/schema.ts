@@ -100,4 +100,11 @@ export const schema = {
       },
     },
   },
+  grounding: {
+    blocks: [
+      { field: "context", kind: "field" },
+      { field: "options", kind: "field" },
+      { field: "recommendation", kind: "field" },
+    ],
+  },
 } as const;

@@ -82,4 +82,10 @@ export const schema = {
       { field: "remediation", format: "markdown" },
     ],
   },
+  grounding: {
+    blocks: [
+      { field: "summary", kind: "field" },
+      { field: "remediation", kind: "field" },
+    ],
+  },
 } as const;

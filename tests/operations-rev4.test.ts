@@ -50,6 +50,7 @@ const testValidator = {
 const spec = (name: string, handler: OperationSpec["handler"], description = `Run ${name}`): OperationSpec => ({
   name,
   description,
+  locales: { en: { title: `Run ${name}` }, ru: { title: `Запуск ${name}` } },
   permission: name,
   inputSchema: textSchema,
   mode: name.endsWith(".write") ? "write" : "read",

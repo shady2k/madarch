@@ -81,6 +81,7 @@ export function useActiveRoute(
   base: RouteExtra,
   malformed: boolean,
   activeTab: UiActiveTab | undefined,
+  pagesVersion: number,
 ): RouteState {
   const { route: currentRoute } = base;
   const [pageState, setPageState] = useState<RouteState>({ loading: true, route: currentRoute });
@@ -110,7 +111,7 @@ export function useActiveRoute(
     return () => {
       ctrl.abort();
     };
-  }, [currentRoute, malformed, ops.error, ops.loaded, ops.operations, routeKey, slots]);
+  }, [currentRoute, malformed, ops.error, ops.loaded, ops.operations, pagesVersion, routeKey, slots]);
   const env = usePageEnv(pageState, routeKey, activeTab);
   return visibleRoute(env ? { ...pageState, env: { ...env, ...extra } } : pageState, slots, ops, currentRoute);
 }

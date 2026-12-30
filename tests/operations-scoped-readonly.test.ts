@@ -17,6 +17,7 @@ const noop = () => Promise.resolve("ok");
 const spec = (name: string, mode: "read" | "write") => ({
   name,
   description: name,
+  locales: { en: { title: `Fixture ${mode}` }, ru: { title: `Фикстура ${mode}` } },
   permission: name,
   mode,
   inputSchema: emptySchema,

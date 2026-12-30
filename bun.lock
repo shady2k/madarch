@@ -1370,6 +1370,7 @@
       "name": "@madarch/plugin-operations",
       "dependencies": {
         "@madarch/contract-audit": "workspace:*",
+        "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-operation-receipt": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/operation-scope": "workspace:*",

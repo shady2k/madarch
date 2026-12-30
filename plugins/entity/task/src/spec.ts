@@ -117,6 +117,12 @@ export const TASK_TYPE_RULE = Object.freeze({
     ]),
     acceptsBlocks: true,
   }),
+  grounding: Object.freeze({
+    blocks: Object.freeze([
+      Object.freeze({ field: "summary", kind: "field" as const }),
+      Object.freeze({ field: "body", kind: "field" as const }),
+    ]),
+  }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 function pickPartOf(obj: JsonRecord): string | undefined {

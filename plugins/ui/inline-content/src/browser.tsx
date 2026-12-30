@@ -2,11 +2,13 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { Lexer } from "marked";
 import {
   cn,
+  splitSentenceRanges,
   type UiButtonProps,
   type UiComponentContext,
   type UiInlineContentProps,
   type UiInlineMention,
   type UiReactComponentProps,
+  type UiRenderOptions,
 } from "@madarch/contract-ui";
 
 const PART_CLASS = {
@@ -14,6 +16,8 @@ const PART_CLASS = {
   strong: "font-semibold",
   em: "italic",
   mention: "ep-mention inline p-0 text-inherit underline decoration-dotted underline-offset-[3px]",
+  fragment:
+    "ui-fragment-hit cursor-pointer rounded-[var(--radius-control)] transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink data-[current=fragment]:bg-[var(--surface-hover)] data-[current=fragment]:underline data-[current=fragment]:decoration-dotted data-[current=fragment]:underline-offset-[3px]",
 } as const;
 
 type MarkdownToken = {
@@ -111,6 +115,11 @@ function splitTextWithMentions(text: string, keyPrefix: string, state: MentionSt
   return out.length === 1 ? out[0] : out;
 }
 
+function tokenText(token: MarkdownToken): string {
+  if (token.tokens !== undefined) return token.tokens.map(tokenText).join("");
+  return token.text ?? token.raw;
+}
+
 function tokenNodes(tokens: readonly MarkdownToken[], keyPrefix: string, state?: MentionState): ReactNode[] {
   return tokens.map((token, index) => renderToken(token, `${keyPrefix}-${String(index)}`, state));
 }
@@ -132,13 +141,161 @@ function inlineParts(source: string, state?: MentionState): ReactNode[] {
   return tokenNodes(Lexer.lexInline(source, { gfm: false }), "inline", state);
 }
 
+function hasTextSelection(): boolean {
+  return typeof window !== "undefined" && Boolean(window.getSelection()?.toString().trim());
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  return typeof Element !== "undefined" && target instanceof Element && Boolean(target.closest("a, button"));
+}
+
+const tokenGroupSpan = (offset: number, end: number, boundaries: readonly number[], len: number): [number, number] => {
+  const firstG = boundaries.findIndex((b) => offset < b);
+  const lastG = boundaries.findIndex((b) => end <= b);
+  return [firstG >= 0 ? firstG : len - 1, lastG >= 0 ? lastG : len - 1];
+};
+
+function splitNestedToken(
+  token: MarkdownToken,
+  children: readonly MarkdownToken[],
+  offset: number,
+  boundaries: readonly number[],
+  groups: MarkdownToken[][],
+  span: [number, number],
+): void {
+  const childGroups: MarkdownToken[][] = groups.map(() => []);
+  let childOffset = offset;
+  for (const child of children) childOffset = sliceTokenIntoGroups(child, childOffset, boundaries, childGroups);
+  for (let g = span[0]; g <= span[1]; g += 1) {
+    const slice = childGroups[g];
+    if (slice?.length) groups[g]?.push({ ...token, tokens: slice, raw: slice.map((c) => c.raw).join("") });
+  }
+}
+
+function splitLeafToken(
+  token: MarkdownToken,
+  offset: number,
+  end: number,
+  boundaries: readonly number[],
+  groups: MarkdownToken[][],
+  span: [number, number],
+): void {
+  const text = token.text ?? token.raw;
+  let cursor = offset;
+  for (let g = span[0]; g <= span[1]; g += 1) {
+    const gStart = g === 0 ? 0 : (boundaries[g - 1] ?? end);
+    const gEnd = boundaries[g] ?? Number.POSITIVE_INFINITY;
+    const from = Math.max(cursor, gStart);
+    const to = Math.min(end, gEnd);
+    if (to > from) {
+      const piece = text.slice(from - offset, to - offset);
+      groups[g]?.push({ ...token, text: piece, raw: piece });
+      cursor = to;
+    }
+  }
+}
+
+function sliceTokenIntoGroups(
+  token: MarkdownToken,
+  offset: number,
+  boundaries: readonly number[],
+  groups: MarkdownToken[][],
+): number {
+  const len = tokenText(token).length;
+  const end = offset + len;
+  const span = tokenGroupSpan(offset, end, boundaries, groups.length);
+  if (len === 0 || span[0] === span[1]) {
+    groups[span[0]]?.push(token);
+    return end;
+  }
+  if (token.tokens !== undefined) splitNestedToken(token, token.tokens, offset, boundaries, groups, span);
+  else splitLeafToken(token, offset, end, boundaries, groups, span);
+  return end;
+}
+
+function renderFragmentSpan(
+  fragId: string,
+  text: string,
+  children: ReactNode,
+  onActivate: NonNullable<UiRenderOptions["onActivate"]>,
+  activeFragmentId: string | undefined,
+): ReactElement {
+  const isActive = activeFragmentId !== undefined && activeFragmentId === fragId;
+  const activate = () => {
+    const trimmed = text.trim();
+    if (trimmed) onActivate({ type: "fragment", id: fragId, text: trimmed });
+  };
+  return createElement(
+    "span",
+    {
+      key: fragId,
+      role: "button",
+      tabIndex: 0,
+      "data-fragment-id": fragId,
+      "data-current": isActive ? "fragment" : undefined,
+      "aria-current": isActive ? "true" : undefined,
+      className: PART_CLASS.fragment,
+      onClick: (ev: { target: EventTarget | null; stopPropagation: () => void }) => {
+        if (isInteractiveTarget(ev.target) || hasTextSelection()) return;
+        ev.stopPropagation();
+        activate();
+      },
+      onKeyDown: (ev: { key: string; target: EventTarget | null; preventDefault: () => void; stopPropagation: () => void }) => {
+        if (isInteractiveTarget(ev.target)) return;
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          activate();
+        }
+      },
+    },
+    children,
+  );
+}
+
+function interactiveInlineParts(
+  source: string,
+  state: MentionState | undefined,
+  onActivate: NonNullable<UiRenderOptions["onActivate"]>,
+  activeFragmentId: string | undefined,
+): ReactNode[] {
+  const tokens = Lexer.lexInline(source, { gfm: false });
+  const fullText = tokens.map(tokenText).join("");
+  const ranges = splitSentenceRanges(fullText);
+  if (!ranges.length) return [];
+  const groups: MarkdownToken[][] = ranges.map(() => []);
+  const boundaries = ranges.map((r) => r.end);
+  let offset = 0;
+  for (const token of tokens) offset = sliceTokenIntoGroups(token, offset, boundaries, groups);
+  const out: ReactNode[] = [];
+  let fragIndex = 0;
+  for (let g = 0; g < groups.length; g += 1) {
+    const group = groups[g] ?? [];
+    const text = group.map(tokenText).join("");
+    const nodes = tokenNodes(group, `frag-${String(g)}`, state);
+    if (!text.trim()) {
+      out.push(...nodes);
+      continue;
+    }
+    const fragId = `s-${String(fragIndex++)}`;
+    out.push(renderFragmentSpan(fragId, text, nodes, onActivate, activeFragmentId));
+  }
+  return out;
+}
+
 function contentOf(raw: UiInlineContentProps): string | undefined {
   return raw.source ?? raw.text;
 }
 
-function bodyOf(raw: UiInlineContentProps, content: string | undefined, state?: MentionState): ReactNode {
+function bodyOf(
+  raw: UiInlineContentProps,
+  content: string | undefined,
+  state?: MentionState,
+): ReactNode {
   if (raw.children != null) return raw.children as ReactNode;
-  return typeof content === "string" ? inlineParts(content, state) : null;
+  if (typeof content !== "string") return null;
+  if (raw.onActivate) return interactiveInlineParts(content, state, raw.onActivate, raw.activeFragmentId);
+  return inlineParts(content, state);
 }
 
 function tagOf(raw: UiInlineContentProps): "span" | "p" | "div" {
@@ -163,9 +320,11 @@ function domProps(raw: UiInlineContentProps) {
     children: _6,
     mentions: _7,
     onMentionClick: _8,
+    onActivate: _9,
+    activeFragmentId: _10,
     ...rest
   } = raw;
-  void [_0, _1, _2, _3, _4, _5, _6, _7, _8];
+  void [_0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10];
   return rest;
 }
 

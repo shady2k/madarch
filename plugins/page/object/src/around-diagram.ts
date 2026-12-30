@@ -20,6 +20,38 @@ export interface AroundDiagramGroup {
 
 export const AROUND_GROUP_COLLAPSE_THRESHOLD = 10;
 
+// Archify auto-layout caps component width at 256px (248px text width, ~51 units at 8px min).
+const ARCHIFY_AUTO_LABEL_MAX_CHARS = 46;
+const ARCHIFY_EXPLANATION_MAX_CHARS = 1200;
+
+function normalizeArchifyLabel(value: string): string {
+  return value
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/ {2,}/g, " ")
+    .trim();
+}
+
+function truncateArchifyLabel(
+  value: string,
+  maxChars = ARCHIFY_AUTO_LABEL_MAX_CHARS,
+): {
+  readonly label: string;
+  readonly explanation?: string;
+} {
+  const clean = normalizeArchifyLabel(value);
+  const chars = Array.from(clean);
+  if (chars.length <= maxChars) return { label: clean };
+  let head = chars.slice(0, Math.max(1, maxChars - 1)).join("");
+  const minBreak = Math.floor(head.length * 0.7);
+  const boundary = Math.max(head.lastIndexOf(" "), head.lastIndexOf("/"), head.lastIndexOf("-"), head.lastIndexOf("_"));
+  if (boundary >= minBreak) head = head.slice(0, boundary);
+  const trimmed = head.replace(/[\s,.;:/\\_-]+$/u, "");
+  return {
+    label: `${trimmed || head}…`,
+    explanation: clean.slice(0, ARCHIFY_EXPLANATION_MAX_CHARS),
+  };
+}
+
 interface DiagramNode {
   readonly id: string;
   readonly label: string;
@@ -141,9 +173,13 @@ export function buildAroundLikeC4(title: string, groups: readonly AroundDiagramG
 
 export function buildAroundArchify(title: string, diagramTitle: string, groups: readonly AroundDiagramGroup[]): string {
   const graph = buildDiagramGraph(groups);
+  const toComponent = (id: string, type: "cloud" | "backend", rawLabel: string) => {
+    const { label, explanation } = truncateArchifyLabel(rawLabel);
+    return { id, type, label, ...(explanation ? { explanation } : {}) };
+  };
   const components = [
-    { id: "center", type: "cloud", label: title },
-    ...graph.nodes.map(({ id, label }) => ({ id, type: "backend", label })),
+    toComponent("center", "cloud", title),
+    ...graph.nodes.map(({ id, label }) => toComponent(id, "backend", label)),
   ];
   const connections = graph.edges.map((edge) => ({
     id: edge.id,

@@ -160,7 +160,9 @@ export function resolveComposition(
   const next = new Set([...current.plugins.filter((id) => !removed.has(id)), ...explicit]);
   const active = effectivePlugins([...next], disabled, graph, policy);
   const protectedIds = new Set([...active, ...[...before].filter((id) => !removed.has(id))]);
-  validateRemaining(protectedIds, active, new Set([...blocked, ...removed]), before, graph, policy);
+  // Do not let activateRequiredDependencies mask an explicit request to disable a required plugin dependency.
+  const validationActive = new Set([...active].filter((id) => !blocked.has(id)));
+  validateRemaining(protectedIds, validationActive, new Set([...blocked, ...removed]), before, graph, policy);
   return {
     enable: [...next],
     disable: [...removed],

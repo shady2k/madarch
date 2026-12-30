@@ -242,6 +242,7 @@ function assembleModel(
       properties: extractProperties(tr.displayEntity, schema),
       body: [...fieldBodyItems(tr.displayEntity, schema), ...blocks.items, ...selfEmbed(context, ref, schema, entity)],
       fragmentStatements: blocks.statements,
+      ...(isJsonValue(entity["evidence"]) ? { evidence: entity["evidence"] } : {}),
       relations: parseRelations(dObj, binding.detail, context.operations),
     },
   };

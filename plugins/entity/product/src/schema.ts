@@ -57,4 +57,11 @@ export const schema = {
       { field: "audience", format: "markdown" },
     ],
   },
+  grounding: {
+    blocks: [
+      { field: "summary", kind: "field" },
+      { field: "vision", kind: "field" },
+      { field: "audience", kind: "field" },
+    ],
+  },
 } as const;

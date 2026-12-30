@@ -126,7 +126,7 @@
   "result-write": "Write",
   "result-revoked": "Revoked",
   "result-started": "Started",
-  "operation-historical": "Historical operation ({{operation}})",
+  "operation-historical": "Error: unknown operation",
   "close-dialog": "Close",
   "all-events-short": "Open full feed",
   "operation": "Operation",

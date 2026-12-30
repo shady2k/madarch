@@ -427,7 +427,8 @@ void test("EventsView reports missing translation and shows historical title for
         `expected missing translation diagnostic for removed.op, got: ${JSON.stringify(errors)}`,
       );
       const rowText = el.querySelector('[data-testid="event-row"] td:nth-child(2)')?.textContent ?? "";
-      assert.equal(rowText, "Историческая операция (removed.op)");
+      assert.equal(rowText, "Ошибка: неизвестная операция");
+      assert.ok(!rowText.includes("removed.op"));
       assert.ok(!rowText.includes("Название недоступно"));
     } finally {
       el.remove();

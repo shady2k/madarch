@@ -91,7 +91,15 @@ function provPlugin(token: ServiceToken<OperationProvider>, id: string, provider
 }
 function spec(name: string, handler: OperationSpec["handler"] = noop, schema: S = textSchema): OperationSpec {
   const mode = name.endsWith(".write") ? ("write" as const) : ("read" as const);
-  return { name, description: `Run ${name}`, permission: name, inputSchema: schema, mode, handler };
+  return {
+    name,
+    description: `Run ${name}`,
+    locales: { en: { title: `Run ${name}` }, ru: { title: `Запуск ${name}` } },
+    permission: name,
+    inputSchema: schema,
+    mode,
+    handler,
+  };
 }
 function echoPlugin(handler: OperationSpec["handler"], schema: S = textSchema): Plugin {
   return provPlugin(echoToken, "echo-provider", {
@@ -168,6 +176,7 @@ void test("arbitrary provider uses host context, validates input, and shares vis
       name: "echo.read",
       owner: "echo-provider",
       description: "Run echo.read",
+      locales: { en: { title: "Run echo.read" }, ru: { title: "Запуск echo.read" } },
       inputFields: { required: ["text"], optional: [], allowed: ["text"] },
     });
     assert.equal(Object.isFrozen(desc), true);

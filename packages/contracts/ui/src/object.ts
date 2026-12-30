@@ -61,6 +61,7 @@ export interface UiObjectModel {
   readonly body: readonly UiBodyItem[];
   readonly relations: readonly UiRelation[];
   readonly fragmentStatements?: readonly unknown[];
+  readonly evidence?: JsonValue;
 }
 
 export interface UiObjectBinding {

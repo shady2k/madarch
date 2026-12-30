@@ -126,7 +126,7 @@
   "result-write": "Запись",
   "result-revoked": "Отозвано",
   "result-started": "Запущено",
-  "operation-historical": "Историческая операция ({{operation}})",
+  "operation-historical": "Ошибка: неизвестная операция",
   "close-dialog": "Закрыть",
   "all-events-short": "Открыть всю ленту",
   "operation": "Операция",

@@ -37,6 +37,20 @@ export const openSchema = {
   properties: { workspaceId: nonBlank },
 } as const;
 
+export const renameSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["workspaceId", "name"],
+  properties: { workspaceId: nonBlank, name: nonBlank },
+} as const;
+
+export const deleteSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["workspaceId"],
+  properties: { workspaceId: nonBlank },
+} as const;
+
 export const updatePluginsSchema = {
   type: "object",
   additionalProperties: false,
@@ -80,6 +94,8 @@ export const operationSchemas = [
   emptySchema,
   createSchema,
   openSchema,
+  renameSchema,
+  deleteSchema,
   updatePluginsSchema,
   updateSettingsSchema,
   updateNavigationSchema,

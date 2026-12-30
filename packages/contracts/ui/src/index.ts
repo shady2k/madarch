@@ -1,3 +1,4 @@
+export { splitSentenceRanges, splitSentences, type SentenceRange } from "./sentences.ts";
 export { loadCollectionCounts } from "./collection-counts.ts";
 export { graphCountTopic, graphCountUpdates, graphCountVersion } from "./graph-events.ts";
 export type { UiTableLayout, UiTableLayoutProps } from "./table-layout.ts";
@@ -397,6 +398,7 @@ export type {
   UiProgressLink,
   UiProgressMetric,
   UiProgressSegment,
+  UiProgressSegmentTone,
   UiProgressSummaryProps,
   UiProgressValue,
   UiRecordInspectorProps,

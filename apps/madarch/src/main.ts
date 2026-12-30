@@ -32,6 +32,7 @@ import { createPostgres, storageGrant } from "@madarch/plugin-postgres";
 import { buildAiWiring } from "./ai.ts";
 import { createWebhooks, webhooks } from "@madarch/plugin-webhooks";
 import { buildRuntimeWiring, restoreWorkspace } from "./graph-wiring.ts";
+import { purgeWorkspaceRowsInTx, type WorkspaceSqlTx } from "./workspace-cleanup.ts";
 import { readHost, type Host } from "./host.ts";
 import { isServeInvocation, openBrowser, parseServeArgs, resolveServerUrl } from "./start-flow.ts";
 import { telemetryWiring } from "./telemetry.ts";
@@ -172,23 +173,43 @@ function buildExtensionInspector(
 }
 const authProviderOption = (enabled: boolean) =>
   enabled ? { authProvider: { token: authOperations, owner: "auth-local", prefix: "auth" } } : {};
+const deleteWorkspaceOption = (graphMode: GraphMode) =>
+  graphMode === "postgres"
+    ? {
+        onBeforeDeleteWorkspace: async (tx: WorkspaceSqlTx, removedIds: readonly string[]) => {
+          for (const id of removedIds) await purgeWorkspaceRowsInTx(tx, id);
+        },
+      }
+    : {};
 
+const buildRuntimeOptions = (
+  seedOpts: ReturnType<typeof memorySeed>["options"],
+  pgUrl: string | undefined,
+  serve: boolean,
+  graphMode: GraphMode,
+  getKernel: () => AppKernel,
+) => ({
+  ...BUILTIN_CATALOG_OPT,
+  ...seedOpts,
+  ...authProviderOption(Boolean(pgUrl) && serve),
+  initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
+  ...deleteWorkspaceOption(graphMode),
+  eventRegistry: () => getKernel().events(),
+});
 export function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
   const seed = memorySeed(host, graphMode);
-  const runtimeOptions = {
-    ...BUILTIN_CATALOG_OPT,
-    ...seed.options,
-    ...authProviderOption(Boolean(pgUrl) && serve),
-    initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
-    eventRegistry: () => getKernel().events(),
-  };
+  const runtimeOptions = buildRuntimeOptions(seed.options, pgUrl, serve, graphMode, getKernel);
   const runtime = buildRuntimeWiring(host, graphMode, serve, runtimeOptions);
   const { g, start, opProvides } = runtime;
   const extra = optionalWiring(host, pgUrl, process.env, (id) => runtime.pluginEnabled(id, "webhooks"));
-  const plugins = [...runtimePlugins(runtime, extra, serve, pgUrl), createCatalogDependenciesPlugin(() => runtime.composition.web.activeTemplate(start.workspace.template(host.current().workspaceId)))];
-  const web = composeWeb(serve, getKernel, host, runtime.composition, Boolean(pgUrl), () => start.workspace.template(host.current().workspaceId));
+  const tpl = () => start.workspace.template(host.current().workspaceId);
+  const plugins = [
+    ...runtimePlugins(runtime, extra, serve, pgUrl),
+    createCatalogDependenciesPlugin(() => runtime.composition.web.activeTemplate(tpl())),
+  ];
+  const web = composeWeb(serve, getKernel, host, runtime.composition, Boolean(pgUrl), tpl);
   const kernel = createKernel({
     plugins: [...plugins, ...(web?.plugins ?? [])],
     interceptServiceCall: runtime.validator.interceptServiceCall,

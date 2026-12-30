@@ -115,7 +115,7 @@ function operationTitle(ctx: UiComponentContext, opName: string): string {
   const op = ctx.operations.find((o) => o.name === opName);
   if (!op) {
     missingLabel(`operation.${opName}`, opName, "title");
-    return t("operation-historical", { operation: opName });
+    return t("operation-historical");
   }
   return metadataTitle(`operation.${opName}`, opName, op.locales);
 }

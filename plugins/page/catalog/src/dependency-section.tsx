@@ -4,6 +4,7 @@ import type {
   UiAlertProps,
   UiComponentContext,
   UiDiagramFrameProps,
+  UiPageLoadingProps,
   UiTextProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -66,7 +67,7 @@ interface Props {
 }
 
 type ActivateBinding = {
-  readonly type: "participant" | "message" | "node" | "group" | "edge";
+  readonly type: "participant" | "message" | "node" | "group" | "edge" | "fragment";
   readonly id: string;
 };
 
@@ -149,6 +150,22 @@ function buildFetchInput(scopeKey: string, expandedKey: string, visibleKey: stri
   };
 }
 
+function fetchDependencyDiagram(
+  context: UiComponentContext,
+  input: Record<string, unknown>,
+  signal: AbortSignal,
+  apply: (next?: ServerDiagramResponse) => void,
+) {
+  void context.invoke("catalog.dependencies", input, signal).then(
+    (result) => {
+      apply(isServerResponse(result) ? result : undefined);
+    },
+    () => {
+      apply(undefined);
+    },
+  );
+}
+
 function useDependencyFetch(
   context: UiComponentContext,
   scopeKey: string,
@@ -162,7 +179,9 @@ function useDependencyFetch(
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
-    const onAbort = () => { controller.abort(); };
+    const onAbort = () => {
+      controller.abort();
+    };
     context.signal.addEventListener("abort", onAbort, { once: true });
     setLoading(true);
     setError(false);
@@ -172,16 +191,28 @@ function useDependencyFetch(
       setError(!next);
       setLoading(false);
     };
-    void context.invoke("catalog.dependencies", buildFetchInput(scopeKey, expandedKey, visibleKey, locale), controller.signal).then(
-      (result) => { apply(isServerResponse(result) ? result : undefined); },
-      () => { apply(undefined); },
+    fetchDependencyDiagram(
+      context,
+      buildFetchInput(scopeKey, expandedKey, visibleKey, locale),
+      controller.signal,
+      apply,
     );
-    return () => { active = false; context.signal.removeEventListener("abort", onAbort); controller.abort(); };
+    return () => {
+      active = false;
+      context.signal.removeEventListener("abort", onAbort);
+      controller.abort();
+    };
   }, [context, scopeKey, expandedKey, locale, visibleKey]);
   return { response, error, loading };
 }
 
-function SummaryLine({ context, summary }: { readonly context: UiComponentContext; readonly summary: ServerDiagramSummary }) {
+function SummaryLine({
+  context,
+  summary,
+}: {
+  readonly context: UiComponentContext;
+  readonly summary: ServerDiagramSummary;
+}) {
   const text = summaryText(summary);
   if (!context.hasReactComponent?.("ui.text")) {
     return (
@@ -208,9 +239,9 @@ function EmptyOrStatus({
   readonly loading: boolean;
 }): ReactElement {
   const Alert = context.component<UiAlertProps>("ui.alert");
-  const Skeleton = context.component("ui.skeleton");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   if (error) return <Alert variant="problem">{t("dependency-load-failed")}</Alert>;
-  if (loading) return <Skeleton label={t("dependency-loading")} />;
+  if (loading) return <PageLoading label={t("dependency-loading")} variant="strip" />;
   return <Alert variant="default">{t("dependency-empty")}</Alert>;
 }
 
@@ -234,7 +265,9 @@ function useCatalogTypeNavigator(
 
 function useExpandedGroups(scopeKey: string) {
   const [expandedGroups, setExpandedGroups] = useState<readonly string[]>([]);
-  useEffect(() => { setExpandedGroups([]); }, [scopeKey]);
+  useEffect(() => {
+    setExpandedGroups([]);
+  }, [scopeKey]);
   const toggleGroup = useCallback((areaId: string) => {
     setExpandedGroups((prev) => (prev.includes(areaId) ? prev.filter((id) => id !== areaId) : [...prev, areaId]));
   }, []);
@@ -250,7 +283,14 @@ type DiagramCanvasProps = {
   readonly onActivate: (binding: ActivateBinding) => void;
 };
 
-function DiagramCanvas({ context, response, title, activeEngine, onEngineChange, onActivate }: DiagramCanvasProps): ReactElement | null {
+function DiagramCanvas({
+  context,
+  response,
+  title,
+  activeEngine,
+  onEngineChange,
+  onActivate,
+}: DiagramCanvasProps): ReactElement | null {
   const fallback = response.engines[0];
   if (!fallback || response.nodes.length === 0) return null;
   const Frame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
@@ -285,7 +325,10 @@ function placeholderState(error: boolean, loading: boolean, hasResponse: boolean
   return "empty";
 }
 
-function isDiagramReady(error: boolean, response: ServerDiagramResponse | undefined): response is ServerDiagramResponse {
+function isDiagramReady(
+  error: boolean,
+  response: ServerDiagramResponse | undefined,
+): response is ServerDiagramResponse {
   return Boolean(!error && response && response.nodes.length > 0 && response.engines[0]);
 }
 
@@ -297,7 +340,9 @@ export function CatalogDependencySection(p: Props): ReactElement | null {
   const { response, error, loading } = useDependencyFetch(context, scopeKey, expandedKey, visibleKey, currentLocale());
   const navigateToType = useCatalogTypeNavigator(context, allEntries, onInspect);
   const handleActivate = useCallback(
-    (binding: ActivateBinding) => { resolveDiagramAction(response, binding, toggleGroup, navigateToType); },
+    (binding: ActivateBinding) => {
+      resolveDiagramAction(response, binding, toggleGroup, navigateToType);
+    },
     [response, toggleGroup, navigateToType],
   );
   if (context.hasReactComponent?.("ui.diagram-frame") !== true) return null;

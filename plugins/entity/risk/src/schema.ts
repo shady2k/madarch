@@ -88,4 +88,10 @@ export const schema = {
       { field: "mitigation", format: "markdown" },
     ],
   },
+  grounding: {
+    blocks: [
+      { field: "summary", kind: "field" },
+      { field: "mitigation", kind: "field" },
+    ],
+  },
 } as const;
