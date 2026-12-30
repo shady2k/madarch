@@ -140,7 +140,14 @@ export const evidenceBatchSchema = {
   },
 } as const;
 
+export const typesSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: { type: nonEmpty, query: nonEmpty },
+} as const;
+
 export const operationSchemas = [
+  typesSchema,
   eventsTraceSchema,
   eventsListSchema,
   eventsCatalogSchema,

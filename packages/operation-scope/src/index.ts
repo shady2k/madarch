@@ -85,7 +85,7 @@ const A = Object.fromEntries(
     .map((x) => x.split("=") as [string, string]),
 );
 const opActs = (prefix: string, op: string) => {
-  if (prefix === "graph" && (op === "neighbors" || op === "batch_get")) return ["read"];
+  if (prefix === "graph" && (op === "neighbors" || op === "batch_get" || op === "types")) return ["read"];
   return A[op]?.split(",");
 };
 const okOp = (acts: readonly string[] | undefined, t: string, descriptor: O.OperationDescriptor, r: CR): boolean => {

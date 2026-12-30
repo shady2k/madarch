@@ -18,7 +18,10 @@ const request = (method: string, params?: object) =>
   });
 const operations = (names: readonly string[]): Operations => ({
   list: () => names,
-  describe: () => undefined,
+  describe: (name) =>
+    names.includes(name)
+      ? { name, owner: "graph", description: name, inputSchema: { type: "object", additionalProperties: false } }
+      : undefined,
   invoke: (name) => (names.includes(name) ? Promise.resolve({ name }) : Promise.reject(new Error("Not available"))),
 });
 
@@ -42,9 +45,11 @@ test("list and call use the operations supplied for each request", async () => {
     const payload = (await res.json()) as { result: { tools: { name: string }[] } };
     return payload.result.tools.map(({ name }) => name);
   };
-  const [allowed, denied] = await Promise.all([list(["graph.schema"]), list([])]);
+  const [allowed, denied] = await Promise.all([list(["graph.schema", "graph.types"]), list([])]);
   expect(allowed).toContain("graph.schema");
   expect(denied).not.toContain("graph.schema");
+  expect(allowed).toContain("madarch_types");
+  expect(denied).not.toContain("madarch_types");
   const call = (ops: Operations) => handle(request("tools/call", { name: "graph.schema" }), ops);
   expect(await (await call(operations(["graph.schema"]))).json()).toMatchObject({
     result: { structuredContent: { name: "graph.schema" } },

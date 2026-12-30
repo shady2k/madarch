@@ -34,6 +34,10 @@ const discovery = [
     inputSchema: invokeInput,
   },
 ];
+const toolAliases = new Map([
+  ["graph.types", "madarch_types"],
+  ["graph.impact", "madarch_impact"],
+]);
 const graphNames = [
   "graph.schema",
   "graph.search",
@@ -41,7 +45,7 @@ const graphNames = [
   "graph.text",
   "graph.neighbors",
   "graph.batch_get",
-  "graph.impact",
+  ...toolAliases.keys(),
 ];
 export async function listTools(ops: McpOperations) {
   const descriptors = await Promise.all(graphNames.map((name) => Promise.resolve(ops.describe(name))));
@@ -53,7 +57,7 @@ export async function listTools(ops: McpOperations) {
         return descriptor && schema && "type" in schema && schema.type === "object"
           ? [
               {
-                name: descriptor.name === "graph.impact" ? "madarch_impact" : descriptor.name,
+                name: toolAliases.get(descriptor.name) ?? descriptor.name,
                 description: descriptor.description,
                 inputSchema: { ...schema, type: "object" as const },
               },
@@ -71,8 +75,8 @@ function validateDescribeArgs(args: unknown): string {
   if (typeof opName !== "string" || opName.length < 1) throw new Error("Expected operation name");
   return opName;
 }
-const toolOperations = new Map([["madarch_impact", "graph.impact"]]);
-const operationForTool = (name: string) => toolOperations.get(name) ?? name;
+const operationNames = new Map([...toolAliases].map(([operation, tool]) => [tool, operation]));
+const operationName = (name: string) => operationNames.get(name) ?? name;
 export async function invokeTool(
   ops: McpOperations,
   name: string,
@@ -81,7 +85,7 @@ export async function invokeTool(
 ): Promise<unknown> {
   if (name === "operations.list") return listOperations(ops, args);
   if (name !== "operations.describe" && name !== "operations.invoke")
-    return ops.invoke(operationForTool(name), args, signal);
+    return ops.invoke(operationName(name), args, signal);
   if (name === "operations.invoke") {
     const checked = await checkInvoke(args);
     if (checked.issues) throw new Error("Invalid input");

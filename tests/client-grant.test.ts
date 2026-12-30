@@ -1,3 +1,6 @@
+import { runCli } from "../plugins/interface/cli/src/index.ts";
+import { invokeTool } from "../plugins/interface/mcp/src/tools.ts";
+import { typesOperation } from "../plugins/data/graph-operations/src/types.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -83,14 +86,49 @@ const BINDINGS: Binding[] = [
   { token: templateToken, owner: "template-owner", prefix: "template" },
   { token: graphToken, owner: "graph-owner", prefix: "graph" },
 ];
+const taskMetadata = {
+  keyEdge: { target: "task", relationType: "parent", optional: true, requiredForFill: true },
+  relations: {
+    in: ["reference"],
+    out: ["reference"],
+    required: { reference: { target: ["task", "adr"], count: 2 } },
+    endpoints: {
+      reference: [
+        ["task", "adr"],
+        ["task", "adr"],
+      ],
+    },
+  },
+  directedRelations: {
+    outgoing: [
+      { from: "task", relation: "reference", to: "task" },
+      { from: "task", relation: "reference", to: "adr" },
+    ],
+    inverse: [
+      { from: "task", relation: "reference", to: "task" },
+      { from: "adr", relation: "reference", to: "task" },
+    ],
+  },
+  dag: { dependencies: [{ relationType: "reference", targets: ["task", "adr"], requiredForFillOnly: false }] },
+};
 function providerPlugins(): Plugin[] {
   const w = (x: string) => write(`task.${x}`);
   const task = [read("task.list"), read("task.get", "task.list"), read("task.relation.list", "adr.list")];
   task.push(...["create", "upsert", "update", "delete", "relation.link", "relation.unlink"].map(w));
-  const graph = ["schema", "search", "show", "text"].map((x) => read(`graph.${x}`));
+  const graph = [...["schema", "search", "show", "text"].map((x) => read(`graph.${x}`)), typesOperation];
+  const describeType = (type: string) => ({
+    ...op(
+      `${type}.schema`,
+      "read",
+      `${type}.read`,
+      () => Promise.resolve({ title: `Example ${type}`, fields: ["title"], ...(type === "task" ? taskMetadata : {}) }),
+      `test.${type}`,
+    ),
+  });
+  task.push(describeType("task"));
   return [
     providerPlugin(taskToken, "task-owner", "task", task),
-    providerPlugin(adrToken, "adr-owner", "adr", [read("adr.list"), write("adr.create")]),
+    providerPlugin(adrToken, "adr-owner", "adr", [read("adr.list"), write("adr.create"), describeType("adr")]),
     providerPlugin(softwareSystemToken, "software-system-owner", "software-system", [
       read("software-system.list"),
       write("software-system.create"),
@@ -143,9 +181,11 @@ void test("client grant actions and types restrict visibility and invocation", a
       "graph.search",
       "graph.show",
       "graph.text",
+      "graph.types",
       "task.get",
       "task.list",
       "task.relation.list",
+      "task.schema",
     ]);
     assert.equal(read.describe("task.create"), undefined);
     assert.equal(read.describe("adr.list"), undefined);
@@ -204,15 +244,18 @@ void test("already-issued short client types keep their original scope without w
     );
     assert.deepEqual([...legacy.list()].sort(), [
       "adr.list",
+      "adr.schema",
       "graph.schema",
       "graph.search",
       "graph.show",
       "graph.text",
+      "graph.types",
       "repository.list",
       "software-system.list",
       "task.get",
       "task.list",
       "task.relation.list",
+      "task.schema",
     ]);
     for (const name of ["task.list", "adr.list", "software-system.list", "repository.list"])
       assert.equal(await legacy.invoke(name, {}), "ok");
@@ -289,7 +332,7 @@ void test("client grants fail closed and use subject permissions, not host", asy
   await kernel.start();
   await kernel.use(operations, async (ops) => {
     const c = clientFor(ops, grant({ types: ["test.task", "test.adr"] }));
-    assert.deepEqual([...c.list()], ["adr.list"]);
+    assert.deepEqual([...c.list()], ["adr.list", "adr.schema"]);
     assert.equal(await c.invoke("adr.list", {}), "ok");
     await assert.rejects(c.invoke("task.list", {}), /Operation not found/);
     const bad = [undefined, grant({ live: () => false }), grant({ actions: [] }), grant({ types: [] })];
@@ -363,6 +406,58 @@ void test("strict accepts only the live callback in client grants and keeps chec
       assert.throws(() => clientFor(ops, grant({ live: true })), /live/);
       controller.abort();
       await assert.rejects(client.invoke("task.list", {}), /Operation not found/);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+function assertScopedTypeDetails(detail: { schema: unknown }) {
+  assert.doesNotMatch(JSON.stringify(detail), /"adr"/);
+  assert.deepEqual(detail.schema, {
+    title: "Example task",
+    fields: ["title"],
+    keyEdge: { target: "task", relationType: "parent", optional: true, requiredForFill: true },
+  });
+  assert.deepEqual(detail, {
+    ...detail,
+    prerequisites: [
+      { relation: "parent", targetTypes: ["task"], minCount: 1, requiredWhen: "fill" },
+      { relation: "reference", targetTypes: ["task"], minCount: 2, requiredWhen: "always" },
+    ],
+    relations: [
+      { relation: "reference", direction: "in", targetTypes: ["task"] },
+      { relation: "reference", direction: "out", targetTypes: ["task"] },
+    ],
+  });
+}
+
+void test("types discovers enabled empty kinds and shares exact examples across CLI and MCP", async () => {
+  const kernel = makeKernel(makeHost().host);
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const client = clientFor(ops, grant());
+      const cli = (args: string[]) => runCli(args, { operations: client });
+      assert.deepEqual((await cli(["ls", "--json"])).output, { types: [{ type: "task", title: "Example task" }] });
+      assert.deepEqual((await cli(["types", "--query", "EXAMPLE", "--json"])).output, {
+        types: [{ type: "task", title: "Example task" }],
+      });
+      const result = await cli(["types", "task", "--json"]);
+      assert.equal(result.exitCode, 0);
+      const detail = result.output as {
+        schema: unknown;
+        examples: { cli: string; mcp: { name: string; arguments: { type: string } } };
+      };
+      assertScopedTypeDetails(detail);
+      assert.deepEqual((await cli(detail.examples.cli.split(" ").slice(1))).output, detail);
+      const { name, arguments: args } = detail.examples.mcp;
+      assert.deepEqual(await invokeTool(client, name, args, AbortSignal.timeout(1000)), detail);
+      const denied = await client.invoke("graph.types", { type: "adr" });
+      assert.deepEqual(denied, await client.invoke("graph.types", { type: "nonexistent" }));
+      assert.deepEqual(await client.invoke("graph.types", { query: "adr" }), { types: [] });
+      const empty = clientFor(ops, grant({ types: ["test.repository"] }));
+      assert.deepEqual(await empty.invoke("graph.types", {}), { types: [] });
     });
   } finally {
     await kernel.stop();
