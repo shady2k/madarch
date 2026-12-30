@@ -17,6 +17,16 @@
         "name": "source.worktree",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Рабочие копии репозиториев",
+        "description": "Подключение источника «Рабочие копии репозиториев»."
+      },
+      "en": {
+        "title": "Worktree",
+        "description": "Source connector for worktree."
+      }
+    }
   }
 }

@@ -23,5 +23,12 @@
   "value-archify": "Archify",
   "value-likec4": "LikeC4",
   "value-mermaid": "Mermaid",
-  "value-text": "Text"
+  "value-text": "Text",
+  "field-body-purpose": "Main source text of the diagram.",
+  "field-content-purpose": "Serialized diagram source or rendering payload.",
+  "field-description-purpose": "Explanation of what the diagram illustrates.",
+  "field-format-purpose": "Diagram notation or syntax format.",
+  "field-summary-purpose": "Brief summary of the diagram topic.",
+  "field-tags-purpose": "Labels for grouping and searching diagrams.",
+  "field-title-purpose": "Display title of the diagram."
 }

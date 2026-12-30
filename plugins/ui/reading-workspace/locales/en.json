@@ -1,0 +1,13 @@
+{
+  "pages": "Pages",
+  "search": "Search",
+  "history": "History",
+  "details": "Details",
+  "search-placeholder": "Search pages and records",
+  "empty-pages": "No pages yet",
+  "empty-search": "Nothing found",
+  "empty-history": "Reading history is empty",
+  "page-label": "Page",
+  "context-label": "Context",
+  "records-label": "Related records"
+}

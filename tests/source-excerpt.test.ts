@@ -27,6 +27,7 @@ const describe = (prefix: string, value: unknown): OperationProvider => ({
     {
       name: `${prefix}.get`,
       description: "Fixture",
+      locales: { en: { title: `Read ${prefix}` }, ru: { title: `Чтение ${prefix}` } },
       permission: `${prefix}.read`,
       mode: "read",
       inputSchema: idSchema,

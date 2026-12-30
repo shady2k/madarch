@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-technical-debt",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "technical-debt",
+    "title": "Technical debt",
+    "description": "Recorded technical debt linked to code and remediation tasks",
+    "locales": {
+      "en": {
+        "title": "Technical debt",
+        "description": "Recorded technical debt linked to code and remediation tasks"
+      },
+      "ru": {
+        "title": "Техдолг",
+        "description": "Зафиксированный технический долг со связью на код и задачу"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

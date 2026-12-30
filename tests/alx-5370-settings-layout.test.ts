@@ -1,3 +1,4 @@
+import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -13,6 +14,7 @@ import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import CollectionViewPlugin from "../plugins/ui/collection-view/src/browser.tsx";
+import DefinitionListPlugin from "../plugins/ui/definition-list/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
@@ -21,9 +23,10 @@ import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import PluginDirectoryPlugin from "../plugins/ui/plugin-directory/src/browser.tsx";
 import PluginSwitchPlugin from "../plugins/ui/plugin-switch/src/browser.tsx";
-import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
+import StackPlugin from "../plugins/ui/stack/src/browser.tsx";
 import TablePlugin from "../plugins/ui/table/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import WorkspaceSettingsPlugin from "../plugins/ui/workspace-settings/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import SettingsSidebar from "../plugins/page/settings/src/sidebar.tsx";
 import NavigationUi from "../plugins/ui/navigation/src/browser.tsx";
@@ -71,6 +74,7 @@ const WIDGETS = Object.entries({
   "ui.button": ButtonPlugin,
   "ui.card": CardPlugin,
   "ui.collection-view": CollectionViewPlugin,
+  "ui.definition-list": DefinitionListPlugin,
   "ui.disclosure": DisclosurePlugin,
   "ui.field-label": FormPlugin,
   "ui.form-actions": FormPlugin,
@@ -83,9 +87,11 @@ const WIDGETS = Object.entries({
   "ui.page-header": PageHeaderPlugin,
   "ui.plugin-directory": PluginDirectoryPlugin,
   "ui.plugin-switch": PluginSwitchPlugin,
-  "ui.skeleton": SkeletonPlugin,
+  "ui.page-loading": PageLoadingPlugin,
+  "ui.stack": StackPlugin,
   "ui.table": TablePlugin,
   "ui.textarea": TextareaPlugin,
+  "ui.workspace-settings": WorkspaceSettingsPlugin,
   "page.settings": SettingsView,
   "page.settings.sidebar": SettingsSidebar,
   "ui.navigation": NavigationUi,
