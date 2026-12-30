@@ -10,6 +10,7 @@ import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import ToastPlugin from "../plugins/ui/toast/src/browser.tsx";
@@ -20,6 +21,7 @@ const react = { slot: "component", version: "1.0.0", framework: "react" } as con
 const slots = loadSlots([
   { ...react, componentId: "ui.alert", url: "/ui/alert.js", render: AlertPlugin },
   { ...react, componentId: "ui.button", url: "/ui/button.js", render: ButtonPlugin },
+  { ...react, componentId: "ui.page-loading", url: "/ui/page-loading.js", render: PageLoadingPlugin },
   { ...react, componentId: "ui.form", url: "/ui/form.js", render: FormPlugin },
   { ...react, componentId: "ui.form-actions", url: "/ui/form-actions.js", render: FormPlugin },
   { ...react, componentId: "ui.form-field", url: "/ui/form-field.js", render: FormPlugin },

@@ -27,6 +27,8 @@ export interface CatalogSource {
 
 export interface SpaceData {
   readonly workspace: WorkspaceInfo | null;
+  readonly workspaces: readonly WorkspaceInfo[];
+  readonly activeWorkspaceId: string | null;
   readonly template: TemplateInfo | null;
 }
 
@@ -46,8 +48,8 @@ const optStr = (value: unknown): string | undefined =>
 const hasOp = (context: UiComponentContext, op: string) => context.operations.some(({ name }) => name === op);
 const pickText = (a: unknown, b: unknown) => optStr(a) ?? optStr(b) ?? "";
 
-function parseWorkspace(raw: unknown): WorkspaceInfo | null {
-  const ws: Partial<Record<keyof WorkspaceInfo, unknown>> | undefined = record(record(raw)?.workspace);
+function parseWorkspaceRecord(raw: unknown): WorkspaceInfo | null {
+  const ws: Partial<Record<keyof WorkspaceInfo, unknown>> | undefined = record(raw);
   if (!ws || typeof ws.id !== "string") return null;
   const template = optStr(ws.template);
   const strings = (v: unknown) => (Array.isArray(v) ? v.filter((p): p is string => typeof p === "string") : []);
@@ -59,6 +61,27 @@ function parseWorkspace(raw: unknown): WorkspaceInfo | null {
     timeZone: optStr(ws.timeZone) ?? "UTC",
     plugins: strings(ws.plugins),
     ...(template ? { template } : {}),
+  };
+}
+
+function parseWorkspace(raw: unknown): WorkspaceInfo | null {
+  return parseWorkspaceRecord(record(raw)?.workspace);
+}
+
+function parseWorkspaceList(raw: unknown): {
+  readonly workspaces: readonly WorkspaceInfo[];
+  readonly activeWorkspaceId: string | null;
+} {
+  const data = record(raw);
+  const items = Array.isArray(data?.workspaces) ? data.workspaces : [];
+  const activeId =
+    typeof data?.activeWorkspaceId === "string" && data.activeWorkspaceId ? data.activeWorkspaceId : null;
+  return {
+    workspaces: items.flatMap((item) => {
+      const parsed = parseWorkspaceRecord(item);
+      return parsed ? [parsed] : [];
+    }),
+    activeWorkspaceId: activeId,
   };
 }
 
@@ -101,12 +124,16 @@ function parseCounts(raw: unknown): ReadonlyMap<string, number> {
 }
 
 export async function loadSpaceData(context: UiComponentContext): Promise<SpaceData> {
-  const [wsRaw, tplRaw] = await Promise.all([
+  const [wsRaw, listRaw, tplRaw] = await Promise.all([
     readOp(context, "workspace.current", {}),
+    readOp(context, "workspace.list", {}),
     readOp(context, "template.state", {}),
   ]);
+  const list = parseWorkspaceList(listRaw);
   return {
     workspace: parseWorkspace(wsRaw),
+    workspaces: list.workspaces,
+    activeWorkspaceId: list.activeWorkspaceId,
     template: parseTemplate(tplRaw),
   };
 }
@@ -138,6 +165,8 @@ export async function loadSettingsData(context: UiComponentContext): Promise<Set
   ]);
   return {
     workspace: space.workspace,
+    workspaces: space.workspaces,
+    activeWorkspaceId: space.activeWorkspaceId,
     template: space.template,
     plugins,
     sources: catalogs.sources,

@@ -69,13 +69,22 @@ export function toJsonRows(raw: unknown): Row[] {
 const localeLabels = (col: OperationDescriptor["collection"]): Readonly<Record<string, string>> =>
   col?.locales?.ru ?? col?.locales?.en ?? {};
 
-export function buildFields(desc: OperationDescriptor, rows: readonly Row[]): RowFieldMeta[] {
+export function buildFields(desc: OperationDescriptor): RowFieldMeta[] {
   const col = desc.collection;
   const fieldMap = col?.fields ?? {};
   const baseCols = col?.columns ?? [];
-  const rowKeys = rows[0] ? Object.keys(rows[0]) : [];
   const labels = localeLabels(col);
-  return [...new Set([...baseCols, ...Object.keys(fieldMap), ...rowKeys])]
+  if (col?.fieldKeys)
+    return col.fieldKeys.flatMap((key) => {
+      const label = labels[`field-${key}`] ?? fieldMap[key];
+      if (!label) return [];
+      const localized = Object.entries(col.locales ?? {}).flatMap(([lang, messages]) => {
+        const value = messages[`field-${key}`];
+        return value ? [[lang, value] as const] : [];
+      });
+      return [{ key, label, labels: Object.fromEntries(localized), format: "text", sortable: true }];
+    });
+  return [...new Set([...baseCols, ...Object.keys(fieldMap)])]
     .filter((k) => k !== "entityType")
     .map((key) => ({
       key,

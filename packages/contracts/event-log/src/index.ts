@@ -15,8 +15,11 @@ export interface EventLogEntry {
   readonly occurredAt: string;
 }
 
+export type EventLogListener = (entries: readonly EventLogEntry[], transaction: symbol) => Promise<void>;
+
 interface EventLogAppender {
   append(entries: readonly EventLogEntry[], signal?: AbortSignal): Promise<void>;
+  subscribe(listener: EventLogListener): () => void;
 }
 
 export const eventLog: ServiceToken<EventLogAppender> = { name: "eventLog", version: "1.0.0" };
@@ -34,3 +37,16 @@ export function localizedEvent(
   );
   return Object.freeze({ slot: "event", id, description: locales.en?.description ?? "", locales, triggerable });
 }
+
+export const eventLogAppended = {
+  slot: "event",
+  id: "event.log.appended",
+  eventVersion: "1.0.0",
+  payloadSchema: { type: "object", additionalProperties: false, properties: {}, required: [] },
+  description: "A new entry was appended to the event log",
+  triggerable: false,
+  locales: {
+    en: { title: "Event log updated", description: "A new entry was appended to the event log" },
+    ru: { title: "Журнал событий обновлён", description: "В журнал событий добавлена новая запись" },
+  },
+} as const;

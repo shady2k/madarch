@@ -6,7 +6,7 @@ import type {
   UiIconProps,
   UiServerFolderPickerItem,
   UiServerFolderPickerProps,
-  UiSkeletonProps,
+  UiPageLoadingProps,
 } from "@madarch/contract-ui";
 import type { PickerState } from "./state.ts";
 import { t } from "./messages.ts";
@@ -59,10 +59,10 @@ function rowBlocked(props: UiServerFolderPickerProps): boolean {
 
 export function FolderBody({ context, props, state }: BodyProps): ReactElement | null {
   const Alert = context.component<UiAlertProps>("ui.alert");
-  const Skeleton = context.component<UiSkeletonProps>("ui.skeleton");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   if (props.error) return <Alert variant="problem">{props.error}</Alert>;
   const listing = props.listing;
-  if (Boolean(props.busy) && !listing) return <Skeleton label={t("loading")} />;
+  if (Boolean(props.busy) && !listing) return <PageLoading label={t("loading")} variant="strip" />;
   if (!listing) return null;
   if (!state.visible.length) return <p className="sf-empty">{emptyMessage(state)}</p>;
   return (

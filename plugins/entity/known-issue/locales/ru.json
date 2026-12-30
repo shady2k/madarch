@@ -10,5 +10,9 @@
   "rel-refines:forward": "Уточняет",
   "rel-refines:inverse": "Уточняется",
   "space": "Сущности",
-  "title": "Известная проблема"
+  "title": "Известная проблема",
+  "rel-known-issue-scope:forward": "Относится к",
+  "rel-known-issue-scope:inverse": "Известные проблемы",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

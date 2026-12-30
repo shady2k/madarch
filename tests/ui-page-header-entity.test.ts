@@ -110,3 +110,18 @@ test("page/object TitleRegion delegates heading, key and metadata to ui.page-hea
   expect(html.indexOf('data-badge="outline"')).toBeGreaterThan(metadataStart);
   expect(html).toContain(">Active<");
 });
+
+test("ui.page-header wraps titleControlBefore above heading on narrow screens", () => {
+  const props: UiPageHeaderProps = {
+    variant: "entity",
+    title: "Создание сценария использования",
+    titleControlBefore: true,
+    titleControl: createElement("span", { "data-slot": "key" }, "UC-006"),
+  };
+  const html = renderToStaticMarkup(createElement(PageHeaderPlugin, { context: {} as never, props }));
+  expect(html).toContain("flex-wrap");
+  expect(html).toContain("min-[640px]:flex-nowrap");
+  expect(html).toContain("max-[639px]:basis-full");
+  expect(html).toContain("min-[640px]:flex-1");
+  expect(html.indexOf('data-slot="key"')).toBeLessThan(html.indexOf("<h1"));
+});
