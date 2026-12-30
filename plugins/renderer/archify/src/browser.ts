@@ -122,7 +122,7 @@ export default ((format, source, _dispatch, options) => {
       }
       const frame = document.createElement("iframe");
       frame.title = "Archify";
-      frame.className = "block h-[65vh] w-full border-0";
+      frame.className = "block h-[34vh] min-h-[220px] w-full border-0 sm:h-[52vh]";
       if (onActivate) {
         const nonce = randomToken();
         const token = randomToken();

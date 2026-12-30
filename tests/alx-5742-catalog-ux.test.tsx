@@ -225,7 +225,10 @@ test("Archify ERD renders high-fan-in entity schemas without marker-capacity err
       relations: [],
     });
     const archify = engines.find((e) => e.id === "archify")!;
-    if (name === "requirement") expect(archify.notice).toBeTruthy();
+    const hasSelf =
+      (outgoing.get(name) ?? []).some((edge) => edge.to === name) ||
+      (inverse.get(name) ?? []).some((edge) => edge.from === name);
+    if (hasSelf) expect(archify.notice).toBeTruthy();
     const rendered = await renderArchifyDocument(JSON.parse(archify.source) as Record<string, unknown>);
     expect(rendered.html).toContain("<svg");
   }
