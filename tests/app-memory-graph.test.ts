@@ -3,7 +3,16 @@ import { serveTest } from "./cli-timeout.ts";
 
 import { callApp, withAppServer, type AppCommand } from "../test-support/app-server.ts";
 
-const GRAPH_READS = ["graph.schema", "graph.search", "graph.show", "graph.text", "events.list", "events.catalog"];
+const GRAPH_READS = [
+  "graph.schema",
+  "graph.search",
+  "graph.show",
+  "graph.neighbors",
+  "graph.batch_get",
+  "graph.text",
+  "events.list",
+  "events.catalog",
+];
 
 const DEV_READS = ["task.read", "adr.read", "diagram.read", "component.read", "service.read", "dev.read"];
 const DEV_ACCESS = JSON.stringify({
@@ -58,15 +67,15 @@ function runApp(args: AppCommand, extra: Record<string, string>) {
 }
 
 serveTest("app memory graph mode keeps default empty start and fails closed without host grants", async () => {
-  assert.deepEqual(await runApp(["list"], {}), { status: 0, output: [] });
-  assert.deepEqual(await runApp(["list"], { MADARCH_GRAPH: "memory" }), { status: 0, output: [] });
+  assert.deepEqual(await runApp(["list"], {}), { status: 0, output: { operations: [] } });
+  assert.deepEqual(await runApp(["list"], { MADARCH_GRAPH: "memory" }), { status: 0, output: { operations: [] } });
   assert.deepEqual(await runApp(["describe", "graph.read"], { MADARCH_GRAPH: "memory" }), {
     status: 1,
     output: { error: "Operation not found" },
   });
   assert.deepEqual(await runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: "{invalid" }), {
     status: 0,
-    output: [],
+    output: { operations: [] },
   });
 });
 
@@ -83,7 +92,7 @@ serveTest("app memory graph mode enforces per-permission visibility on graph and
   });
   assert.deepEqual(await runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: readOnly }), {
     status: 0,
-    output: ["graph.read", "graph.counts", "graph.nodes", ...GRAPH_READS],
+    output: { operations: ["graph.read", "graph.counts", "graph.nodes", ...GRAPH_READS].sort() },
   });
   assert.deepEqual(
     await runApp(["describe", "graph.apply"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: readOnly }),
@@ -102,9 +111,9 @@ serveTest("app memory graph mode runs list, describe, and invoke with explicit h
     permissions: ["graph.read", "graph.apply"],
   });
   const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: full };
-  assert.deepEqual(await runApp(["list"], env), {
+  assert.deepEqual(await runApp(["list", "--limit", "100"], env), {
     status: 0,
-    output: ["graph.read", "graph.counts", "graph.nodes", "graph.apply", ...GRAPH_READS],
+    output: { operations: ["graph.read", "graph.counts", "graph.nodes", "graph.apply", ...GRAPH_READS].sort() },
   });
   const described = await runApp(["describe", "graph.read"], env);
   assert.equal(described.status, 0);
@@ -124,9 +133,9 @@ serveTest(
   "app memory graph mode defaults to clean product-management template with the permitted entities and 0 demo records",
   async () => {
     const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: PM_ACCESS };
-    const listed = await runApp(["list"], env);
+    const listed = await runApp(["list", "--limit", "100"], env);
     assert.equal(listed.status, 0);
-    const ops = listed.output as string[];
+    const { operations: ops } = listed.output as { operations: string[] };
     const expected = [
       ...PM_ENTITIES.map((kind) => `${kind}.list`),
       "template.describe",
@@ -152,9 +161,9 @@ serveTest("app memory graph mode supports explicit dev-workspace template and MA
     MADARCH_SEED: "dev-workspace",
     MADARCH_HOST_ACCESS: DEV_ACCESS,
   };
-  const listed = await runApp(["list"], env);
+  const listed = await runApp(["list", "--limit", "100"], env);
   assert.equal(listed.status, 0);
-  const ops = listed.output as string[];
+  const { operations: ops } = listed.output as { operations: string[] };
   for (const name of ["task.list", "adr.list", "diagram.list", "component.list", "dev.preset"]) {
     assert.ok(ops.includes(name), `expected ${name} in operations list`);
   }
@@ -201,7 +210,7 @@ serveTest("graph.counts publishes an executable CLI example", async () => {
       permissions: ["graph.read", "task.read"],
     }),
   };
-  const listed = await runApp(["list"], env);
+  const listed = await runApp(["list", "--limit", "100"], env);
   assert.equal(listed.status, 0);
   assert.ok((listed.output as string[]).includes("graph.counts"));
   const described = await runApp(["describe", "graph.counts"], env);

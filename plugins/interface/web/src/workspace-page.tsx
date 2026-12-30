@@ -1,3 +1,4 @@
+import { markScreenSlots, screenAttributes, screenComponent } from "./screen-inspection.tsx";
 import { t } from "./messages.ts";
 import { createElement, useEffect, useState, type ComponentType, type ReactElement } from "react";
 import type { UiComponentNode, UiReactComponentProps } from "@madarch/contract-ui";
@@ -24,6 +25,12 @@ interface NodeViewProps {
   readonly active: ReadonlySet<string>;
 }
 
+function screenNodeProps(node: UiComponentNode) {
+  if (!screenComponent(node.componentId)) return { props: node.props, attrs: {} };
+  const props = node.props ?? {};
+  return { props: markScreenSlots(props), attrs: screenAttributes(node.componentId, props) };
+}
+
 function ReactNodeView({
   node,
   env,
@@ -40,16 +47,18 @@ function ReactNodeView({
     ...(data !== undefined ? { data } : {}),
     ...(childState.children !== undefined ? { children: childState.children } : {}),
   });
+  const { props, attrs } = screenNodeProps(node);
   const ctx: typeof base = {
     ...base,
+    ...(props ? { props } : {}),
     renderObjectExtension: (child, card, id) => (
       <ObjectExtensionNode key={id} node={child} context={base} card={card} id={id} />
     ),
   };
   return (
-    <div data-component-id={node.componentId} data-instance-id={node.instanceId}>
+    <div data-component-id={node.componentId} data-instance-id={node.instanceId} {...attrs}>
       <UiRuntimeContext.Provider value={ctx}>
-        {createElement(render, { context: ctx, ...(node.props !== undefined ? { props: node.props } : {}) })}
+        {createElement(render, { context: ctx, ...(props !== undefined ? { props } : {}) })}
       </UiRuntimeContext.Provider>
     </div>
   );

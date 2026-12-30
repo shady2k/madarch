@@ -1,4 +1,8 @@
 {
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-partOf:forward": "Является частью",
+  "rel-affects:inverse": "Входящая: Влияет на",
+  "rel-affects:forward": "Влияет на",
   "description": "Что должна обеспечивать система",
   "field-identifier": "Идентификатор",
   "field-priority": "Приоритет",
@@ -17,5 +21,10 @@
   "rel-verifies:forward": "Проверяет",
   "rel-verifies:inverse": "Входящая: Проверяет",
   "space": "Сущности",
-  "title": "Требование"
+  "title": "Требование",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для",
+  "value-draft": "Черновик",
+  "value-active": "Действует",
+  "value-retired": "Выведено из действия"
 }

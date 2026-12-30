@@ -1,0 +1,23 @@
+{
+  "description": "Риск продукта, архитектуры или вехи и меры снижения",
+  "field-identifier": "Код",
+  "field-impact": "Влияние",
+  "field-likelihood": "Вероятность",
+  "field-mitigation": "Меры снижения",
+  "field-status": "Статус",
+  "field-summary": "Краткое описание",
+  "field-title": "Название",
+  "menu": "Риски",
+  "rel-affects:forward": "Затрагивает",
+  "rel-affects:inverse": "Затрагивается",
+  "rel-documents:forward": "Документирует",
+  "rel-documents:inverse": "Документируется",
+  "rel-mitigatedBy:forward": "Снижается",
+  "rel-mitigatedBy:inverse": "Снижает риск",
+  "rel-mitigates:forward": "Снижает",
+  "rel-mitigates:inverse": "Снижается",
+  "rel-refines:forward": "Уточняет",
+  "rel-refines:inverse": "Уточняется",
+  "space": "Сущности",
+  "title": "Риск"
+}

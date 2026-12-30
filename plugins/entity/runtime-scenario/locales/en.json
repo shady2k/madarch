@@ -8,6 +8,8 @@
   "rel-defines:inverse": "Defined by",
   "rel-documents:forward": "Documents",
   "rel-documents:inverse": "Documented by",
+  "rel-arc42.runtime-scenario-system:forward": "Belongs to software system",
+  "rel-arc42.runtime-scenario-system:inverse": "Has runtime scenario",
   "rel-hasPart:forward": "Has part",
   "rel-hasPart:inverse": "Part of",
   "rel-implements:forward": "Implements",

@@ -129,9 +129,9 @@ async function checkTreeScroll(page: CdpPage) {
     `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`,
   );
   const before = await page.evalJs<{ readonly found: boolean; readonly scrollTop: number }>(`(() => {
-    const section = document.querySelector('[data-testid="component-inspector-columns"] > section');
+    const section = document.querySelector('[data-testid="component-inspector-columns"] > section ul');
     const box = section.getBoundingClientRect();
-    const rows = [...section.querySelectorAll('ul li button')];
+    const rows = [...section.querySelectorAll('li button')];
     const row = rows.find((candidate) => candidate.getBoundingClientRect().bottom > box.bottom + 1);
     if (!row) return { found: false, scrollTop: section.scrollTop };
     const scrollTop = section.scrollTop;
@@ -140,7 +140,7 @@ async function checkTreeScroll(page: CdpPage) {
   })()`);
   assert.ok(before.found, "expected a tree row below the visible tree viewport");
   await page.waitFor(`(() => {
-    const section = document.querySelector('[data-testid="component-inspector-columns"] > section');
+    const section = document.querySelector('[data-testid="component-inspector-columns"] > section ul');
     const active = section.querySelector('[aria-current="true"]');
     if (!active) return false;
     const box = section.getBoundingClientRect();
@@ -149,7 +149,7 @@ async function checkTreeScroll(page: CdpPage) {
   })()`);
   assert.ok(
     (await page.evalJs<number>(
-      `document.querySelector('[data-testid="component-inspector-columns"] > section').scrollTop`,
+      `document.querySelector('[data-testid="component-inspector-columns"] > section ul').scrollTop`,
     )) > before.scrollTop,
   );
 }
@@ -222,6 +222,16 @@ async function desktop(page: CdpPage, url: string) {
       `getComputedStyle(document.querySelector('[data-testid="component-inspector-columns"]')).gridTemplateColumns.split(' ').length`,
     ),
     3,
+  );
+  assert.equal(
+    await page.evalJs(`(() => {
+      const panel = document.querySelector('[data-testid="component-inspector-panel"]');
+      const bounds = panel.getBoundingClientRect();
+      const search = panel.querySelector('input[type="search"]');
+      const copy = document.querySelector('[data-testid="component-inspector-columns"] > section:last-child button');
+      return search.getBoundingClientRect().top >= bounds.top && copy.getBoundingClientRect().bottom <= bounds.bottom;
+    })()`),
+    true,
   );
   await checkOverlay(page);
   const copy = await page.evalJs<string>(`document.querySelector('${panel} pre').textContent`);

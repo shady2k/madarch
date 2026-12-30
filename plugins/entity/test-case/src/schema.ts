@@ -1,13 +1,14 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "test-case",
+  sources: ["istqb.glossary.test-case"],
   catalogId: "istqb.test-case",
   kind: "code.test-case",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "tc-",
   titleField: "name",
   summaryField: "path",
   fields: {
@@ -51,12 +52,28 @@ export const schema = {
     target: "file",
   },
   relations: {
-    out: ["verifies", "hasTestCase", "partOf", "code.test-case-file"],
+    exact: [
+      {
+        relation: "checks",
+        to: "acceptance-criterion",
+        labels: { en: ["Checks criterion", "Checked by test"], ru: ["Проверяет критерий", "Проверяется тестом"] },
+      },
+      {
+        relation: "verifies",
+        to: "requirement",
+        labels: {
+          en: ["Verifies requirement", "Verified by test"],
+          ru: ["Проверяет требование", "Проверяется тестом"],
+        },
+      },
+      {
+        relation: "code.test-case-file",
+        to: "file",
+        labels: { en: ["Defined in file", "Defines test case"], ru: ["Определён в файле", "Определяет тест"] },
+      },
+    ],
+    out: ["checks", "verifies", "hasTestCase", "partOf", "code.test-case-file"],
     in: ["hasTest", "partOf", "test-result-test"],
     keyOnly: ["test-result-test"],
-    endpoints: {
-      "code.test-case-file": [["test-case"], ["file"]],
-      "test-result-test": [["test-result"], ["test-case"]],
-    },
   },
 } as const;
