@@ -1,5 +1,18 @@
 import { locales, t } from "./messages.ts";
 
+const OWNS_TARGETS = [
+  "product",
+  "goal",
+  "feature",
+  "host",
+  "environment",
+  "deployment",
+  "document",
+  "component",
+  "service",
+  "software-system",
+] as const;
+
 export const schema = {
   dag: "root",
   prefix: "team",
@@ -26,6 +39,22 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    acyclic: ["partOf", "hasPart"],
+    exact: [
+      {
+        relation: "memberOf",
+        to: "organization",
+        labels: { en: ["Member of", "Has member"], ru: ["Состоит в", "Включает участника"] },
+      },
+      ...OWNS_TARGETS.map(
+        (to) =>
+          ({
+            relation: "owns",
+            to,
+            labels: { en: ["Owns", "Owned by"], ru: ["Владеет", "В собственности"] },
+          }) as const,
+      ),
+    ],
     out: ["partOf", "hasPart", "owns", "memberOf", "relatesTo", "has-statement"],
     in: ["memberOf", "ownedBy", "hasPart", "documents", "relatesTo"],
   },
@@ -44,7 +73,7 @@ export const schema = {
       { field: "purpose", kind: "field" },
     ],
     requiredRelations: [
-      { relation: "memberOf", targets: ["organization"], count: 1, minCount: true, requiredFor: ["active"] },
+      { relation: "memberOf", targets: ["organization"], count: 1, minCount: true, requiredFor: ["fill"] },
     ],
   },
 } as const;

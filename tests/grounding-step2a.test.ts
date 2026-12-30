@@ -267,7 +267,7 @@ test("Step 2A publication relation rules enforce minCount, incoming parent chain
       id: "team-1",
       type: "team",
       field: "summary",
-      nodeVal: { status: "active", summary: txt },
+      nodeVal: { fillMode: "fill", summary: txt },
       extraMissing: [],
       extraValid: [nodeRow("org-1", "organization"), edgeRow("team-1", "memberOf", "org-1")],
       expectedMissingField: "memberOf",

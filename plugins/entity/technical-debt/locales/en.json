@@ -13,6 +13,8 @@
   "rel-dependsOn:inverse": "Depended on by",
   "rel-documents:forward": "Documents",
   "rel-documents:inverse": "Documented by",
+  "rel-identifies:forward": "Identifies",
+  "rel-identifies:inverse": "Identified by",
   "rel-implements:forward": "Implements",
   "rel-implements:inverse": "Implemented by",
   "rel-partOf:forward": "Part of",

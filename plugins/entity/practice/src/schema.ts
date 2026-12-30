@@ -1,5 +1,7 @@
 import { locales, t } from "./messages.ts";
 
+const ENFORCED_BY_TARGETS = ["rule", "ci-job", "ci-workflow", "test-case"] as const;
+
 export const schema = {
   dag: "root",
   prefix: "practice",
@@ -34,6 +36,14 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
+    exact: ENFORCED_BY_TARGETS.map(
+      (to) =>
+        ({
+          relation: "enforcedBy",
+          to,
+          labels: { en: ["Enforced by", "Enforces"], ru: ["Обеспечивается", "Обеспечивает"] },
+        }) as const,
+    ),
     out: ["enforcedBy", "refines", "dependsOn"],
     in: ["documents", "refines", "uses"],
   },

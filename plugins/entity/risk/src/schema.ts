@@ -1,5 +1,7 @@
 import { locales, t } from "./messages.ts";
 
+const MITIGATED_BY_TARGETS = ["task", "adr", "requirement", "feature", "rule", "practice", "test-case"] as const;
+
 export const schema = {
   dag: "root",
   prefix: "risk",
@@ -77,6 +79,14 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
+    exact: MITIGATED_BY_TARGETS.map(
+      (to) =>
+        ({
+          relation: "mitigatedBy",
+          to,
+          labels: { en: ["Mitigated by", "Mitigates"], ru: ["Снижается", "Снижает риск"] },
+        }) as const,
+    ),
     out: ["affects", "mitigatedBy", "refines"],
     in: ["mitigates", "documents", "refines", "identifies"],
   },

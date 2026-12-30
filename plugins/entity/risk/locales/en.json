@@ -12,6 +12,8 @@
   "rel-affects:inverse": "Affected by",
   "rel-documents:forward": "Documents",
   "rel-documents:inverse": "Documented by",
+  "rel-identifies:forward": "Identifies",
+  "rel-identifies:inverse": "Identified by",
   "rel-mitigatedBy:forward": "Mitigated by",
   "rel-mitigatedBy:inverse": "Mitigates",
   "rel-mitigates:forward": "Mitigates",
