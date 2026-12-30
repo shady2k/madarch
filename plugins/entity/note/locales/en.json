@@ -1,0 +1,19 @@
+{
+  "description": "Lightweight quick note without document overhead",
+  "field-body": "Body",
+  "field-tags": "Tags",
+  "field-title": "Title",
+  "menu": "Notes",
+  "rel-authoredBy:forward": "Authored by",
+  "rel-authoredBy:inverse": "Authored",
+  "rel-documents:forward": "Documents",
+  "rel-documents:inverse": "Documented by",
+  "rel-hasPart:forward": "Has part",
+  "rel-hasPart:inverse": "Part of",
+  "rel-partOf:forward": "Part of",
+  "rel-partOf:inverse": "Contains part",
+  "rel-relatesTo:forward": "Relates to",
+  "rel-relatesTo:inverse": "Related from",
+  "space": "Entities",
+  "title": "Note"
+}

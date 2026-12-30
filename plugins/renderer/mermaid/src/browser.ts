@@ -4,7 +4,9 @@ import { sequenceMermaid } from "./sequence.ts";
 import DOMPurify from "dompurify";
 import mermaid from "mermaid";
 import type { UiRenderOptions, UiSlots } from "@madarch/contract-ui";
+import { t } from "./messages.ts";
 let diagramId = 0;
+let initializedTheme: string | undefined;
 const VIEWBOX =
   /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\s*,\s*|\s+)[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?:\s*,\s*|\s+)([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?:\s*,\s*|\s+)([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s*$/;
 const INIT = { startOnLoad: false, securityLevel: "strict", htmlLabels: false, suppressErrorRendering: true } as const;
@@ -18,6 +20,53 @@ function applyNaturalSize(safe: DocumentFragment): void {
   root.setAttribute("height", String(h));
   root.style.cssText += `;--diagram-nat-w:${String(w)}px;--diagram-nat-h:${String(h)}px;width:var(--diagram-svg-width, ${String(w)}px);max-width:var(--diagram-svg-max-width, 100%);max-height:var(--diagram-svg-max-height, none);height:auto`;
 }
+function extractFlowchartId(rawId: string): string {
+  const match = /^(?:flowchart|state|class)-(.+)-\d+$/.exec(rawId);
+  return match?.[1] ?? rawId;
+}
+
+function bindInteractiveSvgElement(
+  el: SVGElement,
+  type: "node" | "group" | "edge",
+  id: string,
+  onActivate: NonNullable<UiRenderOptions["onActivate"]>,
+): void {
+  if (!el.hasAttribute("tabindex")) el.setAttribute("tabindex", "0");
+  el.setAttribute("role", "button");
+  el.setAttribute("data-diagram-id", id);
+  el.setAttribute("data-et", type);
+  el.style.cursor = "pointer";
+  const activate = (event: Event) => {
+    event.stopPropagation();
+    onActivate({ type, id });
+  };
+  el.onclick = activate;
+  el.onkeydown = (event) => {
+    if (event.target !== el || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onActivate({ type, id });
+  };
+}
+
+function bindGraphElements(
+  safe: DocumentFragment,
+  onActivate: NonNullable<UiRenderOptions["onActivate"]>,
+): void {
+  for (const node of safe.querySelectorAll<SVGElement>("g.node[id]")) {
+    const rawId = node.getAttribute("id");
+    if (rawId) bindInteractiveSvgElement(node, "node", extractFlowchartId(rawId), onActivate);
+  }
+  for (const cluster of safe.querySelectorAll<SVGElement>("g.cluster[id]")) {
+    const rawId = cluster.getAttribute("id");
+    if (rawId) bindInteractiveSvgElement(cluster, "group", extractFlowchartId(rawId), onActivate);
+  }
+  for (const edge of safe.querySelectorAll<SVGElement>("g.edgePath[id], g.edgeLabel[data-id], path[data-id]")) {
+    const rawId = edge.getAttribute("data-id") ?? edge.getAttribute("id");
+    if (rawId) bindInteractiveSvgElement(edge, "edge", rawId, onActivate);
+  }
+}
+
 export function sanitizeDiagram(svg: string, options?: UiRenderOptions): DocumentFragment {
   const safe = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true }, RETURN_DOM_FRAGMENT: true });
   applyNaturalSize(safe);
@@ -39,6 +88,7 @@ export function sanitizeDiagram(svg: string, options?: UiRenderOptions): Documen
       activate();
     };
   }
+  if (options?.onActivate) bindGraphElements(safe, options.onActivate);
   return safe;
 }
 async function drawDiagram(
@@ -48,14 +98,23 @@ async function drawDiagram(
   options?: UiRenderOptions,
 ): Promise<void> {
   try {
-    if (diagramId === 0) mermaid.initialize({ ...INIT, maxTextSize: 30000 });
+    const theme =
+      typeof document !== "undefined" && document.documentElement.dataset.theme === "dark" ? "dark" : "default";
+    if (initializedTheme !== theme) {
+      mermaid.initialize({ ...INIT, theme, maxTextSize: 30000 });
+      initializedTheme = theme;
+    }
     const { svg } = await mermaid.render(`madarch-diagram-${String(++diagramId)}`, source);
     const safe = sanitizeDiagram(bindDiagram(svg, input), options);
     const panel = document.createElement("details");
-    panel.append(el("summary", "Diagram source"), el("pre", source));
+    panel.append(el("summary", t("diagram-source")), el("pre", source));
     node.replaceChildren(safe, panel);
-  } catch {
-    node.prepend(el("p", "Diagram could not be rendered."));
+  } catch (error) {
+    const notice = el("p", t("render-error"));
+    notice.setAttribute("data-diagram-error", "1");
+    const detail = error instanceof Error ? error.message.trim() : "";
+    if (detail) notice.setAttribute("data-diagram-error-detail", detail.slice(0, 240));
+    node.prepend(notice);
   }
 }
 export default ((format, source, _dispatch, options) => {

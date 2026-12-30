@@ -12,6 +12,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "collection-view"
+    "id": "collection-view",
+    "provides": [
+      {
+        "name": "ui.collection-view",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

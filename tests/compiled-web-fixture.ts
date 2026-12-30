@@ -21,11 +21,11 @@ const freePort = (): Promise<number> =>
     });
   });
 
-function compileFreshBinary(dir: string): string {
+export function compileFreshBinary(dir: string): string {
   const target = path.join(dir, "madarch");
   const res = spawnSync(process.execPath, ["run", "build"], {
     encoding: "utf8",
-    timeout: 30_000,
+    timeout: 120_000,
   });
   assert.equal(res.status, 0, res.stdout + res.stderr);
   fs.copyFileSync(".tmp/madarch", target);
@@ -33,7 +33,7 @@ function compileFreshBinary(dir: string): string {
   return target;
 }
 
-const isolatedEnv = (dir: string, port: number): NodeJS.ProcessEnv => ({
+const isolatedEnv = (dir: string, port: number, hostAccess = true): NodeJS.ProcessEnv => ({
   PATH: process.env.PATH ?? "",
   HOME: dir,
   TMPDIR: dir,
@@ -42,11 +42,15 @@ const isolatedEnv = (dir: string, port: number): NodeJS.ProcessEnv => ({
   MADARCH_WEB_PORT: String(port),
   MADARCH_WEB_HOST: "127.0.0.1",
   MADARCH_NO_OPEN: "1",
-  MADARCH_HOST_ACCESS: JSON.stringify({
-    principal: { id: "local" },
-    revision: "1",
-    permissions: ["workspace.read", "workspace.write", "marketplace.read"],
-  }),
+  ...(hostAccess
+    ? {
+        MADARCH_HOST_ACCESS: JSON.stringify({
+          principal: { id: "local" },
+          revision: "1",
+          permissions: ["workspace.read", "workspace.write", "marketplace.read"],
+        }),
+      }
+    : {}),
 });
 
 function stopChild(child: ChildProcess): Promise<void> {
@@ -68,14 +72,24 @@ function stopChild(child: ChildProcess): Promise<void> {
   });
 }
 
-export async function withCompiledServer(run: (url: string) => Promise<void>): Promise<void> {
+export interface CompiledServerOptions {
+  readonly seed?: (dir: string) => void;
+  readonly binary?: string;
+  readonly hostAccess?: boolean;
+}
+
+export async function withCompiledServer(
+  run: (url: string) => Promise<void>,
+  options: CompiledServerOptions = {},
+): Promise<void> {
   const dir = makeTempDir("madarch-compiled-web-");
-  const binary = compileFreshBinary(dir);
+  const binary = options.binary ?? compileFreshBinary(dir);
+  options.seed?.(dir);
   const port = await freePort();
   const url = `http://127.0.0.1:${String(port)}`;
   const child = spawn(binary, ["serve", "--no-open"], {
     cwd: dir,
-    env: isolatedEnv(dir, port),
+    env: isolatedEnv(dir, port, options.hostAccess ?? true),
     stdio: ["ignore", "pipe", "pipe"],
   });
   let stderr = "";

@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
   "description": "Машиночитаемое описание интерфейса между системами",
   "field-apiVersion": "Версия API",
   "field-format": "Формат",

@@ -107,6 +107,21 @@ test("requires en/ru title locales in operation metadata (negative fixture)", ()
   expect(scan(valid.replace("Запуск примера", "sample.run"))).toEqual(["i18n/missing-operation-locales"]);
 });
 
+test("requires en/ru title locales in apps/ operation metadata (negative fixture)", () => {
+  const root = mkdtempSync(join(tmpdir(), "madarch-i18n-app-"));
+  try {
+    const dir = join(root, "apps/madarch/src");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "example.ts"),
+      `export const op = { name: "app.preview", description: "Preview", permission: "diagram.read", handler: async () => ({}) };`,
+    );
+    expect(runI18n(root).map(({ rule }) => rule)).toContain("i18n/missing-operation-locales");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("requires every entity label in both owner dictionaries, including keys missing from both", () => {
   const source = `export const schema = {
     fields: { authoredBy: { type: "text" }, status: { enum: ["proposed"] } },
@@ -168,4 +183,37 @@ test("requires both the topic title and description in the event owner's diction
   expect(scan('const event = { slot: "event", id: "demo.updated" };', locales, "storage")).toContain(
     "i18n/missing-event-locales",
   );
+});
+
+test("requires en and ru titles on every inline slot event declaration", () => {
+  const valid = `const event = {
+    slot: "event",
+    id: "demo.updated",
+    locales: { en: { title: "Updated" }, ru: { title: "Изменено" } },
+  };`;
+  expect(scan(valid, {}, "storage")).toEqual([]);
+  expect(scan(valid.replace(', ru: { title: "Изменено" }', ""), {}, "storage")).toContain("i18n/missing-event-locales");
+  expect(scan(valid.replace("Изменено", "   "), {}, "storage")).toContain("i18n/missing-event-locales");
+});
+
+test("rejects single-brace interpolation placeholders and accepts double-brace placeholders", () => {
+  const valid = {
+    en: { title: "Title", range: "Lines {{from}}–{{to}} of {{total}}" },
+    ru: { title: "Заголовок", range: "Строки {{from}}–{{to}} из {{total}}" },
+  };
+  expect(scan('t("range", { from: 1, to: 10, total: 20 })', valid)).toEqual([]);
+
+  const invalid = {
+    en: { title: "Title", range: "Lines {from}–{to} of {total}" },
+    ru: { title: "Заголовок", range: "Строки {from}–{to} из {total}" },
+  };
+  expect(scan('t("range", { from: 1, to: 10, total: 20 })', invalid)).toEqual([
+    "i18n/single-brace-placeholder",
+    "i18n/single-brace-placeholder",
+  ]);
+  const mixed = {
+    en: { title: "Title", note: "Original size: {{size}} ({unit})" },
+    ru: { title: "Заголовок", note: "Исходный размер: {{size}} ({{unit}})" },
+  };
+  expect(scan('t("note", { size: 1, unit: "KB" })', mixed)).toEqual(["i18n/single-brace-placeholder"]);
 });
