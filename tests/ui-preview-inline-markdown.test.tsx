@@ -22,9 +22,10 @@ afterEach(() => {
 
 function makeContext(withInline: boolean, props?: Record<string, unknown>): UiComponentContext {
   const registry: Record<string, UiReactComponent> = {
-    "ui.badge": (p) => createElement("span", { "data-badge": "" }, (p.props as { children?: ReactElement }).children),
+    "ui.badge": (p) =>
+      createElement("span", { "data-badge": "" }, (p.props as { children?: ReactElement } | undefined)?.children),
     "ui.button": (p) => {
-      const bp = p.props as { href?: string; children?: ReactElement; className?: string };
+      const bp = (p.props as { href?: string; children?: ReactElement; className?: string } | undefined) ?? {};
       return bp.href
         ? createElement("a", { href: bp.href, className: bp.className }, bp.children)
         : createElement("button", { type: "button", className: bp.className }, bp.children);
@@ -35,7 +36,7 @@ function makeContext(withInline: boolean, props?: Record<string, unknown>): UiCo
   const ctx: UiComponentContext = {
     instanceId: "preview-md",
     componentId: "ui.card",
-    operations: [{ name: "adr.list", kind: "query" }],
+    operations: [],
     invoke: () => Promise.resolve({}),
     signal: new AbortController().signal,
     renderBlock: () => document.createElement("div"),
@@ -43,7 +44,8 @@ function makeContext(withInline: boolean, props?: Record<string, unknown>): UiCo
     hasReactComponent: (id) => Object.hasOwn(registry, id),
     component: ((id: string) => {
       const comp = registry[id];
-      return (p: Record<string, unknown>) => (comp ? comp({ context: ctx, props: p as UiInlineContentProps }) : null);
+      return (p: Record<string, unknown>) =>
+        comp ? comp({ context: ctx, props: p as UiInlineContentProps } as never) : null;
     }) as UiComponentContext["component"],
     ...(props ? { props } : {}),
   };

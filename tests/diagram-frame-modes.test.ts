@@ -5,7 +5,7 @@ import type { UiButtonProps, UiComponentContext, UiReactComponent } from "../pac
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import { sanitizeDiagram } from "../plugins/renderer/mermaid/src/browser.ts";
-import DiagramFrame from "../plugins/ui/diagram-frame/src/browser.tsx";
+import DiagramFrame, { computeFitMaxHeight } from "../plugins/ui/diagram-frame/src/browser.tsx";
 import en from "../plugins/ui/diagram-frame/locales/en.json";
 import ru from "../plugins/ui/diagram-frame/locales/ru.json";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -89,7 +89,7 @@ function assertMode(host: Element, mode: "actual" | "fit", readout: string, pres
   const expectedWidth =
     mode === "fit" ? "[--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))]" : "[--diagram-svg-max-width:none]";
   const expectedHeight =
-    mode === "fit" ? "[--diagram-svg-max-height:min(calc(72vh_-_4rem)," : "[--diagram-svg-max-height:none]";
+    mode === "fit" ? "[--diagram-svg-max-height:min(var(--diagram-fit-max-h,72vh)," : "[--diagram-svg-max-height:none]";
   assert.ok(box.firstElementChild?.className.includes(expectedWidth));
   assert.ok(box.firstElementChild?.className.includes(expectedHeight));
 }
@@ -174,6 +174,30 @@ void describe("diagram-frame fit vs actual size modes", () => {
       assertMode(host, "actual", "32%", null);
     } finally {
       host.remove();
+    }
+  });
+});
+
+void describe("diagram-frame dynamic fit height", () => {
+  void it("computes fit max height from actual box height and non-SVG chrome taller than 4rem", () => {
+    const box = document.body.appendChild(document.createElement("div"));
+    try {
+      box.style.maxHeight = "600px";
+      box.style.boxSizing = "border-box";
+      box.style.borderTopWidth = "2px";
+      box.style.borderBottomWidth = "2px";
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.getBoundingClientRect = () => ({ height: 560 }) as DOMRect;
+      const details = document.createElement("details");
+      box.append(svg, details);
+      Object.defineProperty(box, "scrollHeight", { value: 650, configurable: true });
+      // chrome = 650 - 560 = 90px (> 4rem), border = 4px -> available = 600 - 4 - 90 = 506px
+      assert.equal(computeFitMaxHeight(box), 506);
+
+      details.open = true;
+      assert.equal(computeFitMaxHeight(box), null);
+    } finally {
+      box.remove();
     }
   });
 });

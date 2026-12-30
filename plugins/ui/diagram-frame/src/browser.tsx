@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { cn } from "@madarch/contract-ui";
 import type * as Ui from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -126,6 +126,64 @@ function ZoomToolbar({
   );
 }
 
+function px(value: string): number {
+  const n = Number.parseFloat(value);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** Compute the max SVG height that keeps both the diagram and its non-SVG chrome inside `box`. */
+export function computeFitMaxHeight(box: HTMLElement): number | null {
+  const svg = box.querySelector<SVGSVGElement>("svg");
+  if (!svg || box.querySelector("details[open]")) return null;
+  const style = getComputedStyle(box);
+  const maxH = px(style.maxHeight);
+  const boxHeight = maxH > 0 ? maxH : box.clientHeight;
+  if (!(boxHeight > 0)) return null;
+  const border =
+    maxH > 0 && style.boxSizing === "border-box" ? px(style.borderTopWidth) + px(style.borderBottomWidth) : 0;
+  const chrome = Math.max(0, box.scrollHeight - svg.getBoundingClientRect().height);
+  const available = Math.floor(boxHeight - border - chrome);
+  return available > 0 ? available : null;
+}
+
+function observeFit(box: HTMLDivElement, update: () => void): () => void {
+  const observer = typeof MutationObserver === "function" ? new MutationObserver(update) : undefined;
+  observer?.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
+  const resize = typeof ResizeObserver === "function" ? new ResizeObserver(update) : undefined;
+  resize?.observe(box);
+  window.addEventListener("resize", update);
+  return () => {
+    observer?.disconnect();
+    resize?.disconnect();
+    window.removeEventListener("resize", update);
+  };
+}
+
+function useFitMaxHeight(
+  boxRef: RefObject<HTMLDivElement | null>,
+  contentRef: RefObject<HTMLDivElement | null>,
+  enabled: boolean,
+  source: string,
+): void {
+  useEffect(() => {
+    const box = boxRef.current;
+    const content = contentRef.current;
+    if (!box || !content || !enabled) {
+      content?.style.removeProperty("--diagram-fit-max-h");
+      return;
+    }
+    const update = () => {
+      const next = computeFitMaxHeight(box);
+      const value = next !== null ? `${String(next)}px` : "";
+      if (value && content.style.getPropertyValue("--diagram-fit-max-h") !== value) {
+        content.style.setProperty("--diagram-fit-max-h", value);
+      }
+    };
+    update();
+    return observeFit(box, update);
+  }, [boxRef, contentRef, enabled, source]);
+}
+
 function ZoomPane({
   context,
   format,
@@ -135,16 +193,18 @@ function ZoomPane({
   const ReadingContent = context.component<Ui.UiReadingContentProps>("ui.reading-content");
   const [state, setState] = useState<ZoomState>(INITIAL);
   const boxRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  useFitMaxHeight(boxRef, contentRef, state.mode === "fit", source);
   const [, zoomClass] = ZOOM[state.step] ?? ZOOM[NORMAL];
   const contentClass =
     state.mode === "fit"
-      ? "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(calc(72vh_-_4rem),var(--diagram-nat-h,72vh))]"
+      ? "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(var(--diagram-fit-max-h,72vh),var(--diagram-nat-h,72vh))]"
       : cn(zoomClass, "w-max! min-w-full [--diagram-svg-max-width:none] [--diagram-svg-max-height:none]");
   return (
     <div className="min-w-0">
       <ZoomToolbar context={context} state={state} setState={setState} boxRef={boxRef} />
       <div ref={boxRef} className="dg-zoom-box max-h-[72vh] overflow-auto" data-diagram-mode={state.mode}>
-        <div className={contentClass}>
+        <div ref={contentRef} className={contentClass}>
           <ReadingContent format={format} source={source} onActivate={onActivate} />
         </div>
       </div>
