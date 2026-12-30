@@ -495,7 +495,11 @@ function MobileDefaultLayout(p: MobileContentProps): ReactElement {
     <>
       <MobileRowTop {...p} statusColumn={statusColumn} />
       <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
-      <MobileRowMeta {...p} secondary={middleCols} />
+      {p.presentation.mobileLabeledRows ? (
+        <MobileRowLabeledMeta {...p} cols={middleCols} />
+      ) : (
+        <MobileRowMeta {...p} secondary={middleCols} />
+      )}
       {keyCol ? <MobileBodyKeyFooter {...p} keyCol={keyCol} rest={footerCols} /> : null}
     </>
   );
