@@ -14,8 +14,9 @@ const INIT = {
   securityLevel: "strict",
   htmlLabels: false,
   suppressErrorRendering: true,
-  flowchart: { wrappingWidth: 260 },
-  er: { minEntityWidth: 140 },
+  flowchart: { wrappingWidth: 200 },
+  er: { minEntityWidth: 140, fontSize: 13 },
+  themeVariables: { fontSize: "14px" },
 } as const;
 const el = (t: "pre" | "summary" | "p", c: string) => Object.assign(document.createElement(t), { textContent: c });
 function applyNaturalSize(safe: DocumentFragment): void {

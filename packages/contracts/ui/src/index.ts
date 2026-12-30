@@ -112,6 +112,8 @@ export type {
   UiSkeletonProps,
   UiEventsProps,
   UiDiagramFrameProps,
+  UiDiagramRelationGroup,
+  UiDiagramRelationGroupTarget,
   UiDisclosureProps,
   UiReadingContentProps,
   UiButtonSize,
