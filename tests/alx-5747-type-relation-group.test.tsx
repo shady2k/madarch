@@ -1,3 +1,4 @@
+import { catalogRelation as rel } from "../test-support/catalog-relation.ts";
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
@@ -75,9 +76,10 @@ test("relationTarget collects all targets from schema.relations.endpoints and gr
       prefix: "acceptance-criterion",
       label: "Критерий приёмки",
       typeLabels: TARGET_LABELS,
-      schema: { relations: { endpoints: { verifies: [["acceptance-criterion"], VERIFIABLE_TARGETS] } } },
       fields: [],
-      relations: [{ id: "verifies", direction: "forward", label: "Проверяет", targetTypes: [] }],
+      relations: VERIFIABLE_TARGETS.map((target) =>
+        rel("acceptance-criterion", "verifies", "forward", target, "Проверяет"),
+      ),
     });
 
     expect(engines.map((e) => e.id)).toEqual(["likec4", "mermaid", "archify"]);
@@ -97,9 +99,10 @@ test("central entity with non-empty fields keeps viewport visible and avoids dup
       prefix: "acceptance-criterion",
       label: "Критерий приёмки",
       typeLabels: TARGET_LABELS,
-      schema: { relations: { endpoints: { verifies: [["acceptance-criterion"], VERIFIABLE_TARGETS] } } },
       fields: [{ name: "statement", label: "Формулировка", kind: "Текст" }],
-      relations: [{ id: "verifies", direction: "forward", label: "Проверяет", targetTypes: [] }],
+      relations: VERIFIABLE_TARGETS.map((target) =>
+        rel("acceptance-criterion", "verifies", "forward", target, "Проверяет"),
+      ),
     });
     for (const engine of engines) {
       expect(engine.replaceViewport).toBe(false);
@@ -126,9 +129,8 @@ test("related entity fields are rendered in both Archify attributes and Mermaid 
       label: "Критерий приёмки",
       typeLabels: TARGET_LABELS,
       typeFields: new Map([["test-case", TEST_CASE_FIELDS]]),
-      schema: { relations: { endpoints: { checks: [["test-case"], ["acceptance-criterion"]] } } },
       fields: [{ name: "statement", label: "Формулировка", kind: "Текст" }],
-      relations: [{ id: "checks", direction: "inverse", label: "Проверяется", targetTypes: [] }],
+      relations: [rel("acceptance-criterion", "checks", "inverse", "test-case", "Проверяется")],
     });
     const mermaid = engines.find((e) => e.id === "mermaid");
     expect(mermaid?.source).toContain("`Текст` `Код`");
@@ -158,18 +160,11 @@ test("Archify preserves both directions when opposite edges connect the same tar
       prefix: "requirement",
       label: "Требование",
       typeLabels: TARGET_LABELS,
-      schema: {
-        directedRelations: {
-          outgoing: [{ relation: "refines", from: "requirement", to: "task" }],
-          inverse: [{ relation: "implements", from: "task", to: "requirement" }],
-          labels: {
-            [JSON.stringify(["forward", "refines", "requirement", "task"])]: "Уточняет",
-            [JSON.stringify(["inverse", "implements", "task", "requirement"])]: "Реализует",
-          },
-        },
-      },
       fields: [{ name: "statement", label: "Формулировка", kind: "Текст" }],
-      relations: [],
+      relations: [
+        rel("requirement", "refines", "forward", "task", "Уточняет"),
+        rel("requirement", "implements", "inverse", "task", "Реализует"),
+      ],
     });
     const archify = engines.find((e) => e.id === "archify");
     const doc = JSON.parse(archify?.source ?? "{}") as {
@@ -189,36 +184,22 @@ test("Archify preserves both directions when opposite edges connect the same tar
   }
 });
 
-test("Mermaid excludes only the exact matching DAG edge and keeps other edges with the same relation id", () => {
+test("Mermaid styles only the required triple and keeps other edges with the same predicate", () => {
   withRuLocale(() => {
     const source = buildSchemaDiagram({
       prefix: "service",
       label: "Сервис",
       typeLabels: TARGET_LABELS,
-      schema: {
-        dag: {
-          dependencies: [{ relationType: "depends-on", targets: ["component"], requiredForFillOnly: false }],
-        },
-        directedRelations: {
-          outgoing: [{ relation: "depends-on", from: "service", to: "component" }],
-          inverse: [
-            { relation: "depends-on", from: "component", to: "service" },
-            { relation: "depends-on", from: "module", to: "service" },
-          ],
-          labels: {
-            [JSON.stringify(["forward", "depends-on", "service", "component"])]: "Зависит от компонента",
-            [JSON.stringify(["inverse", "depends-on", "component", "service"])]: "Нужен сервису",
-            [JSON.stringify(["inverse", "depends-on", "module", "service"])]: "Зависимость модуля",
-          },
-        },
-      },
       fields: [],
-      relations: [{ id: "depends-on", direction: "inverse", label: "Зависимость DAG", targetTypes: [] }],
+      relations: [
+        rel("service", "depends-on", "forward", "component", "Зависит от компонента", "Компонент", { required: true }),
+        rel("service", "depends-on", "inverse", "component", "Нужен сервису"),
+        rel("service", "depends-on", "inverse", "module", "Зависимость модуля"),
+      ],
     });
-    expect(source).toContain('component ||--o{ service : "Зависимость DAG"');
-    expect(source).toContain('service o|..o{ component : "Зависит от компонента"');
+    expect(source).toContain('service ||--o{ component : "Зависит от компонента"');
+    expect(source).toContain('component o|..o{ service : "Нужен сервису"');
     expect(source).toContain('module o|..o{ service : "Зависимость модуля"');
-    expect(source).not.toContain('component o|..o{ service : "Нужен сервису"');
   });
 });
 
@@ -228,20 +209,13 @@ test("mixed schema excludes non-leaf targets from grouping", () => {
       prefix: "acceptance-criterion",
       label: "Критерий приёмки",
       typeLabels: TARGET_LABELS,
-      schema: {
-        relations: {
-          endpoints: {
-            verifies: [["acceptance-criterion"], ["requirement", "use-case", "rule", "statement"]],
-            checks: [["test-case"], ["acceptance-criterion"]],
-            touches: [["acceptance-criterion"], ["requirement"]],
-          },
-        },
-      },
       fields: [],
       relations: [
-        { id: "verifies", direction: "forward", label: "Проверяет", targetTypes: [] },
-        { id: "checks", direction: "inverse", label: "Проверяется", targetTypes: [] },
-        { id: "touches", direction: "forward", label: "Затрагивает", targetTypes: [] },
+        ...["requirement", "use-case", "rule", "statement"].map((target) =>
+          rel("acceptance-criterion", "verifies", "forward", target, "Проверяет"),
+        ),
+        rel("acceptance-criterion", "checks", "inverse", "test-case", "Проверяется"),
+        rel("acceptance-criterion", "touches", "forward", "requirement", "Затрагивает"),
       ],
     });
     for (const engine of engines) {
@@ -257,18 +231,12 @@ test("mixed schema renders group only once by omitting it from viewportSource wh
       prefix: "acceptance-criterion",
       label: "Критерий приёмки",
       typeLabels: TARGET_LABELS,
-      schema: {
-        relations: {
-          endpoints: {
-            verifies: [["acceptance-criterion"], ["requirement", "use-case", "rule", "statement"]],
-            checks: [["test-case"], ["acceptance-criterion"]],
-          },
-        },
-      },
       fields: [],
       relations: [
-        { id: "verifies", direction: "forward", label: "Проверяет", targetTypes: [] },
-        { id: "checks", direction: "inverse", label: "Проверяется", targetTypes: [] },
+        ...["requirement", "use-case", "rule", "statement"].map((target) =>
+          rel("acceptance-criterion", "verifies", "forward", target, "Проверяет"),
+        ),
+        rel("acceptance-criterion", "checks", "inverse", "test-case", "Проверяется"),
       ],
     });
     for (const engine of engines) {
@@ -297,9 +265,10 @@ test("Archify ERD handles 18 distinct targets to a 0-field hub across top and bo
       prefix: "hub",
       label: "Центр",
       typeLabels,
-      schema: { directedRelations: { outgoing, inverse: [], labels } },
       fields: [],
-      relations: [],
+      relations: outgoing.map(({ relation, from, to }) =>
+        rel(from, relation, "forward", to, labels[JSON.stringify(["forward", relation, from, to])] ?? relation),
+      ),
     });
     const archify = engines.find((e) => e.id === "archify");
     const rendered = await renderArchifyDocument(JSON.parse(archify?.source ?? "{}") as Record<string, unknown>);

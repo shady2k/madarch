@@ -7,7 +7,6 @@ import {
   schemaPresentation,
   hashHref,
   record,
-  resolveRelationLabel,
   type UiComponentContext,
 } from "@madarch/contract-ui";
 import { catalogFieldLabel, catalogFieldPurpose } from "./field-labels.ts";
@@ -24,14 +23,12 @@ import { navigation, placement, type CatalogBindings } from "./bindings.ts";
 
 import {
   ownerPresentation,
-  parseRelations,
+  catalogRelations,
   relationSources,
   stringItems,
   translate,
   type OpDesc,
-  type Presentation,
   type CatalogRelation,
-  type RelationTypeIndex,
 } from "./presentation.ts";
 
 export type { FieldEntry };
@@ -212,23 +209,13 @@ function schemaDiagramMeta(
   schema: Record<string, unknown> | undefined,
   fields: readonly FieldEntry[],
   relations: readonly CatalogRelation[],
-  relationIndex: ReturnType<typeof indexCatalogEndpoints>,
 ) {
-  if (!schema) return { schemaDiagram: "" };
-  const directedRelations = {
-    outgoing: relationIndex.outgoing.get(prefix) ?? [],
-    inverse: relationIndex.inverse.get(prefix) ?? [],
-    labels: Object.fromEntries(relationIndex.labels),
-  };
+  if (!schema && relations.length === 0) return { schemaDiagram: "" };
   const input = {
     prefix,
     label,
     typeLabels,
     typeFields,
-    schema: {
-      ...schema,
-      ...(schema.directedRelations || directedRelations.inverse.length ? { directedRelations } : {}),
-    },
     fields,
     relations,
   };
@@ -239,48 +226,9 @@ function schemaDiagramMeta(
   };
 }
 
-function addRelationPrefix(map: Map<string, Set<string>>, relId: string, prefix: string): void {
-  const existing = map.get(relId) ?? new Set<string>();
-  existing.add(prefix);
-  map.set(relId, existing);
-}
-
-function indexSchemaRelations(
-  schema: Record<string, unknown> | undefined,
-  prefix: string,
-  outByRel: Map<string, Set<string>>,
-  inByRel: Map<string, Set<string>>,
-): void {
-  const rel = record(schema?.relations) ?? record(schema?.relationRules) ?? {};
-  for (const relId of stringItems(rel.out)) addRelationPrefix(outByRel, relId, prefix);
-  for (const relId of stringItems(rel.in)) addRelationPrefix(inByRel, relId, prefix);
-}
-
 function opEntryLabel(op: OpDesc, prefix: string): string {
   const presentation = ownerPresentation(op);
   return translate(presentation, "menu", translate(presentation, "label", op.collection?.label ?? prefix));
-}
-
-function buildRelationTypeIndex(
-  ops: readonly OpDesc[],
-  schemas: readonly (Record<string, unknown> | undefined)[],
-  extraTypeLabels?: ReadonlyMap<string, string>,
-): RelationTypeIndex {
-  const labels = new Map<string, string>(extraTypeLabels);
-  const outByRel = new Map<string, Set<string>>();
-  const inByRel = new Map<string, Set<string>>();
-  for (let i = 0; i < ops.length; i += 1) {
-    const op = ops[i];
-    if (!op) continue;
-    const prefix = op.name.slice(0, -5);
-    labels.set(prefix, opEntryLabel(op, prefix));
-    indexSchemaRelations(schemas[i], prefix, outByRel, inByRel);
-  }
-  return {
-    labels,
-    outByRel: new Map([...outByRel.entries()].map(([k, v]) => [k, [...v]])),
-    inByRel: new Map([...inByRel.entries()].map(([k, v]) => [k, [...v]])),
-  };
 }
 
 const EXTRA_RELATED_FIELDS_LIMIT = 4;
@@ -316,17 +264,15 @@ function toEntry(
   count: number | undefined,
   schema: Record<string, unknown> | undefined,
   config: CatalogBindings,
-  sources: ReadonlyMap<string, Presentation | undefined>,
   queryHref: string | undefined,
-  typeIndex: RelationTypeIndex,
+  typeLabels: ReadonlyMap<string, string>,
+  relations: readonly CatalogRelation[],
   typeFields: ReadonlyMap<string, readonly FieldEntry[]>,
-  relationIndex: ReturnType<typeof indexCatalogEndpoints>,
 ): CatalogEntry {
   const prefix = op.name.slice(0, -5);
   const presentation = ownerPresentation(op);
   const label = translate(presentation, "menu", translate(presentation, "label", op.collection?.label ?? prefix));
   const fields = schema ? parseFields(schema, op) : [];
-  const relations = schema ? parseRelations(schema, sources, config.presentation, op.owner, prefix, typeIndex) : [];
   const endpoints = schema ? parseEndpoints(schema, relations) : [];
   return {
     pluginId: op.owner,
@@ -343,99 +289,8 @@ function toEntry(
     fields,
     relations,
     endpoints,
-    ...schemaDiagramMeta(prefix, label, typeIndex.labels, typeFields, schema, fields, relations, relationIndex),
+    ...schemaDiagramMeta(prefix, label, typeLabels, typeFields, schema, fields, relations),
   };
-}
-
-function translateDiagramLabel(source: Presentation, key: string): string | undefined {
-  return lookupLabel(source.namespace, source.locales, key);
-}
-
-function diagramRelationLabel(
-  id: string,
-  direction: "forward" | "inverse",
-  endpoints: readonly [string, string],
-  sources: ReadonlyMap<string, Presentation | undefined>,
-  preset?: Presentation,
-): string {
-  const owners = direction === "forward" ? endpoints : [endpoints[1], endpoints[0]];
-  for (const owner of owners) {
-    const label = resolveRelationLabel(id, translateDiagramLabel, {
-      direction,
-      endpoints,
-      owner,
-      sources,
-      preset,
-      missing: () => "",
-    });
-    if (label) return label;
-  }
-  return "";
-}
-
-function indexCatalogEndpoints(
-  active: ReadonlySet<string>,
-  schemas: readonly (Record<string, unknown> | undefined)[],
-  sources: ReadonlyMap<string, Presentation | undefined>,
-  preset: Presentation | undefined,
-) {
-  const outgoing = new Map<string, Record<string, unknown>[]>();
-  const inverse = new Map<string, Record<string, unknown>[]>();
-  for (const schema of schemas) {
-    if (!schema) continue;
-    const directed = record(schema.directedRelations);
-    if (!directed) continue;
-    for (const side of ["outgoing", "inverse"] as const) {
-      const edges = directed[side];
-      if (Array.isArray(edges)) indexDirectedEdges(edges as unknown[], active, outgoing, inverse);
-    }
-  }
-  return { outgoing, inverse, labels: indexDiagramLabels([...outgoing.values()].flat(), sources, preset) };
-}
-
-function indexDiagramLabels(
-  edges: readonly Record<string, unknown>[],
-  sources: ReadonlyMap<string, Presentation | undefined>,
-  preset?: Presentation,
-): ReadonlyMap<string, string> {
-  const labels = new Map<string, string>();
-  for (const { relation, from, to } of edges) {
-    if (typeof relation !== "string" || typeof from !== "string" || typeof to !== "string") continue;
-    for (const direction of ["forward", "inverse"] as const) {
-      const label = diagramRelationLabel(relation, direction, [from, to], sources, preset);
-      if (label) labels.set(JSON.stringify([direction, relation, from, to]), label);
-    }
-  }
-  return labels;
-}
-
-function indexDirectedEdges(
-  edges: readonly unknown[],
-  active: ReadonlySet<string>,
-  outgoing: Map<string, Record<string, unknown>[]>,
-  inverse: Map<string, Record<string, unknown>[]>,
-): void {
-  for (const raw of edges) {
-    const edge = record(raw);
-    if (!edge || typeof edge.from !== "string" || typeof edge.to !== "string") continue;
-    if (!active.has(edge.from) || !active.has(edge.to)) continue;
-    appendDirectedEdge(outgoing, edge.from, edge);
-    appendDirectedEdge(inverse, edge.to, edge);
-  }
-}
-
-function appendDirectedEdge(
-  index: Map<string, Record<string, unknown>[]>,
-  prefix: string,
-  edge: Record<string, unknown>,
-): void {
-  const edges = index.get(prefix) ?? [];
-  const duplicate = edges.findIndex(
-    ({ from, relation, to }) => from === edge.from && relation === edge.relation && to === edge.to,
-  );
-  if (duplicate < 0) edges.push(edge);
-  else if (edge.labels && !edges[duplicate]?.labels) edges[duplicate] = { ...edges[duplicate], labels: edge.labels };
-  index.set(prefix, edges);
 }
 
 export async function loadCatalogEntries(
@@ -453,25 +308,24 @@ export async function loadCatalogEntries(
     loadQueryHrefs(context.operations, context.invoke, context.signal),
     Promise.all(ops.map((op) => fetchSchema(context, op))),
   ]);
-  const typeIndex = buildRelationTypeIndex(ops, schemas, extraTypeLabels);
+  const typeLabels = new Map(extraTypeLabels);
+  const schemasByPrefix = new Map(ops.map((op, index) => [op.name.slice(0, -5), schemas[index]]));
+  for (const op of ops) {
+    const prefix = op.name.slice(0, -5);
+    typeLabels.set(prefix, opEntryLabel(op, prefix));
+  }
   const typeFields = buildTypeFieldsIndex(ops, schemas);
-  const relationIndex = indexCatalogEndpoints(
-    new Set(ops.map(({ owner }) => owner)),
-    schemas,
-    sources,
-    config.presentation,
-  );
+  const relations = catalogRelations(schemasByPrefix, typeLabels, sources, config.presentation);
   const items = ops.map((op, index) =>
     toEntry(
       op,
       counts.get(op.name),
       schemas[index],
       config,
-      sources,
       queryHrefs.get(op.name),
-      typeIndex,
+      typeLabels,
+      relations.get(op.name.slice(0, -5)) ?? [],
       typeFields,
-      relationIndex,
     ),
   );
   return items.sort((a, b) => a.areaOrder - b.areaOrder || a.label.localeCompare(b.label));

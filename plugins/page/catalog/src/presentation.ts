@@ -1,4 +1,4 @@
-import { lookupLabel, missingLabel } from "@madarch/contract-i18n";
+import { localization, lookupLabel } from "@madarch/contract-i18n";
 import {
   ownerPresentation,
   record,
@@ -11,18 +11,16 @@ import {
 export type OpDesc = UiComponentContext["operations"][number];
 export type Presentation = UiPresentation;
 export { ownerPresentation, relationSources };
-export type RelationRole = "required" | "managed" | "key-only";
-export interface CatalogRelationTarget {
-  readonly prefix: string;
-  readonly label: string;
-}
 export interface CatalogRelation {
   readonly id: string;
+  readonly from: string;
+  readonly to: string;
   readonly label: string;
   readonly direction: "forward" | "inverse";
-  readonly role?: RelationRole;
-  readonly targetTypes?: readonly string[];
-  readonly targets?: readonly CatalogRelationTarget[];
+  readonly target: { readonly prefix: string; readonly label: string };
+  readonly required: boolean;
+  readonly managed: boolean;
+  readonly keyOnly: boolean;
 }
 
 export interface CatalogRelationGroup {
@@ -42,156 +40,130 @@ export function translate(source: UiPresentation | undefined, key: string, fallb
   return (source ? lookup(source, key) : undefined) ?? fallback;
 }
 
-function relationRole(
-  id: string,
-  direction: "forward" | "inverse",
-  required: ReadonlySet<string>,
-  managed: ReadonlySet<string>,
-  keyOnly: ReadonlySet<string>,
-): RelationRole | undefined {
-  if (managed.has(id)) return "managed";
-  if (keyOnly.has(id)) return "key-only";
-  if (direction === "forward" && required.has(id)) return "required";
-  return undefined;
+interface RelationTriple {
+  readonly from: string;
+  readonly relation: string;
+  readonly to: string;
+  readonly labels?: unknown;
 }
 
-function kindPrefix(raw: string): string {
-  const parts = raw.split(".");
-  return parts[parts.length - 1] || raw;
+function readTriples(value: unknown): readonly RelationTriple[] {
+  if (!Array.isArray(value)) return [];
+  return (value as unknown[]).flatMap((value) => {
+    const edge = record(value);
+    return edge && typeof edge.from === "string" && typeof edge.to === "string" && typeof edge.relation === "string"
+      ? [{ from: edge.from, to: edge.to, relation: edge.relation, labels: edge.labels }]
+      : [];
+  });
 }
 
-function explicitTargetPrefixes(
-  raw: Record<string, unknown>,
-  selfPrefix: string | undefined,
-  relId: string,
-  direction: "forward" | "inverse",
-): string[] {
-  const found = new Set<string>();
-  const keyEdge = record(raw.keyEdge);
-  if (keyEdge && keyEdge.relationType === relId && typeof keyEdge.target === "string") {
-    found.add(kindPrefix(keyEdge.target));
-  }
-  const rel = record(raw.relations) ?? record(raw.relationRules) ?? {};
-  const requiredEntry = record(record(rel.required)?.[relId]);
-  if (requiredEntry) {
-    if (typeof requiredEntry.target === "string") found.add(kindPrefix(requiredEntry.target));
-    for (const target of stringItems(requiredEntry.target)) found.add(kindPrefix(target));
-  }
-  const endpointPair = record(rel.endpoints)?.[relId];
-  if (Array.isArray(endpointPair)) {
-    const fromList = stringItems(endpointPair[0]).map(kindPrefix);
-    const toList = stringItems(endpointPair[1]).map(kindPrefix);
-    const primary = direction === "forward" ? toList : fromList;
-    const secondary = direction === "forward" ? fromList : toList;
-    const candidates =
-      selfPrefix && primary.every((item) => item === selfPrefix) && secondary.some((item) => item !== selfPrefix)
-        ? secondary
-        : primary;
-    for (const item of candidates) found.add(item);
-  }
-  return [...found];
+function permitsTriple(edge: RelationTriple, schema: Record<string, unknown> | undefined): boolean {
+  const rules = record(schema?.relations);
+  const exact = Array.isArray(rules?.exact) ? (rules.exact as unknown[]).map(record) : [];
+  const allowed = exact.filter((item) => item?.relation === edge.relation);
+  return allowed.length === 0 || allowed.some((item) => item?.to === edge.to);
 }
 
-export interface RelationTypeIndex {
-  readonly labels: ReadonlyMap<string, string>;
-  readonly outByRel: ReadonlyMap<string, readonly string[]>;
-  readonly inByRel: ReadonlyMap<string, readonly string[]>;
+function matchingKey(schema: Record<string, unknown> | undefined, id: string, peer: string, side: string) {
+  const key = record(schema?.keyEdge);
+  return key?.relationType === id && key.target === peer && key.side === side ? key : undefined;
 }
 
-function mapPrefixesToTargets(
-  prefixes: readonly string[],
-  typeIndex: RelationTypeIndex,
-): readonly CatalogRelationTarget[] {
-  const seen = new Set<string>();
-  const out: CatalogRelationTarget[] = [];
-  for (const prefix of prefixes) {
-    const label = typeIndex.labels.get(prefix);
-    if (!label || seen.has(prefix)) continue;
-    seen.add(prefix);
-    out.push({ prefix, label });
-  }
-  return out;
+function isRequiredTarget(rules: Record<string, unknown> | undefined, id: string, to: string): boolean {
+  const targets = record(record(rules?.required)?.[id])?.target;
+  return targets === to || stringItems(targets).includes(to);
 }
 
-function resolveRelationTargets(
-  raw: Record<string, unknown>,
-  selfPrefix: string | undefined,
-  relId: string,
-  direction: "forward" | "inverse",
-  typeIndex: RelationTypeIndex | undefined,
-): readonly CatalogRelationTarget[] | undefined {
-  if (!typeIndex) return undefined;
-  const explicit = mapPrefixesToTargets(explicitTargetPrefixes(raw, selfPrefix, relId, direction), typeIndex);
-  if (explicit.length > 0) return explicit;
-  const oppositeMap = direction === "forward" ? typeIndex.inByRel : typeIndex.outByRel;
-  const inferred = mapPrefixesToTargets(
-    (oppositeMap.get(relId) ?? []).filter((prefix) => prefix !== selfPrefix),
-    typeIndex,
-  );
-  return inferred.length > 0 ? inferred : undefined;
+function keyRequired(key: Record<string, unknown> | undefined): boolean {
+  return key !== undefined && key.optional !== true;
 }
 
-export function parseRelations(
-  raw: Record<string, unknown>,
+function relationFlags(
+  edge: RelationTriple,
+  direction: CatalogRelation["direction"],
+  schemas: ReadonlyMap<string, Record<string, unknown> | undefined>,
+) {
+  const source = schemas.get(edge.from);
+  const target = schemas.get(edge.to);
+  const sourceRules = record(source?.relations);
+  const ownRules = direction === "forward" ? sourceRules : record(target?.relations);
+  const sourceKey = matchingKey(source, edge.relation, edge.to, "from");
+  const targetKey = matchingKey(target, edge.relation, edge.from, "to");
+  return {
+    required: keyRequired(sourceKey) || keyRequired(targetKey) || isRequiredTarget(sourceRules, edge.relation, edge.to),
+    managed: stringItems(ownRules?.managed).includes(edge.relation),
+    keyOnly: stringItems(ownRules?.keyOnly).includes(edge.relation),
+  };
+}
+
+function relationLabel(
+  edge: RelationTriple,
+  direction: CatalogRelation["direction"],
   sources: ReadonlyMap<string, UiPresentation | undefined>,
   preset?: UiPresentation,
-  owner?: string,
-  selfPrefix?: string,
-  typeIndex?: RelationTypeIndex,
-): readonly CatalogRelation[] {
-  const rel = record(raw.relations) ?? record(raw.relationRules) ?? {};
-  const keyEdge = record(raw.keyEdge);
-  const ownerRelId = keyEdge && typeof keyEdge.relationType === "string" ? keyEdge.relationType : undefined;
-  const required = new Set(Object.keys(record(rel.required) ?? {}));
-  if (ownerRelId) required.add(ownerRelId);
-  const managed = new Set(stringItems(rel.managed));
-  const keyOnly = new Set(stringItems(rel.keyOnly));
-  return (["out", "in"] as const).flatMap((side) => {
-    const direction = side === "out" ? "forward" : "inverse";
-    return [...new Set(stringItems(rel[side]))].map((id) => {
-      const role = relationRole(id, direction, required, managed, keyOnly);
-      const targets = resolveRelationTargets(raw, selfPrefix, id, direction, typeIndex);
-      const targetTypes = targets ? [...new Set(targets.map((target) => target.label))] : undefined;
-      return {
-        id,
-        direction,
-        ...(role ? { role } : {}),
-        ...(targetTypes ? { targetTypes } : {}),
-        ...(targets ? { targets } : {}),
-        label: resolveRelationLabel(id, lookup, {
-          direction,
-          sources,
-          missing: missingLabel,
-          ...(owner ? { owner } : {}),
-          ...(preset ? { preset } : {}),
-        }),
-      };
-    });
-  });
+): string {
+  const language = localization()?.language().split("-")[0] === "ru" ? "ru" : "en";
+  const labels = stringItems(record(edge.labels)?.[language]);
+  return (
+    labels[direction === "forward" ? 0 : 1] ??
+    resolveRelationLabel(edge.relation, lookup, {
+      direction,
+      endpoints: [edge.from, edge.to],
+      owner: direction === "forward" ? edge.from : edge.to,
+      sources,
+      ...(preset ? { preset } : {}),
+      missing: () => edge.relation,
+    })
+  );
 }
 
-function uniqueByLabel(items: readonly CatalogRelation[]): readonly CatalogRelation[] {
-  const seen = new Set<string>();
-  return items.filter((item) => {
-    const key = `${item.label}:${item.role ?? ""}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+function schemaTriples(schema: Record<string, unknown> | undefined): readonly RelationTriple[] {
+  const directed = record(schema?.directedRelations);
+  return [...readTriples(directed?.outgoing), ...readTriples(directed?.inverse)];
+}
+
+function selectTriples(schemas: ReadonlyMap<string, Record<string, unknown> | undefined>) {
+  const triples = new Map<string, RelationTriple>();
+  for (const edge of [...schemas.values()].flatMap(schemaTriples)) {
+    if (!schemas.has(edge.from) || !schemas.has(edge.to) || !permitsTriple(edge, schemas.get(edge.from))) continue;
+    const key = JSON.stringify([edge.from, edge.relation, edge.to]);
+    if (!triples.has(key) || edge.labels) triples.set(key, edge);
+  }
+  return triples.values();
+}
+
+export function catalogRelations(
+  schemas: ReadonlyMap<string, Record<string, unknown> | undefined>,
+  typeLabels: ReadonlyMap<string, string>,
+  sources: ReadonlyMap<string, UiPresentation | undefined>,
+  preset?: UiPresentation,
+): ReadonlyMap<string, readonly CatalogRelation[]> {
+  const byType = new Map<string, CatalogRelation[]>();
+  for (const edge of selectTriples(schemas)) {
+    for (const direction of ["forward", "inverse"] as const) {
+      const [self, peer] = direction === "forward" ? [edge.from, edge.to] : [edge.to, edge.from];
+      const label = typeLabels.get(peer);
+      if (label === undefined) continue;
+      const items = byType.get(self) ?? [];
+      items.push({
+        id: edge.relation,
+        from: edge.from,
+        to: edge.to,
+        direction,
+        target: { prefix: peer, label },
+        label: relationLabel(edge, direction, sources, preset),
+        ...relationFlags(edge, direction, schemas),
+      });
+      byType.set(self, items);
+    }
+  }
+  return byType;
 }
 
 export function groupRelations(relations: readonly CatalogRelation[]): readonly CatalogRelationGroup[] {
-  const isRequired = (rel: CatalogRelation) =>
-    rel.role === "required" || rel.role === "managed" || rel.role === "key-only";
   return [
-    { id: "required", items: uniqueByLabel(relations.filter(isRequired)) },
-    {
-      id: "outgoing",
-      items: uniqueByLabel(relations.filter((rel) => rel.direction === "forward" && !isRequired(rel))),
-    },
-    {
-      id: "incoming",
-      items: uniqueByLabel(relations.filter((rel) => rel.direction === "inverse" && !isRequired(rel))),
-    },
+    { id: "required", items: relations.filter((rel) => rel.required) },
+    { id: "outgoing", items: relations.filter((rel) => rel.direction === "forward" && !rel.required) },
+    { id: "incoming", items: relations.filter((rel) => rel.direction === "inverse" && !rel.required) },
   ];
 }

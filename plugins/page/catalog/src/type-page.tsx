@@ -64,13 +64,6 @@ function TypeMetadataRow({
   );
 }
 
-function relationRoleLabel(role: CatalogRelation["role"]): string | undefined {
-  if (role === "required") return t("relation-required");
-  if (role === "managed") return t("relation-managed");
-  if (role === "key-only") return t("relation-key-only");
-  return undefined;
-}
-
 function relationGroupTitle(id: "required" | "outgoing" | "incoming"): string {
   if (id === "required") return t("relations-required");
   if (id === "outgoing") return t("relations-outgoing");
@@ -81,29 +74,7 @@ interface RelationDisplayItem {
   readonly key: string;
   readonly label: string;
   readonly href?: string;
-  readonly roleLabel?: string;
-}
-
-function relationTargetsOf(rel: CatalogRelation): readonly { readonly prefix?: string; readonly label: string }[] {
-  if (rel.targets?.length) return rel.targets;
-  return (rel.targetTypes ?? []).map((label) => ({ label }));
-}
-
-function toRelationDisplayItem(
-  rel: CatalogRelation,
-  target: { readonly prefix?: string; readonly label: string },
-  roleLabel: string | undefined,
-  entriesByPrefix: ReadonlyMap<string, CatalogEntry> | undefined,
-  pages: UiComponentContext["pages"],
-): RelationDisplayItem {
-  const token = target.prefix ?? target.label;
-  const href = target.prefix ? catalogTypeHref(pages, entriesByPrefix?.get(target.prefix)) : undefined;
-  return {
-    key: `${rel.id}:${rel.direction}:${token}:${roleLabel ?? ""}`,
-    label: target.label,
-    ...(href ? { href } : {}),
-    ...(roleLabel ? { roleLabel } : {}),
-  };
+  readonly roleLabels: readonly string[];
 }
 
 function relationDisplayItems(
@@ -111,22 +82,23 @@ function relationDisplayItems(
   entriesByPrefix: ReadonlyMap<string, CatalogEntry> | undefined,
   pages: UiComponentContext["pages"],
 ): readonly RelationDisplayItem[] {
-  const seen = new Set<string>();
-  const out: RelationDisplayItem[] = [];
-  for (const rel of items) {
-    const roleLabel = relationRoleLabel(rel.role);
-    for (const target of relationTargetsOf(rel)) {
-      const dedupeKey = `${target.prefix ?? target.label}:${roleLabel ?? ""}`;
-      if (seen.has(dedupeKey)) continue;
-      seen.add(dedupeKey);
-      out.push(toRelationDisplayItem(rel, target, roleLabel, entriesByPrefix, pages));
-    }
-  }
-  return out;
+  return items.map((rel) => {
+    const href = catalogTypeHref(pages, entriesByPrefix?.get(rel.target.prefix));
+    return {
+      key: JSON.stringify([rel.from, rel.id, rel.to, rel.direction]),
+      label: `${rel.label} · ${rel.target.label}`,
+      ...(href ? { href } : {}),
+      roleLabels: [
+        ...(rel.required ? [t("relation-required")] : []),
+        ...(rel.managed ? [t("relation-managed")] : []),
+        ...(rel.keyOnly ? [t("relation-key-only")] : []),
+      ],
+    };
+  });
 }
 
 const RELATION_LINK_CLASS =
-  "min-w-0 max-w-full justify-start truncate text-left text-meta font-normal leading-[18px] !text-ink hover:!text-ink";
+  "min-w-0 max-w-full justify-start whitespace-normal break-words text-left text-meta font-normal leading-[18px] !text-ink hover:!text-ink";
 
 function RelationItemRow({
   context,
@@ -149,11 +121,15 @@ function RelationItemRow({
           {item.label}
         </Button>
       ) : (
-        <span className="min-w-0 truncate text-ink">{item.label}</span>
+        <span className="min-w-0 break-words text-ink">{item.label}</span>
       )}
-      {item.roleLabel ? (
-        <span className="shrink-0">
-          <Badge variant="neutral">{item.roleLabel}</Badge>
+      {item.roleLabels.length ? (
+        <span className="flex shrink-0 flex-wrap justify-end gap-1">
+          {item.roleLabels.map((label) => (
+            <Badge key={label} variant="neutral">
+              {label}
+            </Badge>
+          ))}
         </span>
       ) : null}
     </li>

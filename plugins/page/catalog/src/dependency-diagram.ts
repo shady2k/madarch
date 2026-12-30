@@ -15,10 +15,10 @@ const listOf = (v: unknown) =>
 
 export function parseEndpoints(
   schema: Record<string, unknown>,
-  relations: readonly CatalogRelation[],
+  relations: readonly Pick<CatalogRelation, "id" | "label" | "direction">[],
 ): readonly CatalogDependencyEndpoint[] {
   const raw = record(record(schema.relations)?.endpoints) ?? {};
-  const byId = new Map<string, CatalogRelation>();
+  const byId = new Map<string, (typeof relations)[number]>();
   for (const rel of relations) {
     const existing = byId.get(rel.id);
     if (!existing || (existing.direction === "inverse" && rel.direction === "forward")) {
