@@ -1,5 +1,13 @@
 import { t } from "./messages.ts";
-import { useEffect, useRef, useState, useSyncExternalStore, type AnchorHTMLAttributes, type ReactElement } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type AnchorHTMLAttributes,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import {
   cn,
   hashHref,
@@ -7,6 +15,7 @@ import {
   type UiButtonProps,
   objectHrefForOperation,
   type UiComponentContext,
+  type UiInlineContentProps,
   type UiInputProps,
   type UiReactComponentProps,
   type UiSearchProps,
@@ -46,19 +55,28 @@ export function SearchResultLink({
   );
 }
 
+function renderInlineText(context: UiComponentContext, value: string): ReactNode {
+  if (!context.hasReactComponent?.("ui.inline-content")) return value;
+  const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
+  return <InlineContent source={value} className="[font-size:inherit] [line-height:inherit] [color:inherit]" />;
+}
+
 type HitRowProps = {
+  readonly context: UiComponentContext;
   readonly hit: SearchHit;
   readonly active: boolean;
   readonly operations: UiComponentContext["operations"];
   readonly onSelect: () => void;
   readonly onHover: () => void;
 };
-function HitRow({ hit, active, operations, onSelect, onHover }: HitRowProps): ReactElement {
+function HitRow({ context, hit, active, operations, onSelect, onHover }: HitRowProps): ReactElement {
   const href = hitHref(hit, operations);
   const body = (
     <>
-      <span className="block [overflow-wrap:anywhere]">{hit.title}</span>
-      {hit.snippet ? <span className="block [overflow-wrap:anywhere] text-small text-muted">{hit.snippet}</span> : null}
+      <span className="block break-words">{renderInlineText(context, hit.title)}</span>
+      {hit.snippet ? (
+        <span className="block break-words text-small text-muted">{renderInlineText(context, hit.snippet)}</span>
+      ) : null}
     </>
   );
   return (
@@ -86,6 +104,7 @@ function HitRow({ hit, active, operations, onSelect, onHover }: HitRowProps): Re
 }
 
 type HitGroupProps = {
+  readonly context: UiComponentContext;
   readonly groupKey: string;
   readonly title: string;
   readonly items: readonly SearchHit[];
@@ -96,6 +115,7 @@ type HitGroupProps = {
   readonly onHover: (index: number) => void;
 };
 function HitGroup({
+  context,
   groupKey,
   title,
   items,
@@ -112,6 +132,7 @@ function HitGroup({
         {items.map((hit, idx) => (
           <HitRow
             key={`${hit.id ?? hit.title}-${String(idx)}`}
+            context={context}
             hit={hit}
             active={activeIndex === startIndex + idx}
             operations={operations}
@@ -157,6 +178,7 @@ function groupMatches(
 }
 
 type ResultsPanelProps = {
+  readonly context: UiComponentContext;
   readonly query: string;
   readonly matches: readonly SearchHit[];
   readonly activeIndex: number;
@@ -166,6 +188,7 @@ type ResultsPanelProps = {
   readonly onHover: (index: number) => void;
 };
 function ResultsPanel({
+  context,
   query,
   matches,
   activeIndex,
@@ -188,6 +211,7 @@ function ResultsPanel({
       {groupMatches(matches, operations).map((group) => (
         <HitGroup
           key={group.groupKey}
+          context={context}
           groupKey={group.groupKey}
           title={group.label}
           items={group.items}
@@ -410,6 +434,7 @@ function SearchDropdown({
       {search.open ? (
         <div className="ui-search-results" aria-live="polite">
           <ResultsPanel
+            context={context}
             query={search.query}
             matches={search.matches}
             activeIndex={search.active}

@@ -77,7 +77,9 @@ function matchMentionAt(text: string, from: number, state: MentionState, i: numb
 }
 
 const isBetterHit = (cand: MentionHit, best: MentionHit | undefined): boolean =>
-  !best || cand.index < best.index || (cand.index === best.index && cand.mention.surface.length > best.mention.surface.length);
+  !best ||
+  cand.index < best.index ||
+  (cand.index === best.index && cand.mention.surface.length > best.mention.surface.length);
 
 function pickMentionHit(text: string, from: number, state: MentionState): MentionHit | undefined {
   let best: MentionHit | undefined;
@@ -96,10 +98,24 @@ function advanceSurfaceCounts(text: string, state: MentionState): void {
   }
 }
 
-function pushMentionSegment(out: ReactNode[], text: string, cursor: number, hit: MentionHit, keyPrefix: string, state: MentionState) {
+function pushMentionSegment(
+  out: ReactNode[],
+  text: string,
+  cursor: number,
+  hit: MentionHit,
+  keyPrefix: string,
+  state: MentionState,
+) {
   if (hit.index > cursor) out.push(text.slice(cursor, hit.index));
   state.used.add(hit.mentionIndex);
-  out.push(renderMentionNode(state, hit.mention, hit.mention.surface, `${keyPrefix}:m:${String(hit.mentionIndex)}:${String(hit.index)}`));
+  out.push(
+    renderMentionNode(
+      state,
+      hit.mention,
+      hit.mention.surface,
+      `${keyPrefix}:m:${String(hit.mentionIndex)}:${String(hit.index)}`,
+    ),
+  );
   return hit.index + hit.mention.surface.length;
 }
 
@@ -129,16 +145,34 @@ function childNodes(token: MarkdownToken, key: string, state?: MentionState): Re
   return splitTextWithMentions(token.text ?? token.raw, key, state);
 }
 
+const TAG_BY_TYPE: Readonly<Record<string, { readonly tag: string; readonly className?: string }>> = {
+  strong: { tag: "strong", className: PART_CLASS.strong },
+  em: { tag: "em", className: PART_CLASS.em },
+  del: { tag: "del" },
+};
+
+function leafText(token: MarkdownToken): string | undefined {
+  if (token.type === "escape") return token.text ?? token.raw.slice(1);
+  if (token.type === "br") return " ";
+  if (token.type === "image") return token.text ?? "";
+  return undefined;
+}
+
 function renderToken(token: MarkdownToken, key: string, state?: MentionState): ReactNode {
+  const leaf = leafText(token);
+  if (leaf !== undefined) return leaf;
   if (token.type === "codespan") return createElement("code", { key, className: PART_CLASS.code }, token.text ?? "");
-  if (token.type === "strong")
-    return createElement("strong", { key, className: PART_CLASS.strong }, childNodes(token, key, state));
-  if (token.type === "em") return createElement("em", { key, className: PART_CLASS.em }, childNodes(token, key, state));
+  const spec = TAG_BY_TYPE[token.type];
+  if (spec) return createElement(spec.tag, { key, className: spec.className }, childNodes(token, key, state));
   return childNodes(token, key, state);
 }
 
+function stripLeadingHeading(source: string): string {
+  return source.replace(/^(?:#{1,6}\s+)/gm, "");
+}
+
 function inlineParts(source: string, state?: MentionState): ReactNode[] {
-  return tokenNodes(Lexer.lexInline(source, { gfm: false }), "inline", state);
+  return tokenNodes(Lexer.lexInline(stripLeadingHeading(source), { gfm: true }), "inline", state);
 }
 
 function hasTextSelection(): boolean {
@@ -240,7 +274,12 @@ function renderFragmentSpan(
         ev.stopPropagation();
         activate();
       },
-      onKeyDown: (ev: { key: string; target: EventTarget | null; preventDefault: () => void; stopPropagation: () => void }) => {
+      onKeyDown: (ev: {
+        key: string;
+        target: EventTarget | null;
+        preventDefault: () => void;
+        stopPropagation: () => void;
+      }) => {
         if (isInteractiveTarget(ev.target)) return;
         if (ev.key === "Enter" || ev.key === " ") {
           ev.preventDefault();
@@ -287,11 +326,7 @@ function contentOf(raw: UiInlineContentProps): string | undefined {
   return raw.source ?? raw.text;
 }
 
-function bodyOf(
-  raw: UiInlineContentProps,
-  content: string | undefined,
-  state?: MentionState,
-): ReactNode {
+function bodyOf(raw: UiInlineContentProps, content: string | undefined, state?: MentionState): ReactNode {
   if (raw.children != null) return raw.children as ReactNode;
   if (typeof content !== "string") return null;
   if (raw.onActivate) return interactiveInlineParts(content, state, raw.onActivate, raw.activeFragmentId);
@@ -334,7 +369,13 @@ export default function InlineContentComponent({
 }: UiReactComponentProps<UiInlineContentProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiInlineContentProps;
   const state = raw.mentions?.length
-    ? { context, mentions: raw.mentions, onMentionClick: raw.onMentionClick, counts: new Map(), used: new Set<number>() }
+    ? {
+        context,
+        mentions: raw.mentions,
+        onMentionClick: raw.onMentionClick,
+        counts: new Map(),
+        used: new Set<number>(),
+      }
     : undefined;
   const classes = cn("ui-inline-content", sizeClass(raw.size), raw.className);
   return createElement(tagOf(raw), { ...domProps(raw), className: classes }, bodyOf(raw, contentOf(raw), state));
