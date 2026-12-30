@@ -14,11 +14,13 @@ const BASE_CONTENT_CLASS =
 const CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[min(36rem,calc(100dvh-2rem))] w-[min(32rem,calc(100vw-2rem))]`;
 const WIDE_CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[min(48rem,calc(100dvh-2rem))] w-[min(44rem,calc(100vw-2rem))]`;
 const FULL_CONTENT_CLASS = `${BASE_CONTENT_CLASS} max-h-[calc(100dvh-2rem)] w-[min(92rem,calc(100vw-2rem))]`;
+const FULLSCREEN_CONTENT_CLASS =
+  "ui-dialog fixed inset-0 wiki-modal-layer flex h-dvh w-full flex-col overflow-hidden bg-[var(--surface-menu)] text-ink";
 const PICKER_CONTENT_CLASS = `${BASE_CONTENT_CLASS} sf-dialog`;
 const HEADER_CLASS =
-  "flex shrink-0 items-center justify-between gap-2 border-b border-line bg-[var(--surface-soft)] py-4 pl-5 pr-3";
+  "flex shrink-0 items-center justify-between gap-2 border-b border-line bg-[var(--surface-soft)] pl-5 pr-3";
 const BODY_CLASS = "min-h-0 flex-1 overflow-y-auto overscroll-contain text-small text-secondary";
-const BODY_INNER_CLASS = "flex min-w-0 flex-col gap-3 p-5";
+const BODY_INNER_CLASS = "flex min-w-0 flex-col gap-3";
 
 function rootProps(props: UiDialogProps) {
   return {
@@ -38,7 +40,7 @@ function DialogHeader({ context, props }: { readonly context: UiComponentContext
   const Icon = context.component<UiIconProps>("ui.icon");
   const close = closeButton(props);
   return (
-    <header data-slot="dialog-header" className={HEADER_CLASS}>
+    <header data-slot="dialog-header" className={cn(HEADER_CLASS, props.size === "fullscreen" ? "py-1" : "py-4")}>
       <div className="min-w-0">
         <Modal.Title className="m-0 [overflow-wrap:anywhere] text-body font-semibold leading-tight">
           {props.title}
@@ -63,8 +65,25 @@ const SIZE_CLASSES: Readonly<Record<NonNullable<UiDialogProps["size"]>, string>>
   default: CONTENT_CLASS,
   wide: WIDE_CONTENT_CLASS,
   full: FULL_CONTENT_CLASS,
+  fullscreen: FULLSCREEN_CONTENT_CLASS,
   picker: PICKER_CONTENT_CLASS,
 };
+
+function DialogBody({ props }: { readonly props: UiDialogProps }) {
+  const fullscreen = props.size === "fullscreen";
+  const picker = props.size === "picker";
+  const children = props.children as ReactNode;
+  return (
+    <div data-slot="dialog-body" className={cn(BODY_CLASS, fullscreen && "flex flex-col")}>
+      {props.hideHeader ? <Modal.Title className="sr-only">{props.title}</Modal.Title> : null}
+      {picker ? (
+        children
+      ) : (
+        <div className={cn(BODY_INNER_CLASS, fullscreen ? "min-h-0 flex-1 p-2" : "p-5")}>{children}</div>
+      )}
+    </div>
+  );
+}
 
 export default function Dialog({ context, props }: UiReactComponentProps<UiDialogProps>): ReactElement | null {
   if (!props) return null;
@@ -82,14 +101,7 @@ export default function Dialog({ context, props }: UiReactComponentProps<UiDialo
           className={contentClass}
         >
           {props.hideHeader ? null : <DialogHeader context={context} props={props} />}
-          <div data-slot="dialog-body" className={BODY_CLASS}>
-            {props.hideHeader ? <Modal.Title className="sr-only">{props.title}</Modal.Title> : null}
-            {props.size === "picker" ? (
-              (props.children as ReactNode)
-            ) : (
-              <div className={BODY_INNER_CLASS}>{props.children as ReactNode}</div>
-            )}
-          </div>
+          <DialogBody props={props} />
         </Modal.Content>
       </Modal.Portal>
     </Modal.Root>

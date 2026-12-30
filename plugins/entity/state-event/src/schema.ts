@@ -1,7 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "state-event",
   sources: ["omg.uml.2.5.1.events"],
   catalogId: "uml.event",

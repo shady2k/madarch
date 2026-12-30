@@ -46,7 +46,6 @@ export const schema = {
     acceptsBlocks: false,
     bodyFields: [{ field: "text", format: "markdown" }],
   },
-  grounding: {
-    blocks: [{ field: "text", kind: "field" }],
-  },
+  // A statement is evidence for a fragment, not a fragment that needs another statement.
+  // The graph validates its grounded-in source or explicit owner approval.
 } as const;

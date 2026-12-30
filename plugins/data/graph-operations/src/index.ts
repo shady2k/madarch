@@ -19,6 +19,7 @@ import {
   PublicOperationError,
   readOperationErrorCode,
   readOperationValidationIssues,
+  withRollbackValidation,
   type OperationValidationIssue,
   type OperationContext,
   type OperationProvider,
@@ -294,13 +295,39 @@ async function runEvidenceWrite(
   }
 }
 
+const evidenceDiagnostics = {
+  unverified_evidence: ["The write requires verified evidence.", "Attach verified evidence to the write."],
+  stale_fragment_digest: ["The evidence fragment has changed.", "Refresh the evidence and retry."],
+  outside_batch: ["This operation is unavailable in the batch.", "Use a supported write operation."],
+  duplicate_local_label: ["A local label is repeated.", "Use a unique label for each write."],
+  local_label_requires_entity: ["The labeled write did not return an entity.", "Label a write that returns an entity."],
+  invalid_local_reference: ["A local reference is invalid.", "Check the local reference syntax."],
+  unresolved_local_reference: ["A local reference could not be resolved.", "Refer to a label from an earlier write."],
+  local_reference_type_mismatch: [
+    "A local reference points to a different entity type.",
+    "Use a label of the required type.",
+  ],
+  validation: ["The write input failed validation.", "Check the input against the operation schema."],
+} as const;
+
+function evidenceDiagnostic(failure: { index: number } & EvidenceFailure): OperationValidationIssue | undefined {
+  const code = failure.code === "rolled_back" ? (failure.gaps?.[0]?.code ?? failure.reason) : failure.code;
+  if (!code || !Object.hasOwn(evidenceDiagnostics, code)) return undefined;
+  const [message, fix] = evidenceDiagnostics[code as keyof typeof evidenceDiagnostics];
+  return { path: `writes[${String(failure.index)}]`, code, message, fix };
+}
+
 function evidenceResult(
   result: ApplyOutcome,
   entities: LocalEntities,
   failure?: { index: number; operation: string } & EvidenceFailure,
   hrefFor?: GraphOperationsOptions["evidenceEntityHref"],
 ) {
-  if (result.outcome === "rolled_back" && failure) return { ...result, failure };
+  if (result.outcome === "rolled_back" && failure) {
+    const rolledBack = { ...result, failure };
+    const issue = evidenceDiagnostic(failure);
+    return issue ? withRollbackValidation(rolledBack, issue) : rolledBack;
+  }
   if (result.outcome === "committed" && entities.size)
     return {
       ...result,

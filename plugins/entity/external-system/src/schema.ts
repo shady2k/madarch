@@ -1,7 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "external-system",
   sources: ["c4.abstractions"],
   catalogId: "c4.external-system",

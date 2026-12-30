@@ -14,7 +14,7 @@ const OWNS_TARGETS = [
 ] as const;
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "team",
   sources: ["w3c.org.units"],
   catalogId: "local.team",

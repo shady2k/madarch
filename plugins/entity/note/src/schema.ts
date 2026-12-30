@@ -2,7 +2,7 @@ import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "note",
   sources: [internalEntityCatalogSource],
   catalogId: "local.note",
@@ -36,8 +36,6 @@ export const schema = {
     bodyFields: [{ field: "body", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "body", kind: "field" },
-    ],
+    blocks: [{ field: "body", kind: "field" }],
   },
 } as const;
