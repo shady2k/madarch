@@ -99,11 +99,16 @@
   "fragment-status": "Статус проверки",
   "fragment-status-verified": "Проверено человеком",
   "fragment-status-grounded": "Подтверждено источником · не проверено человеком",
+  "fragment-status-quote-basis": "Есть основание (цитата) · не проверено",
   "fragment-status-needs-review": "Требует проверки",
   "fragment-status-ungrounded": "Нет основания",
   "fragment-inspector-title": "Разбор фрагмента",
   "fragment-approve": "Подтвердить",
   "fragment-approve-failed": "Не удалось подтвердить фрагмент.",
   "fragment-approve-forbidden": "Подтверждать может только человек в интерактивной сессии.",
+  "fragment-approve-source": "Основание для подтверждения",
+  "fragment-quote-heading": "Цитата · Дословно",
+  "fragment-quote-reported-by": "Передал агент {{agent}}",
+  "fragment-open-quote": "Открыть цитату",
   "around-diagram-subtitle": "Узлы: {{nodes}} · Связи: {{edges}}"
 }

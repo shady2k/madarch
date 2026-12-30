@@ -10,6 +10,7 @@ import {
   type UiDisclosureProps,
   type UiObjectModel,
   type UiPageHeaderProps,
+  type UiRadioGroupProps,
 } from "@madarch/contract-ui";
 import { readableRelationTarget } from "./relations.ts";
 import { t } from "./messages.ts";
@@ -68,24 +69,28 @@ function formatEvidencePath(evidence: Readonly<Record<string, unknown>>): string
 const fallbackSourceLabel = (g?: Record<string, unknown>) =>
   nonBlank(g?.targetLabel) ? g.targetLabel : nonBlank(g?.toId) ? g.toId : undefined;
 
-type ResolvedGroundKind = "file" | "external" | "decision";
+type ResolvedGroundKind = "file" | "external" | "decision" | "quote";
 
 function parseResolvedKind(value: unknown): ResolvedGroundKind | undefined {
-  return value === "file" || value === "external" || value === "decision" ? value : undefined;
+  return value === "file" || value === "external" || value === "decision" || value === "quote" ? value : undefined;
 }
+
+const rawSourceLabel = (
+  resolvedKind: ResolvedGroundKind | undefined,
+  resolvedEvidence: Record<string, unknown> | undefined,
+): string | undefined => {
+  if (resolvedKind === "file") return resolvedEvidence ? formatEvidencePath(resolvedEvidence) : undefined;
+  if (resolvedKind === "external") return safeHttpUrl(resolvedEvidence?.url);
+  if (resolvedKind === "quote") return optionalStr(resolvedEvidence?.text);
+  return undefined;
+};
 
 function sourceLabelForKind(
   ground: Record<string, unknown> | undefined,
   resolvedKind: ResolvedGroundKind | undefined,
   resolvedEvidence: Record<string, unknown> | undefined,
 ): string | undefined {
-  if (resolvedKind === "file") {
-    return (resolvedEvidence ? formatEvidencePath(resolvedEvidence) : undefined) ?? fallbackSourceLabel(ground);
-  }
-  if (resolvedKind === "external") {
-    return safeHttpUrl(resolvedEvidence?.url) ?? fallbackSourceLabel(ground);
-  }
-  return fallbackSourceLabel(ground);
+  return rawSourceLabel(resolvedKind, resolvedEvidence) ?? fallbackSourceLabel(ground);
 }
 
 interface SourceApprovalBinding {
@@ -110,6 +115,9 @@ interface FragmentSource {
   readonly href?: string;
   readonly url?: string;
   readonly quote?: string;
+  readonly quoteAuthor?: string;
+  readonly quoteContext?: string;
+  readonly quoteReportedBy?: string;
   readonly approvalBinding?: SourceApprovalBinding;
   readonly excerpt?: { path: string; commitSha: string; sourceId: string; statementId: string };
 }
@@ -148,6 +156,22 @@ function fileExtras(
   return excerpt ? { excerpt } : {};
 }
 
+const QUOTE_EXTRA_FIELDS = [
+  ["text", "quote"],
+  ["author", "quoteAuthor"],
+  ["context", "quoteContext"],
+  ["reportedBy", "quoteReportedBy"],
+] as const;
+
+function quoteExtras(resolvedEvidence: Record<string, unknown> | undefined): Partial<FragmentSource> {
+  const out: Partial<Record<(typeof QUOTE_EXTRA_FIELDS)[number][1], string>> = {};
+  for (const [srcKey, dstKey] of QUOTE_EXTRA_FIELDS) {
+    const value = optionalStr(resolvedEvidence?.[srcKey]);
+    if (value) out[dstKey] = value;
+  }
+  return out;
+}
+
 function resolvedSourceExtras(
   resolvedKind: ResolvedGroundKind,
   resolvedEvidence: Record<string, unknown> | undefined,
@@ -156,6 +180,7 @@ function resolvedSourceExtras(
 ): Partial<FragmentSource> {
   if (resolvedKind === "external") return externalExtras(resolvedEvidence);
   if (resolvedKind === "file") return fileExtras(resolvedEvidence, targetId, row);
+  if (resolvedKind === "quote") return quoteExtras(resolvedEvidence);
   return {};
 }
 
@@ -203,7 +228,7 @@ function fragmentSources(rows: readonly unknown[], address?: FragmentAddress): F
   return [...sources.values()];
 }
 
-type VerificationStatus = "verified" | "grounded" | "needs-review" | "ungrounded";
+type VerificationStatus = "verified" | "grounded" | "quote-basis" | "needs-review" | "ungrounded";
 
 function matchingStatements(rows: readonly unknown[], address: FragmentAddress): readonly Record<string, unknown>[] {
   return rows.flatMap((raw) => {
@@ -292,6 +317,9 @@ const isVerifiedStatement = (
   s.freshness === "fresh" &&
   bindingMatchesPair(s, ownerRef, address, sources);
 
+const isUnverifiedQuoteOnly = (s: Record<string, unknown>, sources: readonly FragmentSource[]): boolean =>
+  sources.every((src) => src.resolvedKind === "quote") && (s.support === "unverified" || s.support === undefined);
+
 function verificationStatus(
   rows: readonly unknown[],
   ownerRef: UiObjectModel["ref"],
@@ -303,6 +331,7 @@ function verificationStatus(
   if (isStaleStatement(statement)) return { status: "needs-review", statement };
   if (isVerifiedStatement(statement, ownerRef, address, sources)) return { status: "verified", statement };
   if (statement.acceptance === "accepted") return { status: "needs-review", statement };
+  if (isUnverifiedQuoteOnly(statement, sources)) return { status: "quote-basis", statement };
   return { status: "grounded", statement };
 }
 
@@ -472,11 +501,37 @@ function resolveDirectHref(context: UiComponentContext, source: FragmentSource):
   return ref ? targetHref({ kind: "object", ref }) : undefined;
 }
 
-function SourceLink({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
-  if (source.resolvedKind === "external" && source.url)
-    return <SourceWithQuote context={context} label={source.label} href={source.url} quote={source.quote} />;
-  if (source.resolvedKind === "file" && canLoadExcerpt(context, source))
-    return <CitationExcerpt context={context} source={source} />;
+function QuoteSource({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const href = resolveDirectHref(context, source);
+  const text = source.quote ?? source.label;
+  return (
+    <div className="flex w-full flex-col gap-1.5" data-source-kind="quote">
+      <div className="text-small font-semibold text-ink">{t("fragment-quote-heading")}</div>
+      <blockquote className="m-0 border-s-2 border-[var(--quote-border)] ps-3 text-small whitespace-pre-wrap text-ink">
+        {text}
+      </blockquote>
+      {source.quoteAuthor || source.quoteReportedBy ? (
+        <div className="flex flex-col gap-0.5 text-caption text-secondary">
+          {source.quoteAuthor ? <span data-quote-author="">{source.quoteAuthor}</span> : null}
+          {source.quoteReportedBy ? (
+            <span data-quote-reported-by="">{t("fragment-quote-reported-by", { agent: source.quoteReportedBy })}</span>
+          ) : null}
+        </div>
+      ) : null}
+      {href ? (
+        <Button variant="link" size="content" href={href} className="self-start">
+          {t("fragment-open-quote")}{" "}
+          <span aria-hidden="true" className="text-secondary">
+            ↗
+          </span>
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function resolveStandardSourceLink(context: UiComponentContext, source: FragmentSource): ReactElement {
   const href = resolveDirectHref(context, source);
   if (href) return <SourceWithQuote context={context} label={source.label} href={href} />;
   if (source.resolvedKind === "file" && source.filePath)
@@ -484,25 +539,31 @@ function SourceLink({ context, source }: { readonly context: UiComponentContext;
   return <SourceWithQuote context={context} label={source.label} />;
 }
 
+function SourceLink({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
+  if (source.resolvedKind === "quote") return <QuoteSource context={context} source={source} />;
+  if (source.resolvedKind === "external" && source.url)
+    return <SourceWithQuote context={context} label={source.label} href={source.url} quote={source.quote} />;
+  if (source.resolvedKind === "file" && canLoadExcerpt(context, source))
+    return <CitationExcerpt context={context} source={source} />;
+  return resolveStandardSourceLink(context, source);
+}
+
 function FragmentEvidence({
   context,
   sources,
   label = t("fragment-evidence"),
   collapsible = true,
-  renderSourceAction,
 }: {
   readonly context: UiComponentContext;
   readonly sources: readonly FragmentSource[];
   readonly label?: string;
   readonly collapsible?: boolean;
-  readonly renderSourceAction?: ((source: FragmentSource) => ReactElement | null) | undefined;
 }) {
   const body = sources.length ? (
     <ul>
       {sources.map((source) => (
         <li key={JSON.stringify(source)} className="flex flex-col items-start gap-1">
           <SourceLink context={context} source={source} />
-          {renderSourceAction?.(source)}
         </li>
       ))}
     </ul>
@@ -628,6 +689,14 @@ function FragmentReferences({
   );
 }
 
+const STATUS_LABEL_KEYS: Readonly<Record<VerificationStatus, string>> = {
+  verified: "fragment-status-verified",
+  grounded: "fragment-status-grounded",
+  "quote-basis": "fragment-status-quote-basis",
+  "needs-review": "fragment-status-needs-review",
+  ungrounded: "fragment-status-ungrounded",
+};
+
 function StatusBadge({
   context,
   status,
@@ -635,14 +704,7 @@ function StatusBadge({
   readonly context: UiComponentContext;
   readonly status: VerificationStatus;
 }) {
-  const text =
-    status === "verified"
-      ? t("fragment-status-verified")
-      : status === "grounded"
-        ? t("fragment-status-grounded")
-        : status === "needs-review"
-          ? t("fragment-status-needs-review")
-          : t("fragment-status-ungrounded");
+  const text = t(STATUS_LABEL_KEYS[status]);
   const variant: NonNullable<UiBadgeProps["variant"]> =
     status === "verified" ? "neutral" : status === "needs-review" ? "attention" : "outline";
   if (context.hasReactComponent?.("ui.badge") === false) return <span>{text}</span>;
@@ -749,30 +811,66 @@ function canApproveStatus(
   );
 }
 
+interface ApprovableOption {
+  readonly key: string;
+  readonly label: string;
+  readonly payload: ExpectedApprovalPayload;
+}
+
+function collectApprovableOptions(
+  ownerRef: UiObjectModel["ref"],
+  statement: Record<string, unknown> | undefined,
+  sources: readonly FragmentSource[],
+): ApprovableOption[] {
+  if (!statement) return [];
+  return sources.flatMap((src) => {
+    if (src.resolvedKind === "quote") return [];
+    const payload = buildExpectedApproval(ownerRef, statement, src);
+    if (!payload) return [];
+    return [{ key: `${payload.sourceId}:${payload.sourceLocator}`, label: src.label, payload }];
+  });
+}
+
+function selectRadioGroup(context: UiComponentContext, count: number) {
+  if (count <= 1 || context.hasReactComponent?.("ui.radio-group") === false) return undefined;
+  return context.component<UiRadioGroupProps>("ui.radio-group");
+}
+
 function ApprovalControl({
   context,
   status,
   statement,
-  expectedApprovals,
+  options,
   onChanged,
 }: {
   readonly context: UiComponentContext;
   readonly status: VerificationStatus;
   readonly statement?: Record<string, unknown> | undefined;
-  readonly expectedApprovals: readonly ExpectedApprovalPayload[];
+  readonly options: readonly ApprovableOption[];
   readonly onChanged?: (() => void) | undefined;
 }) {
-  if (!canApproveStatus(context, status, statement) || expectedApprovals.length !== 1) return null;
-  const pair = expectedApprovals[0];
-  if (!pair || typeof statement?.id !== "string" || typeof statement.version !== "number") return null;
+  const [selectedKey, setSelectedKey] = useState<string>(options[0]?.key ?? "");
+  const active = options.find((opt) => opt.key === selectedKey) ?? options[0];
+  if (!active || !canApproveStatus(context, status, statement) || !statement) return null;
+  const RadioGroup = selectRadioGroup(context, options.length);
   return (
-    <ApproveButton
-      context={context}
-      stmtId={statement.id}
-      version={statement.version}
-      expectedApproval={pair}
-      onChanged={onChanged}
-    />
+    <div className="flex flex-col items-start gap-2" data-region="fragment-actions">
+      {RadioGroup ? (
+        <RadioGroup
+          aria-label={t("fragment-approve-source")}
+          value={active.key}
+          onValueChange={setSelectedKey}
+          options={options.map((opt) => ({ value: opt.key, label: opt.label }))}
+        />
+      ) : null}
+      <ApproveButton
+        context={context}
+        stmtId={String(statement.id)}
+        version={Number(statement.version)}
+        expectedApproval={active.payload}
+        onChanged={onChanged}
+      />
+    </div>
   );
 }
 
@@ -798,39 +896,6 @@ type FragmentInspectorProps = {
   readonly onBack: () => void;
   readonly onChanged?: (() => void) | undefined;
 };
-
-function collectExpectedApprovals(
-  ownerRef: UiObjectModel["ref"],
-  statement: Record<string, unknown> | undefined,
-  sources: readonly FragmentSource[],
-): ExpectedApprovalPayload[] {
-  if (!statement) return [];
-  return sources.flatMap((src) => {
-    const pair = buildExpectedApproval(ownerRef, statement, src);
-    return pair ? [pair] : [];
-  });
-}
-
-function sourceApproveRenderer(
-  context: UiComponentContext,
-  ownerRef: UiObjectModel["ref"],
-  statement: Record<string, unknown> | undefined,
-  onChanged?: () => void,
-) {
-  return (source: FragmentSource) => {
-    if (!statement || typeof statement.id !== "string" || typeof statement.version !== "number") return null;
-    const pair = buildExpectedApproval(ownerRef, statement, source);
-    return pair ? (
-      <ApproveButton
-        context={context}
-        stmtId={statement.id}
-        version={statement.version}
-        expectedApproval={pair}
-        onChanged={onChanged}
-      />
-    ) : null;
-  };
-}
 
 function useMobileInspectorFocus(address: FragmentAddress) {
   const backButton = useRef<HTMLButtonElement>(null);
@@ -883,7 +948,7 @@ function resolveEffectiveAddress(rows: readonly unknown[], address: FragmentAddr
   return address;
 }
 
-function inspectorState(context: UiComponentContext, model: UiObjectModel, address: FragmentAddress) {
+function inspectorState(model: UiObjectModel, address: FragmentAddress) {
   const rows = model.fragmentStatements ?? [];
   const effectiveAddr = resolveEffectiveAddress(rows, address);
   const statementSources = fragmentSources(rows, effectiveAddr);
@@ -892,9 +957,8 @@ function inspectorState(context: UiComponentContext, model: UiObjectModel, addre
   const { status, statement } = effectiveAddr
     ? verificationStatus(rows, model.ref, effectiveAddr, statementSources)
     : { status: (statementSources.length ? "grounded" : "ungrounded") as VerificationStatus, statement: undefined };
-  const expectedApprovals = collectExpectedApprovals(model.ref, statement, statementSources);
-  const multiApprove = canApproveStatus(context, status, statement) && expectedApprovals.length > 1;
-  return { sources, status, statement, expectedApprovals, multiApprove };
+  const approvableOptions = collectApprovableOptions(model.ref, statement, statementSources);
+  return { sources, status, statement, approvableOptions };
 }
 
 export function FragmentInspector({
@@ -907,8 +971,7 @@ export function FragmentInspector({
   const Button = context.component<UiButtonProps>("ui.button");
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const backButton = useMobileInspectorFocus(address);
-  const { sources, status, statement, expectedApprovals, multiApprove } = inspectorState(context, model, address);
-  const renderAction = multiApprove ? sourceApproveRenderer(context, model.ref, statement, onChanged) : undefined;
+  const { sources, status, statement, approvableOptions } = inspectorState(model, address);
   return (
     <section data-region="fragment-inspector" className="flex flex-col gap-3">
       <Button ref={backButton} variant="ghost" onClick={onBack}>
@@ -917,16 +980,16 @@ export function FragmentInspector({
       <Header variant="section" title={inspectorHeading(address)} />
       <div className="flex flex-col items-start gap-2" data-verification-status={status}>
         <StatusBadge context={context} status={status} />
-        <ApprovalControl
-          context={context}
-          status={status}
-          statement={statement}
-          expectedApprovals={expectedApprovals}
-          onChanged={onChanged}
-        />
       </div>
       <FragmentText context={context} text={address.text} />
-      <FragmentEvidence context={context} sources={sources} collapsible={false} renderSourceAction={renderAction} />
+      <FragmentEvidence context={context} sources={sources} collapsible={false} />
+      <ApprovalControl
+        context={context}
+        status={status}
+        statement={statement}
+        options={approvableOptions}
+        onChanged={onChanged}
+      />
       <FragmentReferences context={context} model={model} address={address} />
     </section>
   );

@@ -99,11 +99,16 @@
   "fragment-status": "Verification status",
   "fragment-status-verified": "Reviewed by human",
   "fragment-status-grounded": "Source-grounded · not reviewed by human",
+  "fragment-status-quote-basis": "Quote basis · unverified",
   "fragment-status-needs-review": "Needs review",
   "fragment-status-ungrounded": "No ground",
   "fragment-inspector-title": "Fragment details",
   "fragment-approve": "Confirm",
   "fragment-approve-failed": "Could not confirm fragment.",
   "fragment-approve-forbidden": "Only a human in an interactive session can confirm.",
+  "fragment-approve-source": "Evidence to confirm",
+  "fragment-quote-heading": "Quote · Verbatim",
+  "fragment-quote-reported-by": "Reported by agent {{agent}}",
+  "fragment-open-quote": "Open quote",
   "around-diagram-subtitle": "Nodes: {{nodes}} · Relations: {{edges}}"
 }
