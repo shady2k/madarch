@@ -342,3 +342,30 @@ test("Archify ERD handles 3+ parallel relationships to a 0-field target without 
   const rendered = await renderArchifyDocument(JSON.parse(archify.source) as Record<string, unknown>);
   expect(rendered.html).toContain("<svg");
 });
+
+test("Archify ERD bundles 16 parallel relationships to a 0-field target without marker-capacity error", async () => {
+  const outgoing = Array.from({ length: 16 }, (_, i) => ({
+    relation: `rel-${String(i + 1)}`,
+    from: "requirement",
+    to: "task",
+  }));
+  const labels = Object.fromEntries(
+    outgoing.map((edge) => [
+      JSON.stringify(["forward", edge.relation, "requirement", "task"]),
+      `Связь ${edge.relation}`,
+    ]),
+  );
+  const engines = buildSchemaDiagramEngines({
+    prefix: "requirement",
+    label: "Требования",
+    typeLabels: new Map([["task", "Задачи"]]),
+    schema: { directedRelations: { outgoing, inverse: [], labels } },
+    fields: ["f1", "f2", "f3", "f4", "f5"].map((k) => ({ name: k, label: k, kind: "Текст" })),
+    relations: [],
+  });
+  const archify = engines.find((e) => e.id === "archify")!;
+  const doc = JSON.parse(archify.source) as { relationships: unknown[] };
+  expect(doc.relationships.length).toBe(1);
+  const rendered = await renderArchifyDocument(doc as Record<string, unknown>);
+  expect(rendered.html).toContain("<svg");
+});
