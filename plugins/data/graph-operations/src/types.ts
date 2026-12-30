@@ -6,7 +6,9 @@ type Requirement = { target: string | readonly string[]; count: number; targetOw
 type Schema = {
   title?: string;
   menu?: string;
-  keyEdge?: { target: string; relationType: string; optional?: boolean };
+  keyEdge?: { target: string; relationType: string; optional?: boolean; requiredForFill?: boolean };
+  dag?: unknown;
+  directedRelations?: unknown;
   relations?: {
     in?: readonly string[];
     out?: readonly string[];
@@ -18,8 +20,15 @@ type Schema = {
 function prerequisites(schema: Schema, visible: ReadonlySet<string>) {
   const key = schema.keyEdge;
   const owner =
-    key && !key.optional && visible.has(key.target)
-      ? [{ relation: key.relationType, targetTypes: [key.target], minCount: 1, requiredWhen: "always" }]
+    key && (!key.optional || key.requiredForFill) && visible.has(key.target)
+      ? [
+          {
+            relation: key.relationType,
+            targetTypes: [key.target],
+            minCount: 1,
+            requiredWhen: key.optional ? "fill" : "always",
+          },
+        ]
       : [];
   return [
     ...owner,
@@ -78,7 +87,10 @@ function unavailable(context: OperationContext) {
 
 function detail(type: string, schema: Schema, allowed: ReadonlySet<string>) {
   const fields = { ...schema };
+  // Publish related types only through the scoped projections below.
   delete fields.relations;
+  delete fields.directedRelations;
+  delete fields.dag;
   if (fields.keyEdge && !allowed.has(fields.keyEdge.target)) delete fields.keyEdge;
   return {
     type,

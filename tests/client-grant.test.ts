@@ -86,6 +86,31 @@ const BINDINGS: Binding[] = [
   { token: templateToken, owner: "template-owner", prefix: "template" },
   { token: graphToken, owner: "graph-owner", prefix: "graph" },
 ];
+const taskMetadata = {
+  keyEdge: { target: "task", relationType: "parent", optional: true, requiredForFill: true },
+  relations: {
+    in: ["reference"],
+    out: ["reference"],
+    required: { reference: { target: ["task", "adr"], count: 2 } },
+    endpoints: {
+      reference: [
+        ["task", "adr"],
+        ["task", "adr"],
+      ],
+    },
+  },
+  directedRelations: {
+    outgoing: [
+      { from: "task", relation: "reference", to: "task" },
+      { from: "task", relation: "reference", to: "adr" },
+    ],
+    inverse: [
+      { from: "task", relation: "reference", to: "task" },
+      { from: "adr", relation: "reference", to: "task" },
+    ],
+  },
+  dag: { dependencies: [{ relationType: "reference", targets: ["task", "adr"], requiredForFillOnly: false }] },
+};
 function providerPlugins(): Plugin[] {
   const w = (x: string) => write(`task.${x}`);
   const task = [read("task.list"), read("task.get", "task.list"), read("task.relation.list", "adr.list")];
@@ -96,7 +121,7 @@ function providerPlugins(): Plugin[] {
       `${type}.schema`,
       "read",
       `${type}.read`,
-      () => Promise.resolve({ title: `Example ${type}`, fields: ["title"] }),
+      () => Promise.resolve({ title: `Example ${type}`, fields: ["title"], ...(type === "task" ? taskMetadata : {}) }),
       `test.${type}`,
     ),
   });
@@ -387,6 +412,26 @@ void test("strict accepts only the live callback in client grants and keeps chec
   }
 });
 
+function assertScopedTypeDetails(detail: { schema: unknown }) {
+  assert.doesNotMatch(JSON.stringify(detail), /"adr"/);
+  assert.deepEqual(detail.schema, {
+    title: "Example task",
+    fields: ["title"],
+    keyEdge: { target: "task", relationType: "parent", optional: true, requiredForFill: true },
+  });
+  assert.deepEqual(detail, {
+    ...detail,
+    prerequisites: [
+      { relation: "parent", targetTypes: ["task"], minCount: 1, requiredWhen: "fill" },
+      { relation: "reference", targetTypes: ["task"], minCount: 2, requiredWhen: "always" },
+    ],
+    relations: [
+      { relation: "reference", direction: "in", targetTypes: ["task"] },
+      { relation: "reference", direction: "out", targetTypes: ["task"] },
+    ],
+  });
+}
+
 void test("types discovers enabled empty kinds and shares exact examples across CLI and MCP", async () => {
   const kernel = makeKernel(makeHost().host);
   await kernel.start();
@@ -404,7 +449,7 @@ void test("types discovers enabled empty kinds and shares exact examples across 
         schema: unknown;
         examples: { cli: string; mcp: { name: string; arguments: { type: string } } };
       };
-      assert.deepEqual(detail.schema, { title: "Example task", fields: ["title"] });
+      assertScopedTypeDetails(detail);
       assert.deepEqual((await cli(detail.examples.cli.split(" ").slice(1))).output, detail);
       const { name, arguments: args } = detail.examples.mcp;
       assert.deepEqual(await invokeTool(client, name, args, AbortSignal.timeout(1000)), detail);
