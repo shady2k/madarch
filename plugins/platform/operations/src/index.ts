@@ -259,6 +259,11 @@ function logHandlerFailure(
     error: error instanceof Error ? error.message : String(error),
   });
 }
+function settledResponse(outcome: string, result: unknown) {
+  const issue = outcome === "rolled_back" ? O.readRollbackValidation(result) : undefined;
+  if (issue) return { kind: "validation", code: issue.code, issues: [issue] } as const;
+  return { kind: outcome === "committed" ? responseKind(result) : "internal" } as const;
+}
 async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAccess, input: unknown, call: Call) {
   const journal = { workspaceId: access.workspaceId, audit: auditFor(ic, access), eventId: call.eventId };
   const control = checks(ic, e, access, call);
@@ -285,8 +290,7 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
     }
     const settled = e.mode === "write" ? R.settleWrite(raw, verify, call.signal) : (check(), raw);
     const outcome = R.readOutcome(settled) ?? "committed";
-    const kind = outcome === "committed" ? responseKind(settled) : "internal";
-    await append(ic, journal, name, e.mode, outcome, parsed, e, { kind }, settled);
+    await append(ic, journal, name, e.mode, outcome, parsed, e, settledResponse(outcome, settled), settled);
     return settled;
   } catch (error) {
     const { outcome, response } = failure(error, began, e.mode, call.signal, internalError);

@@ -221,6 +221,17 @@ export interface OperationValidationIssue {
   readonly message: string;
   readonly fix: string;
 }
+const rollbackIssues = new WeakMap<object, Readonly<OperationValidationIssue>>();
+
+export function withRollbackValidation<T extends object>(result: T, issue: OperationValidationIssue): T {
+  rollbackIssues.set(result, Object.freeze({ ...issue }));
+  return result;
+}
+
+export function readRollbackValidation(result: unknown): Readonly<OperationValidationIssue> | undefined {
+  return result && typeof result === "object" ? rollbackIssues.get(result) : undefined;
+}
+
 const MAX_VALIDATION_ISSUES = 20;
 const MAX_ISSUE_TEXT = 240;
 function safeIssueText(value: unknown): string | undefined {
