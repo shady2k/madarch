@@ -771,6 +771,29 @@ function FrameViewportContainer(p: {
   );
 }
 
+function FrameViewportSlot(p: {
+  readonly boxRef: RefObject<HTMLDivElement | null>;
+  readonly renderKey: string;
+  readonly fullscreen: boolean;
+  readonly framed: boolean;
+  readonly replaceViewport: boolean;
+  readonly zoomMode: ZoomState["mode"];
+  readonly viewport: ReactElement;
+}): ReactElement {
+  if (!p.framed) return p.viewport;
+  const boxClass = cn("dg-zoom-box overflow-auto p-3", p.fullscreen ? "max-h-[calc(100dvh-10rem)]" : "max-h-[72vh]");
+  return (
+    <FrameViewportContainer
+      boxRef={p.boxRef}
+      renderKey={p.renderKey}
+      boxClass={boxClass}
+      replaceViewport={p.replaceViewport}
+      zoomMode={p.zoomMode}
+      viewport={p.viewport}
+    />
+  );
+}
+
 function FrameBody(p: {
   readonly context: Ui.UiComponentContext;
   readonly props: Ui.UiDiagramFrameProps;
@@ -789,18 +812,19 @@ function FrameBody(p: {
   useFitMaxHeight(boxRef, showZoom && s.zoomState.mode === "fit", s.renderKey);
   useErrorToast(context, s.activeError, s.mode, s.renderKey);
   const viewport = <FrameViewport {...buildViewportProps(context, props, s)} boxRef={boxRef} fullscreen={fullscreen} />;
-  const boxClass = cn("dg-zoom-box overflow-auto p-3", fullscreen ? "max-h-[calc(100dvh-10rem)]" : "max-h-[72vh]");
   return (
     <div className="dg-frame-container min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">
       <FrameHeader {...{ context, props, state: s, boxRef, showZoom, allowFullscreen }} />
       {s.activeEngine.notice ? <EngineNotice context={context} notice={s.activeEngine.notice} /> : null}
-      {showZoom || replaceViewport ? (
-        <FrameViewportContainer
-          {...{ boxRef, renderKey: s.renderKey, boxClass, replaceViewport, zoomMode: s.zoomState.mode, viewport }}
-        />
-      ) : (
-        viewport
-      )}
+      <FrameViewportSlot
+        boxRef={boxRef}
+        renderKey={s.renderKey}
+        fullscreen={fullscreen}
+        framed={showZoom || replaceViewport}
+        replaceViewport={replaceViewport}
+        zoomMode={s.zoomState.mode}
+        viewport={viewport}
+      />
     </div>
   );
 }
