@@ -81,7 +81,7 @@ export const schema = {
         to: "software-system",
         labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
       },
-] as const,
+    ] as const,
     out: ["refines", "satisfies", "partOf", "has-statement"],
     in: ["verifies", "affects", "satisfies", "refines", "documents", "implements"],
     legacyIds: ["implements"],

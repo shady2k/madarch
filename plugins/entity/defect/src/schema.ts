@@ -86,6 +86,18 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    exact: [
+      {
+        relation: "affects",
+        to: "product",
+        labels: { en: ["Affects", "Affected by"], ru: ["Затрагивает", "Затронут"] },
+      },
+      {
+        relation: "affects",
+        to: "software-system",
+        labels: { en: ["Affects", "Affected by"], ru: ["Затрагивает", "Затронут"] },
+      },
+    ],
     out: ["affects", "fixedBy", "hasPart", "work.depends-on", "has-statement"],
     in: ["foundBy", "partOf", "work.depends-on"],
   },

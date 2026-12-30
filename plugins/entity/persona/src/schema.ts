@@ -52,7 +52,7 @@ export const schema = {
         to: "team",
         labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
       },
-] as const,
+    ] as const,
     out: ["partOf", "relatesTo"],
     in: ["primaryActor", "forPersona", "documents", "relatesTo"],
   },

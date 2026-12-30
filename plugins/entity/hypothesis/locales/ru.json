@@ -1,4 +1,6 @@
 {
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для",
   "description": "Продуктовая гипотеза и критерий проверки",
   "field-identifier": "Код",
   "field-result": "Результат",

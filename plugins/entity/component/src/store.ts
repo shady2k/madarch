@@ -20,7 +20,7 @@ export const RELATION_RULES = Object.freeze({
     {
       relation: "has-statement",
       to: "statement",
-      labels: { en: ["Outgoing: Has statement", "Has statement"], ru: ["Исходящая: Имеет утверждение", "Имеет утверждение"] },
+      labels: { en: ["Has statement", "Statement for"], ru: ["Имеет утверждение", "Утверждение для"] },
     },
     {
       relation: IMPLEMENTED_BY,

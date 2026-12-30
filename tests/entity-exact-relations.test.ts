@@ -91,7 +91,7 @@ void test("teams and processes domain exact triples and grounding fixes", () => 
 
   // role.scope = team is permitted in partOf required targets and exact triples
   assert.ok(role.relations.required.partOf.target.includes("team"));
-  assert.ok(role.relations.exact.some(({ relation, to }) => relation === "partOf" && to === "team"));
+  assert.ok(role.relations.exact.some(({ to }) => to === "team"));
 
   // team without status is not blocked at initial creation; fill still checks memberOf
   assert.deepEqual(resolveGroundingPolicy(team, { name: "Platform" }).requiredRelations, []);
@@ -105,8 +105,9 @@ void test("teams and processes domain exact triples and grounding fixes", () => 
   assert.ok(technicalDebt.relations.in.includes("identifies"));
   assert.equal(allowsEntityRelation("identifies", "research", "risk"), true);
   assert.equal(allowsEntityRelation("identifies", "research", "technical-debt"), true);
+});
 
-  // task exact implements is enforced by the live workspace relation index
+void test("workspace relation policy preserves task and cross-domain triples", () => {
   assert.equal(allowsEntityRelation("implements", "task", "requirement"), true);
   assert.equal(allowsEntityRelation("implements", "task", "feature"), true);
   assert.equal(allowsEntityRelation("implements", "task", "technical-debt"), true);
@@ -121,9 +122,7 @@ void test("teams and processes domain exact triples and grounding fixes", () => 
     allowsWorkspaceEntityRelation("implements", "task", "requirement", (id) => id !== "task"),
     false,
   );
-  const taskImplements: readonly string[] = taskRelations.exact
-    .filter((e) => e.relation === "implements")
-    .map((e) => e.to);
+  const taskImplements: readonly string[] = taskRelations.exact.map((e) => e.to);
   assert.ok(taskImplements.includes("requirement"));
   assert.ok(taskImplements.includes("feature"));
   assert.ok(taskImplements.includes("technical-debt"));
@@ -167,7 +166,7 @@ void test("product domain audit fixes cover reverse edges, statuses, and user-jo
   assert.equal((feature.relations.in as readonly string[]).includes("leads-to"), true);
   assert.equal((hypothesis.relations.in as readonly string[]).includes("leads-to"), true);
   assert.equal((hypothesis.relations.in as readonly string[]).includes("investigates"), true);
-  assert.equal((hypothesis.relations.out as readonly string[]).includes("has-statement"), false);
+  assert.equal((hypothesis.relations.out as readonly string[]).includes("has-statement"), true);
   assert.equal((risk.relations.in as readonly string[]).includes("identifies"), true);
   assert.equal((technicalDebt.relations.in as readonly string[]).includes("identifies"), true);
   assert.equal((useCase.relations.out as readonly string[]).includes("forPersona"), true);

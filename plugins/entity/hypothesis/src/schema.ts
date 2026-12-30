@@ -41,9 +41,19 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "appliesTo",
+        to: "product",
+        labels: { en: ["Applies to", "Has hypothesis"], ru: ["Применяется к", "Имеет гипотезу"] },
+      },
+      {
+        relation: "appliesTo",
+        to: "goal",
+        labels: { en: ["Applies to", "Has hypothesis"], ru: ["Применяется к", "Имеет гипотезу"] },
+      },
+      {
         relation: "has-statement",
         to: "statement",
-        labels: { en: ["Outgoing: Has statement", "Has statement"], ru: ["Исходящая: Имеет утверждение", "Имеет утверждение"] },
+        labels: { en: ["Has statement", "Statement for"], ru: ["Имеет утверждение", "Утверждение для"] },
       },
     ] as const,
     out: ["has-statement", "refines", "appliesTo", "dependsOn"],

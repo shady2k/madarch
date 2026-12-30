@@ -41,7 +41,7 @@ export const schema = {
         to: "module",
         labels: { en: ["Realises", "Realised by"], ru: ["Реализует", "Реализуется"] },
       },
-] as const,
+    ] as const,
     out: ["realises", "documents", "dependsOn"],
     in: ["usesComponent", "documents", "refines", "dependsOn"],
   },

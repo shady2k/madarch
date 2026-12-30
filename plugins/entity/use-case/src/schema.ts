@@ -94,16 +94,6 @@ export const schema = {
   },
   relations: {
     exact: [
-      {
-        relation: "primaryActor",
-        to: "persona",
-        labels: { en: ["Has primary actor", "Primary actor for"], ru: ["Основной актёр", "Основной актёр для"] },
-      },
-      {
-        relation: "primaryActor",
-        to: "role",
-        labels: { en: ["Has primary actor", "Primary actor for"], ru: ["Основной актёр", "Основной актёр для"] },
-      },
       ...useCasePrimaryActor.targets.map(
         (target) =>
           ({

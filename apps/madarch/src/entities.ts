@@ -239,15 +239,17 @@ export function buildEntityWiring(
 }
 
 // Store-backed rules supply relations without pretending to be full entity schemas.
-export const indexedSchemas = [...registrations].map(([id, entry]): Parameters<typeof describeRelationIndex>[0][number] => {
-  const schema = declaredEntitySchema(entry.token);
-  if (schema?.prefix === id) return schema;
-  if ("rule" in entry && entry.rule.prefix === id) {
-    const { prefix, relations } = entry.rule;
-    return { prefix, relations };
-  }
-  throw new Error(`Missing relation schema for registered entity: ${id}`);
-});
+export const indexedSchemas = [...registrations].map(
+  ([id, entry]): Parameters<typeof describeRelationIndex>[0][number] => {
+    const schema = declaredEntitySchema(entry.token);
+    if (schema?.prefix === id) return schema;
+    if ("rule" in entry && entry.rule.prefix === id) {
+      const { prefix, relations } = entry.rule;
+      return { prefix, relations };
+    }
+    throw new Error(`Missing relation schema for registered entity: ${id}`);
+  },
+);
 const migratedSchemas = new Map(
   indexedSchemas
     .filter(({ relations }) => relations.exact !== undefined)
