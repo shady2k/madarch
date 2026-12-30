@@ -1,6 +1,8 @@
 {
   "title": "Fill logs",
   "unavailable": "Live logs are unavailable in this workspace",
+  "related-record": "Related record",
+  "historical-event": "Historical event",
   "events-title": "Events",
   "events-description": "Persistent log of workspace entity and graph changes",
   "events-unavailable": "Event feed is unavailable in this workspace",

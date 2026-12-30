@@ -105,6 +105,24 @@ test("every runtime operation registered by madarch has non-empty en and ru titl
     expect(entries.some((entry) => entry.name === "likec4.preview")).toBe(true);
     expect(entries.some((entry) => entry.name === "catalog.dependencies")).toBe(true);
     expect(findMissingOperationTitles(entries)).toEqual([]);
+    for (const [prefix, title] of [
+      ["adr", "Архитектурное решение"],
+      ["file", "Файл"],
+      ["database", "База данных"],
+    ] as const) {
+      const link = entries.find(({ name }) => name === `${prefix}.relation.link`);
+      expect(link?.locales).toHaveProperty("ru.title", `Добавление связи (${title})`);
+    }
+    const { items } = (await kernel.use(operations, (api) => api.invoke("events.catalog", {}))) as {
+      items: Array<{ topic: string; locales: unknown }>;
+    };
+    expect(items.map(({ topic }) => topic).sort()).toEqual(
+      kernel
+        .events()
+        .map(({ topic }) => topic)
+        .sort(),
+    );
+    expect(findMissingOperationTitles(items.map(({ topic, locales }) => ({ name: topic, locales })))).toEqual([]);
   } finally {
     await kernel.stop();
   }

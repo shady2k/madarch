@@ -187,9 +187,11 @@ export type FillProducerContext = {
     create: (input: FillAgentSessionInput) => Promise<FillAgentSession>,
   ) => Promise<FillBatch>;
 };
+type LogLocales = Readonly<Record<"en" | "ru", Readonly<{ title: string }>>>;
 type ProducerBase = {
   readonly id: string;
   readonly name: string;
+  readonly locales?: LogLocales | undefined;
   readonly coverage: FillCoverage;
   readonly produces: Ss | "*";
   readonly reads?: Ss;
@@ -253,6 +255,9 @@ export type FillLogEntry = {
   readonly level: FillLogLevel;
   readonly source: string;
   readonly message: string;
+  readonly locales?: LogLocales;
+  readonly sourceLocales?: LogLocales;
+  readonly code?: string;
   readonly detail?: unknown;
 };
 export type FillPlanEvent =
