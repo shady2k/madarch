@@ -29,6 +29,7 @@ export interface PluginEntry {
   readonly title: string;
   readonly description: string;
   readonly category: Category;
+  readonly locales?: Readonly<Record<string, unknown>>;
   readonly available: boolean;
   readonly enabled: boolean;
   readonly required: boolean;
@@ -76,7 +77,8 @@ function parseIdentity(row: Partial<Record<keyof PluginEntry, unknown>>) {
   const { id, title, description, category } = row;
   if (typeof id !== "string" || typeof title !== "string" || typeof description !== "string" || !isCategory(category))
     return null;
-  return { id, title, description, category };
+  const locales = record(row.locales);
+  return { id, title, description, category, ...(locales ? { locales } : {}) };
 }
 
 function parseStatus(row: Readonly<Record<string, unknown>>) {
@@ -108,6 +110,17 @@ export async function readWorkspacePlugins(context: UiComponentContext): Promise
   const items = record(result)?.plugins;
   if (!Array.isArray(items)) return null;
   return items.map(parseEntry).filter((item) => item !== null);
+}
+
+export function pluginText(plugin: PluginEntry, field: "title" | "description"): string {
+  const language = localization()?.language().split("-")[0] ?? "en";
+  const locales = plugin.locales ?? {};
+  return translatedField(locales[language], field) ?? translatedField(locales.en, field) ?? plugin[field];
+}
+
+function translatedField(locale: unknown, field: "title" | "description"): string | undefined {
+  const value = record(locale)?.[field];
+  return typeof value === "string" && value.trim() ? value : undefined;
 }
 
 function requiredReason(plugin: PluginEntry): string {
@@ -143,25 +156,34 @@ function categoryLabel(category: Category): string {
   }
 }
 
+function dependencyContractLabels(
+  plugins: readonly PluginEntry[],
+  names: ReadonlyMap<string, string>,
+): ReadonlyMap<string, readonly string[]> {
+  return new Map(
+    plugins.flatMap((plugin) => {
+      const name = names.get(plugin.id) ?? t("plugin-unknown");
+      return (plugin.dependentContracts ?? []).map(({ id, contracts }) => {
+        const versions = new Set(contracts.map(({ version }) => version));
+        const labels = Array.from(versions, (version) => t("plugin-contract-label", { name, version }));
+        return [`${plugin.id}\u0000${id}`, labels] as const;
+      });
+    }),
+  );
+}
+
 export function pluginGroups(
   visible: readonly PluginEntry[],
   all: readonly PluginEntry[],
   canWrite: boolean,
   pending: string | undefined,
 ): UiPluginDirectoryProps["groups"] {
-  const names = new Map(all.map(({ id, title }) => [id, title]));
-  const lost = new Map(
-    all.flatMap((plugin) =>
-      (plugin.dependentContracts ?? []).map(({ id, contracts }) => [
-        `${plugin.id}\u0000${id}`,
-        contracts.map(({ name, version }) => `${name}@${version}`),
-      ]),
-    ),
-  );
+  const names = new Map(all.map((plugin) => [plugin.id, pluginText(plugin, "title")]));
+  const lost = dependencyContractLabels(all, names);
   const labels = (ids: readonly string[], owner?: string) =>
     ids.map((id) => {
       const contracts = owner ? lost.get(`${owner}\u0000${id}`) : undefined;
-      return { id, label: names.get(id) || id, ...(contracts?.length ? { contracts } : {}) };
+      return { id, label: names.get(id) || t("plugin-unknown"), ...(contracts?.length ? { contracts } : {}) };
     });
   return categories.map((id) => ({
     id,
@@ -171,8 +193,8 @@ export function pluginGroups(
       .map(
         (plugin): UiPluginDirectoryItem => ({
           id: plugin.id,
-          label: plugin.title || plugin.id,
-          description: plugin.description,
+          label: pluginText(plugin, "title"),
+          description: pluginText(plugin, "description"),
           state: switchState(plugin, canWrite, pending),
           dependenciesToEnable: labels(plugin.enables),
           dependents: { mode: "blocking", plugins: labels(plugin.dependents, plugin.id) },

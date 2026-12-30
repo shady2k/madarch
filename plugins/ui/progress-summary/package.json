@@ -18,6 +18,16 @@
         "name": "ui.progress-summary",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Сводка прогресса",
+        "description": "Компонент интерфейса «Сводка прогресса»."
+      },
+      "en": {
+        "title": "Progress summary",
+        "description": "Interface component for progress summary."
+      }
+    }
   }
 }

@@ -11,6 +11,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-reading-route"
+    "id": "ui-reading-route",
+    "locales": {
+      "ru": {
+        "title": "Маршрут чтения",
+        "description": "Компонент интерфейса «Маршрут чтения»."
+      },
+      "en": {
+        "title": "Reading route",
+        "description": "Interface component for reading route."
+      }
+    }
   }
 }

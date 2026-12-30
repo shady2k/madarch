@@ -31,6 +31,16 @@
         "name": "ui.collection-message",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Рабочая область сущностей",
+        "description": "Компонент интерфейса «Рабочая область сущностей»."
+      },
+      "en": {
+        "title": "Entity workspace",
+        "description": "Interface component for entity workspace."
+      }
+    }
   }
 }

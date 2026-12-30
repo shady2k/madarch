@@ -17,6 +17,16 @@
         "name": "ui.button",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Кнопка",
+        "description": "Компонент интерфейса «Кнопка»."
+      },
+      "en": {
+        "title": "Button",
+        "description": "Interface component for button."
+      }
+    }
   }
 }

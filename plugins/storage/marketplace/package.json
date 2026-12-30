@@ -9,7 +9,17 @@
         "name": "marketplace.files",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Хранилище каталога расширений",
+        "description": "Хранилище «Хранилище каталога расширений»."
+      },
+      "en": {
+        "title": "Marketplace",
+        "description": "Storage plugin for marketplace."
+      }
+    }
   },
   "exports": {
     ".": "./src/index.ts"

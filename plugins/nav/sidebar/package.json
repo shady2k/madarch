@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "sidebar"
+    "id": "sidebar",
+    "locales": {
+      "ru": {
+        "title": "Боковая навигация",
+        "description": "Модуль приложения «Боковая навигация»."
+      },
+      "en": {
+        "title": "Sidebar",
+        "description": "Application plugin for sidebar."
+      }
+    }
   }
 }

@@ -15,6 +15,16 @@
     "react-dom": "19.3.0"
   },
   "madarch": {
-    "id": "likec4"
+    "id": "likec4",
+    "locales": {
+      "ru": {
+        "title": "Визуализация LikeC4",
+        "description": "Средство визуализации «Визуализация LikeC4»."
+      },
+      "en": {
+        "title": "Likec4",
+        "description": "Renderer for likec4."
+      }
+    }
   }
 }

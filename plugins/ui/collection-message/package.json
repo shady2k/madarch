@@ -18,6 +18,16 @@
         "name": "ui.collection-message",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Сообщение коллекции",
+        "description": "Компонент интерфейса «Сообщение коллекции»."
+      },
+      "en": {
+        "title": "Collection message",
+        "description": "Interface component for collection message."
+      }
+    }
   }
 }

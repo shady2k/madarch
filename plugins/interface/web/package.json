@@ -21,6 +21,16 @@
     "@madarch/contract-event-log": "workspace:*"
   },
   "madarch": {
-    "id": "web"
+    "id": "web",
+    "locales": {
+      "ru": {
+        "title": "Веб-интерфейс",
+        "description": "Модуль приложения «Веб-интерфейс»."
+      },
+      "en": {
+        "title": "Web",
+        "description": "Application plugin for web."
+      }
+    }
   }
 }

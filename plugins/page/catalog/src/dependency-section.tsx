@@ -43,7 +43,7 @@ interface ServerDiagramEngine {
 }
 
 interface ServerDiagramSummary {
-  readonly nodeCount: number;
+  readonly areaCount: number;
   readonly typeCount: number;
   readonly edgeCount: number;
   readonly layers: number;
@@ -73,7 +73,9 @@ type ActivateBinding = {
 
 function summaryText(summary: ServerDiagramSummary): string {
   return t("dependency-summary", {
-    kinds: t("dependency-kinds", { count: summary.typeCount || summary.nodeCount }),
+    kinds: summary.typeCount
+      ? t("dependency-kinds", { count: summary.typeCount })
+      : t("dependency-areas", { count: summary.areaCount }),
     links: t("dependency-links", { count: summary.edgeCount }),
     layers: t("dependency-layers", { count: summary.layers }),
   });

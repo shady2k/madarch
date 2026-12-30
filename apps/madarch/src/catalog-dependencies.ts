@@ -1,8 +1,11 @@
 import {
-  operationRegistry,
-  type OperationContext,
-  type OperationDescriptor,
-} from "@madarch/contract-operations";
+  readPresentation,
+  relationSources,
+  resolveRelationLabel,
+  type UiPresentation,
+  type UiRelationSourceMap,
+} from "@madarch/contract-ui";
+import { operationRegistry, type OperationContext, type OperationDescriptor } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
 import { catalogDependenciesInput } from "./catalog-dependencies.operation-schemas.ts";
 import { presetViews } from "./entities.ts";
@@ -81,6 +84,7 @@ export interface CatalogDependencySummary {
   readonly nodeCount: number;
   readonly typeCount: number;
   readonly groupCount: number;
+  readonly areaCount: number;
   readonly edgeCount: number;
   readonly layers: number;
 }
@@ -134,9 +138,7 @@ const ruPlural = new Intl.PluralRules("ru");
 const enPlural = new Intl.PluralRules("en");
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
 function asStringList(value: unknown): string[] {
@@ -202,7 +204,11 @@ function mermaidQuote(raw: string): string {
 }
 
 function likec4Quote(raw: string): string {
-  const flat = raw.replace(/[\r\n]+/g, " ").trim().replace(/\\/g, "\\\\").replace(/\x27/g, "\\\x27");
+  const flat = raw
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .replace(/\\/g, "\\\\")
+    .replace(/\x27/g, "\\\x27");
   return `\x27${flat}\x27`;
 }
 
@@ -267,12 +273,7 @@ interface EdgeBucket {
   count: number;
 }
 
-function addEdgeToBucket(
-  buckets: Map<string, EdgeBucket>,
-  from: string,
-  to: string,
-  edge: RawEdge,
-): void {
+function addEdgeToBucket(buckets: Map<string, EdgeBucket>, from: string, to: string, edge: RawEdge): void {
   const key = `${from}\0${to}`;
   const existing = buckets.get(key);
   if (existing) {
@@ -449,7 +450,10 @@ function archifyComponents(
   return allEntries.map((entry, index) => {
     const fittedLabel = fitArchifyText(entry.label, ARCHIFY_COMPONENT_LABEL_MAX);
     const fittedSublabel = fitArchifyText(entry.sublabel, ARCHIFY_COMPONENT_SUBLABEL_MAX);
-    const cleanLabel = entry.label.replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim();
+    const cleanLabel = entry.label
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/ {2,}/g, " ")
+      .trim();
     return {
       ...entry,
       label: fittedLabel.text,
@@ -537,7 +541,16 @@ function addCollapsedGroupNode(area: AreaBucket, locale: "ru" | "en", draft: Gra
     expanded: false,
     memberPrefixes,
   });
-  draft.groups.push({ id, renderId, areaId: area.id, label, areaLabel: area.label, typeCount: area.types.length, expanded: false, memberPrefixes });
+  draft.groups.push({
+    id,
+    renderId,
+    areaId: area.id,
+    label,
+    areaLabel: area.label,
+    typeCount: area.types.length,
+    expanded: false,
+    memberPrefixes,
+  });
   for (const t of area.types) draft.prefixToNodeId.set(t.prefix, id);
 }
 
@@ -612,11 +625,7 @@ function populateSingleArea(
   return relevantEdges;
 }
 
-function diagramTitle(
-  allTypes: readonly CatalogDependencyTypeInput[],
-  scope: string,
-  locale: "ru" | "en",
-): string {
+function diagramTitle(allTypes: readonly CatalogDependencyTypeInput[], scope: string, locale: "ru" | "en"): string {
   const base = locale === "ru" ? "Диаграмма зависимостей типов" : "Type dependency diagram";
   const scopeLabel = !scope
     ? locale === "ru"
@@ -644,21 +653,59 @@ export function buildCatalogDependencyDiagram(
   const nodeById = new Map(draft.nodes.map((n) => [n.id, n]));
   const edges = aggregateEdges(relevantEdges, draft.prefixToNodeId, nodeById);
   const title = diagramTitle(allTypes, scope, locale);
-  const typeCount = draft.nodes.filter((n) => n.kind === "type").length;
   return {
     scope,
     expandedGroups: [...expandedSet].sort(),
     locale,
-    summary: { nodeCount: draft.nodes.length, typeCount, groupCount: draft.nodes.length - typeCount, edgeCount: edges.length, layers: countLayers(draft.nodes, edges) },
-    engines: [
-      { id: "likec4", label: "LikeC4", format: "likec4", source: buildLikeC4Source(draft.nodes, draft.groups, edges, title) },
-      { id: "mermaid", label: "Mermaid", format: "mermaid", source: buildMermaidSource(draft.nodes, draft.groups, edges) },
-      { id: "archify", label: "Archify", format: "archify", source: buildArchifySource(draft.nodes, draft.groups, edges, title, locale) },
-    ],
+    summary: summarizeDiagram(draft.nodes, edges),
+    engines: diagramEngines(draft, edges, title, locale),
     nodes: draft.nodes,
     groups: draft.groups,
     edges,
   };
+}
+
+function summarizeDiagram(
+  nodes: readonly CatalogDependencyNode[],
+  edges: readonly CatalogDependencyEdge[],
+): CatalogDependencySummary {
+  const typeCount = nodes.filter(({ kind }) => kind === "type").length;
+  return {
+    nodeCount: nodes.length,
+    typeCount,
+    groupCount: nodes.length - typeCount,
+    areaCount: new Set(nodes.map(({ areaId }) => areaId)).size,
+    edgeCount: edges.length,
+    layers: countLayers(nodes, edges),
+  };
+}
+
+function diagramEngines(
+  draft: GraphDraft,
+  edges: readonly CatalogDependencyEdge[],
+  title: string,
+  locale: "ru" | "en",
+): readonly CatalogDependencyEngineSource[] {
+  return [
+    {
+      id: "likec4",
+      label: "LikeC4",
+      format: "likec4",
+      source: buildLikeC4Source(draft.nodes, draft.groups, edges, title),
+    },
+    {
+      id: "mermaid",
+      label: "Mermaid",
+      format: "mermaid",
+      source: buildMermaidSource(draft.nodes, draft.groups, edges),
+    },
+    {
+      id: "archify",
+      label: "Archify",
+      format: "archify",
+      source: buildArchifySource(draft.nodes, draft.groups, edges, title, locale),
+    },
+  ];
 }
 
 function findAreaPlacement(opName: string, areas: readonly CatalogPresetArea[]) {
@@ -690,19 +737,11 @@ function kindSuffix(raw: string): string {
   return parts[parts.length - 1] || raw;
 }
 
-function opRelationLabel(
-  id: string,
-  relLocales: Dictionaries | undefined,
-  presetLocales: Dictionaries | undefined,
-  locale: "ru" | "en",
-): string {
-  return pickLabel(relLocales, locale, `relation-${id}`) ?? pickLabel(presetLocales, locale, `relation-${id}`) ?? id;
-}
-
 function extractEndpoints(
   schema: Record<string, unknown> | undefined,
-  relLocales: Dictionaries | undefined,
-  presetLocales: Dictionaries | undefined,
+  sources: UiRelationSourceMap,
+  preset: UiPresentation | undefined,
+  owner: string,
   locale: "ru" | "en",
 ): CatalogDependencyEndpointInput[] {
   const rawEndpoints = asRecord(asRecord(schema?.relations)?.endpoints) ?? {};
@@ -710,9 +749,16 @@ function extractEndpoints(
     if (!Array.isArray(pair)) return [];
     const from = asStringList(pair[0]).map(kindSuffix);
     const to = asStringList(pair[1]).map(kindSuffix);
-    return from.length && to.length
-      ? [{ id, label: opRelationLabel(id, relLocales, presetLocales, locale), direction: "forward", from, to }]
-      : [];
+    if (!from.length || !to.length) return [];
+    const missing = () => (locale === "ru" ? "Связь" : "Relation");
+    const label = resolveRelationLabel(id, (source, key) => dictValue(source.locales[locale], key), {
+      owner,
+      sources,
+      preset,
+      missing,
+      ...(from.length === 1 && to.length === 1 && from[0] && to[0] ? { endpoints: [from[0], to[0]] } : {}),
+    });
+    return [{ id, label, direction: "forward", from, to }];
   });
 }
 
@@ -722,19 +768,22 @@ export function descriptorsToDependencyTypes(
   locale: "ru" | "en",
   schemasByOp: ReadonlyMap<string, Record<string, unknown> | undefined> = new Map(),
 ): CatalogDependencyTypeInput[] {
+  const sources = relationSources(descriptors);
+  const preset = readPresentation(config.presentation);
   return descriptors
     .filter((op) => op.name.endsWith(".list") && op.collection !== undefined)
     .map((op) => {
       const prefix = op.name.slice(0, -5);
       const locales = op.collection?.locales;
-      const label = pickLabel(locales, locale, "menu") ?? pickLabel(locales, locale, "label") ?? op.collection?.label ?? prefix;
+      const label =
+        pickLabel(locales, locale, "menu") ?? pickLabel(locales, locale, "label") ?? op.collection?.label ?? prefix;
       const place = resolvePlacement(op, config, locale);
       return {
         prefix,
         listOp: op.name,
         label,
         ...place,
-        endpoints: extractEndpoints(schemasByOp.get(op.name), locales, config.presentation?.locales, locale),
+        endpoints: extractEndpoints(schemasByOp.get(op.name), sources, preset, op.owner, locale),
       };
     });
 }

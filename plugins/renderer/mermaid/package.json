@@ -15,6 +15,16 @@
     "mermaid": "12.0.0"
   },
   "madarch": {
-    "id": "mermaid"
+    "id": "mermaid",
+    "locales": {
+      "ru": {
+        "title": "Визуализация Mermaid",
+        "description": "Средство визуализации «Визуализация Mermaid»."
+      },
+      "en": {
+        "title": "Mermaid",
+        "description": "Renderer for mermaid."
+      }
+    }
   }
 }
