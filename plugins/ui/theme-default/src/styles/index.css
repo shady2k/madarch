@@ -3372,15 +3372,11 @@ a.graph-diagram-element-label:hover {
   font-weight: 500;
 }
 
-/* The source line is prose about the value, not a pill: one quiet 12.5px run with the links underlining only on hover. */
+/* The source line is prose about the value, not a pill: one quiet 12.5px run with links identifiable without hover. */
 .provenance-line {
   color: var(--text-muted);
 }
 .provenance-line a {
-  text-decoration: none;
-}
-.provenance-line a:hover,
-.provenance-line a:focus-visible {
   text-decoration: underline;
   text-underline-offset: 3px;
 }

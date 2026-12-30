@@ -29,15 +29,36 @@ export async function resolveGraphReference(
   return undefined;
 }
 
+type GraphRequest = ReturnType<typeof resolveGraphReference>;
+const routeRequests = new WeakMap<AbortSignal, Map<string, GraphRequest>>();
+
+export function resolveCardReference(
+  context: Pick<UiComponentContext, "operations" | "invoke" | "signal">,
+  entityType: string,
+  key: Readonly<Record<string, string>>,
+): GraphRequest {
+  const { signal } = context;
+  if (signal.aborted) return Promise.resolve(undefined);
+  const requests = routeRequests.get(signal) ?? new Map<string, GraphRequest>();
+  routeRequests.set(signal, requests);
+  const identity = JSON.stringify([entityType, Object.entries(key).sort(([a], [b]) => a.localeCompare(b))]);
+  const existing = requests.get(identity);
+  if (existing) return existing;
+  const request = resolveGraphReference(context, entityType, key, signal);
+  requests.set(identity, request);
+  return request;
+}
+
 export async function resolveSourceReferences(
-  context: Pick<UiComponentContext, "operations" | "invoke">,
+  context: Pick<UiComponentContext, "operations" | "invoke" | "signal">,
   source: string,
   commit: string,
   signal: AbortSignal,
 ) {
+  if (signal.aborted) return { repository: undefined, revision: undefined };
   const [repository, revision] = await Promise.all([
-    source ? resolveGraphReference(context, "repository", { name: source }, signal) : undefined,
-    commit ? resolveGraphReference(context, "commit", { hash: commit }, signal) : undefined,
+    source ? resolveCardReference(context, "repository", { name: source }) : undefined,
+    commit ? resolveCardReference(context, "commit", { hash: commit }) : undefined,
   ]);
   return { repository, revision };
 }

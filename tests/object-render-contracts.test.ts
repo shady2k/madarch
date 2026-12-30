@@ -3,6 +3,7 @@ import type { OperationDescriptor } from "../packages/contracts/operations/src/i
 import { extractSchemaIdentity, isJsonValue, parseRawBodyItems } from "../packages/contracts/object/src/index.ts";
 import {
   parseTarget,
+  resolveCardReference,
   resolveGraphReference,
   resolveObjectBinding,
   selectLayout,
@@ -109,6 +110,24 @@ describe("targetHref and parseTarget", () => {
 
 describe("resolveGraphReference", () => {
   const operation = { name: "milestone.resolve", owner: "milestone", description: "resolve", entityKind: "milestone" };
+
+  test("shares exact lookups on a route, without sharing across owners or routes", async () => {
+    const requests: unknown[] = [];
+    const context = {
+      operations: [...makeOps(), operation],
+      signal: new AbortController().signal,
+      invoke: (_name: string, input: unknown) => {
+        requests.push(input);
+        return Promise.resolve({ entity: { id: "result" } });
+      },
+    };
+    const key = { name: "file", ownerId: "first" };
+    const first = resolveCardReference(context, "milestone", key);
+    expect(resolveCardReference(context, "milestone", { ownerId: "first", name: "file" })).toBe(first);
+    await resolveCardReference(context, "milestone", { ...key, ownerId: "second" });
+    await resolveCardReference({ ...context, signal: new AbortController().signal }, "milestone", key);
+    expect(requests).toHaveLength(3);
+  });
 
   test("passes the exact key and owner and uses the returned card ID", async () => {
     const signal = new AbortController().signal;

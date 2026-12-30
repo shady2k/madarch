@@ -5,7 +5,7 @@ import {
   loadQueryHrefs,
   provenanceProps,
   readProvenance,
-  resolveGraphReference,
+  resolveCardReference,
   resolveSourceReferences,
   record,
   type JsonValue,
@@ -332,12 +332,10 @@ async function resolveSourceFiles(
   paths: readonly string[],
   signal: AbortSignal,
 ) {
-  const repository = await resolveGraphReference(context, "repository", { name: source }, signal);
+  const repository = await resolveCardReference(context, "repository", { name: source });
   if (!repository || signal.aborted) return [];
   return Promise.all(
-    paths.map(
-      async (path) => (await resolveGraphReference(context, "file", { path, ownerId: repository.id }, signal))?.href,
-    ),
+    paths.map(async (path) => (await resolveCardReference(context, "file", { path, ownerId: repository.id }))?.href),
   );
 }
 
@@ -345,7 +343,13 @@ function renderSourceFileProperty(p: PropertiesProps, mode: "single" | "comma-li
   if (!mode || typeof value !== "string" || !value.trim() || !p.actions) return undefined;
   const { source } = readProvenance([p.actions.loaded.rawEntity]);
   if (!source) return undefined;
-  const paths = mode === "comma-list" ? value.split(",").map((path) => path.trim()) : [value];
+  const paths =
+    mode === "comma-list"
+      ? value
+          .split(",")
+          .map((path) => path.trim())
+          .filter(Boolean)
+      : [value];
   return <SourceFileValue key={JSON.stringify([source, paths])} context={p.context} source={source} paths={paths} />;
 }
 

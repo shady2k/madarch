@@ -413,4 +413,4 @@ export type {
 
 export type { TraceSpan, TraceTreeProps } from "./trace-tree.ts";
 
-export { resolveGraphReference, resolveSourceReferences } from "./graph-references.ts";
+export { resolveCardReference, resolveGraphReference, resolveSourceReferences } from "./graph-references.ts";

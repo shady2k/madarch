@@ -231,7 +231,7 @@ function SourceSubtitle({
       {details}
       {details && commit ? " · " : null}
       {href ? (
-        <Link href={href} variant="link" size="content" className="max-w-full whitespace-normal break-all">
+        <Link href={href} variant="link" size="content" className="max-w-full whitespace-normal break-all underline">
           {commit}
         </Link>
       ) : (
