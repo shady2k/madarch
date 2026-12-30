@@ -53,6 +53,16 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    exact: [
+      {
+        relation: "c4.uses",
+        to: "external-system",
+        labels: {
+          en: ["Uses", "Used by"],
+          ru: ["Использует", "Используется"],
+        },
+      },
+    ],
     out: ["c4.uses"],
     in: ["c4.uses"],
   },
@@ -62,8 +72,6 @@ export const schema = {
     bodyFields: [{ field: "description", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "description", kind: "field" },
-    ],
+    blocks: [{ field: "description", kind: "field" }],
   },
 } as const;

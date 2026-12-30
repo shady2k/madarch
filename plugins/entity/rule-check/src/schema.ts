@@ -40,10 +40,18 @@ export const schema = {
     target: "rule",
   },
   relations: {
+    exact: [
+      {
+        relation: "rule-check-rule",
+        to: "rule",
+        labels: {
+          en: ["Check of rule", "Rule checks"],
+          ru: ["Проверка правила", "Проверки правила"],
+        },
+      },
+    ],
     out: ["rule-check-rule"],
     in: [],
-    endpoints: {
-      "rule-check-rule": [["rule-check"], ["rule"]],
-    },
+    endpoints: {},
   },
 } as const;

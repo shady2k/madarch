@@ -10,7 +10,7 @@
   "field-runtime": "Среда выполнения",
   "menu": "Сервисы",
   "rel-code.service.contains:forward": "Сервис содержит",
-  "rel-code.service.contains:inverse": "Входящая: Сервис содержит",
+  "rel-code.service.contains:inverse": "Входит в сервис",
   "rel-consumesApi:forward": "Потребляет API",
   "rel-consumesApi:inverse": "Используется в",
   "rel-container.contains-component:forward": "Содержит компонент",
