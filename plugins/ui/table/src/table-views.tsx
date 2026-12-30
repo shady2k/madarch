@@ -356,7 +356,7 @@ function MobileRowMeta(p: MobileRowProps & { readonly secondary: readonly string
   );
 }
 
-function MobileSubtitle({ text }: { readonly text?: string }): ReactElement | null {
+function MobileSubtitle({ text }: { readonly text?: UiCollectionRowControls["subtitle"] }): ReactElement | null {
   return text ? <p className="m-0 break-words text-meta text-secondary">{text}</p> : null;
 }
 

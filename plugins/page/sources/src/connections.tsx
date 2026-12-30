@@ -189,6 +189,58 @@ function sourceActions(context: UiComponentContext, state: State, id: unknown): 
   return result;
 }
 
+type SourceLinks = Awaited<ReturnType<typeof resolveSourceReferences>>;
+
+function useSourceLinks(context: UiComponentContext, rows: NonNullable<State["rows"]>) {
+  const [resolved, setResolved] = useState<ReadonlyMap<string, SourceLinks>>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, context.signal]);
+    void Promise.all(
+      rows.map(
+        async (row) =>
+          [
+            text(row.id),
+            await resolveSourceReferences(context, text(row.repositoryName), text(row.commit), signal),
+          ] as const,
+      ),
+    ).then((entries) => {
+      if (!signal.aborted) setResolved(new Map(entries));
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [context, rows]);
+  return resolved;
+}
+
+function SourceSubtitle({
+  context,
+  details,
+  commit,
+  href,
+}: {
+  context: UiComponentContext;
+  details: string;
+  commit: string;
+  href: string | undefined;
+}) {
+  const Link = context.component<UiButtonProps>("ui.button");
+  return (
+    <>
+      {details}
+      {details && commit ? " · " : null}
+      {href ? (
+        <Link href={href} variant="link" size="content" className="max-w-full whitespace-normal break-all">
+          {commit}
+        </Link>
+      ) : (
+        commit
+      )}
+    </>
+  );
+}
+
 function SourceCollection({
   context,
   state,
@@ -199,18 +251,7 @@ function SourceCollection({
   rows: NonNullable<State["rows"]>;
 }) {
   const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
-  const Link = context.component<UiButtonProps>("ui.button");
-  const [resolved, setResolved] = useState<ReadonlyMap<string, Awaited<ReturnType<typeof resolveSourceReferences>>>>();
-  useEffect(() => {
-    const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, context.signal]);
-    void Promise.all(rows.map(async (row) => [
-      text(row.id), await resolveSourceReferences(context, text(row.displayName), text(row.commit), signal),
-    ] as const)).then((entries) => {
-      if (!signal.aborted) setResolved(new Map(entries));
-    });
-    return () => controller.abort();
-  }, [context, rows]);
+  const resolved = useSourceLinks(context, rows);
   return (
     <Collection
       {...staticCollection({ entityKind: "page", id: "sources" }, sourceRows(rows, state), [
@@ -219,13 +260,19 @@ function SourceCollection({
       rowControls={(row) => {
         const links = resolved?.get(text(row.id));
         const href = links?.repository?.href;
-        const commitHref = links?.revision?.href;
-        const commit = text(row.commit);
         const details = [text(row.meta), row.alternatives ? `${t("nested")} ${text(row.alternatives)}` : ""]
-          .filter(Boolean).join(" · ");
+          .filter(Boolean)
+          .join(" · ");
         return {
           ...(href ? { href } : {}),
-          subtitle: <>{details}{details && commit ? " · " : null}{commitHref ? <Link href={commitHref} variant="link" size="content" className="max-w-full whitespace-normal break-all">{commit}</Link> : commit}</>,
+          subtitle: (
+            <SourceSubtitle
+              context={context}
+              details={details}
+              commit={text(row.commit)}
+              href={links?.revision?.href}
+            />
+          ),
           actions: sourceActions(context, state, row.id),
         };
       }}

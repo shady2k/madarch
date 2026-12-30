@@ -3,6 +3,11 @@ import { resolveObjectBinding } from "./object.ts";
 import type { UiComponentContext } from "./runtime.ts";
 import { targetHref } from "./target.ts";
 
+function resolvedId(result: unknown): string | undefined {
+  const entity = record(record(result)?.entity);
+  return typeof entity?.id === "string" && entity.id.trim() ? entity.id : undefined;
+}
+
 /** Resolve an exact key via the advertised read operation, never by guessing an ID. */
 export async function resolveGraphReference(
   context: Pick<UiComponentContext, "operations" | "invoke">,
@@ -12,11 +17,10 @@ export async function resolveGraphReference(
 ) {
   const operation = context.operations.find((op) => op.name === `${entityType}.resolve`);
   const kind = operation?.entityKind;
-  if (!operation || !kind || !resolveObjectBinding(context.operations, kind)) return undefined;
+  if (!kind || !resolveObjectBinding(context.operations, kind)) return undefined;
   try {
-    const result = await context.invoke(operation.name, key, signal);
-    const id = record(record(result)?.entity)?.id;
-    if (!signal.aborted && typeof id === "string" && id.trim()) {
+    const id = resolvedId(await context.invoke(`${entityType}.resolve`, key, signal));
+    if (!signal.aborted && id) {
       return { id, href: targetHref({ kind: "object", ref: { entityKind: kind, id } }) };
     }
   } catch {

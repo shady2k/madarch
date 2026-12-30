@@ -7,12 +7,15 @@ type BodyItem =
 
 const technicalRule = (value: unknown) => (typeof value === "boolean" ? { technical: value } : {});
 
+const sourceFileRule = (value: unknown) =>
+  value === "single" || value === "comma-list" ? ({ sourceFile: value } as const) : {};
+
 function parseFieldRule(raw: unknown): FieldRule | undefined {
   if (!isPlainRecord(raw) || typeof raw.type !== "string") return undefined;
   const values = Array.isArray(raw.values) && raw.values.every((v) => typeof v === "string") ? raw.values : undefined;
   return {
     ...technicalRule(raw.technical),
-    ...(raw.sourceFile === "single" || raw.sourceFile === "comma-list" ? { sourceFile: raw.sourceFile } : {}),
+    ...sourceFileRule(raw.sourceFile),
     type: raw.type,
     ...(typeof raw.nullable === "boolean" ? { nullable: raw.nullable } : {}),
     ...(values ? { values } : {}),

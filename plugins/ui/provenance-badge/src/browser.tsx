@@ -92,7 +92,10 @@ function provenanceLabel(value: string): string {
   return value || t("unknown-value");
 }
 
-function provenanceParts(info: ReturnType<typeof extractProvenance>, props: UiComponentContext["props"]): readonly ProvenancePart[] {
+function provenanceParts(
+  info: ReturnType<typeof extractProvenance>,
+  props: UiComponentContext["props"],
+): readonly ProvenancePart[] {
   return [
     {
       label: `${t("source")} ${provenanceLabel(info.source)}`,

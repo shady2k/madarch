@@ -86,7 +86,10 @@ function renderStatusBadge(
   return <Badge variant="outline">{status.label}</Badge>;
 }
 
-function ObjectProvenance({ context, entity }: {
+function ObjectProvenance({
+  context,
+  entity,
+}: {
   readonly context: UiComponentContext;
   readonly entity: Readonly<Record<string, unknown>>;
 }): ReactElement | null {
@@ -99,7 +102,9 @@ function ObjectProvenance({ context, entity }: {
     void resolveSourceReferences(context, source, commit, signal).then((result) => {
       if (!signal.aborted) setLinks(result);
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+    };
   }, [context, source, commit]);
   if (!props) return null;
   const Provenance = context.component("ui.provenance-badge");
@@ -268,11 +273,44 @@ function propertyDisplay(
   return safeText(value, columnLabel);
 }
 
-function SourceFileValue({ context, source, paths }: {
+function SourceFileValue({
+  context,
+  source,
+  paths,
+}: {
   readonly context: UiComponentContext;
   readonly source: string;
   readonly paths: readonly string[];
 }): ReactElement {
+  const resolved = useSourceFileLinks(context, source, paths);
+  const Link = context.component<UiButtonProps>("ui.button");
+  return (
+    <>
+      {paths.map((path, index) => {
+        const href = resolved[index];
+        return (
+          <Fragment key={index}>
+            {index ? ", " : null}
+            {href ? (
+              <Link
+                href={href}
+                variant="link"
+                size="content"
+                className="max-w-full whitespace-normal break-all text-left"
+              >
+                {path}
+              </Link>
+            ) : (
+              path
+            )}
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
+function useSourceFileLinks(context: UiComponentContext, source: string, paths: readonly string[]) {
   const key = JSON.stringify(paths);
   const [resolved, setResolved] = useState<readonly (string | undefined)[]>([]);
   useEffect(() => {
@@ -281,34 +319,45 @@ function SourceFileValue({ context, source, paths }: {
     void resolveSourceFiles(context, source, JSON.parse(key) as string[], signal).then((hrefs) => {
       if (!signal.aborted) setResolved(hrefs);
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+    };
   }, [context, source, key]);
-  const Link = context.component<UiButtonProps>("ui.button");
-  return <>{paths.map((path, index) => {
-    const href = resolved[index];
-    return <Fragment key={index}>{index ? ", " : null}{href ? <Link href={href} variant="link" size="content" className="max-w-full whitespace-normal break-all text-left">{path}</Link> : path}</Fragment>;
-  })}</>;
+  return resolved;
 }
 
-async function resolveSourceFiles(context: UiComponentContext, source: string, paths: readonly string[], signal: AbortSignal) {
+async function resolveSourceFiles(
+  context: UiComponentContext,
+  source: string,
+  paths: readonly string[],
+  signal: AbortSignal,
+) {
   const repository = await resolveGraphReference(context, "repository", { name: source }, signal);
   if (!repository || signal.aborted) return [];
-  return Promise.all(paths.map(async (path) => (await resolveGraphReference(context, "file", { path, ownerId: repository.id }, signal))?.href));
+  return Promise.all(
+    paths.map(
+      async (path) => (await resolveGraphReference(context, "file", { path, ownerId: repository.id }, signal))?.href,
+    ),
+  );
+}
+
+function renderSourceFileProperty(p: PropertiesProps, mode: "single" | "comma-list" | undefined, value: JsonValue) {
+  if (!mode || typeof value !== "string" || !value.trim() || !p.actions) return undefined;
+  const { source } = readProvenance([p.actions.loaded.rawEntity]);
+  if (!source) return undefined;
+  const paths = mode === "comma-list" ? value.split(",").map((path) => path.trim()) : [value];
+  return <SourceFileValue key={JSON.stringify([source, paths])} context={p.context} source={source} paths={paths} />;
 }
 
 function propertyItem(p: PropertiesProps, key: string, value: JsonValue): { item: PropertyItem; technical: boolean } {
   const rule = p.model.schema.fieldRules[key];
   const columnLabel = (name: string) => fieldLabel(name, p.binding.owner, p.binding.collection.locales);
-  const { source } = p.actions ? readProvenance([p.actions.loaded.rawEntity]) : { source: "" };
-  const paths = rule?.sourceFile && typeof value === "string" && value.trim()
-    ? (rule.sourceFile === "comma-list" ? value.split(",").map((path) => path.trim()) : [value])
-    : undefined;
   const base = {
     id: key,
     label: columnLabel(key),
-    value: paths && source
-      ? <SourceFileValue key={JSON.stringify([source, paths])} context={p.context} source={source} paths={paths} />
-      : propertyDisplay(p.context, p.binding, key, value, rule?.values, columnLabel),
+    value:
+      renderSourceFileProperty(p, rule?.sourceFile, value) ??
+      propertyDisplay(p.context, p.binding, key, value, rule?.values, columnLabel),
   };
   return {
     item: {
@@ -517,7 +566,13 @@ function GroundableTextItem(p: {
   const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <li data-current={active ? "fragment" : undefined}>
-      <Button variant="ghost" size="content" selectable {...(active ? { "aria-current": "true" as const } : {})} onClick={open}>
+      <Button
+        variant="ghost"
+        size="content"
+        selectable
+        {...(active ? { "aria-current": "true" as const } : {})}
+        onClick={open}
+      >
         {body}
       </Button>
     </li>
@@ -558,7 +613,7 @@ function GroundableTextList(props: {
   );
 }
 
-function GroundableField(p: {
+type GroundableFieldProps = {
   readonly context: UiComponentContext;
   readonly field: string;
   readonly label: string;
@@ -567,14 +622,20 @@ function GroundableField(p: {
   readonly selectedFragment?: FragmentAddress | undefined;
   readonly onFragment: (address: FragmentAddress) => void;
   readonly children: ReactElement;
-}) {
+};
+
+function GroundableField(p: GroundableFieldProps) {
   const { context, field, label, value, hasMentions, selectedFragment, onFragment, children } = p;
   const text = typeof value === "string" ? value : safeText(value);
   const active = selectedFragment?.field === field && selectedFragment.fragmentId === field;
   const open = () => {
     if (!hasSelection()) onFragment({ field, fragmentId: field, label, text });
   };
-  const attrs = { "data-body-item": field, "data-groundable-field": field, "data-current": active ? "fragment" : undefined };
+  const attrs = {
+    "data-body-item": field,
+    "data-groundable-field": field,
+    "data-current": active ? "fragment" : undefined,
+  };
   if (hasMentions) {
     return (
       <MentionDiv
@@ -590,7 +651,13 @@ function GroundableField(p: {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <div {...attrs}>
-      <Button variant="ghost" size="content" selectable {...(active ? { "aria-current": "true" as const } : {})} onClick={open}>
+      <Button
+        variant="ghost"
+        size="content"
+        selectable
+        {...(active ? { "aria-current": "true" as const } : {})}
+        onClick={open}
+      >
         {children}
       </Button>
     </div>
@@ -647,7 +714,8 @@ const fragmentActivator = (
 ) =>
   sentenceGround && onFragment
     ? (hit: { readonly type: string; readonly id: string; readonly text?: string }) => {
-        if (hit.type === "fragment") onFragment({ field, fragmentId: hit.id, label, ...(hit.text ? { text: hit.text } : {}) });
+        if (hit.type === "fragment")
+          onFragment({ field, fragmentId: hit.id, label, ...(hit.text ? { text: hit.text } : {}) });
       }
     : undefined;
 
@@ -657,7 +725,14 @@ const mentionClickFor = (
   onFragment?: (address: FragmentAddress) => void,
 ) =>
   onFragment
-    ? () => { onFragment({ field: item.id, fragmentId: item.id, label, text: typeof item.value === "string" ? item.value : safeText(item.value) }); }
+    ? () => {
+        onFragment({
+          field: item.id,
+          fragmentId: item.id,
+          label,
+          text: typeof item.value === "string" ? item.value : safeText(item.value),
+        });
+      }
     : undefined;
 
 function renderBodyContent(
@@ -670,7 +745,8 @@ function renderBodyContent(
 ) {
   const { context, model, binding, item, label, mentions, onFragment, selectedFragment, sentenceGround } = p;
   const statements = model.fragmentStatements ?? [];
-  const activeFragmentId = sentenceGround && selectedFragment?.field === item.id ? selectedFragment.fragmentId : undefined;
+  const activeFragmentId =
+    sentenceGround && selectedFragment?.field === item.id ? selectedFragment.fragmentId : undefined;
   return (
     <FormatValue
       context={context}
@@ -710,7 +786,15 @@ function renderGroundableField(
   if (canGroundClick(context, onFragment)) {
     return (
       <GroundableField
-        {...{ context, field: item.id, label, value: item.value, hasMentions: mentions.length > 0, selectedFragment, onFragment }}
+        {...{
+          context,
+          field: item.id,
+          label,
+          value: item.value,
+          hasMentions: mentions.length > 0,
+          selectedFragment,
+          onFragment,
+        }}
       >
         {content}
       </GroundableField>

@@ -113,23 +113,35 @@ describe("resolveGraphReference", () => {
   test("passes the exact key and owner and uses the returned card ID", async () => {
     const signal = new AbortController().signal;
     const key = { name: "Sample", ownerId: "workspace-owner" };
-    const invoke = async (name: string, input: unknown, actualSignal: AbortSignal) => {
+    const invoke = (name: string, input: unknown, actualSignal: AbortSignal) => {
       expect(name).toBe(operation.name);
       expect(input).toEqual(key);
       expect(actualSignal).toBe(signal);
-      return { entity: { id: "actual/id" } };
+      return Promise.resolve({ entity: { id: "actual/id" } });
     };
-    expect(await resolveGraphReference({ operations: [...makeOps(), operation], invoke }, "milestone", key, signal))
-      .toEqual({ id: "actual/id", href: "#object/milestone/actual%2Fid" });
+    expect(
+      await resolveGraphReference({ operations: [...makeOps(), operation], invoke }, "milestone", key, signal),
+    ).toEqual({ id: "actual/id", href: "#object/milestone/actual%2Fid" });
   });
 
   test("does not invent a card URL for absent entities or undiscoverable cards", async () => {
     const signal = new AbortController().signal;
     const key = { name: "Absent" };
-    expect(await resolveGraphReference({ operations: [...makeOps(), operation], invoke: async () => null }, "milestone", key, signal))
-      .toBeUndefined();
-    const invoke = async () => { throw new Error("must not invoke"); };
+    expect(
+      await resolveGraphReference(
+        { operations: [...makeOps(), operation], invoke: () => Promise.resolve(null) },
+        "milestone",
+        key,
+        signal,
+      ),
+    ).toBeUndefined();
+    let invoked = false;
+    const invoke = () => {
+      invoked = true;
+      return Promise.resolve(null);
+    };
     expect(await resolveGraphReference({ operations: [operation], invoke }, "milestone", key, signal)).toBeUndefined();
+    expect(invoked).toBe(false);
   });
 });
 
