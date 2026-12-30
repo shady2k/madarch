@@ -12,7 +12,6 @@ export interface DbSchemaKinds {
 export interface DbSchemaRelations {
   readonly writesTable: string;
   readonly referencesTable: string;
-  readonly contains: string;
 }
 export interface DbSchemaDatabaseFields {
   readonly name: string;
@@ -157,16 +156,6 @@ function addTableRelations(
   tableRef: string,
   ev: FillEvidence,
 ): void {
-  addRelation(ctx, {
-    intent: "relation",
-    relationType: ctx.relations.contains,
-    fromRef: ctx.dbRef,
-    fromKind: ctx.kinds.database,
-    toRef: tableRef,
-    toKind: ctx.kinds.table,
-    evidence: ev,
-    validFrom: ctx.validFrom,
-  });
   addRelation(ctx, {
     intent: "relation",
     relationType: ctx.relations.writesTable,

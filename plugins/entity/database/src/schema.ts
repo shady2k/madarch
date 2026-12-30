@@ -50,7 +50,7 @@ export const schema = {
         },
       },
     ],
-    out: ["contains", "ownedBy", "code.database-repository"],
+    out: ["ownedBy", "code.database-repository"],
     in: ["dependsOn", "code.table-database"],
     keyOnly: ["code.table-database"],
   },

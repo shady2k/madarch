@@ -5,7 +5,15 @@ import {
   allowsWorkspaceEntityRelation,
   workspaceRelationIndex,
 } from "../apps/madarch/src/entities.ts";
-import { REPO_KINDS, REPO_RELATIONS } from "../apps/madarch/src/fill-kinds.ts";
+import {
+  DB_SCHEMA_DATABASE_FIELDS,
+  DB_SCHEMA_KINDS,
+  DB_SCHEMA_RELATIONS,
+  DB_SCHEMA_TABLE_FIELDS,
+  REPO_KINDS,
+  REPO_RELATIONS,
+} from "../apps/madarch/src/fill-kinds.ts";
+import { buildSchemaBatch } from "../plugins/fill/db-schema/src/builder.ts";
 import { buildRepoBatch } from "../plugins/fill/repo/src/builder.ts";
 import { describeRelationIndex, isEntityPublished } from "../packages/entity-runtime/src/index.ts";
 import { schema as commit } from "../plugins/entity/commit/src/schema.ts";
@@ -84,7 +92,7 @@ void test("code/data inverse index reuses exact declarations", () => {
 });
 
 void test("typed owners do not overlap with generic partOf/hasPart/contains or triggers", () => {
-  for (const s of [repository, directory]) {
+  for (const s of [repository, directory, database]) {
     assert.equal((s.relations.out as readonly string[]).includes("contains"), false, `${s.prefix}.out contains`);
     if ("in" in s.relations) {
       assert.equal((s.relations.in as readonly string[]).includes("partOf"), false, `${s.prefix}.in partOf`);
@@ -219,4 +227,76 @@ void test("repo fill emits exact code.contains triples and skips duplicate file-
   const sym = batch.intents.find((i) => i.intent === "entity" && i.entityKind === REPO_KINDS.symbol);
   assert.ok(sym && sym.intent === "entity");
   assert.equal(sym.ownerKind, REPO_KINDS.file);
+});
+
+void test("db-schema fill emits exact owner and table relations without database->contains->table", () => {
+  const kindToPrefix = new Map<string, string>([
+    [DB_SCHEMA_KINDS.repository, "repository"],
+    [DB_SCHEMA_KINDS.file, "file"],
+    [DB_SCHEMA_KINDS.database, "database"],
+    [DB_SCHEMA_KINDS.table, "table"],
+  ]);
+  const batch = buildSchemaBatch(
+    {
+      sourceName: "demo",
+      commitSha: "abc123",
+      files: [
+        {
+          path: "migrations/001.sql",
+          digest: "d1",
+          isSql: true,
+          content:
+            "CREATE TABLE users (id integer PRIMARY KEY);\nCREATE TABLE orders (id integer PRIMARY KEY, user_id integer REFERENCES users(id));\n",
+        },
+      ],
+    },
+    DB_SCHEMA_KINDS,
+    DB_SCHEMA_RELATIONS,
+    DB_SCHEMA_TABLE_FIELDS,
+    "2026-12-30T00:00:00Z",
+    "2026-12-30T00:00:00Z",
+    DB_SCHEMA_DATABASE_FIELDS,
+  );
+  const rels = batch.intents.flatMap((i) => (i.intent === "relation" ? [i] : []));
+  assert.ok(rels.length > 0);
+  for (const r of rels) {
+    const from = kindToPrefix.get(r.fromKind);
+    const to = kindToPrefix.get(r.toKind);
+    assert.ok(from && to, `unknown kinds ${r.fromKind} -> ${r.toKind}`);
+    assert.equal(
+      allowsEntityRelation(r.relationType, from, to),
+      true,
+      `disallowed relation ${from} -${r.relationType}-> ${to}`,
+    );
+  }
+  assert.equal(
+    rels.some(
+      (r) =>
+        r.relationType === "contains" && r.fromKind === DB_SCHEMA_KINDS.database && r.toKind === DB_SCHEMA_KINDS.table,
+    ),
+    false,
+  );
+  assert.equal(
+    rels.some(
+      (r) =>
+        r.relationType === "code.writes-table" &&
+        r.fromKind === DB_SCHEMA_KINDS.file &&
+        r.toKind === DB_SCHEMA_KINDS.table,
+    ),
+    true,
+  );
+  assert.equal(
+    rels.some(
+      (r) =>
+        r.relationType === "code.references-table" &&
+        r.fromKind === DB_SCHEMA_KINDS.table &&
+        r.toKind === DB_SCHEMA_KINDS.table,
+    ),
+    true,
+  );
+  const tables = batch.intents.filter((i) => i.intent === "entity" && i.entityKind === DB_SCHEMA_KINDS.table);
+  assert.equal(tables.length, 2);
+  for (const t of tables) {
+    assert.equal(t.intent === "entity" && t.ownerKind, DB_SCHEMA_KINDS.database);
+  }
 });
