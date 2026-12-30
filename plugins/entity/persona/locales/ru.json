@@ -16,5 +16,9 @@
   "rel-relatesTo:forward": "Связано с",
   "rel-relatesTo:inverse": "Связано из",
   "space": "Сущности",
-  "title": "Персона"
+  "title": "Персона",
+  "field-goals-purpose": "Основные цели и задачи персоны.",
+  "field-name-purpose": "Название пользовательской персоны.",
+  "field-pains-purpose": "Трудности и боли персоны.",
+  "field-summary-purpose": "Краткий портрет персоны."
 }

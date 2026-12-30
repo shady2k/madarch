@@ -32,5 +32,12 @@
   "title": "Open Question",
   "value-deferred": "Deferred",
   "value-open": "Open",
-  "value-resolved": "Resolved"
+  "value-resolved": "Resolved",
+  "field-context-purpose": "Background and why the question matters.",
+  "field-identifier-purpose": "Unique code of the open question.",
+  "field-options-purpose": "Candidate answers or alternatives under consideration.",
+  "field-owner-purpose": "Person responsible for driving the decision.",
+  "field-recommendation-purpose": "Suggested option and brief rationale.",
+  "field-status-purpose": "Resolution status of the question.",
+  "field-title-purpose": "Short question heading."
 }

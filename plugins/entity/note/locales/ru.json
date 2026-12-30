@@ -15,5 +15,8 @@
   "rel-relatesTo:forward": "Связано с",
   "rel-relatesTo:inverse": "Связано из",
   "space": "Сущности",
-  "title": "Заметка"
+  "title": "Заметка",
+  "field-body-purpose": "Основной текст заметки.",
+  "field-tags-purpose": "Теги для организации заметок.",
+  "field-title-purpose": "Заголовок заметки."
 }

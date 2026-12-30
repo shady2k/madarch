@@ -49,5 +49,15 @@
   "value-low": "Низкий",
   "value-medium": "Средний",
   "value-todo": "К выполнению",
-  "value-tombstone": "Удалено"
+  "value-tombstone": "Удалено",
+  "field-assignee-purpose": "Исполнитель, назначенный на задачу.",
+  "field-body-purpose": "Подробное описание задачи.",
+  "field-externalKey-purpose": "Ключ задачи во внешнем трекере.",
+  "field-identifier-purpose": "Уникальный код задачи.",
+  "field-priority-purpose": "Приоритет выполнения задачи.",
+  "field-status-purpose": "Текущий статус задачи.",
+  "field-summary-purpose": "Краткая суть задачи.",
+  "field-tags-purpose": "Теги для группировки и поиска задач.",
+  "field-title-purpose": "Заголовок задачи.",
+  "field-tracker-purpose": "Внешний трекер задач."
 }

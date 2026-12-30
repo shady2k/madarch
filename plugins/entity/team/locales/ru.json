@@ -21,5 +21,8 @@
   "space": "Сущности",
   "title": "Команда",
   "rel-has-statement:forward": "Имеет утверждение",
-  "rel-has-statement:inverse": "Утверждение для"
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-name-purpose": "Название команды.",
+  "field-purpose-purpose": "Миссия и основное назначение команды.",
+  "field-summary-purpose": "Краткое описание зоны работы команды."
 }

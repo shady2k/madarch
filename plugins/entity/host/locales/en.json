@@ -26,5 +26,11 @@
   "rel-partOf:forward": "Part of",
   "rel-partOf:inverse": "Contains part",
   "space": "Entities",
-  "title": "Host"
+  "title": "Host",
+  "field-address-purpose": "Network hostname or IP address of the host.",
+  "field-kind-purpose": "Host type such as VM, bare metal, or container node.",
+  "field-name-purpose": "Logical name of the host.",
+  "field-region-purpose": "Geographic region or availability zone.",
+  "field-role-purpose": "Operational role served by the host.",
+  "field-status-purpose": "Current operational status of the host."
 }

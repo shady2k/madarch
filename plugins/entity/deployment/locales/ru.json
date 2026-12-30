@@ -34,5 +34,11 @@
   "rel-partOf:forward": "Является частью",
   "rel-partOf:inverse": "Содержит часть",
   "space": "Сущности",
-  "title": "Развёртывание"
+  "title": "Развёртывание",
+  "field-authorId-purpose": "Идентификатор инициатора развёртывания.",
+  "field-checkResult-purpose": "Результат проверок после развёртывания.",
+  "field-commitSha-purpose": "Хеш коммита Git, выкаченного в среду.",
+  "field-deployedAt-purpose": "Дата и время выполнения развёртывания.",
+  "field-releaseVersion-purpose": "Версия развёрнутого релиза.",
+  "field-status-purpose": "Статус выполнения развёртывания."
 }
