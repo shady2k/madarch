@@ -589,24 +589,35 @@ async function assertQuoteActivation(
       effectivePrincipal: { id: "owner", revision, scope: { permissions: ["workspace.owner"] } },
     },
   };
-  const activate = [{ kind: "node" as const, value: { ...card, status: "active", version: 2 } }];
   await linkQuoteRequirement(g, ownerScope, via, cardId);
-  const notOwner = {
-    ...ownerScope,
-    audit: {
-      ...ownerScope.audit,
-      effectivePrincipal: { ...ownerScope.audit.effectivePrincipal, scope: { permissions: [] } },
-    },
-  };
-  const denied = await safeApply(g, notOwner, `${via}-denied`, activate, signal());
-  assert.equal(denied.outcome, "rolled_back");
-  const activation = await safeApply(g, ownerScope, `${via}-active`, activate, signal());
+  const activation = (await runViaAdapter(client, via, "graph.apply-evidence", {
+    writes: [
+      {
+        operation: "requirement.update",
+        input: {
+          requestId: `${via}-active`,
+          id: cardId,
+          expectedVersion: card["version"],
+          patch: { status: "active" },
+        },
+      },
+    ],
+  })) as BatchView;
   assert.equal(activation.outcome, "committed", JSON.stringify(activation));
-  const approved = (await runViaAdapter(client, via, "statement.get", { id: proofId })) as {
+  await assertActiveWithProposedQuote(client, via, proofId, cardId);
+  await assertImmutableQuote(g, ownerScope, via, quote);
+}
+
+async function assertActiveWithProposedQuote(client: Operations, via: "cli" | "mcp", proofId: string, cardId: string) {
+  const proof = (await runViaAdapter(client, via, "statement.get", { id: proofId })) as {
     entity: Record<string, unknown>;
   };
-  assert.equal(approved.entity["acceptance"], "accepted");
-  await assertImmutableQuote(g, ownerScope, via, quote);
+  assert.equal(proof.entity["acceptance"], "proposed");
+  assert.equal(proof.entity["authorKind"], "agent");
+  const active = (await runViaAdapter(client, via, "requirement.get", { id: cardId })) as {
+    entity: Record<string, unknown>;
+  };
+  assert.equal(active.entity["status"], "active");
 }
 
 async function runClientKernel() {

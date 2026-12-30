@@ -477,127 +477,6 @@ async function cyclicEdge(tx: Tx, rows: readonly J[], allows: EdgePolicy, at: nu
   return undefined;
 }
 
-function activatingRequirement(row: J, previous?: J) {
-  const card = liveNodeBody(row);
-  return card?.entityType === "requirement" &&
-    card.status === "active" &&
-    text(card.id) &&
-    liveNodeBody(previous)?.status === "draft"
-    ? { card, id: card.id }
-    : undefined;
-}
-
-const quoteFragments = (card: Rec, policy?: NodeWritePolicy) =>
-  extractDeclaredFragments(card, policy?.(card)?.groundingBlocks ?? []);
-
-async function approveQuoteRequirements(
-  tx: Tx,
-  scope: G.Scope,
-  rows: readonly J[],
-  prior: ReadonlyMap<string, J>,
-  policy?: NodeWritePolicy,
-) {
-  const result = { rows: [...rows], gaps: [] as G.WriteGap[] };
-  for (const row of rows) {
-    const target = activatingRequirement(row, prior.get(row.id));
-    if (!target) continue;
-    const { card, id } = target;
-    const candidates = await quoteApprovalCandidates(tx, rows, id, quoteFragments(card, policy));
-    const [candidate] = candidates;
-    if (!candidate) continue;
-    if (!authorizedOwner(scope)) result.gaps.push(ownerApprovalRequiredGap(id));
-    else if (candidates.length !== 1) result.gaps.push(approvalGap(id));
-    else result.rows.push(await acceptQuoteCandidate(candidate, id, scope.subject));
-  }
-  return result;
-}
-
-type QuoteCandidate = NonNullable<Awaited<ReturnType<typeof quoteApprovalCandidate>>>;
-async function acceptQuoteCandidate(
-  { statement, value, fragment, ground }: QuoteCandidate,
-  entityId: string,
-  by: string,
-) {
-  const at = new Date().toISOString();
-  const version = Number(value.version) + 1;
-  return withApproval(
-    {
-      ...statement,
-      fact: {
-        ...obj(statement.fact),
-        value: {
-          ...value,
-          version,
-          acceptance: "accepted",
-          updatedAt: at,
-          updatedBy: by,
-        },
-      },
-    },
-    {
-      version,
-      by,
-      at,
-      textDigest: await fragmentTextDigest(decisionText(value)),
-      sourceId: ground.sourceId,
-      sourceKind: ground.kind,
-      sourceLocator: ground.sourceLocator,
-      sourceDigest: ground.sourceDigest,
-      entityId,
-      fragmentField: fragment.field,
-      fragmentId: fragment.id,
-      fragmentDigest: value.fragmentDigest,
-    },
-  ).row;
-}
-
-type Fragments = ReturnType<typeof extractDeclaredFragments>;
-function quoteApprovalStatementId(edge: J, cardId: string) {
-  const link = body(edge);
-  return !edge.revokedAt &&
-    link?.active === true &&
-    link.relationType === "has-statement" &&
-    link.fromId === cardId &&
-    text(link.toId)
-    ? link.toId
-    : undefined;
-}
-
-async function quoteApprovalCandidates(tx: Tx, rows: readonly J[], cardId: string, fragments: Fragments) {
-  const candidates = [];
-  const existing = (await tx.liveEdges?.(cardId, new Date().toISOString())) ?? [];
-  for (const edge of mergeEdgeRows(existing, rows)) {
-    const id = quoteApprovalStatementId(edge, cardId);
-    if (!id || rows.some((item) => item.id === `node:${id}`)) continue;
-    const candidate = await quoteApprovalCandidate(tx, rows, id, fragments);
-    if (candidate) candidates.push(candidate);
-  }
-  return candidates;
-}
-
-const eligibleQuoteProposal = (value: Rec) =>
-  value.authorKind === "agent" &&
-  value.acceptance === "proposed" &&
-  value.freshness === "fresh" &&
-  isPosSafeInt(value.version);
-async function quoteApprovalCandidate(tx: Tx, rows: readonly J[], id: string, fragments: Fragments) {
-  const [statement] = await tx.getByIds([`node:${id}`]);
-  const value = liveNodeBody(statement);
-  if (!statement || !value || !eligibleQuoteProposal(value)) return undefined;
-  const fragment = await matchingQuoteFragment(value, fragments);
-  if (!fragment) return undefined;
-  const ground = await verifiedGroundBinding(tx, rows, id, Date.now(), true);
-  return ground?.kind === "quote" ? { statement, value, fragment, ground } : undefined;
-}
-
-async function matchingQuoteFragment(value: Rec, fragments: Fragments) {
-  const fragment = fragments.find((item) => statementMatchesFragment(value, item) && value.text === item.text);
-  const refs = parseFragmentRefs(value.fragmentRefs);
-  return fragment && refs && value.fragmentDigest === (await fragmentDigestWithRefs(fragment.text, refs))
-    ? fragment
-    : undefined;
-}
-
 const isQuoteWrite = (row: J, prior?: J) => body(prior)?.entityType === "quote" || body(row)?.entityType === "quote";
 function quoteAuditMatches(audit: G.Scope["audit"], quote: Rec) {
   return (
@@ -644,11 +523,9 @@ async function checkedBatch(
     } satisfies BatchRejection;
   }
   const owned = await applyOwnerChecks(tx, scope, applied.rows, approval, policy);
-  const quoted = await approveQuoteRequirements(tx, scope, owned.rows, priorMap, policy);
-  const rows = await markCoverageGaps(tx, quoted.rows, policy);
+  const rows = await markCoverageGaps(tx, owned.rows, policy);
   const gaps = [
     ...owned.gaps,
-    ...quoted.gaps,
     ...(await validateReferences(tx, rows, policy, scope, deferredStatements)),
     ...(await validateDependentCards(tx, rows, priorMap, policy)),
     ...(await validateAboutEdgeLocks(tx, rows, at)),

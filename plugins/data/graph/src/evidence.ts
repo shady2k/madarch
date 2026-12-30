@@ -464,7 +464,7 @@ async function evaluateMatchedStatement(
   const fragCtx: FragmentContext = { entityId: id, field: frag.field, id: frag.id, digest: expectedDigest };
   const ok =
     typeof stmt["id"] === "string" &&
-    (await grounded(state, stmt["id"], fragCtx, policy, isQuoteDraft(await node(state, id))));
+    (await grounded(state, stmt["id"], fragCtx, policy, allowsReportedQuote(await node(state, id))));
   return ok ? { ok: true, expectedDigest, matchedDigest: true } : { expectedDigest, matchedDigest: true };
 }
 
@@ -869,7 +869,7 @@ async function grounded(
   if (!isStatement(statement)) return Boolean(await verifyDecisionSource(stmtRow));
   return statement["acceptance"] === "accepted"
     ? approvedStatementValid(state, id, stmtRow, statement, fragCtx, policy, allowQuote)
-    : anyVerifiedGround(state, id, allowQuote && statement["authorKind"] === "agent");
+    : anyVerifiedGround(state, id, allowQuote && isAgentProposal(statement));
 }
 
 const ownerNode = (row: Justification, value: Row) =>
@@ -888,29 +888,32 @@ async function confirmed(state: ProofState, id: unknown) {
   return grounded(state, isStatement(value) ? id : value["evidence"]);
 }
 
-const isQuoteDraft = (value: Row | undefined) => value?.["entityType"] === "requirement" && value["status"] === "draft";
+// A quote can ground a requirement without making the reported words owner-approved.
+const allowsReportedQuote = (value: Row | undefined) =>
+  value?.["entityType"] === "requirement" && (value["status"] === "draft" || value["status"] === "active");
 
-const canUseDraftQuote = (statement: Row) =>
+const isAgentProposal = (statement: Row) =>
   statement["authorKind"] === "agent" && statement["acceptance"] === "proposed";
 async function storedGroundEdge(state: ProofState, row: Justification, from: unknown) {
   const statement = await node(state, from);
   return Boolean(
     statement &&
     isStatement(statement) &&
-    (await verifyGroundEdge(state, row, from, false, canUseDraftQuote(statement))),
+    (await verifyGroundEdge(state, row, from, false, isAgentProposal(statement))),
   );
 }
-const linksDraftInterpretation = async (state: ProofState, value: Row) =>
+const linksRequirementInterpretation = async (state: ProofState, value: Row) =>
   value["relationType"] === "has-statement" &&
   value["evidence"] === value["toId"] &&
-  isQuoteDraft(await node(state, value["fromId"]));
+  allowsReportedQuote(await node(state, value["fromId"]));
 
 async function backed(state: ProofState, row: Justification) {
   const value = body(row);
   const statementId = value["evidence"];
-  if (kind(row) !== "edge") return grounded(state, statementId, undefined, undefined, isQuoteDraft(value));
+  if (kind(row) !== "edge") return grounded(state, statementId, undefined, undefined, allowsReportedQuote(value));
   if (grounds(value)) return storedGroundEdge(state, row, value["fromId"]);
-  if (await linksDraftInterpretation(state, value)) return grounded(state, statementId, undefined, undefined, true);
+  if (await linksRequirementInterpretation(state, value))
+    return grounded(state, statementId, undefined, undefined, true);
   return (
     (await grounded(state, statementId)) &&
     (await confirmed(state, value["fromId"])) &&
