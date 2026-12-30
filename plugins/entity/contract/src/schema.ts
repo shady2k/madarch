@@ -61,12 +61,19 @@ export const schema = {
     target: "repository",
   },
   relations: {
-    out: ["contains", "hasDocumentation", "partOf", "code.contract-repository"],
-    in: ["verifies", "documents", "partOf", "providesApi", "consumesApi", "code.operation-contract"],
+    exact: [
+      {
+        relation: "code.contract-repository",
+        to: "repository",
+        labels: {
+          en: ["Contract in repository", "Contains contract"],
+          ru: ["Контракт в репозитории", "Содержит контракт"],
+        },
+      },
+    ],
+    out: ["hasDocumentation", "code.contract-repository"],
+    in: ["verifies", "documents", "providesApi", "consumesApi", "code.operation-contract"],
     keyOnly: ["code.operation-contract"],
-    endpoints: {
-      "code.contract-repository": [["contract"], ["repository"]],
-      "code.operation-contract": [["api-operation"], ["contract"]],
-    },
+    endpoints: {},
   },
 } as const;

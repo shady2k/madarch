@@ -41,16 +41,21 @@ export const schema = {
     },
     status: {
       type: "value-set-value",
+      values: ["draft", "planned", "active", "in_progress", "done", "archived", "cancelled"],
       nullable: true,
     },
   },
   key: ["identifier"],
   relations: {
+    exact: [
+      {
+        relation: "forPersona",
+        to: "persona",
+        labels: { en: ["For persona", "Stories for persona"], ru: ["Для персоны", "Истории персоны"] },
+      },
+    ],
     out: ["partOf", "refines", "forPersona", "has-statement"],
     in: ["verifies", "documents", "implements", "refines"],
-    endpoints: {
-      forPersona: [["user-story"], ["persona"]],
-    },
   },
   presentation: {
     version: "1.0.0",

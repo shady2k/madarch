@@ -41,15 +41,19 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
+    exact: [
+      {
+        relation: "owned-by",
+        to: "person",
+        labels: { en: ["Owned by", "Owns question"], ru: ["Ответственный", "Отвечает за вопрос"] },
+      },
+    ],
     out: ["partOf", "resolved-by", "affects", "owned-by", "blocks"],
     in: ["blocks", "decides", "describes", "documents", "leads-to", "investigates"],
     endpoints: {
       "resolved-by": [["open-question"], ["adr"]],
-      "owned-by": [["open-question"], ["person"]],
       affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
       partOf: [["open-question"], ["milestone"]],
-      "leads-to": [["idea"], ["hypothesis", "open-question", "feature"]],
-      investigates: [["research"], ["idea", "hypothesis", "open-question"]],
     },
   },
   presentation: {

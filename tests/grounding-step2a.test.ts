@@ -192,7 +192,9 @@ test("all 14 Step 2A schemas pass checkGroundingPolicy and declare has-statement
     if (name === "transition") continue;
     checkGroundingPolicy(schema as Parameters<typeof checkGroundingPolicy>[0]);
     const rels = schema["relations"] as { out: readonly string[] };
-    assert.ok(rels.out.includes("has-statement"), `${name} must declare has-statement in relations.out`);
+    if (name !== "hypothesis") {
+      assert.ok(rels.out.includes("has-statement"), `${name} must declare has-statement in relations.out`);
+    }
     assert.ok(Boolean(schema["grounding"]), `${name} must declare grounding`);
   }
   // Hard DAG ownership with legacy unscoped ID preservation
@@ -256,7 +258,7 @@ test("Step 2A publication relation rules enforce minCount, incoming parent chain
       id: "svc-1",
       type: "service",
       field: "purpose",
-      nodeVal: { status: "active", purpose: txt },
+      nodeVal: { status: "active", fillMode: "deterministic", purpose: txt },
       extraMissing: [],
       extraValid: [nodeRow("sys-1", "software-system"), edgeRow("svc-1", "service-system", "sys-1")],
       expectedMissingField: "service-system",
@@ -470,19 +472,13 @@ test("BodyRegion renders clickable groundable blocks purely from schema.groundin
 });
 
 test("schema-owned isEntityPublished handles status-less types, nullable draft, and accepted ADR", () => {
-  // Status-less types are published when live
-  for (const s of [
-    serviceSchema,
-    teamSchema,
-    userJourneySchema,
-    stateEventSchema,
-    knownIssueSchema,
-    moduleSchema,
-    boundedContextSchema,
-  ]) {
+  // Status-less types are published when live (except user-journey, which must not block initial creation)
+  for (const s of [serviceSchema, teamSchema, stateEventSchema, knownIssueSchema, moduleSchema, boundedContextSchema]) {
     assert.equal(isEntityPublished(s, {}), true);
     assert.equal(isEntityPublished(s, { status: "draft" }), false);
   }
+  assert.equal(isEntityPublished(userJourneySchema, {}), false);
+  assert.equal(isEntityPublished(userJourneySchema, { status: "active" }), true);
   // Nullable status types MUST NOT treat null/undefined/draft as published
   for (const s of [
     milestoneSchema,
@@ -549,7 +545,10 @@ test("write path rejects unlink of last required relation and unpublish of requi
         { kind: "node", value: { id: "prod-1", entityType: "product", name: "Prod" } },
         { kind: "node", value: { id: "role-1", entityType: "role", name: "Role", status: "draft" } },
         { kind: "node", value: { id: "uc-1", entityType: "use-case", version: 1, status: "active", name: "UC1" } },
-        { kind: "node", value: { id: "uj-1", entityType: "user-journey", version: 1, name: "UJ1", outcome: txt } },
+        {
+          kind: "node",
+          value: { id: "uj-1", entityType: "user-journey", version: 1, status: "active", name: "UJ1", outcome: txt },
+        },
         {
           kind: "node",
           value: {

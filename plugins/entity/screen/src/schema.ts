@@ -39,13 +39,22 @@ export const schema = {
   key: ["identifier"],
   idempotentCreate: true,
   relations: {
+    exact: [
+      {
+        relation: "supports",
+        to: "use-case",
+        labels: { en: ["Supports", "Supported by"], ru: ["Поддерживает", "Поддерживается"] },
+      },
+      {
+        relation: "usesComponent",
+        to: "ui-component",
+        labels: { en: ["Uses component", "Used in"], ru: ["Использует компонент", "Используется в"] },
+      },
+    ],
     out: ["supports", "usesComponent", "partOf", "documents"],
     in: ["hasPart", "documents", "refines", "targets", "design.frame-screen"],
     endpoints: {
       targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
-      "design.frame-screen": [["design-frame"], ["screen"]],
-      supports: [["screen"], ["use-case"]],
-      usesComponent: [["screen"], ["ui-component"]],
     },
   },
   presentation: {
@@ -89,8 +98,6 @@ export const schema = {
     },
   },
   grounding: {
-    blocks: [
-      { field: "summary", kind: "field" },
-    ],
+    blocks: [{ field: "summary", kind: "field" }],
   },
 } as const;

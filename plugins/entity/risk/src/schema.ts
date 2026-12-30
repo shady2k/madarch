@@ -89,9 +89,6 @@ export const schema = {
     ),
     out: ["affects", "mitigatedBy", "refines"],
     in: ["mitigates", "documents", "refines", "identifies"],
-    endpoints: {
-      identifies: [["research"], ["risk", "technical-debt"]],
-    },
   },
   presentation: {
     version: "1.0.0",

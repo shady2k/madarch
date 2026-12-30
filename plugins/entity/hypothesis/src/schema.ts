@@ -29,6 +29,7 @@ export const schema = {
     },
     status: {
       type: "value-set-value",
+      values: ["draft", "active", "testing", "validated", "invalidated", "archived"],
       nullable: true,
     },
     result: {
@@ -39,8 +40,8 @@ export const schema = {
   key: ["identifier"],
   relations: {
     endpoints: {},
-    out: ["refines", "appliesTo", "dependsOn", "has-statement"],
-    in: ["verifies", "documents", "refines"],
+    out: ["refines", "appliesTo", "dependsOn"],
+    in: ["verifies", "documents", "refines", "leads-to", "investigates"],
   },
   presentation: {
     version: "1.0.0",

@@ -46,13 +46,27 @@ export const schema = {
     linkable: true,
   },
   relations: {
+    exact: [
+      {
+        relation: "delivers",
+        to: "goal",
+        labels: { en: ["Delivers", "Delivered by"], ru: ["Реализует", "Реализуется через"] },
+      },
+      {
+        relation: "inMilestone",
+        to: "milestone",
+        labels: { en: ["In milestone", "Contains feature"], ru: ["В вехе", "Включает фичу"] },
+      },
+      {
+        relation: "forPersona",
+        to: "persona",
+        labels: { en: ["For persona", "Used by"], ru: ["Для персоны", "Используется в"] },
+      },
+    ],
     out: ["delivers", "inMilestone", "partOf", "hasPart", "forPersona", "ownedBy", "blocks", "implements", "relatesTo"],
-    in: ["partOf", "hasPart", "blocks", "implements", "owns", "documents", "relatesTo"],
+    in: ["partOf", "hasPart", "blocks", "implements", "owns", "documents", "relatesTo", "leads-to"],
     legacyIds: ["implements"],
     endpoints: {
-      delivers: [["feature"], ["goal"]],
-      inMilestone: [["feature"], ["milestone"]],
-      forPersona: [["use-case", "feature"], ["persona"]],
       implements: [
         ["task", "feature"],
         ["feature", "requirement", "use-case"],
@@ -95,8 +109,6 @@ export const schema = {
     },
   },
   grounding: {
-    blocks: [
-      { field: "summary", kind: "field" },
-    ],
+    blocks: [{ field: "summary", kind: "field" }],
   },
 } as const;

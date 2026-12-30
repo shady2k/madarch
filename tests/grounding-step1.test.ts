@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { schema as userJourneySchema } from "../plugins/entity/user-journey/src/schema.ts";
 import { installLocalization } from "../packages/contracts/i18n/src/index.ts";
 import { test } from "bun:test";
 import { createElement, type ReactElement, type ReactNode } from "react";
@@ -173,9 +174,11 @@ test("only declared configuration nodes bypass evidence for internal system writ
   }
 });
 
-test("role and persona declare user-journey in reverse endpoints.primaryActor", () => {
-  assert.ok(roleSchema.relations.endpoints.primaryActor[0].includes("user-journey"));
-  assert.ok(personaSchema.relations.endpoints.primaryActor[0].includes("user-journey"));
+test("user-journey declares exact primaryActor targeting role and persona", () => {
+  assert.ok(userJourneySchema.relations.exact.some((e) => e.relation === "primaryActor" && e.to === "role"));
+  assert.ok(userJourneySchema.relations.exact.some((e) => e.relation === "primaryActor" && e.to === "persona"));
+  assert.ok(roleSchema.relations.in.includes("primaryActor"));
+  assert.ok(personaSchema.relations.in.includes("primaryActor"));
 });
 
 test("rejects bare evidence without has-statement and detects stale fragmentDigest", async () => {

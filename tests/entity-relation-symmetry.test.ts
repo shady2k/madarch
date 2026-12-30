@@ -38,6 +38,19 @@ async function loadEntityRules(): Promise<EntityRuleShape[]> {
 const endpointsAllow = (endpoint: EndpointPair, froms: readonly string[], tos: readonly string[]): boolean =>
   froms.every((type) => endpoint[0].includes(type)) && tos.every((type) => endpoint[1].includes(type));
 
+function exactPeerGap(
+  peer: EntityRuleShape,
+  relation: string,
+  declaredBy: string,
+  targets: readonly string[],
+): string | undefined | null {
+  const peerExact = peer.relations.exact?.filter((edge) => edge.relation === relation);
+  if (!peerExact?.length) return null;
+  return targets.every((target) => peerExact.some((edge) => edge.to === target))
+    ? undefined
+    : `${peer.prefix}.out ${relation} exact targets differ (declared by ${declaredBy})`;
+}
+
 function peerGap(
   peer: EntityRuleShape,
   relation: string,
@@ -46,16 +59,20 @@ function peerGap(
   type: string,
   side: "out" | "in",
 ): string | undefined {
+  if (side === "out") {
+    const exactGap = exactPeerGap(peer, relation, declaredBy, endpoint[1]);
+    if (exactGap !== null) return exactGap;
+  }
   const peerEndpoint = peer.relations.endpoints?.[relation];
   if (!peerEndpoint) {
     return LEGACY_ENDPOINT_OMISSIONS.has(`${peer.prefix}.${side}:${relation}`)
       ? undefined
       : `${peer.prefix}.${side} ${relation} lacks endpoints (declared by ${declaredBy})`;
   }
-  const sourcePeer = side === "out";
-  const allowed = sourcePeer
-    ? endpointsAllow(peerEndpoint, [type], endpoint[1])
-    : endpointsAllow(peerEndpoint, endpoint[0], [type]);
+  const allowed =
+    side === "out"
+      ? endpointsAllow(peerEndpoint, [type], endpoint[1])
+      : endpointsAllow(peerEndpoint, endpoint[0], [type]);
   return allowed ? undefined : `${peer.prefix}.${side} ${relation} endpoints differ (declared by ${declaredBy})`;
 }
 

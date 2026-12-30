@@ -51,10 +51,6 @@ export const schema = {
   relations: {
     out: ["partOf", "hasPart", "ownedBy", "relatesTo"],
     in: ["hasGoal", "delivers", "owns", "documents", "relatesTo", "appliesTo"],
-    endpoints: {
-      hasGoal: [["product"], ["goal"]],
-      delivers: [["feature"], ["goal"]],
-    },
   },
   presentation: {
     version: "1.0.0",
@@ -95,8 +91,6 @@ export const schema = {
     },
   },
   grounding: {
-    blocks: [
-      { field: "summary", kind: "field" },
-    ],
+    blocks: [{ field: "summary", kind: "field" }],
   },
 } as const;

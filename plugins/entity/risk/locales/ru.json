@@ -28,5 +28,7 @@
   "field-mitigation-purpose": "План снижения или предотвращения риска.",
   "field-status-purpose": "Текущий статус управления риском.",
   "field-summary-purpose": "Краткое описание риска.",
-  "field-title-purpose": "Название риска."
+  "field-title-purpose": "Название риска.",
+  "rel-identifies:forward": "Выявляет",
+  "rel-identifies:inverse": "Выявлено в"
 }

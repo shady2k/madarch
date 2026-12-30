@@ -19,12 +19,20 @@
   "rel-verifies:inverse": "Проверяется",
   "space": "Сущности",
   "title": "Гипотеза",
-  "rel-has-statement:forward": "Имеет утверждение",
-  "rel-has-statement:inverse": "Утверждение для",
+  "rel-leads-to:forward": "Ведёт к",
+  "rel-leads-to:inverse": "Выросло из",
+  "rel-investigates:forward": "Исследует",
+  "rel-investigates:inverse": "Исследуется в",
   "field-identifier-purpose": "Уникальный код гипотезы.",
   "field-result-purpose": "Фактический результат проверки гипотезы.",
   "field-statement-purpose": "Проверяемое предположение.",
   "field-status-purpose": "Статус проверки гипотезы.",
   "field-successCriterion-purpose": "Критерий, подтверждающий гипотезу.",
-  "field-title-purpose": "Краткое название гипотезы."
+  "field-title-purpose": "Краткое название гипотезы.",
+  "value-active": "Активно",
+  "value-archived": "В архиве",
+  "value-draft": "Черновик",
+  "value-invalidated": "Опровергнута",
+  "value-testing": "Проверяется",
+  "value-validated": "Подтверждена"
 }
