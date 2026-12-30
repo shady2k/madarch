@@ -10,18 +10,13 @@ import type {
   UiFormProps,
   UiInputProps,
 } from "@madarch/contract-ui";
+import { useEventCatalog } from "./model.ts";
+import { operationTitle } from "./description.ts";
+import { fieldMenu } from "./dispatch.tsx";
 import { t } from "./messages.ts";
 import { available, labelOf, type Bindings } from "./rows.tsx";
 import { useEditor, type Props } from "./editor-model.ts";
 
-const FIELDS = [
-  ["name", "name"],
-  ["topic", "topic"],
-  ["cron", "cron"],
-  ["zone", "timeZone"],
-  ["operation", "operation"],
-  ["input", "input"],
-] as const;
 type Sub = {
   readonly context: UiComponentContext;
   readonly bindings: Bindings;
@@ -97,7 +92,6 @@ const FIELD_META: Readonly<Record<string, () => FieldMeta>> = {
   topic: () => ({ placeholder: t("topic-placeholder"), hint: t("topic-hint") }),
   cron: () => ({ placeholder: t("cron-example-value"), hint: t("cron-example") }),
   zone: () => ({ placeholder: t("zone-placeholder"), hint: t("zone-hint") }),
-  operation: () => ({ placeholder: t("operation-placeholder"), hint: t("operation-hint") }),
   input: () => ({ placeholder: t("input-placeholder"), hint: t("input-hint") }),
 };
 const EMPTY_META = (): FieldMeta => ({ placeholder: "", hint: "" });
@@ -113,41 +107,101 @@ function inputError(value: string): string | undefined {
     return t("invalid-json");
   }
 }
-function Fields({ context, bindings, state }: Sub) {
-  const [Input, Field, B, FormActions] = [
-    context.component<UiInputProps>("ui.input"),
-    context.component<UiFormFieldProps>("ui.form-field"),
-    context.component<UiButtonProps>("ui.button"),
-    context.component<UiFormActionsProps>("ui.form-actions"),
-  ];
-  const toggle = () => {
-    state.set((p) => ({ ...p, enabled: !p.enabled }));
-  };
+function OperationField({ context, bindings, state }: Sub) {
+  const current = state.fields.operation;
+  const options = context.operations
+    .filter((item) => item.dispatch || item.name === current)
+    .map(({ name }) => ({ value: name, label: operationTitle(context, name) ?? t("operation") }));
+  if (current && !options.some((item) => item.value === current)) {
+    options.unshift({ value: current, label: operationTitle(context, current) ?? t("operation") });
+  }
+  return fieldMenu(
+    context,
+    labelOf(bindings, "operation"),
+    current,
+    options,
+    (value) => {
+      state.change("operation", value);
+    },
+    state.pending,
+    { hint: t("operation-hint"), required: true },
+  );
+}
+function TriggerMode({ context, state }: Sub) {
+  return fieldMenu(
+    context,
+    t("trigger"),
+    state.fields.mode,
+    ["manual", "event", "schedule"].map((value) => ({ value, label: t(value) })),
+    (value) => {
+      state.change("mode", value);
+    },
+    state.pending,
+    { required: true },
+  );
+}
+function Topic({ context, bindings, state }: Sub) {
+  const events = useEventCatalog(context);
+  const topic = state.fields.topic;
+  const options =
+    topic && !events.some((item) => item.value === topic)
+      ? [{ value: topic, label: t("event-unavailable") }, ...events]
+      : events;
+  return fieldMenu(
+    context,
+    labelOf(bindings, "topic"),
+    topic,
+    options,
+    (value) => {
+      state.change("topic", value);
+    },
+    state.pending,
+    { required: true },
+  );
+}
+function TextField({
+  context,
+  bindings,
+  state,
+  field,
+  label,
+}: Sub & { field: "name" | "input" | "cron" | "zone"; label: "name" | "input" | "cron" | "timeZone" }) {
+  const Field = context.component<UiFormFieldProps>("ui.form-field");
+  const Input = context.component<UiInputProps>("ui.input");
+  const error = field === "input" ? inputError(state.fields.input) : undefined;
+  return (
+    <Field label={labelOf(bindings, label)} {...fieldMeta(field)} {...(error === undefined ? {} : { error })}>
+      <Input
+        disabled={state.pending}
+        value={state.fields[field]}
+        onChange={({ target }) => {
+          state.change(field, target.value);
+        }}
+      />
+    </Field>
+  );
+}
+function Fields(props: Sub) {
+  const { context, bindings, state } = props;
+  const B = context.component<UiButtonProps>("ui.button");
+  const FormActions = context.component<UiFormActionsProps>("ui.form-actions");
   return (
     <>
-      {FIELDS.map(([k, lk]) => {
-        const meta = fieldMeta(k);
-        const error = k === "input" ? inputError(state.fields.input) : undefined;
-        return (
-          <Field
-            key={k}
-            label={labelOf(bindings, lk)}
-            placeholder={meta.placeholder}
-            hint={meta.hint}
-            {...(error !== undefined ? { error } : {})}
-          >
-            <Input
-              disabled={state.pending}
-              value={state.fields[k]}
-              onChange={({ target }) => {
-                state.change(k, target.value);
-              }}
-            />
-          </Field>
-        );
-      })}
+      <TextField {...props} field="name" label="name" />
+      <TriggerMode {...props} />
+      {state.fields.mode === "event" && <Topic {...props} />}
+      {state.fields.mode === "schedule" && (
+        <>
+          <TextField {...props} field="cron" label="cron" />
+          <TextField {...props} field="zone" label="timeZone" />
+        </>
+      )}
+      <OperationField {...props} />
+      <TextField {...props} field="input" label="input" />
       <FormActions>
-        {btn(B, labelOf(bindings, state.fields.enabled ? "enabled" : "paused"), state.pending, toggle)}
+        {btn(B, labelOf(bindings, state.fields.enabled ? "enabled" : "paused"), state.pending, () => {
+          state.set((p) => ({ ...p, enabled: !p.enabled }));
+        })}
       </FormActions>
     </>
   );
@@ -181,8 +235,8 @@ export function RuleEditor(props: Props) {
         <Layout>
           <Fields context={context} bindings={bindings} state={state} />
           {state.failed && <Alert variant="problem">{t("write-error")}</Alert>}
-          <Actions context={context} bindings={bindings} state={state} />
         </Layout>
+        <Actions context={context} bindings={bindings} state={state} />
       </Form>
     </Dialog>
   );

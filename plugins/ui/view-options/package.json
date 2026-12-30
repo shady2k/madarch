@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "view-options"
+    "id": "view-options",
+    "locales": {
+      "ru": {
+        "title": "Параметры представления",
+        "description": "Компонент интерфейса «Параметры представления»."
+      },
+      "en": {
+        "title": "View options",
+        "description": "Interface component for view options."
+      }
+    }
   }
 }

@@ -142,7 +142,7 @@ void test("recheck records a commit-only change without making the statement sta
 async function assertInvalidInputs(invoke: Fixture["invoke"], edgeId: string) {
   await assert.rejects(
     invoke("statement.recheck-source", { sourceId: source, requestId: "bad", checks: [{ outcome: "changed" }] }),
-    /operation failed/i,
+    { code: "statement_recheck_invalid" },
   );
   await assert.rejects(
     invoke("statement.recheck-source", {
@@ -150,7 +150,7 @@ async function assertInvalidInputs(invoke: Fixture["invoke"], edgeId: string) {
       requestId: "bad-edge",
       checks: [{ edgeId: "missing-edge", outcome: "unchanged" }],
     }),
-    /operation failed/i,
+    { code: "statement_grounded_evidence_unknown" },
   );
   await assert.rejects(
     invoke("statement.recheck-source", {

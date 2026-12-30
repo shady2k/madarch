@@ -6,12 +6,12 @@ import {
   type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
-  type UiSkeletonProps,
+  type UiPageLoadingProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { useRunEvents } from "./run-events.ts";
 import { restartAction, stopAction } from "./run-details-actions.ts";
-import { rowsOf } from "./run-progress-parse.ts";
+import { rowsOf, rowText } from "./run-progress-parse.ts";
 import { buildRunProgressSnapshot } from "./run-progress-snapshot.ts";
 import { RunProgress } from "./run-progress.tsx";
 import { available, workflowTitle, type Bindings, type Row } from "./rows.tsx";
@@ -32,7 +32,6 @@ async function fetchFillReport(invoke: UiComponentContext["invoke"], runId: stri
     return undefined;
   }
 }
-const loadError = (error: unknown) => (error instanceof Error ? error.message : "") || t("run-load-error");
 async function loadRunState(
   invoke: UiComponentContext["invoke"],
   fillStatus: boolean,
@@ -47,8 +46,8 @@ async function loadRunState(
     const progress = rowsOf(snapshot?.progress);
     const fill = fillStatus ? await fetchFillReport(invoke, runId, signal) : undefined;
     return { phase: "ready", run, progress, ...(fill ? { fill } : {}) };
-  } catch (error) {
-    return { phase: "error", message: loadError(error) };
+  } catch {
+    return { phase: "error", message: t("run-load-error") };
   }
 }
 function useRunDetails(ctx: UiComponentContext, runGet: string | undefined, runId: string) {
@@ -77,6 +76,32 @@ function useRunDetails(ctx: UiComponentContext, runGet: string | undefined, runI
     };
   }, [invoke, scope, op, fillStatus, runId, reloadKey]);
   return { state, refresh };
+}
+function useProducerCatalog(ctx: UiComponentContext) {
+  const { invoke, signal: scope } = ctx;
+  const enabled = available(ctx, "fill.producers");
+  const [catalog, setCatalog] = useState<{ scope: AbortSignal; items: ReadonlyMap<string, unknown> }>();
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([scope, controller.signal]);
+    void invoke("fill.producers", {}, signal).then(
+      (response) => {
+        if (signal.aborted) return;
+        const items = new Map<string, unknown>();
+        for (const row of rowsOf(record(response)?.items)) {
+          const id = rowText(row, "id");
+          if (id && row.locales) items.set(id, row.locales);
+        }
+        setCatalog({ scope, items });
+      },
+      () => undefined,
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [enabled, invoke, scope]);
+  return enabled && catalog?.scope === scope ? catalog.items : undefined;
 }
 function runsHrefOf(ctx: UiComponentContext, id: string): string {
   const prefix = ctx.route?.[0];
@@ -109,9 +134,11 @@ type ReadyProps = {
 function ReadyDetails(props: ReadyProps): ReactElement {
   const { ctx, b, page, rule, id, runId, state, refresh } = props;
   const Alert = ctx.component<UiAlertProps>("ui.alert");
+  const producers = useProducerCatalog(ctx);
   const snapshot = buildRunProgressSnapshot({
     run: state.run,
     progress: state.progress,
+    ...(producers && { producers }),
     fill: state.fill,
     rule,
     b,
@@ -122,7 +149,7 @@ function ReadyDetails(props: ReadyProps): ReactElement {
   const onRestart = restartAction({ ...base, prefix: ctx.route?.[0] });
   return (
     <>
-      {page.failed ? <Alert variant="problem">{page.errorReason ?? t("write-error")}</Alert> : null}
+      {page.failed ? <Alert variant="problem">{t("write-error")}</Alert> : null}
       <RunProgress
         context={ctx}
         snapshot={snapshot}
@@ -140,7 +167,7 @@ function PendingDetails(props: {
   readonly id: string;
   readonly state: PendingState;
 }): ReactElement {
-  const Skeleton = props.ctx.component<UiSkeletonProps>("ui.skeleton");
+  const PageLoading = props.ctx.component<UiPageLoadingProps>("ui.page-loading");
   const Alert = props.ctx.component<UiAlertProps>("ui.alert");
   const message =
     props.state.phase === "loading"
@@ -151,7 +178,7 @@ function PendingDetails(props: {
   return (
     <>
       <DetailsHeader ctx={props.ctx} title={props.title} id={props.id} />
-      {props.state.phase === "loading" ? <Skeleton label={t("loading")} /> : null}
+      {props.state.phase === "loading" ? <PageLoading label={t("loading")} variant="strip" /> : null}
       {message ? <Alert variant={props.state.phase === "missing" ? "warning" : "problem"}>{message}</Alert> : null}
     </>
   );

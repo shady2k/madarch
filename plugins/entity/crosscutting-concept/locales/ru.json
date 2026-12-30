@@ -13,5 +13,8 @@
   "rel-partOf:forward": "Является частью",
   "rel-partOf:inverse": "Содержит часть",
   "space": "Сущности",
-  "title": "Сквозное понятие"
+  "title": "Сквозное понятие",
+  "field-category-purpose": "Категория сквозной концепции.",
+  "field-description-purpose": "Описание применения концепции в системе.",
+  "field-name-purpose": "Название сквозной концепции."
 }

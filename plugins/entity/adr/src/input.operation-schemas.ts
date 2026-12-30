@@ -1,7 +1,6 @@
-import { relationInputs } from "@madarch/entity-runtime";
+import { closedListSchema, relationInputs } from "@madarch/entity-runtime";
 import {
   choices,
-  closed,
   createInput,
   emptyInput,
   entityProperties,
@@ -20,7 +19,7 @@ const fields = {
   decision: nonBlank,
   consequences: text,
   date: nonBlank,
-  identifier: nonBlank,
+  identifier: text,
   outcome: text,
   decision_reason: text,
   decided_at: nonBlank,
@@ -28,7 +27,12 @@ const fields = {
 export { emptyInput as emptySchema, idInput as idSchema, searchInput as searchSchema };
 export const createSchema = createInput(fields, ["title", "context", "decision"]);
 export const updateSchema = updateInput(fields);
-export const listAdrsSchema = closed({ ...pageInput, status: fields.status, identifier: nonBlank, tag: nonBlank });
+export const listAdrsSchema = closedListSchema({
+  ...pageInput,
+  status: fields.status,
+  identifier: nonBlank,
+  tag: nonBlank,
+});
 export const upsertSchema = createInput(fields, []);
 export const operationSchemas = [
   ...Object.values(relationInputs(ADR_TYPE_RULE)),
