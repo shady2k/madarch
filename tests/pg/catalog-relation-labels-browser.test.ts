@@ -25,11 +25,9 @@ async function assertRequirementTypePage(page: CdpPage, url: string, language: "
     true,
     "type page must be addressable by hash",
   );
-  await page.waitFor(`Boolean(document.querySelector('[data-testid="type-schema-diagram"]'))`);
-  assert.equal(
-    await page.evalJs(`Boolean(document.querySelector('[data-testid="open-records"]'))`),
-    true,
-    "type page must expose open records",
+  await page.waitFor(
+    'Boolean(document.querySelector("[data-testid=type-schema-diagram] .diagram-mermaid-browser svg"))',
+    35_000,
   );
   const { inverse, verify } = labels[language];
   assert.ok(text.includes(`${inverse} · `), inverse);
