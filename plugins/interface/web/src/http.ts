@@ -16,7 +16,7 @@ import {
 } from "@madarch/contract-operations";
 import type { PluginContext, PluginManifest } from "@madarch/plugin-api";
 import { contentHash } from "./prebuilt-assets.ts";
-import { importMapHash, workspaceModule } from "./shell.ts";
+import { importMapHash, workspaceBuild, workspaceModule, workspaceReloadModule } from "./shell.ts";
 import { createUiEventsResponse } from "./workspace-loader.ts";
 import type { McpRoute } from "./mcp-route.ts";
 import { routeGateway, type OAuthRoute } from "./oauth-route.ts";
@@ -209,6 +209,11 @@ async function openOwnerSession(request: Request, origin: string, approval: stri
 function pairStreamTimeout(url: URL, request: Request, server: Parameters<typeof createUiEventsResponse>[3]) {
   if (url.pathname === "/api/pairing/wait") server?.timeout(request, 0);
 }
+function workspaceReloadEvent(): Response {
+  return new Response("event: workspace-reload\ndata: {}\n\n", {
+    headers: { ...headers, "content-type": "text/event-stream; charset=utf-8" },
+  });
+}
 function streamEvents(
   request: Request,
   ui: ReturnType<typeof uiAssets>,
@@ -217,6 +222,7 @@ function streamEvents(
   server: Parameters<typeof createUiEventsResponse>[3],
   auth?: Auth,
 ) {
+  if (isStaleBuild(new URL(request.url), host)) return workspaceReloadEvent();
   const domain = ops && subscribeDomain(host, ops, auth && (() => browserGrant(request, auth).then(Boolean)));
   return createUiEventsResponse(
     request,
@@ -281,6 +287,11 @@ function routeOperations(
 }
 const isPrebuiltHost = (host: WebHost): boolean => Boolean(host.prebuilt && !host.uiInputStamp);
 
+function isStaleBuild(url: URL, host: WebHost): boolean {
+  const expected = url.searchParams.get("build");
+  return expected !== null && expected !== workspaceBuild(host.buildSha);
+}
+
 function read(
   url: URL,
   host: WebHost,
@@ -291,13 +302,19 @@ function read(
 ): Response | Promise<Response> {
   const production = isPrebuiltHost(host);
   if (url.pathname === "/web.css") return themeAsset(ui, url, production);
-  if (url.pathname.startsWith("/ui/")) return uiAsset(ui, `${url.pathname}${url.search}`);
-  if (url.pathname === "/workspace.js")
-    return workspaceModule(ui.workspaceItems, host, hasLocalization, mutableHeaders, url.search);
+  if (url.pathname === "/workspace.js" || url.pathname.startsWith("/ui/"))
+    return readUiModule(url, host, ui, hasLocalization);
   if (url.pathname === localizationAssetPath && !hasLocalization()) return error("Not found", 404);
   if (url.pathname === "/api/locales") return localeOverlay(host.localeOverlay, headers);
   if (url.pathname === "/api/ui") return uiList(ui);
   return readStatic(url, host, ops, file, ui);
+}
+function readUiModule(url: URL, host: WebHost, ui: ReturnType<typeof uiAssets>, hasLocalization: () => boolean) {
+  if (isStaleBuild(url, host)) return workspaceReloadModule(headers);
+  url.searchParams.delete("build");
+  return url.pathname === "/workspace.js"
+    ? workspaceModule(ui.workspaceItems, host, hasLocalization, mutableHeaders, url.search)
+    : uiAsset(ui, `${url.pathname}${url.search}`);
 }
 function readStatic(
   url: URL,
@@ -331,7 +348,9 @@ function staticAssetResponse(
   const asset = file(path);
   if (path !== "/") return staticAsset(asset);
   const shellHeaders = shellCspHeaders(host.sandboxScriptHashes ?? []);
-  return isPrebuiltHost(host) ? themedShell(asset, ui, shellHeaders) : staticAsset(asset, shellHeaders);
+  const build = workspaceBuild(host.buildSha);
+  const themeUrl = isPrebuiltHost(host) && asset ? ui.list().find((item) => item.slot === "theme")?.url : undefined;
+  return build || themeUrl ? revisionedShell(asset, shellHeaders, build, themeUrl) : staticAsset(asset, shellHeaders);
 }
 function staticAsset(asset: Blob | undefined, assetHeaders = mutableHeaders): Response {
   return asset ? new Response(asset, { headers: assetHeaders }) : error("Not found", 404);
@@ -373,15 +392,16 @@ function shellCspHeaders(hashes: readonly string[]): typeof mutableHeaders {
     ),
   };
 }
-async function themedShell(
+async function revisionedShell(
   html: Blob | undefined,
-  ui: ReturnType<typeof uiAssets>,
   shellHeaders: typeof mutableHeaders,
+  build: string | undefined,
+  themeUrl: string | undefined,
 ): Promise<Response> {
   if (!html) return error("Not found", 404);
-  const theme = ui.list().find((item) => item.slot === "theme");
-  if (!theme?.url) return staticAsset(html, shellHeaders);
-  const source = (await html.text()).replace('href="/web.css"', `href="${theme.url}"`);
+  let source = await html.text();
+  if (themeUrl) source = source.replace('href="/web.css"', `href="${themeUrl}"`);
+  if (build) source = source.replace('src="/workspace.js"', `src="/workspace.js?build=${build}"`);
   return new Response(source, { headers: { ...shellHeaders, "content-type": html.type } });
 }
 const cssVersions = new WeakMap<Blob, Promise<string>>();

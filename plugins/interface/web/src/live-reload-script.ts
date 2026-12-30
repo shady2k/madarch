@@ -1,4 +1,4 @@
-export const UI_HOST_PROTOCOL = "2";
+export const UI_HOST_PROTOCOL = "3";
 export const UI_HOST_RELOAD_MODULE = `/workspace.js?reload=${UI_HOST_PROTOCOL}`;
 
 export const HOT_RELOAD_LINES = [
@@ -63,7 +63,8 @@ export const HOT_RELOAD_LINES = [
           if (ok.length) handle.applyUpdate(ok);
         });
       };
-      const es = new EventSource("/api/ui/events?host=${UI_HOST_PROTOCOL}");
+      const es = new EventSource(buildUrl("/api/ui/events?host=${UI_HOST_PROTOCOL}"));
+      es.addEventListener("workspace-reload", () => { es.close(); location.reload(); });
       es.addEventListener("ready", onEvent);
       es.addEventListener("ui-update", onEvent);
       handle.bindEvents?.(es);
