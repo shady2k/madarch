@@ -65,25 +65,6 @@ export const schema = {
     out: ["partOf", "hasInput", "hasOutput", "providesApi", "code.operation-contract"],
     in: ["verifies", "implements", "documents", "contains"],
     endpoints: {
-      verifies: [
-        ["acceptance-criterion", "requirement", "test-case"],
-        [
-          "requirement",
-          "use-case",
-          "rule",
-          "statement",
-          "adr",
-          "task",
-          "milestone",
-          "component",
-          "contract",
-          "api-operation",
-          "service",
-          "module",
-          "user-story",
-          "hypothesis",
-        ],
-      ],
       "code.operation-contract": [["api-operation"], ["contract"]],
     },
   },
@@ -93,8 +74,6 @@ export const schema = {
     bodyFields: [{ field: "summary", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "summary", kind: "field" },
-    ],
+    blocks: [{ field: "summary", kind: "field" }],
   },
 } as const;

@@ -53,6 +53,16 @@ export type NodeWritePolicy = (node: Row) =>
         parent?: boolean;
         incoming?: boolean;
         requirePublished?: boolean;
+        targetContext?: Readonly<
+          Record<
+            string,
+            readonly {
+              relation: string;
+              target: string;
+              incoming?: true;
+            }[]
+          >
+        >;
       }[];
     }>
   | undefined;
@@ -151,6 +161,31 @@ const targetMatchesRule = (
     (!rule.requirePublished || isNodePublished(value, policy)),
   );
 
+async function hasTargetContext(
+  state: ProofState,
+  id: string,
+  steps: NonNullable<Rules["requiredRelations"][number]["targetContext"]>[string],
+): Promise<boolean> {
+  const [step, ...rest] = steps;
+  if (!step) return true;
+  for (const edge of await proofEdges(state, id)) {
+    const next = relationTarget(state, edge, id, step.relation, step.incoming);
+    if (!next || (await node(state, next))?.["entityType"] !== step.target) continue;
+    if (await hasTargetContext(state, next, rest)) return true;
+  }
+  return false;
+}
+
+async function matchesTargetContext(
+  state: ProofState,
+  id: string,
+  kind: unknown,
+  contexts: Rules["requiredRelations"][number]["targetContext"],
+) {
+  if (!contexts || typeof kind !== "string" || !Object.hasOwn(contexts, kind)) return true;
+  return hasTargetContext(state, id, contexts[kind] ?? []);
+}
+
 async function matchingParents(
   state: ProofState,
   edges: readonly Justification[],
@@ -163,7 +198,8 @@ async function matchingParents(
     const to = relationTarget(state, edge, id, rule.relation, rule.incoming);
     if (!to || found.has(to)) continue;
     const value = await node(state, to);
-    if (targetMatchesRule(value, rule, policy)) found.set(to, value);
+    if (!targetMatchesRule(value, rule, policy)) continue;
+    if (await matchesTargetContext(state, to, value["entityType"], rule.targetContext)) found.set(to, value);
   }
   return found;
 }

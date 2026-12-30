@@ -1,6 +1,7 @@
 import {
   declaredEntitySchema,
   describeDependencies,
+  describeRelationIndex,
   isEntityPublished,
   resolveGroundingPolicy,
 } from "@madarch/entity-runtime";
@@ -232,7 +233,67 @@ export function buildEntityWiring(
   );
 }
 
+const declaredSchemas = [...registrations.values()].flatMap(({ token }) => {
+  const schema = declaredEntitySchema(token);
+  return schema ? [schema] : [];
+});
+const exactRelationTypes = new Set(
+  declaredSchemas.flatMap(({ relations }) => relations.exact?.map((edge) => edge.relation) ?? []),
+);
+const acyclicRelations = new Set<string>([
+  ...ADR_TYPE_RULE.relations.acyclic,
+  ...declaredSchemas.flatMap(({ relations }) => relations.acyclic ?? []),
+]);
+
+export function entityAcyclicGroup(type: unknown): string | undefined {
+  return typeof type === "string" && acyclicRelations.has(type) ? type : undefined;
+}
+
+let lastActive: readonly (typeof declaredSchemas)[number][] = [];
+let lastIndex = describeRelationIndex(lastActive);
+
+export function workspaceRelationIndex(enabled: (id: string) => boolean) {
+  const active = declaredSchemas.filter(({ prefix }) => enabled(prefix));
+  if (active.length === lastActive.length && active.every((schema, i) => schema === lastActive[i])) return lastIndex;
+  const known = new Set(active.map(({ prefix }) => prefix));
+  const index = describeRelationIndex(active);
+  for (const source of [index.outgoing, index.inverse]) {
+    for (const [kind, edges] of source) {
+      if (known.has(kind))
+        source.set(
+          kind,
+          edges.filter(({ from, to }) => known.has(from) && known.has(to)),
+        );
+      else source.delete(kind);
+    }
+  }
+  lastActive = active;
+  lastIndex = index;
+  return index;
+}
+
+const isExactRelationType = (type: unknown): type is string => typeof type === "string" && exactRelationTypes.has(type);
+
+export function allowsWorkspaceEntityRelation(
+  type: unknown,
+  from: unknown,
+  to: unknown,
+  enabled: (id: string) => boolean,
+): boolean {
+  if (!isExactRelationType(type)) return allowsLegacyRelation(type, from, to);
+  if (typeof from !== "string" || typeof to !== "string") return false;
+  return (
+    workspaceRelationIndex(enabled)
+      .outgoing.get(from)
+      ?.some((edge) => edge.labels && edge.relation === type && edge.to === to) ?? false
+  );
+}
+
 export function allowsEntityRelation(type: unknown, from: unknown, to: unknown): boolean {
+  return allowsWorkspaceEntityRelation(type, from, to, () => true);
+}
+
+function allowsLegacyRelation(type: unknown, from: unknown, to: unknown): boolean {
   const adr = ADR_TYPE_RULE.prefix;
   if (from !== adr && to !== adr) return true;
   const policies: Readonly<Record<string, readonly [readonly string[], readonly string[]]>> =
