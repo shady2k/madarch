@@ -31,6 +31,7 @@
     "check": "bun run build && bun run format && bun run lint && bun run types && bun run dependencies && bun run unused && bun run gates && bun run fixtures && bun run test",
     "test:pg": "bun test tests/pg",
     "build": "bun run types && bun gates/token-boundary.ts && bun build --compile apps/madarch/src/main.ts plugins/renderer/mermaid/src/engine.ts --outfile .tmp/madarch",
+    "install:cli": "bun scripts/install-cli.ts",
     "postinstall": "bun run build"
   },
   "devDependencies": {
@@ -43,6 +44,7 @@
     "@types/pg": "8.23.1",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "commander": "14.0.2",
     "dependency-cruiser": "17.3.2",
     "eslint": "9.39.2",
     "knip": "5.85.0",
