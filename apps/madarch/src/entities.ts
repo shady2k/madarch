@@ -243,6 +243,7 @@ const exactRelationTypes = new Set(
 );
 const exactSourcesByRelation = new Map<string, Set<string>>();
 const legacySourcesByRelation = new Map<string, Set<string>>();
+const legacyEndpointsBySource = new Map<string, Set<string>>();
 for (const { prefix, relations } of indexedSchemas) {
   const exactForPrefix = new Set(relations.exact?.map((edge) => edge.relation) ?? []);
   for (const relation of exactForPrefix) {
@@ -255,6 +256,11 @@ for (const { prefix, relations } of indexedSchemas) {
     const sources = legacySourcesByRelation.get(relation) ?? new Set<string>();
     sources.add(prefix);
     legacySourcesByRelation.set(relation, sources);
+    if (relations.endpoints && Object.hasOwn(relations.endpoints, relation)) {
+      const withEndpoints = legacyEndpointsBySource.get(prefix) ?? new Set<string>();
+      withEndpoints.add(relation);
+      legacyEndpointsBySource.set(prefix, withEndpoints);
+    }
   }
 }
 const acyclicRelations = new Set<string>([
@@ -314,7 +320,8 @@ export function allowsWorkspaceEntityRelation(
     enabled(to) &&
     !exactSourcesByRelation.get(type)?.has(from) &&
     legacySourcesByRelation.get(type)?.has(from) &&
-    outgoing?.some((edge) => edge.relation === type && edge.to === to)
+    (!legacyEndpointsBySource.get(from)?.has(type) ||
+      outgoing?.some((edge) => edge.relation === type && edge.to === to))
   ) {
     return allowsLegacyRelation(type, from, to);
   }

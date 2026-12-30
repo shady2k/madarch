@@ -105,6 +105,8 @@ void test("teams and processes domain exact triples and grounding fixes", () => 
   // unmigrated legacy source still allowed only for its declared endpoints during Wave 2
   assert.equal(allowsEntityRelation("implements", "pull-request", "task"), true);
   assert.equal(allowsEntityRelation("implements", "pull-request", "person"), false);
+  // unmigrated legacy source without own endpoints.implements stays allowed during Wave 2
+  assert.equal(allowsEntityRelation("implements", "runtime-scenario", "use-case"), true);
   // disabling task removes its exact outgoing rules from the workspace index
   assert.equal(
     allowsWorkspaceEntityRelation("implements", "task", "requirement", (id) => id !== "task"),
