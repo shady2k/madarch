@@ -1,3 +1,4 @@
+import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -9,11 +10,12 @@ import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
+import CollectionProjection from "../plugins/ui/collection-projection/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import EventFeed from "../plugins/ui/event-feed/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
 import Sheet from "../plugins/ui/sheet/src/browser.tsx";
-import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import Home from "../plugins/page/home/src/browser.tsx";
@@ -32,10 +34,12 @@ const lookup = createComponentLookup(
     ["ui.card", { render: Card as typeof Home, framework: "react" }],
     ["ui.icon", { render: Icon as typeof Home, framework: "react" }],
     ["ui.collection-view", { render: CollectionView as typeof Home, framework: "react" }],
+    ["ui.event-feed", { render: EventFeed as typeof Home, framework: "react" }],
+    ["ui.collection-projection", { render: CollectionProjection as typeof Home, framework: "react" }],
     ["ui.table", { render: TableView as typeof Home, framework: "react" }],
     ["ui.page-header", { render: PageHeader as typeof Home, framework: "react" }],
     ["ui.sheet", { render: Sheet as typeof Home, framework: "react" }],
-    ["ui.skeleton", { render: Skeleton as typeof Home, framework: "react" }],
+    ["ui.page-loading", { render: PageLoading as typeof Home, framework: "react" }],
     ["ui.tabs", { render: Tabs as typeof Home, framework: "react" }],
     ["page.events", { render: EventsView as typeof Home, framework: "react" }],
   ]),

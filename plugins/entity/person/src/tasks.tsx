@@ -4,6 +4,7 @@ import {
   type JsonValue,
   type RowFieldMeta,
   type UiAlertProps,
+  type UiPageLoadingProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiObjectCardContext,
@@ -115,7 +116,10 @@ function ReadyTasks(p: { readonly context: UiComponentContext; readonly tasks: r
 }
 
 function TasksBody(p: { readonly context: UiComponentContext; readonly state: State }): ReactElement {
-  if (p.state.status === "loading") return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  if (p.state.status === "loading") {
+    const PageLoading = p.context.component<UiPageLoadingProps>("ui.page-loading");
+    return <PageLoading label={t("loading")} variant="strip" />;
+  }
   if (p.state.status === "unlinked") return <p className="m-0 text-small text-secondary">{t("assignee-unlinked")}</p>;
   if (p.state.status === "ready") return <ReadyTasks context={p.context} tasks={p.state.tasks} />;
   const Alert = p.context.component<UiAlertProps>("ui.alert");

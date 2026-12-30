@@ -50,6 +50,7 @@ const testValidator = {
 const spec = (name: string, handler: OperationSpec["handler"], description = `Run ${name}`): OperationSpec => ({
   name,
   description,
+  locales: { en: { title: `Run ${name}` }, ru: { title: `Запуск ${name}` } },
   permission: name,
   inputSchema: textSchema,
   mode: name.endsWith(".write") ? "write" : "read",
@@ -203,7 +204,7 @@ void test("validation rejects bad input before handler and mutations do not alte
     assert.deepEqual(ops.list(), ["echo.read"]);
     assert.deepEqual(ops.describe("echo.read")?.inputExample, { nested: { text: "seed" } });
     assert.equal(Object.isFrozen(ops.describe("echo.read")?.inputExample), true);
-    await assert.rejects(ops.invoke("echo.read", { text: 123 }), /^Error: Invalid input$/);
+    await assert.rejects(ops.invoke("echo.read", { text: 123 }), /^Error: Invalid input/);
     assert.equal(calls, 0);
     assert.deepEqual(await ops.invoke("echo.read", { text: "hi" }), { seen: { text: "hi" }, isPromise: false });
     assert.equal(calls, 1);

@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-sheet"
+    "id": "ui-sheet",
+    "locales": {
+      "ru": {
+        "title": "Выдвижная панель",
+        "description": "Компонент интерфейса «Выдвижная панель»."
+      },
+      "en": {
+        "title": "Sheet",
+        "description": "Interface component for sheet."
+      }
+    }
   }
 }

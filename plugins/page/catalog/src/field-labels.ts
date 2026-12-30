@@ -10,3 +10,15 @@ export function catalogFieldLabel(owner: string, locales: Dictionaries | undefin
     missingLabel(plugin, key, "field")
   );
 }
+
+export function catalogFieldPurpose(
+  owner: string,
+  locales: Dictionaries | undefined,
+  name: string,
+): string | undefined {
+  const key = `field-${encodeURIComponent(name)}-purpose`;
+  const plugin = `entity.${owner}`;
+  return (
+    lookupLabel(plugin, locales, key) ?? lookupLabel(schemaPresentation.namespace, schemaPresentation.locales, key)
+  );
+}

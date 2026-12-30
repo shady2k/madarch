@@ -29,7 +29,7 @@ type EntityOut = { outcome: string; value?: { entity: { id: string } } };
 type Grant = { read: Plugin["manifest"]["provides"]; provide: Plugin["manifest"]["provides"] };
 
 async function boot(taskPaging?: { maxPages?: number; pageSize?: number }) {
-  const graphHarness = createMemoryGraph();
+  const graphHarness = createMemoryGraph("graph-rel-reg");
   const host = createTestHost("alice", "graph-rel-reg", PERMS);
   const plugins = [
     ["task", entityTask, () => createEntityTask({ resolveScope, ...taskPaging })],
@@ -93,7 +93,7 @@ async function assertMixedList(): Promise<void> {
         ownerId: svc,
       })
     ).value?.entity.id;
-    await env.call<EntityOut>("task.create", { requestId: "r5", id: "tsk-1", title: "Task" });
+    await env.call<EntityOut>("task.create", { causeId: "fixture-cause", requestId: "r5", id: "tsk-1", title: "Task" });
     await env.call("task.relation.link", {
       requestId: "r6",
       relationType: "implements",
@@ -103,9 +103,24 @@ async function assertMixedList(): Promise<void> {
     const listed = await env.call<ListOut>("task.relation.list", {});
     assert.deepEqual(
       listed.items.map((e) => e.relationType),
-      ["implements"],
+      ["implements", "implements"],
     );
-    assert.equal(listed.total, 1);
+    assert.equal(listed.total, 2);
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
+async function assertTaskCauseGuard(): Promise<void> {
+  const env = await boot();
+  try {
+    const task = { requestId: "cause-guard", id: "guarded-task", title: "Guarded task" };
+    await assert.rejects(() => env.call("task.create", task), /Invalid input/);
+    await assert.rejects(() => env.call("task.create", { ...task, causeId: "missing" }), /Operation failed/);
+    assert.equal(await env.call("task.get", { id: task.id }), null);
+    await env.call("task.create", { ...task, causeId: "fixture-cause" });
+    const created = await env.call<{ outgoing: { relationType: string; toId: string }[] }>("task.get", { id: task.id });
+    assert.ok(created.outgoing.some((edge) => edge.relationType === "implements" && edge.toId === "fixture-cause"));
   } finally {
     await env.kernel.stop();
   }
@@ -116,11 +131,17 @@ async function assertPaging(): Promise<void> {
   const envWide = await boot({ pageSize: 1, maxPages: 10 });
   try {
     for (const id of ["t1", "t2", "t3"]) {
-      await env.call("task.create", { requestId: `a-${id}`, id, title: id });
-      await envWide.call("task.create", { requestId: `b-${id}`, id, title: id });
+      await env.call("task.create", { causeId: "fixture-cause", requestId: `a-${id}`, identifier: id, id, title: id });
+      await envWide.call("task.create", {
+        causeId: "fixture-cause",
+        requestId: `b-${id}`,
+        identifier: id,
+        id,
+        title: id,
+      });
     }
     await assert.rejects(() => env.call("task.relation.list", {}), /Operation failed/);
-    assert.equal((await envWide.call<ListOut>("task.relation.list", {})).total, 0);
+    assert.equal((await envWide.call<ListOut>("task.relation.list", {})).total, 3);
   } finally {
     await env.kernel.stop();
     await envWide.kernel.stop();
@@ -131,7 +152,7 @@ async function assertRequestId(): Promise<void> {
   const env = await boot();
   try {
     await env.call("adr.create", { requestId: "a1", id: "adr-1", title: "A", context: "C", decision: "D" });
-    await env.call("task.create", { requestId: "t1", id: "tsk-1", title: "T" });
+    await env.call("task.create", { causeId: "fixture-cause", requestId: "t1", id: "tsk-1", title: "T" });
     await env.call("adr.relation.link", {
       requestId: "l1",
       relationType: "decides",
@@ -189,6 +210,7 @@ function assertRequiredTargets(): void {
 }
 
 void describe("ALX-4810 review regressions", () => {
+  void it("requires an existing cause and commits the task and link together", assertTaskCauseGuard);
   void it("filters relation.list({}) by declared types on a mixed graph", assertMixedList);
   void it("forwards plugin maxPages and pageSize to relation.list", assertPaging);
   void it("rejects repeated link without valid requestId before unchanged branch", assertRequestId);

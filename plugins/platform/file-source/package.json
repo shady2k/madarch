@@ -1,0 +1,36 @@
+{
+  "name": "@madarch/plugin-file-source",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/contract-source": "workspace:*",
+    "@madarch/plugin-api": "workspace:*"
+  },
+  "madarch": {
+    "id": "file-source",
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      },
+      {
+        "name": "source.git",
+        "version": "1.0.0"
+      }
+    ],
+    "locales": {
+      "ru": {
+        "title": "Доступ к файлам источника",
+        "description": "Модуль приложения «Доступ к файлам источника»."
+      },
+      "en": {
+        "title": "File source",
+        "description": "Application plugin for file source."
+      }
+    }
+  }
+}

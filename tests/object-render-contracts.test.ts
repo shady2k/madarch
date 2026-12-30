@@ -3,6 +3,8 @@ import type { OperationDescriptor } from "../packages/contracts/operations/src/i
 import { extractSchemaIdentity, isJsonValue, parseRawBodyItems } from "../packages/contracts/object/src/index.ts";
 import {
   parseTarget,
+  resolveCardReference,
+  resolveGraphReference,
   resolveObjectBinding,
   selectLayout,
   targetHref,
@@ -28,7 +30,7 @@ const SCHEMA: UiObjectSchema = {
 };
 
 const AVAILABLE: LayoutAvailable = {
-  formats: new Set(["text", "markdown", "mermaid"]),
+  formats: new Set(["text", "markdown", "mermaid", "archify", "likec4"]),
   extensions: new Set(["ext.work"]),
 };
 
@@ -103,6 +105,71 @@ describe("targetHref and parseTarget", () => {
     const c = targetKey({ kind: "object", ref: { entityKind: "milestone", id: "ms-1" } }, "other");
     expect(a).toBe(b);
     expect(a).not.toBe(c);
+  });
+});
+
+const resolveOperation = {
+  name: "milestone.resolve",
+  owner: "milestone",
+  description: "resolve",
+  entityKind: "milestone",
+};
+
+describe("resolveCardReference", () => {
+  test("shares exact lookups on a route, without sharing across owners or routes", async () => {
+    const requests: unknown[] = [];
+    const context = {
+      operations: [...makeOps(), resolveOperation],
+      signal: new AbortController().signal,
+      invoke: (_name: string, input: unknown) => {
+        requests.push(input);
+        return Promise.resolve({ entity: { id: "result" } });
+      },
+    };
+    const key = { name: "file", ownerId: "first" };
+    const first = resolveCardReference(context, "milestone", key);
+    expect(resolveCardReference(context, "milestone", { ownerId: "first", name: "file" })).toBe(first);
+    await resolveCardReference(context, "milestone", { ...key, ownerId: "second" });
+    await resolveCardReference({ ...context, signal: new AbortController().signal }, "milestone", key);
+    expect(requests).toHaveLength(3);
+  });
+});
+
+describe("resolveGraphReference", () => {
+  test("passes the exact key and owner and uses the returned card ID", async () => {
+    const signal = new AbortController().signal;
+    const key = { name: "Sample", ownerId: "workspace-owner" };
+    const invoke = (name: string, input: unknown, actualSignal: AbortSignal) => {
+      expect(name).toBe(resolveOperation.name);
+      expect(input).toEqual(key);
+      expect(actualSignal).toBe(signal);
+      return Promise.resolve({ entity: { id: "actual/id" } });
+    };
+    expect(
+      await resolveGraphReference({ operations: [...makeOps(), resolveOperation], invoke }, "milestone", key, signal),
+    ).toEqual({ id: "actual/id", href: "#object/milestone/actual%2Fid" });
+  });
+
+  test("does not invent a card URL for absent entities or undiscoverable cards", async () => {
+    const signal = new AbortController().signal;
+    const key = { name: "Absent" };
+    expect(
+      await resolveGraphReference(
+        { operations: [...makeOps(), resolveOperation], invoke: () => Promise.resolve(null) },
+        "milestone",
+        key,
+        signal,
+      ),
+    ).toBeUndefined();
+    let invoked = false;
+    const invoke = () => {
+      invoked = true;
+      return Promise.resolve(null);
+    };
+    expect(
+      await resolveGraphReference({ operations: [resolveOperation], invoke }, "milestone", key, signal),
+    ).toBeUndefined();
+    expect(invoked).toBe(false);
   });
 });
 

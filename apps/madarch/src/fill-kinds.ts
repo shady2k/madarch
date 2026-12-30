@@ -8,7 +8,7 @@ import { containsRelation, fileKind, importsRelation } from "@madarch/plugin-fil
 import { moduleFolderRelation, moduleKind } from "@madarch/plugin-module";
 import { repositoryKind } from "@madarch/plugin-repository";
 import { symbolKind } from "@madarch/plugin-symbol";
-import { tableFieldKeys, tableKind, writesTableRelation } from "@madarch/plugin-table";
+import { referencesTableRelation, tableFieldKeys, tableKind, writesTableRelation } from "@madarch/plugin-table";
 
 export const REPO_KINDS = {
   repository: repositoryKind,
@@ -39,6 +39,7 @@ export const MARKDOWN_RELATIONS = {
 export const DB_SCHEMA_KINDS = { repository: repositoryKind, file: fileKind, database: databaseKind, table: tableKind };
 export const DB_SCHEMA_RELATIONS = {
   writesTable: writesTableRelation,
+  referencesTable: referencesTableRelation,
   contains: databaseContainsRelation,
 };
 export const DB_SCHEMA_DATABASE_FIELDS = databaseFieldKeys;
