@@ -1,4 +1,4 @@
-import { erDiagram } from "./diagram.ts";
+import { erdDocument, relatedTables, tableLookupKey } from "./diagram.ts";
 import type { FillBatch, FillEntityIntent, FillEvidence, FillIntent, FillRelationIntent } from "@madarch/contract-fill";
 import { makeEvidence, sha256Hex, type SchemaRepo } from "./files.ts";
 import { parseSchemaChanges, resolveSchemaChanges, type ParsedTable } from "./parse.ts";
@@ -11,6 +11,7 @@ export interface DbSchemaKinds {
 }
 export interface DbSchemaRelations {
   readonly writesTable: string;
+  readonly referencesTable: string;
   readonly contains: string;
 }
 export interface DbSchemaDatabaseFields {
@@ -81,10 +82,8 @@ function collectFindings(repo: SchemaRepo): {
 
 const tableIdentity = (table: ParsedTable): string => (table.schema ? `${table.schema}.${table.name}` : table.name);
 
-function addTable(ctx: BuildCtx, table: ParsedTable, digest: string, tables: readonly ParsedTable[]): void {
-  const tableRef = refFor(ctx.kinds.table, ctx.repo.sourceName, tableIdentity(table));
-  const fileRef = refFor(ctx.kinds.file, ctx.repo.sourceName, table.path);
-  const ev: FillEvidence = makeEvidence(
+function tableEvidence(ctx: BuildCtx, table: ParsedTable, digest: string): FillEvidence {
+  return makeEvidence(
     ctx.repo.sourceName,
     table.path,
     table.lineStart,
@@ -93,6 +92,18 @@ function addTable(ctx: BuildCtx, table: ParsedTable, digest: string, tables: rea
     digest,
     ctx.verifiedAt,
   );
+}
+
+function addTable(
+  ctx: BuildCtx,
+  table: ParsedTable,
+  digest: string,
+  tables: readonly ParsedTable[],
+  lookup: ReadonlyMap<string, ParsedTable>,
+): void {
+  const tableRef = refFor(ctx.kinds.table, ctx.repo.sourceName, tableIdentity(table));
+  const fileRef = refFor(ctx.kinds.file, ctx.repo.sourceName, table.path);
+  const ev = tableEvidence(ctx, table, digest);
   addEntity(ctx, {
     intent: "entity",
     ref: tableRef,
@@ -108,7 +119,7 @@ function addTable(ctx: BuildCtx, table: ParsedTable, digest: string, tables: rea
           : null,
       })),
       [ctx.tableFields.indexes]: table.indexes,
-      [ctx.tableFields.erDiagram]: erDiagram(tables, table),
+      [ctx.tableFields.erDiagram]: JSON.stringify(erdDocument(tables, table)),
     },
     ownerRef: ctx.dbRef,
     ownerKind: ctx.kinds.database,
@@ -116,6 +127,28 @@ function addTable(ctx: BuildCtx, table: ParsedTable, digest: string, tables: rea
     validFrom: ctx.validFrom,
   });
   addTableRelations(ctx, table, fileRef, tableRef, ev);
+  addForeignKeys(ctx, table, lookup, tableRef, ev);
+}
+
+function addForeignKeys(
+  ctx: BuildCtx,
+  table: ParsedTable,
+  lookup: ReadonlyMap<string, ParsedTable>,
+  tableRef: string,
+  ev: FillEvidence,
+): void {
+  for (const { to } of relatedTables(table, lookup)) {
+    addRelation(ctx, {
+      intent: "relation",
+      relationType: ctx.relations.referencesTable,
+      fromRef: tableRef,
+      fromKind: ctx.kinds.table,
+      toRef: refFor(ctx.kinds.table, ctx.repo.sourceName, tableIdentity(to)),
+      toKind: ctx.kinds.table,
+      evidence: ev,
+      validFrom: ctx.validFrom,
+    });
+  }
 }
 function addTableRelations(
   ctx: BuildCtx,
@@ -155,11 +188,12 @@ function addTables(
   fallbackDigest: string,
 ): void {
   const seen = new Set<string>();
+  const lookup = new Map(tables.map((table) => [tableLookupKey(table.schema, table.name), table]));
   for (const table of tables) {
     const identity = tableIdentity(table);
     if (seen.has(identity)) continue;
     seen.add(identity);
-    addTable(ctx, table, digests.get(table.path) ?? fallbackDigest, tables);
+    addTable(ctx, table, digests.get(table.path) ?? fallbackDigest, tables, lookup);
   }
 }
 
@@ -177,7 +211,7 @@ function addDatabase(
     entityKind: ctx.kinds.database,
     fields: {
       [ctx.databaseFields.name]: ctx.repo.sourceName,
-      [ctx.databaseFields.erDiagram]: erDiagram(tables),
+      [ctx.databaseFields.erDiagram]: JSON.stringify(erdDocument(tables)),
       migrations: migrationPaths.join(", ") || "not-described",
       dbms: chooseDbms(tables),
       path: firstPath,

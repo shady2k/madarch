@@ -40,6 +40,7 @@ const publicItem = ({ id, type, inspection }: SourceConnection, connectors: Read
   connectorId: type,
   supportsRevision: connectors.get(type)?.supportsRevision === true,
   displayName: inspection.title,
+  repositoryName: inspection.repositoryName ?? inspection.title,
   branch: inspection.branch,
   commit: inspection.commit,
   remoteAddress: inspection.url,
@@ -124,7 +125,7 @@ function sourceRecord(
     id,
     type,
     location,
-    inspection: name ? { ...inspection, title: name } : inspection,
+    inspection: name ? { ...inspection, repositoryName: inspection.title, title: name } : inspection,
     ...(branch ? { branch } : {}),
   };
 }

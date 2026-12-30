@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import type { UiButtonProps, UiComponentContext, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import { bindDiagram } from "../plugins/renderer/mermaid/src/bindings.ts";
 import { sanitizeDiagram } from "../plugins/renderer/mermaid/src/browser.ts";
 import DiagramFrame from "../plugins/ui/diagram-frame/src/browser.tsx";
 import en from "../plugins/ui/diagram-frame/locales/en.json";
@@ -11,6 +12,25 @@ import ru from "../plugins/ui/diagram-frame/locales/ru.json";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+void it("preserves the typed ER node ID through Mermaid's SVG prefix and browser activation", () => {
+  const svg =
+    '<svg id="diagram-1" xmlns="http://www.w3.org/2000/svg"><g class="node" id="diagram-1-entity-T2-1"/></svg>';
+  const bound = bindDiagram(svg, {
+    format: "mermaid",
+    erd: { entities: [{ id: "T2", label: "parent", attributes: [] }], relationships: [] },
+  });
+  const activated: unknown[] = [];
+  const fragment = sanitizeDiagram(bound, {
+    onActivate: (event) => {
+      activated.push(event);
+    },
+  });
+  const node = fragment.querySelector('[data-diagram-id="T2"]');
+  assert.ok(node);
+  node.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  assert.deepEqual(activated, [{ type: "node", id: "T2" }]);
+});
 
 const MockButton: UiReactComponent<UiButtonProps> = ({ props }) =>
   SharedReact.createElement(
@@ -54,6 +74,7 @@ function makeContext(): UiComponentContext {
     operations: [],
     route: [],
     theme: "light",
+    signal: new AbortController().signal,
   } as unknown as UiComponentContext;
 }
 
@@ -86,8 +107,8 @@ function assertModeClasses(box: Element, mode: "actual" | "fit"): void {
 function assertMode(host: Element, mode: "actual" | "fit", readout: string | null, pressedLabel: string | null): void {
   const box = host.querySelector(".dg-zoom-box");
   const output = host.querySelector(".dg-zoom-bar output");
-  const fitBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Fit"]');
-  const actualBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Actual size"]');
+  const fitBtn = host.querySelector<HTMLButtonElement>('.dg-zoom-bar button[aria-label="Fit"]');
+  const actualBtn = host.querySelector<HTMLButtonElement>('.dg-zoom-bar button[aria-label="Actual size"]');
   assert.ok(box && fitBtn && actualBtn);
   assert.equal(box.getAttribute("data-diagram-mode"), mode);
   assert.equal(output?.textContent ?? null, readout);
@@ -97,7 +118,7 @@ function assertMode(host: Element, mode: "actual" | "fit", readout: string | nul
 }
 
 async function clickLabel(host: Element, label: string): Promise<void> {
-  const btn = host.querySelector<HTMLButtonElement>(`button[aria-label=${JSON.stringify(label)}]`);
+  const btn = host.querySelector<HTMLButtonElement>(`.dg-zoom-bar button[aria-label=${JSON.stringify(label)}]`);
   assert.ok(btn, `button ${label} not found`);
   await SharedReact.act(() => {
     btn.click();

@@ -33,6 +33,7 @@ export const schema = {
     },
     path: {
       type: "path",
+      sourceFile: "single",
       nullable: true,
     },
     sourceLineStart: { type: "integer", nullable: true },

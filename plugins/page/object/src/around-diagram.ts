@@ -55,6 +55,7 @@ function truncateArchifyLabel(
 interface DiagramNode {
   readonly id: string;
   readonly label: string;
+  readonly key: string;
 }
 
 interface DiagramEdge {
@@ -98,7 +99,7 @@ function buildDiagramGraph(groups: readonly AroundDiagramGroup[]): DiagramGraph 
     const existing = nodeMap.get(key);
     if (existing) return existing.id;
     const id = `n${String(nextNodeIndex++)}`;
-    nodeMap.set(key, { id, label });
+    nodeMap.set(key, { id, label, key });
     return id;
   };
 
@@ -208,6 +209,14 @@ export function buildAroundArchify(title: string, diagramTitle: string, groups: 
     },
     null,
     2,
+  );
+}
+
+export function aroundDiagramTargets(groups: readonly AroundDiagramGroup[]): ReadonlyMap<string, string> {
+  return new Map(
+    buildDiagramGraph(groups).nodes.flatMap(({ id, key }) =>
+      key.startsWith("item:") ? [[id, key.slice(5)] as const] : [],
+    ),
   );
 }
 

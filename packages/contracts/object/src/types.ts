@@ -40,6 +40,8 @@ export interface ObjectLayout {
 }
 
 export interface FieldRule {
+  readonly recordReferences?: Readonly<Record<string, string>>;
+  readonly sourceFile?: "single" | "comma-list";
   readonly type: string;
   readonly nullable?: boolean;
   readonly values?: readonly string[];

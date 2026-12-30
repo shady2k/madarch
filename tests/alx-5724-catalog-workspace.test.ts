@@ -61,6 +61,20 @@ function loadCatalogSelection() {
   return { policy, catalog, selection: { catalog, available, policy } };
 }
 
+void test("diagram renderers use the same plugin IDs in the browser and workspace catalog", () => {
+  const { catalog, policy } = loadCatalogSelection();
+  const update = resolveComposition(
+    { catalog, available: policy.available, policy },
+    { plugins: [], disabledPlugins: ["mermaid", "archify"] },
+    { enable: ["mermaid", "archify"], disable: [] },
+  );
+  const active = effectivePlugins(update.enable ?? [], new Set(update.disabledPlugins), contractGraph(catalog), policy);
+  for (const id of ["mermaid", "archify"]) {
+    assert.equal(uiPluginIds.get(`ui.renderer.${id}`), id);
+    assert.ok(active.has(id));
+  }
+});
+
 void test("resolveComposition rejects disabling ui.page-loading", () => {
   const { selection } = loadCatalogSelection();
   assert.throws(
