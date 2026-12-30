@@ -16,12 +16,15 @@ export const RELATION_RULES = Object.freeze({
     "depends_on",
   ] as const),
   keyOnly: Object.freeze(["container.contains-component"] as const),
+  exact: [
+    {
+      relation: IMPLEMENTED_BY,
+      to: "module",
+      labels: { en: ["Implemented by module", "Implements"], ru: ["Реализуется модулем", "Реализует компонент"] },
+    },
+  ] as const,
   endpoints: Object.freeze({
     affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
-    [IMPLEMENTED_BY]: Object.freeze([
-      Object.freeze(["component"] as const),
-      Object.freeze(["module"] as const),
-    ] as const),
     "container.contains-component": Object.freeze([
       Object.freeze(["service"] as const),
       Object.freeze(["component"] as const),

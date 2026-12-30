@@ -74,6 +74,14 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "container.contains-component",
+        to: "component",
+        labels: {
+          en: ["Contains component", "Incoming: Contains component"],
+          ru: ["Содержит компонент", "Входящая: Содержит компонент"],
+        },
+      },
+      {
         relation: "code.service.contains",
         to: "service",
         labels: {
@@ -105,9 +113,6 @@ export const schema = {
     ],
     in: ["verifies", "partOf", "code.service.contains"],
     keyOnly: ["container.contains-component"],
-    endpoints: {
-      "container.contains-component": [["service"], ["component"]],
-    },
   },
   presentation: {
     version: "1.0.0",
