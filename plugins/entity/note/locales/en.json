@@ -15,5 +15,8 @@
   "rel-relatesTo:forward": "Relates to",
   "rel-relatesTo:inverse": "Related from",
   "space": "Entities",
-  "title": "Note"
+  "title": "Note",
+  "field-body-purpose": "Full text content of the note.",
+  "field-tags-purpose": "Topic labels for organizing notes.",
+  "field-title-purpose": "Short title of the note."
 }

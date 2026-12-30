@@ -50,5 +50,6 @@
   "value-needs-review": "Требует проверки",
   "rel-has-statement:forward": "Имеет утверждение",
   "rel-has-statement:inverse": "Утверждение для",
-  "field-steps%5B%5D.label": "Подпись шага"
+  "field-steps%5B%5D.label": "Подпись шага",
+  "field-status-purpose": "Текущий статус сценария использования."
 }

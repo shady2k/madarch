@@ -20,5 +20,11 @@
   "rel-refines:forward": "Refines",
   "rel-refines:inverse": "Refined by",
   "space": "Entities",
-  "title": "Technical debt"
+  "title": "Technical debt",
+  "field-identifier-purpose": "Unique code of the technical debt item.",
+  "field-remediation-purpose": "Planned steps to pay down the debt.",
+  "field-severity-purpose": "Impact severity on maintenance or reliability.",
+  "field-status-purpose": "Tracking status of the debt item.",
+  "field-summary-purpose": "Brief description of the technical compromise.",
+  "field-title-purpose": "Short title of the debt item."
 }

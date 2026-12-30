@@ -16,5 +16,9 @@
   "rel-usesComponent:forward": "Uses component",
   "rel-usesComponent:inverse": "Used in",
   "space": "Entities",
-  "title": "UI component"
+  "title": "UI component",
+  "field-category-purpose": "UI Kit category such as input, layout, or feedback.",
+  "field-description-purpose": "Visual role and usage guidance for the component.",
+  "field-name-purpose": "Name of the UI component.",
+  "field-status-purpose": "Readiness or lifecycle status of the component."
 }

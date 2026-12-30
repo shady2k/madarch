@@ -30,5 +30,7 @@
   "rel-affects:forward": "Затрагивает",
   "rel-affects:inverse": "Затронута",
   "rel-known-issue-scope:forward": "Относится к",
-  "rel-known-issue-scope:inverse": "Известные проблемы"
+  "rel-known-issue-scope:inverse": "Известные проблемы",
+  "field-description-purpose": "Назначение и границы программной системы.",
+  "field-name-purpose": "Название программной системы."
 }

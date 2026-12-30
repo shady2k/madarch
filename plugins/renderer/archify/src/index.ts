@@ -15,7 +15,7 @@ export function createArchifyUi() {
     slot: "renderer",
     version: "1.0.0",
     entry: new URL("./browser.ts", import.meta.url).pathname,
-    formats: ["archify"],
+    formats: ["archify", "archify-erd"],
   });
 }
 

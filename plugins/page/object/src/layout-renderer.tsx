@@ -246,6 +246,7 @@ function renderFieldNode(p: CustomNodeProps & { readonly field: string; readonly
     <div data-instance-id={p.node.instanceId} data-field={p.field}>
       <FormatValue
         context={p.context}
+        object={p.model}
         format={p.format}
         value={value}
         title={columnLabel(p.field)}

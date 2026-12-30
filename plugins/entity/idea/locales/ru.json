@@ -23,5 +23,11 @@
   "value-new": "Новая",
   "value-parked": "Отложена",
   "value-promoted": "Продвинута",
-  "value-rejected": "Отклонена"
+  "value-rejected": "Отклонена",
+  "field-description-purpose": "Подробное описание предложенной идеи.",
+  "field-identifier-purpose": "Уникальный код идеи.",
+  "field-owner-purpose": "Владелец или ответственный за идею.",
+  "field-sources-purpose": "Источники и ссылки, породившие идею.",
+  "field-status-purpose": "Статус рассмотрения идеи.",
+  "field-title-purpose": "Заголовок идеи."
 }

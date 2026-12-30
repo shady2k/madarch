@@ -26,5 +26,11 @@
   "rel-partOf:forward": "Является частью",
   "rel-partOf:inverse": "Содержит часть",
   "space": "Сущности",
-  "title": "Хост"
+  "title": "Хост",
+  "field-address-purpose": "Сетевой адрес или имя хоста.",
+  "field-kind-purpose": "Тип хоста (ВМ, физический сервер, узел и т. п.).",
+  "field-name-purpose": "Логическое имя хоста.",
+  "field-region-purpose": "Регион или зона размещения хоста.",
+  "field-role-purpose": "Роль хоста в инфраструктуре.",
+  "field-status-purpose": "Текущий статус работы хоста."
 }

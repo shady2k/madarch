@@ -15,7 +15,7 @@ import {
   type UiPresentation,
   type UiRelationSourceMap,
 } from "@madarch/contract-ui";
-import { aroundNodeKeys, buildAroundDiagramEngines, type AroundDiagramGroup } from "./around-diagram.ts";
+import { aroundDiagramTargets, buildAroundDiagramEngines, type AroundDiagramGroup } from "./around-diagram.ts";
 import { relationLabel, t } from "./messages.ts";
 
 type UiObjectRelation = UiObjectModel["relations"][number];
@@ -280,7 +280,7 @@ function AroundDiagram({
   const diagramTitle = t("around-diagram");
   const input = useMemo(() => groups.map(toAroundDiagramGroup), [groups]);
   const engines = useMemo(() => buildAroundDiagramEngines(title, diagramTitle, input), [title, diagramTitle, input]);
-  const nodeKeys = useMemo(() => aroundNodeKeys(input), [input]);
+  const nodeKeys = useMemo(() => aroundDiagramTargets(input), [input]);
   const root = useRef<HTMLDivElement>(null);
   const mermaidSource = engines.find((engine) => engine.id === "mermaid")?.source ?? "";
   return (

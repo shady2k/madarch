@@ -13,5 +13,8 @@
   "rel-partOf:forward": "Является частью",
   "rel-partOf:inverse": "Содержит часть",
   "rel-has-statement:forward": "Имеет утверждение",
-  "rel-has-statement:inverse": "Утверждение для"
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-identifier-purpose": "Уникальный код пользовательского маршрута.",
+  "field-name-purpose": "Название пользовательского маршрута.",
+  "field-outcome-purpose": "Конечный результат прохождения маршрута."
 }

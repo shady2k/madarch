@@ -55,6 +55,7 @@ function truncateArchifyLabel(
 interface DiagramNode {
   readonly id: string;
   readonly label: string;
+  readonly key: string;
 }
 
 interface DiagramEdge {
@@ -67,7 +68,6 @@ interface DiagramEdge {
 interface DiagramGraph {
   readonly nodes: readonly DiagramNode[];
   readonly edges: readonly DiagramEdge[];
-  readonly nodeKeys: ReadonlyMap<string, string>;
 }
 
 function escapeMermaid(value: string): string {
@@ -99,7 +99,7 @@ function buildDiagramGraph(groups: readonly AroundDiagramGroup[]): DiagramGraph 
     const existing = nodeMap.get(key);
     if (existing) return existing.id;
     const id = `n${String(nextNodeIndex++)}`;
-    nodeMap.set(key, { id, label });
+    nodeMap.set(key, { id, label, key });
     return id;
   };
 
@@ -124,12 +124,7 @@ function buildDiagramGraph(groups: readonly AroundDiagramGroup[]): DiagramGraph 
     pushEdge(nodeId, group.direction, group.relationLabel);
   }
 
-  return { nodes: [...nodeMap.values()], edges, nodeKeys: new Map([...nodeMap].map(([key, node]) => [node.id, key])) };
-}
-
-export function aroundNodeKeys(groups: readonly AroundDiagramGroup[]): ReadonlyMap<string, string> {
-  const { nodeKeys } = buildDiagramGraph(groups);
-  return nodeKeys;
+  return { nodes: [...nodeMap.values()], edges };
 }
 
 export function buildAroundMermaid(title: string, groups: readonly AroundDiagramGroup[]): string {
@@ -215,6 +210,10 @@ export function buildAroundArchify(title: string, diagramTitle: string, groups: 
     null,
     2,
   );
+}
+
+export function aroundDiagramTargets(groups: readonly AroundDiagramGroup[]): ReadonlyMap<string, string> {
+  return new Map(buildDiagramGraph(groups).nodes.map(({ id, key }) => [id, key]));
 }
 
 export function buildAroundDiagramEngines(

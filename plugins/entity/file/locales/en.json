@@ -58,5 +58,18 @@
   "source-retry": "Retry",
   "source-too-large": "File exceeds the current 1 MiB source preview limit.",
   "space": "Entities",
-  "title": "File"
+  "title": "File",
+  "field-added_at-purpose": "Timestamp when the file was first added.",
+  "field-blob-purpose": "Git blob hash of the file contents.",
+  "field-bytes-purpose": "File size in bytes.",
+  "field-class-purpose": "File classification such as source, test, or config.",
+  "field-commit_count-purpose": "Total number of commits touching the file.",
+  "field-form-purpose": "Structural form or kind of the file.",
+  "field-language-purpose": "Primary programming or markup language.",
+  "field-languages-purpose": "All detected languages inside the file.",
+  "field-last_change-purpose": "Timestamp of the most recent change.",
+  "field-lines-purpose": "Total number of lines in the file.",
+  "field-mode-purpose": "POSIX file mode and permissions bits.",
+  "field-path-purpose": "Relative path of the file in the repository.",
+  "field-removed_at-purpose": "Timestamp when the file was deleted, if removed."
 }

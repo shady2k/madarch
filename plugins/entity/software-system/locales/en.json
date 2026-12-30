@@ -30,5 +30,7 @@
   "rel-affects:forward": "Affects",
   "rel-affects:inverse": "Affected by",
   "rel-known-issue-scope:forward": "Applies to",
-  "rel-known-issue-scope:inverse": "Known issues"
+  "rel-known-issue-scope:inverse": "Known issues",
+  "field-description-purpose": "High-level purpose and scope of the software system.",
+  "field-name-purpose": "Display name of the software system."
 }

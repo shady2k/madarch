@@ -173,10 +173,12 @@ export function renderBadgeOrText(
     const value = displayValue(context, operation, column, label);
     const glyph = variant === "attention" ? "!" : variant === "code" ? "✓" : variant === "key" ? "◐" : "?";
     return (
-      <Badge variant={variant} status>
+      <Badge variant={variant} status wrap>
         {presentation.statusIcons ? (
           <>
-            <span aria-hidden="true">{glyph}</span>
+            <span aria-hidden="true" className="shrink-0">
+              {glyph}
+            </span>
             <span className={presentation.showStatusLabels ? "ml-1" : "sr-only"}>{value}</span>
           </>
         ) : (
@@ -358,7 +360,7 @@ function MobileRowMeta(p: MobileRowProps & { readonly secondary: readonly string
   );
 }
 
-function MobileSubtitle({ text }: { readonly text?: string }): ReactElement | null {
+function MobileSubtitle({ text }: { readonly text?: UiCollectionRowControls["subtitle"] }): ReactElement | null {
   return text ? <p className="m-0 break-words text-meta text-secondary">{text}</p> : null;
 }
 

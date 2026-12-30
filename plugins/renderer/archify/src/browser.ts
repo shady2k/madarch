@@ -1,4 +1,6 @@
 import { ARCHIFY_BRIDGE_CHANNEL, archifyBridgeScript } from "./activation-bridge.ts";
+import { buildErdDocument } from "./document.ts";
+import type { ErdDocument } from "@madarch/contract-renderer";
 import type { UiRenderOptions, UiSlots } from "@madarch/contract-ui";
 
 const EMBED_STYLES = `<style>
@@ -53,7 +55,13 @@ function attachMessageBridge(
   );
 }
 
-export default ((_, source, _dispatch, options) => {
+function previewSource(format: string, source: string): string {
+  return format === "archify-erd"
+    ? JSON.stringify(buildErdDocument(JSON.parse(source) as ErdDocument, document.documentElement.lang))
+    : source;
+}
+
+export default ((format, source, _dispatch, options) => {
   const host = document.createElement("div");
   const ru = document.documentElement.lang.startsWith("ru");
   const unavailable = () => {
@@ -64,7 +72,7 @@ export default ((_, source, _dispatch, options) => {
     return host;
   }
   const { invoke, signal, onActivate } = options;
-  void invoke("archify.preview", { source }, signal)
+  void invoke("archify.preview", { source: previewSource(format, source) }, signal)
     .then((result) => {
       if (signal.aborted) return;
       const html = (result as { html?: unknown } | null)?.html;

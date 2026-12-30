@@ -24,5 +24,11 @@
   "rel-usesComponent:forward": "Использует компонент",
   "rel-usesComponent:inverse": "Используется в",
   "space": "Сущности",
-  "title": "Экран"
+  "title": "Экран",
+  "field-doopUrl-purpose": "Ссылка на макет экрана в Doop.",
+  "field-identifier-purpose": "Уникальный код экрана.",
+  "field-name-purpose": "Название экрана.",
+  "field-route-purpose": "Маршрут URL экрана в приложении.",
+  "field-status-purpose": "Статус готовности экрана.",
+  "field-summary-purpose": "Краткое описание назначения экрана."
 }

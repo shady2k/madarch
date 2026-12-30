@@ -26,5 +26,10 @@
   "rel-has-statement:inverse": "Утверждение для",
   "value-draft": "Черновик",
   "value-active": "Действует",
-  "value-retired": "Выведено из действия"
+  "value-retired": "Выведено из действия",
+  "field-identifier-purpose": "Уникальный код требования в проекте.",
+  "field-priority-purpose": "Приоритет реализации требования.",
+  "field-statement-purpose": "Проверяемая формулировка того, что должна обеспечивать система.",
+  "field-status-purpose": "Текущий статус жизненного цикла требования.",
+  "field-type-purpose": "Тип требования (функциональное, нефункциональное и т. п.)."
 }

@@ -412,3 +412,5 @@ export type {
 } from "./workspace-components.ts";
 
 export type { TraceSpan, TraceTreeProps } from "./trace-tree.ts";
+
+export { resolveCardReference, resolveGraphReference, resolveSourceReferences } from "./graph-references.ts";

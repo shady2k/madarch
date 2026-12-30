@@ -21,5 +21,8 @@
   "space": "Entities",
   "title": "Team",
   "rel-has-statement:forward": "Has statement",
-  "rel-has-statement:inverse": "Statement for"
+  "rel-has-statement:inverse": "Statement for",
+  "field-name-purpose": "Display name of the team.",
+  "field-purpose-purpose": "Mission and core charter of the team.",
+  "field-summary-purpose": "Brief overview of the team scope."
 }

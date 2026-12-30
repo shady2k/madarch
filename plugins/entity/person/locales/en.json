@@ -50,5 +50,13 @@
   "space": "Entities",
   "task-progress": "{{done}} of {{total}} tasks done",
   "tasks-unavailable": "Tasks are unavailable.",
-  "title": "Person"
+  "title": "Person",
+  "field-contacts-purpose": "Additional contact channels for the person.",
+  "field-email-purpose": "Primary email address.",
+  "field-handle-purpose": "Username or chat handle.",
+  "field-identity-purpose": "Linked identity record or external profile.",
+  "field-name-purpose": "Full display name of the person.",
+  "field-responsibility-purpose": "Key area or system owned by the person.",
+  "field-role-purpose": "Functional role or job title.",
+  "field-uid-purpose": "Unique person identifier in the source directory."
 }

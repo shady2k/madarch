@@ -45,7 +45,7 @@ export interface UiCollectionRowControls {
   readonly actions?: readonly UiRowAction[];
   readonly href?: string;
   readonly onOpen?: () => void;
-  readonly subtitle?: string;
+  readonly subtitle?: import("react").ReactNode;
   readonly testId?: string;
 }
 
