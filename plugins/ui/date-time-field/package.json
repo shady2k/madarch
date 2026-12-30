@@ -18,6 +18,16 @@
         "name": "ui.date-time-field",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Поле даты и времени",
+        "description": "Компонент интерфейса «Поле даты и времени»."
+      },
+      "en": {
+        "title": "Date time field",
+        "description": "Interface component for date time field."
+      }
+    }
   }
 }

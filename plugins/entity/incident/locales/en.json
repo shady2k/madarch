@@ -2,6 +2,7 @@
   "description": "Unplanned event that degrades or threatens a service and needs a response",
   "field-acknowledged_at": "Acknowledged at",
   "field-detected_at": "Detected at",
+  "field-identifier": "Identifier",
   "field-mitigated_at": "Mitigated at",
   "field-name": "Name",
   "field-resolved_at": "Resolved at",
@@ -14,5 +15,14 @@
   "rel-hasPart:forward": "Has part",
   "rel-hasPart:inverse": "Part of",
   "space": "Entities",
-  "title": "Incident"
+  "title": "Incident",
+  "field-acknowledged_at-purpose": "Timestamp when responders acknowledged the incident.",
+  "field-detected_at-purpose": "Timestamp when the incident was first detected.",
+  "field-identifier-purpose": "Unique code of the incident.",
+  "field-mitigated_at-purpose": "Timestamp when user impact was mitigated.",
+  "field-name-purpose": "Short name of the incident.",
+  "field-resolved_at-purpose": "Timestamp when the incident was fully resolved.",
+  "field-severity-purpose": "Impact severity level of the incident.",
+  "field-started_at-purpose": "Timestamp when the incident began.",
+  "field-summary-purpose": "Brief summary of impact and root cause."
 }

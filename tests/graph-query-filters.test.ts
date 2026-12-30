@@ -1,3 +1,4 @@
+import { progressiveReads, snapshotOf } from "../packages/graph-query/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
@@ -40,4 +41,38 @@ void test("graph filters edgeEndpointId and nodeFields on fallback storage, vali
   } finally {
     await kernel.stop();
   }
+});
+
+void test("text pages preserve a Unicode character at the byte boundary and report provenance", async () => {
+  const evidence = { verifiedAt: "2026-01-01T00:00:00Z", commitSha: "abc" };
+  const text = "a".repeat(256 * 1024 - 1) + "😀\r\nnext";
+  const scope = { graphId: "g", subject: "s", revision: "1" };
+  const signal = new AbortController().signal;
+  const snapshot = snapshotOf([{ kind: "node", value: { id: "a", text, evidence } }]);
+  const ops = progressiveReads(() => Promise.resolve({ snapshot, scope, signal }), {
+    resolve: (q) => q,
+    save: (p) => p,
+  });
+  const invoke = async (name: string, input: object) => {
+    const op = ops.find((spec) => spec.name === name);
+    assert.ok(op);
+    return (await op.handler(input, {
+      principal: { id: "s" },
+      workspaceId: "g",
+      revision: "1",
+      opaque: null,
+      signal,
+    })) as Record<string, unknown>;
+  };
+  for (const name of ["graph.schema", "graph.search", "graph.show", "graph.text"]) {
+    const result = await invoke(name, name === "graph.show" || name === "graph.text" ? { id: "a" } : {});
+    assert.deepEqual(result["freshness"], evidence);
+  }
+  const first = await invoke("graph.text", { id: "a" });
+  assert.equal(first["truncated"], true);
+  assert.equal(Buffer.byteLength(String(first["text"])), 256 * 1024 - 1);
+  assert.deepEqual(first["continuation"], { lineStart: 1, columnStart: 256 * 1024 });
+  const second = await invoke("graph.text", { id: "a", ...(first["continuation"] as object) });
+  assert.equal(second["text"], "😀\nnext");
+  assert.equal(second["truncated"], false);
 });

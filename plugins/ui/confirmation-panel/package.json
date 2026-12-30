@@ -17,6 +17,16 @@
         "name": "ui.confirmation-panel",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Панель подтверждения",
+        "description": "Компонент интерфейса «Панель подтверждения»."
+      },
+      "en": {
+        "title": "Confirmation panel",
+        "description": "Interface component for confirmation panel."
+      }
+    }
   }
 }

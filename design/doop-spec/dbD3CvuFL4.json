@@ -1,0 +1,1398 @@
+{
+  "screenId": "dbD3CvuFL4",
+  "canvasId": "2Mw4H2grE_",
+  "frames": [
+    {
+      "frameId": "dbD3CvuFL4",
+      "revision": "2026-12-27T13:21:13.949Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c3bzlyr5bn",
+          "slot": "root",
+          "props": {
+            "app-build": "Пример",
+            "label-3": "Всё",
+            "label-4": "Главная",
+            "shell-action-label": "Заполнить…",
+            "shell-product-name": "madarch",
+            "shell-product-revision": ""
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": [
+            {
+              "componentId": "cz9hcoj2e0",
+              "slot": "page",
+              "props": {},
+              "bbox": {
+                "x": 319,
+                "y": 111,
+                "w": 1062,
+                "h": 561
+              },
+              "children": [
+                {
+                  "componentId": "c3ja6cjxel",
+                  "slot": "content",
+                  "props": {
+                    "layout": "compact",
+                    "screen": "records"
+                  },
+                  "bbox": {
+                    "x": 319,
+                    "y": 111,
+                    "w": 1062,
+                    "h": 561
+                  },
+                  "children": [
+                    {
+                      "componentId": "czr74zo9u3",
+                      "slot": "definition",
+                      "props": {
+                        "align": "stretch",
+                        "gap": "3",
+                        "row": "false"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "cr9dmm0wgd",
+                          "slot": "content",
+                          "props": {
+                            "children": "Сценарии использования"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "c3ibi645ik",
+                          "slot": "content",
+                          "props": {
+                            "children": "[Описание типа]",
+                            "secondary": "true"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "cvehdip264",
+                          "slot": "content",
+                          "props": {
+                            "label": "Код"
+                          },
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "value",
+                              "props": {
+                                "children": "Текст"
+                              },
+                              "bbox": null,
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cvehdip264",
+                          "slot": "content",
+                          "props": {
+                            "label": "Название"
+                          },
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "value",
+                              "props": {
+                                "children": "Текст"
+                              },
+                              "bbox": null,
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cvehdip264",
+                          "slot": "content",
+                          "props": {
+                            "label": "[Поле типа 1]"
+                          },
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "value",
+                              "props": {
+                                "children": "[Допустимые значения]"
+                              },
+                              "bbox": null,
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cvehdip264",
+                          "slot": "content",
+                          "props": {
+                            "label": "[Поле типа 2]"
+                          },
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "value",
+                              "props": {
+                                "children": "[Допустимые значения]"
+                              },
+                              "bbox": null,
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cvehdip264",
+                          "slot": "content",
+                          "props": {
+                            "label": "[Поле типа 3]"
+                          },
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "value",
+                              "props": {
+                                "children": "Текст"
+                              },
+                              "bbox": null,
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cvehdip264",
+                          "slot": "content",
+                          "props": {
+                            "label": "Краткое описание"
+                          },
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "value",
+                              "props": {
+                                "children": "Текст"
+                              },
+                              "bbox": null,
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cvehdip264",
+                          "slot": "content",
+                          "props": {
+                            "label": "Метки"
+                          },
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "value",
+                              "props": {
+                                "children": "Список"
+                              },
+                              "bbox": null,
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cvehdip264",
+                          "slot": "content",
+                          "props": {
+                            "label": "[Поле типа 4]"
+                          },
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "value",
+                              "props": {
+                                "children": "Текст"
+                              },
+                              "bbox": null,
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cvehdip264",
+                          "slot": "content",
+                          "props": {
+                            "label": "Описание"
+                          },
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "value",
+                              "props": {
+                                "children": "Текст"
+                              },
+                              "bbox": null,
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cvehdip264",
+                          "slot": "content",
+                          "props": {
+                            "label": "Допустимые связи"
+                          },
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "value",
+                              "props": {
+                                "children": "[Названия связей типа]"
+                              },
+                              "bbox": null,
+                              "children": []
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "crxe7e9xep",
+                      "slot": "records",
+                      "props": {
+                        "density": "regular",
+                        "panel": "closed"
+                      },
+                      "bbox": {
+                        "x": 319,
+                        "y": 157,
+                        "w": 1062,
+                        "h": 515
+                      },
+                      "children": [
+                        {
+                          "componentId": "c2g1ls6gtb",
+                          "slot": "result",
+                          "props": {
+                            "placement": "overlay"
+                          },
+                          "bbox": {
+                            "x": 319,
+                            "y": 202,
+                            "w": 1062,
+                            "h": 470
+                          },
+                          "children": [
+                            {
+                              "componentId": "crc253xm5c",
+                              "slot": "controls",
+                              "props": {
+                                "label": "Найти поле",
+                                "placeholder": "Найти поле…",
+                                "type": "search"
+                              },
+                              "bbox": {
+                                "x": 895,
+                                "y": 249,
+                                "w": 318,
+                                "h": 32
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "cc5ytjizu3",
+                              "slot": "controls",
+                              "props": {},
+                              "bbox": {
+                                "x": 895,
+                                "y": 285,
+                                "w": 318,
+                                "h": 34
+                              },
+                              "children": [
+                                {
+                                  "componentId": "csz6hzizrf",
+                                  "slot": "position",
+                                  "props": {
+                                    "children": "↑",
+                                    "size": "icon-sm",
+                                    "variant": "ghost"
+                                  },
+                                  "bbox": {
+                                    "x": 1163,
+                                    "y": 288,
+                                    "w": 24,
+                                    "h": 28
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "csz6hzizrf",
+                                  "slot": "position",
+                                  "props": {
+                                    "children": "↓",
+                                    "size": "icon-sm",
+                                    "variant": "ghost"
+                                  },
+                                  "bbox": {
+                                    "x": 1189,
+                                    "y": 288,
+                                    "w": 24,
+                                    "h": 28
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "caption",
+                                  "props": {
+                                    "children": "Код"
+                                  },
+                                  "bbox": {
+                                    "x": 921,
+                                    "y": 293,
+                                    "w": 26,
+                                    "h": 17
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "ckd5skixkv",
+                                  "slot": "toggle",
+                                  "props": {
+                                    "checked": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 895,
+                                    "y": 294,
+                                    "w": 16,
+                                    "h": 16
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "cc5ytjizu3",
+                              "slot": "controls",
+                              "props": {},
+                              "bbox": {
+                                "x": 895,
+                                "y": 323,
+                                "w": 318,
+                                "h": 34
+                              },
+                              "children": [
+                                {
+                                  "componentId": "csz6hzizrf",
+                                  "slot": "position",
+                                  "props": {
+                                    "children": "↑",
+                                    "size": "icon-sm",
+                                    "variant": "ghost"
+                                  },
+                                  "bbox": {
+                                    "x": 1163,
+                                    "y": 326,
+                                    "w": 24,
+                                    "h": 28
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "csz6hzizrf",
+                                  "slot": "position",
+                                  "props": {
+                                    "children": "↓",
+                                    "size": "icon-sm",
+                                    "variant": "ghost"
+                                  },
+                                  "bbox": {
+                                    "x": 1189,
+                                    "y": 326,
+                                    "w": 24,
+                                    "h": 28
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "caption",
+                                  "props": {
+                                    "children": "Название"
+                                  },
+                                  "bbox": {
+                                    "x": 921,
+                                    "y": 331,
+                                    "w": 66,
+                                    "h": 17
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "ckd5skixkv",
+                                  "slot": "toggle",
+                                  "props": {
+                                    "checked": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 895,
+                                    "y": 332,
+                                    "w": 16,
+                                    "h": 16
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "cc5ytjizu3",
+                              "slot": "controls",
+                              "props": {},
+                              "bbox": {
+                                "x": 895,
+                                "y": 361,
+                                "w": 318,
+                                "h": 34
+                              },
+                              "children": [
+                                {
+                                  "componentId": "csz6hzizrf",
+                                  "slot": "position",
+                                  "props": {
+                                    "children": "↑",
+                                    "size": "icon-sm",
+                                    "variant": "ghost"
+                                  },
+                                  "bbox": {
+                                    "x": 1163,
+                                    "y": 364,
+                                    "w": 24,
+                                    "h": 28
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "csz6hzizrf",
+                                  "slot": "position",
+                                  "props": {
+                                    "children": "↓",
+                                    "size": "icon-sm",
+                                    "variant": "ghost"
+                                  },
+                                  "bbox": {
+                                    "x": 1189,
+                                    "y": 364,
+                                    "w": 24,
+                                    "h": 28
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "caption",
+                                  "props": {
+                                    "children": "Краткое описание"
+                                  },
+                                  "bbox": {
+                                    "x": 921,
+                                    "y": 369,
+                                    "w": 126,
+                                    "h": 17
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "ckd5skixkv",
+                                  "slot": "toggle",
+                                  "props": {
+                                    "checked": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 895,
+                                    "y": 370,
+                                    "w": 16,
+                                    "h": 16
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "cc5ytjizu3",
+                              "slot": "controls",
+                              "props": {},
+                              "bbox": {
+                                "x": 895,
+                                "y": 399,
+                                "w": 318,
+                                "h": 34
+                              },
+                              "children": [
+                                {
+                                  "componentId": "csz6hzizrf",
+                                  "slot": "position",
+                                  "props": {
+                                    "children": "↑",
+                                    "size": "icon-sm",
+                                    "variant": "ghost"
+                                  },
+                                  "bbox": {
+                                    "x": 1163,
+                                    "y": 402,
+                                    "w": 24,
+                                    "h": 28
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "csz6hzizrf",
+                                  "slot": "position",
+                                  "props": {
+                                    "children": "↓",
+                                    "size": "icon-sm",
+                                    "variant": "ghost"
+                                  },
+                                  "bbox": {
+                                    "x": 1189,
+                                    "y": 402,
+                                    "w": 24,
+                                    "h": 28
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "caption",
+                                  "props": {
+                                    "children": "Изменено"
+                                  },
+                                  "bbox": {
+                                    "x": 921,
+                                    "y": 407,
+                                    "w": 69,
+                                    "h": 17
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "ckd5skixkv",
+                                  "slot": "toggle",
+                                  "props": {
+                                    "checked": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 895,
+                                    "y": 408,
+                                    "w": 16,
+                                    "h": 16
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "cc5ytjizu3",
+                              "slot": "controls",
+                              "props": {},
+                              "bbox": {
+                                "x": 895,
+                                "y": 437,
+                                "w": 318,
+                                "h": 34
+                              },
+                              "children": [
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "caption",
+                                  "props": {
+                                    "children": "ID записи"
+                                  },
+                                  "bbox": {
+                                    "x": 921,
+                                    "y": 445,
+                                    "w": 65,
+                                    "h": 17
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "ckd5skixkv",
+                                  "slot": "toggle",
+                                  "props": {
+                                    "checked": "false"
+                                  },
+                                  "bbox": {
+                                    "x": 895,
+                                    "y": 446,
+                                    "w": 16,
+                                    "h": 16
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "cc5ytjizu3",
+                              "slot": "controls",
+                              "props": {},
+                              "bbox": {
+                                "x": 895,
+                                "y": 475,
+                                "w": 318,
+                                "h": 34
+                              },
+                              "children": [
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "caption",
+                                  "props": {
+                                    "children": "Создано"
+                                  },
+                                  "bbox": {
+                                    "x": 921,
+                                    "y": 483,
+                                    "w": 59,
+                                    "h": 17
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "ckd5skixkv",
+                                  "slot": "toggle",
+                                  "props": {
+                                    "checked": "false"
+                                  },
+                                  "bbox": {
+                                    "x": 895,
+                                    "y": 484,
+                                    "w": 16,
+                                    "h": 16
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "cc5ytjizu3",
+                              "slot": "controls",
+                              "props": {},
+                              "bbox": {
+                                "x": 895,
+                                "y": 513,
+                                "w": 318,
+                                "h": 34
+                              },
+                              "children": [
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "caption",
+                                  "props": {
+                                    "children": "Кто создал"
+                                  },
+                                  "bbox": {
+                                    "x": 921,
+                                    "y": 521,
+                                    "w": 76,
+                                    "h": 17
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "ckd5skixkv",
+                                  "slot": "toggle",
+                                  "props": {
+                                    "checked": "false"
+                                  },
+                                  "bbox": {
+                                    "x": 895,
+                                    "y": 522,
+                                    "w": 16,
+                                    "h": 16
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "cc5ytjizu3",
+                              "slot": "controls",
+                              "props": {},
+                              "bbox": {
+                                "x": 895,
+                                "y": 551,
+                                "w": 318,
+                                "h": 34
+                              },
+                              "children": [
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "caption",
+                                  "props": {
+                                    "children": "Кто изменил"
+                                  },
+                                  "bbox": {
+                                    "x": 921,
+                                    "y": 559,
+                                    "w": 87,
+                                    "h": 17
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "ckd5skixkv",
+                                  "slot": "toggle",
+                                  "props": {
+                                    "checked": "false"
+                                  },
+                                  "bbox": {
+                                    "x": 895,
+                                    "y": 560,
+                                    "w": 16,
+                                    "h": 16
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "cc5ytjizu3",
+                              "slot": "controls",
+                              "props": {},
+                              "bbox": {
+                                "x": 895,
+                                "y": 589,
+                                "w": 318,
+                                "h": 34
+                              },
+                              "children": [
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "caption",
+                                  "props": {
+                                    "children": "Версия"
+                                  },
+                                  "bbox": {
+                                    "x": 921,
+                                    "y": 597,
+                                    "w": 50,
+                                    "h": 17
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "ckd5skixkv",
+                                  "slot": "toggle",
+                                  "props": {
+                                    "checked": "false"
+                                  },
+                                  "bbox": {
+                                    "x": 895,
+                                    "y": 598,
+                                    "w": 16,
+                                    "h": 16
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "czr74zo9u3",
+                              "slot": "head",
+                              "props": {
+                                "align": "center",
+                                "gap": "2",
+                                "justify": "between",
+                                "row": "true"
+                              },
+                              "bbox": {
+                                "x": 895,
+                                "y": 211,
+                                "w": 318,
+                                "h": 28
+                              },
+                              "children": [
+                                {
+                                  "componentId": "cjafcb7flm",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Столбцы"
+                                  },
+                                  "bbox": {
+                                    "x": 895,
+                                    "y": 214,
+                                    "w": 75,
+                                    "h": 22
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "csz6hzizrf",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Сбросить",
+                                    "size": "sm",
+                                    "variant": "ghost"
+                                  },
+                                  "bbox": {
+                                    "x": 1022,
+                                    "y": 211,
+                                    "w": 78,
+                                    "h": 28
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "csz6hzizrf",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Готово",
+                                    "size": "sm",
+                                    "variant": "default"
+                                  },
+                                  "bbox": {
+                                    "x": 1153,
+                                    "y": 211,
+                                    "w": 60,
+                                    "h": 28
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "c215y3vgr7",
+                              "slot": "under",
+                              "props": {
+                                "with-code": "true"
+                              },
+                              "bbox": {
+                                "x": 319,
+                                "y": 202,
+                                "w": 1062,
+                                "h": 103
+                              },
+                              "children": [
+                                {
+                                  "componentId": "c8ssmgd35j",
+                                  "slot": "rows",
+                                  "props": {
+                                    "summary": "Описать поведение системы, чтобы команда могла его проверить.",
+                                    "updated": "Вчера в 21:35",
+                                    "with-code": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 320,
+                                    "y": 239,
+                                    "w": 1060,
+                                    "h": 66
+                                  },
+                                  "children": [
+                                    {
+                                      "componentId": "cw1ttiqt68",
+                                      "slot": "title",
+                                      "props": {
+                                        "children": "Создание сценария использования в madarch",
+                                        "href": "https://doop.inside.shady2k.ru/c/2Mw4H2grE_/proto?frame=kAJrdI824u"
+                                      },
+                                      "bbox": {
+                                        "x": 456,
+                                        "y": 255,
+                                        "w": 317,
+                                        "h": 17
+                                      },
+                                      "children": []
+                                    },
+                                    {
+                                      "componentId": "czr74zo9u3",
+                                      "slot": "code",
+                                      "props": {
+                                        "align": "center",
+                                        "gap": "2",
+                                        "justify": "start",
+                                        "row": "true",
+                                        "separated": "false"
+                                      },
+                                      "bbox": {
+                                        "x": 332,
+                                        "y": 252,
+                                        "w": 85,
+                                        "h": 24
+                                      },
+                                      "children": [
+                                        {
+                                          "componentId": "cw1ttiqt68",
+                                          "slot": "content",
+                                          "props": {
+                                            "children": "UC-001",
+                                            "href": "https://doop.inside.shady2k.ru/c/2Mw4H2grE_/proto?frame=kAJrdI824u"
+                                          },
+                                          "bbox": {
+                                            "x": 332,
+                                            "y": 255,
+                                            "w": 50,
+                                            "h": 17
+                                          },
+                                          "children": []
+                                        },
+                                        {
+                                          "componentId": "ctu5el6zts",
+                                          "slot": "content",
+                                          "props": {
+                                            "full": "UC-001",
+                                            "value": ""
+                                          },
+                                          "bbox": {
+                                            "x": 390,
+                                            "y": 252,
+                                            "w": 27,
+                                            "h": 24
+                                          },
+                                          "children": []
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "c4nq8kljms",
+                          "slot": "toolbar",
+                          "props": {},
+                          "bbox": {
+                            "x": 467,
+                            "y": 159,
+                            "w": 759,
+                            "h": 32
+                          },
+                          "children": [
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "tools",
+                              "props": {
+                                "children": "Фильтры",
+                                "size": "sm",
+                                "variant": "outline"
+                              },
+                              "bbox": {
+                                "x": 830,
+                                "y": 161,
+                                "w": 92,
+                                "h": 28
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "tools",
+                              "props": {
+                                "children": "Сортировка",
+                                "size": "sm",
+                                "variant": "outline"
+                              },
+                              "bbox": {
+                                "x": 928,
+                                "y": 161,
+                                "w": 112,
+                                "h": 28
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "tools",
+                              "props": {
+                                "children": "Группы",
+                                "size": "sm",
+                                "variant": "outline"
+                              },
+                              "bbox": {
+                                "x": 1046,
+                                "y": 161,
+                                "w": 83,
+                                "h": 28
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "tools",
+                              "props": {
+                                "children": "Столбцы",
+                                "size": "sm",
+                                "variant": "outline"
+                              },
+                              "bbox": {
+                                "x": 1134,
+                                "y": 161,
+                                "w": 92,
+                                "h": 28
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "total",
+                              "props": {
+                                "children": "1 из 1",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 785,
+                                "y": 168,
+                                "w": 37,
+                                "h": 15
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "crc253xm5c",
+                              "slot": "search",
+                              "props": {
+                                "label": "Поиск по названию или коду",
+                                "placeholder": "Поиск по названию или коду",
+                                "type": "search"
+                              },
+                              "bbox": {
+                                "x": 467,
+                                "y": 159,
+                                "w": 311,
+                                "h": 32
+                              },
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "c1mlm840wa",
+                          "slot": "selector",
+                          "props": {},
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "actions",
+                              "props": {
+                                "children": "+ Создать сценарий",
+                                "size": "sm",
+                                "variant": "default"
+                              },
+                              "bbox": {
+                                "x": 1236,
+                                "y": 161,
+                                "w": 145,
+                                "h": 28
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c0wdziv8tm",
+                              "slot": "views",
+                              "props": {
+                                "children": "Доска",
+                                "state": "inactive"
+                              },
+                              "bbox": {
+                                "x": 319,
+                                "y": 157,
+                                "w": 63,
+                                "h": 36
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c0wdziv8tm",
+                              "slot": "views",
+                              "props": {
+                                "children": "Список",
+                                "state": "active"
+                              },
+                              "bbox": {
+                                "x": 386,
+                                "y": 157,
+                                "w": 70,
+                                "h": 36
+                              },
+                              "children": []
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "ca8aahwcz5",
+                      "slot": "tabs",
+                      "props": {},
+                      "bbox": {
+                        "x": 1243,
+                        "y": 111,
+                        "w": 138,
+                        "h": 35
+                      },
+                      "children": [
+                        {
+                          "componentId": "c0wdziv8tm",
+                          "slot": "content",
+                          "props": {
+                            "children": "Записи",
+                            "state": "active"
+                          },
+                          "bbox": {
+                            "x": 1243,
+                            "y": 111,
+                            "w": 69,
+                            "h": 36
+                          },
+                          "children": []
+                        },
+                        {
+                          "componentId": "c0wdziv8tm",
+                          "slot": "content",
+                          "props": {
+                            "children": "О типе",
+                            "state": "inactive"
+                          },
+                          "bbox": {
+                            "x": 1316,
+                            "y": 111,
+                            "w": 65,
+                            "h": 36
+                          },
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "czr74zo9u3",
+                      "slot": "trail",
+                      "props": {
+                        "align": "center",
+                        "gap": "2",
+                        "justify": "start",
+                        "row": "true"
+                      },
+                      "bbox": {
+                        "x": 319,
+                        "y": 113,
+                        "w": 340,
+                        "h": 31
+                      },
+                      "children": [
+                        {
+                          "componentId": "cr9dmm0wgd",
+                          "slot": "content",
+                          "props": {
+                            "children": "Сценарии использования"
+                          },
+                          "bbox": {
+                            "x": 319,
+                            "y": 113,
+                            "w": 312,
+                            "h": 31
+                          },
+                          "children": []
+                        },
+                        {
+                          "componentId": "caeldyv5ct",
+                          "slot": "content",
+                          "props": {
+                            "children": "1",
+                            "variant": "neutral"
+                          },
+                          "bbox": {
+                            "x": 639,
+                            "y": 119,
+                            "w": 21,
+                            "h": 20
+                          },
+                          "children": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "componentId": "cjzby88vii",
+              "slot": "page-tabs",
+              "props": {},
+              "bbox": {
+                "x": 260,
+                "y": 56,
+                "w": 1180,
+                "h": 38
+              },
+              "children": [
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "children": "Сценарии использования"
+                  },
+                  "bbox": {
+                    "x": 287,
+                    "y": 62,
+                    "w": 183,
+                    "h": 31
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "c7of08xccl",
+              "slot": "nav-footer",
+              "props": {
+                "active": "false",
+                "children": "Настройки",
+                "icon": "settings"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 855,
+                "w": 224,
+                "h": 36
+              },
+              "children": []
+            },
+            {
+              "componentId": "c7of08xccl",
+              "slot": "navigation",
+              "props": {
+                "active": "false",
+                "children": "Главная",
+                "depth": "0",
+                "icon": "house"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 57,
+                "w": 201,
+                "h": 36
+              },
+              "children": []
+            },
+            {
+              "componentId": "c7of08xccl",
+              "slot": "navigation",
+              "props": {
+                "active": "false",
+                "children": "Каталог сущностей",
+                "depth": "0",
+                "icon": "layout-grid"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 94,
+                "w": 201,
+                "h": 36
+              },
+              "children": []
+            },
+            {
+              "componentId": "c7of08xccl",
+              "slot": "navigation",
+              "props": {
+                "active": "false",
+                "children": "Требования",
+                "depth": "0",
+                "icon": "folder"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 131,
+                "w": 201,
+                "h": 36
+              },
+              "children": []
+            },
+            {
+              "componentId": "c7of08xccl",
+              "slot": "navigation",
+              "props": {
+                "active": "true",
+                "children": "Сценарии использования",
+                "count": "1",
+                "depth": "1",
+                "icon": "file-text"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 168,
+                "w": 201,
+                "h": 34
+              },
+              "children": []
+            },
+            {
+              "componentId": "c7of08xccl",
+              "slot": "navigation",
+              "props": {
+                "active": "false",
+                "children": "Архитектурные решения",
+                "count": "3",
+                "depth": "1",
+                "icon": "file-text"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 204,
+                "w": 201,
+                "h": 34
+              },
+              "children": []
+            },
+            {
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": {
+                "x": 470,
+                "y": 11,
+                "w": 500,
+                "h": 34
+              },
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
+              "props": {},
+              "bbox": null,
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fixtures": []
+}
