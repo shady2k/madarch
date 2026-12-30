@@ -17,6 +17,16 @@
         "name": "ui.typography",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Типографика",
+        "description": "Компонент интерфейса «Типографика»."
+      },
+      "en": {
+        "title": "Typography",
+        "description": "Interface component for typography."
+      }
+    }
   }
 }

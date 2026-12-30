@@ -160,7 +160,9 @@ export function resolveComposition(
   const next = new Set([...current.plugins.filter((id) => !removed.has(id)), ...explicit]);
   const active = effectivePlugins([...next], disabled, graph, policy);
   const protectedIds = new Set([...active, ...[...before].filter((id) => !removed.has(id))]);
-  validateRemaining(protectedIds, active, new Set([...blocked, ...removed]), before, graph, policy);
+  // Do not let activateRequiredDependencies mask an explicit request to disable a required plugin dependency.
+  const validationActive = new Set([...active].filter((id) => !blocked.has(id)));
+  validateRemaining(protectedIds, validationActive, new Set([...blocked, ...removed]), before, graph, policy);
   return {
     enable: [...next],
     disable: [...removed],
@@ -191,12 +193,21 @@ export async function readCatalog<T>(
 }
 
 export function recordPlugins(record: WorkspaceRecord, snapshot: Catalog, policy: PluginPolicy) {
-  return effectivePlugins(
+  const graph = contractGraph(snapshot);
+  const active = effectivePlugins(
     selectedPlugins(record, () => snapshot.templates),
     new Set(record.disabledPlugins),
-    contractGraph(snapshot),
+    graph,
     policy,
   );
+  // Keep legacy selections repairable without exposing operations whose owners are inactive.
+  for (;;) {
+    const missing = unmetContracts(active, active, graph, policy).filter(({ contract }) =>
+      contract.name.startsWith("entity."),
+    );
+    if (missing.length === 0) return active;
+    for (const { dependent } of missing) active.delete(dependent);
+  }
 }
 
 export function enabledPlugins(

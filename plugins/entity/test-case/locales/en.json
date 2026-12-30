@@ -19,8 +19,18 @@
   "rel-partOf:inverse": "Has part",
   "rel-test-result-test:forward": "Result of test",
   "rel-test-result-test:inverse": "Has test result",
+  "rel-checks:forward": "Checks criterion",
+  "rel-checks:inverse": "Checked by test",
   "rel-verifies:forward": "Verifies",
   "rel-verifies:inverse": "Verified by",
   "space": "Entities",
-  "title": "Test case"
+  "title": "Test case",
+  "field-framework-purpose": "Test framework executing the case.",
+  "field-language-purpose": "Programming language of the test.",
+  "field-name-purpose": "Name of the test case.",
+  "field-path-purpose": "Repository path to the test file.",
+  "field-skip_reason-purpose": "Reason why the test is skipped.",
+  "field-skipped-purpose": "Whether the test is currently skipped.",
+  "field-suite-purpose": "Test suite grouping this case.",
+  "field-test_kind-purpose": "Test level such as unit, integration, or e2e."
 }

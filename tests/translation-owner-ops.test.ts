@@ -24,6 +24,7 @@ const taskOps: ServiceToken<OperationProvider> = { name: "task.fixture.ops", ver
 const schemaOp: OperationSpec = {
   name: "task.schema",
   description: "Task schema",
+  locales: { en: { title: "Task schema" }, ru: { title: "Схема задачи" } },
   permission: "task.read",
   mode: "read",
   inputSchema: emptySchema,

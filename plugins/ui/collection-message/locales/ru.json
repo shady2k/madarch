@@ -1,0 +1,11 @@
+{
+  "count_few": "{{count}} записи",
+  "count_many": "{{count}} записей",
+  "count_one": "{{count}} запись",
+  "count_other": "{{count}} записи",
+  "empty": "Нет записей",
+  "filter": "Нет подходящих записей",
+  "message": "Нечего показать",
+  "selected": "Выбрано {{selected}} из {{total}}",
+  "shown": "{{shown}} из {{total}}"
+}

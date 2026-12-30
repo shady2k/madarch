@@ -1,0 +1,933 @@
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  createRequestId,
+  record,
+  targetHref,
+  type UiAlertProps,
+  type UiBadgeProps,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiDisclosureProps,
+  type UiObjectModel,
+  type UiPageHeaderProps,
+} from "@madarch/contract-ui";
+import { readableRelationTarget } from "./relations.ts";
+import { t } from "./messages.ts";
+
+export interface FragmentAddress {
+  readonly field: string;
+  readonly step?: string;
+  readonly fragmentId?: string;
+  readonly order?: number;
+  readonly text?: string;
+  readonly label?: string;
+}
+
+const isAbsent = (value: unknown) => value === undefined || value === null;
+const nonBlank = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+const isHex64 = (value: unknown): value is string => typeof value === "string" && /^[a-f\d]{64}$/i.test(value);
+
+function matchFragmentId(storedId: unknown, wanted: string | undefined, field: string): boolean {
+  if (wanted === undefined) return storedId === undefined;
+  return storedId === undefined ? wanted === field : storedId === wanted;
+}
+
+const storedFragmentId = (statement: Record<string, unknown>) =>
+  statement.fragmentId ?? statement.fragmentStepId ?? undefined;
+const matchesAddress = (row: Record<string, unknown>, stmt: Record<string, unknown>, addr: FragmentAddress) =>
+  (stmt.fragmentField ?? row.blockId) === addr.field &&
+  matchFragmentId(storedFragmentId(stmt), addr.fragmentId ?? addr.step, addr.field);
+
+function matches(raw: unknown, address?: FragmentAddress): boolean {
+  const row = record(raw);
+  const statement = record(row?.statement);
+  if (!row || !statement) return false;
+  if (!address) return isAbsent(statement.fragmentField) && storedFragmentId(statement) === undefined;
+  return matchesAddress(row, statement, address);
+}
+
+function safeHttpUrl(raw: unknown): string | undefined {
+  if (!nonBlank(raw)) return undefined;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function formatEvidencePath(evidence: Readonly<Record<string, unknown>>): string | undefined {
+  if (typeof evidence.path !== "string") return undefined;
+  if (typeof evidence.lineStart !== "number") return evidence.path;
+  const start = `${evidence.path}:${String(evidence.lineStart)}`;
+  return typeof evidence.lineEnd === "number" && evidence.lineEnd !== evidence.lineStart
+    ? `${start}–${String(evidence.lineEnd)}`
+    : start;
+}
+
+const fallbackSourceLabel = (g?: Record<string, unknown>) =>
+  nonBlank(g?.targetLabel) ? g.targetLabel : nonBlank(g?.toId) ? g.toId : undefined;
+
+type ResolvedGroundKind = "file" | "external" | "decision";
+
+function parseResolvedKind(value: unknown): ResolvedGroundKind | undefined {
+  return value === "file" || value === "external" || value === "decision" ? value : undefined;
+}
+
+function sourceLabelForKind(
+  ground: Record<string, unknown> | undefined,
+  resolvedKind: ResolvedGroundKind | undefined,
+  resolvedEvidence: Record<string, unknown> | undefined,
+): string | undefined {
+  if (resolvedKind === "file") {
+    return (resolvedEvidence ? formatEvidencePath(resolvedEvidence) : undefined) ?? fallbackSourceLabel(ground);
+  }
+  if (resolvedKind === "external") {
+    return safeHttpUrl(resolvedEvidence?.url) ?? fallbackSourceLabel(ground);
+  }
+  return fallbackSourceLabel(ground);
+}
+
+interface SourceApprovalBinding {
+  readonly sourceId: string;
+  readonly sourceLocator: string;
+  readonly sourceDigest: string;
+}
+
+interface ExpectedApprovalPayload extends SourceApprovalBinding {
+  readonly entityId: string;
+  readonly fragmentField: string;
+  readonly fragmentId: string;
+  readonly fragmentDigest: string;
+  readonly statementVersion: number;
+}
+
+interface FragmentSource {
+  readonly label: string;
+  readonly resolvedKind?: ResolvedGroundKind;
+  readonly targetId?: string;
+  readonly filePath?: string;
+  readonly href?: string;
+  readonly url?: string;
+  readonly quote?: string;
+  readonly approvalBinding?: SourceApprovalBinding;
+  readonly excerpt?: { path: string; commitSha: string; sourceId: string; statementId: string };
+}
+
+const citationStatementId = (row: unknown) => record(record(row)?.statement)?.id;
+
+function buildExcerpt(evidence: Readonly<Record<string, unknown>> | undefined, targetId: string, row: unknown) {
+  const statementId = citationStatementId(row);
+  if (typeof evidence?.path !== "string" || typeof evidence.commitSha !== "string" || typeof statementId !== "string") {
+    return undefined;
+  }
+  return { path: evidence.path, commitSha: evidence.commitSha, sourceId: targetId, statementId };
+}
+
+function parseApprovalBinding(raw: unknown, resolvedKind: ResolvedGroundKind): SourceApprovalBinding | undefined {
+  const b = record(raw);
+  if (!b || !nonBlank(b.sourceId) || !nonBlank(b.sourceLocator) || !isHex64(b.sourceDigest)) return undefined;
+  if (!b.sourceLocator.startsWith(`${resolvedKind}:`)) return undefined;
+  return { sourceId: b.sourceId, sourceLocator: b.sourceLocator, sourceDigest: b.sourceDigest.toLowerCase() };
+}
+
+const optionalStr = (value: unknown): string | undefined => (nonBlank(value) ? value : undefined);
+
+function externalExtras(resolvedEvidence: Record<string, unknown> | undefined): Partial<FragmentSource> {
+  const url = safeHttpUrl(resolvedEvidence?.url);
+  const quote = optionalStr(resolvedEvidence?.quote);
+  return { ...(url ? { url } : {}), ...(quote ? { quote } : {}) };
+}
+
+function fileExtras(
+  resolvedEvidence: Record<string, unknown> | undefined,
+  targetId: string | undefined,
+  row: unknown,
+): Partial<FragmentSource> {
+  const excerpt = targetId ? buildExcerpt(resolvedEvidence, targetId, row) : undefined;
+  return excerpt ? { excerpt } : {};
+}
+
+function resolvedSourceExtras(
+  resolvedKind: ResolvedGroundKind,
+  resolvedEvidence: Record<string, unknown> | undefined,
+  targetId: string | undefined,
+  row: unknown,
+): Partial<FragmentSource> {
+  if (resolvedKind === "external") return externalExtras(resolvedEvidence);
+  if (resolvedKind === "file") return fileExtras(resolvedEvidence, targetId, row);
+  return {};
+}
+
+function describeResolvedSource(
+  ground: Record<string, unknown> | undefined,
+  resolvedKind: ResolvedGroundKind,
+  resolvedEvidence: Record<string, unknown> | undefined,
+  label: string,
+  row: unknown,
+): FragmentSource {
+  const targetId = optionalStr(ground?.toId);
+  const approvalBinding = parseApprovalBinding(ground?.approvalBinding, resolvedKind);
+  return {
+    label,
+    resolvedKind,
+    ...(targetId ? { targetId } : {}),
+    ...(approvalBinding ? { approvalBinding } : {}),
+    ...resolvedSourceExtras(resolvedKind, resolvedEvidence, targetId, row),
+  };
+}
+
+function describeSource(raw: unknown, row: unknown): FragmentSource | undefined {
+  const ground = record(raw);
+  const resolvedKind = parseResolvedKind(ground?.resolvedKind);
+  const resolvedEvidence = record(ground?.resolvedEvidence);
+  const label = sourceLabelForKind(ground, resolvedKind, resolvedEvidence);
+  if (!label) return undefined;
+  // Build display fields and approvalBinding strictly from the server-resolved variant.
+  if (resolvedKind) return describeResolvedSource(ground, resolvedKind, resolvedEvidence, label, row);
+  const targetId = optionalStr(ground?.toId);
+  return targetId ? { label, targetId } : { label };
+}
+
+function fragmentSources(rows: readonly unknown[], address?: FragmentAddress): FragmentSource[] {
+  const sources = new Map<string, FragmentSource>();
+  for (const row of rows) {
+    if (!matches(row, address)) continue;
+    const grounds = record(row)?.grounds;
+    if (!Array.isArray(grounds)) continue;
+    for (const ground of grounds as readonly unknown[]) {
+      const source = describeSource(ground, row);
+      if (source) sources.set(JSON.stringify(source), source);
+    }
+  }
+  return [...sources.values()];
+}
+
+type VerificationStatus = "verified" | "grounded" | "needs-review" | "ungrounded";
+
+function matchingStatements(rows: readonly unknown[], address: FragmentAddress): readonly Record<string, unknown>[] {
+  return rows.flatMap((raw) => {
+    if (!matches(raw, address)) return [];
+    const stmt = record(record(raw)?.statement);
+    return stmt ? [stmt] : [];
+  });
+}
+
+const isStaleStatement = (s: Record<string, unknown>) =>
+  s.acceptance === "needs-review" || s.freshness === "stale" || s.acceptance === "rejected";
+
+function sourceMatchesBinding(src: FragmentSource, b: Record<string, unknown>): boolean {
+  const ab = src.approvalBinding;
+  return Boolean(
+    ab &&
+    typeof b.sourceId === "string" &&
+    typeof b.sourceLocator === "string" &&
+    isHex64(b.sourceDigest) &&
+    ab.sourceId === b.sourceId &&
+    ab.sourceLocator === b.sourceLocator &&
+    ab.sourceDigest === b.sourceDigest.toLowerCase(),
+  );
+}
+
+const fragmentDigestMatches = (stored: string, stmtDigest: unknown): boolean =>
+  !isHex64(stmtDigest) || stored.toLowerCase() === stmtDigest.toLowerCase();
+
+const bindingIdentityMatches = (b: Record<string, unknown>, ownerId: string, address: FragmentAddress): boolean =>
+  b.entityId === ownerId &&
+  b.fragmentField === address.field &&
+  b.fragmentId === (address.fragmentId ?? address.step ?? address.field);
+
+function bindingMatchesPair(
+  s: Record<string, unknown>,
+  ownerRef: UiObjectModel["ref"],
+  address: FragmentAddress,
+  sources: readonly FragmentSource[],
+): boolean {
+  const b = record(s.ownerApprovalBinding);
+  if (!b || !isHex64(b.fragmentDigest)) return false;
+  return (
+    bindingIdentityMatches(b, ownerRef.id, address) &&
+    fragmentDigestMatches(b.fragmentDigest, s.fragmentDigest) &&
+    sources.some((src) => sourceMatchesBinding(src, b))
+  );
+}
+
+const validStmtVersion = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
+function readStatementAnchor(statement: Record<string, unknown>) {
+  const field = statement.fragmentField;
+  const fragId = statement.fragmentId ?? statement.fragmentStepId ?? field;
+  const digest = statement.fragmentDigest;
+  if (!nonBlank(field) || !nonBlank(fragId) || !isHex64(digest) || !validStmtVersion(statement.version))
+    return undefined;
+  return { field, fragId, digest: digest.toLowerCase(), version: statement.version };
+}
+function buildExpectedApproval(
+  ownerRef: UiObjectModel["ref"],
+  statement: Record<string, unknown>,
+  source: FragmentSource,
+): ExpectedApprovalPayload | undefined {
+  const ab = source.approvalBinding;
+  const anchor = readStatementAnchor(statement);
+  if (!ab || !anchor) return undefined;
+  return {
+    entityId: ownerRef.id,
+    fragmentField: anchor.field,
+    fragmentId: anchor.fragId,
+    fragmentDigest: anchor.digest,
+    sourceId: ab.sourceId,
+    sourceLocator: ab.sourceLocator,
+    sourceDigest: ab.sourceDigest,
+    statementVersion: anchor.version,
+  };
+}
+
+const isVerifiedStatement = (
+  s: Record<string, unknown>,
+  ownerRef: UiObjectModel["ref"],
+  address: FragmentAddress,
+  sources: readonly FragmentSource[],
+) =>
+  s.acceptance === "accepted" &&
+  s.ownerApproved === true &&
+  s.freshness === "fresh" &&
+  bindingMatchesPair(s, ownerRef, address, sources);
+
+function verificationStatus(
+  rows: readonly unknown[],
+  ownerRef: UiObjectModel["ref"],
+  address: FragmentAddress,
+  sources: readonly FragmentSource[],
+): { readonly status: VerificationStatus; readonly statement?: Record<string, unknown> } {
+  const statement = matchingStatements(rows, address)[0];
+  if (!statement || !sources.length) return { status: "ungrounded" };
+  if (isStaleStatement(statement)) return { status: "needs-review", statement };
+  if (isVerifiedStatement(statement, ownerRef, address, sources)) return { status: "verified", statement };
+  if (statement.acceptance === "accepted") return { status: "needs-review", statement };
+  return { status: "grounded", statement };
+}
+
+function CitationExcerpt({
+  context,
+  source,
+}: {
+  readonly context: UiComponentContext;
+  readonly source: FragmentSource;
+}) {
+  const [content, setContent] = useState<string>();
+  const Button = context.component<UiButtonProps>("ui.button");
+  const File = context.component("ui.file-card");
+  const open = async () => {
+    const result = record(await context.invoke("source.excerpt", source.excerpt, context.signal).catch(() => null));
+    setContent(typeof result?.content === "string" ? result.content : "");
+  };
+  return (
+    <>
+      <Button
+        variant="link"
+        size="content"
+        onClick={() => {
+          void open();
+        }}
+      >
+        {source.label}
+      </Button>
+      {content ? <File path={source.label} content={content} /> : content === "" ? t("no-fragment-evidence") : null}
+    </>
+  );
+}
+
+const canLoadExcerpt = (context: UiComponentContext, source: FragmentSource) =>
+  Boolean(
+    source.excerpt &&
+    context.hasReactComponent?.("ui.file-card") &&
+    context.operations.some(({ name }) => name === "source.excerpt"),
+  );
+
+function SourceWithQuote({
+  context,
+  label,
+  href,
+  quote,
+}: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+  readonly href?: string | undefined;
+  readonly quote?: string | undefined;
+}) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <div className="flex flex-col gap-1">
+      {href ? (
+        <Button variant="link" size="content" href={href}>
+          {label}
+        </Button>
+      ) : (
+        <span>{label}</span>
+      )}
+      {quote ? <p className="m-0 text-small text-muted">{quote}</p> : null}
+    </div>
+  );
+}
+
+function findPathCollectionOps(operations: UiComponentContext["operations"]) {
+  return operations.filter(
+    (op) =>
+      op.entityKind &&
+      op.collection?.detail &&
+      op.collection.titleField === "path" &&
+      Boolean(op.collection.fieldKeys?.includes("bytes")),
+  );
+}
+
+function readRowId(row: unknown, idField: string): string | undefined {
+  const rec = record(row);
+  const direct = rec?.[idField];
+  if (typeof direct === "string" && direct) return direct;
+  const entity = record(rec?.entity);
+  const nested = entity?.[idField];
+  return typeof nested === "string" && nested ? nested : undefined;
+}
+
+function readRowPath(row: unknown, titleField: string): string | undefined {
+  const rec = record(row);
+  const direct = rec?.[titleField];
+  if (typeof direct === "string" && direct) return direct;
+  const entity = record(rec?.entity);
+  const nested = entity?.[titleField];
+  return typeof nested === "string" && nested ? nested : undefined;
+}
+
+function extractListRows(raw: unknown): readonly unknown[] {
+  const res = record(raw);
+  if (!res) return [];
+  for (const key of ["items", "rows", "entities"]) {
+    if (Array.isArray(res[key])) return res[key];
+  }
+  return [];
+}
+
+interface PathMatch {
+  readonly entityKind: string;
+  readonly id: string;
+}
+
+function readDetailIdField(collection: NonNullable<UiComponentContext["operations"][number]["collection"]>): string {
+  const detail = record(collection.detail);
+  return typeof detail?.idField === "string" ? detail.idField : "id";
+}
+
+async function lookupPathMatch(
+  context: UiComponentContext,
+  op: UiComponentContext["operations"][number],
+  filePath: string,
+): Promise<PathMatch | undefined> {
+  const { entityKind, collection } = op;
+  if (!entityKind || !collection) return undefined;
+  const pathField = collection.titleField ?? "path";
+  const raw = await context.invoke(op.name, { where: { [pathField]: filePath }, limit: 1 }, context.signal);
+  const hit = extractListRows(raw).find((row) => readRowPath(row, pathField) === filePath);
+  const id = hit ? readRowId(hit, readDetailIdField(collection)) : undefined;
+  return id ? { entityKind, id } : undefined;
+}
+
+export async function resolveFileHrefByPath(
+  context: UiComponentContext,
+  filePath: string,
+): Promise<string | undefined> {
+  const ops = findPathCollectionOps(context.operations);
+  if (!ops.length) return undefined;
+  const results = await Promise.allSettled(ops.map((op) => lookupPathMatch(context, op, filePath)));
+  const best = results
+    .filter((r): r is PromiseFulfilledResult<PathMatch | undefined> => r.status === "fulfilled")
+    .map((r) => r.value)
+    .find((v): v is PathMatch => v !== undefined);
+  return best ? targetHref({ kind: "object", ref: { entityKind: best.entityKind, id: best.id } }) : undefined;
+}
+
+function EvidenceFileLink({
+  context,
+  label,
+  filePath,
+}: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+  readonly filePath: string;
+}) {
+  const [href, setHref] = useState<string>();
+  useEffect(() => {
+    let cancelled = false;
+    void resolveFileHrefByPath(context, filePath).then((next) => {
+      if (!cancelled && next) setHref(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [context, filePath]);
+  return <SourceWithQuote context={context} label={label} href={href} />;
+}
+
+function resolveDirectHref(context: UiComponentContext, source: FragmentSource): string | undefined {
+  if (source.href) return source.href;
+  const ref = source.targetId ? readableRelationTarget(context.operations, source.targetId) : undefined;
+  return ref ? targetHref({ kind: "object", ref }) : undefined;
+}
+
+function SourceLink({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
+  if (source.resolvedKind === "external" && source.url)
+    return <SourceWithQuote context={context} label={source.label} href={source.url} quote={source.quote} />;
+  if (source.resolvedKind === "file" && canLoadExcerpt(context, source))
+    return <CitationExcerpt context={context} source={source} />;
+  const href = resolveDirectHref(context, source);
+  if (href) return <SourceWithQuote context={context} label={source.label} href={href} />;
+  if (source.resolvedKind === "file" && source.filePath)
+    return <EvidenceFileLink context={context} label={source.label} filePath={source.filePath} />;
+  return <SourceWithQuote context={context} label={source.label} />;
+}
+
+function FragmentEvidence({
+  context,
+  sources,
+  label = t("fragment-evidence"),
+  collapsible = true,
+  renderSourceAction,
+}: {
+  readonly context: UiComponentContext;
+  readonly sources: readonly FragmentSource[];
+  readonly label?: string;
+  readonly collapsible?: boolean;
+  readonly renderSourceAction?: ((source: FragmentSource) => ReactElement | null) | undefined;
+}) {
+  const body = sources.length ? (
+    <ul>
+      {sources.map((source) => (
+        <li key={JSON.stringify(source)} className="flex flex-col items-start gap-1">
+          <SourceLink context={context} source={source} />
+          {renderSourceAction?.(source)}
+        </li>
+      ))}
+    </ul>
+  ) : (
+    t("no-fragment-evidence")
+  );
+  if (!collapsible && !context.hasReactComponent?.("ui.disclosure")) return body;
+  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
+  return (
+    <Disclosure appearance="plain" label={label} collapsible={collapsible} defaultOpen>
+      {body}
+    </Disclosure>
+  );
+}
+
+export function CardEvidence({
+  context,
+  model,
+}: {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+}): ReactElement | null {
+  const sources = fragmentSources(model.fragmentStatements ?? []);
+  return sources.length ? <FragmentEvidence context={context} sources={sources} label={t("card-sources")} /> : null;
+}
+
+export interface ParsedFragmentReference {
+  readonly href: string;
+  readonly entityKind: string;
+  readonly id: string;
+  readonly label: string;
+  readonly surface?: string | undefined;
+  readonly occurrence?: number | undefined;
+  readonly entityLabel?: string | undefined;
+  readonly description?: string | undefined;
+  readonly role: boolean;
+}
+
+const optText = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+const optOcc = (v: unknown): number | undefined =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+
+function parseReference(raw: unknown): ParsedFragmentReference | undefined {
+  const link = record(raw);
+  const ref = record(link?.ref);
+  if (typeof ref?.entityKind !== "string" || typeof ref.id !== "string" || typeof link?.label !== "string") return;
+  return {
+    href: targetHref({ kind: "object", ref: { entityKind: ref.entityKind, id: ref.id } }),
+    entityKind: ref.entityKind,
+    id: ref.id,
+    label: link.label,
+    surface: optText(link.surface),
+    occurrence: optOcc(link.occurrence),
+    entityLabel: optText(link.entityLabel),
+    description: optText(link.description),
+    role: link.role === true,
+  };
+}
+
+const refEntryKey = (link: ParsedFragmentReference): string =>
+  `${link.href}::${link.surface ?? ""}::${String(link.occurrence ?? "")}`;
+
+export function fragmentReferences(rows: readonly unknown[], address: FragmentAddress): ParsedFragmentReference[] {
+  const links = new Map<string, ParsedFragmentReference>();
+  for (const row of rows) {
+    const references = matches(row, address) ? record(row)?.references : undefined;
+    if (!Array.isArray(references)) continue;
+    for (const raw of references as readonly unknown[]) {
+      const link = parseReference(raw);
+      if (link) links.set(refEntryKey(link), link);
+    }
+  }
+  return [...links.values()];
+}
+
+function MentionRow({
+  context,
+  item,
+}: {
+  readonly context: UiComponentContext;
+  readonly item: ParsedFragmentReference;
+}) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <li className="border-t border-line py-2.5" data-mention-id={item.id}>
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-2">
+          {item.entityLabel ? <small className="text-micro text-secondary">{item.entityLabel}</small> : null}
+          <Button variant="link" size="content" href={item.href} className="font-medium text-ink">
+            {item.label}
+          </Button>
+        </div>
+        <span aria-hidden="true" className="text-secondary">
+          ↗
+        </span>
+      </div>
+      {item.description ? <p className="m-0 mt-1 text-small text-secondary">{item.description}</p> : null}
+    </li>
+  );
+}
+
+function FragmentReferences({
+  context,
+  model,
+  address,
+}: {
+  context: UiComponentContext;
+  model: UiObjectModel;
+  address: FragmentAddress;
+}) {
+  const rawLinks = fragmentReferences(model.fragmentStatements ?? [], address);
+  const links = [...new Map(rawLinks.map((item) => [item.href, item])).values()];
+  if (!links.length) return null;
+  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
+  return (
+    <Disclosure appearance="plain" label={t("fragment-references")} collapsible={false}>
+      <ul className="m-0 flex list-none flex-col p-0" data-region="fragment-mentions">
+        {links.map((item) => (
+          <MentionRow key={item.href} context={context} item={item} />
+        ))}
+      </ul>
+    </Disclosure>
+  );
+}
+
+function StatusBadge({
+  context,
+  status,
+}: {
+  readonly context: UiComponentContext;
+  readonly status: VerificationStatus;
+}) {
+  const text =
+    status === "verified"
+      ? t("fragment-status-verified")
+      : status === "grounded"
+        ? t("fragment-status-grounded")
+        : status === "needs-review"
+          ? t("fragment-status-needs-review")
+          : t("fragment-status-ungrounded");
+  const variant: NonNullable<UiBadgeProps["variant"]> =
+    status === "verified" ? "neutral" : status === "needs-review" ? "attention" : "outline";
+  if (context.hasReactComponent?.("ui.badge") === false) return <span>{text}</span>;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return (
+    <Badge variant={variant} status wrap>
+      {text}
+    </Badge>
+  );
+}
+
+function ApproveError({
+  context,
+  error,
+}: {
+  readonly context: UiComponentContext;
+  readonly error?: string | undefined;
+}) {
+  if (!error) return null;
+  if (context.hasReactComponent?.("ui.alert") === false) return <p>{error}</p>;
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  return <Alert variant="problem">{error}</Alert>;
+}
+
+function useApproveAction(
+  context: UiComponentContext,
+  stmtId: string,
+  version: number,
+  expectedApproval: ExpectedApprovalPayload,
+  onChanged?: () => void,
+) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const approve = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const payload = {
+        id: stmtId,
+        expectedVersion: version,
+        expectedApproval,
+        patch: { acceptance: "accepted" },
+        requestId: createRequestId(),
+      };
+      const result = record(await context.invoke("statement.update", payload, context.signal));
+      if (result?.outcome === "committed") onChanged?.();
+      else setError(t("fragment-approve-failed"));
+    } catch (cause) {
+      const msg = cause instanceof Error ? cause.message : "";
+      setError(
+        /interactive|forbidden|agent/i.test(msg) ? t("fragment-approve-forbidden") : t("fragment-approve-failed"),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, approve };
+}
+
+function ApproveButton({
+  context,
+  stmtId,
+  version,
+  expectedApproval,
+  onChanged,
+}: {
+  readonly context: UiComponentContext;
+  readonly stmtId: string;
+  readonly version: number;
+  readonly expectedApproval: ExpectedApprovalPayload;
+  readonly onChanged?: (() => void) | undefined;
+}) {
+  const { busy, error, approve } = useApproveAction(context, stmtId, version, expectedApproval, onChanged);
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <div className="flex flex-col gap-2">
+      <Button
+        variant="outline"
+        disabled={busy}
+        onClick={() => {
+          void approve();
+        }}
+      >
+        {t("fragment-approve")}
+      </Button>
+      <ApproveError context={context} error={error} />
+    </div>
+  );
+}
+
+function canApproveStatus(
+  context: UiComponentContext,
+  status: VerificationStatus,
+  statement?: Record<string, unknown>,
+) {
+  const canUpdate = context.operations.some((op) => op.name === "statement.update");
+  return Boolean(
+    statement &&
+    canUpdate &&
+    status !== "verified" &&
+    status !== "ungrounded" &&
+    typeof statement.id === "string" &&
+    typeof statement.version === "number",
+  );
+}
+
+function ApprovalControl({
+  context,
+  status,
+  statement,
+  expectedApprovals,
+  onChanged,
+}: {
+  readonly context: UiComponentContext;
+  readonly status: VerificationStatus;
+  readonly statement?: Record<string, unknown> | undefined;
+  readonly expectedApprovals: readonly ExpectedApprovalPayload[];
+  readonly onChanged?: (() => void) | undefined;
+}) {
+  if (!canApproveStatus(context, status, statement) || expectedApprovals.length !== 1) return null;
+  const pair = expectedApprovals[0];
+  if (!pair || typeof statement?.id !== "string" || typeof statement.version !== "number") return null;
+  return (
+    <ApproveButton
+      context={context}
+      stmtId={statement.id}
+      version={statement.version}
+      expectedApproval={pair}
+      onChanged={onChanged}
+    />
+  );
+}
+
+function FragmentText({ context, text }: { readonly context: UiComponentContext; readonly text?: string | undefined }) {
+  if (!text) return null;
+  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
+  return (
+    <Disclosure appearance="plain" label={t("fragment-text")} collapsible={false}>
+      <p className="m-0 text-small text-ink">{text}</p>
+    </Disclosure>
+  );
+}
+
+const inspectorHeading = (address: FragmentAddress) =>
+  address.step && address.order
+    ? t("step-inspector", { order: String(address.order) })
+    : (address.label ?? t("fragment-inspector-title"));
+
+type FragmentInspectorProps = {
+  readonly context: UiComponentContext;
+  readonly model: UiObjectModel;
+  readonly address: FragmentAddress;
+  readonly onBack: () => void;
+  readonly onChanged?: (() => void) | undefined;
+};
+
+function collectExpectedApprovals(
+  ownerRef: UiObjectModel["ref"],
+  statement: Record<string, unknown> | undefined,
+  sources: readonly FragmentSource[],
+): ExpectedApprovalPayload[] {
+  if (!statement) return [];
+  return sources.flatMap((src) => {
+    const pair = buildExpectedApproval(ownerRef, statement, src);
+    return pair ? [pair] : [];
+  });
+}
+
+function sourceApproveRenderer(
+  context: UiComponentContext,
+  ownerRef: UiObjectModel["ref"],
+  statement: Record<string, unknown> | undefined,
+  onChanged?: () => void,
+) {
+  return (source: FragmentSource) => {
+    if (!statement || typeof statement.id !== "string" || typeof statement.version !== "number") return null;
+    const pair = buildExpectedApproval(ownerRef, statement, source);
+    return pair ? (
+      <ApproveButton
+        context={context}
+        stmtId={statement.id}
+        version={statement.version}
+        expectedApproval={pair}
+        onChanged={onChanged}
+      />
+    ) : null;
+  };
+}
+
+function useMobileInspectorFocus(address: FragmentAddress) {
+  const backButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!window.matchMedia("(width < 741px)").matches) return;
+    backButton.current?.focus({ preventScroll: true });
+    backButton.current?.scrollIntoView({ block: "start" });
+  }, [address]);
+  return backButton;
+}
+
+function matchingFileRelation(model: UiObjectModel, filePath: string, candidateId?: string) {
+  return model.relations.find(
+    (r) =>
+      r.direction === "out" && (r.label === filePath || (candidateId !== undefined && r.target.id === candidateId)),
+  );
+}
+
+function fileEvidenceSource(model: UiObjectModel, ev: Record<string, unknown>): FragmentSource | undefined {
+  const label = formatEvidencePath(ev);
+  if (!label || typeof ev.path !== "string") return undefined;
+  const candidateId = optionalStr(ev.fileId) ?? optionalStr(ev.sourceId);
+  const rel = matchingFileRelation(model, ev.path, candidateId);
+  return {
+    label,
+    resolvedKind: "file",
+    ...(rel
+      ? { targetId: rel.target.id, href: targetHref({ kind: "object", ref: rel.target }) }
+      : candidateId
+        ? { targetId: candidateId }
+        : {}),
+    filePath: ev.path,
+  };
+}
+
+function propertyEvidenceSource(model: UiObjectModel): FragmentSource | undefined {
+  const ev = record(model.evidence ?? model.properties.evidence);
+  if (!ev) return undefined;
+  const externalUrl = safeHttpUrl(ev.url);
+  return externalUrl
+    ? { label: externalUrl, resolvedKind: "external", url: externalUrl }
+    : fileEvidenceSource(model, ev);
+}
+
+function resolveEffectiveAddress(rows: readonly unknown[], address: FragmentAddress): FragmentAddress | undefined {
+  if (matchingStatements(rows, address).length > 0) return address;
+  const fieldAddr: FragmentAddress = { field: address.field, fragmentId: address.field };
+  if (address.fragmentId !== address.field && matchingStatements(rows, fieldAddr).length > 0) return fieldAddr;
+  if (rows.some((row) => matches(row, undefined))) return undefined;
+  return address;
+}
+
+function inspectorState(context: UiComponentContext, model: UiObjectModel, address: FragmentAddress) {
+  const rows = model.fragmentStatements ?? [];
+  const effectiveAddr = resolveEffectiveAddress(rows, address);
+  const statementSources = fragmentSources(rows, effectiveAddr);
+  const fallbackSource = statementSources.length === 0 ? propertyEvidenceSource(model) : undefined;
+  const sources = fallbackSource ? [fallbackSource] : statementSources;
+  const { status, statement } = effectiveAddr
+    ? verificationStatus(rows, model.ref, effectiveAddr, statementSources)
+    : { status: (statementSources.length ? "grounded" : "ungrounded") as VerificationStatus, statement: undefined };
+  const expectedApprovals = collectExpectedApprovals(model.ref, statement, statementSources);
+  const multiApprove = canApproveStatus(context, status, statement) && expectedApprovals.length > 1;
+  return { sources, status, statement, expectedApprovals, multiApprove };
+}
+
+export function FragmentInspector({
+  context,
+  model,
+  address,
+  onBack,
+  onChanged,
+}: FragmentInspectorProps): ReactElement {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
+  const backButton = useMobileInspectorFocus(address);
+  const { sources, status, statement, expectedApprovals, multiApprove } = inspectorState(context, model, address);
+  const renderAction = multiApprove ? sourceApproveRenderer(context, model.ref, statement, onChanged) : undefined;
+  return (
+    <section data-region="fragment-inspector" className="flex flex-col gap-3">
+      <Button ref={backButton} variant="ghost" onClick={onBack}>
+        ← {t("all-card-relations")}
+      </Button>
+      <Header variant="section" title={inspectorHeading(address)} />
+      <div className="flex flex-col items-start gap-2" data-verification-status={status}>
+        <StatusBadge context={context} status={status} />
+        <ApprovalControl
+          context={context}
+          status={status}
+          statement={statement}
+          expectedApprovals={expectedApprovals}
+          onChanged={onChanged}
+        />
+      </div>
+      <FragmentText context={context} text={address.text} />
+      <FragmentEvidence context={context} sources={sources} collapsible={false} renderSourceAction={renderAction} />
+      <FragmentReferences context={context} model={model} address={address} />
+    </section>
+  );
+}

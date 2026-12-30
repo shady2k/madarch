@@ -183,3 +183,112 @@ void test("open rejects RunPrincipal runId mismatch and expired principal", asyn
     },
   );
 });
+void test("ACP session notify queues warning for turn boundary without concurrent prompt", async () => {
+  const runId = "acp-notify";
+  const received: string[] = [];
+  const emittedMessages: string[] = [];
+  let activePrompts = 0;
+  let maxConcurrentPrompts = 0;
+  let promptCalls = 0;
+  await withAcp(
+    async ({ promptText, notify }) => {
+      promptCalls += 1;
+      activePrompts += 1;
+      maxConcurrentPrompts = Math.max(maxConcurrentPrompts, activePrompts);
+      received.push(promptText);
+      try {
+        if (promptCalls === 1) {
+          await notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "main-json" } });
+        } else {
+          await notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "notify-ack" } });
+        }
+        return { stopReason: "end_turn" };
+      } finally {
+        activePrompts -= 1;
+      }
+    },
+    {},
+    async (ai, mock) => {
+      const session = await ai.open(
+        { runId, goal: "fill", tools: TOOLS, principal: mkPrincipal(runId), executeTool: () => Promise.resolve({}) },
+        sig(),
+      );
+      try {
+        assert.equal(typeof session.notify, "function", "ACP session must expose notify");
+        let sent = false;
+        const res = await session.run(
+          {
+            onEvent: (ev) => {
+              if (ev.kind === "message" && ev.text) {
+                emittedMessages.push(ev.text);
+                if (!sent) {
+                  sent = true;
+                  void session.notify!("context_warn_70: flush before 80%");
+                }
+              }
+            },
+          },
+          sig(),
+        );
+        assert.equal(res.outcome, "completed");
+        assert.equal(maxConcurrentPrompts, 1, "ACP must never run two concurrent session/prompt requests");
+        assert.ok(
+          mock.seenPrompts.some((p) => p.includes("context_warn_70")),
+          "Mock ACP agent must receive context_warn_70 via session/prompt on turn boundary",
+        );
+        assert.equal(received.length, 2);
+        assert.deepEqual(emittedMessages, ["main-json"], "Notify turn text must not contaminate main turn message");
+      } finally {
+        await session.close();
+      }
+    },
+  );
+});
+
+void test("ACP hung boundary notify prompt aborts cleanly on deadline signal", async () => {
+  const runId = "acp-notify-abort";
+  const ac = new AbortController();
+  let promptCalls = 0;
+  let aborted = false;
+  await withAcp(
+    async ({ notify }) => {
+      promptCalls += 1;
+      if (promptCalls === 1) {
+        await notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "main-ok" } });
+        return { stopReason: "end_turn" };
+      }
+      // Simulate a provider that hangs on the warning prompt and ignores session/cancel.
+      setTimeout(() => {
+        aborted = true;
+        ac.abort(new Error("deadline"));
+      }, 40);
+      return await new Promise<never>(() => {});
+    },
+    {},
+    async (ai) => {
+      const session = await ai.open(
+        { runId, goal: "fill", tools: TOOLS, principal: mkPrincipal(runId), executeTool: () => Promise.resolve({}) },
+        sig(),
+      );
+      try {
+        let sent = false;
+        const res = await session.run(
+          {
+            onEvent: (ev) => {
+              if (ev.kind === "message" && !sent) {
+                sent = true;
+                void session.notify!("context_warn_70: flush before 80%");
+              }
+            },
+          },
+          ac.signal,
+        );
+        assert.equal(promptCalls, 2, "Mock agent must receive the boundary notify prompt");
+        assert.equal(aborted, true, "Abort signal must interrupt the hung notify prompt");
+        assert.equal(res.outcome, "cancelled");
+      } finally {
+        await session.close();
+      }
+    },
+  );
+});

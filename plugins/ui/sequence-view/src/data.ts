@@ -11,8 +11,8 @@ interface Item {
 
 interface Step extends Item {
   readonly order: number;
-  readonly from: string;
-  readonly to: string;
+  readonly from?: string;
+  readonly to?: string;
 }
 
 function array(value: unknown): unknown[] {
@@ -50,9 +50,9 @@ function item(raw: unknown): Item | undefined {
 function step(raw: unknown): Step | undefined {
   const entry = item(raw);
   const row: Partial<Record<keyof Step, unknown>> | undefined = record(raw);
-  if (!entry || typeof row?.from !== "string" || typeof row.to !== "string" || typeof row.order !== "number")
-    return undefined;
-  return { ...entry, from: row.from, to: row.to, order: row.order };
+  if (!entry || typeof row?.order !== "number") return undefined;
+  const endpoints = typeof row.from === "string" && typeof row.to === "string" ? { from: row.from, to: row.to } : {};
+  return { ...entry, ...endpoints, order: row.order };
 }
 
 export function readSequence(props: Record<string, unknown> | undefined) {
@@ -60,10 +60,12 @@ export function readSequence(props: Record<string, unknown> | undefined) {
   const labels = new Map(participants.map((p) => [p.id, p.label]));
   const steps = array(props?.steps)
     .flatMap((raw) => step(raw) ?? [])
-    .filter(({ from, to }) => labels.has(from) && labels.has(to))
     .sort((a, b) => a.order - b.order);
-  if (!participants.length || !steps.length) return undefined;
-  return { participants, steps, labels };
+  if (!steps.length) return undefined;
+  const diagramSteps = steps.filter(
+    ({ from, to }) => from !== undefined && to !== undefined && labels.has(from) && labels.has(to),
+  );
+  return { participants, steps, diagramSteps };
 }
 
 export type Sequence = NonNullable<ReturnType<typeof readSequence>>;

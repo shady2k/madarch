@@ -7,6 +7,7 @@
   },
   "dependencies": {
     "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-renderer": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
     "@happy-dom/global-registrator": "20.14.5",
@@ -14,6 +15,16 @@
     "mermaid": "12.0.0"
   },
   "madarch": {
-    "id": "mermaid"
+    "id": "mermaid",
+    "locales": {
+      "ru": {
+        "title": "Визуализация Mermaid",
+        "description": "Средство визуализации «Визуализация Mermaid»."
+      },
+      "en": {
+        "title": "Mermaid",
+        "description": "Renderer for mermaid."
+      }
+    }
   }
 }

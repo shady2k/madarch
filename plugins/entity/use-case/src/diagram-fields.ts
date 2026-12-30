@@ -11,8 +11,7 @@ function requiredText(value: unknown): value is string {
 function validStep(item: Record<string, unknown>): boolean {
   const { from, to, order, note } = item;
   return (
-    requiredText(from) &&
-    requiredText(to) &&
+    ((from === undefined && to === undefined) || (requiredText(from) && requiredText(to))) &&
     Number.isSafeInteger(order) &&
     Number(order) >= 0 &&
     (note === undefined || typeof note === "string")
@@ -21,8 +20,15 @@ function validStep(item: Record<string, unknown>): boolean {
 
 function validItem(item: unknown, field: DiagramField): item is Record<string, unknown> & { id: string } {
   if (!isRecord(item) || !requiredText(item["id"]) || !requiredText(item["label"])) return false;
+  if (field === "participants") {
+    if (!requiredText(item["targetRef"]))
+      throw new Error(
+        "Each participant must include a nonblank targetRef pointing to an existing role, persona, or software-system.",
+      );
+    return true;
+  }
   if (item["targetRef"] !== undefined && !requiredText(item["targetRef"])) return false;
-  return field === "participants" || validStep(item);
+  return validStep(item);
 }
 
 function parseItems(value: unknown, field: DiagramField): readonly (Record<string, unknown> & { id: string })[] {

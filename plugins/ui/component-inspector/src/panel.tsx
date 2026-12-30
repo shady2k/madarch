@@ -118,7 +118,7 @@ export function Panel({
       <section
         data-testid="component-inspector-panel"
         aria-label={t("title")}
-        className="fixed bottom-4 left-1/2 z-[70] flex max-h-[78dvh] w-[calc(100%_-_32px)] max-w-[1060px] -translate-x-1/2 flex-col overflow-hidden rounded-[var(--radius-page)] border border-[var(--border-strong)] bg-[var(--surface-menu)] p-4 text-ink shadow-[var(--shadow-high)] max-[520px]:bottom-2 max-[520px]:w-[calc(100%_-_16px)] max-[520px]:p-2"
+        className="fixed bottom-4 left-1/2 z-[70] flex max-h-[min(78dvh,380px)] w-[calc(100%_-_32px)] max-w-[1060px] -translate-x-1/2 flex-col overflow-hidden rounded-[var(--radius-page)] border border-[var(--border-strong)] bg-[var(--surface-menu)] p-4 text-ink shadow-[var(--shadow-high)] max-[520px]:bottom-2 max-[520px]:max-h-[78dvh] max-[520px]:w-[calc(100%_-_16px)] max-[520px]:p-2"
       >
         <PanelHeader {...{ context, collapsed, outlines, close, setCollapsed, setOutlines }} />
         {collapsed ? null : (
