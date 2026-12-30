@@ -10,7 +10,7 @@ const EMBED_STYLES = `<style>
   .diagram-container > :not(svg) { display: none !important; }
   .container, .diagram-container { width: 100%; max-width: none !important; height: 100%; }
   .diagram-container { box-sizing: border-box; display: grid !important; place-items: center; }
-  .diagram-container > svg { width: 100% !important; min-width: 0 !important; height: auto !important; }
+  .diagram-container > svg { width: 100% !important; min-width: 0 !important; height: auto !important; max-height: 100vh; }
 </style>`;
 
 function randomToken(): string {
@@ -82,7 +82,7 @@ export default ((format, source, _dispatch, options) => {
       }
       const frame = document.createElement("iframe");
       frame.title = "Archify";
-      frame.className = "block h-[65vh] w-full border-0";
+      frame.className = "block h-[34vh] min-h-[220px] w-full border-0 sm:h-[52vh]";
       if (onActivate) {
         const nonce = randomToken();
         const token = randomToken();

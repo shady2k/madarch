@@ -222,6 +222,21 @@ export interface UiReadingContentProps {
   readonly activeFragmentId?: string;
   readonly children?: unknown;
 }
+export interface UiDiagramRelationGroupTarget {
+  readonly id: string;
+  readonly label: string;
+  readonly href?: string;
+}
+
+export interface UiDiagramRelationGroup {
+  readonly id: string;
+  readonly origin: string;
+  readonly relation: string;
+  readonly heading: string;
+  readonly direction: "outgoing" | "inverse";
+  readonly targets: readonly UiDiagramRelationGroupTarget[];
+}
+
 export interface UiDiagramFrameProps {
   readonly hideTitle?: boolean;
   readonly title: string;
@@ -233,8 +248,11 @@ export interface UiDiagramFrameProps {
     readonly label: string;
     readonly format: string;
     readonly source: string;
+    readonly viewportSource?: string;
     readonly disabled?: boolean;
     readonly notice?: string;
+    readonly relationGroups?: readonly UiDiagramRelationGroup[];
+    readonly replaceViewport?: boolean;
   }[];
   readonly defaultEngine?: string;
   readonly activeEngine?: string;

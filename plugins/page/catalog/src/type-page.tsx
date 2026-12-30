@@ -440,6 +440,28 @@ function TypeAuthoringGuide({
   );
 }
 
+function resolveDiagramEngines(
+  context: UiComponentContext,
+  entry: CatalogEntry,
+  entriesByPrefix: ReadonlyMap<string, CatalogEntry> | undefined,
+): UiSchemaViewProps["diagramEngines"] {
+  if (!entry.schemaDiagrams || entry.schemaDiagrams.length === 0) return undefined;
+  return entry.schemaDiagrams.map((engine) => ({
+    ...engine,
+    ...(engine.relationGroups?.length
+      ? {
+          relationGroups: engine.relationGroups.map((group) => ({
+            ...group,
+            targets: group.targets.map((target) => {
+              const href = catalogTypeHref(context.pages, entriesByPrefix?.get(target.prefix));
+              return { id: target.id, label: target.label, ...(href ? { href } : {}) };
+            }),
+          })),
+        }
+      : {}),
+  }));
+}
+
 function TypeSchemaSection({
   context,
   entry,
@@ -447,10 +469,11 @@ function TypeSchemaSection({
 }: {
   readonly context: UiComponentContext;
   readonly entry: CatalogEntry;
-  readonly entriesByPrefix: ReadonlyMap<string, CatalogEntry> | undefined;
+  readonly entriesByPrefix?: ReadonlyMap<string, CatalogEntry>;
 }): ReactElement | null {
   if (!entry.schemaDiagram || context.hasReactComponent?.("ui.schema-view") !== true) return null;
   const SchemaView = context.component<UiSchemaViewProps>("ui.schema-view");
+  const diagramEngines = resolveDiagramEngines(context, entry, entriesByPrefix);
   return (
     <SchemaView
       diagram={entry.schemaDiagram}
@@ -462,9 +485,7 @@ function TypeSchemaSection({
         const href = prefix ? catalogTypeHref(context.pages, entriesByPrefix?.get(prefix)) : undefined;
         if (href) window.location.hash = href;
       }}
-      {...(entry.schemaDiagrams && entry.schemaDiagrams.length > 0
-        ? { diagramEngines: entry.schemaDiagrams, diagramDefaultEngine: "mermaid" }
-        : {})}
+      {...(diagramEngines ? { diagramEngines, diagramDefaultEngine: "mermaid" } : {})}
     />
   );
 }
@@ -503,7 +524,7 @@ export function CatalogTypePage({
         <TypeAuthoringGuide context={context} entry={entry} guide={entry.authoringGuide} />
       ) : null}
       <TypeSources context={context} entry={entry} />
-      <TypeSchemaSection context={context} entry={entry} entriesByPrefix={entriesByPrefix} />
+      <TypeSchemaSection context={context} entry={entry} {...(entriesByPrefix ? { entriesByPrefix } : {})} />
     </section>
   );
 }

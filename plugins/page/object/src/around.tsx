@@ -286,6 +286,7 @@ function activateAroundNode(root: HTMLElement | null, groups: readonly RelationG
     if (target) window.location.hash = targetHref({ kind: "object", ref: target });
     return;
   }
+  if (!key.startsWith("group:")) return;
   const group = groups[Number(key.slice(6))];
   if (group) focusAroundGroup(root, group.id);
 }
