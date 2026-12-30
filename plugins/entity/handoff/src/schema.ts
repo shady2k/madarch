@@ -1,6 +1,24 @@
 import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 
+const REFERENCE_TARGETS = [
+  "handoff",
+  "task",
+  "adr",
+  "document",
+  "pull-request",
+  "commit",
+  "file",
+  "note",
+  "open-question",
+  "requirement",
+  "feature",
+  "defect",
+  "incident",
+  "risk",
+  "technical-debt",
+] as const;
+
 export const schema = {
   dag: "root",
   prefix: "handoff",
@@ -39,6 +57,15 @@ export const schema = {
   },
   key: ["title"],
   relations: {
+    acyclic: ["partOf"],
+    exact: REFERENCE_TARGETS.map(
+      (to) =>
+        ({
+          relation: "references",
+          to,
+          labels: { en: ["References", "Referenced by"], ru: ["Ссылается на", "Упоминается в"] },
+        }) as const,
+    ),
     out: ["references", "partOf", "dependsOn"],
     in: ["documents", "references"],
   },

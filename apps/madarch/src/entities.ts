@@ -250,12 +250,19 @@ export function entityAcyclicGroup(type: unknown): string | undefined {
 }
 
 let lastActive: readonly (typeof declaredSchemas)[number][] = [];
+let lastKnown = new Set<string>();
 let lastIndex = describeRelationIndex(lastActive);
 
 export function workspaceRelationIndex(enabled: (id: string) => boolean) {
   const active = declaredSchemas.filter(({ prefix }) => enabled(prefix));
-  if (active.length === lastActive.length && active.every((schema, i) => schema === lastActive[i])) return lastIndex;
-  const known = new Set(active.map(({ prefix }) => prefix));
+  const known = new Set([...registrations.keys()].filter((id) => enabled(id)));
+  if (
+    active.length === lastActive.length &&
+    active.every((schema, i) => schema === lastActive[i]) &&
+    known.size === lastKnown.size &&
+    [...known].every((id) => lastKnown.has(id))
+  )
+    return lastIndex;
   const index = describeRelationIndex(active);
   for (const source of [index.outgoing, index.inverse]) {
     for (const [kind, edges] of source) {
@@ -268,6 +275,7 @@ export function workspaceRelationIndex(enabled: (id: string) => boolean) {
     }
   }
   lastActive = active;
+  lastKnown = known;
   lastIndex = index;
   return index;
 }

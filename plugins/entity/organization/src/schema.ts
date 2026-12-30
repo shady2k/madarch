@@ -1,5 +1,19 @@
 import { locales, t } from "./messages.ts";
 
+const OWNS_TARGETS = [
+  "product",
+  "goal",
+  "feature",
+  "host",
+  "environment",
+  "deployment",
+  "document",
+  "team",
+  "component",
+  "service",
+  "software-system",
+] as const;
+
 export const schema = {
   dag: "root",
   prefix: "organization",
@@ -31,6 +45,15 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    acyclic: ["partOf", "hasPart"],
+    exact: OWNS_TARGETS.map(
+      (to) =>
+        ({
+          relation: "owns",
+          to,
+          labels: { en: ["Owns", "Owned by"], ru: ["Владеет", "В собственности"] },
+        }) as const,
+    ),
     out: ["hasPart", "partOf", "owns", "relatesTo"],
     in: ["memberOf", "partOf", "ownedBy", "documents", "relatesTo"],
   },
@@ -40,8 +63,6 @@ export const schema = {
     bodyFields: [{ field: "summary", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "summary", kind: "field" },
-    ],
+    blocks: [{ field: "summary", kind: "field" }],
   },
 } as const;
