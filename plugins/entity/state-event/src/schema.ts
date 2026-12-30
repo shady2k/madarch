@@ -22,11 +22,8 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    out: ["triggers", "has-statement"],
-    in: ["triggers", "transition-event"],
-    endpoints: {
-      "transition-event": [["transition"], ["state-event"]],
-    },
+    out: ["has-statement"],
+    in: ["transition-event"],
   },
   presentation: {
     version: "1.0.0",
@@ -34,6 +31,7 @@ export const schema = {
     bodyFields: [{ field: "description", format: "markdown" }],
   },
   grounding: {
+    publication: { values: ["active"] },
     strictAutomationDraft: true,
     blocks: [{ field: "description", kind: "field" }],
     requiredRelations: [

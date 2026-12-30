@@ -34,9 +34,20 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    out: ["contains", "code.contains"],
+    exact: [
+      {
+        relation: "code.contains",
+        to: "directory",
+        labels: { en: ["Contains", "Contained in"], ru: ["Содержит", "Содержится в"] },
+      },
+      {
+        relation: "code.contains",
+        to: "file",
+        labels: { en: ["Contains", "Contained in"], ru: ["Содержит", "Содержится в"] },
+      },
+    ],
+    out: ["code.contains"],
     in: [
-      "contains",
       "product.uses-repository",
       "code.file-repository",
       "code.module-repository",
@@ -62,15 +73,9 @@ export const schema = {
     ],
     endpoints: {
       "code.module-repository": [["module"], ["repository"]],
-      "code.contains": [
-        ["repository", "directory"],
-        ["directory", "file", "gitlink"],
-      ],
       "code.contract-repository": [["contract"], ["repository"]],
       "code.ci-workflow-repository": [["ci-workflow"], ["repository"]],
-      "code.commit-repository": [["commit"], ["repository"]],
       "ops.release-repository": [["release"], ["repository"]],
-      "pr-repository": [["pull-request"], ["repository"]],
     },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

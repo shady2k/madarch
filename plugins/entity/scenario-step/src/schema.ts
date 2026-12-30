@@ -35,11 +35,18 @@ export const schema = {
     target: "runtime-scenario",
   },
   relations: {
-    out: ["partOf", "triggers", "scenario-step-scenario"],
-    in: ["hasPart"],
-    endpoints: {
-      "scenario-step-scenario": [["scenario-step"], ["runtime-scenario"]],
-    },
+    exact: [
+      {
+        relation: "scenario-step-scenario",
+        to: "runtime-scenario",
+        labels: {
+          en: ["Runtime scenario", "Has step"],
+          ru: ["Сценарий выполнения", "Содержит шаг"],
+        },
+      },
+    ],
+    out: ["scenario-step-scenario"],
+    in: [],
   },
   presentation: {
     version: "1.0.0",
@@ -47,8 +54,6 @@ export const schema = {
     bodyFields: [{ field: "stepMessage", format: "plain" }],
   },
   grounding: {
-    blocks: [
-      { field: "stepMessage", kind: "field" },
-    ],
+    blocks: [{ field: "stepMessage", kind: "field" }],
   },
 } as const;

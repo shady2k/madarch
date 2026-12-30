@@ -59,13 +59,26 @@ export const schema = {
     target: "database",
   },
   relations: {
-    out: ["contains", "code.table-database", "code.references-table"],
-    in: ["partOf", "code.reads-table", "code.writes-table", "code.references-table"],
-    endpoints: {
-      "code.references-table": [["table"], ["table"]],
-      "code.reads-table": [["symbol"], ["table"]],
-      "code.writes-table": [["file", "symbol"], ["table"]],
-    },
+    exact: [
+      {
+        relation: "code.table-database",
+        to: "database",
+        labels: {
+          en: ["Table in database", "Has table"],
+          ru: ["Таблица в базе данных", "Содержит таблицу"],
+        },
+      },
+      {
+        relation: "code.references-table",
+        to: "table",
+        labels: {
+          en: ["References table", "Referenced by table"],
+          ru: ["Ссылается на таблицу", "Используется таблицей"],
+        },
+      },
+    ],
+    out: ["code.table-database", "code.references-table"],
+    in: ["code.reads-table", "code.writes-table", "code.references-table"],
   },
   presentation: {
     version: "1.0.0",

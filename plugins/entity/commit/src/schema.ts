@@ -52,12 +52,21 @@ export const schema = {
     requiredForFill: true,
   },
   relations: {
-    out: ["contains", "authoredBy", "commit", "code.commit-repository"],
-    in: ["deploysCommit", "contains", "partOf"],
+    exact: [
+      {
+        relation: "code.commit-repository",
+        to: "repository",
+        labels: {
+          en: ["Commit in repository", "Has commit"],
+          ru: ["Коммит в репозитории", "Содержит коммит"],
+        },
+      },
+    ],
+    out: ["authoredBy", "commit", "code.commit-repository"],
+    in: ["deploysCommit", "contains"],
     endpoints: {
       deploysCommit: [["deployment"], ["commit"]],
       authoredBy: [["commit"], ["account"]],
-      "code.commit-repository": [["commit"], ["repository"]],
     },
   },
 } as const;

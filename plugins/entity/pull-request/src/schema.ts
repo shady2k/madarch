@@ -57,11 +57,20 @@ export const schema = {
     target: "repository",
   },
   relations: {
+    exact: [
+      {
+        relation: "pr-repository",
+        to: "repository",
+        labels: {
+          en: ["Belongs to repository", "Has pull request"],
+          ru: ["Принадлежит репозиторию", "Содержит запрос на слияние"],
+        },
+      },
+    ],
     out: ["pr-repository", "implements", "contains", "documents"],
-    in: ["targets", "documents", "partOf"],
+    in: ["targets", "documents"],
     endpoints: {
       targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
-      "pr-repository": [["pull-request"], ["repository"]],
       implements: [["pull-request"], ["task"]],
       contains: [["pull-request"], ["commit"]],
     },
@@ -72,8 +81,6 @@ export const schema = {
     bodyFields: [{ field: "summary", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "summary", kind: "field" },
-    ],
+    blocks: [{ field: "summary", kind: "field" }],
   },
 } as const;

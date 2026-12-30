@@ -28,17 +28,45 @@ export const schema = {
     target: "state-machine",
   },
   relations: {
-    out: ["partOf", "triggers", "transition-machine", "transition-from", "transition-to", "transition-event"],
-    in: ["partOf"],
+    exact: [
+      {
+        relation: "transition-machine",
+        to: "state-machine",
+        labels: {
+          en: ["State machine", "Has transition"],
+          ru: ["Конечный автомат", "Содержит переход"],
+        },
+      },
+      {
+        relation: "transition-from",
+        to: "state",
+        labels: {
+          en: ["From state", "Outgoing transition"],
+          ru: ["Исходное состояние", "Исходящий переход"],
+        },
+      },
+      {
+        relation: "transition-to",
+        to: "state",
+        labels: {
+          en: ["To state", "Incoming transition"],
+          ru: ["Целевое состояние", "Входящий переход"],
+        },
+      },
+      {
+        relation: "transition-event",
+        to: "state-event",
+        labels: {
+          en: ["State event", "Triggers transition"],
+          ru: ["Событие перехода", "Вызывает переход"],
+        },
+      },
+    ],
+    out: ["transition-machine", "transition-from", "transition-to", "transition-event"],
+    in: [],
     required: {
       "transition-from": { target: "state", count: 1, targetOwnerRelation: "state-belongs-to-machine" },
       "transition-to": { target: "state", count: 1, targetOwnerRelation: "state-belongs-to-machine" },
-    },
-    endpoints: {
-      "transition-machine": [["transition"], ["state-machine"]],
-      "transition-from": [["transition"], ["state"]],
-      "transition-to": [["transition"], ["state"]],
-      "transition-event": [["transition"], ["state-event"]],
     },
   },
 } as const;
