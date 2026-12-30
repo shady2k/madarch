@@ -484,6 +484,22 @@ interface ViewportProps {
   readonly onSwitchEngine: (id: string) => void;
 }
 
+function FrameDiagramViewport(p: ViewportProps): ReactElement {
+  const relationGroups = p.activeEngine.relationGroups ?? [];
+  const hasGroups = relationGroups.length > 0;
+  if (hasGroups && p.activeEngine.replaceViewport) return <DiagramRelationGroups groups={relationGroups} />;
+  const ReadingContent = p.context.component<Ui.UiReadingContentProps>("ui.reading-content");
+  const displaySource = hasGroups ? (p.activeEngine.viewportSource ?? p.activeEngine.source) : p.activeEngine.source;
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className={zoomContentClass(p.zoomState.mode, p.zoomState.step, p.fullscreen)}>
+        <ReadingContent format={p.activeEngine.format} source={displaySource} onActivate={p.onActivate} />
+      </div>
+      {hasGroups ? <DiagramRelationGroups groups={relationGroups} /> : null}
+    </div>
+  );
+}
+
 function FrameViewport(p: ViewportProps): ReactElement {
   if (p.mode === "code") {
     return (
@@ -506,20 +522,7 @@ function FrameViewport(p: ViewportProps): ReactElement {
       />
     );
   }
-  const relationGroups = p.activeEngine.relationGroups ?? [];
-  const hasGroups = relationGroups.length > 0;
-  if (hasGroups && p.activeEngine.replaceViewport) {
-    return <DiagramRelationGroups groups={relationGroups} />;
-  }
-  const ReadingContent = p.context.component<Ui.UiReadingContentProps>("ui.reading-content");
-  return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <div className={zoomContentClass(p.zoomState.mode, p.zoomState.step, p.fullscreen)}>
-        <ReadingContent format={p.activeEngine.format} source={p.activeEngine.source} onActivate={p.onActivate} />
-      </div>
-      {hasGroups ? <DiagramRelationGroups groups={relationGroups} /> : null}
-    </div>
-  );
+  return <FrameDiagramViewport {...p} />;
 }
 
 function sourceFingerprint(source: string): string {

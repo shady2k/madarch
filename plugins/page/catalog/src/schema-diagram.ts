@@ -228,6 +228,22 @@ function buildRelationGroup(input: DiagramInput, list: readonly SchemaRelationLi
   };
 }
 
+function dagEdgeKey(id: string, target: string): string {
+  return JSON.stringify(["inverse", id, identifier(target, "related")]);
+}
+
+function filterDagCandidates(
+  externalLinks: readonly SchemaRelationLink[],
+  dagEdges: readonly DagEdgeEntry[],
+  includeDag: boolean,
+): readonly SchemaRelationLink[] {
+  if (!includeDag) return externalLinks;
+  const includedDag = new Set(dagEdges.map((edge) => dagEdgeKey(edge.id, edge.target)));
+  return externalLinks.filter(
+    (link) => !includedDag.has(JSON.stringify([link.direction, link.id, identifier(link.target, "related")])),
+  );
+}
+
 function partitionRelations(input: DiagramInput, includeDag: boolean): PartitionedRelations {
   const entity = identifier(input.prefix, "entity");
   const allLinks = relationTargets(input);
@@ -235,8 +251,7 @@ function partitionRelations(input: DiagramInput, includeDag: boolean): Partition
   const externalLinks = allLinks.filter((link) => !isSelfRelation(input.prefix, entity, link.target));
   const labels = new Map(input.relations.map((relation) => [relation.id, relation.label]));
   const dagEdges = includeDag ? collectDagEdges(input, labels) : [];
-  const includedDag = new Set(dagEdges.map((edge) => edge.id));
-  const candidateLinks = includeDag ? externalLinks.filter((link) => !includedDag.has(link.id)) : externalLinks;
+  const candidateLinks = filterDagCandidates(externalLinks, dagEdges, includeDag);
 
   const groupedKeys = new Set<string>();
   const groups: SchemaRelationGroup[] = [];
@@ -247,7 +262,8 @@ function partitionRelations(input: DiagramInput, includeDag: boolean): Partition
     groups.push(group);
   }
   const ungroupedLinks = candidateLinks.filter((link) => !groupedKeys.has(linkKey(link)));
-  const replaceViewport = groups.length > 0 && ungroupedLinks.length === 0 && dagEdges.length === 0;
+  const replaceViewport =
+    input.fields.length === 0 && groups.length > 0 && ungroupedLinks.length === 0 && dagEdges.length === 0;
   return { groups, ungroupedLinks, selfLinks, dagEdges, replaceViewport };
 }
 
@@ -256,18 +272,21 @@ function relationLines(
   partition: PartitionedRelations,
   targets: Map<string, string>,
   groupNodes: Map<string, string>,
+  includeGroups: boolean,
 ): readonly string[] {
   const dagLines = partition.dagEdges.map((edge) => {
     const targetId = identifier(edge.target, "related");
     targets.set(targetId, edge.target);
     return `  ${targetId} ${edge.style} ${entity} : "${edge.label}"`;
   });
-  const groupLines = partition.groups.map((group) => {
-    groupNodes.set(group.id, groupNodeLabel(group));
-    return group.direction === "inverse"
-      ? `  ${group.id} o|..o{ ${entity} : "${quote(group.relation)}"`
-      : `  ${entity} o|..o{ ${group.id} : "${quote(group.relation)}"`;
-  });
+  const groupLines = includeGroups
+    ? partition.groups.map((group) => {
+        groupNodes.set(group.id, groupNodeLabel(group));
+        return group.direction === "inverse"
+          ? `  ${group.id} o|..o{ ${entity} : "${quote(group.relation)}"`
+          : `  ${entity} o|..o{ ${group.id} : "${quote(group.relation)}"`;
+      })
+    : [];
   const otherLines = partition.ungroupedLinks.map((link) => {
     const id = identifier(link.target, "related");
     targets.set(id, link.target);
@@ -282,6 +301,7 @@ export interface DiagramInput {
   readonly prefix: string;
   readonly label: string;
   readonly typeLabels: ReadonlyMap<string, string>;
+  readonly typeFields?: ReadonlyMap<string, readonly FieldEntry[]>;
   readonly schema: Record<string, unknown>;
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
@@ -292,6 +312,7 @@ export interface DiagramEngineSource {
   readonly label: string;
   readonly format: "likec4" | "mermaid" | "archify";
   readonly source: string;
+  readonly viewportSource?: string;
   readonly notice?: string;
   readonly relationGroups?: readonly SchemaRelationGroup[];
   readonly replaceViewport?: boolean;
@@ -303,19 +324,32 @@ function targetLabel(input: DiagramInput, target: string): string | undefined {
   return kind === input.prefix ? input.label : (input.typeLabels.get(target) ?? input.typeLabels.get(kind));
 }
 
-function likeC4ModelLines(input: DiagramInput, entity: string, partition: PartitionedRelations): readonly string[] {
+function targetFields(input: DiagramInput, target: string): readonly FieldEntry[] {
+  return input.typeFields?.get(target) ?? input.typeFields?.get(kindName(target)) ?? [];
+}
+
+function likeC4ModelLines(
+  input: DiagramInput,
+  entity: string,
+  partition: PartitionedRelations,
+  includeGroups: boolean,
+): readonly string[] {
   const links = partition.ungroupedLinks;
   const targets = [...new Set(links.map((link) => link.target))];
-  const groupDecls = partition.groups.flatMap((group) => [
-    `  ${group.id} = entity ${JSON.stringify(groupNodeLabel(group))} {`,
-    `    description ${JSON.stringify(group.targets.map((item) => item.label).join(", "))}`,
-    "  }",
-  ]);
-  const groupEdges = partition.groups.map((group) =>
-    group.direction === "inverse"
-      ? `  ${group.id} -> ${entity} ${JSON.stringify(group.relation)}`
-      : `  ${entity} -> ${group.id} ${JSON.stringify(group.relation)}`,
-  );
+  const groupDecls = includeGroups
+    ? partition.groups.flatMap((group) => [
+        `  ${group.id} = entity ${JSON.stringify(groupNodeLabel(group))} {`,
+        `    description ${JSON.stringify(group.targets.map((item) => item.label).join(", "))}`,
+        "  }",
+      ])
+    : [];
+  const groupEdges = includeGroups
+    ? partition.groups.map((group) =>
+        group.direction === "inverse"
+          ? `  ${group.id} -> ${entity} ${JSON.stringify(group.relation)}`
+          : `  ${entity} -> ${group.id} ${JSON.stringify(group.relation)}`,
+      )
+    : [];
   const entityDecls = targets
     .filter((t) => identifier(t, "related") !== entity)
     .flatMap((target) => {
@@ -332,7 +366,7 @@ function likeC4ModelLines(input: DiagramInput, entity: string, partition: Partit
   return [...groupDecls, ...entityDecls, ...groupEdges, ...entityEdges];
 }
 
-function buildLikeC4Schema(input: DiagramInput, partition: PartitionedRelations): string {
+function buildLikeC4Schema(input: DiagramInput, partition: PartitionedRelations, includeGroups = true): string {
   const entity = identifier(input.prefix, "entity");
   const model = [
     `  ${entity} = entity ${JSON.stringify(input.label)}${input.fields.length ? " {" : ""}`,
@@ -342,7 +376,7 @@ function buildLikeC4Schema(input: DiagramInput, partition: PartitionedRelations)
           "  }",
         ]
       : []),
-    ...likeC4ModelLines(input, entity, partition),
+    ...likeC4ModelLines(input, entity, partition, includeGroups),
   ];
   return [
     "specification {",
@@ -423,17 +457,15 @@ interface ArchifyBuckets {
 }
 
 function fitsVerticalSide(need: number, targetCap: number, used: number, sideCap: number): boolean {
-  return need <= targetCap && used + need <= sideCap;
+  return need === 1 && need <= targetCap && used + need <= sideCap;
 }
 
 function distributeArchifyTargets(
   visible: readonly string[],
   counts: ReadonlyMap<string, number>,
+  targetFieldCounts: ReadonlyMap<string, number>,
   sideCap: number,
 ): ArchifyBuckets {
-  // Empty target nodes (0 attributes, height 56px) only fit 2 ports on a vertical side.
-  // Route targets with more parallel edges to top/bottom (240px wide, up to 15 ports).
-  const targetCap = archifyVerticalSideCapacity(0);
   const buckets: ArchifyBuckets = { right: [], left: [], top: [], bottom: [] };
   let rightPorts = 0;
   let leftPorts = 0;
@@ -441,6 +473,7 @@ function distributeArchifyTargets(
   let bottomPorts = 0;
   for (const target of visible) {
     const need = counts.get(target) ?? 1;
+    const targetCap = archifyVerticalSideCapacity(targetFieldCounts.get(target) ?? 0);
     if (rightPorts <= leftPorts && fitsVerticalSide(need, targetCap, rightPorts, sideCap)) {
       buckets.right.push(target);
       rightPorts += need;
@@ -485,13 +518,16 @@ function placeArchifyTargets(
     const label = extraLabels.get(target) ?? targetLabel(input, target);
     if (label === undefined) return;
     const width = archifyWidthForPorts(counts.get(target) ?? 1);
+    const attributes = extraLabels.has(target)
+      ? []
+      : targetFields(input, target).map((field) => ({ name: field.label, type: field.kind }));
     entities.push({
       id: identifier(target, "related"),
       label,
       row,
       col,
       ...(width === undefined ? {} : { width }),
-      attributes: [],
+      attributes,
     });
     sides.set(target, { fromSide, toSide });
   };
@@ -502,6 +538,12 @@ function placeArchifyTargets(
   return { entities, sides };
 }
 
+function countLinksByTarget(links: readonly ArchifyLink[]): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  for (const link of links) counts.set(link.target, (counts.get(link.target) ?? 0) + 1);
+  return counts;
+}
+
 function archifyErdLayout(
   input: DiagramInput,
   entity: string,
@@ -509,10 +551,19 @@ function archifyErdLayout(
   links: readonly ArchifyLink[],
   extraLabels: ReadonlyMap<string, string>,
 ) {
-  const visible = related.filter((target) => extraLabels.has(target) || targetLabel(input, target) !== undefined);
-  const counts = new Map<string, number>();
-  for (const link of links) counts.set(link.target, (counts.get(link.target) ?? 0) + 1);
-  const buckets = distributeArchifyTargets(visible, counts, archifyVerticalSideCapacity(input.fields.length));
+  const visible = [...new Set(related)].filter(
+    (target) => extraLabels.has(target) || targetLabel(input, target) !== undefined,
+  );
+  const counts = countLinksByTarget(links);
+  const targetFieldCounts = new Map(
+    visible.map((target) => [target, extraLabels.has(target) ? 0 : targetFields(input, target).length]),
+  );
+  const buckets = distributeArchifyTargets(
+    visible,
+    counts,
+    targetFieldCounts,
+    archifyVerticalSideCapacity(input.fields.length),
+  );
   const m = archifyGridMetrics(buckets);
   const placed = placeArchifyTargets(input, buckets, m, counts, extraLabels);
   const topPorts = buckets.top.reduce((sum, target) => sum + (counts.get(target) ?? 1), 0);
@@ -537,7 +588,7 @@ function archifyErdLayout(
 function bundleArchifyLinks(links: readonly ArchifyLink[]): readonly ArchifyLink[] {
   const grouped = new Map<string, { target: string; labels: Set<string>; direction?: RelationDirection }>();
   for (const link of links) {
-    const key = link.target;
+    const key = JSON.stringify([link.target, link.direction ?? "outgoing"]);
     const entry = grouped.get(key) ?? {
       target: link.target,
       labels: new Set<string>(),
@@ -559,18 +610,21 @@ function groupMeta(partition: PartitionedRelations) {
     : {};
 }
 
-function archifyErdEngine(input: DiagramInput, partition: PartitionedRelations): DiagramEngineSource {
-  const entity = identifier(input.prefix, "entity");
-  const extraLabels = new Map(partition.groups.map((group) => [group.id, groupNodeLabel(group)]));
-  const groupLinks: ArchifyLink[] = partition.groups.map((group) => ({
-    target: group.id,
-    label: group.relation,
-    direction: group.direction,
-  }));
-  const links = bundleArchifyLinks([...groupLinks, ...partition.ungroupedLinks]);
-  const related = links.map((link) => link.target);
-  const { entities, relationships } = archifyErdLayout(input, entity, related, links, extraLabels);
-  const source = JSON.stringify(
+function buildArchifySource(
+  input: DiagramInput,
+  entity: string,
+  links: readonly ArchifyLink[],
+  extraLabels: ReadonlyMap<string, string>,
+): string {
+  const bundled = bundleArchifyLinks(links);
+  const { entities, relationships } = archifyErdLayout(
+    input,
+    entity,
+    bundled.map((link) => link.target),
+    bundled,
+    extraLabels,
+  );
+  return JSON.stringify(
     {
       schema_version: 1,
       diagram_type: "erd",
@@ -582,34 +636,55 @@ function archifyErdEngine(input: DiagramInput, partition: PartitionedRelations):
     null,
     2,
   );
+}
+
+function archifyErdEngine(input: DiagramInput, partition: PartitionedRelations): DiagramEngineSource {
+  const entity = identifier(input.prefix, "entity");
+  const extraLabels = new Map(partition.groups.map((group) => [group.id, groupNodeLabel(group)]));
+  const groupLinks: ArchifyLink[] = partition.groups.map((group) => ({
+    target: group.id,
+    label: group.relation,
+    direction: group.direction,
+  }));
+  const source = buildArchifySource(input, entity, [...groupLinks, ...partition.ungroupedLinks], extraLabels);
+  const hasViewportOverride = partition.groups.length > 0 && !partition.replaceViewport;
+  const viewportSource = hasViewportOverride
+    ? buildArchifySource(input, entity, partition.ungroupedLinks, new Map())
+    : undefined;
   const notice = selfRelationNotice(input.label, partition.selfLinks);
   return {
     id: "archify",
     label: "Archify",
     format: "archify",
     source,
+    ...(viewportSource ? { viewportSource } : {}),
     ...(notice ? { notice } : {}),
     ...groupMeta(partition),
   };
 }
 
-function buildMermaidWithPartition(input: DiagramInput, partition: PartitionedRelations): string {
+function mermaidEntityLines(id: string, label: string, fields: readonly FieldEntry[]): readonly string[] {
+  const title = `  ${id}["${quote(label)}"]`;
+  if (fields.length === 0) return [title];
+  return [
+    `${title} {`,
+    ...fields.map((field) => `    \`${attributeText(field.kind)}\` \`${attributeText(field.label)}\``),
+    "  }",
+  ];
+}
+
+function buildMermaidWithPartition(input: DiagramInput, partition: PartitionedRelations, includeGroups = true): string {
   const entity = identifier(input.prefix, "entity");
-  const title = `  ${entity}["${quote(input.label)}"]`;
-  const lines = [HEADER, input.fields.length ? `${title} {` : title];
-  for (const field of input.fields) {
-    lines.push(`    \`${attributeText(field.kind)}\` \`${attributeText(field.label)}\``);
-  }
-  if (input.fields.length) lines.push("  }");
+  const lines = [HEADER, ...mermaidEntityLines(entity, input.label, input.fields)];
   const targets = new Map<string, string>();
   const groupNodes = new Map<string, string>();
-  const links = relationLines(entity, partition, targets, groupNodes);
+  const links = relationLines(entity, partition, targets, groupNodes, includeGroups);
   for (const [id, label] of groupNodes) {
     lines.push(`  ${id}["${quote(label)}"]`);
   }
   for (const [id, target] of targets) {
     const label = targetLabel(input, target);
-    if (id !== entity && label !== undefined) lines.push(`  ${id}["${quote(label)}"]`);
+    if (id !== entity && label !== undefined) lines.push(...mermaidEntityLines(id, label, targetFields(input, target)));
   }
   lines.push(...links);
   return lines.join("\n");
@@ -622,12 +697,15 @@ export function buildSchemaDiagram(input: DiagramInput): string {
 export function buildSchemaDiagramEngines(input: DiagramInput): readonly DiagramEngineSource[] {
   const plainPartition = partitionRelations(input, false);
   const mermaidPartition = partitionRelations(input, true);
+  const plainOverride = plainPartition.groups.length > 0 && !plainPartition.replaceViewport;
+  const mermaidOverride = mermaidPartition.groups.length > 0 && !mermaidPartition.replaceViewport;
   return [
     {
       id: "likec4",
       label: "LikeC4",
       format: "likec4",
       source: buildLikeC4Schema(input, plainPartition),
+      ...(plainOverride ? { viewportSource: buildLikeC4Schema(input, plainPartition, false) } : {}),
       ...groupMeta(plainPartition),
     },
     {
@@ -635,6 +713,7 @@ export function buildSchemaDiagramEngines(input: DiagramInput): readonly Diagram
       label: "Mermaid",
       format: "mermaid",
       source: buildMermaidWithPartition(input, mermaidPartition),
+      ...(mermaidOverride ? { viewportSource: buildMermaidWithPartition(input, mermaidPartition, false) } : {}),
       ...groupMeta(mermaidPartition),
     },
     archifyErdEngine(input, plainPartition),

@@ -248,6 +248,7 @@ export interface UiDiagramFrameProps {
     readonly label: string;
     readonly format: string;
     readonly source: string;
+    readonly viewportSource?: string;
     readonly disabled?: boolean;
     readonly notice?: string;
     readonly relationGroups?: readonly UiDiagramRelationGroup[];
