@@ -19,5 +19,12 @@
   "rel-refines:forward": "Уточняет",
   "rel-refines:inverse": "Уточняется",
   "space": "Сущности",
-  "title": "Риск"
+  "title": "Риск",
+  "field-identifier-purpose": "Уникальный код риска.",
+  "field-impact-purpose": "Тяжесть последствий при реализации риска.",
+  "field-likelihood-purpose": "Вероятность наступления риска.",
+  "field-mitigation-purpose": "План снижения или предотвращения риска.",
+  "field-status-purpose": "Текущий статус управления риском.",
+  "field-summary-purpose": "Краткое описание риска.",
+  "field-title-purpose": "Название риска."
 }

@@ -25,5 +25,9 @@
   "value-customer": "Клиент",
   "value-department": "Подразделение",
   "value-partner": "Партнёр",
-  "value-vendor": "Поставщик"
+  "value-vendor": "Поставщик",
+  "field-kind-purpose": "Тип организации (компания, подразделение, подрядчик).",
+  "field-name-purpose": "Название организации.",
+  "field-summary-purpose": "Краткое описание организации.",
+  "field-website-purpose": "Адрес сайта организации."
 }

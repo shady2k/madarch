@@ -206,6 +206,7 @@ function schemaDiagramMeta(
   prefix: string,
   label: string,
   typeLabels: ReadonlyMap<string, string>,
+  typeFields: ReadonlyMap<string, readonly FieldEntry[]>,
   schema: Record<string, unknown> | undefined,
   fields: readonly FieldEntry[],
   relations: readonly CatalogRelation[],
@@ -221,6 +222,7 @@ function schemaDiagramMeta(
     prefix,
     label,
     typeLabels,
+    typeFields,
     schema: {
       ...schema,
       ...(schema.directedRelations || directedRelations.inverse.length ? { directedRelations } : {}),
@@ -275,6 +277,34 @@ function buildRelationTypeIndex(
   };
 }
 
+const EXTRA_RELATED_FIELDS_LIMIT = 4;
+
+export function compactRelatedFields(fields: readonly FieldEntry[]): readonly FieldEntry[] {
+  const isTechnical = (field: FieldEntry) => field.rules?.includes(t("rule-technical")) === true;
+  const isKey = (field: FieldEntry) => field.rules?.includes(t("rule-key")) === true;
+  const keys = fields.filter((field) => isKey(field));
+  const extra = [
+    ...fields.filter((field) => !isKey(field) && !isTechnical(field)),
+    ...fields.filter((field) => !isKey(field) && isTechnical(field)),
+  ].slice(0, EXTRA_RELATED_FIELDS_LIMIT);
+  return [...keys, ...extra];
+}
+
+function buildTypeFieldsIndex(
+  ops: readonly OpDesc[],
+  schemas: readonly (Record<string, unknown> | undefined)[],
+): ReadonlyMap<string, readonly FieldEntry[]> {
+  const map = new Map<string, readonly FieldEntry[]>();
+  for (let i = 0; i < ops.length; i += 1) {
+    const op = ops[i];
+    const schema = schemas[i];
+    if (!op || !schema) continue;
+    const prefix = op.name.slice(0, -5);
+    map.set(prefix, compactRelatedFields(parseFields(schema, op)));
+  }
+  return map;
+}
+
 function toEntry(
   op: OpDesc,
   count: number | undefined,
@@ -283,6 +313,7 @@ function toEntry(
   sources: ReadonlyMap<string, Presentation | undefined>,
   queryHref: string | undefined,
   typeIndex: RelationTypeIndex,
+  typeFields: ReadonlyMap<string, readonly FieldEntry[]>,
   relationIndex: ReturnType<typeof indexCatalogEndpoints>,
 ): CatalogEntry {
   const prefix = op.name.slice(0, -5);
@@ -306,7 +337,7 @@ function toEntry(
     fields,
     relations,
     endpoints,
-    ...schemaDiagramMeta(prefix, label, typeIndex.labels, schema, fields, relations, relationIndex),
+    ...schemaDiagramMeta(prefix, label, typeIndex.labels, typeFields, schema, fields, relations, relationIndex),
   };
 }
 
@@ -337,6 +368,7 @@ function diagramRelationLabel(
 }
 
 function indexCatalogEndpoints(
+  active: ReadonlySet<string>,
   schemas: readonly (Record<string, unknown> | undefined)[],
   sources: ReadonlyMap<string, Presentation | undefined>,
   preset: Presentation | undefined,
@@ -349,7 +381,7 @@ function indexCatalogEndpoints(
     if (!directed) continue;
     for (const side of ["outgoing", "inverse"] as const) {
       const edges = directed[side];
-      if (Array.isArray(edges)) indexDirectedEdges(edges as unknown[], outgoing, inverse);
+      if (Array.isArray(edges)) indexDirectedEdges(edges as unknown[], active, outgoing, inverse);
     }
   }
   return { outgoing, inverse, labels: indexDiagramLabels([...outgoing.values()].flat(), sources, preset) };
@@ -373,12 +405,14 @@ function indexDiagramLabels(
 
 function indexDirectedEdges(
   edges: readonly unknown[],
+  active: ReadonlySet<string>,
   outgoing: Map<string, Record<string, unknown>[]>,
   inverse: Map<string, Record<string, unknown>[]>,
 ): void {
   for (const raw of edges) {
     const edge = record(raw);
     if (!edge || typeof edge.from !== "string" || typeof edge.to !== "string") continue;
+    if (!active.has(edge.from) || !active.has(edge.to)) continue;
     appendDirectedEdge(outgoing, edge.from, edge);
     appendDirectedEdge(inverse, edge.to, edge);
   }
@@ -390,7 +424,11 @@ function appendDirectedEdge(
   edge: Record<string, unknown>,
 ): void {
   const edges = index.get(prefix) ?? [];
-  edges.push(edge);
+  const duplicate = edges.findIndex(
+    ({ from, relation, to }) => from === edge.from && relation === edge.relation && to === edge.to,
+  );
+  if (duplicate < 0) edges.push(edge);
+  else if (edge.labels && !edges[duplicate]?.labels) edges[duplicate] = { ...edges[duplicate], labels: edge.labels };
   index.set(prefix, edges);
 }
 
@@ -410,7 +448,13 @@ export async function loadCatalogEntries(
     Promise.all(ops.map((op) => fetchSchema(context, op))),
   ]);
   const typeIndex = buildRelationTypeIndex(ops, schemas, extraTypeLabels);
-  const relationIndex = indexCatalogEndpoints(schemas, sources, config.presentation);
+  const typeFields = buildTypeFieldsIndex(ops, schemas);
+  const relationIndex = indexCatalogEndpoints(
+    new Set(ops.map(({ owner }) => owner)),
+    schemas,
+    sources,
+    config.presentation,
+  );
   const items = ops.map((op, index) =>
     toEntry(
       op,
@@ -420,6 +464,7 @@ export async function loadCatalogEntries(
       sources,
       queryHrefs.get(op.name),
       typeIndex,
+      typeFields,
       relationIndex,
     ),
   );

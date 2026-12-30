@@ -16,5 +16,9 @@
   "rel-relatesTo:forward": "Relates to",
   "rel-relatesTo:inverse": "Related from",
   "space": "Entities",
-  "title": "Persona"
+  "title": "Persona",
+  "field-goals-purpose": "Key outcomes the persona wants to achieve.",
+  "field-name-purpose": "Name of the user persona.",
+  "field-pains-purpose": "Frustrations and obstacles the persona faces.",
+  "field-summary-purpose": "Brief profile overview of the persona."
 }

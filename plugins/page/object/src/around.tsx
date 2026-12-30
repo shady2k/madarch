@@ -15,7 +15,7 @@ import {
   type UiPresentation,
   type UiRelationSourceMap,
 } from "@madarch/contract-ui";
-import { buildAroundDiagramEngines, type AroundDiagramGroup } from "./around-diagram.ts";
+import { aroundDiagramTargets, buildAroundDiagramEngines, type AroundDiagramGroup } from "./around-diagram.ts";
 import { relationLabel, t } from "./messages.ts";
 
 type UiObjectRelation = UiObjectModel["relations"][number];
@@ -30,6 +30,7 @@ interface RelationGroup {
   readonly diagramRelationLabel: string;
   readonly entityKind: string;
   readonly label: string;
+  readonly displayLabel: string;
   readonly items: readonly UiObjectRelation[];
 }
 
@@ -38,13 +39,18 @@ function collectionLabel(context: UiComponentContext, entityKind: string): strin
   return op?.collection?.label;
 }
 
+type RelationBucket = Omit<RelationGroup, "id" | "displayLabel"> & {
+  readonly seenTargets: Set<string>;
+  readonly items: UiObjectRelation[];
+};
+
 function createRelationGroup(
   context: UiComponentContext,
   rel: UiObjectRelation,
   sources: UiRelationSourceMap,
   preset: UiPresentation | undefined,
   owner?: string,
-): Omit<RelationGroup, "id"> & { items: UiObjectRelation[] } {
+): RelationBucket {
   const direction = rel.direction === "out" ? "forward" : "inverse";
   const relationTitle = relationLabel(rel.key, direction, sources, preset, owner);
   const diagramRelationLabel =
@@ -56,8 +62,30 @@ function createRelationGroup(
     diagramRelationLabel,
     entityKind: rel.target.entityKind,
     label: collectionLabel(context, rel.target.entityKind) ?? relationTitle,
+    seenTargets: new Set(),
     items: [],
   };
+}
+
+function finalizeRelationGroups(map: ReadonlyMap<string, RelationBucket>): readonly RelationGroup[] {
+  const labelCounts = new Map<string, number>();
+  for (const g of map.values()) labelCounts.set(g.label, (labelCounts.get(g.label) ?? 0) + 1);
+  return [...map.entries()]
+    .map(([id, g]) => ({
+      id,
+      direction: g.direction,
+      relationKey: g.relationKey,
+      relationLabel: g.relationLabel,
+      diagramRelationLabel: g.diagramRelationLabel,
+      entityKind: g.entityKind,
+      label: g.label,
+      items: g.items,
+      displayLabel:
+        (labelCounts.get(g.label) ?? 0) > 1 && g.relationLabel !== g.label
+          ? `${g.label} (${g.relationLabel})`
+          : g.label,
+    }))
+    .sort((a, b) => b.items.length - a.items.length || a.displayLabel.localeCompare(b.displayLabel));
 }
 
 function groupRelations(
@@ -66,7 +94,7 @@ function groupRelations(
   sources: UiRelationSourceMap,
   preset: UiPresentation | undefined,
 ): readonly RelationGroup[] {
-  const map = new Map<string, Omit<RelationGroup, "id"> & { items: UiObjectRelation[] }>();
+  const map = new Map<string, RelationBucket>();
   for (const rel of model.relations) {
     const id = `${rel.direction}:${rel.key}:${rel.target.entityKind}`;
     let group = map.get(id);
@@ -74,13 +102,13 @@ function groupRelations(
       group = createRelationGroup(context, rel, sources, preset, model.owner);
       map.set(id, group);
     }
-    group.items.push(rel);
+    if (!group.seenTargets.has(rel.target.id)) {
+      group.seenTargets.add(rel.target.id);
+      group.items.push(rel);
+    }
   }
-  return [...map.entries()]
-    .map(([id, g]) => ({ id, ...g }))
-    .sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label));
+  return finalizeRelationGroups(map);
 }
-
 export function groupListHref(
   context: UiComponentContext,
   queryHrefs: ReadonlyMap<string, string>,
@@ -106,17 +134,13 @@ function AroundGroupRow({
   readonly group: RelationGroup;
   readonly listHref?: string;
 }): ReactElement {
-  const heading = `${group.label} · ${new Intl.NumberFormat().format(group.items.length)}`;
+  const heading = `${group.displayLabel} · ${new Intl.NumberFormat().format(group.items.length)}`;
   const collection = context.operations.find((op) => op.entityKind === group.entityKind && op.collection)?.collection;
+  const badge = group.displayLabel !== group.label ? group.displayLabel : (collection?.idPrefix ?? collection?.label);
   const list = listHref ? { href: listHref, label: heading } : undefined;
   return (
     <div data-around-group={group.id} data-around-count={String(group.items.length)}>
-      <AroundGroupItems
-        context={context}
-        items={group.items}
-        badge={collection?.idPrefix ?? collection?.label}
-        list={list}
-      />
+      <AroundGroupItems context={context} items={group.items} badge={badge} list={list} />
     </div>
   );
 }
@@ -261,6 +285,10 @@ function AroundDiagram({
     () => buildAroundDiagramEngines(title, diagramTitle, groups.map(toAroundDiagramGroup)),
     [title, diagramTitle, groups],
   );
+  const targets = aroundDiagramTargets(groups.map(toAroundDiagramGroup));
+  const relations = new Map(
+    groups.flatMap((group) => group.items.map((rel) => [targetKeyOf(rel), rel.target] as const)),
+  );
   const mermaidSource = engines.find((engine) => engine.id === "mermaid")?.source ?? "";
   return (
     <div className="min-w-0" data-around-diagram="1" tabIndex={-1}>
@@ -271,6 +299,10 @@ function AroundDiagram({
         source={mermaidSource}
         engines={engines}
         defaultEngine="mermaid"
+        onActivate={({ type, id }) => {
+          const ref = relations.get(targets.get(id) ?? "");
+          if (type === "node" && ref) window.location.assign(targetHref({ kind: "object", ref }));
+        }}
         hideTitle
       />
     </div>

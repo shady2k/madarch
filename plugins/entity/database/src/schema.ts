@@ -18,6 +18,7 @@ export const schema = {
     },
     migrations: {
       type: "text",
+      sourceFile: "comma-list",
     },
     dbms: {
       type: "text",
@@ -25,6 +26,7 @@ export const schema = {
     },
     path: {
       type: "path",
+      sourceFile: "single",
       nullable: true,
     },
   },
@@ -42,5 +44,5 @@ export const schema = {
     in: ["dependsOn", "partOf", "code.table-database"],
     keyOnly: ["code.table-database"],
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true, bodyFields: [{ field: "erDiagram", format: "mermaid" }] },
+  presentation: { version: "1.0.0", acceptsBlocks: true, bodyFields: [{ field: "erDiagram", format: "erd" }] },
 } as const;

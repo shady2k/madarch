@@ -16,5 +16,7 @@
   "rel-triggers:forward": "Triggers",
   "rel-triggers:inverse": "Triggered by",
   "space": "Entities",
-  "title": "Transition"
+  "title": "Transition",
+  "field-guard-purpose": "Condition required for the transition to fire.",
+  "field-name-purpose": "Name of the state transition."
 }

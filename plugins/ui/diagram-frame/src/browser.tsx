@@ -13,6 +13,7 @@ import {
   type DiagramEngineOption,
   type DiagramMode,
 } from "./controls.tsx";
+import { DiagramRelationGroups } from "./relation-group.tsx";
 import { t } from "./messages.ts";
 
 type ZoomState = { readonly mode: "actual" | "fit"; readonly step: number };
@@ -372,21 +373,23 @@ function EngineAndModeSwitches(p: {
 
 function MobileZoom({ context, state }: Pick<FrameHeaderProps, "context" | "state">): ReactElement {
   const Button = context.component<Ui.UiButtonProps>("ui.button");
-  const Icon = context.hasReactComponent?.("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
   const actual = state.zoomState.mode === "actual";
+  const text = actual ? t("fit") : t("actual-size-short");
   const label = actual ? t("fit") : t("actual-size");
   return (
     <Button
-      variant="ghost"
+      variant={actual ? "outline" : "ghost"}
       size="sm"
-      className="shrink-0 px-1 sm:hidden"
+      className="shrink-0 px-1.5 text-meta tabular-nums sm:hidden"
       aria-label={label}
+      aria-pressed={actual}
       title={label}
+      data-testid="diagram-mobile-zoom"
       onClick={() => {
         state.setZoomState(actual ? INITIAL : ACTUAL_NORMAL);
       }}
     >
-      {Icon ? <Icon name="search" size={14} /> : <span className="text-meta">{label}</span>}
+      <span>{text}</span>
     </Button>
   );
 }
@@ -534,6 +537,22 @@ interface ViewportProps {
   readonly onSwitchEngine: (id: string) => void;
 }
 
+function FrameDiagramViewport(p: ViewportProps): ReactElement {
+  const relationGroups = p.activeEngine.relationGroups ?? [];
+  const hasGroups = relationGroups.length > 0;
+  if (hasGroups && p.activeEngine.replaceViewport) return <DiagramRelationGroups groups={relationGroups} />;
+  const ReadingContent = p.context.component<Ui.UiReadingContentProps>("ui.reading-content");
+  const displaySource = hasGroups ? (p.activeEngine.viewportSource ?? p.activeEngine.source) : p.activeEngine.source;
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className={zoomContentClass(p.zoomState.mode, p.zoomState.step, p.fullscreen)}>
+        <ReadingContent format={p.activeEngine.format} source={displaySource} onActivate={p.onActivate} />
+      </div>
+      {hasGroups ? <DiagramRelationGroups groups={relationGroups} /> : null}
+    </div>
+  );
+}
+
 function FrameViewport(p: ViewportProps): ReactElement {
   if (p.mode === "code") {
     return (
@@ -556,12 +575,7 @@ function FrameViewport(p: ViewportProps): ReactElement {
       />
     );
   }
-  const ReadingContent = p.context.component<Ui.UiReadingContentProps>("ui.reading-content");
-  return (
-    <div className={zoomContentClass(p.zoomState.mode, p.zoomState.step, p.fullscreen)}>
-      <ReadingContent format={p.activeEngine.format} source={p.activeEngine.source} onActivate={p.onActivate} />
-    </div>
-  );
+  return <FrameDiagramViewport {...p} />;
 }
 
 function sourceFingerprint(source: string): string {
@@ -733,6 +747,30 @@ function EngineNotice({
   );
 }
 
+function isRelationOnlyViewport(engine: DiagramEngineOption): boolean {
+  return engine.replaceViewport === true && (engine.relationGroups?.length ?? 0) > 0;
+}
+
+function FrameViewportContainer(p: {
+  readonly boxRef: RefObject<HTMLDivElement | null>;
+  readonly renderKey: string;
+  readonly boxClass: string;
+  readonly replaceViewport: boolean;
+  readonly zoomMode: ZoomState["mode"];
+  readonly viewport: ReactElement;
+}): ReactElement {
+  return (
+    <div
+      key={p.renderKey}
+      ref={p.boxRef}
+      className={cn(p.boxClass, p.replaceViewport && "type-fan-viewport")}
+      data-diagram-mode={p.zoomMode}
+    >
+      {p.viewport}
+    </div>
+  );
+}
+
 function FrameBody(p: {
   readonly context: Ui.UiComponentContext;
   readonly props: Ui.UiDiagramFrameProps;
@@ -742,7 +780,8 @@ function FrameBody(p: {
   const { context, props, allowFullscreen, fullscreen = false } = p;
   const boxRef = useRef<HTMLDivElement | null>(null);
   const s = useFrameState(props);
-  const showZoom = s.mode !== "code" && s.activeError === undefined;
+  const replaceViewport = isRelationOnlyViewport(s.activeEngine);
+  const showZoom = s.mode !== "code" && s.activeError === undefined && !replaceViewport;
   useRenderError(boxRef, s.renderKey, showZoom, (detail) => {
     s.setRenderError(detail ?? "");
   });
@@ -753,19 +792,12 @@ function FrameBody(p: {
   const boxClass = cn("dg-zoom-box overflow-auto p-3", fullscreen ? "max-h-[calc(100dvh-10rem)]" : "max-h-[72vh]");
   return (
     <div className="dg-frame-container min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">
-      <FrameHeader
-        context={context}
-        props={props}
-        state={s}
-        boxRef={boxRef}
-        showZoom={showZoom}
-        allowFullscreen={allowFullscreen}
-      />
+      <FrameHeader {...{ context, props, state: s, boxRef, showZoom, allowFullscreen }} />
       {s.activeEngine.notice ? <EngineNotice context={context} notice={s.activeEngine.notice} /> : null}
-      {showZoom ? (
-        <div key={s.renderKey} ref={boxRef} className={boxClass} data-diagram-mode={s.zoomState.mode}>
-          {viewport}
-        </div>
+      {showZoom || replaceViewport ? (
+        <FrameViewportContainer
+          {...{ boxRef, renderKey: s.renderKey, boxClass, replaceViewport, zoomMode: s.zoomState.mode, viewport }}
+        />
       ) : (
         viewport
       )}

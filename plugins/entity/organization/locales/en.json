@@ -25,5 +25,9 @@
   "value-customer": "Customer",
   "value-department": "Department",
   "value-partner": "Partner",
-  "value-vendor": "Vendor"
+  "value-vendor": "Vendor",
+  "field-kind-purpose": "Organization type such as company, group, or vendor.",
+  "field-name-purpose": "Official or display name of the organization.",
+  "field-summary-purpose": "Brief description of the organization.",
+  "field-website-purpose": "Public website URL of the organization."
 }

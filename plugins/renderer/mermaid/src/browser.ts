@@ -1,4 +1,5 @@
 import type { RenderInput } from "@madarch/contract-renderer";
+import { erdMermaid } from "./erd.ts";
 import { bindDiagram } from "./bindings.ts";
 import { sequenceMermaid } from "./sequence.ts";
 import DOMPurify from "dompurify";
@@ -14,8 +15,9 @@ const INIT = {
   securityLevel: "strict",
   htmlLabels: false,
   suppressErrorRendering: true,
-  flowchart: { wrappingWidth: 260 },
-  er: { minEntityWidth: 140 },
+  flowchart: { wrappingWidth: 200 },
+  er: { minEntityWidth: 140, fontSize: 13 },
+  themeVariables: { fontSize: "14px" },
 } as const;
 const el = (t: "pre" | "summary" | "p", c: string) => Object.assign(document.createElement(t), { textContent: c });
 function applyNaturalSize(safe: DocumentFragment): void {
@@ -56,11 +58,21 @@ function bindInteractiveSvgElement(
   };
 }
 
-function bindGraphElements(safe: DocumentFragment, onActivate: NonNullable<UiRenderOptions["onActivate"]>): void {
+function bindGraphNodes(safe: DocumentFragment, onActivate: NonNullable<UiRenderOptions["onActivate"]>): void {
   for (const node of safe.querySelectorAll<SVGElement>("g.node[id]")) {
     const rawId = node.getAttribute("id");
-    if (rawId) bindInteractiveSvgElement(node, "node", extractFlowchartId(rawId), onActivate);
+    if (rawId)
+      bindInteractiveSvgElement(
+        node,
+        "node",
+        node.getAttribute("data-diagram-id") ?? extractFlowchartId(rawId),
+        onActivate,
+      );
   }
+}
+
+function bindGraphElements(safe: DocumentFragment, onActivate: NonNullable<UiRenderOptions["onActivate"]>): void {
+  bindGraphNodes(safe, onActivate);
   for (const cluster of safe.querySelectorAll<SVGElement>("g.cluster[id]")) {
     const rawId = cluster.getAttribute("id");
     if (rawId) bindInteractiveSvgElement(cluster, "group", extractFlowchartId(rawId), onActivate);
@@ -124,9 +136,14 @@ async function drawDiagram(
 export default ((format, source, _dispatch, options) => {
   const sequence = format === "mermaid-sequence" ? (JSON.parse(source) as RenderInput["sequence"]) : undefined;
   const node = Object.assign(document.createElement("div"), { className: "diagram diagram-mermaid-browser" });
-  const code = sequence ? sequenceMermaid(sequence) : source;
+  const erd = format === "mermaid-erd" ? (JSON.parse(source) as RenderInput["erd"]) : undefined;
+  const code = sequence ? sequenceMermaid(sequence) : erd ? erdMermaid(erd) : source;
   node.append(el("pre", code));
-  const input = sequence ? { format: "mermaid" as const, sequence } : { format: "mermaid" as const, source };
-  void drawDiagram(node, code, input, sequence ? options : undefined);
+  const input = sequence
+    ? { format: "mermaid" as const, sequence }
+    : erd
+      ? { format: "mermaid" as const, erd }
+      : { format: "mermaid" as const, source };
+  void drawDiagram(node, code, input, options);
   return node;
 }) satisfies UiSlots["renderer"];

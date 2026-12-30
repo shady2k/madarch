@@ -27,8 +27,8 @@ import {
   type TableRowActions,
 } from "./table-config.ts";
 
-export function renderInlineText(context: UiComponentContext, value: string): ReactNode {
-  if (!context.hasReactComponent?.("ui.inline-content")) return value;
+export function renderInlineText(context: UiComponentContext, value: ReactNode): ReactNode {
+  if (typeof value !== "string" || !context.hasReactComponent?.("ui.inline-content")) return value;
   const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
   return <InlineContent source={value} className="[font-size:inherit] [line-height:inherit] [color:inherit]" />;
 }
@@ -180,10 +180,12 @@ export function renderBadgeOrText(
     const value = displayValue(context, operation, column, label);
     const glyph = variant === "attention" ? "!" : variant === "code" ? "✓" : variant === "key" ? "◐" : "?";
     return (
-      <Badge variant={variant} status>
+      <Badge variant={variant} status wrap>
         {presentation.statusIcons ? (
           <>
-            <span aria-hidden="true">{glyph}</span>
+            <span aria-hidden="true" className="shrink-0">
+              {glyph}
+            </span>
             <span className={presentation.showStatusLabels ? "ml-1" : "sr-only"}>{value}</span>
           </>
         ) : (
@@ -370,7 +372,7 @@ function MobileSubtitle({
   text,
 }: {
   readonly context: UiComponentContext;
-  readonly text?: string;
+  readonly text?: UiCollectionRowControls["subtitle"];
 }): ReactElement | null {
   return text ? <p className="m-0 break-words text-meta text-secondary">{renderInlineText(context, text)}</p> : null;
 }

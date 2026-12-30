@@ -23,5 +23,14 @@
   "rel-targets:forward": "Targets",
   "rel-targets:inverse": "Has review finding",
   "space": "Entities",
-  "title": "Pull request"
+  "title": "Pull request",
+  "field-draft-purpose": "Whether the pull request is still a draft.",
+  "field-identifier-purpose": "Unique code of the pull request record.",
+  "field-number-purpose": "Numeric PR identifier in the repository host.",
+  "field-sourceBranch-purpose": "Branch containing the proposed changes.",
+  "field-status-purpose": "Current review and merge status.",
+  "field-summary-purpose": "Brief summary of changes introduced by the PR.",
+  "field-targetBranch-purpose": "Destination branch to merge into.",
+  "field-title-purpose": "Short title of the pull request.",
+  "field-url-purpose": "Direct web URL to the pull request."
 }

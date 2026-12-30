@@ -6,6 +6,12 @@ export interface GroundableBlockRule {
   readonly required?: true;
 }
 
+export interface GroundingContextStep {
+  readonly relation: string;
+  readonly target: string;
+  readonly incoming?: true;
+}
+
 export interface GroundedRelationRule {
   readonly relation: string;
   readonly targets: readonly string[];
@@ -14,6 +20,7 @@ export interface GroundedRelationRule {
   readonly incoming?: true;
   readonly parent?: true;
   readonly requirePublished?: true;
+  readonly targetContext?: Readonly<Record<string, readonly GroundingContextStep[]>>;
   readonly requiredFor: readonly ("active" | "fill")[];
 }
 
@@ -89,7 +96,7 @@ export function checkGroundingPolicy(s: GroundableSchema): void {
 function activeRelationRules(rules: readonly GroundedRelationRule[], active: boolean, fill: boolean) {
   return rules
     .filter((r) => (active && r.requiredFor.includes("active")) || (fill && r.requiredFor.includes("fill")))
-    .map(({ relation, targets, count, minCount, incoming, parent, requirePublished }) => ({
+    .map(({ relation, targets, count, minCount, incoming, parent, requirePublished, targetContext }) => ({
       relation,
       targets,
       count,
@@ -97,6 +104,7 @@ function activeRelationRules(rules: readonly GroundedRelationRule[], active: boo
       ...(incoming ? { incoming: true } : {}),
       ...(parent ? { parent: true } : {}),
       ...(requirePublished ? { requirePublished: true } : {}),
+      ...(targetContext ? { targetContext } : {}),
     }));
 }
 

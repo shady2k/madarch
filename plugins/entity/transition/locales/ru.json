@@ -16,5 +16,7 @@
   "rel-triggers:forward": "Вызывает",
   "rel-triggers:inverse": "Вызывается",
   "space": "Сущности",
-  "title": "Переход"
+  "title": "Переход",
+  "field-guard-purpose": "Условие, разрешающее переход.",
+  "field-name-purpose": "Название перехода между состояниями."
 }

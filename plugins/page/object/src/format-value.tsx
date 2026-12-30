@@ -8,9 +8,12 @@ import {
   type UiComponentContext,
   type UiInlineContentProps,
   type UiRenderOptions,
+  type UiObjectModel,
   type UiInlineMention,
   type UiDefinitionListProps,
+  type UiDiagramFrameProps,
   type UiStackProps,
+  type UiTableLayoutProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { readableRelationTarget } from "./relations.ts";
@@ -39,7 +42,9 @@ const inlineMentionProps = (
 });
 
 const canUseReadingContent = (context: UiComponentContext, format: string, hasMentions: boolean): boolean =>
-  !hasMentions && context.rendererFormats?.has(format) !== false && Boolean(context.hasReactComponent?.("ui.reading-content"));
+  !hasMentions &&
+  context.rendererFormats?.has(format) !== false &&
+  Boolean(context.hasReactComponent?.("ui.reading-content"));
 
 const activationProps = (onActivate?: UiRenderOptions["onActivate"], activeFragmentId?: string) => ({
   ...(onActivate ? { onActivate } : {}),
@@ -471,14 +476,95 @@ function recordRows(value: JsonValue, columnLabel?: (key: string) => string): Re
       : [],
   );
 }
+function relatedHref(value: string, object: RecordLinks | undefined, qualified: boolean): string | undefined {
+  if (!object || !value) return undefined;
+  if (value === object.title && !qualified) return targetHref({ kind: "object", ref: object.ref });
+  const matches = object.relations.filter(
+    ({ label }) => label && (qualified ? value.startsWith(`${label}.`) : value === label),
+  );
+  const refs = new Map(matches.map(({ target }) => [JSON.stringify(target), target]));
+  const ref = refs.size === 1 ? refs.values().next().value : undefined;
+  return ref ? targetHref({ kind: "object", ref }) : undefined;
+}
+
+function recordReferenceHref(value: string, object: RecordLinks | undefined, key: string | undefined) {
+  if (!object || !key) return undefined;
+  return relatedHref(
+    value,
+    {
+      ...object,
+      relations: object.relations.filter((relation) => relation.key === key && relation.direction === "out"),
+    },
+    true,
+  );
+}
+
+function linkedRecordCells(
+  cells: Record<string, string>,
+  object: RecordLinks | undefined,
+  references?: Readonly<Record<string, string>>,
+) {
+  return Object.fromEntries(
+    Object.entries(cells).map(([id, value]) => {
+      const relation = references?.[id];
+      const href = recordReferenceHref(value, object, relation);
+      return [
+        id,
+        href ? (
+          <a href={href} className="underline">
+            {value}
+          </a>
+        ) : (
+          value
+        ),
+      ];
+    }),
+  );
+}
+
+type RecordLinks = Pick<UiObjectModel, "relations" | "ref" | "title">;
+
+function renderRecordTable(
+  context: UiComponentContext,
+  rows: readonly Record<string, string>[],
+  options: {
+    readonly title: string | undefined;
+    readonly columnLabel: ((key: string) => string) | undefined;
+    readonly titleAction: ReactNode;
+    readonly object: RecordLinks | undefined;
+    readonly references: Readonly<Record<string, string>> | undefined;
+  },
+) {
+  const { title, columnLabel, titleAction, object, references } = options;
+  const Table = context.component<UiTableLayoutProps>("ui.table");
+  const ids = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+  return withSectionTitle(
+    context,
+    <Table
+      layout={{
+        responsive: "scroll",
+        columns: ids.map((id) => ({ id, label: columnLabel?.(id) ?? id, cellClass: "px-3 py-2 align-top" })),
+        rows: rows.map((cells, index) => ({ id: String(index), cells: linkedRecordCells(cells, object, references) })),
+      }}
+    />,
+    title,
+    titleAction,
+  );
+}
+
 export function renderRecordList(
   context: UiComponentContext,
   value: JsonValue,
   title?: string,
   columnLabel?: (key: string) => string,
   titleAction?: ReactNode,
+  object?: RecordLinks,
+  references?: Readonly<Record<string, string>>,
 ): ReactElement {
   const rows = recordRows(value, columnLabel);
+  if (Array.isArray(value) && context.hasReactComponent?.("ui.table") === true) {
+    return renderRecordTable(context, rows, { title, columnLabel, titleAction, object, references });
+  }
   const DefinitionList = context.component<UiDefinitionListProps>("ui.definition-list");
   const Stack = context.hasReactComponent?.("ui.stack") ? context.component<UiStackProps>("ui.stack") : undefined;
   const body = rows.map((row, index) => (
@@ -502,6 +588,7 @@ const isRecordList = (format: string, value: JsonValue, context: UiComponentCont
   (format === "record-list" || (format !== "label-list" && format !== "step-list" && isRecordValue(value)));
 
 interface FormatValueProps {
+  readonly recordReferences?: Readonly<Record<string, string>> | undefined;
   readonly context: UiComponentContext;
   readonly format: string;
   readonly value: JsonValue;
@@ -518,6 +605,7 @@ interface FormatValueProps {
   readonly stepMentions?: ((stepId: string) => readonly UiInlineMention[]) | undefined;
   readonly onActivate?: UiRenderOptions["onActivate"];
   readonly activeFragmentId?: string | undefined;
+  readonly object?: RecordLinks | undefined;
   readonly onMissingComponent?: (reason: string) => void;
 }
 
@@ -541,16 +629,51 @@ function renderCodeValue(
   );
 }
 
+function renderErdFrame(p: FormatValueProps, source: string): ReactElement {
+  if (!source.startsWith("{")) return renderEmbeddedValue(p.context, "mermaid", source, p.title, p.strict);
+  const Frame = p.context.component<UiDiagramFrameProps>("ui.diagram-frame");
+  const engines = [
+    { id: "mermaid", label: "Mermaid", format: "mermaid-erd", source },
+    { id: "archify", label: "Archify", format: "archify-erd", source },
+  ];
+  const doc = JSON.parse(source) as { entities?: { id: string; label: string }[] };
+  const links = new Map(doc.entities?.map(({ id, label }) => [id, relatedHref(label, p.object, false)]));
+  return (
+    <Frame
+      title={p.title ?? t("body")}
+      format="mermaid-erd"
+      source={source}
+      engines={engines}
+      onActivate={({ type, id }) => {
+        const href = links.get(id);
+        if (type === "node" && href) window.location.assign(href);
+      }}
+    />
+  );
+}
+
 export function FormatValue(p: FormatValueProps): ReactElement {
   const { context, format, value, title, titleAction, language, strict, onMissingComponent, columnLabel } = p;
-  if (isRecordList(format, value, context)) return renderRecordList(context, value, title, columnLabel, titleAction);
+  if (isRecordList(format, value, context))
+    return renderRecordList(context, value, title, columnLabel, titleAction, p.object, p.recordReferences);
   const source = typeof value === "string" ? value : safeText(value, columnLabel);
+  if (format === "erd") return renderErdFrame(p, source);
   if (format === "code") return renderCodeValue(context, source, title, language, strict, onMissingComponent);
   if (isEmbeddedFormat(format)) {
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent, titleAction);
   }
   if (format === "label-list" || format === "step-list") return renderSequenceListValue({ ...p, source });
-  return renderMarkdown(context, format, source, title, titleAction, p.mentions, p.onMentionClick, p.onActivate, p.activeFragmentId);
+  return renderMarkdown(
+    context,
+    format,
+    source,
+    title,
+    titleAction,
+    p.mentions,
+    p.onMentionClick,
+    p.onActivate,
+    p.activeFragmentId,
+  );
 }
 
 function stepText(row: Record<string, unknown>): string {
@@ -705,12 +828,7 @@ function renderStepContent(
   if (mentions?.length && context.hasReactComponent?.("ui.inline-content")) {
     const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
     return (
-      <InlineContent
-        source={text}
-        mentions={mentions}
-        {...(onMentionClick ? { onMentionClick } : {})}
-        as="span"
-      />
+      <InlineContent source={text} mentions={mentions} {...(onMentionClick ? { onMentionClick } : {})} as="span" />
     );
   }
   return text;
@@ -751,9 +869,8 @@ function MentionStepItem({
   );
 }
 
-function StepRow(p: StepRowProps): ReactElement {
-  const { context, row, participants, id, order, text, active, mentions, onMentionClick, onStep } = p;
-  const inner = (
+function stepRowInner({ context, order, text, mentions, onMentionClick }: StepRowProps) {
+  return (
     <>
       <span className="record-step-number" aria-hidden="true">
         {String(order)}.
@@ -761,10 +878,33 @@ function StepRow(p: StepRowProps): ReactElement {
       <span className="record-step-text">{renderStepContent(context, text, mentions, onMentionClick)}</span>
     </>
   );
+}
+
+function staticStepRow(inner: ReactNode, meta: ReactNode) {
+  return (
+    <li>
+      <div className="record-step-row">{inner}</div>
+      {meta}
+    </li>
+  );
+}
+
+function StepRow(p: StepRowProps): ReactElement {
+  const { context, row, participants, id, order, text, active, mentions, onStep } = p;
+  const inner = stepRowInner(p);
   const meta = <StepMeta context={context} row={row} participants={participants} />;
-  if (!id) return <li><div className="record-step-row">{inner}</div>{meta}</li>;
+  if (!id) return staticStepRow(inner, meta);
   if (mentions?.length) {
-    return <MentionStepItem active={active} inner={inner} meta={meta} onSelect={() => { onStep(id, order, text); }} />;
+    return (
+      <MentionStepItem
+        active={active}
+        inner={inner}
+        meta={meta}
+        onSelect={() => {
+          onStep(id, order, text);
+        }}
+      />
+    );
   }
   const Button = context.component<UiButtonProps>("ui.button");
   return (
@@ -775,7 +915,9 @@ function StepRow(p: StepRowProps): ReactElement {
         selectable
         className="record-step-row"
         {...(active ? { "aria-current": "step" as const } : {})}
-        onClick={() => { if (!hasTextSelection()) onStep(id, order, text); }}
+        onClick={() => {
+          if (!hasTextSelection()) onStep(id, order, text);
+        }}
       >
         {inner}
       </Button>

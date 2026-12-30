@@ -44,6 +44,7 @@ export interface SourceType {
   readonly help?: Readonly<Record<string, string>>;
 }
 export interface SourceInspection {
+  readonly repositoryName?: string;
   readonly title: string;
   readonly branch?: string | null;
   readonly commit?: string;

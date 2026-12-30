@@ -52,6 +52,7 @@
   "relations-incoming": "Что ссылается на него",
   "relations-required": "Обязательно принадлежит",
   "relations-outgoing": "На что ссылается",
+  "relation-group-heading": "Связанные типы",
   "relation-key-only": "Ключ",
   "relation-managed": "Управляемая",
   "relation-required": "Обязательная",

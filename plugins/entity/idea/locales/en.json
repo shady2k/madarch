@@ -23,5 +23,11 @@
   "value-new": "New",
   "value-parked": "Parked",
   "value-promoted": "Promoted",
-  "value-rejected": "Rejected"
+  "value-rejected": "Rejected",
+  "field-description-purpose": "Detailed explanation of the proposed idea.",
+  "field-identifier-purpose": "Unique code of the idea.",
+  "field-owner-purpose": "Person or role responsible for exploring the idea.",
+  "field-sources-purpose": "References, feedback, or inspirations behind the idea.",
+  "field-status-purpose": "Evaluation status of the idea.",
+  "field-title-purpose": "Short title of the idea."
 }

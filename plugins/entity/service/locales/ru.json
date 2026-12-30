@@ -34,5 +34,11 @@
   "rel-service-system:forward": "Система",
   "rel-service-system:inverse": "Содержит сервис",
   "rel-has-statement:forward": "Имеет утверждение",
-  "rel-has-statement:inverse": "Утверждение для"
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-frameworks-purpose": "Фреймворки и библиотеки сервиса.",
+  "field-language-purpose": "Основной язык разработки сервиса.",
+  "field-name-purpose": "Название сервиса.",
+  "field-path-purpose": "Путь к каталогу сервиса в репозитории.",
+  "field-purpose-purpose": "Назначение и ответственность сервиса.",
+  "field-runtime-purpose": "Среда выполнения сервиса (Bun, Node, JVM и т. п.)."
 }

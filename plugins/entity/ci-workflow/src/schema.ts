@@ -14,6 +14,7 @@ export const schema = {
   fields: {
     path: {
       type: "path",
+      sourceFile: "single",
     },
     name: {
       type: "text",

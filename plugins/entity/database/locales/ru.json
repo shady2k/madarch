@@ -1,7 +1,7 @@
 {
   "description": "Хранилища и миграции",
   "field-dbms": "СУБД",
-  "field-erDiagram": "Диаграмма связей",
+  "field-erDiagram": "ER-диаграмма базы данных",
   "field-migrations": "Миграции",
   "field-name": "Имя",
   "field-path": "Путь",
@@ -19,5 +19,10 @@
   "rel-partOf:forward": "Является частью",
   "rel-partOf:inverse": "Содержит часть",
   "space": "Сущности",
-  "title": "База данных"
+  "title": "База данных",
+  "field-dbms-purpose": "СУБД и её тип (например, PostgreSQL).",
+  "field-erDiagram-purpose": "Схема связей сущностей (ER-диаграмма).",
+  "field-migrations-purpose": "Список или описание миграций схемы базы данных.",
+  "field-name-purpose": "Название базы данных.",
+  "field-path-purpose": "Путь к описанию или конфигурации базы в репозитории."
 }

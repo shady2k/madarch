@@ -10,6 +10,7 @@ import type {
   UiPageHeaderProps,
 } from "../packages/contracts/ui/src/index.ts";
 import {
+  loadCatalogEntries,
   matchesQuery,
   queryMatchRank,
   rankCatalogEntries,
@@ -224,8 +225,150 @@ test("Archify ERD renders high-fan-in entity schemas without marker-capacity err
       relations: [],
     });
     const archify = engines.find((e) => e.id === "archify")!;
-    if (name === "requirement") expect(archify.notice).toBeTruthy();
+    const hasSelf =
+      (outgoing.get(name) ?? []).some((edge) => edge.to === name) ||
+      (inverse.get(name) ?? []).some((edge) => edge.from === name);
+    if (hasSelf) expect(archify.notice).toBeTruthy();
     const rendered = await renderArchifyDocument(JSON.parse(archify.source) as Record<string, unknown>);
     expect(rendered.html).toContain("<svg");
   }
+});
+
+test("loadCatalogEntries populates authoringGuideLabels and CatalogTypePage renders them without raw keys", async () => {
+  const prev = localization();
+  installLocalization({
+    language: () => "ru",
+    translate: (_ns: string, d: Record<string, Record<string, string>>, key: string) =>
+      d.ru?.[key] ?? d.en?.[key] ?? key,
+    lookup: (_ns: string, d: Record<string, Record<string, string>>, key: string) => d.ru?.[key] ?? d.en?.[key],
+    missing: (_ns: string, key: string) => `[missing:${key}]`,
+  } as never);
+  try {
+    const reqMod = (await import("../plugins/entity/requirement/src/schema.ts")) as { schema: Record<string, unknown> };
+    const reqEn = JSON.parse(readFileSync("plugins/entity/requirement/locales/en.json", "utf8")) as Record<
+      string,
+      string
+    >;
+    const reqRu = JSON.parse(readFileSync("plugins/entity/requirement/locales/ru.json", "utf8")) as Record<
+      string,
+      string
+    >;
+    const Header = ({ title }: UiPageHeaderProps) => <h2>{title}</h2>;
+    const DefinitionList = ({ items }: UiDefinitionListProps) => (
+      <dl>
+        {items.map((item) => (
+          <div key={item.id}>
+            <dt>{String(item.label)}</dt>
+            <dd>{String(item.value)}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+    const stub = () => null;
+    const map: Record<string, (props: never) => ReactNode> = {
+      "ui.page-header": Header as (props: never) => ReactNode,
+      "ui.definition-list": DefinitionList as (props: never) => ReactNode,
+      "ui.record-header": stub,
+      "ui.tabs": stub,
+      "ui.button": stub,
+      "ui.badge": stub,
+      "ui.collection-message": stub,
+      "ui.inline-content": stub,
+      "ui.typography": stub,
+      "ui.schema-view": stub,
+    };
+    const context = {
+      component: (id: string) => map[id] ?? stub,
+      hasReactComponent: () => false,
+      operations: [
+        {
+          name: "requirement.list",
+          owner: "requirement",
+          collection: {
+            space: "entities",
+            menu: "Требования",
+            description: "Что должна обеспечивать система",
+            schemaOperation: "requirement.schema",
+            locales: { en: reqEn, ru: reqRu },
+          },
+        },
+        {
+          name: "requirement.schema",
+          owner: "requirement",
+        },
+      ],
+      pages: [],
+      invoke: async (op: string) => (op === "requirement.schema" ? reqMod.schema : { items: [], total: 0 }),
+      signal: new AbortController().signal,
+    } as unknown as UiComponentContext;
+
+    const loaded = await loadCatalogEntries(context);
+    const req = loaded.find((item) => item.prefix === "requirement");
+    expect(req).toBeDefined();
+    expect(req!.authoringGuideLabels?.statement).toBe("Формулировка");
+    expect(req!.authoringGuideLabels?.type).toBe("Тип");
+
+    const html = renderToStaticMarkup(<CatalogTypePage context={context} entry={req!} />);
+    expect(html).toContain("<dt>Формулировка</dt>");
+    expect(html).toContain("<dt>Тип</dt>");
+    expect(html).not.toContain("<dt>statement</dt>");
+    expect(html).not.toContain("<dt>type</dt>");
+    expect(html).not.toContain("[missing:");
+  } finally {
+    installLocalization(prev);
+  }
+});
+
+test("Archify ERD handles 3+ parallel relationships to a 0-field target without marker-capacity error", async () => {
+  const engines = buildSchemaDiagramEngines({
+    prefix: "requirement",
+    label: "Требования",
+    typeLabels: new Map([["task", "Задачи"]]),
+    schema: {
+      directedRelations: {
+        outgoing: [
+          { relation: "verifies", from: "requirement", to: "task" },
+          { relation: "affects", from: "requirement", to: "task" },
+        ],
+        inverse: [{ relation: "implements", from: "task", to: "requirement" }],
+        labels: {
+          [JSON.stringify(["forward", "verifies", "requirement", "task"])]: "Проверяет",
+          [JSON.stringify(["forward", "affects", "requirement", "task"])]: "Влияет на",
+          [JSON.stringify(["inverse", "implements", "task", "requirement"])]: "Реализовано",
+        },
+      },
+    },
+    fields: ["f1", "f2", "f3", "f4", "f5"].map((k) => ({ name: k, label: k, kind: "Текст" })),
+    relations: [],
+  });
+  const archify = engines.find((e) => e.id === "archify")!;
+  const rendered = await renderArchifyDocument(JSON.parse(archify.source) as Record<string, unknown>);
+  expect(rendered.html).toContain("<svg");
+});
+
+test("Archify ERD bundles 16 parallel relationships to a 0-field target without marker-capacity error", async () => {
+  const outgoing = Array.from({ length: 16 }, (_, i) => ({
+    relation: `rel-${String(i + 1)}`,
+    from: "requirement",
+    to: "task",
+  }));
+  const labels = Object.fromEntries(
+    outgoing.map((edge) => [
+      JSON.stringify(["forward", edge.relation, "requirement", "task"]),
+      `Связь ${edge.relation}`,
+    ]),
+  );
+  const engines = buildSchemaDiagramEngines({
+    prefix: "requirement",
+    label: "Требования",
+    typeLabels: new Map([["task", "Задачи"]]),
+    schema: { directedRelations: { outgoing, inverse: [], labels } },
+    fields: ["f1", "f2", "f3", "f4", "f5"].map((k) => ({ name: k, label: k, kind: "Текст" })),
+    relations: [],
+  });
+  const archify = engines.find((e) => e.id === "archify")!;
+  const doc = JSON.parse(archify.source) as { relationships: unknown[] };
+  expect(doc.relationships.length).toBe(1);
+  const rendered = await renderArchifyDocument(doc as Record<string, unknown>);
+  expect(rendered.html).toContain("<svg");
 });

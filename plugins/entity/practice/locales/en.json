@@ -17,5 +17,10 @@
   "rel-uses:forward": "Uses",
   "rel-uses:inverse": "Used by",
   "space": "Entities",
-  "title": "Practice"
+  "title": "Practice",
+  "field-identifier-purpose": "Unique code of the practice.",
+  "field-scope-purpose": "Where and when the practice applies.",
+  "field-status-purpose": "Adoption status of the practice.",
+  "field-summary-purpose": "Brief explanation of the practice.",
+  "field-title-purpose": "Display title of the practice."
 }

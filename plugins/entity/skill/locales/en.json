@@ -15,5 +15,10 @@
   "rel-uses:forward": "Uses",
   "rel-uses:inverse": "Used by",
   "space": "Entities",
-  "title": "Skill"
+  "title": "Skill",
+  "field-name-purpose": "Identifier or display name of the skill.",
+  "field-skillVersion-purpose": "Version string of the skill definition.",
+  "field-source-purpose": "Origin repository or package providing the skill.",
+  "field-status-purpose": "Availability status of the skill.",
+  "field-summary-purpose": "Brief description of what the skill helps accomplish."
 }

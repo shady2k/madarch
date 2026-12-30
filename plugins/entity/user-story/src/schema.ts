@@ -49,7 +49,6 @@ export const schema = {
     out: ["partOf", "refines", "forPersona", "has-statement"],
     in: ["verifies", "documents", "implements", "refines"],
     endpoints: {
-      verifies: [["requirement", "test-case"], ["user-story"]],
       forPersona: [["user-story"], ["persona"]],
     },
   },
@@ -72,7 +71,13 @@ export const schema = {
       { field: "soThat", kind: "field" },
     ],
     requiredRelations: [
-      { relation: "partOf", targets: ["product", "software-system"], count: 1, minCount: true, requiredFor: ["active"] },
+      {
+        relation: "partOf",
+        targets: ["product", "software-system"],
+        count: 1,
+        minCount: true,
+        requiredFor: ["active"],
+      },
     ],
   },
   authoringGuide: {

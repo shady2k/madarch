@@ -315,58 +315,123 @@ function handleSearchKey(
   openHref(href);
 }
 
-function useSearchController(context: UiComponentContext, raw: UiSearchProps) {
+function useSearchDismiss(
+  rootRef: { readonly current: HTMLDivElement | null },
+  onDismiss: () => void,
+  onNavigate: () => void,
+): void {
+  const dismissRef = useRef(onDismiss);
+  const navigateRef = useRef(onNavigate);
+  dismissRef.current = onDismiss;
+  navigateRef.current = onNavigate;
+  useEffect(() => {
+    const handlePointerDown = (event: PointerEvent) => {
+      const root = rootRef.current;
+      if (root && event.target instanceof Node && !root.contains(event.target)) dismissRef.current();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") dismissRef.current();
+    };
+    const handleNavigate = () => {
+      navigateRef.current();
+    };
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("hashchange", handleNavigate);
+    window.addEventListener("popstate", handleNavigate);
+    return () => {
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("hashchange", handleNavigate);
+      window.removeEventListener("popstate", handleNavigate);
+    };
+  }, [rootRef]);
+}
+
+function useSearchKeyHandler(opts: SearchKeyOptions & { readonly isOpen: boolean; readonly onClose: () => void }) {
+  return (event: { readonly key: string; preventDefault: () => void }): void => {
+    if (event.key === "Escape") {
+      if (opts.isOpen) {
+        event.preventDefault();
+        opts.onClose();
+      }
+      return;
+    }
+    handleSearchKey(event, opts);
+  };
+}
+
+function useSearchState(context: UiComponentContext, raw: UiSearchProps) {
   const [query, setQuery] = useState(() => propString(raw, "query", ""));
   const [activeIndex, setActiveIndex] = useState(-1);
-  const hits = useSearchHits(context, Boolean(query.trim()), raw);
-  const matches = hits && query.trim() ? filterHits(hits, query, propLimit(raw)) : [];
+  const [open, setOpen] = useState(() => Boolean(propString(raw, "query", "").trim()));
+  const rootRef = useRef<HTMLDivElement>(null);
+  const hits = useSearchHits(context, open && Boolean(query.trim()), raw);
+  const matches = open && hits && query.trim() ? filterHits(hits, query, propLimit(raw)) : [];
   const active = activeIndex >= 0 && activeIndex < matches.length ? activeIndex : -1;
   useEffect(() => {
     setActiveIndex(-1);
   }, [hits]);
-  const clear = () => {
-    setQuery("");
-    setActiveIndex(-1);
-    raw.onNavigate?.();
-  };
-  const change = (value: string) => {
-    setQuery(value);
-    setActiveIndex(-1);
-  };
-  const onKeyDown = (event: { readonly key: string; preventDefault: () => void }): void => {
-    handleSearchKey(event, {
-      matches,
-      active,
-      operations: context.operations,
-      onSelect: clear,
-      onActiveChange: setActiveIndex,
-    });
-  };
-  return { query, matches, active, change, clear, onKeyDown, setActiveIndex };
+  return { query, setQuery, activeIndex, setActiveIndex, open, setOpen, rootRef, matches, active };
 }
 
-export default function SearchComponent({ context, props }: UiReactComponentProps<UiSearchProps>): ReactElement {
-  const raw = (props ?? context.props ?? {}) as UiSearchProps;
-  const shellSearch = raw.shellSearch ?? true;
-  const search = useSearchController(context, raw);
-  const Input = context.component<UiInputProps>("ui.input");
+function useSearchController(context: UiComponentContext, raw: UiSearchProps) {
+  const s = useSearchState(context, raw);
+  const close = () => {
+    s.setOpen(false);
+    s.setActiveIndex(-1);
+  };
+  const closeAndNotify = () => {
+    close();
+    raw.onNavigate?.();
+  };
+  const clear = () => {
+    s.setQuery("");
+    closeAndNotify();
+  };
+  useSearchDismiss(
+    s.rootRef,
+    () => {
+      if (s.open) closeAndNotify();
+    },
+    clear,
+  );
+  const onKeyDown = useSearchKeyHandler({
+    isOpen: s.open || Boolean(raw.commandsOpen),
+    matches: s.matches,
+    active: s.active,
+    operations: context.operations,
+    onSelect: clear,
+    onClose: closeAndNotify,
+    onActiveChange: s.setActiveIndex,
+  });
+  const change = (value: string) => {
+    s.setQuery(value);
+    s.setOpen(Boolean(value.trim()));
+    s.setActiveIndex(-1);
+  };
+  const focus = () => {
+    if (s.query.trim()) s.setOpen(true);
+  };
+  return { ...s, change, focus, clear, onKeyDown };
+}
+
+function SearchDropdown({
+  context,
+  commandsOpen,
+  shellSearch,
+  search,
+}: {
+  readonly context: UiComponentContext;
+  readonly commandsOpen: boolean;
+  readonly shellSearch: boolean;
+  readonly search: ReturnType<typeof useSearchController>;
+}): ReactElement | null {
+  if (!commandsOpen && !search.open) return null;
   return (
-    <div className="ui-search relative w-full min-w-0">
-      <Input
-        id={`ui-search-${context.instanceId}`}
-        type="search"
-        shellSearch={shellSearch}
-        placeholder={propString(raw, "placeholder", t("search-pages-and-entities"))}
-        aria-label={propString(raw, "label", t("search"))}
-        data-testid="top-search"
-        value={search.query}
-        onChange={(event) => {
-          search.change(event.target.value);
-        }}
-        onKeyDown={search.onKeyDown}
-      />
-      <div className={raw.commandsOpen ? "absolute inset-x-0 top-full z-50" : ""}>
-        {raw.commandsOpen ? <Commands context={context} query={search.query} onSelect={search.clear} /> : null}
+    <div className={commandsOpen ? "absolute inset-x-0 top-full z-50" : ""}>
+      {commandsOpen ? <Commands context={context} query={search.query} onSelect={search.clear} /> : null}
+      {search.open ? (
         <div className="ui-search-results" aria-live="polite">
           <ResultsPanel
             context={context}
@@ -379,7 +444,38 @@ export default function SearchComponent({ context, props }: UiReactComponentProp
             onHover={search.setActiveIndex}
           />
         </div>
-      </div>
+      ) : null}
+    </div>
+  );
+}
+
+export default function SearchComponent({ context, props }: UiReactComponentProps<UiSearchProps>): ReactElement {
+  const raw = (props ?? context.props ?? {}) as UiSearchProps;
+  const shellSearch = raw.shellSearch ?? true;
+  const search = useSearchController(context, raw);
+  const Input = context.component<UiInputProps>("ui.input");
+  return (
+    <div ref={search.rootRef} className="ui-search relative w-full min-w-0">
+      <Input
+        id={`ui-search-${context.instanceId}`}
+        type="search"
+        shellSearch={shellSearch}
+        placeholder={propString(raw, "placeholder", t("search-pages-and-entities"))}
+        aria-label={propString(raw, "label", t("search"))}
+        data-testid="top-search"
+        value={search.query}
+        onFocus={search.focus}
+        onChange={(event) => {
+          search.change(event.target.value);
+        }}
+        onKeyDown={search.onKeyDown}
+      />
+      <SearchDropdown
+        context={context}
+        commandsOpen={Boolean(raw.commandsOpen)}
+        shellSearch={shellSearch}
+        search={search}
+      />
     </div>
   );
 }

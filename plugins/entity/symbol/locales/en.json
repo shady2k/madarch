@@ -37,5 +37,16 @@
   "rel-partOf:forward": "Part of",
   "rel-partOf:inverse": "Contains part",
   "space": "Entities",
-  "title": "Symbol"
+  "title": "Symbol",
+  "field-abstract-purpose": "Whether the symbol is declared abstract.",
+  "field-code-purpose": "Source code snippet of the symbol.",
+  "field-exported-purpose": "Whether the symbol is exported from its module.",
+  "field-language-purpose": "Programming language of the symbol.",
+  "field-line_end-purpose": "Ending line number in the source file.",
+  "field-line_start-purpose": "Starting line number in the source file.",
+  "field-name-purpose": "Short identifier name of the symbol.",
+  "field-qualified_name-purpose": "Fully qualified name including namespace or scope.",
+  "field-symbol_kind-purpose": "Kind such as function, class, type, or constant.",
+  "field-test-purpose": "Whether the symbol belongs to test code.",
+  "field-type_text-purpose": "Rendered type signature of the symbol."
 }
