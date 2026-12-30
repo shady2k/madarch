@@ -297,10 +297,10 @@ export function FieldsView({ context, raw }: FieldsViewProps): ReactElement {
                 {meta ? <span className="shrink-0 text-meta text-secondary">{meta}</span> : null}
               </div>
               {purpose ? (
-                <p className="m-0 text-small leading-[1.45] text-secondary [overflow-wrap:anywhere]">{purpose}</p>
+                <p className="m-0! text-small leading-[1.45] text-secondary [overflow-wrap:anywhere]">{purpose}</p>
               ) : null}
               {showHint ? (
-                <p className="m-0 text-small leading-[1.45] text-ink [overflow-wrap:anywhere]">{hint}</p>
+                <p className="m-0! text-small leading-[1.45] text-ink [overflow-wrap:anywhere]">{hint}</p>
               ) : null}
             </li>
           );

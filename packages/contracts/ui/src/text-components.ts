@@ -101,7 +101,7 @@ export interface UiInlineContentProps extends UiHtmlProps {
   readonly text?: string;
   readonly inline?: boolean;
   readonly as?: "span" | "p" | "div";
-  readonly size?: "body" | "small" | "meta";
+  readonly size?: "body" | "small" | "meta" | "inherit";
   readonly mentions?: readonly UiInlineMention[];
   readonly onMentionClick?: (mention: UiInlineMention) => void;
   readonly onActivate?: UiRenderOptions["onActivate"];

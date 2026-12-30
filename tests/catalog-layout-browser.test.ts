@@ -212,7 +212,7 @@ async function assertDesktopTypePage(page: CdpPage): Promise<void> {
   }>(`(() => {
     const preview = document.querySelector('[data-testid="catalog-type-page"]');
     const heading = preview.querySelector("h1");
-    const title = getComputedStyle(heading.firstElementChild ?? heading);
+    const title = getComputedStyle(heading.querySelector(".ui-inline-content") ?? heading);
     const sectionFonts = [...preview.querySelectorAll("h2")].map((h) => getComputedStyle(h).fontFamily);
     return {
       width: preview.getBoundingClientRect().width,

@@ -339,6 +339,7 @@ function tagOf(raw: UiInlineContentProps): "span" | "p" | "div" {
 }
 
 function sizeClass(size: UiInlineContentProps["size"]): string {
+  if (size === "inherit") return "";
   if (size === "small") return "text-small";
   if (size === "meta") return "text-meta text-muted";
   return "text-body";
