@@ -108,13 +108,18 @@ describe("targetHref and parseTarget", () => {
   });
 });
 
-describe("resolveGraphReference", () => {
-  const operation = { name: "milestone.resolve", owner: "milestone", description: "resolve", entityKind: "milestone" };
+const resolveOperation = {
+  name: "milestone.resolve",
+  owner: "milestone",
+  description: "resolve",
+  entityKind: "milestone",
+};
 
+describe("resolveCardReference", () => {
   test("shares exact lookups on a route, without sharing across owners or routes", async () => {
     const requests: unknown[] = [];
     const context = {
-      operations: [...makeOps(), operation],
+      operations: [...makeOps(), resolveOperation],
       signal: new AbortController().signal,
       invoke: (_name: string, input: unknown) => {
         requests.push(input);
@@ -128,18 +133,20 @@ describe("resolveGraphReference", () => {
     await resolveCardReference({ ...context, signal: new AbortController().signal }, "milestone", key);
     expect(requests).toHaveLength(3);
   });
+});
 
+describe("resolveGraphReference", () => {
   test("passes the exact key and owner and uses the returned card ID", async () => {
     const signal = new AbortController().signal;
     const key = { name: "Sample", ownerId: "workspace-owner" };
     const invoke = (name: string, input: unknown, actualSignal: AbortSignal) => {
-      expect(name).toBe(operation.name);
+      expect(name).toBe(resolveOperation.name);
       expect(input).toEqual(key);
       expect(actualSignal).toBe(signal);
       return Promise.resolve({ entity: { id: "actual/id" } });
     };
     expect(
-      await resolveGraphReference({ operations: [...makeOps(), operation], invoke }, "milestone", key, signal),
+      await resolveGraphReference({ operations: [...makeOps(), resolveOperation], invoke }, "milestone", key, signal),
     ).toEqual({ id: "actual/id", href: "#object/milestone/actual%2Fid" });
   });
 
@@ -148,7 +155,7 @@ describe("resolveGraphReference", () => {
     const key = { name: "Absent" };
     expect(
       await resolveGraphReference(
-        { operations: [...makeOps(), operation], invoke: () => Promise.resolve(null) },
+        { operations: [...makeOps(), resolveOperation], invoke: () => Promise.resolve(null) },
         "milestone",
         key,
         signal,
@@ -159,7 +166,9 @@ describe("resolveGraphReference", () => {
       invoked = true;
       return Promise.resolve(null);
     };
-    expect(await resolveGraphReference({ operations: [operation], invoke }, "milestone", key, signal)).toBeUndefined();
+    expect(
+      await resolveGraphReference({ operations: [resolveOperation], invoke }, "milestone", key, signal),
+    ).toBeUndefined();
     expect(invoked).toBe(false);
   });
 });
