@@ -638,8 +638,12 @@ function renderErdFrame(p: FormatValueProps, source: string): ReactElement {
   ];
   const doc = JSON.parse(source) as { entities?: { id: string; label: string }[] };
   const links = new Map(doc.entities?.map(({ id, label }) => [id, relatedHref(label, p.object, false)]));
-  return (
+  const hasSectionHeader =
+    Boolean(p.title) && (!p.context.hasReactComponent || p.context.hasReactComponent("ui.page-header"));
+  return withSectionTitle(
+    p.context,
     <Frame
+      hideTitle={hasSectionHeader}
       title={p.title ?? t("body")}
       format="mermaid-erd"
       source={source}
@@ -648,7 +652,9 @@ function renderErdFrame(p: FormatValueProps, source: string): ReactElement {
         const href = links.get(id);
         if (type === "node" && href) window.location.assign(href);
       }}
-    />
+    />,
+    p.title,
+    p.titleAction,
   );
 }
 
