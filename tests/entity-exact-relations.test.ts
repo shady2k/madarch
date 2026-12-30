@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allowsEntityRelation, allowsWorkspaceEntityRelation } from "../apps/madarch/src/entities.ts";
+import {
+  allowsEntityRelation,
+  allowsWorkspaceEntityRelation,
+  workspaceRelationIndex,
+} from "../apps/madarch/src/entities.ts";
 import { describeRelationIndex } from "../packages/entity-runtime/src/schema.ts";
 import { schema as criterion } from "../plugins/entity/acceptance-criterion/src/schema.ts";
 import { schema as requirement } from "../plugins/entity/requirement/src/schema.ts";
@@ -36,8 +40,20 @@ void test("exact links follow workspace enablement without rebuilding their decl
   const enabled = (id: string) => active.has(id);
   const allows = () => allowsWorkspaceEntityRelation("verifies", "test-case", "requirement", enabled);
   assert.equal(allows(), true);
+  assert.ok(
+    workspaceRelationIndex(enabled)
+      .inverse.get("requirement")
+      ?.some(({ from }) => from === "test-case"),
+  );
   active.delete("requirement");
   assert.equal(allows(), false);
+  assert.equal(workspaceRelationIndex(enabled).inverse.has("requirement"), false);
+  assert.equal(
+    workspaceRelationIndex(enabled)
+      .outgoing.get("test-case")
+      ?.some(({ to }) => to === "requirement") ?? false,
+    false,
+  );
   active.add("requirement");
   assert.equal(allows(), true);
 });

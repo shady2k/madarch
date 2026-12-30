@@ -42,6 +42,8 @@ interface RequiredRelation {
 }
 export interface RelationRules {
   readonly exact?: readonly ExactRelation[];
+  /** Relation IDs whose instance links must remain acyclic. */
+  readonly acyclic?: readonly string[];
   readonly out: readonly string[];
   readonly in: readonly string[];
   /** Outgoing relations written as a complete set by create/upsert. */
@@ -220,10 +222,14 @@ function checkOrderedRelations(r: RelationRules): void {
   if (!(r.ordered ?? []).every((type) => r.out.includes(type) && !Object.hasOwn(required, type)))
     throw new Error("Invalid ordered relations");
 }
+function checkAcyclicRelations(r: RelationRules): void {
+  if (r.acyclic?.some((type) => !r.out.includes(type))) throw new Error("Invalid acyclic relation");
+}
 function checkRelations(r: RelationRules): void {
   if (![r.out, r.in, r.keyOnly ?? [], r.legacyIds ?? [], r.managed ?? []].every((list) => okStrs(list)))
     throw new Error("Invalid relations");
   checkOrderedRelations(r);
+  checkAcyclicRelations(r);
   if (r.endpoints !== undefined) {
     for (const [k, p] of Object.entries(record(r.endpoints)))
       if (![k.trim(), validEndpoint(p)].every(Boolean)) throw new Error(`Invalid endpoint: ${k}`);

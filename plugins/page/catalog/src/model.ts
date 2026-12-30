@@ -337,6 +337,7 @@ function diagramRelationLabel(
 }
 
 function indexCatalogEndpoints(
+  active: ReadonlySet<string>,
   schemas: readonly (Record<string, unknown> | undefined)[],
   sources: ReadonlyMap<string, Presentation | undefined>,
   preset: Presentation | undefined,
@@ -349,7 +350,7 @@ function indexCatalogEndpoints(
     if (!directed) continue;
     for (const side of ["outgoing", "inverse"] as const) {
       const edges = directed[side];
-      if (Array.isArray(edges)) indexDirectedEdges(edges as unknown[], outgoing, inverse);
+      if (Array.isArray(edges)) indexDirectedEdges(edges as unknown[], active, outgoing, inverse);
     }
   }
   return { outgoing, inverse, labels: indexDiagramLabels([...outgoing.values()].flat(), sources, preset) };
@@ -373,12 +374,14 @@ function indexDiagramLabels(
 
 function indexDirectedEdges(
   edges: readonly unknown[],
+  active: ReadonlySet<string>,
   outgoing: Map<string, Record<string, unknown>[]>,
   inverse: Map<string, Record<string, unknown>[]>,
 ): void {
   for (const raw of edges) {
     const edge = record(raw);
     if (!edge || typeof edge.from !== "string" || typeof edge.to !== "string") continue;
+    if (!active.has(edge.from) || !active.has(edge.to)) continue;
     appendDirectedEdge(outgoing, edge.from, edge);
     appendDirectedEdge(inverse, edge.to, edge);
   }
@@ -414,7 +417,12 @@ export async function loadCatalogEntries(
     Promise.all(ops.map((op) => fetchSchema(context, op))),
   ]);
   const typeIndex = buildRelationTypeIndex(ops, schemas, extraTypeLabels);
-  const relationIndex = indexCatalogEndpoints(schemas, sources, config.presentation);
+  const relationIndex = indexCatalogEndpoints(
+    new Set(ops.map(({ owner }) => owner)),
+    schemas,
+    sources,
+    config.presentation,
+  );
   const items = ops.map((op, index) =>
     toEntry(
       op,

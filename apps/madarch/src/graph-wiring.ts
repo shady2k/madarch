@@ -28,6 +28,7 @@ import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage";
 import { createMemoryGraphStorage } from "@madarch/plugin-graph-memory";
 import {
   allowsWorkspaceEntityRelation,
+  entityAcyclicGroup,
   entityReferencePolicy,
   buildEntityWiring,
   presets,
@@ -193,10 +194,7 @@ const entityGraph = (enabled: (ws: string, id: string) => boolean) =>
       (type: unknown, from: unknown, to: unknown, scope: ReturnType<typeof resolveScope>) =>
         allowsWorkspaceEntityRelation(type, from, to, (id) => enabled(scope.graphId, id)),
       {
-        acyclicGroup: (type: unknown) => {
-          if (type === "partOf" || type === "refines" || type === "supersedes") return type;
-          return undefined;
-        },
+        acyclicGroup: entityAcyclicGroup,
       },
     ),
     entityReferencePolicy,

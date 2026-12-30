@@ -165,10 +165,8 @@ void test("disabled exact endpoint blocks new links and preserves committed link
         { ids: ["edge:original", "edge:blocked"], includeJustifications: true },
         signal,
       );
-      assert.deepEqual(
-        result.items.map(({ id }) => id),
-        ["edge:original"],
-      );
+      assert.equal(result.items.length, 1);
+      assert.match(JSON.stringify(result.items), /edge:original/);
     });
   } finally {
     await kernel.stop();

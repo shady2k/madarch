@@ -59,6 +59,7 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
+    acyclic: ["partOf", "refines"],
     out: ["refines", "satisfies", "partOf", "has-statement"],
     in: ["verifies", "affects", "satisfies", "refines", "documents", "implements"],
     endpoints: {
