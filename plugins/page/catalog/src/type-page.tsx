@@ -105,20 +105,15 @@ function TypeHeader({
   const recordsHref = entryHref(entry);
   const trailItems = [{ label: t("title"), href: backRootHref ?? "#catalog" }, { label: entry.label }];
   const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
-  const Tabs = context.hasReactComponent?.("ui.tabs") ? context.component<UiTabsProps>("ui.tabs") : undefined;
+  const Tabs = context.hasReactComponent?.("ui.tabs") === true ? context.component<UiTabsProps>("ui.tabs") : undefined;
+  const tabItems = [
+    ...(recordsHref ? [{ id: "records", label: t("tab-records"), href: recordsHref }] : []),
+    { id: "about", label: t("tab-about"), active: true },
+  ];
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <RecordHeader title={entry.label} titleStyle="sans" className="!mb-0" trail={trailItems} />
-      {Tabs && recordsHref ? (
-        <Tabs
-          items={[
-            { id: "records", label: t("tab-records"), href: recordsHref },
-            { id: "about", label: t("tab-about"), active: true },
-          ]}
-          activeId="about"
-          testId="type-page-tabs"
-        />
-      ) : null}
+      {Tabs ? <Tabs items={tabItems} activeId="about" testId="type-page-tabs" label={entry.label} compact /> : null}
     </div>
   );
 }

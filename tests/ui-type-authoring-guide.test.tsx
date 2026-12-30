@@ -203,3 +203,58 @@ test("CatalogTypePage uses ReadingLayout, collapsible RelationRail, inline field
     if (i > 0) expect(positions[i]!).toBeGreaterThan(positions[i - 1]!);
   }
 });
+
+test("CatalogTypePage keeps active about tab when records route is absent and renders records tab when present", () => {
+  const baseCtx = makeContext();
+  const baseMap: Record<string, (props: Record<string, unknown>) => ReturnType<typeof createElement>> = {
+    "ui.tabs": (p) => {
+      const items = Array.isArray(p.items) ? (p.items as { id: string; label: string; href?: string; active?: boolean }[]) : [];
+      return createElement(
+        "nav",
+        { "data-testid": String(p.testId ?? "tabs"), "data-active": String(p.activeId ?? "") },
+        items.map((item) =>
+          item.href
+            ? createElement("a", { key: item.id, href: item.href, "data-tab": item.id }, item.label)
+            : createElement("span", { key: item.id, "data-tab": item.id, "aria-current": item.active ? "page" : undefined }, item.label),
+        ),
+      );
+    },
+  };
+  const ctx = {
+    ...baseCtx,
+    hasReactComponent: (id: string) => id in baseMap || baseCtx.hasReactComponent!(id),
+    component: (id: string) => (baseMap[id] ?? baseCtx.component(id)) as never,
+  } as unknown as UiComponentContext;
+
+  const baseEntry: CatalogEntry = {
+    pluginId: "system.entity.requirement",
+    enabled: true,
+    listOp: "requirement.list",
+    prefix: "requirement",
+    label: "Требования",
+    areaId: "entities",
+    areaLabel: "Требования",
+    areaOrder: 1,
+    openLabel: "Открыть записи",
+    section: "Требования",
+    about: "",
+    schemaDiagram: "",
+    fields: [],
+    relations: [],
+  };
+
+  // Without recordsHref / pageId: only active "about" tab is shown (no broken "records" link)
+  const withoutHref = renderToStaticMarkup(createElement(CatalogTypePage, { context: ctx, entry: baseEntry }));
+  expect(withoutHref).toContain('data-testid="type-page-tabs"');
+  expect(withoutHref).toContain('data-tab="about"');
+  expect(withoutHref).not.toContain('data-tab="records"');
+
+  // With queryHref: both "records" (clickable) and active "about" tabs are shown
+  const withHref = renderToStaticMarkup(
+    createElement(CatalogTypePage, { context: ctx, entry: { ...baseEntry, queryHref: "#records/requirement" } }),
+  );
+  expect(withHref).toContain('data-testid="type-page-tabs"');
+  expect(withHref).toContain('data-tab="records"');
+  expect(withHref).toContain('href="#records/requirement"');
+  expect(withHref).toContain('data-tab="about"');
+});
