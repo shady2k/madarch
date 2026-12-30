@@ -34,16 +34,59 @@ function parseActivateMessage(
   return { type: type as "node" | "group" | "edge", id };
 }
 
+const POINTER_EVENTS = new Set(["pointerdown", "pointermove", "pointerup", "pointercancel", "pointerleave"]);
+const POINTER_TYPES = new Set(["mouse", "touch", "pen"]);
+const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+function wheelEvent(message: Record<string, unknown>, init: MouseEventInit): WheelEvent | undefined {
+  const { dx, dy, unit, zoom } = message;
+  if (!finite(dx) || !finite(dy)) return;
+  return new WheelEvent("wheel", {
+    ...init,
+    deltaX: dx,
+    deltaY: dy,
+    deltaMode: unit === 1 || unit === 2 ? unit : 0,
+    ctrlKey: zoom === true,
+  });
+}
+
+function pointerEvent(
+  gesture: string,
+  message: Record<string, unknown>,
+  init: MouseEventInit,
+): PointerEvent | undefined {
+  const { id, kind } = message;
+  if (!POINTER_EVENTS.has(gesture) || !finite(id) || typeof kind !== "string" || !POINTER_TYPES.has(kind)) return;
+  return new PointerEvent(gesture === "pointerleave" ? "pointercancel" : gesture, {
+    ...init,
+    pointerId: id,
+    pointerType: kind,
+  });
+}
+
+function gestureEvent(frame: HTMLIFrameElement, message: Record<string, unknown>): Event | undefined {
+  const { gesture, x, y } = message;
+  if (typeof gesture !== "string" || !finite(x) || !finite(y) || !frame.clientWidth) return;
+  const rect = frame.getBoundingClientRect();
+  const scale = rect.width / frame.clientWidth;
+  const init = { bubbles: true, cancelable: true, clientX: rect.left + x * scale, clientY: rect.top + y * scale };
+  return gesture === "wheel" ? wheelEvent(message, init) : pointerEvent(gesture, message, init);
+}
+
 function attachMessageBridge(
   frame: HTMLIFrameElement,
   token: string,
-  onActivate: NonNullable<UiRenderOptions["onActivate"]>,
+  onActivate: UiRenderOptions["onActivate"],
   signal: AbortSignal,
 ): void {
   const onMessage = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow) return;
-    const binding = parseActivateMessage(event.data, token);
-    if (binding) onActivate(binding);
+    const data = event.data as Record<string, unknown> | null;
+    if (data?.channel !== ARCHIFY_BRIDGE_CHANNEL || data.token !== token) return;
+    const gesture = gestureEvent(frame, data);
+    if (gesture) frame.dispatchEvent(gesture);
+    const binding = parseActivateMessage(data, token);
+    if (binding) onActivate?.(binding);
   };
   window.addEventListener("message", onMessage);
   signal.addEventListener(
@@ -59,6 +102,25 @@ function previewSource(format: string, source: string): string {
   return format === "archify-erd"
     ? JSON.stringify(buildErdDocument(JSON.parse(source) as ErdDocument, document.documentElement.lang))
     : source;
+}
+
+function renderFrame(host: HTMLElement, html: string, onActivate: UiRenderOptions["onActivate"], signal: AbortSignal) {
+  const frame = document.createElement("iframe");
+  frame.title = "Archify";
+  frame.className =
+    "block h-[var(--diagram-canvas-height,34vh)] min-h-[220px] w-full border-0 sm:h-[var(--diagram-canvas-height,52vh)]";
+  const gestures = host.closest("[data-diagram-mode]") !== null;
+  const sandboxScript = gestures || onActivate !== undefined;
+  const nonce = randomToken();
+  const token = randomToken();
+  const policy = sandboxScript ? `script-src 'nonce-${nonce}';` : "";
+  const script = sandboxScript
+    ? `<script nonce="${nonce}" data-token="${token}" data-activate="${String(Boolean(onActivate))}" data-gestures="${String(gestures)}">${archifyBridgeScript}</script>`
+    : "";
+  frame.setAttribute("sandbox", sandboxScript ? "allow-scripts" : "");
+  frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; ${policy} img-src data:; font-src data:">${EMBED_STYLES}${html}${script}`;
+  if (sandboxScript) attachMessageBridge(frame, token, onActivate, signal);
+  host.replaceChildren(frame);
 }
 
 export default ((format, source, _dispatch, options) => {
@@ -80,20 +142,7 @@ export default ((format, source, _dispatch, options) => {
         unavailable();
         return;
       }
-      const frame = document.createElement("iframe");
-      frame.title = "Archify";
-      frame.className = "block h-[34vh] min-h-[220px] w-full border-0 sm:h-[52vh]";
-      if (onActivate) {
-        const nonce = randomToken();
-        const token = randomToken();
-        frame.setAttribute("sandbox", "allow-scripts");
-        frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src data:; font-src data:">${EMBED_STYLES}${html}<script nonce="${nonce}" data-token="${token}">${archifyBridgeScript}</script>`;
-        attachMessageBridge(frame, token, onActivate, signal);
-      } else {
-        frame.setAttribute("sandbox", "");
-        frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">${EMBED_STYLES}${html}`;
-      }
-      host.replaceChildren(frame);
+      renderFrame(host, html, onActivate, signal);
     })
     .catch(() => {
       if (!signal.aborted) unavailable();

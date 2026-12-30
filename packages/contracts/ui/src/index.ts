@@ -422,3 +422,8 @@ export type {
 export type { TraceSpan, TraceTreeProps } from "./trace-tree.ts";
 
 export { resolveCardReference, resolveGraphReference, resolveSourceReferences } from "./graph-references.ts";
+export {
+  UI_DIAGRAM_VIEWPORT_EVENT,
+  UI_DIAGRAM_VIEWPORT_SELECTOR,
+  type UiDiagramViewportCommand,
+} from "./diagram-viewport.ts";
