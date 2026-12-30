@@ -24,5 +24,11 @@
   "rel-usesComponent:forward": "Uses component",
   "rel-usesComponent:inverse": "Used in",
   "space": "Entities",
-  "title": "Screen"
+  "title": "Screen",
+  "field-doopUrl-purpose": "Link to the matching screen mockup in Doop.",
+  "field-identifier-purpose": "Unique code of the screen.",
+  "field-name-purpose": "Display name of the screen.",
+  "field-route-purpose": "Application URL route rendering the screen.",
+  "field-status-purpose": "Design or implementation status of the screen.",
+  "field-summary-purpose": "Brief description of what users do on the screen."
 }

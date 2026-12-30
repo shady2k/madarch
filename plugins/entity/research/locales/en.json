@@ -29,5 +29,14 @@
   "value-completed": "Completed",
   "value-in-progress": "In progress",
   "value-planned": "Planned",
-  "value-superseded": "Superseded"
+  "value-superseded": "Superseded",
+  "field-findings-purpose": "Key conclusions and evidence gathered.",
+  "field-identifier-purpose": "Unique code of the research record.",
+  "field-method-purpose": "Approach used to conduct the research.",
+  "field-question-purpose": "Primary question the research aims to answer.",
+  "field-researchedAt-purpose": "Date when the research was performed.",
+  "field-scope-purpose": "Boundaries and materials included in the research.",
+  "field-sources-purpose": "Primary references and documents consulted.",
+  "field-status-purpose": "Completion status of the research.",
+  "field-title-purpose": "Short title of the research."
 }

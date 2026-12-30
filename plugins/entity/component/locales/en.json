@@ -38,5 +38,14 @@
   "value-planned": "Planned",
   "value-plugin": "Plugin",
   "value-service": "Service",
-  "value-tool": "Tool"
+  "value-tool": "Tool",
+  "field-body-purpose": "Detailed specification and design notes of the component.",
+  "field-componentKind-purpose": "Structural category of the component.",
+  "field-contracts-purpose": "Interfaces and contracts provided or consumed.",
+  "field-description-purpose": "Purpose and role of the component in the system.",
+  "field-name-purpose": "System name of the component.",
+  "field-status-purpose": "Current lifecycle state of the component.",
+  "field-summary-purpose": "Brief summary of the component responsibility.",
+  "field-tags-purpose": "Labels for categorizing the component.",
+  "field-title-purpose": "Display title of the component."
 }

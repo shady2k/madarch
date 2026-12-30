@@ -24,5 +24,13 @@
   "rel-verifies:forward": "Проверяет",
   "rel-verifies:inverse": "Проверяется",
   "space": "Сущности",
-  "title": "Тест"
+  "title": "Тест",
+  "field-framework-purpose": "Фреймворк тестирования.",
+  "field-language-purpose": "Язык написания теста.",
+  "field-name-purpose": "Название тест-кейса.",
+  "field-path-purpose": "Путь к файлу теста в репозитории.",
+  "field-skip_reason-purpose": "Причина пропуска теста.",
+  "field-skipped-purpose": "Признак пропущенного теста.",
+  "field-suite-purpose": "Набор тестов (suite), содержащий кейс.",
+  "field-test_kind-purpose": "Уровень теста (unit, integration, e2e)."
 }

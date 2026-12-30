@@ -17,5 +17,12 @@
   "space": "Сущности",
   "title": "Замечание ревью",
   "rel-has-statement:forward": "Имеет утверждение",
-  "rel-has-statement:inverse": "Утверждение для"
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-description-purpose": "Подробное описание замечания ревью.",
+  "field-kind-purpose": "Тип замечания (баг, безопасность, стиль и т. п.).",
+  "field-location-purpose": "Место в коде или документе (файл, строка).",
+  "field-recommendation-purpose": "Рекомендуемый способ исправления.",
+  "field-severity-purpose": "Критичность замечания.",
+  "field-status-purpose": "Статус исправления замечания.",
+  "field-title-purpose": "Короткий заголовок замечания."
 }

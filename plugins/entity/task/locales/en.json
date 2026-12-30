@@ -49,5 +49,15 @@
   "value-low": "Low",
   "value-medium": "Medium",
   "value-todo": "To do",
-  "value-tombstone": "Deleted"
+  "value-tombstone": "Deleted",
+  "field-assignee-purpose": "Person or agent assigned to complete the task.",
+  "field-body-purpose": "Full task description and acceptance notes.",
+  "field-externalKey-purpose": "Issue key in an external tracker.",
+  "field-identifier-purpose": "Unique code of the task.",
+  "field-priority-purpose": "Scheduling priority of the task.",
+  "field-status-purpose": "Current workflow status of the task.",
+  "field-summary-purpose": "Brief summary of the requested work.",
+  "field-tags-purpose": "Labels for categorizing and filtering tasks.",
+  "field-title-purpose": "Short title of the task.",
+  "field-tracker-purpose": "External issue tracker hosting the task."
 }

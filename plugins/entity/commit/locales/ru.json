@@ -21,5 +21,12 @@
   "rel-partOf:forward": "Является частью",
   "rel-partOf:inverse": "Содержит часть",
   "space": "Сущности",
-  "title": "Коммит"
+  "title": "Коммит",
+  "field-algorithm-purpose": "Алгоритм хеширования идентификатора коммита.",
+  "field-author_date-purpose": "Дата и время создания изменений автором.",
+  "field-author_offset_min-purpose": "Смещение часового пояса автора от UTC в минутах.",
+  "field-commitSubject-purpose": "Первая строка (тема) сообщения коммита.",
+  "field-commit_date-purpose": "Дата и время записи коммита.",
+  "field-commit_offset_min-purpose": "Смещение часового пояса коммиттера от UTC в минутах.",
+  "field-hash-purpose": "Уникальный хеш коммита."
 }

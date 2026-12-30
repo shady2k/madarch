@@ -14,5 +14,9 @@
   "rel-ops.release-repository:forward": "Release in repository",
   "rel-ops.release-repository:inverse": "Has release",
   "space": "Entities",
-  "title": "Release"
+  "title": "Release",
+  "field-name-purpose": "Name or version label of the release.",
+  "field-notes-purpose": "Changelog highlights and release notes.",
+  "field-released_at-purpose": "Timestamp when the release was published.",
+  "field-status-purpose": "Current stage of the release lifecycle."
 }

@@ -29,5 +29,14 @@
   "value-completed": "Завершено",
   "value-in-progress": "В работе",
   "value-planned": "Запланировано",
-  "value-superseded": "Заменено"
+  "value-superseded": "Заменено",
+  "field-findings-purpose": "Основные выводы и обнаруженные факты.",
+  "field-identifier-purpose": "Уникальный код исследования.",
+  "field-method-purpose": "Метод проведения исследования.",
+  "field-question-purpose": "Ключевой вопрос исследования.",
+  "field-researchedAt-purpose": "Дата проведения исследования.",
+  "field-scope-purpose": "Границы и охват исследования.",
+  "field-sources-purpose": "Использованные источники и материалы.",
+  "field-status-purpose": "Статус выполнения исследования.",
+  "field-title-purpose": "Заголовок исследования."
 }

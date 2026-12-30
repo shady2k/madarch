@@ -17,5 +17,12 @@
   "space": "Entities",
   "title": "Review finding",
   "rel-has-statement:forward": "Has statement",
-  "rel-has-statement:inverse": "Statement for"
+  "rel-has-statement:inverse": "Statement for",
+  "field-description-purpose": "Detailed explanation of the issue found during review.",
+  "field-kind-purpose": "Finding category such as bug, security, or style.",
+  "field-location-purpose": "File path, line, or symbol where the finding occurs.",
+  "field-recommendation-purpose": "Suggested fix to resolve the finding.",
+  "field-severity-purpose": "Impact severity of the finding.",
+  "field-status-purpose": "Resolution status of the finding.",
+  "field-title-purpose": "Short summary title of the finding."
 }

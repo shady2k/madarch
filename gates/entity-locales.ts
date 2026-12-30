@@ -1,7 +1,7 @@
 import path from "node:path";
 import ts from "typescript";
 import { entityLabelKeys, missingEntityLabels } from "../packages/contracts/i18n/src/entity.ts";
-import { RELATION_LABEL_KEY_RE } from "../packages/contracts/ui/src/type-presentation.ts";
+import { RELATION_LABEL_KEY_RE, schemaPresentation } from "../packages/contracts/ui/src/type-presentation.ts";
 import { add, loadTsOptions, type Violation } from "./scan.ts";
 
 function strings(type: ts.Type, checker: ts.TypeChecker): string[] {
@@ -165,6 +165,66 @@ function declaredRelations(schema: ts.Type, node: ts.Node, checker: ts.TypeCheck
   ]);
 }
 
+function hasNonEmpty(dict: Readonly<Record<string, unknown>> | undefined, key: string): boolean {
+  const value = dict && Object.hasOwn(dict, key) ? dict[key] : undefined;
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function checkFieldPurposes(
+  fields: readonly string[],
+  dictionaries: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+  dir: string,
+  out: Violation[],
+): void {
+  for (const language of ["en", "ru"] as const) {
+    const local = dictionaries[language];
+    const shared = schemaPresentation.locales[language] as Readonly<Record<string, unknown>>;
+    for (const field of fields) {
+      const key = `field-${encodeURIComponent(field)}-purpose`;
+      if (!hasNonEmpty(local, key) && !hasNonEmpty(shared, key)) {
+        add(out, "i18n/missing-field-purpose", `${dir}/locales/${language}.json`, 1, `Missing field purpose: ${key}`);
+      }
+    }
+  }
+}
+
+function collectBaseFieldKeys(locales: Readonly<Record<string, Readonly<Record<string, unknown>>>>): Set<string> {
+  const keys = new Set<string>();
+  for (const language of ["en", "ru"] as const) {
+    for (const key of Object.keys(locales[language] ?? {})) {
+      if (key.startsWith("field-") && !key.endsWith("-purpose")) keys.add(key);
+    }
+  }
+  return keys;
+}
+
+export function checkSchemaPresentationFieldPurposes(
+  out: Violation[],
+  locales: Readonly<Record<string, Readonly<Record<string, unknown>>>> = schemaPresentation.locales,
+): void {
+  const baseKeys = collectBaseFieldKeys(locales);
+  for (const language of ["en", "ru"] as const) {
+    for (const key of baseKeys) {
+      const purposeKey = `${key}-purpose`;
+      if (hasNonEmpty(locales[language], purposeKey)) continue;
+      add(
+        out,
+        "i18n/missing-field-purpose",
+        "packages/contracts/ui/src/type-presentation.ts",
+        1,
+        `Missing shared field purpose (${language}): ${purposeKey}`,
+      );
+    }
+  }
+}
+
+function declaredFields(schema: ts.Type, node: ts.Node, checker: ts.TypeChecker): readonly string[] {
+  const { prop } = schemaReader(node, checker);
+  const fields = prop(schema, "fields");
+  if (!fields) return [];
+  return fieldLabels(schema, fields, node, checker).names;
+}
+
 function checkSchema(
   node: ts.VariableDeclaration,
   checker: ts.TypeChecker,
@@ -178,6 +238,7 @@ function checkSchema(
     for (const { language, key } of missingEntityLabels(required, dictionaries)) {
       add(out, "i18n/missing-entity-label", `${dir}/locales/${language}.json`, 1, `Missing translation: ${key}`);
     }
+    checkFieldPurposes(declaredFields(type, node, checker), dictionaries, dir, out);
     checkOwnedRelationKeys(declaredRelations(type, node, checker), dictionaries, dir, out);
   } catch (error) {
     const file = `${dir}/src/${path.basename(node.getSourceFile().fileName)}`;
