@@ -3,7 +3,7 @@ import { locales, t } from "./messages.ts";
 const MITIGATED_BY_TARGETS = ["task", "adr", "requirement", "feature", "rule", "practice", "test-case"] as const;
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "risk",
   sources: ["arc42.risks-and-debt"],
   catalogId: "local.risk",

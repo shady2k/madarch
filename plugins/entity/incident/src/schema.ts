@@ -1,7 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "incident",
   sources: ["google.sre.postmortem"],
   catalogId: "sre.incident",

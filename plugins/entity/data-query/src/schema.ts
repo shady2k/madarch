@@ -3,7 +3,7 @@ import { OBJECT_LIST_LAYOUT } from "@madarch/contract-object";
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   systemConfig: true,
   prefix: "data-query",
   sources: [internalEntityCatalogSource],
@@ -36,8 +36,6 @@ export const schema = {
     navigationSourceField: "sourceOperation",
   },
   grounding: {
-    blocks: [
-      { field: "description", kind: "field" },
-    ],
+    blocks: [{ field: "description", kind: "field" }],
   },
 } as const;

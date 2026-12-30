@@ -1,7 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   sources: ["endoflife.date"],
   prefix: "technology",
   catalogId: "local.technology",
@@ -35,8 +35,6 @@ export const schema = {
     bodyFields: [{ field: "purpose", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "purpose", kind: "field" },
-    ],
+    blocks: [{ field: "purpose", kind: "field" }],
   },
 } as const;

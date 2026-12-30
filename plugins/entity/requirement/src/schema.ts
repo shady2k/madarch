@@ -1,6 +1,6 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "requirement",
   sources: ["iso.29148.2018"],
   catalogId: "iso29148.requirement",

@@ -1,7 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   sources: ["scrum.guide.2020"],
   prefix: "hypothesis",
   catalogId: "local.hypothesis",

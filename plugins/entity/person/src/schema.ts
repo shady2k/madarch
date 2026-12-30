@@ -18,7 +18,7 @@ const EXECUTES_TARGETS = ["deployment", "task"] as const;
 const APPROVES_TARGETS = ["adr", "pull-request", "deployment", "requirement", "feature"] as const;
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "person",
   sources: ["backstage.catalog.membership"],
   catalogId: "org.person",

@@ -1,7 +1,7 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "defect",
   sources: ["istqb.glossary.defect"],
   catalogId: "istqb.defect",
