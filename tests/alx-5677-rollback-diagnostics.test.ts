@@ -10,7 +10,7 @@ import { createGraphOperations, graphOperations } from "../plugins/data/graph-op
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityQuote, entityQuote } from "../plugins/entity/quote/src/index.ts";
 import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
-import { entityReferencePolicy } from "../apps/madarch/src/entities.ts";
+import { allowsEntityRelation, entityReferencePolicy } from "../apps/madarch/src/entities.ts";
 import { fragmentDigestWithRefs } from "../plugins/data/graph/src/grounding.ts";
 import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
 import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
@@ -308,10 +308,13 @@ const seedItems = [
     },
   })),
 ];
-function buildClientKernel(host: ReturnType<typeof createTestHost>) {
+function buildClientKernel(
+  host: ReturnType<typeof createTestHost>,
+  graphPlugin = createGraph(() => true, nodeWritePolicy),
+) {
   return makeKernel([
     createMemoryGraphStorage({ graphId: scope.graphId, items: seedItems }),
-    createGraph(() => true, nodeWritePolicy),
+    graphPlugin,
     createGraphOperations({
       resolveScope,
       onAccessChange: host.subscribe,
@@ -637,9 +640,9 @@ async function runClientKernel() {
   }
 }
 
-void it("ALX-5770 records quote-backed drafts through CLI and MCP", async () => {
+void it("records and activates quote-backed requirements through CLI and MCP using the app policies", async () => {
   const host = createTestHost("owner", scope.graphId, clientPermissions);
-  const kernel = buildClientKernel(host);
+  const kernel = buildClientKernel(host, createGraph(allowsEntityRelation, entityReferencePolicy));
   await kernel.start();
   try {
     await kernel.use(graph, (g) =>
