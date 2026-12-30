@@ -11,8 +11,10 @@ const labels = {
 async function openTypePage(page: CdpPage, url: string, language: string, owner: string): Promise<string> {
   await page.navigate(`${url}/?ui=${language}#catalog?type=${owner}.list`);
   await page.waitFor(`Boolean(document.querySelector("[data-testid='type-relation-groups']"))`, 55_000);
-  await page.evalJs(`document.querySelectorAll('[data-testid^="type-relations-"][data-testid$="-toggle"]').forEach((button) => button.click())`);
-  return page.evalJs<string>('document.querySelector("[data-testid=\"catalog-type-page\"]").textContent');
+  await page.evalJs(
+    `document.querySelectorAll('[data-testid^="type-relations-"][data-testid$="-toggle"]').forEach((button) => button.click())`,
+  );
+  return page.evalJs<string>(`document.querySelector("[data-testid='catalog-type-page']").textContent`);
 }
 
 async function assertRequirementTypePage(page: CdpPage, url: string, language: "en" | "ru"): Promise<void> {
