@@ -40,6 +40,7 @@ export interface ObjectLayout {
 }
 
 export interface FieldRule {
+  readonly sourceFile?: "single" | "comma-list";
   readonly type: string;
   readonly nullable?: boolean;
   readonly values?: readonly string[];

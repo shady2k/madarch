@@ -1,9 +1,12 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { declaredValueLabel, lookupLabel } from "@madarch/contract-i18n";
 import {
   hashHref,
   loadQueryHrefs,
   provenanceProps,
+  readProvenance,
+  resolveGraphReference,
+  resolveSourceReferences,
   record,
   type JsonValue,
   type UiButtonProps,
@@ -83,24 +86,42 @@ function renderStatusBadge(
   return <Badge variant="outline">{status.label}</Badge>;
 }
 
+function ObjectProvenance({ context, entity }: {
+  readonly context: UiComponentContext;
+  readonly entity: Readonly<Record<string, unknown>>;
+}): ReactElement | null {
+  const props = provenanceProps(entity);
+  const { source, commit } = readProvenance([entity]);
+  const [links, setLinks] = useState<Awaited<ReturnType<typeof resolveSourceReferences>>>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, context.signal]);
+    void resolveSourceReferences(context, source, commit, signal).then((result) => {
+      if (!signal.aborted) setLinks(result);
+    });
+    return () => controller.abort();
+  }, [context, source, commit]);
+  if (!props) return null;
+  const Provenance = context.component("ui.provenance-badge");
+  return <Provenance {...props} sourceHref={links?.repository?.href} commitHref={links?.revision?.href} />;
+}
+
 function metadataContent(
   context: UiComponentContext,
   binding: UiObjectBinding,
   model: UiObjectModel,
   actions?: ObjectEditActions,
 ): ReactNode {
-  const prov = actions ? provenanceProps(actions.loaded.rawEntity) : undefined;
   const trBadge = renderTranslationBadge(context, actions);
   const statusBadge = actions?.canEditObject ? (
     <StatusControl context={context} actions={actions} fallback={renderStatusBadge(context, model, binding)} />
   ) : (
     renderStatusBadge(context, model, binding)
   );
-  const Provenance = prov ? context.component("ui.provenance-badge") : undefined;
   return (
     <>
       {statusBadge}
-      {Provenance && prov ? <Provenance {...prov} /> : null}
+      {actions ? <ObjectProvenance key={model.ref.id} context={context} entity={actions.loaded.rawEntity} /> : null}
       {trBadge}
       {actions ? <Confirmation context={context} actions={actions} /> : null}
     </>
@@ -247,13 +268,47 @@ function propertyDisplay(
   return safeText(value, columnLabel);
 }
 
+function SourceFileValue({ context, source, paths }: {
+  readonly context: UiComponentContext;
+  readonly source: string;
+  readonly paths: readonly string[];
+}): ReactElement {
+  const key = JSON.stringify(paths);
+  const [resolved, setResolved] = useState<readonly (string | undefined)[]>([]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, context.signal]);
+    void resolveSourceFiles(context, source, JSON.parse(key) as string[], signal).then((hrefs) => {
+      if (!signal.aborted) setResolved(hrefs);
+    });
+    return () => controller.abort();
+  }, [context, source, key]);
+  const Link = context.component<UiButtonProps>("ui.button");
+  return <>{paths.map((path, index) => {
+    const href = resolved[index];
+    return <Fragment key={index}>{index ? ", " : null}{href ? <Link href={href} variant="link" size="content" className="max-w-full whitespace-normal break-all text-left">{path}</Link> : path}</Fragment>;
+  })}</>;
+}
+
+async function resolveSourceFiles(context: UiComponentContext, source: string, paths: readonly string[], signal: AbortSignal) {
+  const repository = await resolveGraphReference(context, "repository", { name: source }, signal);
+  if (!repository || signal.aborted) return [];
+  return Promise.all(paths.map(async (path) => (await resolveGraphReference(context, "file", { path, ownerId: repository.id }, signal))?.href));
+}
+
 function propertyItem(p: PropertiesProps, key: string, value: JsonValue): { item: PropertyItem; technical: boolean } {
   const rule = p.model.schema.fieldRules[key];
   const columnLabel = (name: string) => fieldLabel(name, p.binding.owner, p.binding.collection.locales);
+  const { source } = p.actions ? readProvenance([p.actions.loaded.rawEntity]) : { source: "" };
+  const paths = rule?.sourceFile && typeof value === "string" && value.trim()
+    ? (rule.sourceFile === "comma-list" ? value.split(",").map((path) => path.trim()) : [value])
+    : undefined;
   const base = {
     id: key,
     label: columnLabel(key),
-    value: propertyDisplay(p.context, p.binding, key, value, rule?.values, columnLabel),
+    value: paths && source
+      ? <SourceFileValue key={JSON.stringify([source, paths])} context={p.context} source={source} paths={paths} />
+      : propertyDisplay(p.context, p.binding, key, value, rule?.values, columnLabel),
   };
   return {
     item: {

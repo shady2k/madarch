@@ -12,6 +12,7 @@ function parseFieldRule(raw: unknown): FieldRule | undefined {
   const values = Array.isArray(raw.values) && raw.values.every((v) => typeof v === "string") ? raw.values : undefined;
   return {
     ...technicalRule(raw.technical),
+    ...(raw.sourceFile === "single" || raw.sourceFile === "comma-list" ? { sourceFile: raw.sourceFile } : {}),
     type: raw.type,
     ...(typeof raw.nullable === "boolean" ? { nullable: raw.nullable } : {}),
     ...(values ? { values } : {}),

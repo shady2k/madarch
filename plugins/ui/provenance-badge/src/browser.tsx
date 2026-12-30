@@ -92,10 +92,18 @@ function provenanceLabel(value: string): string {
   return value || t("unknown-value");
 }
 
-function provenanceParts(info: ReturnType<typeof extractProvenance>): readonly ProvenancePart[] {
+function provenanceParts(info: ReturnType<typeof extractProvenance>, props: UiComponentContext["props"]): readonly ProvenancePart[] {
   return [
-    { label: `${t("source")} ${provenanceLabel(info.source)}`, hint: provenanceLabel(info.source) },
-    { label: `${t("commit")} ${provenanceLabel(shortCommit(info.commit))}`, hint: provenanceLabel(info.commit) },
+    {
+      label: `${t("source")} ${provenanceLabel(info.source)}`,
+      hint: provenanceLabel(info.source),
+      ...(typeof props?.sourceHref === "string" ? { href: props.sourceHref } : {}),
+    },
+    {
+      label: `${t("commit")} ${provenanceLabel(shortCommit(info.commit))}`,
+      hint: provenanceLabel(info.commit),
+      ...(typeof props?.commitHref === "string" ? { href: props.commitHref } : {}),
+    },
     {
       label: `${t("verified")} ${provenanceLabel(formatVerifiedAt(info.verifiedAt))}`,
       hint: provenanceLabel(info.verifiedAt),
@@ -128,7 +136,7 @@ function renderPart(context: UiComponentContext, part: ProvenancePart): ReactEle
 
 export default function ProvenanceBadgeComponent({ context }: UiReactComponentProps): ReactElement {
   const info = extractProvenance(context);
-  const parts = extractProvenanceParts(context) ?? provenanceParts(info);
+  const parts = extractProvenanceParts(context) ?? provenanceParts(info, context.props);
   return (
     <span
       data-testid="provenance-chip"

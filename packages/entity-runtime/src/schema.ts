@@ -14,6 +14,7 @@ import { checkGroundingPolicy, type GroundingPolicy } from "./grounding.ts";
 import { isRecord, type RecordData } from "./graph.ts";
 type FieldType = keyof typeof types;
 interface Field {
+  readonly sourceFile?: "single" | "comma-list";
   readonly type: FieldType;
   readonly translatable?: true;
   readonly technical?: true;
