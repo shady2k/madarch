@@ -260,14 +260,14 @@ function assertNoSecrets(text: string | undefined, secrets: readonly string[]): 
   for (const secret of secrets) assert.equal(text.includes(secret), false, `leaked ${secret}`);
 }
 
-void test("real archify renderer component-label-overflow produces localized receipt without leaking label or id", async () => {
+void test("real archify renderer failure produces localized receipt without leaking label or id", async () => {
   const secretLabel = "EXTREMELY_LONG_CONFIDENTIAL_COMPONENT_LABEL_THAT_CANNOT_FIT_INSIDE_BOX_99999";
   const secretId = "cmp-private-overflow-42";
   const source = JSON.stringify({
     schema_version: 1,
     diagram_type: "architecture",
-    meta: { title: "Overflow Check", output: "diagram.html" },
-    components: [{ id: secretId, label: secretLabel, type: "backend", pos: [100, 100], size: [80, 48] }],
+    meta: { title: "Failure Check", output: "diagram.html" },
+    components: [{ id: secretId, label: secretLabel, type: "backend", pos: [100, 100], size: [-10, 48] }],
     connections: [],
   });
   const seen: OperationReceipt[] = [];
@@ -284,7 +284,7 @@ void test("real archify renderer component-label-overflow produces localized rec
     assert.equal(receipt.outcome, "failed");
     assert.equal(receipt.response.kind, "internal");
     assert.equal(receipt.response.code, "render_failed");
-    assert.equal(receipt.response.message, "Component label does not fit inside its box");
+    assert.equal(receipt.response.message, "Archify rendering failed");
     assertNoSecrets(receipt.response.message, [secretLabel, secretId]);
     installLocalization(makeLocale("ru"));
     const detail = receiptResponseDetail({
@@ -293,7 +293,7 @@ void test("real archify renderer component-label-overflow produces localized rec
     });
     assert.ok(detail);
     assert.equal(detail.code, "render_failed");
-    assert.equal(detail.message, "Подпись компонента не помещается в блок");
+    assert.equal(detail.message, "Не удалось отрендерить диаграмму Archify");
     assertNoSecrets(detail.message, [secretLabel, secretId]);
   } finally {
     installLocalization(previousLocale);

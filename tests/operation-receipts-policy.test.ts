@@ -485,6 +485,7 @@ function makeRenderErrorKernel(seen: OperationReceipt[]) {
   const op = {
     name: "err.render",
     description: "render",
+    locales: { en: { title: "Render error test" }, ru: { title: "Тест ошибки рендера" } },
     permission: "pol.read",
     mode: "read" as const,
     inputSchema: emptySchema,
@@ -790,6 +791,7 @@ function makeFailureKernel(c: FailureCase, seen: OperationReceipt[]) {
   const op = {
     name: `cls.${c.label}`,
     description: c.label,
+    locales: { en: { title: `Classify ${c.label}` }, ru: { title: `Классификация ${c.label}` } },
     permission: "pol.read",
     mode: c.mode,
     inputSchema: emptySchema,
