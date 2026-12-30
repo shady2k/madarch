@@ -93,10 +93,13 @@ export function missingLabel(
   plugin: string,
   key: string,
   direction: "forward" | "inverse" | "field" | "value" | "title" = "value",
+  quiet = false,
 ): string {
   const language = currentLanguage();
-  const diagnostic = { plugin, key, direction, language };
-  console.error("Missing presentation translation", diagnostic);
+  if (!quiet) {
+    const diagnostic = { plugin, key, direction, language };
+    console.error("Missing presentation translation", diagnostic);
+  }
   return language.split("-")[0] === "ru" ? "Название недоступно" : "Label unavailable";
 }
 
@@ -107,20 +110,21 @@ export function declaredValueLabel(owner: string, locales: Dictionaries | undefi
 }
 
 /** Metadata received from the plugin registry is untrusted at the UI boundary. */
-export function metadataTitle(plugin: string, key: string, locales: unknown): string {
-  const overlay = { [plugin]: locales };
-  const label = isLocaleOverlay(overlay) ? lookupLabel(plugin, overlay[plugin], "title") : undefined;
-  return label ?? missingLabel(plugin, key, "title");
+export function metadataTitle(plugin: string, key: string, locales: unknown, quiet = false): string {
+  const namespace = `${plugin}:${key}`;
+  const overlay = { [namespace]: locales };
+  const label = isLocaleOverlay(overlay) ? lookupLabel(namespace, overlay[namespace], "title") : undefined;
+  return label ?? missingLabel(plugin, key, "title", quiet);
 }
 
-export function recordTitle(plugin: string, title: unknown, id?: unknown): string {
+export function recordTitle(plugin: string, title: unknown, id?: unknown, quiet = false): string {
   const label = typeof title === "string" ? title.trim() : "";
   return label && label !== id && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(label)
     ? label
-    : missingLabel(plugin, typeof id === "string" ? id : "title", "title");
+    : missingLabel(plugin, typeof id === "string" ? id : "title", "title", quiet);
 }
 
-export function catalogTitle(topic: string, entry: unknown, viewer: string): string {
+export function catalogTitle(topic: string, entry: unknown, viewer: string, quiet = false): string {
   const owner = object(entry) && typeof entry.owner === "string" ? entry.owner : viewer;
-  return metadataTitle(owner, topic, object(entry) ? entry.locales : undefined);
+  return metadataTitle(owner, topic, object(entry) ? entry.locales : undefined, quiet);
 }

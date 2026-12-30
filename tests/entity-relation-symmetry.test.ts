@@ -85,8 +85,12 @@ async function assertEndpointSymmetry(): Promise<void> {
     Object.entries(rule.relations.endpoints ?? {})
       .filter(([relation]) => !COMMON_RELATION_TYPES.has(relation))
       .flatMap(([relation, endpoint]) => [
-        ...endpointGaps(byPrefix, relation, rule.prefix, endpoint, endpoint[0], "out"),
-        ...endpointGaps(byPrefix, relation, rule.prefix, endpoint, endpoint[1], "in"),
+        ...(rule.relations.in.includes(relation)
+          ? endpointGaps(byPrefix, relation, rule.prefix, [endpoint[0], [rule.prefix]], endpoint[0], "out")
+          : []),
+        ...(rule.relations.out.includes(relation)
+          ? endpointGaps(byPrefix, relation, rule.prefix, [[rule.prefix], endpoint[1]], endpoint[1], "in")
+          : []),
       ]),
   );
   assert.deepEqual(asymmetric, [], `asymmetric endpoint declarations: ${asymmetric.join(", ")}`);

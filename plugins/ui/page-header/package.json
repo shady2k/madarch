@@ -11,6 +11,12 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-page-header"
+    "id": "ui-page-header",
+    "provides": [
+      {
+        "name": "ui.page-header",
+        "version": "1.0.0"
+      }
+    ]
   }
 }

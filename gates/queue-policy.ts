@@ -20,7 +20,7 @@ export const queuePluginSpecs = (API: string, CS: string, CO: string, TO: { type
       `${API},${CQ},${CS}`,
       { "pg-boss": "12.38.0" },
     ],
-    [EV, "@madarch/plugin-events", "createEvents", `${API},${CQ}`, {}],
+    [EV, "@madarch/plugin-events", "createEvents", `${API},${CQ},packages/contracts/event-log`, {}],
     ...automationStorageSpecs(API, CS, CO, TO),
     [
       "plugins/storage/graph",
@@ -44,7 +44,7 @@ const storageSpecs = (API: string, CS: string, TO: { typeOnlyInternal: boolean }
     [
       "packages/contracts/event-log",
       "@madarch/contract-event-log",
-      "eventLog,EventLogEntry,localizedEvent",
+      "eventLog,EventLogEntry,EventLogListener,eventLogAppended,localizedEvent",
       `${API},${CA}`,
       {},
       TO,

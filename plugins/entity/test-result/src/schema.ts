@@ -1,13 +1,14 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "test-result",
+  sources: ["istqb.glossary.test-result"],
   catalogId: "istqb.test-result",
   kind: "istqb.test-result",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "tresult-",
   titleField: "executedAt",
   summaryField: "outcome",
   fields: {
