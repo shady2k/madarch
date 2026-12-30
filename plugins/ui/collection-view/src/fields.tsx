@@ -288,7 +288,7 @@ export function FieldsView({ context, raw }: FieldsViewProps): ReactElement {
           return (
             <li
               key={`${key ?? label}-${String(index)}`}
-              className="grid min-w-0 gap-1 border-t border-[var(--border-subtle)] py-3"
+              className="grid min-w-0 gap-1 border-t border-[var(--border-subtle)] py-2"
             >
               <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
                 <div className="min-w-0">
@@ -297,10 +297,10 @@ export function FieldsView({ context, raw }: FieldsViewProps): ReactElement {
                 {meta ? <span className="shrink-0 text-meta text-secondary">{meta}</span> : null}
               </div>
               {purpose ? (
-                <p className="m-0 text-small leading-[1.45] text-secondary [overflow-wrap:anywhere]">{purpose}</p>
+                <p className="m-0! text-small leading-[1.45] text-secondary [overflow-wrap:anywhere]">{purpose}</p>
               ) : null}
               {showHint ? (
-                <p className="m-0 text-small leading-[1.45] text-ink [overflow-wrap:anywhere]">{hint}</p>
+                <p className="m-0! text-small leading-[1.45] text-ink [overflow-wrap:anywhere]">{hint}</p>
               ) : null}
             </li>
           );

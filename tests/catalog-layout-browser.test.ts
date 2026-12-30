@@ -211,7 +211,8 @@ async function assertDesktopTypePage(page: CdpPage): Promise<void> {
     hasDialog: boolean;
   }>(`(() => {
     const preview = document.querySelector('[data-testid="catalog-type-page"]');
-    const title = getComputedStyle(preview.querySelector("h1"));
+    const heading = preview.querySelector("h1");
+    const title = getComputedStyle(heading.querySelector(".ui-inline-content") ?? heading);
     const sectionFonts = [...preview.querySelectorAll("h2")].map((h) => getComputedStyle(h).fontFamily);
     return {
       width: preview.getBoundingClientRect().width,
@@ -223,7 +224,7 @@ async function assertDesktopTypePage(page: CdpPage): Promise<void> {
   })()`);
   assert.equal(layout.hasDialog, false, "type page must not be rendered inside a sheet");
   assert.ok(layout.width >= 700, `expected full-width type page, got ${String(layout.width)}px`);
-  assert.equal(layout.fontSize, "24px");
+  assert.equal(layout.fontSize, "26px");
   assert.match(layout.font, /system/i);
   assert.deepEqual(layout.sectionFonts, [layout.font, layout.font]);
 }
@@ -254,7 +255,7 @@ async function verifyDesktopCatalog(page: CdpPage, url: string): Promise<void> {
   assert.equal(await page.evalJs(`Boolean(document.querySelector("[role='dialog']"))`), false);
   assert.equal(await page.evalJs(`location.hash.includes("type=requirement.list")`), true);
   await page.waitFor(`Boolean(document.querySelector('[data-testid="type-schema-diagram"]'))`);
-  await page.waitFor(`Boolean(document.querySelector('[data-testid="open-records"]'))`);
+  await page.waitFor(`Boolean(document.querySelector('[data-testid="type-page-tabs-records"]'))`);
   await assertDesktopTypePage(page);
   assert.ok((await measureActionLinkContrast(page, "light")) >= 15, "light theme action link contrast < 15:1");
   assert.ok((await measureActionLinkContrast(page, "dark")) >= 15, "dark theme action link contrast < 15:1");

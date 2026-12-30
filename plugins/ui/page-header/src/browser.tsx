@@ -10,7 +10,7 @@ import {
 function renderInlineText(context: UiComponentContext, value: string): ReactNode {
   if (!context.hasReactComponent?.("ui.inline-content")) return value;
   const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
-  return <InlineContent source={value} className="[font-size:inherit] [line-height:inherit] [color:inherit]" />;
+  return <InlineContent source={value} size="inherit" />;
 }
 
 const HEADING_SIZE = "!text-[24px] min-[741px]:!text-[26px]";

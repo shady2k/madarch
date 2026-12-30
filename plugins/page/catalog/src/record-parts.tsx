@@ -1,17 +1,15 @@
 import type { ReactElement, ReactNode } from "react";
 import {
   staticCollection,
-  type UiActionBindingProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiRecordTrailProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { entryHref, type CatalogEntry } from "./model.ts";
+import type { CatalogEntry } from "./model.ts";
 
 const CATALOG_FIELD_HEADING = {
   labelField: "label",
-  keyField: "name",
   typeField: "kind",
   rulesField: "rules",
   purposeField: "purpose",
@@ -32,7 +30,6 @@ export function FieldsList({
   const heading = context.hasReactComponent?.("ui.field-heading") === true;
   const rows = fields.map(({ name, label, kind, rules, purpose }) => ({
     id: name,
-    name,
     label,
     kind,
     rules: rules?.length ? [...rules] : [],
@@ -57,26 +54,6 @@ export function FieldsList({
   );
 }
 
-function OpenRecordsAction({
-  context,
-  href,
-}: {
-  readonly context: UiComponentContext;
-  readonly href: string;
-}): ReactElement {
-  const ActionBinding = context.component<UiActionBindingProps>("ui.action-binding");
-  return (
-    <ActionBinding
-      href={href}
-      className="shrink-0 min-h-0 px-2 py-0.5 text-[11px] leading-tight min-[741px]:px-2.5 min-[741px]:text-meta"
-      variant="default"
-      size="default"
-      label={t("open-records")}
-      testId="open-records"
-    />
-  );
-}
-
 export function TypeTrail({
   context,
   items,
@@ -93,15 +70,4 @@ export function TypeTrail({
     return <Breadcrumb items={items} />;
   }
   return undefined;
-}
-
-export function TypeActions({
-  context,
-  entry,
-}: {
-  readonly context: UiComponentContext;
-  readonly entry: CatalogEntry;
-}): ReactElement | undefined {
-  const href = entryHref(entry);
-  return href ? <OpenRecordsAction context={context} href={href} /> : undefined;
 }

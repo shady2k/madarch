@@ -79,7 +79,7 @@ async function assertAboutTypePage(page: CdpPage): Promise<void> {
   assert.equal(await page.evalJs(`Boolean(document.querySelector("[role='dialog']"))`), false);
   assert.equal(await page.evalJs(`location.hash.includes("type=requirement.list")`), true);
   await page.waitFor(`Boolean(document.querySelector('[data-testid="type-schema-diagram"]'))`);
-  assert.equal(await page.evalJs(`Boolean(document.querySelector('[data-testid="open-records"]'))`), true);
+  assert.equal(await page.evalJs(`Boolean(document.querySelector('[data-testid="type-page-tabs-records"]'))`), true);
 }
 
 async function login(page: CdpPage): Promise<void> {

@@ -17,7 +17,7 @@ import {
 import { t } from "./messages.ts";
 import { catalogTypeHref, entryHref, type CatalogEntry } from "./model.ts";
 import { groupRelations } from "./presentation.ts";
-import { FieldsList, TypeActions } from "./record-parts.tsx";
+import { FieldsList } from "./record-parts.tsx";
 
 const TYPE_SECTION_CLASS = "flex min-w-0 flex-col gap-2";
 
@@ -43,18 +43,13 @@ function TypeMetadataRow({
   readonly entry: CatalogEntry;
 }): ReactElement {
   const DefinitionList = context.component<UiDefinitionListProps>("ui.definition-list");
-  const actions = TypeActions({ context, entry });
   return (
-    <div
-      className="flex min-w-0 flex-col gap-2 min-[741px]:flex-row min-[741px]:items-center min-[741px]:justify-between min-[741px]:gap-x-4"
-      data-testid="type-passport"
-    >
+    <div className="min-w-0" data-testid="type-passport">
       <DefinitionList
         variant="compact"
         items={passportItems(entry)}
-        className="min-w-0 flex-1 border-x-0 border-t-0 rounded-none bg-transparent px-0 py-1.5"
+        className="min-w-0 rounded-none! border-0! bg-transparent! px-0! py-1.5!"
       />
-      {actions ? <div className="shrink-0 self-start min-[741px]:self-auto">{actions}</div> : null}
     </div>
   );
 }
@@ -63,6 +58,14 @@ function relationGroupTitle(id: "required" | "outgoing" | "incoming"): string {
   if (id === "required") return t("relations-required");
   if (id === "outgoing") return t("relations-outgoing");
   return t("relations-incoming");
+}
+
+function relationPredicate(rel: CatalogEntry["relations"][number]): string {
+  const prefix = t("relation-incoming-prefix");
+  if (rel.direction === "inverse" && rel.label.startsWith(prefix)) {
+    return rel.label.slice(prefix.length).trimStart();
+  }
+  return rel.label;
 }
 
 function toRailGroups(
@@ -83,7 +86,7 @@ function toRailGroups(
       ];
       return {
         key: JSON.stringify([rel.from, rel.id, rel.to, rel.direction]),
-        predicate: rel.label,
+        predicate: relationPredicate(rel),
         targetLabel: rel.target.label,
         ...(targetHref ? { targetHref } : {}),
         direction: rel.direction,
@@ -103,7 +106,7 @@ function TypeHeader({
   const backHref = catalogTypeHref(context.pages, entry);
   const backRootHref = backHref ? backHref.split("?")[0] : "#catalog";
   const recordsHref = entryHref(entry);
-  const trailItems = [{ label: t("title"), href: backRootHref ?? "#catalog" }, { label: entry.label }];
+  const trailItems = [{ label: t("title"), href: backRootHref ?? "#catalog" }];
   const RecordHeader = context.component<UiRecordHeaderProps>("ui.record-header");
   const Tabs = context.hasReactComponent?.("ui.tabs") === true ? context.component<UiTabsProps>("ui.tabs") : undefined;
   const tabItems = [
@@ -112,7 +115,7 @@ function TypeHeader({
   ];
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <RecordHeader title={entry.label} titleStyle="sans" className="!mb-0" trail={trailItems} />
+      <RecordHeader title={entry.label} className="!mb-0" trail={trailItems} />
       {Tabs ? <Tabs items={tabItems} activeId="about" testId="type-page-tabs" label={entry.label} compact /> : null}
     </div>
   );
