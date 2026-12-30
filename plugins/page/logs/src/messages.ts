@@ -154,8 +154,18 @@ export function receiptValidationIssues(event: {
   if (event.topic !== "operation.receipt") return [];
   const response = record(record(event.payload)?.response);
   if (response?.kind !== "validation" || !Array.isArray(response.issues)) return [];
+  const evidence = record(event.payload)?.operation === "graph.apply-evidence";
   return response.issues.slice(0, MAX_RECEIPT_ISSUES).flatMap((raw) => {
     const issue = receiptIssue(raw);
-    return issue ? [issue] : [];
+    if (!issue) return [];
+    const key = `evidence-issue-${issue.code}`;
+    if (!evidence || !Object.hasOwn(en, key)) return [issue];
+    return [
+      {
+        ...issue,
+        message: t(key as keyof typeof en),
+        fix: t(`${key}-fix` as keyof typeof en),
+      },
+    ];
   });
 }

@@ -9,6 +9,8 @@ export {
   publicOperationFailure,
   readOperationErrorCode,
   readOperationValidationIssues,
+  readRollbackValidation,
+  withRollbackValidation,
   type OperationErrorCode,
   type OperationValidationIssue,
 } from "./refusal.ts";

@@ -325,3 +325,33 @@ void test("event receipts surface only bounded validation issue summaries", () =
     [],
   );
 });
+
+void test("the evidence rollback summary is localized in Russian", async () => {
+  const prior = localization();
+  try {
+    await bootLocalization({});
+    localization()?.select("ru");
+    assert.deepEqual(
+      receiptValidationIssues({
+        topic: "operation.receipt",
+        payload: {
+          operation: "graph.apply-evidence",
+          response: {
+            kind: "validation",
+            issues: [{ path: "writes[0]", code: "outside_batch", message: "English", fix: "English fix" }],
+          },
+        },
+      }),
+      [
+        {
+          path: "writes[0]",
+          code: "outside_batch",
+          message: "Операция недоступна в этом пакете.",
+          fix: "Выберите поддерживаемую операцию записи.",
+        },
+      ],
+    );
+  } finally {
+    installLocalization(prior);
+  }
+});
