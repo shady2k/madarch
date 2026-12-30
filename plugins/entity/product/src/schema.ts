@@ -39,12 +39,21 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
+    exact: [
+      {
+        relation: "hasGoal",
+        to: "goal",
+        labels: { en: ["Has goal", "Goal of"], ru: ["Имеет цель", "Цель продукта"] },
+      },
+      {
+        relation: "hasSystem",
+        to: "software-system",
+        labels: { en: ["Has system", "System of"], ru: ["Содержит систему", "Входит в продукт"] },
+      },
+    ],
     out: ["hasGoal", "hasSystem", "ownedBy", "hasPart", "relatesTo"],
     in: ["partOf", "owns", "documents", "relatesTo", "milestone-product", "appliesTo", "affects", "known-issue-scope"],
     endpoints: {
-      hasGoal: [["product"], ["goal"]],
-      hasSystem: [["product"], ["software-system"]],
-      "milestone-product": [["milestone"], ["product"]],
       "known-issue-scope": [["known-issue"], ["product", "software-system"]],
     },
   },

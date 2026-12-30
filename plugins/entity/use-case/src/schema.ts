@@ -93,13 +93,33 @@ export const schema = {
     target: "software-system",
   },
   relations: {
+    exact: [
+      ...useCasePrimaryActor.targets.map(
+        (target) =>
+          ({
+            relation: useCasePrimaryActor.relation,
+            to: target,
+            labels: { en: ["Has primary actor", "Primary actor for"], ru: ["Основной актёр", "Основной актёр для"] },
+          }) as const,
+      ),
+      {
+        relation: "forPersona",
+        to: "persona",
+        labels: { en: ["For persona", "Used by"], ru: ["Для персоны", "Используется в"] },
+      },
+      {
+        relation: "doc.use-case-system",
+        to: "software-system",
+        labels: {
+          en: ["Belongs to software system", "Has use case"],
+          ru: ["Принадлежит программной системе", "Содержит сценарий использования"],
+        },
+      },
+    ],
     endpoints: {
-      [useCasePrimaryActor.relation]: [["use-case"], useCasePrimaryActor.targets],
-      "doc.use-case-system": [["use-case"], ["software-system"]],
       implements: [["feature"], ["use-case"]],
-      supports: [["screen"], ["use-case"]],
     },
-    out: ["primaryActor", "hasPart", "refines", "partOf", "doc.use-case-system", "has-statement"],
+    out: ["primaryActor", "forPersona", "hasPart", "refines", "partOf", "doc.use-case-system", "has-statement"],
     in: ["journey-use-case", "verifies", "supports", "realises", "documents", "refines", "implements"],
     managed: ["journey-use-case"],
     legacyIds: ["implements"],

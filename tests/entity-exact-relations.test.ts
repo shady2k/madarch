@@ -6,10 +6,21 @@ import {
   workspaceRelationIndex,
 } from "../apps/madarch/src/entities.ts";
 import { describeRelationIndex } from "../packages/entity-runtime/src/schema.ts";
+import { isEntityPublished } from "../packages/entity-runtime/src/grounding.ts";
 import { schema as criterion } from "../plugins/entity/acceptance-criterion/src/schema.ts";
+import { schema as feature } from "../plugins/entity/feature/src/schema.ts";
+import { schema as hypothesis } from "../plugins/entity/hypothesis/src/schema.ts";
+import { schema as idea } from "../plugins/entity/idea/src/schema.ts";
+import { schema as milestone } from "../plugins/entity/milestone/src/schema.ts";
 import { schema as requirement } from "../plugins/entity/requirement/src/schema.ts";
+import { schema as research } from "../plugins/entity/research/src/schema.ts";
+import { schema as risk } from "../plugins/entity/risk/src/schema.ts";
+import { schema as technicalDebt } from "../plugins/entity/technical-debt/src/schema.ts";
 import { schema as testCase } from "../plugins/entity/test-case/src/schema.ts";
 import { schema as testResult } from "../plugins/entity/test-result/src/schema.ts";
+import { schema as useCase } from "../plugins/entity/use-case/src/schema.ts";
+import { schema as userJourney } from "../plugins/entity/user-journey/src/schema.ts";
+import { schema as userStory } from "../plugins/entity/user-story/src/schema.ts";
 
 void test("verification only allows declared triples", () => {
   assert.equal(allowsEntityRelation("verifies", "requirement", "requirement"), false);
@@ -56,4 +67,57 @@ void test("exact links follow workspace enablement without rebuilding their decl
   );
   active.add("requirement");
   assert.equal(allows(), true);
+});
+
+void test("product domain exact triples allow declared pairs only", () => {
+  assert.equal(allowsEntityRelation("hasGoal", "product", "goal"), true);
+  assert.equal(allowsEntityRelation("hasGoal", "goal", "product"), false);
+  assert.equal(allowsEntityRelation("hasSystem", "product", "software-system"), true);
+  assert.equal(allowsEntityRelation("delivers", "feature", "goal"), true);
+  assert.equal(allowsEntityRelation("inMilestone", "feature", "milestone"), true);
+  assert.equal(allowsEntityRelation("milestone-product", "milestone", "product"), true);
+  assert.equal(allowsEntityRelation("leads-to", "idea", "hypothesis"), true);
+  assert.equal(allowsEntityRelation("leads-to", "idea", "feature"), true);
+  assert.equal(allowsEntityRelation("leads-to", "idea", "open-question"), true);
+  assert.equal(allowsEntityRelation("leads-to", "feature", "hypothesis"), false);
+  assert.equal(allowsEntityRelation("investigates", "research", "hypothesis"), true);
+  assert.equal(allowsEntityRelation("identifies", "research", "risk"), true);
+  assert.equal(allowsEntityRelation("identifies", "research", "technical-debt"), true);
+  assert.equal(allowsEntityRelation("forPersona", "use-case", "persona"), true);
+  assert.equal(allowsEntityRelation("forPersona", "feature", "persona"), true);
+  assert.equal(allowsEntityRelation("forPersona", "user-story", "persona"), true);
+  assert.equal(allowsEntityRelation("primaryActor", "use-case", "role"), true);
+  assert.equal(allowsEntityRelation("primaryActor", "user-journey", "persona"), true);
+  assert.equal(allowsEntityRelation("supports", "screen", "use-case"), true);
+  assert.equal(allowsEntityRelation("usesComponent", "screen", "ui-component"), true);
+  assert.equal(allowsEntityRelation("usesComponent", "design-frame", "ui-component"), true);
+  assert.equal(allowsEntityRelation("design.frame-screen", "design-frame", "screen"), true);
+  assert.equal(allowsEntityRelation("resolved-by", "open-question", "adr"), true);
+  assert.equal(allowsEntityRelation("owned-by", "open-question", "person"), true);
+});
+
+void test("product domain audit fixes cover reverse edges, statuses, and user-journey creation", () => {
+  assert.equal((feature.relations.in as readonly string[]).includes("implements"), false);
+  assert.equal((feature.relations.endpoints.implements[1] as readonly string[]).includes("feature"), false);
+  assert.equal((feature.relations.in as readonly string[]).includes("leads-to"), true);
+  assert.equal((hypothesis.relations.in as readonly string[]).includes("leads-to"), true);
+  assert.equal((hypothesis.relations.in as readonly string[]).includes("investigates"), true);
+  assert.equal((hypothesis.relations.out as readonly string[]).includes("has-statement"), false);
+  assert.equal((risk.relations.in as readonly string[]).includes("identifies"), true);
+  assert.equal((technicalDebt.relations.in as readonly string[]).includes("identifies"), true);
+  assert.equal((useCase.relations.out as readonly string[]).includes("forPersona"), true);
+
+  assert.equal(hypothesis.fields.status.values.includes("validated"), true);
+  assert.equal(userStory.fields.status.values.includes("active"), true);
+  assert.equal(milestone.fields.status.values.includes("archived"), true);
+
+  assert.equal(isEntityPublished(userJourney, { identifier: "UJ-1", name: "J", outcome: "O" }), false);
+  assert.equal(isEntityPublished(userJourney, { identifier: "UJ-1", name: "J", outcome: "O", status: "active" }), true);
+
+  const index = describeRelationIndex([idea, research, hypothesis, feature, useCase, risk, technicalDebt]);
+  assert.ok(index.inverse.get("hypothesis")?.some((edge) => edge.relation === "leads-to" && edge.from === "idea"));
+  assert.ok(
+    index.inverse.get("hypothesis")?.some((edge) => edge.relation === "investigates" && edge.from === "research"),
+  );
+  assert.ok(index.inverse.get("risk")?.some((edge) => edge.relation === "identifies" && edge.from === "research"));
 });

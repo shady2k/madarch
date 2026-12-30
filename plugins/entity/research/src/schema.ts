@@ -59,13 +59,38 @@ export const schema = {
     },
   },
   relations: {
+    exact: [
+      {
+        relation: "investigates",
+        to: "idea",
+        labels: { en: ["Investigates", "Investigated by"], ru: ["Исследует", "Исследуется в"] },
+      },
+      {
+        relation: "investigates",
+        to: "hypothesis",
+        labels: { en: ["Investigates", "Investigated by"], ru: ["Исследует", "Исследуется в"] },
+      },
+      {
+        relation: "investigates",
+        to: "open-question",
+        labels: { en: ["Investigates", "Investigated by"], ru: ["Исследует", "Исследуется в"] },
+      },
+      {
+        relation: "identifies",
+        to: "risk",
+        labels: { en: ["Identifies", "Identified by"], ru: ["Выявляет", "Выявлено в"] },
+      },
+      {
+        relation: "identifies",
+        to: "technical-debt",
+        labels: { en: ["Identifies", "Identified by"], ru: ["Выявляет", "Выявлено в"] },
+      },
+    ],
     out: ["investigates", "supersedes", "identifies", "partOf"],
     in: ["supersedes", "informs", "describes", "documents"],
     endpoints: {
-      investigates: [["research"], ["idea", "hypothesis", "open-question"]],
       supersedes: [["research"], ["research"]],
       informs: [["adr"], ["research"]],
-      identifies: [["research"], ["risk", "technical-debt"]],
       partOf: [["research"], ["product", "software-system"]],
     },
   },
