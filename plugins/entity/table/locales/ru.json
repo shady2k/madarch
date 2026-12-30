@@ -4,7 +4,7 @@
   "field-constraint": "Ограничение",
   "field-constraints": "Ограничения",
   "field-default": "По умолчанию",
-  "field-erDiagram": "ER-схема базы данных",
+  "field-erDiagram": "ER-диаграмма базы данных",
   "field-indexes": "Индексы",
   "field-name": "Имя",
   "field-nullable": "Допускает NULL",

@@ -8,8 +8,10 @@ import {
   type UiComponentContext,
   type UiInlineContentProps,
   type UiRenderOptions,
+  type UiObjectModel,
   type UiInlineMention,
   type UiDefinitionListProps,
+  type UiDiagramFrameProps,
   type UiStackProps,
   type UiTableLayoutProps,
 } from "@madarch/contract-ui";
@@ -474,12 +476,44 @@ function recordRows(value: JsonValue, columnLabel?: (key: string) => string): Re
       : [],
   );
 }
+function relatedHref(value: string, object: RecordLinks | undefined, qualified: boolean): string | undefined {
+  if (!object || !value) return undefined;
+  if (value === object.title && !qualified) return targetHref({ kind: "object", ref: object.ref });
+  const matches = object.relations.filter(
+    ({ label }) => label && (qualified ? value.startsWith(`${label}.`) : value === label),
+  );
+  const refs = new Map(matches.map(({ target }) => [JSON.stringify(target), target]));
+  const ref = refs.size === 1 ? refs.values().next().value : undefined;
+  return ref ? targetHref({ kind: "object", ref }) : undefined;
+}
+
+function linkedRecordCells(cells: Record<string, string>, object: RecordLinks | undefined) {
+  return Object.fromEntries(
+    Object.entries(cells).map(([id, value]) => {
+      const href = relatedHref(value, object, true);
+      return [
+        id,
+        href ? (
+          <a href={href} className="underline">
+            {value}
+          </a>
+        ) : (
+          value
+        ),
+      ];
+    }),
+  );
+}
+
+type RecordLinks = Pick<UiObjectModel, "relations" | "ref" | "title">;
+
 export function renderRecordList(
   context: UiComponentContext,
   value: JsonValue,
   title?: string,
   columnLabel?: (key: string) => string,
   titleAction?: ReactNode,
+  object?: RecordLinks,
 ): ReactElement {
   const rows = recordRows(value, columnLabel);
   if (Array.isArray(value) && context.hasReactComponent?.("ui.table") === true) {
@@ -491,7 +525,7 @@ export function renderRecordList(
         layout={{
           responsive: "scroll",
           columns: ids.map((id) => ({ id, label: columnLabel?.(id) ?? id, cellClass: "px-3 py-2 align-top" })),
-          rows: rows.map((cells, index) => ({ id: String(index), cells })),
+          rows: rows.map((cells, index) => ({ id: String(index), cells: linkedRecordCells(cells, object) })),
         }}
       />,
       title,
@@ -537,6 +571,7 @@ interface FormatValueProps {
   readonly stepMentions?: ((stepId: string) => readonly UiInlineMention[]) | undefined;
   readonly onActivate?: UiRenderOptions["onActivate"];
   readonly activeFragmentId?: string | undefined;
+  readonly object?: RecordLinks | undefined;
   readonly onMissingComponent?: (reason: string) => void;
 }
 
@@ -560,10 +595,35 @@ function renderCodeValue(
   );
 }
 
+function renderErdFrame(p: FormatValueProps, source: string): ReactElement {
+  if (!source.startsWith("{")) return renderEmbeddedValue(p.context, "mermaid", source, p.title, p.strict);
+  const Frame = p.context.component<UiDiagramFrameProps>("ui.diagram-frame");
+  const engines = [
+    { id: "mermaid", label: "Mermaid", format: "mermaid-erd", source },
+    { id: "archify", label: "Archify", format: "archify-erd", source },
+  ];
+  const doc = JSON.parse(source) as { entities?: { id: string; label: string }[] };
+  const links = new Map(doc.entities?.map(({ id, label }) => [id, relatedHref(label, p.object, false)]));
+  return (
+    <Frame
+      title={p.title ?? t("body")}
+      format="mermaid-erd"
+      source={source}
+      engines={engines}
+      onActivate={({ type, id }) => {
+        const href = links.get(id);
+        if (type === "node" && href) window.location.assign(href);
+      }}
+    />
+  );
+}
+
 export function FormatValue(p: FormatValueProps): ReactElement {
   const { context, format, value, title, titleAction, language, strict, onMissingComponent, columnLabel } = p;
-  if (isRecordList(format, value, context)) return renderRecordList(context, value, title, columnLabel, titleAction);
+  if (isRecordList(format, value, context))
+    return renderRecordList(context, value, title, columnLabel, titleAction, p.object);
   const source = typeof value === "string" ? value : safeText(value, columnLabel);
+  if (format === "erd") return renderErdFrame(p, source);
   if (format === "code") return renderCodeValue(context, source, title, language, strict, onMissingComponent);
   if (isEmbeddedFormat(format)) {
     return renderEmbeddedValue(context, format, source, title, strict, onMissingComponent, titleAction);

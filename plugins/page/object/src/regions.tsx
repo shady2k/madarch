@@ -462,7 +462,13 @@ function GroundableTextItem(p: {
   const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <li data-current={active ? "fragment" : undefined}>
-      <Button variant="ghost" size="content" selectable {...(active ? { "aria-current": "true" as const } : {})} onClick={open}>
+      <Button
+        variant="ghost"
+        size="content"
+        selectable
+        {...(active ? { "aria-current": "true" as const } : {})}
+        onClick={open}
+      >
         {body}
       </Button>
     </li>
@@ -519,7 +525,11 @@ function GroundableField(p: {
   const open = () => {
     if (!hasSelection()) onFragment({ field, fragmentId: field, label, text });
   };
-  const attrs = { "data-body-item": field, "data-groundable-field": field, "data-current": active ? "fragment" : undefined };
+  const attrs = {
+    "data-body-item": field,
+    "data-groundable-field": field,
+    "data-current": active ? "fragment" : undefined,
+  };
   if (hasMentions) {
     return (
       <MentionDiv
@@ -535,7 +545,13 @@ function GroundableField(p: {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <div {...attrs}>
-      <Button variant="ghost" size="content" selectable {...(active ? { "aria-current": "true" as const } : {})} onClick={open}>
+      <Button
+        variant="ghost"
+        size="content"
+        selectable
+        {...(active ? { "aria-current": "true" as const } : {})}
+        onClick={open}
+      >
         {children}
       </Button>
     </div>
@@ -592,7 +608,8 @@ const fragmentActivator = (
 ) =>
   sentenceGround && onFragment
     ? (hit: { readonly type: string; readonly id: string; readonly text?: string }) => {
-        if (hit.type === "fragment") onFragment({ field, fragmentId: hit.id, label, ...(hit.text ? { text: hit.text } : {}) });
+        if (hit.type === "fragment")
+          onFragment({ field, fragmentId: hit.id, label, ...(hit.text ? { text: hit.text } : {}) });
       }
     : undefined;
 
@@ -602,7 +619,14 @@ const mentionClickFor = (
   onFragment?: (address: FragmentAddress) => void,
 ) =>
   onFragment
-    ? () => { onFragment({ field: item.id, fragmentId: item.id, label, text: typeof item.value === "string" ? item.value : safeText(item.value) }); }
+    ? () => {
+        onFragment({
+          field: item.id,
+          fragmentId: item.id,
+          label,
+          text: typeof item.value === "string" ? item.value : safeText(item.value),
+        });
+      }
     : undefined;
 
 function renderBodyContent(
@@ -615,10 +639,12 @@ function renderBodyContent(
 ) {
   const { context, model, binding, item, label, mentions, onFragment, selectedFragment, sentenceGround } = p;
   const statements = model.fragmentStatements ?? [];
-  const activeFragmentId = sentenceGround && selectedFragment?.field === item.id ? selectedFragment.fragmentId : undefined;
+  const activeFragmentId =
+    sentenceGround && selectedFragment?.field === item.id ? selectedFragment.fragmentId : undefined;
   return (
     <FormatValue
       context={context}
+      object={model}
       format={item.format}
       {...{ value: item.value, sequenceParticipants: item.sequenceParticipants }}
       {...(item.language ? { language: item.language } : {})}
@@ -655,7 +681,15 @@ function renderGroundableField(
   if (canGroundClick(context, onFragment)) {
     return (
       <GroundableField
-        {...{ context, field: item.id, label, value: item.value, hasMentions: mentions.length > 0, selectedFragment, onFragment }}
+        {...{
+          context,
+          field: item.id,
+          label,
+          value: item.value,
+          hasMentions: mentions.length > 0,
+          selectedFragment,
+          onFragment,
+        }}
       >
         {content}
       </GroundableField>

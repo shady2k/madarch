@@ -35,7 +35,11 @@ function attributeRow(attribute: ErdAttribute): string {
   const type = word(/^\S*/u.exec(declared.trim())?.[0] ?? "");
   const name = word(attribute.name);
   const keys = keysOf(attribute);
-  const parts = [attribute.name !== name ? attribute.name : "", declared !== type ? declared : ""].filter(Boolean);
+  const parts = [
+    attribute.name !== name ? attribute.name : "",
+    declared !== type ? declared : "",
+    attribute.nullable ? "NULL" : "",
+  ].filter(Boolean);
   const comment = parts.length === 0 ? "" : ` "${labelText(parts.join(" · "))}"`;
   return `    ${type} ${name}${keys === "" ? "" : ` ${keys}`}${comment}`;
 }

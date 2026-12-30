@@ -1,3 +1,5 @@
+import { buildErdDocument } from "./document.ts";
+import type { ErdDocument } from "@madarch/contract-renderer";
 import type { UiRenderOptions, UiSlots } from "@madarch/contract-ui";
 
 const EMBED_STYLES = `<style>
@@ -84,12 +86,16 @@ function attachMessageBridge(
     if (binding) onActivate(binding);
   };
   window.addEventListener("message", onMessage);
-  signal.addEventListener("abort", () => {
-    window.removeEventListener("message", onMessage);
-  }, { once: true });
+  signal.addEventListener(
+    "abort",
+    () => {
+      window.removeEventListener("message", onMessage);
+    },
+    { once: true },
+  );
 }
 
-export default ((_, source, _dispatch, options) => {
+export default ((format, source, _dispatch, options) => {
   const host = document.createElement("div");
   const ru = document.documentElement.lang.startsWith("ru");
   const unavailable = () => {
@@ -100,7 +106,11 @@ export default ((_, source, _dispatch, options) => {
     return host;
   }
   const { invoke, signal, onActivate } = options;
-  void invoke("archify.preview", { source }, signal)
+  const documentSource =
+    format === "archify-erd"
+      ? JSON.stringify(buildErdDocument(JSON.parse(source) as ErdDocument, document.documentElement.lang))
+      : source;
+  void invoke("archify.preview", { source: documentSource }, signal)
     .then((result) => {
       if (signal.aborted) return;
       const html = (result as { html?: unknown } | null)?.html;

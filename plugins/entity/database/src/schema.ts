@@ -42,5 +42,5 @@ export const schema = {
     in: ["dependsOn", "partOf", "code.table-database"],
     keyOnly: ["code.table-database"],
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true, bodyFields: [{ field: "erDiagram", format: "mermaid" }] },
+  presentation: { version: "1.0.0", acceptsBlocks: true, bodyFields: [{ field: "erDiagram", format: "erd" }] },
 } as const;

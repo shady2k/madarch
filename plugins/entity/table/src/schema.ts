@@ -70,9 +70,9 @@ export const schema = {
     version: "1.0.0",
     acceptsBlocks: true,
     bodyFields: [
+      { field: "erDiagram", format: "erd" },
       { field: "columns", format: "record-list" },
       { field: "indexes", format: "record-list" },
-      { field: "erDiagram", format: "mermaid" },
     ],
   },
 } as const;

@@ -66,3 +66,39 @@ function edges(
     return target ? [`  ${id} }o..${col.nullable ? "o|" : "||"} ${target} : "${label(col.name)}"`] : [];
   });
 }
+
+export function erdDocument(tables: readonly ParsedTable[], focus?: ParsedTable) {
+  const lookup = new Map(tables.map((table) => [key(table.schema, table.name), table]));
+  const visible = focus ? neighbors(focus, lookup) : new Set(lookup.values());
+  const ordered = [...visible].sort((a, b) => key(a.schema, a.name).localeCompare(key(b.schema, b.name), "en"));
+  const ids = new Map(ordered.map((table, index) => [table, `T${String(index + 1)}`]));
+  return {
+    entities: ordered.map((table) => ({
+      id: ids.get(table) ?? "",
+      label: table.schema ? `${table.schema}.${table.name}` : table.name,
+      attributes: table.columns.map((column) => ({
+        name: column.name,
+        type: column.type,
+        nullable: column.nullable,
+        key: [...(column.primaryKey ? ["PK"] : []), ...(column.references ? ["FK"] : [])],
+      })),
+    })),
+    relationships: ordered.flatMap((table) =>
+      relatedTables(table, lookup).flatMap(({ to, col }) => {
+        const target = ids.get(to);
+        if (!target) return [];
+        return [
+          {
+            from: ids.get(table) ?? "",
+            to: target,
+            fromCardinality: "many",
+            toCardinality: "one",
+            fromOptional: true,
+            toOptional: col.nullable,
+            label: col.name,
+          },
+        ];
+      }),
+    ),
+  };
+}

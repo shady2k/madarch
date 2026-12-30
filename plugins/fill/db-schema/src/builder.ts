@@ -1,4 +1,4 @@
-import { erDiagram, relatedTables, tableLookupKey } from "./diagram.ts";
+import { erdDocument, relatedTables, tableLookupKey } from "./diagram.ts";
 import type { FillBatch, FillEntityIntent, FillEvidence, FillIntent, FillRelationIntent } from "@madarch/contract-fill";
 import { makeEvidence, sha256Hex, type SchemaRepo } from "./files.ts";
 import { parseSchemaChanges, resolveSchemaChanges, type ParsedTable } from "./parse.ts";
@@ -115,7 +115,7 @@ function addTable(
           : null,
       })),
       [ctx.tableFields.indexes]: table.indexes,
-      [ctx.tableFields.erDiagram]: erDiagram(tables, table),
+      [ctx.tableFields.erDiagram]: JSON.stringify(erdDocument(tables, table)),
     },
     ownerRef: ctx.dbRef,
     ownerKind: ctx.kinds.database,
@@ -197,7 +197,7 @@ function addDatabase(
     entityKind: ctx.kinds.database,
     fields: {
       [ctx.databaseFields.name]: ctx.repo.sourceName,
-      [ctx.databaseFields.erDiagram]: erDiagram(tables),
+      [ctx.databaseFields.erDiagram]: JSON.stringify(erdDocument(tables)),
       migrations: migrationPaths.join(", ") || "not-described",
       dbms: chooseDbms(tables),
       path: firstPath,
