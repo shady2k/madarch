@@ -23,5 +23,8 @@
   "space": "Сущности",
   "title": "Требование",
   "rel-has-statement:forward": "Имеет утверждение",
-  "rel-has-statement:inverse": "Утверждение для"
+  "rel-has-statement:inverse": "Утверждение для",
+  "value-draft": "Черновик",
+  "value-active": "Действует",
+  "value-retired": "Выведено из действия"
 }

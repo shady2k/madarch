@@ -38,8 +38,7 @@ export const schema = {
   deletable: true,
   stampsRelationEvidence: true,
   relations: {
-    endpoints: {
-    },
+    endpoints: {},
     out: ["grounded-in", "about"],
     in: ["verifies", "grounded-in", "has-statement"],
   },
@@ -49,8 +48,6 @@ export const schema = {
     bodyFields: [{ field: "text", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "text", kind: "field" },
-    ],
+    blocks: [{ field: "text", kind: "field" }],
   },
 } as const;

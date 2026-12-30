@@ -390,8 +390,8 @@ function appendDirectedEdge(
   edge: Record<string, unknown>,
 ): void {
   const edges = index.get(prefix) ?? [];
-  const duplicate = edges.findIndex(({ from, relation, to }) =>
-    from === edge.from && relation === edge.relation && to === edge.to,
+  const duplicate = edges.findIndex(
+    ({ from, relation, to }) => from === edge.from && relation === edge.relation && to === edge.to,
   );
   if (duplicate < 0) edges.push(edge);
   else if (edge.labels && !edges[duplicate]?.labels) edges[duplicate] = { ...edges[duplicate], labels: edge.labels };

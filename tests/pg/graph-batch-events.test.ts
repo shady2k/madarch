@@ -1,3 +1,4 @@
+import { allowsWorkspaceEntityRelation } from "../../apps/madarch/src/entities.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eventLog } from "../../packages/contracts/event-log/src/index.ts";
@@ -9,12 +10,24 @@ import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/inde
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { NO_ABORT, PG_URL } from "./pg-helpers.ts";
 
-function createGraphKernel() {
+const userScope = (graphId: string) =>
+  ({
+    graphId,
+    subject: "test",
+    revision: "1",
+    audit: {
+      actor: { kind: "user", id: "test", name: "Test user" },
+      via: "web",
+      effectivePrincipal: { id: "test", revision: "1", scope: { permissions: [] } },
+    },
+  }) as const;
+
+function createGraphKernel(policy?: Parameters<typeof createGraph>[0]) {
   return createKernel({
     plugins: [
       createPostgres({ connectionString: PG_URL, eventLog: true }),
       createPostgresGraphStorage(),
-      createGraph(),
+      createGraph(policy),
     ],
     grants: {
       postgres: { read: [], provide: [storage, eventLog] },
@@ -67,7 +80,7 @@ void test(
   { timeout: 15_000 },
   async () => {
     const workspaceId = `batch-ev-${crypto.randomUUID()}`;
-    const scope = { graphId: workspaceId, subject: "test", revision: "1" };
+    const scope = userScope(workspaceId);
     const signal = NO_ABORT();
     const kernel = createGraphKernel();
     await kernel.start();
@@ -88,3 +101,76 @@ void test(
     }
   },
 );
+
+void test("PostgreSQL rejects a cycle within an import batch and across committed links", async () => {
+  const policy = Object.assign(() => true, { acyclicGroup: (type: unknown) => (type === "partOf" ? type : undefined) });
+  const kernel = createGraphKernel(policy);
+  const scope = userScope(`cycle-${crypto.randomUUID()}`);
+  const signal = NO_ABORT();
+  const node = (id: string) => ({ kind: "node" as const, value: { id, entityType: "component" } });
+  const edge = (id: string, fromId: string, toId: string) => ({
+    kind: "edge" as const,
+    value: { id, fromId, toId, relationType: "partOf", active: true },
+  });
+  await kernel.start();
+  try {
+    await kernel.use(graph, async (g) => {
+      const changes = [node("a"), node("b"), edge("ab", "a", "b"), edge("ba", "b", "a")];
+      const batch = await g.apply(scope, "cyclic-import", [], signal, undefined, {
+        ids: ["node:a", "node:b", "edge:ab", "edge:ba"],
+        intent: "cyclic-import",
+        progress: { runId: "cycle", producerId: "test", processed: 4, total: 4 },
+        prepare: () => ({ changes, items: [] }),
+      });
+      assert.equal(batch.outcome, "rolled_back");
+      assert.equal((await g.apply(scope, "acyclic", changes.slice(0, 3), signal)).outcome, "committed");
+      assert.equal((await g.apply(scope, "reverse", [edge("ba", "b", "a")], signal)).outcome, "rolled_back");
+      assert.equal((await g.apply(scope, "self", [edge("aa", "a", "a")], signal)).outcome, "rolled_back");
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("disabled exact endpoint blocks new links and preserves committed links", async () => {
+  const active = new Set(["test-case", "requirement"]);
+  const kernel = createGraphKernel((type, from, to) =>
+    allowsWorkspaceEntityRelation(type, from, to, (id) => active.has(id)),
+  );
+  const scope = userScope(`exact-${crypto.randomUUID()}`);
+  const signal = NO_ABORT();
+  const edge = (id: string) => ({
+    kind: "edge",
+    value: { id, fromId: "test", toId: "req", relationType: "verifies", active: true },
+  });
+  await kernel.start();
+  try {
+    await kernel.use(graph, async (g) => {
+      const create = await g.apply(
+        scope,
+        "create",
+        [
+          { kind: "node", value: { id: "test", entityType: "test-case" } },
+          { kind: "node", value: { id: "req", entityType: "requirement" } },
+          edge("original"),
+        ],
+        signal,
+      );
+      assert.equal(create.outcome, "committed");
+      active.delete("requirement");
+      assert.equal((await g.apply(scope, "blocked", [edge("blocked")], signal)).outcome, "rolled_back");
+      active.add("requirement");
+      const result = await g.read(
+        scope,
+        { ids: ["edge:original", "edge:blocked"], includeJustifications: true },
+        signal,
+      );
+      assert.deepEqual(
+        result.items.map(({ id }) => id),
+        ["edge:original"],
+      );
+    });
+  } finally {
+    await kernel.stop();
+  }
+});

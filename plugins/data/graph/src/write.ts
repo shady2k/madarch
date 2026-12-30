@@ -32,7 +32,7 @@ type Guard = Exclude<Cond, { ordered: G.OrderedEdge } | Over>;
 type Rec = Record<string, unknown>;
 type Ov = { entityId: string; locale: string; revision: number; sourceVersion: number; fields: Rec };
 type Action = G.SupportChange | (J & { action: "upsert" });
-type EdgePolicy = ((type: unknown, from: unknown, to: unknown) => boolean) & {
+type EdgePolicy = ((type: unknown, from: unknown, to: unknown, scope: G.Scope) => boolean) & {
   readonly acyclicGroup?: (type: unknown) => string | undefined;
 };
 const bad = (msg: string) => Object.assign(new Error(msg), { outcome: "rolled_back" as const });
@@ -101,7 +101,12 @@ const edgeBlockedGap = (entityId: string, rel: unknown, from: unknown, to: unkno
     },
   ],
 });
-function blockedRejection(r: J, state: ReadonlyMap<string, J>, allows: EdgePolicy): BatchRejection | undefined {
+function blockedRejection(
+  r: J,
+  state: ReadonlyMap<string, J>,
+  allows: EdgePolicy,
+  scope: G.Scope,
+): BatchRejection | undefined {
   const endpointIds = r.revokedAt ? [] : endpoints(r);
   if (!endpointIds.length) return undefined;
   const nodes = endpointIds.map((id) => state.get(id));
@@ -113,9 +118,9 @@ function blockedRejection(r: J, state: ReadonlyMap<string, J>, allows: EdgePolic
     );
   const [from, to] = nodes.map((n) => body(n)?.entityType);
   const rel = body(r)?.relationType;
-  return allows(rel, from, to) ? undefined : edgeBlockedGap(r.id, rel, from, to);
+  return allows(rel, from, to, scope) ? undefined : edgeBlockedGap(r.id, rel, from, to);
 }
-function batch(cs: Action[], prior: readonly J[], allows: EdgePolicy): { rows: J[] } | BatchRejection {
+function batch(cs: Action[], prior: readonly J[], allows: EdgePolicy, scope: G.Scope): { rows: J[] } | BatchRejection {
   const state = new Map(prior.map((r) => [r.id, r]));
   for (const c of cs) {
     if (c.action === "upsert" && c.id.startsWith("node:") && state.get(c.id)?.revokedAt)
@@ -127,7 +132,7 @@ function batch(cs: Action[], prior: readonly J[], allows: EdgePolicy): { rows: J
   }
   const rows = [...new Set(cs.map((c) => state.get(c.id)))].filter((r) => r !== undefined);
   for (const r of rows) {
-    const rejection = blockedRejection(r, state, allows);
+    const rejection = blockedRejection(r, state, allows, scope);
     if (rejection) return rejection;
   }
   return { rows };
@@ -430,30 +435,44 @@ async function applyOwnerChecks(
   return { rows: stamped, gaps };
 }
 
+type CycleLink = { from: string; to: string; group: string };
+
+function cycleLink(row: J, groupOf: NonNullable<EdgePolicy["acyclicGroup"]>, at: number): CycleLink | undefined {
+  if (row.revokedAt || !isVisible(row, at) || endpoints(row).length !== 2) return undefined;
+  const value = body(row);
+  if (!text(value?.fromId) || !text(value.toId)) return undefined;
+  const group = groupOf(value.relationType);
+  return group ? { from: value.fromId, to: value.toId, group } : undefined;
+}
+
+async function reaches(start: CycleLink, next: (id: string) => Promise<CycleLink[]>) {
+  const pending = [start.to];
+  const visited = new Set<string>();
+  for (const id of pending) {
+    if (id === start.from) return true;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const links = await next(id);
+    pending.push(...links.filter((link) => link.from === id && link.group === start.group).map((link) => link.to));
+  }
+  return false;
+}
+
 async function cyclicEdge(tx: Tx, rows: readonly J[], allows: EdgePolicy, at: number) {
   const groupOf = allows.acyclicGroup;
   if (!groupOf) return undefined;
   const atIso = new Date(at).toISOString();
-  const changes = new Map(rows.map((row) => [row.id, row]));
+  const changes = new Set(rows.map((row) => row.id));
+  const links = (rows: readonly J[]) => rows.flatMap((row) => cycleLink(row, groupOf, at) ?? []);
+  const pending = links(rows);
+  const next = async (id: string) => {
+    const existing = (await tx.liveEdges?.(id, atIso)) ?? (await tx.readEdges?.(id)) ?? (await tx.read?.());
+    if (!existing) throw bad("Graph storage must support reading edges to enforce acyclicity");
+    return [...pending, ...links(existing.filter((item) => !changes.has(item.id)))];
+  };
   for (const row of rows) {
-    if (row.revokedAt || !isVisible(row, at) || endpoints(row).length !== 2) continue;
-    const value = body(row);
-    const group = groupOf(value?.relationType);
-    if (!group || !text(value?.fromId) || !text(value?.toId)) continue;
-    const pending = [value.toId];
-    const visited = new Set<string>();
-    for (const id of pending) {
-      if (id === value.fromId) return row.id;
-      if (visited.has(id)) continue;
-      visited.add(id);
-      const existing = (await tx.liveEdges?.(id, atIso)) ?? (await tx.readEdges?.(id)) ?? (await tx.read?.());
-      if (!existing) throw bad("Graph storage must support reading edges to enforce acyclicity");
-      for (const edge of [...existing.filter((item) => !changes.has(item.id)), ...rows]) {
-        if (edge.revokedAt || !isVisible(edge, at) || endpoints(edge).length !== 2) continue;
-        const link = body(edge);
-        if (link?.fromId === id && groupOf(link.relationType) === group && text(link.toId)) pending.push(link.toId);
-      }
-    }
+    const link = cycleLink(row, groupOf, at);
+    if (link && (await reaches(link, next))) return row.id;
   }
   return undefined;
 }
@@ -468,7 +487,7 @@ async function checkedBatch(
   policy?: NodeWritePolicy,
   approval?: Guard,
 ) {
-  const applied = batch(changes, prior, allows);
+  const applied = batch(changes, prior, allows, scope);
   if (!("rows" in applied)) return applied;
   const at = Date.now();
   const cycle = await cyclicEdge(tx, applied.rows, allows, at);

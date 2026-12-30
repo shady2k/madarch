@@ -71,7 +71,13 @@ export const schema = {
       { field: "soThat", kind: "field" },
     ],
     requiredRelations: [
-      { relation: "partOf", targets: ["product", "software-system"], count: 1, minCount: true, requiredFor: ["active"] },
+      {
+        relation: "partOf",
+        targets: ["product", "software-system"],
+        count: 1,
+        minCount: true,
+        requiredFor: ["active"],
+      },
     ],
   },
   authoringGuide: {

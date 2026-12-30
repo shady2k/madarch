@@ -68,11 +68,14 @@ export const schema = {
   key: ["identifier"],
   relations: {
     exact: [
-      ...verifiableTargets.map((target) => ({
-        relation: "verifies",
-        to: target,
-        labels: { en: ["Verifies", "Verified by"], ru: ["Проверяет", "Проверяется"] },
-      }) as const),
+      ...verifiableTargets.map(
+        (target) =>
+          ({
+            relation: "verifies",
+            to: target,
+            labels: { en: ["Verifies", "Verified by"], ru: ["Проверяет", "Проверяется"] },
+          }) as const,
+      ),
     ],
     out: ["verifies"],
     in: ["checks"],

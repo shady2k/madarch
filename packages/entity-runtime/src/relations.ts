@@ -61,14 +61,19 @@ const checkEndpointValues = (
   checkFieldValues(fromNode, rule.from, "from");
   checkFieldValues(toNode, rule.to, "to");
 };
+function checkExactEndpoints(r: RelationRule, relation: string, from: unknown, to: unknown) {
+  if (from !== r.prefix) return;
+  const exact = r.relations.exact?.filter((edge) => edge.relation === relation);
+  if (exact?.length && !exact.some((edge) => edge.to === to)) throw new Error("Invalid relation direction");
+}
+
 function validateLink(r: RelationRule, sn: Snapshot, { relationType, fromId, toId }: Target["link"], on: boolean) {
   const [fromNode, toNode] = [sn.nodes.get(fromId), sn.nodes.get(toId)];
   const [fk, tk] = [fromNode?.entityType, toNode?.entityType];
   if (!fk || !tk || fromId === toId) throw new Error("Invalid relation endpoints");
   if (!hasOwner(r, relationType, fk, tk)) throw new Error("Relation not permitted by entity schema");
   if (on) {
-    const exact = fk === r.prefix ? r.relations.exact?.filter((edge) => edge.relation === relationType) : undefined;
-    if (exact?.length && !exact.some((edge) => edge.to === tk)) throw new Error("Invalid relation direction");
+    checkExactEndpoints(r, relationType, fk, tk);
     checkEndpoints(r.relations.endpoints, relationType, fk, tk);
     checkEndpointValues(r.relations.endpointValues, relationType, fromNode, toNode);
   }

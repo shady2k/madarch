@@ -51,20 +51,18 @@ function* traceRelations(item: RelationDeclaration): Iterable<DirectedRelation> 
   }
 }
 
+function mergeRelation(prior: DirectedRelation | undefined, edge: DirectedRelation): DirectedRelation {
+  if (!prior) return edge;
+  if (edge.class !== "trace") return { ...prior, ...edge };
+  return edge.labels ? { ...prior, ...edge, class: prior.class } : prior;
+}
+
 export function normalizeEntityRelations(declarations: readonly RelationDeclaration[]) {
   const pairs = new Map<string, DirectedRelation>();
   for (const item of declarations) {
     for (const edge of declaredRelations(item)) {
       const key = JSON.stringify([edge.from, edge.relation, edge.to]);
-      const prior = pairs.get(key);
-      if (!prior) pairs.set(key, edge);
-      else if (edge.class !== "trace" || edge.labels) {
-        pairs.set(key, {
-          ...prior,
-          ...edge,
-          class: edge.class === "trace" ? prior.class : edge.class,
-        });
-      }
+      pairs.set(key, mergeRelation(pairs.get(key), edge));
     }
   }
   const outgoing = new Map<string, DirectedRelation[]>();

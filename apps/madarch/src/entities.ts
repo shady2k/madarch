@@ -242,13 +242,24 @@ const exactRelationTypes = new Set(
 );
 const exactRelations = describeRelationIndex(declaredSchemas).outgoing;
 
+const isExactRelationType = (type: unknown): type is string => typeof type === "string" && exactRelationTypes.has(type);
+
+export function allowsWorkspaceEntityRelation(
+  type: unknown,
+  from: unknown,
+  to: unknown,
+  enabled: (id: string) => boolean,
+): boolean {
+  if (!isExactRelationType(type)) return allowsLegacyRelation(type, from, to);
+  if (typeof from !== "string" || typeof to !== "string" || !enabled(from) || !enabled(to)) return false;
+  return exactRelations.get(from)?.some((edge) => edge.labels && edge.relation === type && edge.to === to) ?? false;
+}
+
 export function allowsEntityRelation(type: unknown, from: unknown, to: unknown): boolean {
-  if (typeof type === "string" && exactRelationTypes.has(type)) {
-    return (
-      typeof from === "string" &&
-      (exactRelations.get(from)?.some((edge) => edge.labels && edge.relation === type && edge.to === to) ?? false)
-    );
-  }
+  return allowsWorkspaceEntityRelation(type, from, to, () => true);
+}
+
+function allowsLegacyRelation(type: unknown, from: unknown, to: unknown): boolean {
   const adr = ADR_TYPE_RULE.prefix;
   if (from !== adr && to !== adr) return true;
   const policies: Readonly<Record<string, readonly [readonly string[], readonly string[]]>> =

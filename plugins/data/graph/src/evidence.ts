@@ -53,11 +53,16 @@ export type NodeWritePolicy = (node: Row) =>
         parent?: boolean;
         incoming?: boolean;
         requirePublished?: boolean;
-        targetContext?: Readonly<Record<string, readonly {
-          relation: string;
-          target: string;
-          incoming?: true;
-        }[]>>;
+        targetContext?: Readonly<
+          Record<
+            string,
+            readonly {
+              relation: string;
+              target: string;
+              incoming?: true;
+            }[]
+          >
+        >;
       }[];
     }>
   | undefined;
@@ -171,6 +176,16 @@ async function hasTargetContext(
   return false;
 }
 
+async function matchesTargetContext(
+  state: ProofState,
+  id: string,
+  kind: unknown,
+  contexts: Rules["requiredRelations"][number]["targetContext"],
+) {
+  if (!contexts || typeof kind !== "string" || !Object.hasOwn(contexts, kind)) return true;
+  return hasTargetContext(state, id, contexts[kind] ?? []);
+}
+
 async function matchingParents(
   state: ProofState,
   edges: readonly Justification[],
@@ -184,11 +199,7 @@ async function matchingParents(
     if (!to || found.has(to)) continue;
     const value = await node(state, to);
     if (!targetMatchesRule(value, rule, policy)) continue;
-    const kind = value["entityType"];
-    const steps = typeof kind === "string" && Object.hasOwn(rule.targetContext ?? {}, kind)
-      ? rule.targetContext?.[kind]
-      : undefined;
-    if (!steps || await hasTargetContext(state, to, steps)) found.set(to, value);
+    if (await matchesTargetContext(state, to, value["entityType"], rule.targetContext)) found.set(to, value);
   }
   return found;
 }

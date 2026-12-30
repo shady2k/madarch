@@ -23,5 +23,8 @@
   "space": "Entities",
   "title": "Requirement",
   "rel-has-statement:forward": "Has statement",
-  "rel-has-statement:inverse": "Statement for"
+  "rel-has-statement:inverse": "Statement for",
+  "value-draft": "Draft",
+  "value-active": "Active",
+  "value-retired": "Retired"
 }

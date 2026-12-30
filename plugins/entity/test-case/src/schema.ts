@@ -61,7 +61,10 @@ export const schema = {
       {
         relation: "verifies",
         to: "requirement",
-        labels: { en: ["Verifies requirement", "Verified by test"], ru: ["Проверяет требование", "Проверяется тестом"] },
+        labels: {
+          en: ["Verifies requirement", "Verified by test"],
+          ru: ["Проверяет требование", "Проверяется тестом"],
+        },
       },
       {
         relation: "code.test-case-file",

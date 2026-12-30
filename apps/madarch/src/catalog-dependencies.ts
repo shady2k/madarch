@@ -762,17 +762,23 @@ function extractEndpoints(
     });
     return [{ id, label, direction: "forward" as const, from, to }];
   });
-  if (!Array.isArray(exact)) return legacy;
-  return [
-    ...legacy,
-    ...exact.flatMap((raw: unknown) => {
-      const edge = asRecord(raw);
-      const labels = asRecord(edge?.labels)?.[locale];
-      if (typeof edge?.relation !== "string" || typeof edge.to !== "string" || !Array.isArray(labels) || typeof labels[0] !== "string")
-        return [];
-      return [{ id: edge.relation, label: labels[0], direction: "forward" as const, from: [owner], to: [edge.to] }];
-    }),
-  ];
+  return [...legacy, ...extractExactEndpoints(exact, owner, locale)];
+}
+
+function extractExactEndpoints(exact: unknown, owner: string, locale: "ru" | "en"): CatalogDependencyEndpointInput[] {
+  if (!Array.isArray(exact)) return [];
+  return exact.flatMap((raw: unknown) => {
+    const edge = asRecord(raw);
+    const labels = asRecord(edge?.labels)?.[locale];
+    if (
+      typeof edge?.relation !== "string" ||
+      typeof edge.to !== "string" ||
+      !Array.isArray(labels) ||
+      typeof labels[0] !== "string"
+    )
+      return [];
+    return [{ id: edge.relation, label: labels[0], direction: "forward", from: [owner], to: [edge.to] }];
+  });
 }
 
 export function descriptorsToDependencyTypes(
