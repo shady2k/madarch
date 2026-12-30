@@ -1,17 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { allowsEntityRelation, allowsWorkspaceEntityRelation } from "../apps/madarch/src/entities.ts";
+import { graph, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { isEntityPublished, resolveGroundingPolicy } from "../packages/entity-runtime/src/grounding.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { describeRelationIndex } from "../packages/entity-runtime/src/schema.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { schema as ciJob } from "../plugins/entity/ci-job/src/schema.ts";
 import { schema as ciWorkflow } from "../plugins/entity/ci-workflow/src/schema.ts";
 import { schema as defect } from "../plugins/entity/defect/src/schema.ts";
 import { schema as deployment } from "../plugins/entity/deployment/src/schema.ts";
 import { schema as environment } from "../plugins/entity/environment/src/schema.ts";
 import { schema as host } from "../plugins/entity/host/src/schema.ts";
+import { schema as incident } from "../plugins/entity/incident/src/schema.ts";
+import { createEntityKnownIssue, entityKnownIssue } from "../plugins/entity/known-issue/src/index.ts";
 import { schema as knownIssue } from "../plugins/entity/known-issue/src/schema.ts";
+import { createEntityProduct, entityProduct } from "../plugins/entity/product/src/index.ts";
 import { schema as release } from "../plugins/entity/release/src/schema.ts";
 import { schema as reviewFinding } from "../plugins/entity/review-finding/src/schema.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
 function assertCleanInverseLabels(
   name: string,
@@ -27,6 +37,42 @@ function assertCleanInverseLabels(
       );
     }
   }
+}
+
+async function bootKnownIssueKernel() {
+  const resolveScope = (ctx: OperationContext) => ({
+    graphId: ctx.workspaceId,
+    subject: ctx.principal.id,
+    revision: ctx.revision,
+  });
+  const providers = [
+    { token: entityKnownIssue, owner: "known-issue", prefix: "known-issue" },
+    { token: entityProduct, owner: "product", prefix: "product" },
+  ];
+  const plugins = [createEntityKnownIssue({ resolveScope }), createEntityProduct({ resolveScope })];
+  const hostApi = createTestHost("alice", "ki-e2e", [
+    "known-issue.read",
+    "known-issue.write",
+    "product.read",
+    "product.write",
+  ]);
+  const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [
+      createMemoryGraph().plugin,
+      ...plugins,
+      createOperations({ validator: createContractValidator(), host: hostApi, providers }),
+    ],
+    grants: {
+      "memory-graph": { read: [], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+      operations: { read: providers.map(({ token }) => token), provide: [operations] },
+      ...Object.fromEntries(
+        plugins.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
+      ),
+    },
+  });
+  await kernel.start();
+  return kernel;
 }
 
 void test("infra and delivery exact relations allow only declared triples", () => {
@@ -53,6 +99,19 @@ void test("infra and delivery exact relations allow only declared triples", () =
   assert.equal(allowsEntityRelation("targets", "review-finding", "host"), false);
 });
 
+void test("incident enforces exact triples on shared hasPart/affects without breaking legacy peers", () => {
+  const active = new Set(["incident", "release", "host", "defect", "document", "section"]);
+  const enabled = (id: string) => active.has(id);
+  assert.equal(allowsWorkspaceEntityRelation("affects", "incident", "release", enabled), true);
+  assert.equal(allowsWorkspaceEntityRelation("hasPart", "incident", "host", enabled), false);
+  assert.equal(allowsWorkspaceEntityRelation("hasPart", "incident", "defect", enabled), true);
+  assert.equal(allowsWorkspaceEntityRelation("hasPart", "document", "section", enabled), true);
+  active.delete("host");
+  assert.equal(allowsWorkspaceEntityRelation("hasPart", "incident", "host", enabled), false);
+  active.delete("release");
+  assert.equal(allowsWorkspaceEntityRelation("affects", "incident", "release", enabled), false);
+});
+
 void test("duplicate host edges and generic CI overlap are removed", () => {
   assert.equal(environment.relations.out.includes("hasHost" as never), false);
   assert.equal(environment.relations.in.includes("hosts" as never), false);
@@ -73,6 +132,7 @@ void test("one declaration supplies outgoing and inverse index with clean labels
     release,
     ciWorkflow,
     ciJob,
+    incident,
     knownIssue,
     reviewFinding,
   ]);
@@ -98,11 +158,43 @@ void test("exact infra relations follow workspace enablement", () => {
   assert.equal(allowsWorkspaceEntityRelation("hostedOn", "environment", "host", enabled), false);
 });
 
-void test("known-issue without status is not blocked at initial creation", () => {
+void test("known-issue can be created without status, linked to scope, published, and used as source", async () => {
   assert.equal(isEntityPublished(knownIssue, {}), false);
   assert.equal(resolveGroundingPolicy(knownIssue, {}).requiredRelations.length, 0);
-  assert.equal(isEntityPublished(knownIssue, { status: "active" }), true);
-  assert.equal(resolveGroundingPolicy(knownIssue, { status: "active" }).requiredRelations.length, 1);
+  const kernel = await bootKnownIssueKernel();
+  type EntityRes = { outcome: string; value?: { entity: Record<string, unknown> & { id: string } } };
+  const call = <T>(name: string, input: unknown) =>
+    kernel.use(operations, (ops) => ops.invoke(name, input)) as Promise<T>;
+  try {
+    const created = await call<EntityRes>("known-issue.create", {
+      requestId: "ki-c1",
+      name: "Cold start",
+      symptom: "Slow startup",
+    });
+    assert.ok(created.value);
+    const kiId = created.value.entity.id;
+    assert.equal(isEntityPublished(knownIssue, created.value.entity), false);
+    const prod = await call<EntityRes>("product.create", { requestId: "p-c1", name: "Core" });
+    assert.ok(prod.value);
+    assert.equal(resolveGroundingPolicy(knownIssue, { status: "active" }).requiredRelations.length, 1);
+    const linked = await call<EntityRes>("known-issue.relation.link", {
+      requestId: "ki-l1",
+      relationType: "known-issue-scope",
+      fromId: kiId,
+      toId: prod.value.entity.id,
+      evidence: "test",
+    });
+    assert.equal(linked.outcome, "committed");
+    const published = await call<EntityRes>("known-issue.update", {
+      requestId: "ki-u-ok",
+      id: kiId,
+      patch: { status: "active" },
+    });
+    assert.ok(published.value);
+    assert.equal(isEntityPublished(knownIssue, published.value.entity), true);
+  } finally {
+    await kernel.stop();
+  }
 });
 
 void test("defect and review-finding have closed status dictionaries", () => {

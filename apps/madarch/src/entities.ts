@@ -240,6 +240,18 @@ const declaredSchemas = [...registrations.values()].flatMap(({ token }) => {
 const exactRelationTypes = new Set(
   declaredSchemas.flatMap(({ relations }) => relations.exact?.map((edge) => edge.relation) ?? []),
 );
+const exactRelationPairs = new Set(
+  declaredSchemas.flatMap(
+    ({ prefix, relations }) => relations.exact?.map((edge) => JSON.stringify([prefix, edge.relation])) ?? [],
+  ),
+);
+const legacyOutRelations = new Set<string>();
+for (const { relations } of declaredSchemas) {
+  const exactOut = new Set(relations.exact?.map((edge) => edge.relation) ?? []);
+  for (const rel of relations.out) {
+    if (!exactOut.has(rel)) legacyOutRelations.add(rel);
+  }
+}
 const acyclicRelations = new Set<string>([
   ...ADR_TYPE_RULE.relations.acyclic,
   ...declaredSchemas.flatMap(({ relations }) => relations.acyclic ?? []),
@@ -272,7 +284,13 @@ export function workspaceRelationIndex(enabled: (id: string) => boolean) {
   return index;
 }
 
-const isExactRelationType = (type: unknown): type is string => typeof type === "string" && exactRelationTypes.has(type);
+const isGloballyExactRelation = (type: unknown): type is string =>
+  typeof type === "string" && exactRelationTypes.has(type) && !legacyOutRelations.has(type);
+
+const hasDeclaredExactEdge = (type: string, from: string, to: string, enabled: (id: string) => boolean): boolean =>
+  workspaceRelationIndex(enabled)
+    .outgoing.get(from)
+    ?.some((edge) => edge.labels && edge.relation === type && edge.to === to) ?? false;
 
 export function allowsWorkspaceEntityRelation(
   type: unknown,
@@ -280,13 +298,10 @@ export function allowsWorkspaceEntityRelation(
   to: unknown,
   enabled: (id: string) => boolean,
 ): boolean {
-  if (!isExactRelationType(type)) return allowsLegacyRelation(type, from, to);
-  if (typeof from !== "string" || typeof to !== "string") return false;
-  return (
-    workspaceRelationIndex(enabled)
-      .outgoing.get(from)
-      ?.some((edge) => edge.labels && edge.relation === type && edge.to === to) ?? false
-  );
+  const isStrings = typeof type === "string" && typeof from === "string" && typeof to === "string";
+  if (!isStrings) return !isGloballyExactRelation(type) && allowsLegacyRelation(type, from, to);
+  if (exactRelationPairs.has(JSON.stringify([from, type]))) return hasDeclaredExactEdge(type, from, to, enabled);
+  return !isGloballyExactRelation(type) && allowsLegacyRelation(type, from, to);
 }
 
 export function allowsEntityRelation(type: unknown, from: unknown, to: unknown): boolean {

@@ -27,6 +27,11 @@ export const schema = {
       type: "text",
       nullable: true,
     },
+    status: {
+      type: "value-set-value",
+      values: ["draft", "active", "resolved", "retired"],
+      nullable: true,
+    },
   },
   key: ["name"],
   relations: {
@@ -54,7 +59,6 @@ export const schema = {
     ],
   },
   grounding: {
-    publication: { field: "status", values: ["active"] },
     strictAutomationDraft: true,
     blocks: [
       { field: "symptom", kind: "field" },

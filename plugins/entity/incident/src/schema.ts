@@ -85,6 +85,24 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    exact: [
+      ...(["release", "service", "environment", "host", "product", "software-system", "component"] as const).map(
+        (to) =>
+          ({
+            relation: "affects",
+            to,
+            labels: { en: ["Affects", "Affected by"], ru: ["Затрагивает", "Затронут в"] },
+          }) as const,
+      ),
+      ...(["defect", "incident"] as const).map(
+        (to) =>
+          ({
+            relation: "hasPart",
+            to,
+            labels: { en: ["Contains part", "Part of"], ru: ["Содержит часть", "Является частью"] },
+          }) as const,
+      ),
+    ],
     out: ["affects", "hasPart"],
     in: ["affects"],
   },
@@ -94,8 +112,6 @@ export const schema = {
     bodyFields: [{ field: "summary", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "summary", kind: "field" },
-    ],
+    blocks: [{ field: "summary", kind: "field" }],
   },
 } as const;
