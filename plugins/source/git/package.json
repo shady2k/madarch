@@ -17,6 +17,16 @@
         "name": "source.git",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Источники Git",
+        "description": "Подключение источника «Источники Git»."
+      },
+      "en": {
+        "title": "Git",
+        "description": "Source connector for git."
+      }
+    }
   }
 }

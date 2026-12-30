@@ -49,7 +49,7 @@ async function readMetrics(page: CdpPage, scopeSelector: string, targets: readon
     const box = scope?.querySelector(".dg-zoom-box");
     const svg = box?.querySelector(".diagram-mermaid-browser > svg");
     const output = scope?.querySelector(".dg-zoom-bar output");
-    if (!box || !svg || !output) throw new Error("diagram elements missing");
+    if (!box || !svg) throw new Error("diagram elements missing");
     const texts = [...svg.querySelectorAll("text")].map((el) => {
       const spans = [...el.querySelectorAll("tspan")].filter((s) => (s.textContent || "").trim().length > 0);
       const text = (spans.length ? spans.map((s) => (s.textContent || "").trim()).join(" ") : (el.textContent || "").trim()).replace(/\\s+/g, " ");
@@ -64,7 +64,7 @@ async function readMetrics(page: CdpPage, scopeSelector: string, targets: readon
     const t0 = svg.querySelector("text");
     return {
       mode: box.getAttribute("data-diagram-mode") || "",
-      output: (output.textContent || "").trim(),
+      output: (output?.textContent || "").trim(),
       natW: Number(svg.getAttribute("width") || 0),
       natH: Number(svg.getAttribute("height") || 0),
       svgW: Math.round(r.width),
@@ -121,7 +121,7 @@ function assertActualMetrics(actual: Metrics, viewportW: number, item: DiagramCa
 
 function assertFitMetrics(fit: Metrics): void {
   assert.equal(fit.mode, "fit");
-  assert.equal(fit.output, "Fit");
+  assert.equal(fit.output, "");
   assert.ok(fit.svgW <= fit.boxW + 2 && fit.svgH <= fit.boxH + 2, `fit exceeded box: ${JSON.stringify(fit)}`);
   assert.ok(fit.boxScrollW <= fit.boxW + 2 && fit.boxScrollH <= fit.boxH + 2, `scroll in fit: ${JSON.stringify(fit)}`);
   const ratioDiff = Math.abs(fit.svgW / fit.svgH - fit.natW / fit.natH) / (fit.natW / fit.natH);

@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
   "description": "Ограничения и их обоснования",
   "field-identifier": "Идентификатор",
   "field-rationale": "Обоснование",
@@ -24,5 +26,8 @@
   "space": "Сущности",
   "title": "Архитектурное правило",
   "value-active": "Активно",
-  "value-retired": "Выведено из использования"
+  "value-retired": "Выведено из использования",
+  "value-needs-review": "Требует проверки",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

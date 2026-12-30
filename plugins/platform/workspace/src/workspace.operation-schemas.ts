@@ -1,5 +1,13 @@
+import { JSON_DICTIONARY_PATTERN } from "@madarch/plugin-api";
 const nonBlank = { type: "string", pattern: "\\S" } as const;
 const nonBlankList = { type: "array", items: nonBlank } as const;
+const idPrefixesSchema = {
+  type: "object",
+  additionalProperties: false,
+  patternProperties: {
+    [JSON_DICTIONARY_PATTERN]: { type: "string", pattern: "^[A-Z][A-Z0-9]*$" },
+  },
+} as const;
 
 export const emptySchema = {
   type: "object",
@@ -17,11 +25,26 @@ export const createSchema = {
     contentLanguage: { type: "string" },
     translationLanguages: nonBlankList,
     timeZone: { type: "string" },
+    idPrefixes: idPrefixesSchema,
     plugins: nonBlankList,
   },
 } as const;
 
 export const openSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["workspaceId"],
+  properties: { workspaceId: nonBlank },
+} as const;
+
+export const renameSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["workspaceId", "name"],
+  properties: { workspaceId: nonBlank, name: nonBlank },
+} as const;
+
+export const deleteSchema = {
   type: "object",
   additionalProperties: false,
   required: ["workspaceId"],
@@ -45,6 +68,7 @@ export const updateSettingsSchema = {
     contentLanguage: { type: "string" },
     translationLanguages: nonBlankList,
     timeZone: { type: "string" },
+    idPrefixes: idPrefixesSchema,
   },
 } as const;
 
@@ -70,6 +94,8 @@ export const operationSchemas = [
   emptySchema,
   createSchema,
   openSchema,
+  renameSchema,
+  deleteSchema,
   updatePluginsSchema,
   updateSettingsSchema,
   updateNavigationSchema,

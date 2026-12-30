@@ -10,5 +10,9 @@
   "rel-partOf:forward": "Part of",
   "rel-partOf:inverse": "Contains part",
   "space": "Entities",
-  "title": "Bounded context"
+  "title": "Bounded context",
+  "rel-ddd.context-domain:forward": "Domain",
+  "rel-ddd.context-domain:inverse": "Contains bounded context",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }
