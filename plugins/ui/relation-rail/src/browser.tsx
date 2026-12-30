@@ -107,30 +107,46 @@ export default function RelationRailPlugin({
       data-testid={testId}
       data-state={state}
       className={cn(
-        "ui-relation-rail rr-panel relative min-h-[36px] min-w-0 font-sans text-[14px] leading-[1.5] text-ink",
+        "ui-relation-rail rr-panel relative flex min-h-[36px] min-w-0 flex-col gap-[22px] font-sans text-[14px] leading-[1.5] text-ink min-[1041px]:max-h-full",
+        !expanded && "min-[1041px]:gap-0",
         raw.className,
       )}
     >
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        aria-expanded={expanded}
-        aria-label={expanded ? collapseLabel : expandLabel}
-        data-testid={`${testId}-toggle`}
-        onClick={() => setExpanded((prev) => !prev)}
-        className={cn("hidden min-h-[34px] whitespace-nowrap items-center gap-2 px-2 text-secondary hover:text-ink min-[1041px]:inline-flex", expanded ? "absolute right-0 top-[-3px]" : "ml-auto")}
-      >
-        <Icon name={expanded ? "panel-right-close" : "panel-right-open"} size={18} />
-        <span className={expanded ? "sr-only" : undefined}>{expandLabel}</span>
-      </Button>
       <div
-        data-testid={`${testId}-content`}
-        className={cn("grid min-w-0 gap-[22px]", !expanded && "min-[1041px]:hidden")}
+        className={cn(
+          "flex min-w-0 shrink-0 items-center justify-between gap-2",
+          !expanded && "min-[1041px]:justify-end",
+        )}
       >
-        <h2 className="m-0 font-sans text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink min-[1041px]:pr-10">
+        <h2
+          className={cn(
+            "m-0 font-sans text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink",
+            !expanded && "min-[1041px]:hidden",
+          )}
+        >
           {title}
         </h2>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={expanded}
+          aria-label={expanded ? collapseLabel : expandLabel}
+          data-testid={`${testId}-toggle`}
+          onClick={() => setExpanded((prev) => !prev)}
+          className="hidden min-h-[34px] shrink-0 whitespace-nowrap items-center gap-2 px-2 text-secondary hover:text-ink min-[1041px]:inline-flex"
+        >
+          <Icon name={expanded ? "panel-right-close" : "panel-right-open"} size={18} />
+          <span className={expanded ? "sr-only" : undefined}>{expandLabel}</span>
+        </Button>
+      </div>
+      <div
+        data-testid={`${testId}-content`}
+        className={cn(
+          "grid min-h-0 min-w-0 content-start gap-[22px] min-[1041px]:flex-1 min-[1041px]:overflow-y-auto min-[1041px]:overscroll-contain min-[1041px]:pr-1",
+          !expanded && "min-[1041px]:hidden",
+        )}
+      >
         {raw.groups.map((group) => (
           <RailGroup key={group.id} context={context} group={group} />
         ))}
