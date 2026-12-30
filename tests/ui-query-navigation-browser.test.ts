@@ -105,9 +105,9 @@ async function checkListPanels(page: CdpPage) {
   assert.equal(await page.evalJs(`location.hash.includes("type=repository.list")`), true);
   await page.waitFor(`Boolean(document.querySelector('[data-testid="type-schema-diagram"]'))`);
   assert.equal(
-    await page.evalJs(`Boolean(document.querySelector('[data-testid="open-records"]'))`),
+    await page.evalJs(`Boolean(document.querySelector('[data-testid="type-page-tabs-records"]'))`),
     true,
-    "type page must offer open records",
+    "type page must offer a records tab",
   );
   await page.evalJs(`history.back()`);
   await page.waitFor(`!!document.querySelector('[data-layout-mode="list"] .ui-collection-view')`);

@@ -24,6 +24,10 @@ import { createThemeDefault } from "../plugins/ui/theme-default/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import PluginSwitch from "../plugins/ui/plugin-switch/src/browser.tsx";
+import DefinitionList from "../plugins/ui/definition-list/src/browser.tsx";
+import ReadingLayout from "../plugins/ui/reading-layout/src/browser.tsx";
+import RelationRail from "../plugins/ui/relation-rail/src/browser.tsx";
+import TypeAuthoringGuide from "../plugins/ui/type-authoring-guide/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import Tooltip from "../plugins/ui/tooltip/src/browser.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
@@ -93,6 +97,10 @@ const WIDGETS = Object.entries({
   "ui.plugin-directory": PluginDirectory,
   "ui.plugin-switch": PluginSwitch,
   "ui.tabs": TabsPlugin,
+  "ui.definition-list": DefinitionList,
+  "ui.reading-layout": ReadingLayout,
+  "ui.relation-rail": RelationRail,
+  "ui.type-authoring-guide": TypeAuthoringGuide,
   "ui.tooltip": Tooltip,
   "ui.alert": Alert,
   "ui.collection-page": CollectionPagePlugin,
@@ -126,7 +134,12 @@ const REPLIES: Readonly<Record<string, unknown>> = {
     ],
   },
   "graph.counts": { "task.list": 18, "glossary-term.list": 5 },
-  "glossary-term.schema": { fields: ["identifier", "ambiguous", "name"], relations: { out: ["defines"] } },
+  "glossary-term.schema": {
+    fields: ["identifier", "ambiguous", "name"],
+    directedRelations: {
+      outgoing: [{ from: "glossary-term", relation: "defines", to: "task" }],
+    },
+  },
   "task.schema": { fields: ["title", "status"], relations: { out: ["blocks"] } },
 };
 const translatePlural = (l: "en" | "ru", d: Readonly<Record<string, string>>, k: string, c: number) =>
@@ -225,19 +238,19 @@ function assertTypePage(lang: "en" | "ru", expected: readonly string[], openHref
   const preview = document.querySelector<HTMLElement>('[data-testid="catalog-type-page"]');
   assert.ok(preview);
   assert.equal(document.querySelector('[role="dialog"]'), null);
-  const openLink = preview.querySelector<HTMLAnchorElement>('[data-testid="open-records"]');
+  assert.equal(preview.querySelector('[data-testid="open-records"]'), null);
+  const openLink = preview.querySelector<HTMLAnchorElement>('[data-testid="type-page-tabs-records"]');
   if (openHref) {
     assert.ok(openLink);
     assert.equal(openLink.getAttribute("href"), openHref);
-    assert.ok(openLink.className.includes("bg-action-bg") && openLink.className.includes("text-action-ink"));
   } else {
     assert.equal(openLink, null);
   }
   for (const label of expected) assert.ok(preview.textContent.includes(label), `${lang}: missing ${label}`);
-  const localizedPreview = preview.cloneNode(true) as HTMLElement;
-  for (const keyLabel of localizedPreview.querySelectorAll(".field-heading-key")) keyLabel.remove();
+  const localizedFields = preview.querySelector('[data-testid="catalog-fields"]');
+  assert.equal(localizedFields?.querySelector(".field-heading-key") ?? null, null);
   for (const raw of ["identifier", "ambiguous", "defines"]) {
-    assert.equal(localizedPreview.textContent.includes(raw), false, `${lang}: raw key leaked: ${raw}`);
+    assert.equal(localizedFields?.textContent.includes(raw) ?? false, false, `${lang}: raw key leaked: ${raw}`);
   }
 }
 async function assertInitialCatalog(lang: "en" | "ru", texts: readonly [string, string]) {

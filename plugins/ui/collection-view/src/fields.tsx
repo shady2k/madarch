@@ -288,7 +288,7 @@ export function FieldsView({ context, raw }: FieldsViewProps): ReactElement {
           return (
             <li
               key={`${key ?? label}-${String(index)}`}
-              className="grid min-w-0 gap-1 border-t border-[var(--border-subtle)] py-3"
+              className="grid min-w-0 gap-1 border-t border-[var(--border-subtle)] py-2"
             >
               <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
                 <div className="min-w-0">
