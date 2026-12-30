@@ -4,7 +4,17 @@
   "private": true,
   "type": "module",
   "madarch": {
-    "id": "fill.agent"
+    "id": "fill.agent",
+    "locales": {
+      "ru": {
+        "title": "Заполнение с агентом",
+        "description": "Модуль заполнения «Заполнение с агентом»."
+      },
+      "en": {
+        "title": "Agent",
+        "description": "Import plugin for agent."
+      }
+    }
   },
   "exports": {
     ".": "./src/index.ts"

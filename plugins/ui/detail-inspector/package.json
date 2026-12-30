@@ -18,6 +18,16 @@
         "name": "ui.detail-inspector",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Панель подробностей",
+        "description": "Компонент интерфейса «Панель подробностей»."
+      },
+      "en": {
+        "title": "Detail inspector",
+        "description": "Interface component for detail inspector."
+      }
+    }
   }
 }

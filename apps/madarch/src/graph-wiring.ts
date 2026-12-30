@@ -27,7 +27,8 @@ import { createGraphOperations, graphOperations, progressiveReadToolSchemas } fr
 import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage";
 import { createMemoryGraphStorage } from "@madarch/plugin-graph-memory";
 import {
-  allowsEntityRelation,
+  allowsWorkspaceEntityRelation,
+  entityAcyclicGroup,
   entityReferencePolicy,
   buildEntityWiring,
   presets,
@@ -187,7 +188,17 @@ const translatesFor =
     if (!record?.translationLanguages?.length) return false;
     return start.workspace.enabledPluginsForRecord(record).has("translation");
   };
-const entityGraph = () => createGraph(allowsEntityRelation, entityReferencePolicy);
+const entityGraph = (enabled: (ws: string, id: string) => boolean) =>
+  createGraph(
+    Object.assign(
+      (type: unknown, from: unknown, to: unknown, scope: ReturnType<typeof resolveScope>) =>
+        allowsWorkspaceEntityRelation(type, from, to, (id) => enabled(scope.graphId, id)),
+      {
+        acyclicGroup: entityAcyclicGroup,
+      },
+    ),
+    entityReferencePolicy,
+  );
 
 function buildGraphWiring(
   host: Host,
@@ -201,13 +212,20 @@ function buildGraphWiring(
 ) {
   const entities = buildWorkspaceEntityWiring(start, domainPacks);
   const fill = buildFillWiring(
-    process.env, start.stateDir, start.workspace.sources, progressiveReadToolSchemas(),
-    start.workspace.contentLanguage, enabled, live, new Map(), runDeterministic,
+    process.env,
+    start.stateDir,
+    start.workspace.sources,
+    progressiveReadToolSchemas(),
+    start.workspace.contentLanguage,
+    enabled,
+    live,
+    new Map(),
+    runDeterministic,
   );
   const sw = storageWiring(mode === "postgres", translatesFor(start), isEventRegistered, live);
   const [gOps, evOps] = buildGraphOps(host, fillPrefixes(entities.providers), eventCatalog);
   return {
-    plugins: [...sw.plugins, entityGraph(), gOps, evOps, ...entities.plugins, ...fill.plugins],
+    plugins: [...sw.plugins, entityGraph(enabled), gOps, evOps, ...entities.plugins, ...fill.plugins],
     providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...entities.providers],
     grants: {
       ...sw.grants,
@@ -360,7 +378,12 @@ function makeEventAccessors(
   const events = eventRegistry ?? (() => EMPTY_EVENTS);
   const catalog = (workspaceId?: string) => enabledEventCatalog(host, getEnabled(), events(), workspaceId);
   const isRegistered = (topic: string) => topicSetFor(events()).has(topic);
-  return { catalog, isRegistered };
+  // Keep the labels of stored events after their emitting plugin is disabled.
+  const presentationCatalog = () => {
+    const enabled = new Set(catalog().map(({ topic }) => topic));
+    return events().map((event) => (enabled.has(event.topic) ? event : { ...event, triggerable: false }));
+  };
+  return { catalog, presentationCatalog, isRegistered };
 }
 function createRuntimeOps(
   host: Host,
@@ -459,7 +482,7 @@ export function buildRuntimeWiring(
   const policy = runtimePluginPolicy(graphMode, serve);
   const enabledRef: { fn?: (ws: string, id: string) => boolean } = {};
   const ev = makeEventAccessors(host, () => enabledRef.fn ?? (() => false), options.eventRegistry);
-  const composed = composeWorkspace(host, graphMode, serve, policy, options, ev.catalog, ev.isRegistered);
+  const composed = composeWorkspace(host, graphMode, serve, policy, options, ev.presentationCatalog, ev.isRegistered);
   enabledRef.fn = composed.pluginEnabled;
   return finalizeWiring(host, graphMode, serve, options, composed, ev.catalog);
 }

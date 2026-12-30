@@ -190,6 +190,7 @@ function eventPresentation(): Partial<UiCollectionViewProps> {
     mobileColumns: ["time", "result", "author", "causedBy", "via", "duration"],
     mobileHeaderColumns: ["time", "result"],
     mobileFooterColumns: ["duration"],
+    mobileLabeledRows: true,
     columnWidths: {
       time: "13%",
       event: "20%",

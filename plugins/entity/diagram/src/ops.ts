@@ -208,7 +208,11 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
     summaryOp(rt),
     createOp(rt),
     updateOp(rt),
-    ...createRelationOps(runtime, DIAGRAM_TYPE_RULE, { edgeId: (r, f, t) => `${r}:${f}:${t}`, deletable: true }),
+    ...createRelationOps(runtime, DIAGRAM_TYPE_RULE, {
+      locales,
+      edgeId: (r, f, t) => `${r}:${f}:${t}`,
+      deletable: true,
+    }),
   ];
   return Object.freeze({
     owner: "diagram",

@@ -22,6 +22,16 @@
         "name": "ui.entity-workspace",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Карточка записи",
+        "description": "Страница приложения «Карточка записи»."
+      },
+      "en": {
+        "title": "Object",
+        "description": "Application page for object."
+      }
+    }
   }
 }

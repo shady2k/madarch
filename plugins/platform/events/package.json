@@ -11,6 +11,16 @@
     "@madarch/contract-event-log": "workspace:*"
   },
   "madarch": {
-    "id": "events"
+    "id": "events",
+    "locales": {
+      "ru": {
+        "title": "События",
+        "description": "Модуль приложения «События»."
+      },
+      "en": {
+        "title": "Events",
+        "description": "Application plugin for events."
+      }
+    }
   }
 }

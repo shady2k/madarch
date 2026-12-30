@@ -76,6 +76,8 @@
   "archify-self-relations-notice": "Archify ERD does not support self-relationships, so they are omitted from the diagram: {{relations}}. Switch to Mermaid to view all relationships.",
   "dependency-diagram": "Type dependency diagram",
   "dependency-summary": "{{kinds}} · {{links}} · {{layers}}",
+  "dependency-areas_one": "{{count}} area",
+  "dependency-areas_other": "{{count}} areas",
   "dependency-kinds_one": "{{count}} type",
   "dependency-kinds_other": "{{count}} types",
   "dependency-links_one": "{{count}} link",

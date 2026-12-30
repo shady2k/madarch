@@ -18,6 +18,16 @@
         "name": "ui.automation-workspace",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Рабочая область автоматизаций",
+        "description": "Компонент интерфейса «Рабочая область автоматизаций»."
+      },
+      "en": {
+        "title": "Automation workspace",
+        "description": "Interface component for automation workspace."
+      }
+    }
   }
 }

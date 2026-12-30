@@ -11,6 +11,16 @@
     "@madarch/contract-source": "workspace:*"
   },
   "madarch": {
-    "id": "markdown"
+    "id": "markdown",
+    "locales": {
+      "ru": {
+        "title": "Импорт документов Markdown",
+        "description": "Модуль заполнения «Импорт документов Markdown»."
+      },
+      "en": {
+        "title": "Markdown",
+        "description": "Import plugin for markdown."
+      }
+    }
   }
 }

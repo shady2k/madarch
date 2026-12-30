@@ -15,6 +15,16 @@
     "@madarch/contract-event-log": "workspace:*"
   },
   "madarch": {
-    "id": "page.logs"
+    "id": "page.logs",
+    "locales": {
+      "ru": {
+        "title": "Журнал запусков",
+        "description": "Страница приложения «Журнал запусков»."
+      },
+      "en": {
+        "title": "Logs",
+        "description": "Application page for logs."
+      }
+    }
   }
 }

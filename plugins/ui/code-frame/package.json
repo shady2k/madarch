@@ -19,6 +19,16 @@
         "name": "ui.code-frame",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Блок кода",
+        "description": "Компонент интерфейса «Блок кода»."
+      },
+      "en": {
+        "title": "Code frame",
+        "description": "Interface component for code frame."
+      }
+    }
   }
 }

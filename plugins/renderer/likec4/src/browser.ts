@@ -4,6 +4,21 @@ import { LikeC4ModelProvider, ReactLikeC4, type LikeC4DiagramProps } from "likec
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 
+// ReactLikeC4 renders its canvas in a shadow root. The app's theme tokens
+// inherit into it, but the canvas rules must be installed inside that root.
+const canvasStyles = `
+  .likec4-shadow-root [data-likec4-color] {
+    --likec4-palette-fill: var(--surface-active) !important;
+    --likec4-palette-stroke: var(--border) !important;
+    --likec4-palette-hiContrast: var(--text) !important;
+    --likec4-palette-loContrast: var(--text-secondary) !important;
+    --likec4-palette-relation-stroke: var(--border) !important;
+    --likec4-palette-relation-label: var(--text) !important;
+    --likec4-palette-relation-label-bg: var(--surface-page) !important;
+  }
+  .likec4-shadow-root .react-flow__attribution { display: none; }
+`;
+
 function modelOf(result: unknown) {
   const reply = result as { status?: unknown; model?: { views?: Record<string, unknown> } } | null;
   if (reply?.status !== "ok" || !reply.model?.views) return undefined;
@@ -35,7 +50,13 @@ function disposeOnRemoval(host: HTMLElement, signal: AbortSignal, root: ReturnTy
   signal.addEventListener("abort", dispose, { once: true });
 }
 
-function interactionProps(onActivate: Parameters<UiSlots["renderer"]>[3] extends infer O ? O extends { onActivate?: infer F } ? F : undefined : undefined) {
+function interactionProps(
+  onActivate: Parameters<UiSlots["renderer"]>[3] extends infer O
+    ? O extends { onActivate?: infer F }
+      ? F
+      : undefined
+    : undefined,
+) {
   if (!onActivate) return {};
   return {
     onNodeClick: (node: { readonly kind: string; readonly id: string }) => {
@@ -72,6 +93,7 @@ function mountLikeC4(
         fitView: true,
         minZoom: 0.05,
         ...interactionProps(onActivate),
+        children: createElement("style", null, canvasStyles),
       }),
     ),
   );
@@ -91,7 +113,7 @@ export default ((_, source, _dispatch, options) => {
       if (!layout || signal.aborted || !host.isConnected) return;
       const theme = document.documentElement.dataset["theme"];
       const dark = theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
-      host.className = "block h-[65vh] w-full";
+      host.className = "dg-likec4-view";
       mountLikeC4(host, layout, dark, options.onActivate, signal);
     })
     .catch(() => undefined);

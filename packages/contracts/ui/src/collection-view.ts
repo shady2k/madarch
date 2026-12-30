@@ -95,6 +95,8 @@ export interface UiCollectionViewProps {
   readonly mobileHeaderColumns?: readonly string[];
   /** Optional mobile card layout: trailing columns shown on their own bottom row. */
   readonly mobileFooterColumns?: readonly string[];
+  /** Optional mobile card layout: render secondary/middle columns as stacked labeled rows preserving `—`. */
+  readonly mobileLabeledRows?: boolean;
   readonly columnWidths?: Readonly<Record<string, string>>;
   readonly filterPanel?: unknown;
   readonly statusIcons?: boolean;

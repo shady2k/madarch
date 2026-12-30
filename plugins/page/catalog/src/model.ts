@@ -50,6 +50,7 @@ export interface CatalogEntry {
   readonly section: string;
   readonly about: string;
   readonly authoringGuide?: AuthoringGuideText;
+  readonly authoringGuideLabels?: Readonly<Record<string, string>>;
   readonly count?: number;
   readonly fields: readonly FieldEntry[];
   readonly relations: readonly CatalogRelation[];
@@ -180,14 +181,22 @@ async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<Rec
   return record(await context.invoke(opName, {}, context.signal).catch(() => null));
 }
 
-function passportMeta(schema: Record<string, unknown> | undefined) {
-  if (!schema) return {};
+function authoringGuideMeta(schema: Record<string, unknown>, op: OpDesc) {
   const authoringGuide = localizeAuthoringGuide(schema.authoringGuide, localization()?.language() ?? "en");
+  if (!authoringGuide) return {};
+  const authoringGuideLabels = Object.fromEntries(
+    Object.keys(authoringGuide.hints).map((path) => [path, catalogFieldLabel(op.owner, op.collection?.locales, path)]),
+  );
+  return { authoringGuide, authoringGuideLabels };
+}
+
+function passportMeta(schema: Record<string, unknown> | undefined, op: OpDesc) {
+  if (!schema) return {};
   const keyFields = stringItems(schema.key);
   const idPrefix = typeof schema.idPrefix === "string" ? schema.idPrefix : undefined;
   return {
     catalogSources: readCatalogSources(schema.catalogSources),
-    ...(authoringGuide ? { authoringGuide } : {}),
+    ...authoringGuideMeta(schema, op),
     ...(keyFields.length > 0 ? { keyFields } : {}),
     ...(idPrefix ? { idPrefix } : {}),
   };
@@ -291,7 +300,7 @@ function toEntry(
     about: translate(presentation, "description", op.description),
     ...placement(op, config),
     ...navigation(op, config),
-    ...passportMeta(schema),
+    ...passportMeta(schema, op),
     ...(queryHref ? { queryHref } : {}),
     ...(count !== undefined ? { count } : {}),
     fields,
@@ -328,6 +337,7 @@ function diagramRelationLabel(
 }
 
 function indexCatalogEndpoints(
+  active: ReadonlySet<string>,
   schemas: readonly (Record<string, unknown> | undefined)[],
   sources: ReadonlyMap<string, Presentation | undefined>,
   preset: Presentation | undefined,
@@ -340,7 +350,7 @@ function indexCatalogEndpoints(
     if (!directed) continue;
     for (const side of ["outgoing", "inverse"] as const) {
       const edges = directed[side];
-      if (Array.isArray(edges)) indexDirectedEdges(edges as unknown[], outgoing, inverse);
+      if (Array.isArray(edges)) indexDirectedEdges(edges as unknown[], active, outgoing, inverse);
     }
   }
   return { outgoing, inverse, labels: indexDiagramLabels([...outgoing.values()].flat(), sources, preset) };
@@ -364,12 +374,14 @@ function indexDiagramLabels(
 
 function indexDirectedEdges(
   edges: readonly unknown[],
+  active: ReadonlySet<string>,
   outgoing: Map<string, Record<string, unknown>[]>,
   inverse: Map<string, Record<string, unknown>[]>,
 ): void {
   for (const raw of edges) {
     const edge = record(raw);
     if (!edge || typeof edge.from !== "string" || typeof edge.to !== "string") continue;
+    if (!active.has(edge.from) || !active.has(edge.to)) continue;
     appendDirectedEdge(outgoing, edge.from, edge);
     appendDirectedEdge(inverse, edge.to, edge);
   }
@@ -381,7 +393,11 @@ function appendDirectedEdge(
   edge: Record<string, unknown>,
 ): void {
   const edges = index.get(prefix) ?? [];
-  edges.push(edge);
+  const duplicate = edges.findIndex(
+    ({ from, relation, to }) => from === edge.from && relation === edge.relation && to === edge.to,
+  );
+  if (duplicate < 0) edges.push(edge);
+  else if (edge.labels && !edges[duplicate]?.labels) edges[duplicate] = { ...edges[duplicate], labels: edge.labels };
   index.set(prefix, edges);
 }
 
@@ -401,7 +417,12 @@ export async function loadCatalogEntries(
     Promise.all(ops.map((op) => fetchSchema(context, op))),
   ]);
   const typeIndex = buildRelationTypeIndex(ops, schemas, extraTypeLabels);
-  const relationIndex = indexCatalogEndpoints(schemas, sources, config.presentation);
+  const relationIndex = indexCatalogEndpoints(
+    new Set(ops.map(({ owner }) => owner)),
+    schemas,
+    sources,
+    config.presentation,
+  );
   const items = ops.map((op, index) =>
     toEntry(
       op,
@@ -417,19 +438,46 @@ export async function loadCatalogEntries(
   return items.sort((a, b) => a.areaOrder - b.areaOrder || a.label.localeCompare(b.label));
 }
 
-export function matchesQuery(entry: CatalogEntry, rawQuery: string): boolean {
+const includesTerm = (value: string, term: string): boolean => value.toLocaleLowerCase().includes(term);
+
+function primaryMatchRank(entry: CatalogEntry, term: string): number | undefined {
+  const label = entry.label.toLocaleLowerCase();
+  const prefix = entry.prefix.toLocaleLowerCase();
+  if (label === term) return 0;
+  if (prefix === term) return 1;
+  if (label.startsWith(term)) return 2;
+  if (prefix.startsWith(term)) return 3;
+  if (label.split(/[\s\-_/.,()]+/).some((word) => word.startsWith(term))) return 4;
+  if (label.includes(term)) return 5;
+  return prefix.includes(term) ? 6 : undefined;
+}
+
+function secondaryMatchRank(entry: CatalogEntry, term: string): number | undefined {
+  if (includesTerm(entry.about, term)) return 7;
+  if (includesTerm(entry.areaLabel, term) || includesTerm(entry.section, term)) return 8;
+  const inFields = entry.fields.some((f) => [f.name, f.label, f.kind].some((v) => includesTerm(v, term)));
+  const inRels = entry.relations.some(({ id, label }) => includesTerm(id, term) || includesTerm(label, term));
+  return inFields || inRels ? 9 : undefined;
+}
+
+export function queryMatchRank(entry: CatalogEntry, rawQuery: string): number | undefined {
   const term = rawQuery.trim().toLocaleLowerCase();
-  if (!term) return true;
-  const parts = [
-    entry.label,
-    entry.prefix,
-    entry.areaLabel,
-    entry.section,
-    entry.about,
-    ...entry.fields.flatMap((field) => [field.name, field.label, field.kind]),
-    ...entry.relations.flatMap(({ id, label }) => [id, label]),
-  ];
-  return parts.some((part) => part.toLocaleLowerCase().includes(term));
+  if (!term) return 0;
+  return primaryMatchRank(entry, term) ?? secondaryMatchRank(entry, term);
+}
+
+export function matchesQuery(entry: CatalogEntry, rawQuery: string): boolean {
+  return queryMatchRank(entry, rawQuery) !== undefined;
+}
+
+export function rankCatalogEntries(entries: readonly CatalogEntry[], rawQuery: string): readonly CatalogEntry[] {
+  const term = rawQuery.trim();
+  if (!term) return entries;
+  return entries
+    .map((entry, index) => ({ entry, index, rank: queryMatchRank(entry, term) }))
+    .filter((item): item is { entry: CatalogEntry; index: number; rank: number } => item.rank !== undefined)
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((item) => item.entry);
 }
 
 export function groupAreas(entries: readonly CatalogEntry[]): readonly CatalogArea[] {

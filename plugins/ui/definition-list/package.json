@@ -17,6 +17,16 @@
         "name": "ui.definition-list",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Список определений",
+        "description": "Компонент интерфейса «Список определений»."
+      },
+      "en": {
+        "title": "Definition list",
+        "description": "Interface component for definition list."
+      }
+    }
   }
 }

@@ -20,6 +20,8 @@ import {
 } from "./handoff.ts";
 import { discoverKinds } from "./plan.ts";
 import { validateSourceLocators } from "./source-locator.ts";
+import en from "../locales/en.json";
+import ru from "../locales/ru.json";
 type ResolveSrc = (
   source: F.FillSource,
   signal: AbortSignal,
@@ -383,7 +385,20 @@ async function runProducer(
     return appendDeniedProblem(FP.failProducerResult(p, req, errMsg(err), isAbortedErr(err, sig)), p.id, lastDenied);
   }
 }
-function createEmitter(onProgress: ProgressSink | undefined, runId: string, now: () => string) {
+function logPresentation(sourceLocales: F.FillProducer["locales"], code: keyof typeof en) {
+  return {
+    code,
+    ...(sourceLocales && { sourceLocales }),
+    locales: { en: { title: en[code] }, ru: { title: ru[code] } },
+  };
+}
+function createEmitter(
+  onProgress: ProgressSink | undefined,
+  runId: string,
+  now: () => string,
+  producers: readonly FP.AnyProducer[],
+) {
+  const sourceLocales = new Map(producers.map((producer) => [producer.id, producer.locales]));
   let chain = Promise.resolve();
   let seq = 0;
   let failure: unknown;
@@ -402,7 +417,7 @@ function createEmitter(onProgress: ProgressSink | undefined, runId: string, now:
         }
       });
   };
-  const log = (level: F.FillLogLevel, source: string, message: string, nodeId?: string, detail?: unknown) =>
+  const log = (level: F.FillLogLevel, source: string, key: keyof typeof en, message: string, nodeId?: string) =>
     emit({
       version: "1.0.0",
       type: "log",
@@ -416,7 +431,7 @@ function createEmitter(onProgress: ProgressSink | undefined, runId: string, now:
         level,
         source,
         message,
-        ...(detail !== undefined ? { detail } : {}),
+        ...logPresentation(sourceLocales.get(source), key),
       },
     });
   return {
@@ -486,7 +501,7 @@ async function executeRun(
     input.source,
     input.assignments,
   );
-  const emitter = createEmitter(rt.onProgress, runId, rt.now);
+  const emitter = createEmitter(rt.onProgress, runId, rt.now, producers);
   emitter.emit({ version: "1.0.0", type: "plan.initialized", runId, nodes: plan.nodes, diagnostics: plan.diagnostics });
   assertPlanRunnable(plan);
 
@@ -805,7 +820,13 @@ async function executeRun(
       ...(res.outcome === "rolled_back" ? { skipReason: "cancelled" } : {}),
       summary: res.report.error ?? `${res.report.nodes} nodes, ${res.report.edges} edges`,
     });
-    emitter.log(status === "failed" ? "error" : "info", p.id, `Finished ${n.title}: ${status}`, id);
+    emitter.log(
+      status === "failed" ? "error" : "info",
+      p.id,
+      `log-finished-${status}`,
+      `Finished ${n.title}: ${status}`,
+      id,
+    );
     return status;
   };
   const runAiWave = async (producerId: string, initialWave: F.FillPlanNode[]) => {
@@ -929,7 +950,7 @@ async function executeRun(
         const agentInput = withKinds(stepInput, effKinds, sessionId);
         for (const n of remaining) {
           if (n.status !== "running") setNode(n.id, { status: "running" });
-          emitter.log("info", p.id, `Started ${n.title} (session ${String(sessionNumber)})`, n.id);
+          emitter.log("info", p.id, "log-started", `Started ${n.title} (session ${String(sessionNumber)})`, n.id);
         }
 
         // Per-session AbortController and timeout window separate from run signal s.signal.
@@ -958,10 +979,15 @@ async function executeRun(
             warned70Live = true;
             const warnMsg = `Context window reached ${String(Math.round(ratio * 100))}% (context_warn_70); flush/submit current results before 80% stop`;
             if (sessionNotify) {
-              emitter.log("warn", p.id, `${warnMsg} (queued for turn boundary)`);
+              emitter.log("warn", p.id, "log-context-warning-queued", `${warnMsg} (queued for turn boundary)`);
               void sessionNotify(warnMsg).catch(() => undefined);
             } else {
-              emitter.log("warn", p.id, `${warnMsg} (provider does not support live notify)`);
+              emitter.log(
+                "warn",
+                p.id,
+                "log-context-warning-unavailable",
+                `${warnMsg} (provider does not support live notify)`,
+              );
             }
           }
           if (ratio >= CONTEXT_STOP_RATIO && !sessionAc.signal.aborted) {
@@ -1044,6 +1070,7 @@ async function executeRun(
               emitter.log(
                 "warn",
                 p.id,
+                "log-boundary-retry",
                 `Session ${String(sessionNumber)} stopped at boundary (${boundaryReason}); ${where} and opening next session for ${String(frontierKinds.length)} remaining kinds`,
               );
               continue;
@@ -1051,6 +1078,7 @@ async function executeRun(
             emitter.log(
               "warn",
               p.id,
+              "log-boundary-stop",
               `Session ${String(sessionNumber)} stopped at boundary (${boundaryReason}); ${where} for ${String(frontierKinds.length)} remaining kinds`,
             );
             const msg = `Session stopped at boundary (${boundaryReason}) before completing kind`;
@@ -1116,7 +1144,7 @@ async function executeRun(
           );
           if (parentFailed || anyGroupFailed) {
             setNode(n.id, { status: "skipped", skipReason: "dependency_unavailable" });
-            emitter.log("warn", p.id, `Skipped ${n.title}: dependency unavailable`, n.id);
+            emitter.log("warn", p.id, "log-dependency-skipped", `Skipped ${n.title}: dependency unavailable`, n.id);
             continue;
           }
           const parentDeferred = n.dependsOn.some((depId) => deferredIds.has(depId));
@@ -1150,6 +1178,7 @@ async function executeRun(
             emitter.log(
               "warn",
               p.id,
+              "log-relation-skipped",
               `Skipped ${n.title}: required relation ${failedRel.relationType} (${failedRel.fromKind} -> ${failedRel.toKind}) failed: ${failedRel.message}`,
               n.id,
             );
@@ -1228,6 +1257,7 @@ async function executeRun(
           emitter.log(
             "warn",
             p.id,
+            "log-context-warning",
             `Context window reached ${pct} (context_warn_70); flush/submit current results before 80% stop`,
           );
         }
@@ -1249,6 +1279,7 @@ async function executeRun(
           emitter.log(
             "info",
             p.id,
+            "log-session-rotated",
             `Session ${String(sessionNumber)} rotated (${effectiveStopReason}); ${where} for ${String(remainingKinds.length)} remaining kinds`,
           );
           remaining = nextRemaining;
@@ -1270,7 +1301,7 @@ async function executeRun(
           const stopMsg = !madeProgress
             ? `Session made no progress before handoff (${reason}); cannot continue without looping`
             : `Session stopped with unfinished kinds (${reason})`;
-          emitter.log("warn", p.id, `${stopMsg}; ${where}`, nextRemaining[0]?.id);
+          emitter.log("warn", p.id, "log-session-stopped", `${stopMsg}; ${where}`, nextRemaining[0]?.id);
           for (const n of nextRemaining) {
             const res = FP.failProducerResult(p, `${runId}:${n.id}`, stopMsg, s.signal.aborted);
             FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
@@ -1293,7 +1324,7 @@ async function executeRun(
   const runNode = async (id: string) => {
     const n = nodeMap.get(id)!;
     setNode(id, { status: "running" });
-    emitter.log("info", n.pluginId, `Started ${n.title}`, id);
+    emitter.log("info", n.pluginId, "log-started", `Started ${n.title}`, id);
     const res = await launchNode(n);
     finishNodeState(id, producerById.get(n.pluginId)!, res);
   };
@@ -1364,6 +1395,7 @@ async function executeRun(
         emitter.log(
           "warn",
           n.pluginId,
+          "log-relation-skipped",
           `Skipped ${n.title}: required relation ${failedRel.relationType} (${failedRel.fromKind} -> ${failedRel.toKind}) failed: ${failedRel.message}`,
           n.id,
         );

@@ -17,6 +17,16 @@
         "name": "ui.collection-tools",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Инструменты коллекции",
+        "description": "Компонент интерфейса «Инструменты коллекции»."
+      },
+      "en": {
+        "title": "Collection tools",
+        "description": "Interface component for collection tools."
+      }
+    }
   }
 }

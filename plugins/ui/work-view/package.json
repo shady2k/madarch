@@ -18,6 +18,16 @@
         "name": "ui.work-view",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Представление работы",
+        "description": "Компонент интерфейса «Представление работы»."
+      },
+      "en": {
+        "title": "Work view",
+        "description": "Interface component for work view."
+      }
+    }
   }
 }

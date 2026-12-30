@@ -222,7 +222,7 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
         pageSize: rt.pageSize,
       },
       COMPONENT_TYPE_RULE,
-      { edgeId: (r, f, t) => (r === IMPLEMENTED_BY ? undefined : `${r}:${f}:${t}`) },
+      { locales, edgeId: (r, f, t) => (r === IMPLEMENTED_BY ? undefined : `${r}:${f}:${t}`) },
     ),
   ];
   return Object.freeze({

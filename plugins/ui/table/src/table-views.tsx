@@ -18,6 +18,7 @@ import {
   badgeVariant,
   displayValue,
   formatCellValue,
+  headerLabel,
   isLabelListColumn,
   recordId,
   type TableInspectEvent,
@@ -190,6 +191,7 @@ export function renderBadgeOrText(
 interface MobileListProps extends TableRowActions {
   readonly context: UiComponentContext;
   readonly columns: readonly string[];
+  readonly columnLabels?: Readonly<Record<string, string>>;
   readonly rows: readonly Record<string, unknown>[];
   readonly summary?: boolean;
   readonly operation?: string;
@@ -373,6 +375,30 @@ function MobileRowHeader(p: MobileRowProps & { readonly header: readonly string[
   );
 }
 
+function MobileRowLabeledMeta(p: MobileRowProps & { readonly cols: readonly string[] }): ReactElement | null {
+  const entries = p.cols
+    .map((col) => {
+      const value = formatCellValue(
+        p.row[col],
+        isLabelListColumn(p.context, p.operation, col, p.presentation.labelListFields),
+      ).trim();
+      if (!value) return undefined;
+      return { col, label: headerLabel(p.context, p.operation, col, p.columnLabels), value };
+    })
+    .filter((entry): entry is { col: string; label: string; value: string } => entry !== undefined);
+  if (!entries.length) return null;
+  return (
+    <dl className="m-0 flex min-w-0 flex-col gap-1" data-testid="mobile-record-fields">
+      {entries.map((entry) => (
+        <div key={entry.col} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-meta">
+          <dt className="shrink-0 text-muted">{`${entry.label}:`}</dt>
+          <dd className="m-0 min-w-0 break-words text-secondary">{entry.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function MobileRowJoinedMeta(p: MobileRowProps & { readonly cols: readonly string[] }): ReactElement | null {
   const parts = p.cols
     .map((col) =>
@@ -469,7 +495,11 @@ function MobileDefaultLayout(p: MobileContentProps): ReactElement {
     <>
       <MobileRowTop {...p} statusColumn={statusColumn} />
       <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
-      <MobileRowMeta {...p} secondary={middleCols} />
+      {p.presentation.mobileLabeledRows ? (
+        <MobileRowLabeledMeta {...p} cols={middleCols} />
+      ) : (
+        <MobileRowMeta {...p} secondary={middleCols} />
+      )}
       {keyCol ? <MobileBodyKeyFooter {...p} keyCol={keyCol} rest={footerCols} /> : null}
     </>
   );
@@ -484,7 +514,11 @@ function MobileBodyContent(p: MobileContentProps): ReactElement {
       <MobileRowHeader {...p} header={split.header} />
       <MobileRowTop {...p} />
       <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
-      <MobileRowJoinedMeta {...p} cols={split.middle} />
+      {p.presentation.mobileLabeledRows ? (
+        <MobileRowLabeledMeta {...p} cols={split.middle} />
+      ) : (
+        <MobileRowJoinedMeta {...p} cols={split.middle} />
+      )}
       <MobileRowFooter {...p} footer={split.footer} />
     </>
   );

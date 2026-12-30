@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
-  DEFAULT_COLLECTION_VIEW,
   NAVIGATION_PINS_EVENT,
   defaultWorkspaceNavigation,
   invokeFormWrite,
@@ -19,7 +18,7 @@ import {
 } from "@madarch/contract-ui";
 import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
-import { buildNavigationOptions } from "./navigation-options.ts";
+import { buildNavigationOptions, unavailableView } from "./navigation-options.ts";
 
 type Feedback = NonNullable<UiWorkspaceNavigationProps["status"]>;
 
@@ -139,21 +138,14 @@ type EditorProps = {
 };
 
 function pinnedViewOptions(
+  context: UiComponentContext,
   pinsRaw: string,
   views: readonly UiWorkspaceNavigationViewOption[],
 ): readonly UiWorkspaceNavigationViewOption[] {
   const entries = parseNavigationPins(pinsRaw);
   if (!entries.length) return [];
   const byKey = new Map(views.map((view) => [navigationViewKey(view), view]));
-  return entries.map((pin): UiWorkspaceNavigationViewOption => {
-    const found = byKey.get(navigationViewKey(pin));
-    if (found) return found;
-    return {
-      ...pin,
-      label: pin.view === DEFAULT_COLLECTION_VIEW ? pin.operation : `${pin.operation} · ${pin.view}`,
-      group: pin.operation,
-    };
-  });
+  return entries.map((pin) => byKey.get(navigationViewKey(pin)) ?? unavailableView(context, pin));
 }
 
 function useNavigationEditorState({
@@ -177,7 +169,7 @@ function useNavigationEditorState({
     [workspaceId, snapshot.principalId],
   );
   const pinsRaw = usePinnedRaw(scope);
-  const pinned = useMemo(() => pinnedViewOptions(pinsRaw, options.views), [pinsRaw, options.views]);
+  const pinned = useMemo(() => pinnedViewOptions(context, pinsRaw, options.views), [context, pinsRaw, options.views]);
   const [saved, setSaved] = useState<WorkspaceNavigation>(initial);
   const [draft, setDraft] = useState<WorkspaceNavigation>(initial);
   useEffect(() => {

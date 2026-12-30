@@ -17,6 +17,16 @@
         "name": "ui.input",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Поле ввода",
+        "description": "Компонент интерфейса «Поле ввода»."
+      },
+      "en": {
+        "title": "Input",
+        "description": "Interface component for input."
+      }
+    }
   }
 }

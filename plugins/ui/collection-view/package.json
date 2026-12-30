@@ -18,6 +18,16 @@
         "name": "ui.collection-view",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Представление коллекции",
+        "description": "Компонент интерфейса «Представление коллекции»."
+      },
+      "en": {
+        "title": "Collection view",
+        "description": "Interface component for collection view."
+      }
+    }
   }
 }

@@ -260,7 +260,7 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
         pageSize: rt.pageSize,
       },
       TASK_TYPE_RULE,
-      { edgeId: (r, f, t) => `${r}:${f}:${t}` },
+      { locales, edgeId: (r, f, t) => `${r}:${f}:${t}` },
     ),
   ];
   return Object.freeze({

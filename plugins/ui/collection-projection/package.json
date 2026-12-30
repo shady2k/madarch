@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-collection-projection"
+    "id": "ui-collection-projection",
+    "locales": {
+      "ru": {
+        "title": "Проекция коллекции",
+        "description": "Компонент интерфейса «Проекция коллекции»."
+      },
+      "en": {
+        "title": "Collection projection",
+        "description": "Interface component for collection projection."
+      }
+    }
   }
 }

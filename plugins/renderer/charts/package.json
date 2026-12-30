@@ -11,6 +11,16 @@
     "d3-shape": "3.2.1"
   },
   "madarch": {
-    "id": "renderer-charts"
+    "id": "renderer-charts",
+    "locales": {
+      "ru": {
+        "title": "Построение графиков",
+        "description": "Средство визуализации «Построение графиков»."
+      },
+      "en": {
+        "title": "Charts",
+        "description": "Renderer for charts."
+      }
+    }
   }
 }

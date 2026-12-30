@@ -18,6 +18,16 @@
         "name": "ui.tabs",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Вкладки",
+        "description": "Компонент интерфейса «Вкладки»."
+      },
+      "en": {
+        "title": "Tabs",
+        "description": "Interface component for tabs."
+      }
+    }
   }
 }

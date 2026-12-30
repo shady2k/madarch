@@ -11,6 +11,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-navigation"
+    "id": "ui-navigation",
+    "locales": {
+      "ru": {
+        "title": "Навигация",
+        "description": "Компонент интерфейса «Навигация»."
+      },
+      "en": {
+        "title": "Navigation",
+        "description": "Interface component for navigation."
+      }
+    }
   }
 }
