@@ -544,6 +544,7 @@ export function CatalogTypePage({
         <TypeAboutText context={context} aboutText={entry.about} />
         <TypeMetadataRow context={context} entry={entry} />
       </div>
+      <TypeSchemaSection context={context} entry={entry} {...(entriesByPrefix ? { entriesByPrefix } : {})} />
       <section className={TYPE_SECTION_CLASS}>
         <Header variant="section" titleStyle="sans" title={t("relations")} className="!mb-0" />
         <RelationGroups
@@ -570,7 +571,6 @@ export function CatalogTypePage({
           <TypeSources context={context} entry={entry} />
         </>
       )}
-      <TypeSchemaSection context={context} entry={entry} {...(entriesByPrefix ? { entriesByPrefix } : {})} />
     </section>
   );
 }
