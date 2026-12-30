@@ -173,6 +173,7 @@ export interface UiReadingLayoutProps extends UiHtmlProps {
   readonly lead?: unknown;
   readonly main: unknown;
   readonly aside?: unknown;
+  readonly after?: unknown;
   readonly testId?: string;
 }
 
@@ -334,7 +335,16 @@ export interface UiInputChangeEvent {
 }
 
 export type UiInputType =
-  "text" | "search" | "email" | "password" | "number" | "url" | "tel" | "datetime-local" | "time" | "checkbox";
+  | "text"
+  | "search"
+  | "email"
+  | "password"
+  | "number"
+  | "url"
+  | "tel"
+  | "datetime-local"
+  | "time"
+  | "checkbox";
 
 export interface UiInputProps extends UiHtmlProps {
   readonly type?: UiInputType;

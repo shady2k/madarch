@@ -27,7 +27,18 @@ function makeContext(): UiComponentContext {
       );
     },
     "ui.badge": (p) => createElement("span", { "data-badge": "1" }, p.children as never),
-    "ui.button": (p) => createElement("button", null, p.children as never),
+    "ui.button": (p) =>
+      createElement(
+        "button",
+        {
+          type: p.type,
+          "aria-expanded": p["aria-expanded"],
+          "aria-label": p["aria-label"],
+          "data-testid": p["data-testid"],
+        },
+        p.children as never,
+      ),
+    "ui.icon": (p) => createElement("span", { "data-icon": String(p.name ?? "") }),
     "ui.field-heading": (p) => createElement("strong", null, String(p.label ?? "")),
     "ui.schema-view": () => createElement("div", { "data-testid": "stub-schema" }, "schema"),
     "ui.inline-content": (p) => {
@@ -178,9 +189,10 @@ test("CatalogTypePage uses ReadingLayout, collapsible RelationRail, inline field
   // Predicate direction for forward vs inverse
   expect(html).toContain("Является частью → ");
   expect(html).toContain(" → Реализует");
-  // Order inside main column: fields -> avoid -> example -> schema -> sources
+  // True DOM & keyboard focus order: fields -> relation rail -> avoid -> example -> schema -> sources
   const positions = [
     html.indexOf('data-testid="catalog-fields"'),
+    html.indexOf('data-testid="catalog-relation-rail"'),
     html.indexOf('data-testid="type-authoring-avoid"'),
     html.indexOf('data-testid="type-authoring-example"'),
     html.indexOf('data-testid="type-authoring-schema"'),

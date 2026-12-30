@@ -94,5 +94,6 @@
   "dependency-load-failed": "Could not build the type dependency diagram.",
   "dependency-empty": "No type dependencies found for the selected area.",
   "tab-records": "Records",
-  "tab-about": "About type"
+  "tab-about": "About type",
+  "relations-toggle-label": "Relations"
 }

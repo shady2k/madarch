@@ -110,5 +110,6 @@
   "dependency-load-failed": "Не удалось построить диаграмму зависимостей типов.",
   "dependency-empty": "Для выбранной области нет зависимостей между типами.",
   "tab-records": "Записи",
-  "tab-about": "О типе"
+  "tab-about": "О типе",
+  "relations-toggle-label": "Связи"
 }

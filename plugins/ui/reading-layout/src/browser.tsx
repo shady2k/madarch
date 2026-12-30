@@ -7,6 +7,7 @@ export default function ReadingLayoutPlugin({
 }: UiReactComponentProps<UiReadingLayoutProps>): ReactElement {
   const raw = (props ?? context.props ?? { main: null }) as UiReadingLayoutProps;
   const hasAside = raw.aside !== undefined && raw.aside !== null;
+  const hasAfter = raw.after !== undefined && raw.after !== null;
   const testId = raw.testId ?? raw["data-testid"] ?? "reading-layout";
 
   return (
@@ -27,24 +28,16 @@ export default function ReadingLayoutPlugin({
       ) : null}
       <div
         className={cn(
-          "rl-grid min-w-0 items-start",
-          hasAside
-            ? "grid grid-cols-[minmax(0,1fr)] gap-7 min-[1041px]:grid-cols-[minmax(0,1.65fr)_minmax(285px,1fr)] min-[1041px]:gap-[clamp(30px,4vw,70px)] min-[1041px]:has-[.rr-panel[data-state=collapsed]]:grid-cols-[minmax(0,1fr)_100px] min-[1041px]:has-[.rr-panel[data-state=collapsed]]:gap-4"
-            : "block",
+          "rl-grid min-w-0 items-start grid grid-cols-[minmax(0,1fr)] gap-7",
+          hasAside && "rl-grid-with-aside",
         )}
       >
-        <div
-          className={cn(
-            "rl-main grid min-w-0 grid-cols-[minmax(0,1fr)] gap-7",
-            hasAside && "max-[1040px]:contents max-[1040px]:[&>:nth-child(n+3)]:order-2",
-          )}
-        >
-          {raw.main as ReactNode}
-        </div>
+        <div className="rl-main grid min-w-0 grid-cols-[minmax(0,1fr)] gap-7">{raw.main as ReactNode}</div>
         {hasAside ? (
-          <div className="rl-aside grid min-w-0 grid-cols-[minmax(0,1fr)] gap-7 max-[1040px]:order-1">
-            {raw.aside as ReactNode}
-          </div>
+          <div className="rl-aside grid min-w-0 grid-cols-[minmax(0,1fr)] gap-7">{raw.aside as ReactNode}</div>
+        ) : null}
+        {hasAfter ? (
+          <div className="rl-after grid min-w-0 grid-cols-[minmax(0,1fr)] gap-7">{raw.after as ReactNode}</div>
         ) : null}
       </div>
     </section>

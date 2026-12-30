@@ -255,13 +255,13 @@ export function CatalogTypePage({
                 {...(entry.authoringGuide?.hints ? { hints: entry.authoringGuide.hints } : {})}
               />
             </section>
-            {hasGuide ? <AuthoringGuide {...guideProps} /> : null}
           </>
         }
+        after={hasGuide ? <AuthoringGuide {...guideProps} /> : undefined}
         aside={
           <RelationRail
             title={t("relations")}
-            expandLabel={t("relations")}
+            expandLabel={t("relations-toggle-label")}
             collapseLabel={t("relations-hide")}
             groups={railGroups}
             testId="catalog-relation-rail"

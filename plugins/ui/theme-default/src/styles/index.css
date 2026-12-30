@@ -123,7 +123,7 @@
       z-index: 40;
       width: 280px;
       max-width: 85vw;
-      overflow-y: auto;
+      overflow: visible;
       transform: translateX(-100%);
       transition: transform 180ms ease;
       box-shadow: var(--nav-shadow);
@@ -2158,7 +2158,7 @@ likec4-view {
     display: block;
     width: 280px;
     flex: 0 0 280px;
-    overflow-y: auto;
+    overflow: visible;
     border-inline-start: 1px solid var(--border);
     padding: 1rem;
     background: var(--surface-soft);
@@ -4499,7 +4499,7 @@ main [data-testid="relation-group"] .ui-table-wrap {
     position: sticky;
     top: var(--master-detail-panel, 48px);
     max-height: calc(100dvh - var(--master-detail-panel, 48px) - 24px);
-    overflow-y: auto;
+    overflow: visible;
   }
   [data-testid="catalogue-area"] {
     display: none;
@@ -5365,7 +5365,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .ui-form[data-dialog="true"] > .ui-form-layout,
 .ui-form[data-dialog="true"] > [data-ui-inspect="ui.form-layout"] > .ui-form-layout {
   min-height: 0;
-  overflow-y: auto;
+  overflow: visible;
   overscroll-behavior: contain;
 }
 
@@ -5440,7 +5440,7 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 .sf-rows {
   flex: 1 1 auto;
   min-height: 0;
-  overflow-y: auto;
+  overflow: visible;
   overscroll-behavior: contain;
   padding: 8px 12px;
 }
@@ -6388,14 +6388,31 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
   }
 }
 
-@media (max-width: 1040px) {
-  .ui-reading-layout .rl-grid:has(.rr-panel) .rl-main {
-    display: contents;
+@media (min-width: 1041px) {
+  .ui-reading-layout .rl-grid-with-aside {
+    grid-template-columns: minmax(0, 1.65fr) minmax(285px, 1fr);
+    grid-template-areas:
+      "main aside"
+      "after aside";
+    column-gap: clamp(30px, 4vw, 70px);
+    row-gap: 28px;
   }
-  .ui-reading-layout .rl-grid:has(.rr-panel) .rl-aside {
-    order: 1;
+  .ui-reading-layout .rl-grid-with-aside:has(.rr-panel[data-state="collapsed"]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 16px;
   }
-  .ui-reading-layout .rl-grid:has(.rr-panel) .rl-main > :nth-child(n + 3) {
-    order: 2;
+  .ui-reading-layout .rl-grid-with-aside > .rl-main {
+    grid-area: main;
+  }
+  .ui-reading-layout .rl-grid-with-aside > .rl-after {
+    grid-area: after;
+  }
+  .ui-reading-layout .rl-grid-with-aside > .rl-aside {
+    grid-area: aside;
+    position: sticky;
+    top: 16px;
+    align-self: start;
+    max-height: calc(100vh - 32px);
+    overflow: visible;
   }
 }
