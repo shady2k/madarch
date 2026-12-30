@@ -443,9 +443,11 @@ function TypeAuthoringGuide({
 function TypeSchemaSection({
   context,
   entry,
+  entriesByPrefix,
 }: {
   readonly context: UiComponentContext;
   readonly entry: CatalogEntry;
+  readonly entriesByPrefix: ReadonlyMap<string, CatalogEntry> | undefined;
 }): ReactElement | null {
   if (!entry.schemaDiagram || context.hasReactComponent?.("ui.schema-view") !== true) return null;
   const SchemaView = context.component<UiSchemaViewProps>("ui.schema-view");
@@ -454,6 +456,12 @@ function TypeSchemaSection({
       diagram={entry.schemaDiagram}
       diagramTitle={t("schema-diagram")}
       diagramFormat="mermaid"
+      onActivate={({ type, id }) => {
+        if (type !== "node") return;
+        const prefix = entry.schemaNodePrefixes?.get(id);
+        const href = prefix ? catalogTypeHref(context.pages, entriesByPrefix?.get(prefix)) : undefined;
+        if (href) window.location.hash = href;
+      }}
       {...(entry.schemaDiagrams && entry.schemaDiagrams.length > 0
         ? { diagramEngines: entry.schemaDiagrams, diagramDefaultEngine: "mermaid" }
         : {})}
@@ -495,7 +503,7 @@ export function CatalogTypePage({
         <TypeAuthoringGuide context={context} entry={entry} guide={entry.authoringGuide} />
       ) : null}
       <TypeSources context={context} entry={entry} />
-      <TypeSchemaSection context={context} entry={entry} />
+      <TypeSchemaSection context={context} entry={entry} entriesByPrefix={entriesByPrefix} />
     </section>
   );
 }

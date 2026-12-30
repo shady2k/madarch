@@ -20,7 +20,7 @@ import {
   type UiSegmentedChoiceProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
-import { buildPlanMermaid } from "./run-plan-diagram.ts";
+import { buildPlanMermaid, planDiagramNodeId } from "./run-plan-diagram.ts";
 import type { RunProgressSnapshot, TokenUsageRow } from "./run-progress-model.ts";
 
 interface RunProgressProps {
@@ -427,17 +427,52 @@ function RunPlanBody({
   readonly nodes: readonly UiDependencyNode[];
   readonly showDiagram: boolean;
 }): ReactElement {
+  return showDiagram ? (
+    <InteractiveRunPlan context={context} title={title} nodes={nodes} />
+  ) : (
+    <RunPlanList context={context} nodes={nodes} />
+  );
+}
+
+function InteractiveRunPlan({
+  context,
+  title,
+  nodes,
+}: {
+  readonly context: UiComponentContext;
+  readonly title: string;
+  readonly nodes: readonly UiDependencyNode[];
+}): ReactElement {
+  const [selectedId, setSelectedId] = useState<string>();
+  const DiagramFrame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
+  const source = buildPlanMermaid(nodes, { status: planStatusLabels(), reason: planReasonLabels() });
+  const selected = nodes.find((node) => node.id === selectedId);
+  return (
+    <div className="flex min-w-0 flex-col gap-2" data-testid="run-plan-diagram">
+      <DiagramFrame
+        title={title}
+        format="mermaid"
+        source={source}
+        onActivate={({ type, id }) => {
+          if (type !== "node") return;
+          const node = nodes.find((_, index) => planDiagramNodeId(index) === id);
+          if (node) setSelectedId(node.id);
+        }}
+      />
+      {selected ? <RunPlanList context={context} nodes={[selected]} /> : null}
+      <p className="m-0 text-meta text-muted">{t("plan-legend")}</p>
+    </div>
+  );
+}
+
+function RunPlanList({
+  context,
+  nodes,
+}: {
+  readonly context: UiComponentContext;
+  readonly nodes: readonly UiDependencyNode[];
+}): ReactElement {
   const labels = planStatusLabels();
-  if (showDiagram) {
-    const DiagramFrame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
-    const source = buildPlanMermaid(nodes, { status: labels, reason: planReasonLabels() });
-    return (
-      <div className="flex min-w-0 flex-col gap-2" data-testid="run-plan-diagram">
-        <DiagramFrame title={title} format="mermaid" source={source} />
-        <p className="m-0 text-meta text-muted">{t("plan-legend")}</p>
-      </div>
-    );
-  }
   const Card = context.component("ui.card");
   if (!nodes.length) return <Card description={t("no-data")} />;
   if (context.hasReactComponent?.("ui.dependency-view") === true) {

@@ -27,9 +27,10 @@ function applyNaturalSize(safe: DocumentFragment): void {
   root.setAttribute("height", String(h));
   root.style.cssText += `;--diagram-nat-w:${String(w)}px;--diagram-nat-h:${String(h)}px;width:var(--diagram-svg-width, ${String(w)}px);max-width:var(--diagram-svg-max-width, 100%);max-height:var(--diagram-svg-max-height, none);height:auto`;
 }
-function extractFlowchartId(rawId: string): string {
-  const match = /^(?:flowchart|state|class)-(.+)-\d+$/.exec(rawId);
-  return match?.[1] ?? rawId;
+function extractGraphId(rawId: string, svgId: string): string {
+  const id = svgId && rawId.startsWith(`${svgId}-`) ? rawId.slice(svgId.length + 1) : rawId;
+  const match = /^(?:flowchart|state|class|entity)-(.+)-\d+$/.exec(id);
+  return match?.[1] ?? id;
 }
 
 function bindInteractiveSvgElement(
@@ -57,14 +58,19 @@ function bindInteractiveSvgElement(
 }
 
 function bindGraphElements(safe: DocumentFragment, onActivate: NonNullable<UiRenderOptions["onActivate"]>): void {
+  const svgId = safe.querySelector("svg")?.id ?? "";
   for (const node of safe.querySelectorAll<SVGElement>("g.node[id]")) {
     const rawId = node.getAttribute("id");
-    if (rawId) bindInteractiveSvgElement(node, "node", extractFlowchartId(rawId), onActivate);
+    if (rawId) bindInteractiveSvgElement(node, "node", extractGraphId(rawId, svgId), onActivate);
   }
   for (const cluster of safe.querySelectorAll<SVGElement>("g.cluster[id]")) {
     const rawId = cluster.getAttribute("id");
-    if (rawId) bindInteractiveSvgElement(cluster, "group", extractFlowchartId(rawId), onActivate);
+    if (rawId) bindInteractiveSvgElement(cluster, "group", extractGraphId(rawId, svgId), onActivate);
   }
+  bindGraphEdges(safe, onActivate);
+}
+
+function bindGraphEdges(safe: DocumentFragment, onActivate: NonNullable<UiRenderOptions["onActivate"]>): void {
   for (const edge of safe.querySelectorAll<SVGElement>("g.edgePath[id], g.edgeLabel[data-id], path[data-id]")) {
     const rawId = edge.getAttribute("data-id") ?? edge.getAttribute("id");
     if (rawId) bindInteractiveSvgElement(edge, "edge", rawId, onActivate);
@@ -127,6 +133,6 @@ export default ((format, source, _dispatch, options) => {
   const code = sequence ? sequenceMermaid(sequence) : source;
   node.append(el("pre", code));
   const input = sequence ? { format: "mermaid" as const, sequence } : { format: "mermaid" as const, source };
-  void drawDiagram(node, code, input, sequence ? options : undefined);
+  void drawDiagram(node, code, input, options);
   return node;
 }) satisfies UiSlots["renderer"];

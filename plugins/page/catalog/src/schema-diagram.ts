@@ -370,6 +370,14 @@ function archifyErdEngine(input: DiagramInput): DiagramEngineSource {
   return { id: "archify", label: "Archify", format: "archify", source, ...(notice ? { notice } : {}) };
 }
 
+export function schemaNodePrefixes(input: DiagramInput): ReadonlyMap<string, string> {
+  const entity = identifier(input.prefix, "entity");
+  const targets = new Map(relationTargets(input).map(({ target }) => [identifier(target, "related"), target]));
+  relationLines(entity, input, targets);
+  targets.delete(entity);
+  return new Map([...targets].map(([id, target]) => [id, kindName(target)]));
+}
+
 export function buildSchemaDiagram(input: DiagramInput): string {
   const entity = identifier(input.prefix, "entity");
   const title = `  ${entity}["${quote(input.label)}"]`;

@@ -67,6 +67,7 @@ interface DiagramEdge {
 interface DiagramGraph {
   readonly nodes: readonly DiagramNode[];
   readonly edges: readonly DiagramEdge[];
+  readonly nodeKeys: ReadonlyMap<string, string>;
 }
 
 function escapeMermaid(value: string): string {
@@ -123,7 +124,12 @@ function buildDiagramGraph(groups: readonly AroundDiagramGroup[]): DiagramGraph 
     pushEdge(nodeId, group.direction, group.relationLabel);
   }
 
-  return { nodes: [...nodeMap.values()], edges };
+  return { nodes: [...nodeMap.values()], edges, nodeKeys: new Map([...nodeMap].map(([key, node]) => [node.id, key])) };
+}
+
+export function aroundNodeKeys(groups: readonly AroundDiagramGroup[]): ReadonlyMap<string, string> {
+  const { nodeKeys } = buildDiagramGraph(groups);
+  return nodeKeys;
 }
 
 export function buildAroundMermaid(title: string, groups: readonly AroundDiagramGroup[]): string {
