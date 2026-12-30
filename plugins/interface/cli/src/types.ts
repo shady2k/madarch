@@ -8,6 +8,7 @@ export interface CliObservability {
 }
 export type CliResult = Readonly<{ exitCode: number; format?: "text"; output: unknown }>;
 export interface CliRuntime {
+  readonly locale?: "en" | "ru";
   readonly health?: () => CliHealth;
   readonly observability?: CliObservability;
   readonly operations?: Operations;
