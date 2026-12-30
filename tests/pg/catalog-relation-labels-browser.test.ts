@@ -8,17 +8,29 @@ const labels = {
   ru: { check: "Проверяет критерий", verify: "Проверяет требование", inverse: "Проверяется тестом" },
 } as const;
 
-async function openTypePage(page: CdpPage, url: string, language: string, owner: string): Promise<string> {
+async function openTypePage(page: CdpPage, url: string, language: string, owner: string): Promise<void> {
   await page.navigate(`${url}/?ui=${language}#catalog?type=${owner}.list`);
-  await page.waitFor(`Boolean(document.querySelector("[data-testid='type-relation-groups']"))`, 55_000);
+  await page.waitFor(
+    `document.querySelector("[data-testid='type-passport']")?.textContent.includes(${JSON.stringify(owner)})`,
+    55_000,
+  );
+  await page.waitFor('Boolean(document.querySelector("[data-testid=type-relation-groups]"))');
   await page.evalJs(
     `document.querySelectorAll('[data-testid^="type-relations-"][data-testid$="-toggle"]').forEach((button) => button.click())`,
   );
-  return page.evalJs<string>(`document.querySelector("[data-testid='catalog-type-page']").textContent`);
+}
+
+async function assertPredicate(page: CdpPage, label: string): Promise<void> {
+  const panel = `document.querySelector("[data-testid=type-relation-groups]")`;
+  await page.waitFor(`${panel}?.textContent.includes(${JSON.stringify(`${label} · `)})`, 10_000).catch(async () => {
+    assert.fail(
+      `Expected ${label} in the relations panel. Actual: ${await page.evalJs<string>(`(${panel}?.textContent ?? "").slice(0, 900)`)}`,
+    );
+  });
 }
 
 async function assertCriterionTypePage(page: CdpPage, url: string, language: "en" | "ru"): Promise<void> {
-  const text = await openTypePage(page, url, language, "acceptance-criterion");
+  await openTypePage(page, url, language, "acceptance-criterion");
   assert.equal(await page.evalJs(`Boolean(document.querySelector("[role=dialog]"))`), false);
   assert.equal(
     await page.evalJs(`location.hash.includes("type=acceptance-criterion.list")`),
@@ -30,7 +42,8 @@ async function assertCriterionTypePage(page: CdpPage, url: string, language: "en
     35_000,
   );
   const { inverse, verify } = labels[language];
-  assert.ok(text.includes(`${inverse} · `), inverse);
+  await assertPredicate(page, inverse);
+  const text = await page.evalJs<string>('document.querySelector("[data-testid=type-relation-groups]").textContent');
   assert.ok(!text.includes(`${verify} · `), verify);
 }
 
@@ -60,9 +73,9 @@ for (const language of ["en", "ru"] as const) {
         await assertCriterionTypePage(page, server.url, language);
 
         const { check, verify } = labels[language];
-        const testCase = await openTypePage(page, server.url, language, "test-case");
-        assert.ok(testCase.includes(`${check} · `), check);
-        assert.ok(testCase.includes(`${verify} · `), verify);
+        await openTypePage(page, server.url, language, "test-case");
+        await assertPredicate(page, check);
+        await assertPredicate(page, verify);
         assert.equal(await page.evalJs(`Boolean(document.querySelector("[role=dialog]"))`), false);
       } finally {
         await page.close();
