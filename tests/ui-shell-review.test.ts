@@ -162,7 +162,7 @@ void test("root React render failure falls back to Interface unavailable via err
 void test("workspace.js uses dynamic import() so root module evaluation failures still call boot fallback", () => {
   const script = workspaceLoaderScript([{ slot: "component", componentId: "ui.shell", url: "/ui/0.js" }], "ui.shell");
   assert.doesNotMatch(script, /^import module0 from/m);
-  assert.match(script, /import\(item\.url\)/);
+  assert.match(script, /import\(buildUrl\(item\.url\)\)/);
   assert.match(script, /boot\(\[\], rootId, msg\)/);
 });
 

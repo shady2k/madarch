@@ -1,12 +1,13 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "dependencies",
+  sources: ["spdx.3.0.1.file"],
   prefix: "file",
   catalogId: "spdx.file",
   kind: "code.file",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "file-",
   titleField: "path",
   fields: {
     path: {
@@ -15,10 +16,12 @@ export const schema = {
     mode: {
       type: "text",
       nullable: true,
+      technical: true,
     },
     blob: {
       type: "text",
       nullable: true,
+      technical: true,
     },
     bytes: {
       type: "bigint",
@@ -59,6 +62,7 @@ export const schema = {
     removed_at: {
       type: "timestamp",
       nullable: true,
+      technical: true,
     },
   },
   key: ["path"],
@@ -70,17 +74,47 @@ export const schema = {
     target: "repository",
   },
   relations: {
+    exact: [
+      {
+        relation: "code.file-repository",
+        to: "repository",
+        labels: {
+          en: ["File in repository", "Has file"],
+          ru: ["Файл в репозитории", "Содержит файл"],
+        },
+      },
+      {
+        relation: "code.writes-table",
+        to: "table",
+        labels: {
+          en: ["Writes table", "Written by"],
+          ru: ["Пишет в таблицу", "Записывается из"],
+        },
+      },
+      {
+        relation: "imports",
+        to: "file",
+        labels: {
+          en: ["Imports", "Imported by"],
+          ru: ["Импортирует", "Импортируется"],
+        },
+      },
+    ],
     out: ["contains", "imports", "code.writes-table", "code.file-repository"],
-    in: ["partOf", "imports", "30", "90", "365", "code.contains", "code.symbol-file", "commit"],
-    keyOnly: ["code.symbol-file"],
-    endpoints: {
-      "code.contains": [
-        ["repository", "directory"],
-        ["directory", "file", "gitlink"],
-      ],
-      "code.symbol-file": [["symbol"], ["file"]],
-      "code.writes-table": [["file", "symbol"], ["table"]],
-    },
+    in: [
+      "enforced-by",
+      "realises",
+      "targets",
+      "imports",
+      "30",
+      "90",
+      "365",
+      "code.contains",
+      "code.symbol-file",
+      "code.test-case-file",
+      "commit",
+    ],
+    keyOnly: ["code.symbol-file", "code.test-case-file"],
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

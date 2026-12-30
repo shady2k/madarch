@@ -1,18 +1,25 @@
-import type { ReactElement } from "react";
-import { cn, type UiBadgeProps, type UiComponentContext } from "@madarch/contract-ui";
+import type { ReactElement, ReactNode } from "react";
+import { cn, type UiBadgeProps, type UiComponentContext, type UiInlineContentProps } from "@madarch/contract-ui";
 import type { CardBadgeItem, CardProps } from "./card-props.ts";
 
 export type CardHostProps = { readonly context: UiComponentContext; readonly card: CardProps };
+
+export function renderInlineText(context: UiComponentContext, value: string): ReactNode {
+  if (!context.hasReactComponent?.("ui.inline-content")) return value;
+  const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
+  return <InlineContent source={value} className="[font-size:inherit] [line-height:inherit] [color:inherit]" />;
+}
 
 export function hasCardHead(card: CardProps): boolean {
   return Boolean(card.title || card.badge || card.description || card.meta || card.badges?.length);
 }
 
-function headingText(card: CardProps) {
-  if (!card.href) return card.title;
+function headingText(context: UiComponentContext, card: CardProps) {
+  const content = card.title ? renderInlineText(context, card.title) : null;
+  if (!card.href) return content;
   return (
-    <a href={card.href} className="break-words [overflow-wrap:anywhere] text-ink no-underline hover:underline">
-      {card.title}
+    <a href={card.href} className="break-words text-ink no-underline hover:underline">
+      {content}
     </a>
   );
 }
@@ -20,10 +27,7 @@ function headingText(card: CardProps) {
 function cardTitleClass(variant: CardProps["variant"]): string {
   const size =
     variant === "reading" || variant === "map" ? "text-[16px] leading-[1.35]" : "text-h3 leading-[var(--fs-h3-line)]";
-  return cn(
-    "m-0 min-w-0 break-words [overflow-wrap:anywhere] font-semibold text-ink [font-family:var(--font-sans)]",
-    size,
-  );
+  return cn("m-0 min-w-0 break-words font-semibold text-ink [font-family:var(--font-sans)]", size);
 }
 
 export function CardHeader({ context, card }: CardHostProps): ReactElement | null {
@@ -35,7 +39,7 @@ export function CardHeader({ context, card }: CardHostProps): ReactElement | nul
   );
   return (
     <div className={cls}>
-      {card.title ? <h3 className={cardTitleClass(card.variant)}>{headingText(card)}</h3> : null}
+      {card.title ? <h3 className={cardTitleClass(card.variant)}>{headingText(context, card)}</h3> : null}
       {card.badge ? <Badge variant="outline">{card.badge}</Badge> : null}
     </div>
   );
@@ -64,11 +68,9 @@ export function CardMeta({ context, card }: CardHostProps): ReactElement {
   return (
     <>
       {card.description ? (
-        <p className="m-0 break-words [overflow-wrap:anywhere] text-small text-secondary">{card.description}</p>
+        <p className="m-0 break-words text-small text-secondary">{renderInlineText(context, card.description)}</p>
       ) : null}
-      {card.meta ? (
-        <span className="min-w-0 break-words [overflow-wrap:anywhere] text-meta text-muted">{card.meta}</span>
-      ) : null}
+      {card.meta ? <span className="min-w-0 break-words text-meta text-muted">{card.meta}</span> : null}
       {card.badges ? <CardBadges context={context} badges={card.badges} /> : null}
     </>
   );

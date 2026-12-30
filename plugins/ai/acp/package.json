@@ -4,7 +4,17 @@
   "private": true,
   "type": "module",
   "madarch": {
-    "id": "ai.acp"
+    "id": "ai.acp",
+    "locales": {
+      "ru": {
+        "title": "Подключение ИИ-агентов",
+        "description": "Модуль приложения «Подключение ИИ-агентов»."
+      },
+      "en": {
+        "title": "Acp",
+        "description": "Application plugin for acp."
+      }
+    }
   },
   "exports": {
     ".": "./src/index.ts"

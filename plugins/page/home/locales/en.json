@@ -12,6 +12,7 @@
   "questions": "Open questions",
   "board": "Task board",
   "empty-section": "No records yet.",
+  "empty-work-description": "Create your first task or open the catalog to get started.",
   "unavailable-section": "Couldn't load records.",
   "start-title": "What to do next",
   "start-description": "Add records manually or connect a source to fill the workspace from it.",

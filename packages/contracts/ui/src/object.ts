@@ -6,6 +6,7 @@ import type {
   ObjectBodyField,
   ObjectLayout,
   ObjectRef,
+  ObjectPresentation,
 } from "@madarch/contract-object";
 
 export type UiLayout = ObjectLayout;
@@ -18,9 +19,17 @@ export interface UiObjectSchema {
   readonly fieldRules: Readonly<Record<string, FieldRule>>;
   readonly bodyFields: readonly ObjectBodyField[];
   readonly acceptsBlocks: boolean;
+  readonly relationSections?: ObjectPresentation["relationSections"];
   readonly selfEmbed?: true;
   readonly navigationSourceField?: string;
   readonly layout?: UiLayout;
+  readonly grounding?: {
+    readonly blocks: readonly {
+      readonly field: string;
+      readonly kind: "field" | "step-list" | "text-list";
+      readonly required?: true;
+    }[];
+  };
 }
 
 export interface UiRelation {
@@ -28,10 +37,18 @@ export interface UiRelation {
   readonly key: string;
   readonly target: ObjectRef;
   readonly label: string;
+  readonly note?: string;
 }
 
 export type UiBodyItem =
-  | { readonly kind: "value"; readonly id: string; readonly format: string; readonly value: JsonValue }
+  | {
+      readonly kind: "value";
+      readonly id: string;
+      readonly format: string;
+      readonly value: JsonValue;
+      readonly language?: string;
+      readonly sequenceParticipants?: JsonValue;
+    }
   | { readonly kind: "embed"; readonly id: string; readonly ref: BlockRef; readonly navigationOperation?: string };
 
 export interface UiObjectModel {
@@ -43,6 +60,8 @@ export interface UiObjectModel {
   readonly properties: Readonly<Record<string, JsonValue>>;
   readonly body: readonly UiBodyItem[];
   readonly relations: readonly UiRelation[];
+  readonly fragmentStatements?: readonly unknown[];
+  readonly evidence?: JsonValue;
 }
 
 export interface UiObjectBinding {

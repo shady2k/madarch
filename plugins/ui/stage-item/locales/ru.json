@@ -1,0 +1,4 @@
+{
+  "done": "Готово",
+  "progress": "{{value}} из {{max}}"
+}

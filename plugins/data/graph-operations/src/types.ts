@@ -1,5 +1,5 @@
 import { typesSchema } from "./graph-operations.operation-schemas.ts";
-import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
+import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 
 type Input = { type?: string; query?: string };
 type Requirement = { target: string | readonly string[]; count: number; targetOwnerRelation?: string };
@@ -42,52 +42,72 @@ function prerequisites(schema: Schema, visible: ReadonlySet<string>) {
   ];
 }
 
+function relationTargets(schema: Schema, relation: string, direction: "in" | "out", visible: ReadonlySet<string>) {
+  const endpoints = schema.relations?.endpoints?.[relation];
+  return endpoints?.[direction === "out" ? 1 : 0].filter((type) => visible.has(type));
+}
+
 function relations(schema: Schema, visible: ReadonlySet<string>) {
   return (["in", "out"] as const).flatMap((direction) =>
     (schema.relations?.[direction] ?? []).flatMap((relation) => {
-      const endpoints = schema.relations?.endpoints?.[relation];
-      const targets = endpoints?.[direction === "out" ? 1 : 0];
-      const targetTypes = targets?.filter((type) => visible.has(type));
-      return targetTypes?.length === 0 ? [] : [{ relation, direction, ...(targetTypes ? { targetTypes } : {}) }];
+      const targetTypes = relationTargets(schema, relation, direction, visible);
+      if (targetTypes?.length === 0) return [];
+      return [{ relation, direction, ...(targetTypes ? { targetTypes } : {}) }];
     }),
   );
 }
 
-async function discover({ type, query }: Input, context: OperationContext) {
-  const visible = new Map(
+function catalog(context: OperationContext) {
+  return new Map(
     (context.describeWorkspaceReads?.() ?? []).flatMap((entry) => {
       const match = /^([a-z][a-z0-9-]*)\.schema$/.exec(entry.name);
-      return entry.entityKind && match?.[1] ? [[match[1], entry] as const] : [];
+      return entry.registeredEntityKind && match?.[1] ? [[match[1], entry] as const] : [];
     }),
   );
-  const invoke = context.invoke;
-  if (!invoke) throw new Error("Missing operation context");
+}
+
+function unavailable(context: OperationContext) {
+  const scope = context.principal.types;
+  return {
+    status: "unavailable",
+    ...(scope && !scope.includes("*")
+      ? { hint: { code: "check_grant", commands: ["madarch connect", "madarch connect-mcp"] } }
+      : {}),
+  };
+}
+
+function detail(type: string, schema: Schema, allowed: ReadonlySet<string>) {
+  const fields = { ...schema };
+  delete fields.relations;
+  if (fields.keyEdge && !allowed.has(fields.keyEdge.target)) delete fields.keyEdge;
+  return {
+    type,
+    schema: fields,
+    prerequisites: prerequisites(schema, allowed),
+    relations: relations(schema, allowed),
+    examples: { cli: `madarch types ${type} --json`, mcp: { name: "madarch_types", arguments: { type } } },
+  };
+}
+
+function readSchema(context: OperationContext, entry: OperationDescriptor): Promise<Schema> {
+  if (!context.invoke) throw new Error("Missing operation context");
+  return context.invoke(entry.name, {}, context.signal) as Promise<Schema>;
+}
+
+async function discover({ type, query }: Input, context: OperationContext) {
+  const visible = catalog(context);
   if (type !== undefined) {
     const entry = visible.get(type);
-    if (!entry)
-      return {
-        status: "unavailable",
-        ...(context.principal.types && !context.principal.types.includes("*")
-          ? { hint: { code: "check_grant", commands: ["madarch connect", "madarch connect-mcp"] } }
-          : {}),
-      };
-    const schema = (await invoke(entry.name, {}, context.signal)) as Schema;
-    const { keyEdge, relations: _relations, ...fields } = schema;
-    const allowed = new Set(visible.keys());
-    return {
-      type,
-      schema: { ...fields, ...(keyEdge && allowed.has(keyEdge.target) ? { keyEdge } : {}) },
-      prerequisites: prerequisites(schema, allowed),
-      relations: relations(schema, allowed),
-      examples: { cli: `madarch types ${type} --json`, mcp: { name: "madarch_types", arguments: { type } } },
-    };
+    return entry ? detail(type, await readSchema(context, entry), new Set(visible.keys())) : unavailable(context);
   }
   const needle = query?.toLowerCase() ?? "";
   const types = await Promise.all(
-    [...visible.keys()].sort().map(async (id) => {
-      const schema = (await invoke(visible.get(id)!.name, {}, context.signal)) as Schema;
-      return { type: id, title: schema.title ?? schema.menu ?? id };
-    }),
+    [...visible]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(async ([id, entry]) => {
+        const schema = await readSchema(context, entry);
+        return { type: id, title: schema.title ?? schema.menu ?? id };
+      }),
   );
   return { types: types.filter((item) => item.type.includes(needle) || item.title.toLowerCase().includes(needle)) };
 }

@@ -94,7 +94,7 @@ export default function BreadcrumbComponent({
               context={context}
               item={item}
               separator={previous !== undefined && !previous.label.endsWith("/")}
-              isLast={idx === items.length - 1}
+              isLast={idx === items.length - 1 && (items.length > 1 || (!item.href && !item.onSelect))}
             />
           );
         })}

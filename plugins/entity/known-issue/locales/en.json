@@ -10,5 +10,19 @@
   "rel-refines:forward": "Refines",
   "rel-refines:inverse": "Refined by",
   "space": "Entities",
-  "title": "Known issue"
+  "title": "Known issue",
+  "rel-known-issue-scope:forward": "Applies to",
+  "rel-known-issue-scope:inverse": "Known issues",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for",
+  "field-fix-purpose": "Resolution or workaround for the issue.",
+  "field-issueCommand-purpose": "Command that reproduces or checks the issue.",
+  "field-name-purpose": "Short name of the known issue.",
+  "field-symptom-purpose": "Observable sign or error message.",
+  "field-status": "Status",
+  "field-status-purpose": "Publication or lifecycle state of the known issue.",
+  "value-draft": "Draft",
+  "value-active": "Active",
+  "value-resolved": "Resolved",
+  "value-retired": "Retired"
 }

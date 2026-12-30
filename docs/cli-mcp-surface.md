@@ -2,15 +2,15 @@
 
 This is the target contract for the seven command pairs. Stage 1 delivers discovery only; the other rows describe the target behavior, not commands available in this release. The CLI delegates to the server and renders its result; MCP exposes the same semantics as structured data. Authentication, project selection, input validation and authorization apply on the server, before returning data or applying changes.
 
-| CLI | MCP tool | Contract |
-| --- | --- | --- |
-| `madarch types [type] [--query <query>]` | `madarch_types` | List enabled types, filter by query, or describe an exact type. The type and query selectors are mutually exclusive. |
-| `madarch search` | `madarch_search` | Search readable entities and return references to matching results. |
-| `madarch show` | `madarch_show` | Read the structured fields of an entity by reference. |
-| `madarch text` | `madarch_text` | Read an entity's text or selected fragment, including its `fragmentDigest` when it can be written back. |
-| `madarch neighbors` | `madarch_neighbors` | Traverse permitted direct links from an entity, preserving direction and relation type. |
-| `madarch impact` | `madarch_impact` | Preview the impact of a proposed change without mutating state. A preview is not an authorization to write. |
-| `madarch write` | `madarch_write` | Validate and apply the requested change under the current write permissions and preconditions. |
+| CLI                                      | MCP tool            | Contract                                                                                                             |
+| ---------------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `madarch types [type] [--query <query>]` | `madarch_types`     | List enabled types, filter by query, or describe an exact type. The type and query selectors are mutually exclusive. |
+| `madarch search`                         | `madarch_search`    | Search readable entities and return references to matching results.                                                  |
+| `madarch show`                           | `madarch_show`      | Read the structured fields of an entity by reference.                                                                |
+| `madarch text`                           | `madarch_text`      | Read an entity's text or selected fragment, including its `fragmentDigest` when it can be written back.              |
+| `madarch neighbors`                      | `madarch_neighbors` | Traverse permitted direct links from an entity, preserving direction and relation type.                              |
+| `madarch impact`                         | `madarch_impact`    | Preview the impact of a proposed change without mutating state. A preview is not an authorization to write.          |
+| `madarch write`                          | `madarch_write`     | Validate and apply the requested change under the current write permissions and preconditions.                       |
 
 Arguments and result schemas outside discovery are defined by the stages implementing those pairs.
 

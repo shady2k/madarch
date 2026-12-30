@@ -18,6 +18,16 @@
         "name": "ui.action-binding",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Привязка действия",
+        "description": "Компонент интерфейса «Привязка действия»."
+      },
+      "en": {
+        "title": "Action binding",
+        "description": "Interface component for action binding."
+      }
+    }
   }
 }

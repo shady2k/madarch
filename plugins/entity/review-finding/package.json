@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-review-finding",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "review-finding",
+    "title": "Review finding",
+    "description": "Code review or Doop visual comparison finding targeting a pull request, screen, design frame or file",
+    "locales": {
+      "en": {
+        "title": "Review finding",
+        "description": "Code review or Doop visual comparison finding targeting a pull request, screen, design frame or file"
+      },
+      "ru": {
+        "title": "Замечание ревью",
+        "description": "Находка ревью кода или визуальной сверки с Doop для Pull Request, экрана, макета или файла"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

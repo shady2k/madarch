@@ -37,5 +37,14 @@
   "value-guide": "Руководство",
   "value-note": "Заметка",
   "value-overview": "Обзор",
-  "value-runbook": "Инструкция"
+  "value-runbook": "Инструкция",
+  "field-commands-purpose": "Команды, упомянутые или описанные в документе.",
+  "field-content-purpose": "Полный текст документа.",
+  "field-identifier-purpose": "Уникальный код документа.",
+  "field-kind-purpose": "Вид документа: руководство, спецификация, регламент и т. п.",
+  "field-path-purpose": "Путь к файлу документа.",
+  "field-sourceLineStart-purpose": "Начальная строка в связанном исходном файле.",
+  "field-sourceRef-purpose": "Ссылка на исходный файл или ревизию.",
+  "field-title-purpose": "Заголовок документа.",
+  "field-verifiedAt-purpose": "Дата и время последней проверки актуальности."
 }
