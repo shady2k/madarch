@@ -18,6 +18,16 @@
         "name": "ui.plugin-switch",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Переключатель плагина",
+        "description": "Компонент интерфейса «Переключатель плагина»."
+      },
+      "en": {
+        "title": "Plugin switch",
+        "description": "Interface component for plugin switch."
+      }
+    }
   }
 }

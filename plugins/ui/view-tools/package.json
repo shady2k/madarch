@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "view-tools"
+    "id": "view-tools",
+    "locales": {
+      "ru": {
+        "title": "Инструменты представления",
+        "description": "Компонент интерфейса «Инструменты представления»."
+      },
+      "en": {
+        "title": "View tools",
+        "description": "Interface component for view tools."
+      }
+    }
   }
 }

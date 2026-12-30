@@ -1,13 +1,14 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
+  sources: ["opentelemetry.vcs-attributes"],
   prefix: "commit",
   catalogId: "local.commit",
   kind: "code.commit",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "commit-",
   titleField: "hash",
   summaryField: "commitSubject",
   fields: {
@@ -40,10 +41,31 @@ export const schema = {
     },
   },
   key: ["hash"],
+  unscopedKey: true,
+  keyEdge: {
+    role: "repository",
+    relationType: "code.commit-repository",
+    legacyRelationTypes: ["commit"],
+    side: "from",
+    target: "repository",
+    optional: true,
+    requiredForFill: true,
+  },
   relations: {
-    out: ["contains", "authoredBy", "commit"],
-    in: ["partOf"],
+    exact: [
+      {
+        relation: "code.commit-repository",
+        to: "repository",
+        labels: {
+          en: ["Commit in repository", "Has commit"],
+          ru: ["Коммит в репозитории", "Содержит коммит"],
+        },
+      },
+    ],
+    out: ["authoredBy", "commit", "code.commit-repository"],
+    in: ["deploysCommit", "contains"],
     endpoints: {
+      deploysCommit: [["deployment"], ["commit"]],
       authoredBy: [["commit"], ["account"]],
     },
   },

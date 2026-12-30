@@ -29,6 +29,7 @@ export interface ErdAttribute {
   readonly type?: string;
   readonly key?: readonly string[];
   readonly references?: string;
+  readonly nullable?: boolean;
 }
 
 export interface ErdEntity {

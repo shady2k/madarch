@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "file-card"
+    "id": "file-card",
+    "locales": {
+      "ru": {
+        "title": "Карточка файла",
+        "description": "Компонент интерфейса «Карточка файла»."
+      },
+      "en": {
+        "title": "File card",
+        "description": "Interface component for file card."
+      }
+    }
   }
 }
