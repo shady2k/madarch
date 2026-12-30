@@ -188,12 +188,26 @@ function linkKey(link: SchemaRelationLink): string {
   return JSON.stringify([link.direction, link.id, link.target, link.label]);
 }
 
+function recordDagDegrees(
+  degrees: Map<string, Set<string>>,
+  candidateLinks: readonly SchemaRelationLink[],
+  dagEdges: readonly DagEdgeEntry[],
+): void {
+  const candidateTargets = new Set(
+    candidateLinks.map((link) => JSON.stringify([link.id, identifier(link.target, "related")])),
+  );
+  for (const edge of dagEdges) {
+    const targetId = identifier(edge.target, "related");
+    if (!candidateTargets.has(JSON.stringify([edge.id, targetId]))) recordEdgeDegree(degrees, targetId, `dag:${edge.id}`);
+  }
+}
+
 function leafBuckets(
   candidateLinks: readonly SchemaRelationLink[],
   dagEdges: readonly DagEdgeEntry[],
 ): ReadonlyMap<string, readonly SchemaRelationLink[]> {
   const degrees = new Map<string, Set<string>>();
-  for (const edge of dagEdges) recordEdgeDegree(degrees, identifier(edge.target, "related"), `dag:${edge.id}`);
+  recordDagDegrees(degrees, candidateLinks, dagEdges);
   for (const link of candidateLinks) {
     recordEdgeDegree(degrees, identifier(link.target, "related"), `${link.direction}:${link.id}`);
   }
@@ -250,17 +264,24 @@ function partitionRelations(input: DiagramInput, includeDag: boolean): Partition
   const selfLinks = allLinks.filter((link) => isSelfRelation(input.prefix, entity, link.target));
   const externalLinks = allLinks.filter((link) => !isSelfRelation(input.prefix, entity, link.target));
   const labels = new Map(input.relations.map((relation) => [relation.id, relation.label]));
-  const dagEdges = includeDag ? collectDagEdges(input, labels) : [];
-  const candidateLinks = filterDagCandidates(externalLinks, dagEdges, includeDag);
+  const rawDagEdges = includeDag ? collectDagEdges(input, labels) : [];
+  const candidateLinks = filterDagCandidates(externalLinks, rawDagEdges, includeDag);
 
   const groupedKeys = new Set<string>();
+  const groupedDagTargets = new Set<string>();
   const groups: SchemaRelationGroup[] = [];
-  for (const list of leafBuckets(candidateLinks, dagEdges).values()) {
+  for (const list of leafBuckets(candidateLinks, rawDagEdges).values()) {
     const group = buildRelationGroup(input, list);
     if (!group) continue;
-    for (const item of list) groupedKeys.add(linkKey(item));
+    for (const item of list) {
+      groupedKeys.add(linkKey(item));
+      groupedDagTargets.add(JSON.stringify([item.id, identifier(item.target, "related")]));
+    }
     groups.push(group);
   }
+  const dagEdges = rawDagEdges.filter(
+    (edge) => !groupedDagTargets.has(JSON.stringify([edge.id, identifier(edge.target, "related")])),
+  );
   const ungroupedLinks = candidateLinks.filter((link) => !groupedKeys.has(linkKey(link)));
   const replaceViewport =
     input.fields.length === 0 && groups.length > 0 && ungroupedLinks.length === 0 && dagEdges.length === 0;

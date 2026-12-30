@@ -84,9 +84,13 @@ function attachMessageBridge(
     if (binding) onActivate(binding);
   };
   window.addEventListener("message", onMessage);
-  signal.addEventListener("abort", () => {
-    window.removeEventListener("message", onMessage);
-  }, { once: true });
+  signal.addEventListener(
+    "abort",
+    () => {
+      window.removeEventListener("message", onMessage);
+    },
+    { once: true },
+  );
 }
 
 export default ((_, source, _dispatch, options) => {
@@ -110,7 +114,7 @@ export default ((_, source, _dispatch, options) => {
       }
       const frame = document.createElement("iframe");
       frame.title = "Archify";
-      frame.className = "block h-[65vh] w-full border-0";
+      frame.className = "block h-[34vh] min-h-[220px] w-full border-0 sm:h-[52vh]";
       if (onActivate) {
         const nonce = randomToken();
         const token = randomToken();
