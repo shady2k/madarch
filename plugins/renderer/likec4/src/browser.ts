@@ -35,7 +35,13 @@ function disposeOnRemoval(host: HTMLElement, signal: AbortSignal, root: ReturnTy
   signal.addEventListener("abort", dispose, { once: true });
 }
 
-function interactionProps(onActivate: Parameters<UiSlots["renderer"]>[3] extends infer O ? O extends { onActivate?: infer F } ? F : undefined : undefined) {
+function interactionProps(
+  onActivate: Parameters<UiSlots["renderer"]>[3] extends infer O
+    ? O extends { onActivate?: infer F }
+      ? F
+      : undefined
+    : undefined,
+) {
   if (!onActivate) return {};
   return {
     onNodeClick: (node: { readonly kind: string; readonly id: string }) => {

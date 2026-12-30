@@ -30,6 +30,8 @@
   "locale-unavailable": "Interface language switching is unavailable in this session.",
   "name": "Name",
   "navigation": "Workspace navigation",
+  "plugin-contract-label": "{{name}} (version {{version}})",
+  "plugin-unknown": "Unavailable plugin",
   "navigation-unavailable-view": "Unavailable view",
   "navigation-desc": "The shared workspace menu: page sections and collection views. Personal pins stay private to each participant.",
   "navigation-save-failed": "Could not save workspace navigation.",

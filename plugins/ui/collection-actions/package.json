@@ -17,6 +17,16 @@
         "name": "ui.collection-actions",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Действия коллекции",
+        "description": "Компонент интерфейса «Действия коллекции»."
+      },
+      "en": {
+        "title": "Collection actions",
+        "description": "Interface component for collection actions."
+      }
+    }
   }
 }

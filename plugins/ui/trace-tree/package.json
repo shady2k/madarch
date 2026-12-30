@@ -18,6 +18,16 @@
         "name": "ui.trace-tree",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Дерево трассировки",
+        "description": "Компонент интерфейса «Дерево трассировки»."
+      },
+      "en": {
+        "title": "Trace tree",
+        "description": "Interface component for trace tree."
+      }
+    }
   }
 }

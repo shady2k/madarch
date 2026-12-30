@@ -10,7 +10,13 @@ import {
 import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
 import { sectionHref } from "./sections.ts";
-import { pluginGroups, pluginText, readWorkspacePlugins, pluginWriteOperation, type PluginEntry } from "./plugin-model.ts";
+import {
+  pluginGroups,
+  pluginText,
+  readWorkspacePlugins,
+  pluginWriteOperation,
+  type PluginEntry,
+} from "./plugin-model.ts";
 
 type Props = {
   readonly context: UiComponentContext;

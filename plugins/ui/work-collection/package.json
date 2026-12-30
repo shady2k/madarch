@@ -18,6 +18,16 @@
         "name": "ui.work-collection",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Коллекция рабочих записей",
+        "description": "Компонент интерфейса «Коллекция рабочих записей»."
+      },
+      "en": {
+        "title": "Work collection",
+        "description": "Interface component for work collection."
+      }
+    }
   }
 }

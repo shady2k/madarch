@@ -17,6 +17,16 @@
         "name": "ui.entity-row",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Строка сущности",
+        "description": "Компонент интерфейса «Строка сущности»."
+      },
+      "en": {
+        "title": "Entity row",
+        "description": "Interface component for entity row."
+      }
+    }
   }
 }

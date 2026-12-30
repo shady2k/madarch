@@ -17,6 +17,16 @@
         "name": "ui.page-header",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Шапка страницы",
+        "description": "Компонент интерфейса «Шапка страницы»."
+      },
+      "en": {
+        "title": "Page header",
+        "description": "Interface component for page header."
+      }
+    }
   }
 }

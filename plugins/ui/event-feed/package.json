@@ -18,6 +18,16 @@
         "name": "ui.event-feed",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Лента событий",
+        "description": "Компонент интерфейса «Лента событий»."
+      },
+      "en": {
+        "title": "Event feed",
+        "description": "Interface component for event feed."
+      }
+    }
   }
 }

@@ -31,6 +31,16 @@
         "name": "ui.collection-message",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Представление схемы",
+        "description": "Компонент интерфейса «Представление схемы»."
+      },
+      "en": {
+        "title": "Schema view",
+        "description": "Interface component for schema view."
+      }
+    }
   }
 }

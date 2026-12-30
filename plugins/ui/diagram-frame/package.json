@@ -18,6 +18,16 @@
         "name": "ui.diagram-frame",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Область диаграммы",
+        "description": "Компонент интерфейса «Область диаграммы»."
+      },
+      "en": {
+        "title": "Diagram frame",
+        "description": "Interface component for diagram frame."
+      }
+    }
   }
 }

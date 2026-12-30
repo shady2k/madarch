@@ -162,14 +162,20 @@ export function pluginGroups(
     all.flatMap((plugin) =>
       (plugin.dependentContracts ?? []).map(({ id, contracts }) => [
         `${plugin.id}\u0000${id}`,
-        contracts.map(({ name, version }) => `${name}@${version}`),
+        Array.from(
+          new Set(
+            contracts.map(({ version }) =>
+              t("plugin-contract-label", { name: names.get(plugin.id) ?? t("plugin-unknown"), version }),
+            ),
+          ),
+        ),
       ]),
     ),
   );
   const labels = (ids: readonly string[], owner?: string) =>
     ids.map((id) => {
       const contracts = owner ? lost.get(`${owner}\u0000${id}`) : undefined;
-      return { id, label: names.get(id) || id, ...(contracts?.length ? { contracts } : {}) };
+      return { id, label: names.get(id) || t("plugin-unknown"), ...(contracts?.length ? { contracts } : {}) };
     });
   return categories.map((id) => ({
     id,

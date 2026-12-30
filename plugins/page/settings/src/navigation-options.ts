@@ -136,7 +136,8 @@ function appendMissingViews(
 ): readonly UiWorkspaceNavigationViewOption[] {
   if (!navigation) return options;
   const known = new Set(options.map(navigationViewKey));
-  const missing = navigation.views.filter((view) => !known.has(navigationViewKey(view)))
+  const missing = navigation.views
+    .filter((view) => !known.has(navigationViewKey(view)))
     .map((view) => unavailableView(context, view));
   return [...options, ...missing];
 }

@@ -79,15 +79,24 @@ void test("specific area keeps focus types individual, clusters external areas w
   assert.equal(reqGroup.kind, "group");
   assert.equal(reqGroup.label, "Требования · 2 типа");
   assert.equal(reqGroup.expanded, false);
-  assert.equal(result.nodes.some((n) => n.prefix === "req" || n.prefix === "story"), false);
+  assert.equal(
+    result.nodes.some((n) => n.prefix === "req" || n.prefix === "story"),
+    false,
+  );
   assert.equal(result.nodes.find((n) => n.prefix === "cluster")?.kind, "type");
-  assert.equal(result.nodes.some((n) => n.areaId === "misc"), false);
+  assert.equal(
+    result.nodes.some((n) => n.areaId === "misc"),
+    false,
+  );
   assert.equal(result.edges.find((e) => e.from === "type:service" && e.to === "group:requirements")?.count, 2);
 });
 
 void test("generates likec4, mermaid, and valid archify sources for clustered graphs", () => {
   const result = buildCatalogDependencyDiagram(sampleCodeTypes(), { scope: "code", locale: "ru" });
-  assert.deepEqual(result.engines.map((e) => e.id), ["likec4", "mermaid", "archify"]);
+  assert.deepEqual(
+    result.engines.map((e) => e.id),
+    ["likec4", "mermaid", "archify"],
+  );
   const archifyJson = JSON.parse(result.engines.find((e) => e.id === "archify")?.source ?? "{}") as {
     diagram_type?: string;
     components?: unknown[];
@@ -117,9 +126,18 @@ void test("expanding a collapsed external group in specific area reveals its ind
     expandedGroups: ["requirements"],
     locale: "ru",
   });
-  assert.equal(expanded.nodes.some((n) => n.id === "group:requirements"), false);
-  assert.equal(expanded.nodes.some((n) => n.prefix === "req"), true);
-  assert.equal(expanded.nodes.some((n) => n.prefix === "story"), true);
+  assert.equal(
+    expanded.nodes.some((n) => n.id === "group:requirements"),
+    false,
+  );
+  assert.equal(
+    expanded.nodes.some((n) => n.prefix === "req"),
+    true,
+  );
+  assert.equal(
+    expanded.nodes.some((n) => n.prefix === "story"),
+    true,
+  );
   const groupMeta = expanded.groups.find((g) => g.areaId === "requirements");
   assert.equal(groupMeta?.expanded, true);
   const mermaid = expanded.engines.find((e) => e.id === "mermaid")?.source ?? "";
@@ -178,9 +196,7 @@ void test("catalog schema resolves canonical relation labels for every diagram e
       },
     };
   });
-  const schemas = new Map([
-    ["svc.list", { relations: { endpoints: { partOf: [["code.svc"], ["code.secret"]] } } }],
-  ]);
+  const schemas = new Map([["svc.list", { relations: { endpoints: { partOf: [["code.svc"], ["code.secret"]] } } }]]);
   const types = descriptorsToDependencyTypes(descriptors, {}, "ru", schemas);
   const diagram = buildCatalogDependencyDiagram(types, { expandedGroups: ["space:code"], locale: "ru" });
   assert.equal(diagram.summary.areaCount, 1);
@@ -237,9 +253,18 @@ void test("all-areas mode renders area groups with aggregated edges and expands 
     expandedGroups: ["code"],
     locale: "ru",
   });
-  assert.equal(expanded.nodes.some((n) => n.prefix === "service"), true);
-  assert.equal(expanded.nodes.some((n) => n.prefix === "component"), true);
-  assert.equal(expanded.nodes.some((n) => n.id === "group:data"), true);
+  assert.equal(
+    expanded.nodes.some((n) => n.prefix === "service"),
+    true,
+  );
+  assert.equal(
+    expanded.nodes.some((n) => n.prefix === "component"),
+    true,
+  );
+  assert.equal(
+    expanded.nodes.some((n) => n.id === "group:data"),
+    true,
+  );
   const mermaid = expanded.engines.find((e) => e.id === "mermaid")?.source ?? "";
   assert.match(mermaid, /subgraph\s+g_code\[/);
   const likec4 = expanded.engines.find((e) => e.id === "likec4")?.source ?? "";

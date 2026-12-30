@@ -39,6 +39,16 @@
         "name": "ui.typography",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Определение типа",
+        "description": "Компонент интерфейса «Определение типа»."
+      },
+      "en": {
+        "title": "Type definition",
+        "description": "Interface component for type definition."
+      }
+    }
   }
 }

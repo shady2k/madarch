@@ -1,9 +1,11 @@
-import { readPresentation, relationSources, resolveRelationLabel, type UiPresentation, type UiRelationSourceMap } from "@madarch/contract-ui";
 import {
-  operationRegistry,
-  type OperationContext,
-  type OperationDescriptor,
-} from "@madarch/contract-operations";
+  readPresentation,
+  relationSources,
+  resolveRelationLabel,
+  type UiPresentation,
+  type UiRelationSourceMap,
+} from "@madarch/contract-ui";
+import { operationRegistry, type OperationContext, type OperationDescriptor } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
 import { catalogDependenciesInput } from "./catalog-dependencies.operation-schemas.ts";
 import { presetViews } from "./entities.ts";
@@ -136,9 +138,7 @@ const ruPlural = new Intl.PluralRules("ru");
 const enPlural = new Intl.PluralRules("en");
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
 function asStringList(value: unknown): string[] {
@@ -204,7 +204,11 @@ function mermaidQuote(raw: string): string {
 }
 
 function likec4Quote(raw: string): string {
-  const flat = raw.replace(/[\r\n]+/g, " ").trim().replace(/\\/g, "\\\\").replace(/\x27/g, "\\\x27");
+  const flat = raw
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .replace(/\\/g, "\\\\")
+    .replace(/\x27/g, "\\\x27");
   return `\x27${flat}\x27`;
 }
 
@@ -269,12 +273,7 @@ interface EdgeBucket {
   count: number;
 }
 
-function addEdgeToBucket(
-  buckets: Map<string, EdgeBucket>,
-  from: string,
-  to: string,
-  edge: RawEdge,
-): void {
+function addEdgeToBucket(buckets: Map<string, EdgeBucket>, from: string, to: string, edge: RawEdge): void {
   const key = `${from}\0${to}`;
   const existing = buckets.get(key);
   if (existing) {
@@ -451,7 +450,10 @@ function archifyComponents(
   return allEntries.map((entry, index) => {
     const fittedLabel = fitArchifyText(entry.label, ARCHIFY_COMPONENT_LABEL_MAX);
     const fittedSublabel = fitArchifyText(entry.sublabel, ARCHIFY_COMPONENT_SUBLABEL_MAX);
-    const cleanLabel = entry.label.replace(/[\r\n\t]+/g, " ").replace(/ {2,}/g, " ").trim();
+    const cleanLabel = entry.label
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/ {2,}/g, " ")
+      .trim();
     return {
       ...entry,
       label: fittedLabel.text,
@@ -539,7 +541,16 @@ function addCollapsedGroupNode(area: AreaBucket, locale: "ru" | "en", draft: Gra
     expanded: false,
     memberPrefixes,
   });
-  draft.groups.push({ id, renderId, areaId: area.id, label, areaLabel: area.label, typeCount: area.types.length, expanded: false, memberPrefixes });
+  draft.groups.push({
+    id,
+    renderId,
+    areaId: area.id,
+    label,
+    areaLabel: area.label,
+    typeCount: area.types.length,
+    expanded: false,
+    memberPrefixes,
+  });
   for (const t of area.types) draft.prefixToNodeId.set(t.prefix, id);
 }
 
@@ -614,11 +625,7 @@ function populateSingleArea(
   return relevantEdges;
 }
 
-function diagramTitle(
-  allTypes: readonly CatalogDependencyTypeInput[],
-  scope: string,
-  locale: "ru" | "en",
-): string {
+function diagramTitle(allTypes: readonly CatalogDependencyTypeInput[], scope: string, locale: "ru" | "en"): string {
   const base = locale === "ru" ? "Диаграмма зависимостей типов" : "Type dependency diagram";
   const scopeLabel = !scope
     ? locale === "ru"
@@ -660,9 +667,24 @@ export function buildCatalogDependencyDiagram(
       layers: countLayers(draft.nodes, edges),
     },
     engines: [
-      { id: "likec4", label: "LikeC4", format: "likec4", source: buildLikeC4Source(draft.nodes, draft.groups, edges, title) },
-      { id: "mermaid", label: "Mermaid", format: "mermaid", source: buildMermaidSource(draft.nodes, draft.groups, edges) },
-      { id: "archify", label: "Archify", format: "archify", source: buildArchifySource(draft.nodes, draft.groups, edges, title, locale) },
+      {
+        id: "likec4",
+        label: "LikeC4",
+        format: "likec4",
+        source: buildLikeC4Source(draft.nodes, draft.groups, edges, title),
+      },
+      {
+        id: "mermaid",
+        label: "Mermaid",
+        format: "mermaid",
+        source: buildMermaidSource(draft.nodes, draft.groups, edges),
+      },
+      {
+        id: "archify",
+        label: "Archify",
+        format: "archify",
+        source: buildArchifySource(draft.nodes, draft.groups, edges, title, locale),
+      },
     ],
     nodes: draft.nodes,
     groups: draft.groups,
@@ -737,7 +759,8 @@ export function descriptorsToDependencyTypes(
     .map((op) => {
       const prefix = op.name.slice(0, -5);
       const locales = op.collection?.locales;
-      const label = pickLabel(locales, locale, "menu") ?? pickLabel(locales, locale, "label") ?? op.collection?.label ?? prefix;
+      const label =
+        pickLabel(locales, locale, "menu") ?? pickLabel(locales, locale, "label") ?? op.collection?.label ?? prefix;
       const place = resolvePlacement(op, config, locale);
       return {
         prefix,
