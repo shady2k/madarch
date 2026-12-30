@@ -9,12 +9,10 @@ import {
 } from "@madarch/contract-object";
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { readListRows, readRelatedIds, readSnapshot, rowSetHints, type Node } from "@madarch/entity-runtime";
+import { readSnapshot, rowSetHints, verifyParentAccess, type Node } from "@madarch/entity-runtime";
 import {
   buildFields,
-  compareRows,
-  matchFilter,
-  matchSearch,
+  isRec,
   nonEmpty,
   parseJsonField,
   normalizeRowsInput,
@@ -37,22 +35,6 @@ function requireParentRef(node: Node, contextRef: ObjectRef | undefined): Object
 const combineFilters = (a?: QueryFilter, b?: QueryFilter): QueryFilter | undefined =>
   a && b ? { op: "and", items: [a, b] } : (a ?? b);
 
-function filterAndOrder(
-  allRows: ReturnType<typeof toJsonRows>,
-  idField: string,
-  node: Node,
-  parentIds: ReadonlySet<string> | undefined,
-  input: QueryRowsInput,
-) {
-  const filter = combineFilters(parseJsonField(node["filterJson"], parseQueryFilter), input.settings?.filter);
-  const sort = input.settings?.sort ?? parseJsonField(node["sortJson"], parseQuerySort);
-  const scoped = parentIds
-    ? allRows.filter((r) => typeof r[idField] === "string" && parentIds.has(r[idField]))
-    : allRows;
-  const matched = scoped.filter((r) => (!filter || matchFilter(r, filter)) && matchSearch(r, input.search));
-  return { ordered: sort ? [...matched].sort((a, b) => compareRows(a, b, sort)) : matched, sort };
-}
-
 function buildView(
   node: Node,
   sourceColumns: readonly string[] | undefined,
@@ -68,28 +50,29 @@ function buildView(
 function assembleResult(
   node: Node,
   desc: OperationDescriptor,
-  rawRows: unknown,
+  rawPage: unknown,
   system: boolean,
-  parentIds: ReadonlySet<string> | undefined,
+  sort: ViewSpec["sort"],
   input: QueryRowsInput,
 ): RowsResult {
   const col = desc.collection;
   const idField = col?.detail?.idField ?? "id";
-  const allRows = toJsonRows(rawRows);
-  const { ordered, sort } = filterAndOrder(allRows, idField, node, parentIds, input);
+  const rows = toJsonRows(rawPage);
+  const total = isRec(rawPage) && typeof rawPage["total"] === "number" ? rawPage["total"] : rows.length;
   return {
     format: "row-set",
     version: "1.0.0",
-    rows: ordered.slice(input.offset, input.offset + input.limit),
-    total: ordered.length,
+    rows,
+    total,
     offset: input.offset,
     limit: input.limit,
     source: { entityKind: schema.kind, id: input.id },
     ...(desc.entityKind ? { entityKind: desc.entityKind } : {}),
     idField,
     ...rowSetHints(col),
+    ...(system ? { systemView: true } : {}),
     operation: desc.name,
-    fields: buildFields(desc, allRows),
+    fields: buildFields(desc),
     view: buildView(node, col?.columns, system, sort, input.settings),
   };
 }
@@ -123,27 +106,33 @@ async function runQueryRows(
   if (node?.entityType !== "data-query") throw new Error("Query not found");
   const { reads, desc, invoke } = resolveSource(node, context);
   const parentKey = nonEmpty(node["requiredParentRelation"]);
-  const parent = parentKey
-    ? await readRelatedIds(
-        backend,
-        scope,
-        {
-          origin: requireParentRef(node, input.contextRef),
-          key: parentKey,
-          direction: "in",
-        },
-        reads,
-        invoke,
-        signal,
-      )
-    : undefined;
-  const related = input.relationScope
-    ? await readRelatedIds(backend, scope, input.relationScope, reads, invoke, signal)
-    : undefined;
-  const parentIds = parent && related ? new Set([...related].filter((id) => parent.has(id))) : (related ?? parent);
+  const relations: { originId: string; key: string; direction: "in" | "out" }[] = [];
+  if (parentKey) {
+    const parentRef = requireParentRef(node, input.contextRef);
+    await verifyParentAccess(parentRef, reads, invoke, signal);
+    relations.push({ originId: parentRef.id, key: parentKey, direction: "in" });
+  }
+  if (input.relationScope) {
+    await verifyParentAccess(input.relationScope.origin, reads, invoke, signal);
+    relations.push({
+      originId: input.relationScope.origin.id,
+      key: input.relationScope.key,
+      direction: input.relationScope.direction,
+    });
+  }
+  const filter = combineFilters(parseJsonField(node["filterJson"], parseQueryFilter), input.settings?.filter);
+  const sort = input.settings?.sort ?? parseJsonField(node["sortJson"], parseQuerySort);
   const system = await isDefaultQuery(node, desc);
-  const rawRows = await readListRows(invoke, desc.name, signal);
-  return assembleResult(node, desc, rawRows, system, parentIds, input);
+  const pageInput = {
+    limit: input.limit,
+    offset: input.offset,
+    ...(filter ? { filter } : {}),
+    ...(sort ? { sort } : {}),
+    ...(input.search ? { search: input.search } : {}),
+    ...(relations.length ? { relations } : {}),
+  };
+  const rawPage = await invoke(desc.name, pageInput, signal);
+  return assembleResult(node, desc, rawPage, system, sort, input);
 }
 
 export function createQueryRowsOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {

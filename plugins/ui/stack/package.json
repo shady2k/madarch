@@ -17,6 +17,16 @@
         "name": "ui.stack",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Компоновка элементов",
+        "description": "Компонент интерфейса «Компоновка элементов»."
+      },
+      "en": {
+        "title": "Stack",
+        "description": "Interface component for stack."
+      }
+    }
   }
 }

@@ -18,6 +18,16 @@
         "name": "ui.dropdown-menu",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Выпадающее меню",
+        "description": "Компонент интерфейса «Выпадающее меню»."
+      },
+      "en": {
+        "title": "Dropdown menu",
+        "description": "Interface component for dropdown menu."
+      }
+    }
   }
 }

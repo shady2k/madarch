@@ -26,7 +26,7 @@ function appEnv(extra: NodeJS.ProcessEnv, home: string, origin: string, port: nu
   return {
     ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("MADARCH_"))),
     ...extra,
-    MADARCH_PG_URL: undefined,
+    MADARCH_PG_URL: extra.MADARCH_PG_URL,
     MADARCH_HOME: home,
     XDG_CONFIG_HOME: home,
     MADARCH_WEB_ORIGIN: origin,
@@ -92,16 +92,18 @@ function cliStatus(bin: string, prefix: string[], origin: string, env: NodeJS.Pr
 }
 
 export type AppCommand = [command: "list" | "describe" | "invoke", name?: string, input?: string];
-export async function callApp(origin: string, [command, name = "", input = "{}"]: AppCommand) {
+export async function callApp(origin: string, [command, name = "", input = "{}"]: AppCommand, cookie?: string) {
   const url = new URL("/api/operations", origin);
   if (command !== "list") {
     url.pathname += `/${command}`;
     url.searchParams.set("name", name);
   }
   const response = await fetch(url, {
-    ...(command === "invoke"
-      ? { method: "POST", body: input, headers: { "content-type": "application/json", "x-madarch-request": "invoke" } }
-      : {}),
+    ...(command === "invoke" ? { method: "POST", body: input } : {}),
+    headers: {
+      ...(cookie ? { cookie } : {}),
+      ...(command === "invoke" ? { origin, "content-type": "application/json", "x-madarch-request": "invoke" } : {}),
+    },
     signal: AbortSignal.timeout(CLI_PROCESS_TIMEOUT_MS),
   });
   const body: unknown = await response.json();

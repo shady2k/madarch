@@ -73,16 +73,18 @@ void test("confirmation panel renders supplied content", async () => {
   }
 });
 
-void test("page loading renders cold spinner and animated strip states", async () => {
-  const pageHost = await render(PageLoading, contextFor({ label: "Loading…" }));
+void test("page loading always renders animated strip state with no spinner", async () => {
+  const defaultHost = await render(PageLoading, contextFor({ label: "Loading…" }));
   try {
-    const page = pageHost.querySelector('[data-testid="page-loading"]');
-    assert.ok(page);
-    assert.equal(page.getAttribute("role"), "status");
-    assert.ok(page.querySelector(".page-loading-spinner"));
-    assert.match(page.textContent, /Loading…/);
+    const strip = defaultHost.querySelector('[data-testid="page-loading-strip"]');
+    assert.ok(strip);
+    assert.equal(strip.getAttribute("role"), "progressbar");
+    assert.equal(strip.getAttribute("aria-label"), "Loading…");
+    assert.equal(defaultHost.querySelector(".page-loading-spinner"), null);
+    assert.equal(defaultHost.querySelector(".page-loading-cold"), null);
+    assert.equal(defaultHost.textContent, "");
   } finally {
-    pageHost.remove();
+    defaultHost.remove();
   }
   const stripHost = await render(PageLoading, contextFor({ label: "Loading…", variant: "strip" }));
   try {

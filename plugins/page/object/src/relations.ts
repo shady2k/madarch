@@ -18,7 +18,13 @@ function collectDirection(
   for (const item of rawList) {
     const meta = extractRelationMeta(item, direction, kindByType, kindById);
     if (!meta || !accessibleKinds.has(meta.entityKind)) continue;
-    out.push({ direction, key: meta.key, target: { entityKind: meta.entityKind, id: meta.id }, label: meta.label });
+    out.push({
+      direction,
+      key: meta.key,
+      target: { entityKind: meta.entityKind, id: meta.id },
+      label: meta.label,
+      ...(meta.note ? { note: meta.note } : {}),
+    });
   }
   return out;
 }
@@ -43,6 +49,12 @@ function relationKinds(operations: UiComponentContext["operations"]) {
     return hit?.size === 1 ? [...hit][0] : undefined;
   };
   return { kindByType, kindById, accessibleKinds };
+}
+
+export function readableRelationTarget(operations: UiComponentContext["operations"], id: string) {
+  const { kindById, accessibleKinds } = relationKinds(operations);
+  const entityKind = kindById(id);
+  return entityKind && accessibleKinds.has(entityKind) ? { entityKind, id } : undefined;
 }
 
 export function parseRelations(

@@ -4,7 +4,7 @@ import { t } from "./messages.ts";
 import { cellVisibility, headerLabel, type TableSort } from "./table-config.ts";
 
 const TABLE_HEAD = "border-b border-line bg-[var(--surface-subtle)] text-meta uppercase tracking-wide text-muted";
-const HEAD_CELL = "px-2 py-2 font-medium md:px-3";
+const HEAD_CELL = "whitespace-nowrap px-2 py-2 font-medium md:px-3";
 
 function SortableHeaderCell(p: {
   readonly context: UiComponentContext;
@@ -101,12 +101,13 @@ export function TableHeaderRow(p: {
 export function CopyableKeyCell(p: {
   readonly context: UiComponentContext;
   readonly value: string;
+  readonly label?: string | undefined;
   readonly children?: ReactElement | undefined;
 }): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <span className="inline-flex items-center gap-1 font-mono text-meta text-muted">
-      {p.children ?? <span className="whitespace-nowrap">{p.value}</span>}
+      {p.children ?? <span className="whitespace-nowrap">{p.label ?? p.value}</span>}
       <Button
         type="button"
         variant="ghost"
