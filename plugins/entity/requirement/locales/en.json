@@ -1,4 +1,8 @@
 {
+  "rel-partOf:inverse": "Contains part",
+  "rel-partOf:forward": "Part of",
+  "rel-affects:inverse": "Incoming: Affects",
+  "rel-affects:forward": "Affects",
   "description": "What the system must provide",
   "field-identifier": "Identifier",
   "field-priority": "Priority",
@@ -17,5 +21,7 @@
   "rel-verifies:forward": "Verifies",
   "rel-verifies:inverse": "Incoming: Verifies",
   "space": "Entities",
-  "title": "Requirement"
+  "title": "Requirement",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

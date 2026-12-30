@@ -1,5 +1,6 @@
+import "./dom.ts";
 import { expect, test } from "bun:test";
-import { installLocalization, localization, messages } from "../packages/contracts/i18n/src/index.ts";
+import { installLocalization, localization, messages, metadataTitle } from "../packages/contracts/i18n/src/index.ts";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 
 const dictionaries = {
@@ -78,6 +79,26 @@ test("resolves the saved locale, applies overlays and reports live language chan
     await bootLocalization({ "test.records": null });
     expect(localization()?.language()).toBe("ru");
     expect(t("title")).toBe("Записи");
+  } finally {
+    reset();
+    installLocalization(priorRuntime);
+  }
+});
+
+test("keeps distinct metadata titles for events and operations sharing one plugin", async () => {
+  const priorRuntime = localization();
+  const { saved, reset } = stubBrowser();
+  try {
+    saved.set("madarch.language", "ru");
+    await bootLocalization({});
+    const title = (en: string, ru: string) => ({ en: { title: en }, ru: { title: ru } });
+    const titles = [
+      metadataTitle("example.plugin", "event.created", title("Created", "Создано")),
+      metadataTitle("example.plugin", "event.updated", title("Updated", "Изменено")),
+      metadataTitle("example.plugin", "operation.create", title("Create", "Создать")),
+      metadataTitle("example.plugin", "operation.delete", title("Delete", "Удалить")),
+    ];
+    expect(titles).toEqual(["Создано", "Изменено", "Создать", "Удалить"]);
   } finally {
     reset();
     installLocalization(priorRuntime);

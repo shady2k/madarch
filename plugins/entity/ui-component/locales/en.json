@@ -1,0 +1,20 @@
+{
+  "description": "UI Kit component linked to code files or modules and to screens or design frames",
+  "field-category": "Category",
+  "field-description": "Description",
+  "field-name": "Name",
+  "field-status": "Status",
+  "menu": "UI components",
+  "rel-dependsOn:forward": "Depends on",
+  "rel-dependsOn:inverse": "Depended on by",
+  "rel-documents:forward": "Documents",
+  "rel-documents:inverse": "Documented by",
+  "rel-realises:forward": "Realises",
+  "rel-realises:inverse": "Realised by",
+  "rel-refines:forward": "Refines",
+  "rel-refines:inverse": "Refined by",
+  "rel-usesComponent:forward": "Uses component",
+  "rel-usesComponent:inverse": "Used in",
+  "space": "Entities",
+  "title": "UI component"
+}
