@@ -99,6 +99,7 @@
   "fragment-status": "Статус проверки",
   "fragment-status-verified": "Проверено человеком",
   "fragment-status-grounded": "Подтверждено источником · не проверено человеком",
+  "fragment-status-quote-basis": "Есть основание (цитата) · не проверено",
   "fragment-status-needs-review": "Требует проверки",
   "fragment-status-ungrounded": "Нет основания",
   "fragment-inspector-title": "Разбор фрагмента",

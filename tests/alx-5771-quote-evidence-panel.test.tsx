@@ -88,6 +88,7 @@ function quoteModel(): UiObjectModel {
           fragmentField: "statement",
           fragmentId: "statement",
           fragmentDigest: QUOTE_DIGEST,
+          support: "unverified",
           acceptance: "proposed",
           freshness: "fresh",
         },
@@ -236,6 +237,9 @@ test("FragmentInspector renders quote source in RU with link and without confirm
         onBack: () => {},
       }),
     );
+    expect(html).toContain('data-verification-status="quote-basis"');
+    expect(html).toContain("Есть основание (цитата) · не проверено");
+    expect(html).not.toContain("Подтверждено источником");
     expect(html).toContain('data-source-kind="quote"');
     expect(html).toContain("Цитата · Дословно");
     expect(html).toContain("<blockquote");
@@ -259,6 +263,9 @@ test("FragmentInspector renders quote source in EN with localized labels and no 
         onBack: () => {},
       }),
     );
+    expect(html).toContain('data-verification-status="quote-basis"');
+    expect(html).toContain("Quote basis · unverified");
+    expect(html).not.toContain("Source-grounded");
     expect(html).toContain("Quote · Verbatim");
     expect(html).toContain("Reported by agent madarch-product-agent");
     expect(html).toContain("Open quote");

@@ -228,7 +228,7 @@ function fragmentSources(rows: readonly unknown[], address?: FragmentAddress): F
   return [...sources.values()];
 }
 
-type VerificationStatus = "verified" | "grounded" | "needs-review" | "ungrounded";
+type VerificationStatus = "verified" | "grounded" | "quote-basis" | "needs-review" | "ungrounded";
 
 function matchingStatements(rows: readonly unknown[], address: FragmentAddress): readonly Record<string, unknown>[] {
   return rows.flatMap((raw) => {
@@ -317,6 +317,9 @@ const isVerifiedStatement = (
   s.freshness === "fresh" &&
   bindingMatchesPair(s, ownerRef, address, sources);
 
+const isUnverifiedQuoteOnly = (s: Record<string, unknown>, sources: readonly FragmentSource[]): boolean =>
+  sources.every((src) => src.resolvedKind === "quote") && (s.support === "unverified" || s.support === undefined);
+
 function verificationStatus(
   rows: readonly unknown[],
   ownerRef: UiObjectModel["ref"],
@@ -328,6 +331,7 @@ function verificationStatus(
   if (isStaleStatement(statement)) return { status: "needs-review", statement };
   if (isVerifiedStatement(statement, ownerRef, address, sources)) return { status: "verified", statement };
   if (statement.acceptance === "accepted") return { status: "needs-review", statement };
+  if (isUnverifiedQuoteOnly(statement, sources)) return { status: "quote-basis", statement };
   return { status: "grounded", statement };
 }
 
@@ -685,6 +689,14 @@ function FragmentReferences({
   );
 }
 
+const STATUS_LABEL_KEYS: Readonly<Record<VerificationStatus, string>> = {
+  verified: "fragment-status-verified",
+  grounded: "fragment-status-grounded",
+  "quote-basis": "fragment-status-quote-basis",
+  "needs-review": "fragment-status-needs-review",
+  ungrounded: "fragment-status-ungrounded",
+};
+
 function StatusBadge({
   context,
   status,
@@ -692,14 +704,7 @@ function StatusBadge({
   readonly context: UiComponentContext;
   readonly status: VerificationStatus;
 }) {
-  const text =
-    status === "verified"
-      ? t("fragment-status-verified")
-      : status === "grounded"
-        ? t("fragment-status-grounded")
-        : status === "needs-review"
-          ? t("fragment-status-needs-review")
-          : t("fragment-status-ungrounded");
+  const text = t(STATUS_LABEL_KEYS[status]);
   const variant: NonNullable<UiBadgeProps["variant"]> =
     status === "verified" ? "neutral" : status === "needs-review" ? "attention" : "outline";
   if (context.hasReactComponent?.("ui.badge") === false) return <span>{text}</span>;
