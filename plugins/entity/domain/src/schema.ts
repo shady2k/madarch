@@ -47,14 +47,20 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    exact: [
+      {
+        relation: "domain.contains",
+        to: "domain",
+        labels: {
+          en: ["Contains subdomain", "Part of domain"],
+          ru: ["Содержит поддомен", "Входит в домен"],
+        },
+      },
+    ],
     out: ["contains", "uses", "domain.contains"],
     in: ["domain.contains", "architecture.serves-domain", "partOf", "ddd.context-domain"],
     keyOnly: ["ddd.context-domain"],
-    endpoints: {
-      "ddd.context-domain": [["bounded-context"], ["domain"]],
-      "domain.contains": [["domain"], ["domain"]],
-      "architecture.serves-domain": [["software-system", "component"], ["domain"]],
-    },
+    endpoints: {},
   },
   presentation: {
     version: "1.0.0",
@@ -62,8 +68,6 @@ export const schema = {
     bodyFields: [{ field: "description", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "description", kind: "field" },
-    ],
+    blocks: [{ field: "description", kind: "field" }],
   },
 } as const;

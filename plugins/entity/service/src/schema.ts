@@ -72,6 +72,16 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    exact: [
+      {
+        relation: "service-system",
+        to: "software-system",
+        labels: {
+          en: ["System", "Contains service"],
+          ru: ["Система", "Содержит сервис"],
+        },
+      },
+    ],
     out: [
       "contains",
       "providesApi",
@@ -89,7 +99,6 @@ export const schema = {
     keyOnly: ["container.contains-component"],
     endpoints: {
       "container.contains-component": [["service"], ["component"]],
-      "service-system": [["service"], ["software-system"]],
     },
   },
   presentation: {
@@ -98,6 +107,7 @@ export const schema = {
     bodyFields: [{ field: "purpose", format: "markdown" }],
   },
   grounding: {
+    publication: { values: ["active"] },
     strictAutomationDraft: true,
     blocks: [{ field: "purpose", kind: "field" }],
     requiredRelations: [

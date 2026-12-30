@@ -56,14 +56,30 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
+    exact: [
+      {
+        relation: "enforced-by",
+        to: "file",
+        labels: {
+          en: ["Enforced by", "Enforces rule"],
+          ru: ["Обеспечивается", "Обеспечивает правило"],
+        },
+      },
+      {
+        relation: "enforced-by",
+        to: "symbol",
+        labels: {
+          en: ["Enforced by", "Enforces rule"],
+          ru: ["Обеспечивается", "Обеспечивает правило"],
+        },
+      },
+    ],
     out: ["based-on", "enforced-by", "partOf", "appliesTo", "has-statement"],
     in: ["verifies", "decides", "describes", "documents", "rule-check-rule"],
     keyOnly: ["rule-check-rule"],
     endpoints: {
       "based-on": [["rule"], ["adr"]],
-      "enforced-by": [["rule"], ["file", "symbol"]],
       partOf: [["rule"], ["milestone"]],
-      "rule-check-rule": [["rule-check"], ["rule"]],
     },
   },
   presentation: {

@@ -10,7 +10,7 @@
   "field-summary": "Summary",
   "menu": "API operations",
   "rel-code.operation-contract:forward": "Operation in contract",
-  "rel-code.operation-contract:inverse": "Incoming: Operation in contract",
+  "rel-code.operation-contract:inverse": "Contains operation",
   "rel-contains:forward": "Contains",
   "rel-contains:inverse": "Contained in",
   "rel-documents:forward": "Documents",
