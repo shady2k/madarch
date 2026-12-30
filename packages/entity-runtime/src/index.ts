@@ -169,3 +169,5 @@ export {
   type GroundingPolicy,
   type PublicationPolicy,
 } from "./grounding.ts";
+
+export type { ExactRelation } from "./entity-relations.ts";

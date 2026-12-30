@@ -32,7 +32,9 @@ type Guard = Exclude<Cond, { ordered: G.OrderedEdge } | Over>;
 type Rec = Record<string, unknown>;
 type Ov = { entityId: string; locale: string; revision: number; sourceVersion: number; fields: Rec };
 type Action = G.SupportChange | (J & { action: "upsert" });
-type EdgePolicy = (type: unknown, from: unknown, to: unknown) => boolean;
+type EdgePolicy = ((type: unknown, from: unknown, to: unknown) => boolean) & {
+  readonly acyclicGroup?: (type: unknown) => string | undefined;
+};
 const bad = (msg: string) => Object.assign(new Error(msg), { outcome: "rolled_back" as const });
 const EPOCH = "1970-01-01T00:00:00.000Z";
 const text = (x: unknown): x is string => typeof x === "string" && Boolean(x);
@@ -428,6 +430,34 @@ async function applyOwnerChecks(
   return { rows: stamped, gaps };
 }
 
+async function cyclicEdge(tx: Tx, rows: readonly J[], allows: EdgePolicy, at: number) {
+  const groupOf = allows.acyclicGroup;
+  if (!groupOf) return undefined;
+  const atIso = new Date(at).toISOString();
+  const changes = new Map(rows.map((row) => [row.id, row]));
+  for (const row of rows) {
+    if (row.revokedAt || !isVisible(row, at) || endpoints(row).length !== 2) continue;
+    const value = body(row);
+    const group = groupOf(value?.relationType);
+    if (!group || !text(value?.fromId) || !text(value?.toId)) continue;
+    const pending = [value.toId];
+    const visited = new Set<string>();
+    for (const id of pending) {
+      if (id === value.fromId) return row.id;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      const existing = (await tx.liveEdges?.(id, atIso)) ?? (await tx.readEdges?.(id)) ?? (await tx.read?.());
+      if (!existing) throw bad("Graph storage must support reading edges to enforce acyclicity");
+      for (const edge of [...existing.filter((item) => !changes.has(item.id)), ...rows]) {
+        if (edge.revokedAt || !isVisible(edge, at) || endpoints(edge).length !== 2) continue;
+        const link = body(edge);
+        if (link?.fromId === id && groupOf(link.relationType) === group && text(link.toId)) pending.push(link.toId);
+      }
+    }
+  }
+  return undefined;
+}
+
 async function checkedBatch(
   tx: Tx,
   scope: G.Scope,
@@ -441,6 +471,14 @@ async function checkedBatch(
   const applied = batch(changes, prior, allows);
   if (!("rows" in applied)) return applied;
   const at = Date.now();
+  const cycle = await cyclicEdge(tx, applied.rows, allows, at);
+  if (cycle !== undefined) {
+    return {
+      outcome: "rolled_back",
+      reason: "edge_blocked",
+      gaps: [{ code: "edge_blocked", entityId: cycle, fix: "Remove the link that creates a relation cycle." }],
+    } satisfies BatchRejection;
+  }
   const priorMap = new Map(prior.map((row) => [row.id, row]));
   const owned = await applyOwnerChecks(tx, scope, applied.rows, approval, policy);
   const rows = await markCoverageGaps(tx, owned.rows, policy);

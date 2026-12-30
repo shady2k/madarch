@@ -187,7 +187,16 @@ const translatesFor =
     if (!record?.translationLanguages?.length) return false;
     return start.workspace.enabledPluginsForRecord(record).has("translation");
   };
-const entityGraph = () => createGraph(allowsEntityRelation, entityReferencePolicy);
+const entityGraph = () =>
+  createGraph(
+    Object.assign((type: unknown, from: unknown, to: unknown) => allowsEntityRelation(type, from, to), {
+      acyclicGroup: (type: unknown) => {
+        if (type === "partOf" || type === "refines" || type === "supersedes") return type;
+        return undefined;
+      },
+    }),
+    entityReferencePolicy,
+  );
 
 function buildGraphWiring(
   host: Host,

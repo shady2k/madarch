@@ -49,7 +49,6 @@ export const schema = {
     out: ["partOf", "refines", "forPersona", "has-statement"],
     in: ["verifies", "documents", "implements", "refines"],
     endpoints: {
-      verifies: [["requirement", "test-case"], ["user-story"]],
       forPersona: [["user-story"], ["persona"]],
     },
   },

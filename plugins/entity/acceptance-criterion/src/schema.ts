@@ -67,14 +67,17 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
+    exact: [
+      ...verifiableTargets.map((target) => ({
+        relation: "verifies",
+        to: target,
+        labels: { en: ["Verifies", "Verified by"], ru: ["Проверяет", "Проверяется"] },
+      }) as const),
+    ],
     out: ["verifies"],
     in: ["checks"],
     required: {
       verifies: { target: verifiableTargets, count: 1 },
-    },
-    endpoints: {
-      checks: [["test-case"], ["acceptance-criterion"]],
-      verifies: [["acceptance-criterion"], [...verifiableTargets]],
     },
   },
 } as const;

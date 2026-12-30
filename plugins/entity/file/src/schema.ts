@@ -99,7 +99,6 @@ export const schema = {
         ["directory", "file", "gitlink"],
       ],
       "code.symbol-file": [["symbol"], ["file"]],
-      "code.test-case-file": [["test-case"], ["file"]],
       "code.writes-table": [["file", "symbol"], ["table"]],
     },
   },

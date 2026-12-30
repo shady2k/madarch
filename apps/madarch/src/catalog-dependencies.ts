@@ -744,8 +744,10 @@ function extractEndpoints(
   owner: string,
   locale: "ru" | "en",
 ): CatalogDependencyEndpointInput[] {
-  const rawEndpoints = asRecord(asRecord(schema?.relations)?.endpoints) ?? {};
-  return Object.entries(rawEndpoints).flatMap(([id, pair]) => {
+  const relations = asRecord(schema?.relations);
+  const exact = relations?.exact;
+  const rawEndpoints = asRecord(relations?.endpoints) ?? {};
+  const legacy = Object.entries(rawEndpoints).flatMap(([id, pair]) => {
     if (!Array.isArray(pair)) return [];
     const from = asStringList(pair[0]).map(kindSuffix);
     const to = asStringList(pair[1]).map(kindSuffix);
@@ -758,8 +760,19 @@ function extractEndpoints(
       missing,
       ...(from.length === 1 && to.length === 1 && from[0] && to[0] ? { endpoints: [from[0], to[0]] } : {}),
     });
-    return [{ id, label, direction: "forward", from, to }];
+    return [{ id, label, direction: "forward" as const, from, to }];
   });
+  if (!Array.isArray(exact)) return legacy;
+  return [
+    ...legacy,
+    ...exact.flatMap((raw: unknown) => {
+      const edge = asRecord(raw);
+      const labels = asRecord(edge?.labels)?.[locale];
+      if (typeof edge?.relation !== "string" || typeof edge.to !== "string" || !Array.isArray(labels) || typeof labels[0] !== "string")
+        return [];
+      return [{ id: edge.relation, label: labels[0], direction: "forward" as const, from: [owner], to: [edge.to] }];
+    }),
+  ];
 }
 
 export function descriptorsToDependencyTypes(

@@ -1,6 +1,7 @@
 import {
   declaredEntitySchema,
   describeDependencies,
+  describeRelationIndex,
   isEntityPublished,
   resolveGroundingPolicy,
 } from "@madarch/entity-runtime";
@@ -232,7 +233,22 @@ export function buildEntityWiring(
   );
 }
 
+const declaredSchemas = [...registrations.values()].flatMap(({ token }) => {
+  const schema = declaredEntitySchema(token);
+  return schema ? [schema] : [];
+});
+const exactRelationTypes = new Set(
+  declaredSchemas.flatMap(({ relations }) => relations.exact?.map((edge) => edge.relation) ?? []),
+);
+const exactRelations = describeRelationIndex(declaredSchemas).outgoing;
+
 export function allowsEntityRelation(type: unknown, from: unknown, to: unknown): boolean {
+  if (typeof type === "string" && exactRelationTypes.has(type)) {
+    return (
+      typeof from === "string" &&
+      (exactRelations.get(from)?.some((edge) => edge.labels && edge.relation === type && edge.to === to) ?? false)
+    );
+  }
   const adr = ADR_TYPE_RULE.prefix;
   if (from !== adr && to !== adr) return true;
   const policies: Readonly<Record<string, readonly [readonly string[], readonly string[]]>> =

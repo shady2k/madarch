@@ -67,6 +67,8 @@ function validateLink(r: RelationRule, sn: Snapshot, { relationType, fromId, toI
   if (!fk || !tk || fromId === toId) throw new Error("Invalid relation endpoints");
   if (!hasOwner(r, relationType, fk, tk)) throw new Error("Relation not permitted by entity schema");
   if (on) {
+    const exact = fk === r.prefix ? r.relations.exact?.filter((edge) => edge.relation === relationType) : undefined;
+    if (exact?.length && !exact.some((edge) => edge.to === tk)) throw new Error("Invalid relation direction");
     checkEndpoints(r.relations.endpoints, relationType, fk, tk);
     checkEndpointValues(r.relations.endpointValues, relationType, fromNode, toNode);
   }

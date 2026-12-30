@@ -1,4 +1,4 @@
-import { normalizeEntityRelations } from "./entity-relations.ts";
+import { normalizeEntityRelations, type ExactRelation } from "./entity-relations.ts";
 import { describeCatalogSources, type CatalogSourceId } from "./catalog-sources.ts";
 import {
   authoringGuideBytes,
@@ -41,6 +41,7 @@ interface RequiredRelation {
   readonly targetOwnerRelation?: string;
 }
 export interface RelationRules {
+  readonly exact?: readonly ExactRelation[];
   readonly out: readonly string[];
   readonly in: readonly string[];
   /** Outgoing relations written as a complete set by create/upsert. */
@@ -410,6 +411,7 @@ function relationDeclaration(s: RelationSchema) {
   return {
     kind: s.prefix,
     endpoints,
+    ...(s.relations.exact && { exact: s.relations.exact }),
     parents: describeDependencies(s).dependencies.map(({ relationType, targets, requiredForFillOnly }) => ({
       relation: relationType,
       targets,

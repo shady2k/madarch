@@ -27,6 +27,7 @@ export const schema = {
     },
     status: {
       type: "value-set-value",
+      values: ["draft", "active", "retired"],
       nullable: true,
     },
   },
@@ -58,28 +59,9 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
-    out: ["refines", "verifies", "satisfies", "partOf", "has-statement"],
+    out: ["refines", "satisfies", "partOf", "has-statement"],
     in: ["verifies", "affects", "satisfies", "refines", "documents", "implements"],
     endpoints: {
-      verifies: [
-        ["acceptance-criterion", "requirement", "test-case"],
-        [
-          "requirement",
-          "use-case",
-          "rule",
-          "statement",
-          "adr",
-          "task",
-          "milestone",
-          "component",
-          "contract",
-          "api-operation",
-          "service",
-          "module",
-          "user-story",
-          "hypothesis",
-        ],
-      ],
       affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
       implements: [["task", "feature"], ["requirement"]],
       partOf: [["requirement"], ["feature", "product", "software-system"]],
@@ -95,7 +77,19 @@ export const schema = {
     strictAutomationDraft: true,
     blocks: [{ field: "statement", kind: "field", required: true }],
     requiredRelations: [
-      { relation: "partOf", targets: ["product", "software-system"], count: 1, minCount: true, requiredFor: ["active"] },
+      {
+        relation: "partOf",
+        targets: ["feature", "product", "software-system"],
+        count: 1,
+        minCount: true,
+        requiredFor: ["active"],
+        targetContext: {
+          feature: [
+            { relation: "delivers", target: "goal" },
+            { relation: "hasGoal", target: "product", incoming: true },
+          ],
+        },
+      },
     ],
   },
 } as const;
