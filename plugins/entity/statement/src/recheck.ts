@@ -1,3 +1,4 @@
+import { operationActor } from "@madarch/contract-operations";
 import type { Edge, Node } from "@madarch/entity-runtime";
 import { dependentRows } from "./queries.ts";
 import { edgesAt, object, record, string, type Access, type Data } from "./sources.ts";
@@ -112,7 +113,7 @@ export async function recheck(a: Access, raw: Data) {
   const context: Context = {
     input: i,
     now: a.now(),
-    actor: a.context.principal.id,
+    actor: operationActor(a.context),
     updates: { nodes: new Map(), edges: new Map() },
   };
   for (const check of i.checks) applyCheck(check, rows, context);

@@ -14,6 +14,7 @@ import Alert from "../plugins/ui/alert/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
+import CollectionProjection from "../plugins/ui/collection-projection/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import DiagramFrame from "../plugins/ui/diagram-frame/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
@@ -22,7 +23,6 @@ import Input from "../plugins/ui/input/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
 import Search from "../plugins/ui/search/src/browser.tsx";
 import Sheet from "../plugins/ui/sheet/src/browser.tsx";
-import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import { OpenPageTabs } from "../plugins/ui/shell/src/page-tabs.tsx";
@@ -40,6 +40,7 @@ const lookup = createComponentLookup(
     ["ui.badge", { render: Badge as UiReactComponent, framework: "react" }],
     ["ui.button", { render: Button as UiReactComponent, framework: "react" }],
     ["ui.card", { render: Card as UiReactComponent, framework: "react" }],
+    ["ui.collection-projection", { render: CollectionProjection as UiReactComponent, framework: "react" }],
     ["ui.collection-view", { render: CollectionView as UiReactComponent, framework: "react" }],
     ["ui.diagram-frame", { render: DiagramFrame as UiReactComponent, framework: "react" }],
     ["ui.disclosure", { render: Disclosure as UiReactComponent, framework: "react" }],
@@ -48,7 +49,6 @@ const lookup = createComponentLookup(
     ["ui.page-header", { render: PageHeader as UiReactComponent, framework: "react" }],
     ["ui.search", { render: Search as UiReactComponent, framework: "react" }],
     ["ui.sheet", { render: Sheet as UiReactComponent, framework: "react" }],
-    ["ui.skeleton", { render: Skeleton as UiReactComponent, framework: "react" }],
     ["ui.table", { render: TableView as UiReactComponent, framework: "react" }],
     ["ui.tabs", { render: Tabs as UiReactComponent, framework: "react" }],
   ]),
@@ -262,16 +262,17 @@ void test("AroundRelations disambiguates duplicate collection labels with relati
     ctx,
   );
   try {
-    const headings = [...el.querySelectorAll("summary")].map((s) => s.textContent.trim());
-    assert.equal(headings.length, 2);
-    assert.notEqual(headings[0], headings[1], "duplicate target collection groups must have distinct headings");
+    const groups = [...el.querySelectorAll("[data-around-group]")];
+    assert.equal(groups.length, 2);
+    const labels = groups.map((g) => g.textContent.trim());
+    assert.notEqual(labels[0], labels[1], "duplicate target collection groups must have distinct labels");
     assert.ok(
-      headings.some((h) => h.includes("Contains")),
-      `expected Contains in ${JSON.stringify(headings)}`,
+      labels.some((l) => l.includes("Contains")),
+      `expected Contains in ${JSON.stringify(labels)}`,
     );
     assert.ok(
-      headings.some((h) => h.includes("Module folder")),
-      `expected Module folder in ${JSON.stringify(headings)}`,
+      labels.some((l) => l.includes("Module folder")),
+      `expected Module folder in ${JSON.stringify(labels)}`,
     );
     assert.equal(
       el.querySelector('[data-around-group="out:contains:code.directory"]')?.getAttribute("data-around-count"),

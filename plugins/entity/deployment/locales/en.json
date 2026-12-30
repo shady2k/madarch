@@ -34,5 +34,11 @@
   "rel-partOf:forward": "Part of",
   "rel-partOf:inverse": "Contains part",
   "space": "Entities",
-  "title": "Deployment"
+  "title": "Deployment",
+  "field-authorId-purpose": "Identifier of the person or agent who triggered the deploy.",
+  "field-checkResult-purpose": "Outcome of post-deployment verification checks.",
+  "field-commitSha-purpose": "Git commit SHA deployed to the environment.",
+  "field-deployedAt-purpose": "Timestamp when the deployment completed.",
+  "field-releaseVersion-purpose": "Version tag of the deployed release.",
+  "field-status-purpose": "Execution outcome or state of the deployment."
 }

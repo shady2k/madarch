@@ -12,5 +12,15 @@
   "field-title": "Название",
   "menu": "Запросы",
   "space": "Сущности",
-  "title": "Запрос"
+  "title": "Запрос",
+  "field-defaultColumns-purpose": "Колонки результатов запроса по умолчанию.",
+  "field-description-purpose": "Назначение и область выборки запроса.",
+  "field-filterJson-purpose": "Условия фильтрации в формате JSON.",
+  "field-requiredParentKind-purpose": "Тип родительской сущности, обязательный для запроса.",
+  "field-requiredParentRelation-purpose": "Тип связи с обязательной родительской сущностью.",
+  "field-slug-purpose": "Уникальный символьный код запроса для URL.",
+  "field-sortJson-purpose": "Правила сортировки в формате JSON.",
+  "field-sourceKind-purpose": "Тип источника данных запроса.",
+  "field-sourceOperation-purpose": "Операция выполнения запроса.",
+  "field-title-purpose": "Название запроса."
 }

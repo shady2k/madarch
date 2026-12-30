@@ -13,5 +13,10 @@
   "value-error": "Ошибка",
   "value-failed": "Не пройдено",
   "value-passed": "Пройдено",
-  "value-skipped": "Пропущено"
+  "value-skipped": "Пропущено",
+  "field-checkedAt-purpose": "Дата и время выполнения проверки правила.",
+  "field-checkerRevision-purpose": "Версия или ревизия проверяющего инструмента.",
+  "field-details-purpose": "Подробности и диагностика результата проверки.",
+  "field-outcome-purpose": "Итог проверки правила.",
+  "field-ruleVersion-purpose": "Версия правила, использованная при проверке."
 }

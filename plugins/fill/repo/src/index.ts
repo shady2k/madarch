@@ -16,6 +16,7 @@ export function createFillRepo(options: FillRepoOptions): Plugin {
   const producer: FillProducer = {
     id: "repo",
     name: "Repository & Code Extractor",
+    locales: { en: { title: "Repository & Code Extractor" }, ru: { title: "Извлечение данных из репозитория и кода" } },
     capabilities: Object.freeze(["snapshot"]),
     coverage: "full",
     produces: Object.freeze([

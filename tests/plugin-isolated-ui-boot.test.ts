@@ -34,6 +34,9 @@ const EXPECTED_EMPTY: Readonly<Record<string, string>> = {
   "ui.plugin-directory": "returns null until plugin groups are supplied",
   "ui.plugin-switch": "returns null until a switch state is supplied",
   "ui.metadata-line": "returns null when no items or children are supplied",
+  "ui.criteria-list": "returns null when no criteria items or empty slot are supplied",
+  "ui.record-summary": "returns null when neither summary items nor children are supplied",
+  "ui.record-trail": "returns null when no trail items or children are supplied",
 };
 type RegisteredComponent = { readonly componentId: string; readonly entry: string };
 function collectRegisteredComponents(): RegisteredComponent[] {

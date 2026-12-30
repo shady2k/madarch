@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
   "description": "Running services and entrypoints",
   "field-frameworks": "Frameworks",
   "field-language": "Language",
@@ -28,5 +30,15 @@
   "rel-subscribes:forward": "Subscribes to",
   "rel-subscribes:inverse": "Incoming: Subscribes to",
   "space": "Entities",
-  "title": "Service"
+  "title": "Service",
+  "rel-service-system:forward": "System",
+  "rel-service-system:inverse": "Contains service",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for",
+  "field-frameworks-purpose": "Frameworks and key libraries used by the service.",
+  "field-language-purpose": "Primary implementation language of the service.",
+  "field-name-purpose": "Name of the service.",
+  "field-path-purpose": "Repository directory containing the service.",
+  "field-purpose-purpose": "Business or technical responsibility of the service.",
+  "field-runtime-purpose": "Execution runtime platform such as Node, Bun, or JVM."
 }

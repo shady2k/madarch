@@ -1,9 +1,17 @@
-import type { BlockRef, JsonValue, ObjectBodyField, ObjectLayout, ObjectPresentation, ObjectRef } from "./types.ts";
+import type {
+  BlockRef,
+  JsonValue,
+  ObjectBodyField,
+  ObjectLayout,
+  ObjectPresentation,
+  ObjectRef,
+  RelationSection,
+} from "./types.ts";
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const OBJECT_REF_KEYS = new Set(["entityKind", "id"]);
 const BLOCK_REF_KEYS = new Set(["source", "view"]);
-const BODY_FIELD_KEYS = new Set(["field", "format"]);
+const BODY_FIELD_KEYS = new Set(["field", "format", "participantsField", "formatField", "languageField"]);
 const PRESENTATION_KEYS = new Set([
   "version",
   "bodyFields",
@@ -11,6 +19,7 @@ const PRESENTATION_KEYS = new Set([
   "selfEmbed",
   "navigationSourceField",
   "layout",
+  "relationSections",
 ]);
 
 export function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
@@ -58,11 +67,39 @@ export function parseBlockRef(raw: unknown): BlockRef | undefined {
   return view ? Object.freeze({ source, view }) : undefined;
 }
 
+function withParticipants(body: ObjectBodyField, raw: unknown): ObjectBodyField | undefined {
+  if (raw === undefined) return Object.freeze(body);
+  const participantsField = nonEmptyString(raw);
+  return participantsField && body.format === "step-list" ? Object.freeze({ ...body, participantsField }) : undefined;
+}
+
+function optionalBodyField(
+  raw: Readonly<Record<string, unknown>>,
+  key: "formatField" | "languageField",
+): string | false | undefined {
+  if (raw[key] === undefined) return undefined;
+  return nonEmptyString(raw[key]) ?? false;
+}
+
+function optionalBodyExtras(
+  raw: Readonly<Record<string, unknown>>,
+): { readonly formatField?: string; readonly languageField?: string } | undefined {
+  const formatField = optionalBodyField(raw, "formatField");
+  const languageField = optionalBodyField(raw, "languageField");
+  if (formatField === false || languageField === false) return undefined;
+  return {
+    ...(formatField ? { formatField } : {}),
+    ...(languageField ? { languageField } : {}),
+  };
+}
+
 function parseBodyField(raw: unknown): ObjectBodyField | undefined {
   if (!isPlainRecord(raw) || !hasOnlyKeys(raw, BODY_FIELD_KEYS)) return undefined;
   const field = nonEmptyString(raw.field);
   const format = nonEmptyString(raw.format);
-  return field && format ? Object.freeze({ field, format }) : undefined;
+  const extras = optionalBodyExtras(raw);
+  if (!field || !format || !extras) return undefined;
+  return withParticipants({ field, format, ...extras }, raw.participantsField);
 }
 
 function parseBodyFields(raw: unknown): readonly ObjectBodyField[] | undefined {
@@ -91,6 +128,17 @@ function embedPresentation(raw: Readonly<Record<string, unknown>>) {
   return { selfEmbed: true as const, ...(field ? { navigationSourceField: field } : {}) };
 }
 
+function parseRelationSections(raw: unknown): Readonly<Record<string, RelationSection>> {
+  if (!isPlainRecord(raw)) return {};
+  return Object.fromEntries(
+    Object.entries(raw).filter(
+      ([key, value]): boolean =>
+        (key.startsWith("in:") || key.startsWith("out:")) &&
+        (value === "context" || value === "implementation" || value === "backlinks" || value === "mentions"),
+    ),
+  ) as Readonly<Record<string, RelationSection>>;
+}
+
 export function parseObjectPresentation(raw: unknown): ObjectPresentation | undefined {
   if (!isPlainRecord(raw) || !hasOnlyKeys(raw, PRESENTATION_KEYS) || !validPresentationHeader(raw)) return undefined;
   const bodyFields = raw.bodyFields === undefined ? Object.freeze([]) : parseBodyFields(raw.bodyFields);
@@ -100,6 +148,7 @@ export function parseObjectPresentation(raw: unknown): ObjectPresentation | unde
     bodyFields,
     acceptsBlocks: raw.acceptsBlocks as boolean,
     ...embedPresentation(raw),
+    ...(raw.relationSections === undefined ? {} : { relationSections: parseRelationSections(raw.relationSections) }),
     ...(raw.layout !== undefined ? { layout: raw.layout as ObjectLayout } : {}),
   });
 }

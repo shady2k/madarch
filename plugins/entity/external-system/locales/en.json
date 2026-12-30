@@ -6,5 +6,7 @@
   "rel-c4.uses:forward": "Uses",
   "rel-c4.uses:inverse": "Used by",
   "space": "Entities",
-  "title": "External system"
+  "title": "External system",
+  "field-description-purpose": "Role of the external system and how it integrates.",
+  "field-name-purpose": "Name of the external system."
 }
