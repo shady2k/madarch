@@ -11,6 +11,7 @@ export const schema = {
   titleField: "name",
   fields: {
     columns: {
+      recordReferences: { references: "code.references-table" },
       type: "record-list",
       nullable: true,
       recordFields: {

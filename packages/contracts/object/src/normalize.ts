@@ -10,12 +10,19 @@ const technicalRule = (value: unknown) => (typeof value === "boolean" ? { techni
 const sourceFileRule = (value: unknown) =>
   value === "single" || value === "comma-list" ? ({ sourceFile: value } as const) : {};
 
+function recordReferenceRule(raw: unknown) {
+  if (!isPlainRecord(raw)) return {};
+  const entries = Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === "string");
+  return { recordReferences: Object.fromEntries(entries) };
+}
+
 function parseFieldRule(raw: unknown): FieldRule | undefined {
   if (!isPlainRecord(raw) || typeof raw.type !== "string") return undefined;
   const values = Array.isArray(raw.values) && raw.values.every((v) => typeof v === "string") ? raw.values : undefined;
   return {
     ...technicalRule(raw.technical),
     ...sourceFileRule(raw.sourceFile),
+    ...recordReferenceRule(raw.recordReferences),
     type: raw.type,
     ...(typeof raw.nullable === "boolean" ? { nullable: raw.nullable } : {}),
     ...(values ? { values } : {}),

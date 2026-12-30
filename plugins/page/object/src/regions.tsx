@@ -756,6 +756,7 @@ function renderBodyContent(
       context={context}
       object={model}
       format={item.format}
+      recordReferences={model.schema.fieldRules[item.id]?.recordReferences}
       {...{ value: item.value, sequenceParticipants: item.sequenceParticipants }}
       {...(item.language ? { language: item.language } : {})}
       activeStep={activeStepFor(item.id, selectedFragment)}
