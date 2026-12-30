@@ -277,17 +277,17 @@ function buildRelationTypeIndex(
   };
 }
 
-const RELATED_FIELDS_LIMIT = 4;
+const EXTRA_RELATED_FIELDS_LIMIT = 4;
 
-function compactRelatedFields(fields: readonly FieldEntry[]): readonly FieldEntry[] {
+export function compactRelatedFields(fields: readonly FieldEntry[]): readonly FieldEntry[] {
   const isTechnical = (field: FieldEntry) => field.rules?.includes(t("rule-technical")) === true;
   const isKey = (field: FieldEntry) => field.rules?.includes(t("rule-key")) === true;
-  const ordered = [
-    ...fields.filter((field) => isKey(field)),
+  const keys = fields.filter((field) => isKey(field));
+  const extra = [
     ...fields.filter((field) => !isKey(field) && !isTechnical(field)),
     ...fields.filter((field) => !isKey(field) && isTechnical(field)),
-  ];
-  return ordered.slice(0, RELATED_FIELDS_LIMIT);
+  ].slice(0, EXTRA_RELATED_FIELDS_LIMIT);
+  return [...keys, ...extra];
 }
 
 function buildTypeFieldsIndex(

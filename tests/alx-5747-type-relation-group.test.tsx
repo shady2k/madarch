@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
+import { compactRelatedFields } from "../plugins/page/catalog/src/model.ts";
 import { buildSchemaDiagram, buildSchemaDiagramEngines } from "../plugins/page/catalog/src/schema-diagram.ts";
 import { renderArchifyDocument } from "../plugins/renderer/archify/src/engine.ts";
 import { DiagramRelationGroup } from "../plugins/ui/diagram-frame/src/relation-group.tsx";
@@ -306,6 +307,25 @@ test("Archify ERD handles 18 distinct targets to a 0-field hub across top and bo
   } finally {
     installLocalization(prev);
   }
+});
+
+test("compactRelatedFields keeps all composite key fields and caps extra non-key fields", () => {
+  withRuLocale(() => {
+    const keyFields = Array.from({ length: 5 }, (_, i) => ({
+      name: `k${String(i + 1)}`,
+      label: `Ключ ${String(i + 1)}`,
+      kind: "Текст",
+      rules: ["Ключевое"],
+    }));
+    const extraFields = Array.from({ length: 6 }, (_, i) => ({
+      name: `f${String(i + 1)}`,
+      label: `Поле ${String(i + 1)}`,
+      kind: "Текст",
+      rules: [],
+    }));
+    const result = compactRelatedFields([...keyFields, ...extraFields]);
+    expect(result.map((f) => f.name)).toEqual(["k1", "k2", "k3", "k4", "k5", "f1", "f2", "f3", "f4"]);
+  });
 });
 
 test("DiagramRelationGroup renders Doop cw165gw23v structure with clickable links and direction", () => {
