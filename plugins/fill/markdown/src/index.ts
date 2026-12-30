@@ -26,6 +26,10 @@ export function createFillMarkdown(options: FillMarkdownOptions): Plugin {
   const producer: FillProducer = {
     id: "markdown",
     name: "Markdown & ADR Extractor",
+    locales: {
+      en: { title: "Markdown & ADR Extractor" },
+      ru: { title: "Извлечение данных из Markdown и архитектурных решений" },
+    },
     capabilities: Object.freeze(["snapshot"]),
     coverage: "full",
     produces,

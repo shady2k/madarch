@@ -1,4 +1,4 @@
-import { localization, recordTitle } from "@madarch/contract-i18n";
+import { localization, lookupRecordTitle } from "@madarch/contract-i18n";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import {
   hashHref,
@@ -177,7 +177,8 @@ function KpiCards({ context, item, event }: { context: UiComponentContext; item:
   );
 }
 
-const endpointTitle = (names: ReadonlyMap<string, string>, id: string) => recordTitle("page.logs", names.get(id), id);
+const endpointTitle = (names: ReadonlyMap<string, string>, id: string) =>
+  lookupRecordTitle(names.get(id), id) ?? t("related-record");
 
 function edgeEndpoints(event: EventItem): readonly string[] {
   const edge = edgeOf(event);

@@ -201,8 +201,15 @@ function buildGraphWiring(
 ) {
   const entities = buildWorkspaceEntityWiring(start, domainPacks);
   const fill = buildFillWiring(
-    process.env, start.stateDir, start.workspace.sources, progressiveReadToolSchemas(),
-    start.workspace.contentLanguage, enabled, live, new Map(), runDeterministic,
+    process.env,
+    start.stateDir,
+    start.workspace.sources,
+    progressiveReadToolSchemas(),
+    start.workspace.contentLanguage,
+    enabled,
+    live,
+    new Map(),
+    runDeterministic,
   );
   const sw = storageWiring(mode === "postgres", translatesFor(start), isEventRegistered, live);
   const [gOps, evOps] = buildGraphOps(host, fillPrefixes(entities.providers), eventCatalog);
@@ -360,7 +367,12 @@ function makeEventAccessors(
   const events = eventRegistry ?? (() => EMPTY_EVENTS);
   const catalog = (workspaceId?: string) => enabledEventCatalog(host, getEnabled(), events(), workspaceId);
   const isRegistered = (topic: string) => topicSetFor(events()).has(topic);
-  return { catalog, isRegistered };
+  // Keep the labels of stored events after their emitting plugin is disabled.
+  const presentationCatalog = () => {
+    const enabled = new Set(catalog().map(({ topic }) => topic));
+    return events().map((event) => (enabled.has(event.topic) ? event : { ...event, triggerable: false }));
+  };
+  return { catalog, presentationCatalog, isRegistered };
 }
 function createRuntimeOps(
   host: Host,
@@ -459,7 +471,7 @@ export function buildRuntimeWiring(
   const policy = runtimePluginPolicy(graphMode, serve);
   const enabledRef: { fn?: (ws: string, id: string) => boolean } = {};
   const ev = makeEventAccessors(host, () => enabledRef.fn ?? (() => false), options.eventRegistry);
-  const composed = composeWorkspace(host, graphMode, serve, policy, options, ev.catalog, ev.isRegistered);
+  const composed = composeWorkspace(host, graphMode, serve, policy, options, ev.presentationCatalog, ev.isRegistered);
   enabledRef.fn = composed.pluginEnabled;
   return finalizeWiring(host, graphMode, serve, options, composed, ev.catalog);
 }

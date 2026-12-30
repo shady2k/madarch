@@ -16,7 +16,7 @@ import * as S from "./schema.ts";
 import { writeBatch, writeHandler } from "./writes.ts";
 type Direct = (i: G.RecordData, a: G.Access, c: OperationContext) => Promise<unknown>;
 export type EntityQuery = (snapshot: G.Snapshot, id: string) => unknown;
-type Owner = Pick<S.EntitySchema, "prefix" | "kind" | "keyEdge">;
+type Owner = Pick<S.EntitySchema, "prefix" | "kind" | "keyEdge" | "locales">;
 const OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
   schema: ["Schema", "Схема"],
   resolve: ["Resolve", "Поиск по ключу"],
@@ -30,13 +30,19 @@ const OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
   reconcile: ["Reconcile owner", "Привязать владельца"],
   delete: ["Delete", "Удаление"],
   "upsert-batch": ["Save batch", "Сохранение пакета"],
+  "relation.list": ["List relations", "Список связей"],
   "relation.link-batch": ["Link batch", "Добавление пакета связей"],
   "relation.link": ["Link relation", "Добавление связи"],
   "relation.unlink": ["Unlink relation", "Удаление связи"],
 };
-const opLocales = (prefix: string, action: string) => {
-  const [en, ru] = OP_TITLES[action] ?? [action, action];
-  return { en: { title: `${en} ${prefix}` }, ru: { title: `${ru} (${prefix})` } };
+export const opLocales = (locales: Owner["locales"], action: string) => {
+  const [en, ru] = OP_TITLES[action] ?? ["Read", "Чтение"];
+  const enType = locales?.en?.title;
+  const ruType = locales?.ru?.title;
+  return {
+    en: { title: enType ? `${en} (${enType})` : en },
+    ru: { title: ruType ? `${ru} (${ruType})` : ru },
+  };
 };
 const op = (
   rt: G.Runtime,
@@ -48,7 +54,7 @@ const op = (
 ): OperationSpec => ({
   name: `${s.prefix}.${n}`,
   description: `${n} for ${s.prefix}`,
-  locales: opLocales(s.prefix, n),
+  locales: opLocales(s.locales, n),
   permission: `${s.prefix}.${mode}`,
   entityKind: s.kind,
   entityType: s.prefix,
@@ -256,9 +262,18 @@ async function reconcileOwner(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData,
   const evidence = i["ownerEvidence"] === undefined ? null : S.parseEvidence(i["ownerEvidence"]);
   const entity = { ...cur, ...meta, version: expectedVersion + 1, reconciledOwnerId: owner };
   const edge = { ...keyRelationAtId(keyEdge, id, owner, eid, meta), evidence };
-  return G.apply(rt.graph, a, requestId, [{ kind: "node", value: entity }, { kind: "edge", value: edge }], {
-    entity,
-  });
+  return G.apply(
+    rt.graph,
+    a,
+    requestId,
+    [
+      { kind: "node", value: entity },
+      { kind: "edge", value: edge },
+    ],
+    {
+      entity,
+    },
+  );
 }
 function endpointLabel(node: G.Node): string | undefined {
   const title = ["commitSubject", "title", "name", "label", "path"]

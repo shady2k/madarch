@@ -11,7 +11,7 @@ import {
 import { t } from "./messages.ts";
 import { useRunEvents } from "./run-events.ts";
 import { restartAction, stopAction } from "./run-details-actions.ts";
-import { rowsOf } from "./run-progress-parse.ts";
+import { rowsOf, rowText } from "./run-progress-parse.ts";
 import { buildRunProgressSnapshot } from "./run-progress-snapshot.ts";
 import { RunProgress } from "./run-progress.tsx";
 import { available, workflowTitle, type Bindings, type Row } from "./rows.tsx";
@@ -77,6 +77,32 @@ function useRunDetails(ctx: UiComponentContext, runGet: string | undefined, runI
   }, [invoke, scope, op, fillStatus, runId, reloadKey]);
   return { state, refresh };
 }
+function useProducerCatalog(ctx: UiComponentContext) {
+  const { invoke, signal: scope } = ctx;
+  const enabled = available(ctx, "fill.producers");
+  const [catalog, setCatalog] = useState<{ scope: AbortSignal; items: ReadonlyMap<string, unknown> }>();
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([scope, controller.signal]);
+    void invoke("fill.producers", {}, signal).then(
+      (response) => {
+        if (signal.aborted) return;
+        const items = new Map<string, unknown>();
+        for (const row of rowsOf(record(response)?.items)) {
+          const id = rowText(row, "id");
+          if (id && row.locales) items.set(id, row.locales);
+        }
+        setCatalog({ scope, items });
+      },
+      () => undefined,
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [enabled, invoke, scope]);
+  return enabled && catalog?.scope === scope ? catalog.items : undefined;
+}
 function runsHrefOf(ctx: UiComponentContext, id: string): string {
   const prefix = ctx.route?.[0];
   return prefix ? hashHref(prefix, id) : hashHref();
@@ -108,9 +134,11 @@ type ReadyProps = {
 function ReadyDetails(props: ReadyProps): ReactElement {
   const { ctx, b, page, rule, id, runId, state, refresh } = props;
   const Alert = ctx.component<UiAlertProps>("ui.alert");
+  const producers = useProducerCatalog(ctx);
   const snapshot = buildRunProgressSnapshot({
     run: state.run,
     progress: state.progress,
+    ...(producers && { producers }),
     fill: state.fill,
     rule,
     b,
