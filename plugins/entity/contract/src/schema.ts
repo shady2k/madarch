@@ -72,7 +72,7 @@ export const schema = {
       },
     ],
     out: ["hasDocumentation", "partOf", "code.contract-repository"],
-    in: ["verifies", "documents", "partOf", "providesApi", "consumesApi", "code.operation-contract"],
+    in: ["verifies", "documents", "providesApi", "consumesApi", "code.operation-contract"],
     keyOnly: ["code.operation-contract"],
     endpoints: {},
   },

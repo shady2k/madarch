@@ -74,6 +74,14 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "code.service.contains",
+        to: "service",
+        labels: {
+          en: ["Service contains", "Contained in service"],
+          ru: ["Сервис содержит", "Входит в сервис"],
+        },
+      },
+      {
         relation: "service-system",
         to: "software-system",
         labels: {
@@ -107,11 +115,10 @@ export const schema = {
     bodyFields: [{ field: "purpose", format: "markdown" }],
   },
   grounding: {
-    publication: { values: ["active"] },
     strictAutomationDraft: true,
     blocks: [{ field: "purpose", kind: "field" }],
     requiredRelations: [
-      { relation: "service-system", targets: ["software-system"], count: 1, minCount: true, requiredFor: ["active"] },
+      { relation: "service-system", targets: ["software-system"], count: 1, minCount: true, requiredFor: ["fill"] },
     ],
   },
 } as const;

@@ -30,6 +30,14 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "code.module.contains",
+        to: "module",
+        labels: {
+          en: ["Module contains", "Contained in module"],
+          ru: ["Модуль содержит", "Входит в модуль"],
+        },
+      },
+      {
         relation: "code.module-folder",
         to: "directory",
         labels: {

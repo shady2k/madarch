@@ -254,7 +254,7 @@ test("Step 2A publication relation rules enforce minCount, incoming parent chain
       id: "svc-1",
       type: "service",
       field: "purpose",
-      nodeVal: { status: "active", purpose: txt },
+      nodeVal: { status: "active", fillMode: "deterministic", purpose: txt },
       extraMissing: [],
       extraValid: [nodeRow("sys-1", "software-system"), edgeRow("svc-1", "service-system", "sys-1")],
       expectedMissingField: "service-system",
@@ -468,12 +468,9 @@ test("BodyRegion renders clickable groundable blocks purely from schema.groundin
 });
 
 test("schema-owned isEntityPublished handles status-less types, nullable draft, and accepted ADR", () => {
-  // service without status must not be treated as published on initial creation (ALX-5752)
-  assert.equal(isEntityPublished(serviceSchema, {}), false);
-  assert.equal(isEntityPublished(serviceSchema, { status: "draft" }), false);
-  assert.equal(isEntityPublished(serviceSchema, { status: "active" }), true);
-  // Remaining status-less types stay published until migrated in their domain tasks
+  // Status-less types are published when live
   for (const s of [
+    serviceSchema,
     teamSchema,
     userJourneySchema,
     stateEventSchema,
