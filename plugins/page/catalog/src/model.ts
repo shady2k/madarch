@@ -15,6 +15,7 @@ import { parseEndpoints, type CatalogDependencyEndpoint } from "./dependency-dia
 import {
   buildSchemaDiagram,
   buildSchemaDiagramEngines,
+  schemaNodePrefixes,
   type DiagramEngineSource,
   type FieldEntry,
 } from "./schema-diagram.ts";
@@ -58,6 +59,7 @@ export interface CatalogEntry {
   readonly catalogSources?: readonly CatalogSourceEntry[];
   readonly schemaDiagram: string;
   readonly schemaDiagrams?: readonly DiagramEngineSource[];
+  readonly schemaNodePrefixes?: ReadonlyMap<string, string>;
   readonly keyFields?: readonly string[];
   readonly idPrefix?: string;
 }
@@ -230,7 +232,11 @@ function schemaDiagramMeta(
     fields,
     relations,
   };
-  return { schemaDiagram: buildSchemaDiagram(input), schemaDiagrams: buildSchemaDiagramEngines(input) };
+  return {
+    schemaDiagram: buildSchemaDiagram(input),
+    schemaDiagrams: buildSchemaDiagramEngines(input),
+    schemaNodePrefixes: schemaNodePrefixes(input),
+  };
 }
 
 function addRelationPrefix(map: Map<string, Set<string>>, relId: string, prefix: string): void {

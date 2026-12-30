@@ -23,7 +23,7 @@ function findInPlaywrightCache(root: string): string | undefined {
   return undefined;
 }
 
-function findChromium(): string {
+export function findChromium(): string {
   if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH;
   const sysHit = CHROME_CANDIDATES.find((p) => fs.existsSync(p));
   if (sysHit) return sysHit;

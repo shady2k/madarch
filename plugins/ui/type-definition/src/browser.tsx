@@ -75,6 +75,7 @@ function DefinitionSchema({
       fields={raw.fields}
       {...(raw.relationsTitle !== undefined ? { relationsTitle: raw.relationsTitle } : {})}
       relations={raw.relations}
+      onActivate={raw.onActivate}
       {...(raw.schemaDiagram !== undefined ? { diagram: raw.schemaDiagram } : {})}
       {...(raw.schemaTitle !== undefined ? { diagramTitle: raw.schemaTitle } : {})}
     />

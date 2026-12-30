@@ -479,6 +479,12 @@ function TypeSchemaSection({
       diagram={entry.schemaDiagram}
       diagramTitle={t("schema-diagram")}
       diagramFormat="mermaid"
+      onActivate={({ type, id }) => {
+        if (type !== "node") return;
+        const prefix = entry.schemaNodePrefixes?.get(id);
+        const href = prefix ? catalogTypeHref(context.pages, entriesByPrefix?.get(prefix)) : undefined;
+        if (href) window.location.hash = href;
+      }}
       {...(diagramEngines ? { diagramEngines, diagramDefaultEngine: "mermaid" } : {})}
     />
   );

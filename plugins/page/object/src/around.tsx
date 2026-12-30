@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   loadQueryHrefs,
   readPresentation,
@@ -139,7 +139,7 @@ function AroundGroupRow({
   const badge = group.displayLabel !== group.label ? group.displayLabel : (collection?.idPrefix ?? collection?.label);
   const list = listHref ? { href: listHref, label: heading } : undefined;
   return (
-    <div data-around-group={group.id} data-around-count={String(group.items.length)}>
+    <div tabIndex={-1} data-around-group={group.id} data-around-count={String(group.items.length)}>
       <AroundGroupItems context={context} items={group.items} badge={badge} list={list} />
     </div>
   );
@@ -269,6 +269,28 @@ function toAroundDiagramGroup(group: RelationGroup): AroundDiagramGroup {
   };
 }
 
+function focusAroundGroup(root: HTMLElement | null, groupId: string): void {
+  const page = root?.closest(".ui-object-page");
+  if (!page) return;
+  const row = [...page.querySelectorAll<HTMLElement>("[data-around-group]")].find(
+    (element) => element.dataset.aroundGroup === groupId && element.closest(".ui-object-page") === page,
+  );
+  row?.focus({ preventScroll: true });
+  row?.scrollIntoView({ block: "nearest" });
+}
+
+function activateAroundNode(root: HTMLElement | null, groups: readonly RelationGroup[], key?: string): void {
+  if (!key) return;
+  if (key.startsWith("item:")) {
+    const target = groups.flatMap((group) => group.items).find((rel) => targetKeyOf(rel) === key.slice(5))?.target;
+    if (target) window.location.hash = targetHref({ kind: "object", ref: target });
+    return;
+  }
+  if (!key.startsWith("group:")) return;
+  const group = groups[Number(key.slice(6))];
+  if (group) focusAroundGroup(root, group.id);
+}
+
 function AroundDiagram({
   context,
   title,
@@ -281,17 +303,13 @@ function AroundDiagram({
   const DiagramFrame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const diagramTitle = t("around-diagram");
-  const engines = useMemo(
-    () => buildAroundDiagramEngines(title, diagramTitle, groups.map(toAroundDiagramGroup)),
-    [title, diagramTitle, groups],
-  );
-  const targets = aroundDiagramTargets(groups.map(toAroundDiagramGroup));
-  const relations = new Map(
-    groups.flatMap((group) => group.items.map((rel) => [targetKeyOf(rel), rel.target] as const)),
-  );
+  const input = useMemo(() => groups.map(toAroundDiagramGroup), [groups]);
+  const engines = useMemo(() => buildAroundDiagramEngines(title, diagramTitle, input), [title, diagramTitle, input]);
+  const nodeKeys = useMemo(() => aroundDiagramTargets(input), [input]);
+  const root = useRef<HTMLDivElement>(null);
   const mermaidSource = engines.find((engine) => engine.id === "mermaid")?.source ?? "";
   return (
-    <div className="min-w-0" data-around-diagram="1" tabIndex={-1}>
+    <div ref={root} className="min-w-0" data-around-diagram="1" tabIndex={-1}>
       <Header variant="section" title={diagramTitle} />
       <DiagramFrame
         title={diagramTitle}
@@ -300,8 +318,7 @@ function AroundDiagram({
         engines={engines}
         defaultEngine="mermaid"
         onActivate={({ type, id }) => {
-          const ref = relations.get(targets.get(id) ?? "");
-          if (type === "node" && ref) window.location.assign(targetHref({ kind: "object", ref }));
+          if (type === "node") activateAroundNode(root.current, groups, nodeKeys.get(id));
         }}
         hideTitle
       />

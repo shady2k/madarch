@@ -49,6 +49,7 @@ function diagramFrameProps(raw: UiSchemaViewProps, source: string): UiDiagramFra
     title: str(raw.diagramTitle) ?? "",
     format: str(raw.diagramFormat) ?? "mermaid",
     source,
+    onActivate: raw.onActivate,
     ...(engines ? { engines } : {}),
     ...(engines && defaultEngine ? { defaultEngine } : {}),
   };

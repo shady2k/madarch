@@ -11,6 +11,7 @@ import { uiExtensions, type UiModule } from "@madarch/contract-ui";
 import { localizationAssets } from "@madarch/contract-localization";
 import { createI18n } from "@madarch/plugin-i18n";
 import { createOperations } from "@madarch/plugin-operations";
+import { archifyBridgeHash } from "@madarch/plugin-archify";
 import { createWeb } from "@madarch/plugin-web";
 import { buildShaOption } from "./build-info-macro.ts" with { type: "macro" };
 import { readHost, type Host as AppHost } from "./host.ts";
@@ -58,6 +59,7 @@ function workspaceWeb(host: WorkspaceHost, mcp: boolean) {
       ...COMPILED_BUILD_SHA,
       ...host,
       auditAuthLog: mcp,
+      sandboxScriptHashes: [archifyBridgeHash],
       eventSubscriptions: browserSubscriptions(plugins),
       compileEventPayload: createContractValidator().compile,
       ...(host.prebuilt ? {} : { uiInputStamp }),

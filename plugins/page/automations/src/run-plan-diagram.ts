@@ -90,9 +90,11 @@ function buildEdgeLines(
   return out;
 }
 
+export const planDiagramNodeId = (index: number): string => `n${String(index)}`;
+
 export function buildPlanMermaid(nodes: readonly UiDependencyNode[], labels: PlanDiagramLabels): string {
   if (!nodes.length) return "";
-  const idMap = new Map(nodes.map((node, index) => [node.id, `n${String(index)}`]));
+  const idMap = new Map(nodes.map((node, index) => [node.id, planDiagramNodeId(index)]));
   const nodeLines = nodes.map(
     (node) => `  ${idMap.get(node.id) ?? "n0"}["${nodeLabel(node, labels)}"]:::${nodeClassName(node)}`,
   );

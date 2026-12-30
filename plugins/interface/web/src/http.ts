@@ -47,6 +47,7 @@ export interface WebHost extends DomainHost {
   readonly isMcpEnabled?: () => boolean;
   readonly mcpScope?: () => Readonly<{ workspaceId: string; revision: string }> | undefined;
   readonly auditAuthLog?: boolean;
+  readonly sandboxScriptHashes?: readonly string[];
 }
 export interface Assets {
   readonly javascript: Blob;
@@ -328,10 +329,12 @@ function staticAssetResponse(
   ui: ReturnType<typeof uiAssets>,
 ) {
   const asset = file(path);
-  return path === "/" && isPrebuiltHost(host) ? themedShell(asset, ui) : staticAsset(asset);
+  if (path !== "/") return staticAsset(asset);
+  const shellHeaders = shellCspHeaders(host.sandboxScriptHashes ?? []);
+  return isPrebuiltHost(host) ? themedShell(asset, ui, shellHeaders) : staticAsset(asset, shellHeaders);
 }
-function staticAsset(asset: Blob | undefined): Response {
-  return asset ? new Response(asset, { headers: mutableHeaders }) : error("Not found", 404);
+function staticAsset(asset: Blob | undefined, assetHeaders = mutableHeaders): Response {
+  return asset ? new Response(asset, { headers: assetHeaders }) : error("Not found", 404);
 }
 function describeAll(ops: Operations): Response {
   if (ops.describeAll) return json(ops.describeAll());
@@ -357,12 +360,29 @@ const immutableHeaders = {
   ...headers,
   "cache-control": IMMUTABLE_CACHE,
 };
-async function themedShell(html: Blob | undefined, ui: ReturnType<typeof uiAssets>): Promise<Response> {
+function shellCspHeaders(hashes: readonly string[]): typeof mutableHeaders {
+  const sources = hashes
+    .filter((hash) => /^[A-Za-z0-9+/]{43}=$/.test(hash))
+    .map((hash) => ` 'sha256-${hash}'`)
+    .join("");
+  return {
+    ...mutableHeaders,
+    "content-security-policy": headers["content-security-policy"].replace(
+      `'sha256-${importMapHash}'`,
+      `'sha256-${importMapHash}'${sources}`,
+    ),
+  };
+}
+async function themedShell(
+  html: Blob | undefined,
+  ui: ReturnType<typeof uiAssets>,
+  shellHeaders: typeof mutableHeaders,
+): Promise<Response> {
   if (!html) return error("Not found", 404);
   const theme = ui.list().find((item) => item.slot === "theme");
-  if (!theme?.url) return staticAsset(html);
+  if (!theme?.url) return staticAsset(html, shellHeaders);
   const source = (await html.text()).replace('href="/web.css"', `href="${theme.url}"`);
-  return new Response(source, { headers: { ...mutableHeaders, "content-type": html.type } });
+  return new Response(source, { headers: { ...shellHeaders, "content-type": html.type } });
 }
 const cssVersions = new WeakMap<Blob, Promise<string>>();
 async function themeAsset(ui: ReturnType<typeof uiAssets>, url: URL, prebuilt: boolean): Promise<Response> {

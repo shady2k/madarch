@@ -198,7 +198,8 @@ function recordDagDegrees(
   );
   for (const edge of dagEdges) {
     const targetId = identifier(edge.target, "related");
-    if (!candidateTargets.has(JSON.stringify([edge.id, targetId]))) recordEdgeDegree(degrees, targetId, `dag:${edge.id}`);
+    if (!candidateTargets.has(JSON.stringify([edge.id, targetId])))
+      recordEdgeDegree(degrees, targetId, `dag:${edge.id}`);
   }
 }
 
@@ -425,6 +426,13 @@ interface ArchifyLink {
   readonly direction?: RelationDirection;
 }
 
+// Archify anchors straight routes at their source; move vertical labels into the gap.
+function archifyLabelOffset(side: ArchifySide): { readonly labelDy?: number } {
+  if (side === "bottom") return { labelDy: 34 };
+  if (side === "top") return { labelDy: -14 };
+  return {};
+}
+
 function archifyRelationship(
   entity: string,
   link: ArchifyLink,
@@ -444,7 +452,7 @@ function archifyRelationship(
       ? {
           fromSide: inverse ? sides.toSide : sides.fromSide,
           toSide: inverse ? sides.fromSide : sides.toSide,
-          ...(sides.fromSide === "bottom" ? { labelDy: 24 } : {}),
+          ...archifyLabelOffset(inverse ? sides.toSide : sides.fromSide),
         }
       : {}),
   };
@@ -709,6 +717,15 @@ function buildMermaidWithPartition(input: DiagramInput, partition: PartitionedRe
   }
   lines.push(...links);
   return lines.join("\n");
+}
+
+export function schemaNodePrefixes(input: DiagramInput): ReadonlyMap<string, string> {
+  const entity = identifier(input.prefix, "entity");
+  const partition = partitionRelations(input, true);
+  const targets = new Map(relationTargets(input).map(({ target }) => [identifier(target, "related"), target]));
+  for (const edge of partition.dagEdges) targets.set(identifier(edge.target, "related"), edge.target);
+  targets.delete(entity);
+  return new Map([...targets].map(([id, target]) => [id, kindName(target)]));
 }
 
 export function buildSchemaDiagram(input: DiagramInput): string {
