@@ -60,9 +60,6 @@ export const schema = {
       "partOf",
       "work.depends-on",
     ],
-    endpoints: {
-      affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
-    },
   },
   presentation: {
     version: "1.0.0",

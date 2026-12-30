@@ -44,6 +44,11 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "authoredBy",
+        to: "person",
+        labels: { en: ["Authored by", "Author of"], ru: ["Автор", "Автор для"] },
+      },
+      {
         relation: "deployedTo",
         to: "environment",
         labels: { en: ["Deployed to", "Has deployment"], ru: ["Развёрнуто в", "Имеет развёртывание"] },
@@ -63,9 +68,6 @@ export const schema = {
       },
     ],
     out: ["deployedTo", "authoredBy", "executedBy", "ownedBy", "partOf", "contains", "deploysRelease", "deploysCommit"],
-    endpoints: {
-      authoredBy: [["deployment"], ["person"]],
-    },
     in: ["authored", "owns", "executes", "partOf", "contains", "describes", "documents"],
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

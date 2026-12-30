@@ -4,7 +4,7 @@ import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
 export const IMPLEMENTED_BY = "component.implemented-by";
 export const RELATION_RULES = Object.freeze({
-  out: Object.freeze(["depends_on", "blocks", IMPLEMENTED_BY] as const),
+  out: Object.freeze(["has-statement", "depends_on", "blocks", IMPLEMENTED_BY] as const),
   in: Object.freeze([
     "verifies",
     "affects",
@@ -18,18 +18,16 @@ export const RELATION_RULES = Object.freeze({
   keyOnly: Object.freeze(["container.contains-component"] as const),
   exact: [
     {
+      relation: "has-statement",
+      to: "statement",
+      labels: { en: ["Outgoing: Has statement", "Has statement"], ru: ["Исходящая: Имеет утверждение", "Имеет утверждение"] },
+    },
+    {
       relation: IMPLEMENTED_BY,
       to: "module",
       labels: { en: ["Implemented by module", "Implements"], ru: ["Реализуется модулем", "Реализует компонент"] },
     },
   ] as const,
-  endpoints: Object.freeze({
-    affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
-    "container.contains-component": Object.freeze([
-      Object.freeze(["service"] as const),
-      Object.freeze(["component"] as const),
-    ] as const),
-  } as const),
 });
 export const RELATION_TYPES = Object.freeze([...new Set([...RELATION_RULES.out, ...RELATION_RULES.in])]);
 export interface EntityBase {

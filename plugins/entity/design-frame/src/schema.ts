@@ -58,9 +58,6 @@ export const schema = {
     ],
     out: ["design.frame-screen", "usesComponent", "documents"],
     in: ["targets", "documents", "refines"],
-    endpoints: {
-      targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
-    },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

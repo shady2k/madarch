@@ -65,10 +65,6 @@ export const schema = {
       "has-statement",
     ],
     in: ["verifies", "realises", "partOf", "code.module.contains", "component.implemented-by"],
-    endpoints: {
-      realises: [["ui-component"], ["file", "module"]],
-      "component.implemented-by": [["component"], ["module"]],
-    },
   },
   presentation: {
     version: "1.0.0",

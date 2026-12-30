@@ -43,6 +43,41 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "affects",
+        to: "adr",
+        labels: { en: ["Affects", "Incoming: Affects"], ru: ["Влияет на", "Входящая: Влияет на"] },
+      },
+      {
+        relation: "affects",
+        to: "component",
+        labels: { en: ["Affects", "Incoming: Affects"], ru: ["Влияет на", "Входящая: Влияет на"] },
+      },
+      {
+        relation: "affects",
+        to: "milestone",
+        labels: { en: ["Affects", "Incoming: Affects"], ru: ["Влияет на", "Входящая: Влияет на"] },
+      },
+      {
+        relation: "affects",
+        to: "requirement",
+        labels: { en: ["Affects", "Incoming: Affects"], ru: ["Влияет на", "Входящая: Влияет на"] },
+      },
+      {
+        relation: "affects",
+        to: "task",
+        labels: { en: ["Affects", "Incoming: Affects"], ru: ["Влияет на", "Входящая: Влияет на"] },
+      },
+      {
+        relation: "partOf",
+        to: "milestone",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
+        relation: "resolved-by",
+        to: "adr",
+        labels: { en: ["Resolved by", "Incoming: Resolved by"], ru: ["Решено", "Входящая: Решено"] },
+      },
+      {
         relation: "owned-by",
         to: "person",
         labels: { en: ["Owned by", "Owns question"], ru: ["Ответственный", "Отвечает за вопрос"] },
@@ -50,11 +85,6 @@ export const schema = {
     ],
     out: ["partOf", "resolved-by", "affects", "owned-by", "blocks"],
     in: ["blocks", "decides", "describes", "documents", "leads-to", "investigates"],
-    endpoints: {
-      "resolved-by": [["open-question"], ["adr"]],
-      affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
-      partOf: [["open-question"], ["milestone"]],
-    },
   },
   presentation: {
     version: "1.0.0",

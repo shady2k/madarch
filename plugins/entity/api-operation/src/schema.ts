@@ -74,7 +74,6 @@ export const schema = {
     ],
     out: ["hasInput", "hasOutput", "providesApi", "code.operation-contract"],
     in: ["verifies", "implements", "documents"],
-    endpoints: {},
   },
   presentation: {
     version: "1.0.0",

@@ -30,11 +30,20 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    exact: [
+      {
+        relation: "realises",
+        to: "file",
+        labels: { en: ["Realises", "Realised by"], ru: ["Реализует", "Реализуется"] },
+      },
+      {
+        relation: "realises",
+        to: "module",
+        labels: { en: ["Realises", "Realised by"], ru: ["Реализует", "Реализуется"] },
+      },
+] as const,
     out: ["realises", "documents", "dependsOn"],
     in: ["usesComponent", "documents", "refines", "dependsOn"],
-    endpoints: {
-      realises: [["ui-component"], ["file", "module"]],
-    },
   },
   presentation: {
     version: "1.0.0",

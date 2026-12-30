@@ -89,9 +89,9 @@ void test("teams and processes domain exact triples and grounding fixes", () => 
   assert.equal(allowsEntityRelation("mitigatedBy", "risk", "task"), true);
   assert.equal(allowsEntityRelation("mitigatedBy", "risk", "person"), false);
 
-  // role.scope = team is permitted in partOf required targets and endpoints
+  // role.scope = team is permitted in partOf required targets and exact triples
   assert.ok(role.relations.required.partOf.target.includes("team"));
-  assert.ok(role.relations.endpoints.partOf[1].includes("team"));
+  assert.ok(role.relations.exact.some(({ relation, to }) => relation === "partOf" && to === "team"));
 
   // team without status is not blocked at initial creation; fill still checks memberOf
   assert.deepEqual(resolveGroundingPolicy(team, { name: "Platform" }).requiredRelations, []);

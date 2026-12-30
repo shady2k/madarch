@@ -115,11 +115,6 @@ export const schema = {
       "commit",
     ],
     keyOnly: ["code.symbol-file", "code.test-case-file"],
-    endpoints: {
-      realises: [["ui-component"], ["file", "module"]],
-      "enforced-by": [["rule"], ["file", "symbol"]],
-      targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
-    },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

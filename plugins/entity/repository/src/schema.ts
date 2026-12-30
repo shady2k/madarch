@@ -71,12 +71,6 @@ export const schema = {
       "ops.release-repository",
       "pr-repository",
     ],
-    endpoints: {
-      "code.module-repository": [["module"], ["repository"]],
-      "code.contract-repository": [["contract"], ["repository"]],
-      "code.ci-workflow-repository": [["ci-workflow"], ["repository"]],
-      "ops.release-repository": [["release"], ["repository"]],
-    },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

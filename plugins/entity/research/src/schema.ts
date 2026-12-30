@@ -61,6 +61,21 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "partOf",
+        to: "product",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
+        relation: "partOf",
+        to: "software-system",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
+        relation: "supersedes",
+        to: "research",
+        labels: { en: ["Supersedes", "Superseded by"], ru: ["Заменяет", "Заменено исследованием"] },
+      },
+      {
         relation: "investigates",
         to: "idea",
         labels: { en: ["Investigates", "Investigated by"], ru: ["Исследует", "Исследуется в"] },
@@ -88,11 +103,6 @@ export const schema = {
     ],
     out: ["investigates", "supersedes", "identifies", "partOf"],
     in: ["supersedes", "informs", "describes", "documents"],
-    endpoints: {
-      supersedes: [["research"], ["research"]],
-      informs: [["adr"], ["research"]],
-      partOf: [["research"], ["product", "software-system"]],
-    },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

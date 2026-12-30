@@ -39,8 +39,14 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
-    endpoints: {},
-    out: ["refines", "appliesTo", "dependsOn"],
+    exact: [
+      {
+        relation: "has-statement",
+        to: "statement",
+        labels: { en: ["Outgoing: Has statement", "Has statement"], ru: ["Исходящая: Имеет утверждение", "Имеет утверждение"] },
+      },
+    ] as const,
+    out: ["has-statement", "refines", "appliesTo", "dependsOn"],
     in: ["verifies", "documents", "refines", "leads-to", "investigates"],
   },
   presentation: {

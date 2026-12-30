@@ -61,16 +61,28 @@ export const schema = {
   relations: {
     acyclic: ["partOf"],
     required: { partOf: { target: ["product", "software-system", "organization", "team"], count: 1 } },
-    endpoints: {
-      partOf: [
-        ["role", "persona"],
-        ["product", "software-system", "organization", "team"],
-      ],
-      primaryActor: [
-        ["use-case", "user-journey"],
-        ["role", "persona"],
-      ],
-    },
+    exact: [
+      {
+        relation: "partOf",
+        to: "organization",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
+        relation: "partOf",
+        to: "product",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
+        relation: "partOf",
+        to: "software-system",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
+        relation: "partOf",
+        to: "team",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+] as const,
     out: ["partOf", "relatesTo", "has-statement"],
     in: ["primaryActor", "holds", "assignedTo", "documents", "relatesTo"],
   },

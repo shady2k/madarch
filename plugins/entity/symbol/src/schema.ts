@@ -121,9 +121,6 @@ export const schema = {
       "code.symbol-file",
     ],
     in: ["enforced-by", "code.calls", "code.inherits", "code.implements", "code.references"],
-    endpoints: {
-      "enforced-by": [["rule"], ["file", "symbol"]],
-    },
   },
   presentation: {
     version: "1.0.0",

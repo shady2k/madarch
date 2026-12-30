@@ -60,13 +60,30 @@ export const schema = {
   key: ["identifier"],
   relations: {
     acyclic: ["partOf", "refines"],
+    exact: [
+      {
+        relation: "has-statement",
+        to: "statement",
+        labels: { en: ["Has statement", "Statement for"], ru: ["Имеет утверждение", "Утверждение для"] },
+      },
+      {
+        relation: "partOf",
+        to: "feature",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
+        relation: "partOf",
+        to: "product",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
+        relation: "partOf",
+        to: "software-system",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+] as const,
     out: ["refines", "satisfies", "partOf", "has-statement"],
     in: ["verifies", "affects", "satisfies", "refines", "documents", "implements"],
-    endpoints: {
-      affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
-      implements: [["task", "feature"], ["requirement"]],
-      partOf: [["requirement"], ["feature", "product", "software-system"]],
-    },
     legacyIds: ["implements"],
   },
   presentation: {

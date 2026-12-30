@@ -74,6 +74,5 @@ export const schema = {
     out: ["hasDocumentation", "code.contract-repository"],
     in: ["verifies", "documents", "providesApi", "consumesApi", "code.operation-contract"],
     keyOnly: ["code.operation-contract"],
-    endpoints: {},
   },
 } as const;

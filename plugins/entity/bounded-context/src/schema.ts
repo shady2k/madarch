@@ -65,7 +65,6 @@ export const schema = {
     ],
     out: ["hasPart", "partOf", "ddd.context-domain", "has-statement"],
     in: ["partOf", "hasPart", "contains"],
-    endpoints: {},
   },
   presentation: {
     version: "1.0.0",

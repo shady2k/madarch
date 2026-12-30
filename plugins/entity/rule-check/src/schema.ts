@@ -52,6 +52,5 @@ export const schema = {
     ],
     out: ["rule-check-rule"],
     in: [],
-    endpoints: {},
   },
 } as const;

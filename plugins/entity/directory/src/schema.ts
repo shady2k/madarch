@@ -44,9 +44,6 @@ export const schema = {
     ],
     out: ["code.contains", "code.directory-repository"],
     in: ["code.contains", "code.module-folder"],
-    endpoints: {
-      "code.module-folder": [["module"], ["directory"]],
-    },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

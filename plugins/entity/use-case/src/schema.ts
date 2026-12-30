@@ -94,6 +94,16 @@ export const schema = {
   },
   relations: {
     exact: [
+      {
+        relation: "primaryActor",
+        to: "persona",
+        labels: { en: ["Has primary actor", "Primary actor for"], ru: ["Основной актёр", "Основной актёр для"] },
+      },
+      {
+        relation: "primaryActor",
+        to: "role",
+        labels: { en: ["Has primary actor", "Primary actor for"], ru: ["Основной актёр", "Основной актёр для"] },
+      },
       ...useCasePrimaryActor.targets.map(
         (target) =>
           ({
@@ -116,9 +126,6 @@ export const schema = {
         },
       },
     ],
-    endpoints: {
-      implements: [["feature"], ["use-case"]],
-    },
     out: ["primaryActor", "forPersona", "hasPart", "refines", "partOf", "doc.use-case-system", "has-statement"],
     in: ["journey-use-case", "verifies", "supports", "realises", "documents", "refines", "implements"],
     managed: ["journey-use-case"],

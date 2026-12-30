@@ -38,7 +38,6 @@ export const schema = {
   deletable: true,
   stampsRelationEvidence: true,
   relations: {
-    endpoints: {},
     out: ["grounded-in", "about"],
     in: ["verifies", "grounded-in", "has-statement"],
   },

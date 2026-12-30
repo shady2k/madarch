@@ -37,10 +37,14 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    exact: [
+      {
+        relation: "has-statement",
+        to: "statement",
+        labels: { en: ["Has statement", "In block"], ru: ["Имеет утверждение", "В блоке"] },
+      },
+    ] as const,
     out: ["has-statement"],
     in: ["has-block"],
-    endpoints: {
-      "has-statement": [["block"], ["statement"]],
-    },
   },
 } as const;

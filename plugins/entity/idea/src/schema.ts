@@ -41,6 +41,16 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "partOf",
+        to: "product",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
+        relation: "partOf",
+        to: "software-system",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
         relation: "leads-to",
         to: "hypothesis",
         labels: { en: ["Leads to", "Originated from"], ru: ["Ведёт к", "Выросло из"] },
@@ -58,9 +68,6 @@ export const schema = {
     ],
     out: ["partOf", "leads-to"],
     in: ["investigates", "describes", "documents"],
-    endpoints: {
-      partOf: [["idea"], ["product", "software-system"]],
-    },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
   authoringGuide: {
