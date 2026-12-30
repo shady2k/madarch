@@ -13,7 +13,7 @@ import {
   type Scope,
   GRAPH_EVENTS,
 } from "../packages/contracts/graph/src/index.ts";
-import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { operations, type Operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
@@ -306,6 +306,89 @@ void test("operations.invoke preserves the graph.apply depth limit over MCP HTTP
         assert.equal(rejected.result.isError, true);
       }),
     );
+  } finally {
+    await kernel.stop();
+  }
+});
+
+const impactNode = (id: string, entityType: string) => sup(id, { kind: "node", value: { id, entityType } }, T0);
+
+async function seedImpact(ops: Operations) {
+  const edge = (fromId: string, toId: string, relationType: string) => {
+    const id = fromId + toId;
+    return sup(id, { kind: "edge", value: { id, fromId, toId, relationType } }, T0);
+  };
+  assert.deepEqual(
+    await ops.invoke("graph.apply", {
+      requestId: "impact",
+      changes: [
+        impactNode("a", "service"),
+        impactNode("b", "module"),
+        impactNode("c", "service"),
+        impactNode("d", "service"),
+        edge("a", "b", "uses"),
+        edge("b", "c", "uses"),
+        edge("d", "a", "owns"),
+      ],
+    }),
+    { outcome: "committed" },
+  );
+}
+type ImpactResult = {
+  revision: string;
+  cursor?: string;
+  truncated: boolean;
+  items: { id: string; depth: number; path: unknown[] }[];
+};
+const callImpact = (ops: Operations) => async (input: Record<string, unknown>) =>
+  (await ops.invoke("graph.impact", { id: "a", ...input })) as ImpactResult;
+
+async function checkImpactTraversal(ops: Operations) {
+  const call = callImpact(ops);
+  const mcpCall = await import("../plugins/interface/mcp/src/tools.ts");
+  const incoming = (await mcpCall.invokeTool(
+    ops,
+    "madarch_impact",
+    { id: "a", direction: "dependents" },
+    new AbortController().signal,
+  )) as ImpactResult;
+  assert.deepEqual(
+    incoming.items.map(({ id }) => id),
+    ["d"],
+  );
+  assert.ok((await mcpCall.listTools(ops)).tools.some(({ name }) => name === "madarch_impact"));
+  const filtered = await call({ edgeTypes: ["uses"], entityTypes: ["service"], direction: "dependencies" });
+  assert.deepEqual(
+    filtered.items.map(({ id, depth }) => [id, depth]),
+    [["c", 2]],
+  );
+  assert.deepEqual((await call({ to: "c" })).items[0]?.path, [
+    { from: "a", relation: "uses", to: "b", reversed: false },
+    { from: "b", relation: "uses", to: "c", reversed: false },
+  ]);
+  assert.deepEqual((await call({ to: "c", depth: 1 })).items, []);
+}
+async function checkImpactPages(ops: Operations) {
+  const call = callImpact(ops);
+  const first = await call({ limit: 1 });
+  assert.equal(first.truncated, true);
+  assert.ok(first.cursor);
+  const second = await call({ limit: 1, cursor: first.cursor });
+  assert.equal(second.revision, first.revision);
+  assert.notEqual(second.items[0]?.id, first.items[0]?.id);
+  assert.ok(second.cursor);
+  await ops.invoke("graph.apply", { requestId: "change", changes: [impactNode("e", "service")] });
+  await assert.rejects(call({ cursor: second.cursor }));
+}
+void test("impact traverses visible dependencies and pages a consistent revision through MCP", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      await seedImpact(ops);
+      await checkImpactTraversal(ops);
+      await checkImpactPages(ops);
+    });
   } finally {
     await kernel.stop();
   }

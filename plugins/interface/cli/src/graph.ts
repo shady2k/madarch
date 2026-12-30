@@ -36,6 +36,17 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
     .option("--depth <n>", "Traverse 1 to 3 steps", positive)
     .option("--direction <direction>", "Traversal direction (in, out, both)")
     .action((id: string, { json, ...input }: { json?: boolean }) => invoke("graph.show", { id, ...input }, !!json));
+  command("impact", "Analyze dependencies and dependents by node ID or key")
+    .argument("<id>")
+    .option("--direction <direction>", "dependents, dependencies, or both (default)")
+    .option("--depth <n>", "Maximum traversal depth, 1–20 (default 3, or 20 with --to)", positive)
+    .option("--to <id>", "Find the shortest path to this node")
+    .option("--edge-types <types>", "Comma-separated relation types to traverse", (raw) => raw.split(","))
+    .option("--entity-types <types>", "Comma-separated entity types to return", (raw) => raw.split(","))
+    .option("--limit <n>", "Maximum results per page, 1–100", positive)
+    .option("--cursor <cursor>", "Continue with the same query and graph revision")
+    .addHelpText("after", "\nExample: madarch impact api --direction dependents --depth 2 --json")
+    .action((id: string, { json, ...input }: { json?: boolean }) => invoke("graph.impact", { id, ...input }, !!json));
   command("cat", "Read a graph text field")
     .argument("<id>")
     .option("--field <name>", "Name of the text field")
@@ -56,7 +67,7 @@ export function formatGraph(output: unknown): string {
   if (row.status === "unknown") return "unknown";
   if (typeof row.text === "string") return row.text;
   if (Array.isArray(row.types)) return table(row.types, ["type", "count"]).join("\n");
-  if (Array.isArray(row.items)) {
+  if (row.revision === undefined && Array.isArray(row.items)) {
     const items = table(row.items, ["id", "type", "title", "snippet"]);
     return [...items, `${String(row.count)}/${String(row.total)} matches`].join("\n");
   }

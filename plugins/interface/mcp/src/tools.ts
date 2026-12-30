@@ -40,6 +40,16 @@ export async function listTools(ops: McpOperations) {
   return {
     tools: [
       ...discovery,
+      ...(names.has("graph.impact")
+        ? [
+            {
+              name: "madarch_impact",
+              description:
+                "Analyze impact: id, direction (dependents, dependencies, both), depth, to (shortest path), edgeTypes, entityTypes, limit, cursor",
+              inputSchema: generic,
+            },
+          ]
+        : []),
       ...graphNames
         .filter((name) => names.has(name))
         .map((name) => ({ name, description: name, inputSchema: name === "graph.schema" ? noInput : generic })),
@@ -54,6 +64,8 @@ function validateDescribeArgs(args: unknown): string {
   if (typeof opName !== "string" || opName.length < 1) throw new Error("Expected operation name");
   return opName;
 }
+const toolOperations = new Map([["madarch_impact", "graph.impact"]]);
+const operationForTool = (name: string) => toolOperations.get(name) ?? name;
 export async function invokeTool(
   ops: McpOperations,
   name: string,
@@ -61,7 +73,8 @@ export async function invokeTool(
   signal: AbortSignal,
 ): Promise<unknown> {
   if (name === "operations.list") return { operations: await ops.list() };
-  if (name !== "operations.describe" && name !== "operations.invoke") return ops.invoke(name, args, signal);
+  if (name !== "operations.describe" && name !== "operations.invoke")
+    return ops.invoke(operationForTool(name), args, signal);
   if (name === "operations.invoke") {
     const checked = await checkInvoke(args);
     if (checked.issues) throw new Error("Invalid input");
