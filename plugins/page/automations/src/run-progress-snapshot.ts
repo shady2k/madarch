@@ -17,6 +17,7 @@ import { fText, runStatusOf, runTitle, type Bindings, type Row } from "./rows.ts
 export type SnapshotInput = {
   readonly run: Row;
   readonly progress: readonly Row[];
+  readonly producers?: ReadonlyMap<string, unknown>;
   readonly fill?: Row | undefined;
   readonly rule?: Row | undefined;
   readonly b: Bindings;
@@ -51,6 +52,7 @@ function actorLabel(run: Row): string | undefined {
   const kind = rowText(actor, "kind");
   if (kind === "automation") return t("actor-kind-automation");
   const name = rowText(actor, "name");
+  if (kind === "system") return actorKindLabel(kind);
   return name || (kind ? actorKindLabel(kind) : undefined);
 }
 function initiatorOf(run: Row): string | undefined {
@@ -139,20 +141,20 @@ function liveCounters(nodes: readonly UiDependencyNode[]): Payload["counters"] {
     failed: nodes.filter((node) => node.status === "failed").length,
   };
 }
-function payloadOf(collected: ProgressData, fill: Row | undefined): Payload {
+function payloadOf(collected: ProgressData, fill: Row | undefined, producers: SnapshotInput["producers"]): Payload {
   const reportNodes = parseNodes(fill?.nodes);
   const nodes = reportNodes.length ? reportNodes : collected.nodes;
   return {
     nodes,
     usage: usageRows(fill?.usage) ?? usageRows(collected.usage),
     counters: countersOf(fill) ?? liveCounters(nodes),
-    logs: [...collected.logs, ...fillLogs(fill)],
+    logs: [...collected.logs, ...fillLogs(fill, producers)],
   };
 }
 export function buildRunProgressSnapshot(input: SnapshotInput): RunProgressSnapshot {
-  const { run, progress, fill, rule, b, runId } = input;
-  const collected = collectProgress(progress);
-  const payload = payloadOf(collected, fill);
+  const { run, progress, fill, rule, b, runId, producers } = input;
+  const collected = collectProgress(progress, producers);
+  const payload = payloadOf(collected, fill, producers);
   return {
     title: runTitle(run, rule, b) || t("run-details"),
     run: runSnapshot({ run, rule, b, runId }),

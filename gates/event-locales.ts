@@ -2,6 +2,14 @@ import path from "node:path";
 import ts from "typescript";
 import { add, CODE_EXTS, lineOf, parseTs, walkFiles, type Violation } from "./scan.ts";
 
+const placeholderTitle = /^(?:Label unavailable|Название недоступно)$/i;
+const hasEventText = (value: unknown, topic?: string, key?: string): boolean =>
+  typeof value === "string" &&
+  Boolean(value.trim()) &&
+  value.trim() !== topic &&
+  value.trim() !== key &&
+  !placeholderTitle.test(value.trim());
+
 type Locales = ReadonlyMap<string, Readonly<Record<string, unknown>>>;
 const sourceFile = /^(?:plugins\/[^/]+|packages\/contracts)\/[^/]+\/src\//;
 const property = (node: ts.ObjectLiteralExpression, key: string) =>
@@ -32,7 +40,7 @@ function checkEventText(
   for (const field of ["title", "description"]) {
     const key = `${topic}.${field}`;
     const value = dictionary?.[key];
-    if (typeof value !== "string" || !value.trim() || value === topic || value === key) report(`${language}: ${key}`);
+    if (!hasEventText(value, topic, key)) report(`${language}: ${key}`);
   }
 }
 
@@ -76,10 +84,11 @@ function propertyExpression(node: ts.ObjectLiteralExpression, key: string): ts.E
 const isWrapped = (node: ts.Expression) =>
   ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node);
 
-function hasTitleText(node: ts.Expression | undefined): boolean {
+function hasTitleText(node: ts.Expression | undefined, topic?: string): boolean {
   if (!node) return false;
-  if (isWrapped(node)) return hasTitleText(node.expression);
-  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text.trim() !== "";
+  if (isWrapped(node)) return hasTitleText(node.expression, topic);
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+    return hasEventText(node.text, topic, topic === undefined ? undefined : `${topic}.title`);
   if (!ts.isTemplateExpression(node)) return true;
   return [node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join("").trim() !== "";
 }
@@ -91,10 +100,10 @@ function eventSlotLiteral(node: ts.Node): ts.StringLiteralLike | undefined {
   return slot.initializer.text === "event" ? slot.initializer : undefined;
 }
 
-function hasLocaleTitle(locales: ts.ObjectLiteralExpression, language: string): boolean {
+function hasLocaleTitle(locales: ts.ObjectLiteralExpression, language: string, topic?: string): boolean {
   const dictionary = propertyExpression(locales, language);
   if (!dictionary || !ts.isObjectLiteralExpression(dictionary)) return false;
-  return hasTitleText(propertyExpression(dictionary, "title"));
+  return hasTitleText(propertyExpression(dictionary, "title"), topic);
 }
 
 function checkInlineEvent(node: ts.Node, source: ts.SourceFile, out: Violation[]) {
@@ -109,8 +118,9 @@ function checkInlineEvent(node: ts.Node, source: ts.SourceFile, out: Violation[]
     report("Event declaration must include en and ru title locales");
     return;
   }
+  const topic = eventTopic(propertyExpression(node, "id"));
   for (const language of ["en", "ru"]) {
-    if (!hasLocaleTitle(locales, language)) report(`${language}: title`);
+    if (!hasLocaleTitle(locales, language, topic)) report(`${language}: title`);
   }
 }
 

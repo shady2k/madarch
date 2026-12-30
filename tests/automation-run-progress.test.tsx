@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import { collectProgress } from "../plugins/page/automations/src/run-progress-log.ts";
 import { expect, test } from "bun:test";
 import { installLocalization, localization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -487,4 +489,45 @@ test("preserves full rule revision copy action and segmented choice view switch"
   expect(html).toContain("a3d2b412");
   expect(html).toContain(`title="${fullRevision}"`);
   expect(html).toContain('aria-label="Copy rule revision"');
+});
+
+test("the run journal localizes current and historical producer entries in both languages", () => {
+  const previous = localization();
+  try {
+    const at = "2026-12-30T09:00:00Z";
+    const started = {
+      source: "code.repository",
+      message: "Started Repository & Code Extractor · code.repository",
+      code: "log-started",
+      locales: { en: { title: "Processing started" }, ru: { title: "Обработка началась" } },
+      sourceLocales: { en: { title: "Repository extractor" }, ru: { title: "Извлечение данных из репозитория" } },
+    };
+    const finished = { source: "doc.adr", message: "Finished Markdown & ADR Extractor · doc.adr: done" };
+    for (const language of ["ru", "en"] as const) {
+      installLocalization({
+        ...ruCounterI18n,
+        language: () => language,
+        translate: (_namespace, dictionaries, key) => dictionaries[language]?.[key] ?? "",
+      });
+      const { logs } = collectProgress(
+        [started, finished].map((entry) => ({ kind: "progress", at, value: { type: "log", entry } })),
+        new Map([["doc.adr", { en: { title: "Markdown extractor" }, ru: { title: "Извлечение данных из Markdown" } }]]),
+      );
+      assert.deepEqual(
+        logs.map(({ source, message }) => [source, message]),
+        language === "ru"
+          ? [
+              ["Извлечение данных из репозитория", "Обработка началась"],
+              ["Извлечение данных из Markdown", "Обработка завершена"],
+            ]
+          : [
+              ["Repository extractor", "Processing started"],
+              ["Markdown extractor", "Processing completed"],
+            ],
+      );
+      assert.match(logs[1]?.detail ?? "", /doc\.adr/);
+    }
+  } finally {
+    installLocalization(previous);
+  }
 });

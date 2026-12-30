@@ -1,11 +1,10 @@
 import type { Audit } from "@madarch/contract-audit";
 import {
-  catalogTitle,
   localization,
   lookupLabel,
-  metadataTitle,
+  lookupMetadataTitle,
+  lookupRecordTitle,
   missingLabel,
-  recordTitle,
 } from "@madarch/contract-i18n";
 import {
   hashHref,
@@ -95,7 +94,9 @@ export function parseEventCatalog(raw: unknown): EventCatalog {
   const entries = (items as unknown[]).flatMap((entry) => {
     const row = record(entry);
     const topic = typeof row?.topic === "string" ? row.topic.trim() : "";
-    return topic ? ([[topic, catalogTitle(topic, row, "page.logs", true)]] as const) : [];
+    if (!topic) return [];
+    const label = lookupMetadataTitle(nonEmpty(row?.owner) ?? "page.logs", topic, row?.locales);
+    return label ? ([[topic, label]] as const) : [];
   });
   return Object.fromEntries(entries);
 }
@@ -109,15 +110,16 @@ const badgeVariant = (topic: string): UiBadgeVariant => {
 const ERROR_OUTCOMES = new Set(["failed", "denied", "rolled_back", "error"]);
 const SYSTEM_ACTORS: Readonly<Record<string, () => string>> = {
   local: () => t("actor-local"),
+  system: () => t("actor-kind-system"),
   translation: () => t("actor-translation"),
 };
 function operationTitle(ctx: UiComponentContext, opName: string): string {
   const op = ctx.operations.find((o) => o.name === opName);
-  if (!op) {
-    missingLabel(`operation.${opName}`, opName, "title");
-    return t("operation-historical");
-  }
-  return metadataTitle(`operation.${opName}`, opName, op.locales);
+  const namespace = `operation.${opName}`;
+  const label = lookupMetadataTitle(namespace, opName, op?.locales);
+  if (label) return label;
+  missingLabel(namespace, opName, "title");
+  return t("operation-historical");
 }
 function entityTypeLabel(ctx: UiComponentContext, entityType: string): string | undefined {
   if (entityType === "automation.run") return t("entity-automation-run");
@@ -125,13 +127,14 @@ function entityTypeLabel(ctx: UiComponentContext, entityType: string): string | 
   const op = ctx.operations.find((o) => o.name === `${entityType}.list`);
   if (!op) return undefined;
   const locales = op.collection?.locales ?? op.locales;
-  return locales ? metadataTitle(op.owner, entityType, locales, true) : undefined;
+  return locales ? lookupMetadataTitle(op.owner, entityType, locales) : undefined;
 }
 function actorLabel(actor?: string): string | undefined {
+  if (actor?.toLowerCase() === "system") return t("actor-kind-system");
   return actor
     ? Object.hasOwn(SYSTEM_ACTORS, actor)
       ? SYSTEM_ACTORS[actor]?.()
-      : recordTitle("page.logs", actor)
+      : lookupRecordTitle(actor)
     : undefined;
 }
 function authTopicTitle(topic: string): string | undefined {
@@ -141,11 +144,10 @@ function authTopicTitle(topic: string): string | undefined {
 }
 function topicTitle(topic: string, catalog?: EventCatalog): string {
   const auth = authTopicTitle(topic);
-  if (catalog && Object.hasOwn(catalog, topic))
-    return catalog[topic] ?? auth ?? missingLabel("page.logs", topic, "title", true);
+  if (catalog && Object.hasOwn(catalog, topic)) return catalog[topic] ?? auth ?? t("historical-event");
   if (auth) return auth;
   if (!catalog) return "";
-  return missingLabel("page.logs", topic, "title", true);
+  return t("historical-event");
 }
 
 function lookupPresentation(source: UiPresentation, key: string): string | undefined {
@@ -209,8 +211,8 @@ function relationLabel(ctx: UiComponentContext, rel: string | undefined): string
 
 function edgeEndpointsTitle(edge: { fromId: string; toId: string }, names?: Names): string {
   return t("relation-summary", {
-    from: recordTitle("page.logs", names?.get(edge.fromId), edge.fromId, true),
-    to: recordTitle("page.logs", names?.get(edge.toId), edge.toId, true),
+    from: lookupRecordTitle(names?.get(edge.fromId), edge.fromId) ?? t("related-record"),
+    to: lookupRecordTitle(names?.get(edge.toId), edge.toId) ?? t("related-record"),
   });
 }
 
@@ -227,7 +229,7 @@ function edgeTitle(ctx: UiComponentContext, i: EventItem, names?: Names, catalog
 }
 function eventRecordTitle(id: string, raw: string | undefined, names?: Names) {
   const summary = nonEmpty(raw);
-  return recordTitle("page.logs", summary && summary !== id ? summary : names?.get(id), id, true);
+  return lookupRecordTitle(summary && summary !== id ? summary : names?.get(id), id);
 }
 const automationRunTitle = (i: EventItem, automations?: AutomationTitles) =>
   i.entityType === "automation.run" ? localizedRuleTitle(automations, ruleIdOf(i)) : undefined;
@@ -292,7 +294,7 @@ export function resultTone(): Record<string, string> {
 }
 function namedActor(actor: NonNullable<NonNullable<EventItem["audit"]>["actor"]>) {
   if (actor.name && actor.name !== actor.kind && actor.name !== actor.id) {
-    return recordTitle("page.logs", actor.name, actor.id, true);
+    return lookupRecordTitle(actor.name, actor.id) ?? actorKindLabel(actor.kind);
   }
   return actorKindLabel(actor.kind);
 }
@@ -303,6 +305,7 @@ function formatActor(actor: Audit["actor"], automations?: AutomationTitles): str
   if (actor.id === "local") return t("actor-local-owner");
   const system = systemActor(actor.id);
   if (system) return system;
+  if (actor.kind === "system") return actorKindLabel(actor.kind);
   if (actor.kind === "automation") {
     const label = localizedRuleTitle(automations, actor.id) ?? namedActor(actor);
     return t("actor-automation-typed", { name: label });

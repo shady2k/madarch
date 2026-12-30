@@ -28,6 +28,7 @@ export function describeProducer(p: AnyProducer, active: ReadonlySet<string>): F
   return Object.freeze({
     id: p.id,
     name: p.name,
+    locales: p.locales,
     coverage: p.coverage,
     produces: p.produces === "*" ? "*" : Object.freeze([...p.produces]),
     ...(p.reads ? { reads: Object.freeze([...p.reads]) } : {}),
