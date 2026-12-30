@@ -37,6 +37,7 @@
       "source.git",
       "source.worktree",
       "statement",
+      "quote",
       "task",
       "requirement",
       "use-case",

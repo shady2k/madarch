@@ -153,6 +153,8 @@ async function checkGrounding(a: Access, i: Data, name: string) {
   const sourceId = string(i["toId"]);
   const source = (await sourceNodes(a, [sourceId])).get(sourceId);
   if (!source || !canRead(visibleTypes(a, [source]), source)) throw new Error("Evidence source unavailable");
+  if (source.entityType === "quote" && i["evidence"] !== "quote")
+    throw new Error("Quote grounding requires quote evidence");
 }
 export const guardStatementRelation = (op: OperationSpec) => async (a: Access, i: Data) => {
   const id = i["relationType"] === "has-statement" && typeof i["fromId"] === "string" ? i["fromId"].trim() : "";

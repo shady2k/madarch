@@ -8,6 +8,10 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createEntityQuote, entityQuote } from "../plugins/entity/quote/src/index.ts";
+import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
+import { entityReferencePolicy } from "../apps/madarch/src/entities.ts";
+import { fragmentDigestWithRefs } from "../plugins/data/graph/src/grounding.ts";
 import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
 import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
@@ -28,7 +32,9 @@ const computeStatementId = (name: string) =>
 const nodeWritePolicy = (node: Readonly<Record<string, unknown>>) =>
   node["entityType"] === "use-case" && node["status"] === "active"
     ? { fragmentField: "steps", referenceFields: [], registeredTarget: () => true, requiredRelations: [] }
-    : undefined;
+    : node["entityType"] === "requirement"
+      ? entityReferencePolicy(node)
+      : undefined;
 const signal = () => new AbortController().signal;
 const resolveScope = (context: OperationContext) => ({
   graphId: context.workspaceId,
@@ -64,6 +70,10 @@ const clientPermissions = [
   "service.read",
   "service.write",
   "file.read",
+  "quote.read",
+  "quote.write",
+  "requirement.read",
+  "requirement.write",
 ];
 
 function makeClient(ops: Operations, revision: string, via: "cli" | "mcp") {
@@ -306,8 +316,11 @@ function buildClientKernel(host: ReturnType<typeof createTestHost>) {
       resolveScope,
       onAccessChange: host.subscribe,
       atomicWrites: true,
-      ownerPrefixes: ["use-case", "statement", "service"],
+      ownerPrefixes: ["use-case", "statement", "service", "quote", "requirement"],
+      evidenceEntityHref: ({ id, entityType }) => `#object/doc.${entityType}/${id}`,
     }),
+    createEntityQuote({ resolveScope }),
+    createEntityRequirement({ resolveScope }),
     createEntityUseCase({ resolveScope }),
     createEntityStatement({ resolveScope }),
     createEntityService({ resolveScope }),
@@ -320,6 +333,8 @@ function buildClientKernel(host: ReturnType<typeof createTestHost>) {
         { prefix: "use-case", token: entityUseCase, owner: "use-case" },
         { prefix: "statement", token: entityStatement, owner: "statement" },
         { prefix: "service", token: entityService, owner: "service" },
+        { prefix: "quote", token: entityQuote, owner: "quote" },
+        { prefix: "requirement", token: entityRequirement, owner: "requirement" },
         { prefix: "file", token: entityFile, owner: "file" },
       ],
     }),
@@ -419,6 +434,181 @@ async function assertFragmentActivationFixVia(
   assert.equal(activated.outcome, "committed", JSON.stringify(activated));
 }
 
+function quoteGroundWrite(via: string, statement: string) {
+  return {
+    operation: "statement.relation.link",
+    input: {
+      requestId: `${via}-ground`,
+      relationType: "grounded-in",
+      fromId: statement,
+      toId: "@local:quote:quote",
+      evidence: "quote",
+    },
+  };
+}
+async function quoteProofWrites(via: string, text: string, statement: string) {
+  return [
+    {
+      operation: "quote.create",
+      label: "quote",
+      input: {
+        requestId: `${via}-quote`,
+        text: "  Let me save drafts.  ",
+        author: "Owner",
+        context: "2026-12-30 interview",
+      },
+    },
+    {
+      operation: "statement.create",
+      label: "interpretation",
+      input: {
+        requestId: `${via}-statement`,
+        name: `${via}-interpretation`,
+        page: "requirements",
+        order: 0,
+        text,
+        language: "en",
+        author: "agent",
+        authorKind: "agent",
+        availability: "available",
+        support: "unverified",
+        acceptance: "proposed",
+        freshness: "fresh",
+        fragmentField: "statement",
+        fragmentDigest: await fragmentDigestWithRefs(text),
+      },
+    },
+    quoteGroundWrite(via, statement),
+  ];
+}
+
+async function quoteBatch(via: "cli" | "mcp") {
+  const text = "The operator can save the draft.";
+  const statement = "@local:interpretation:statement";
+  const requirement = "@local:requirement:requirement";
+  return [
+    ...(await quoteProofWrites(via, text, statement)),
+    {
+      operation: "requirement.create",
+      label: "requirement",
+      input: {
+        requestId: `${via}-requirement`,
+        identifier: via === "cli" ? "FR-001" : "FR-002",
+        statement: text,
+        status: "draft",
+        evidence: statement,
+      },
+    },
+    {
+      operation: "requirement.relation.link",
+      input: {
+        requestId: `${via}-has`,
+        relationType: "has-statement",
+        fromId: requirement,
+        toId: statement,
+        evidence: statement,
+      },
+    },
+  ];
+}
+
+async function assertQuoteDraft(g: Graph, ops: Operations, revision: string, via: "cli" | "mcp") {
+  const client = makeClient(ops, revision, via);
+  const writes = await quoteBatch(via);
+  const res = (await runViaAdapter(client, via, "graph.apply-evidence", { writes })) as BatchView & {
+    entities?: Record<string, { id: string; href: string }>;
+  };
+  assert.equal(res.outcome, "committed", JSON.stringify(res));
+  const card = res.entities?.["requirement"];
+  const quote = res.entities?.["quote"];
+  assert.ok(card && quote);
+  assert.equal(card.href, `#object/doc.requirement/${card.id}`);
+  const read = (await runViaAdapter(client, via, "quote.get", { id: quote.id })) as { entity: Record<string, unknown> };
+  assert.equal(read.entity["text"], "  Let me save drafts.  ");
+  assert.equal(read.entity["captureVia"], via);
+  assert.equal(read.entity["reportedBy"], `grant-${via}`);
+  const view = (await runViaAdapter(client, via, "requirement.get", { id: card.id })) as {
+    entity: Record<string, unknown>;
+  };
+  const proof = res.entities?.["interpretation"];
+  assert.ok(proof);
+  await assertQuoteActivation(g, client, revision, via, view.entity, card.id, proof.id, read.entity);
+}
+
+async function linkQuoteRequirement(g: Graph, ownerScope: Parameters<Graph["apply"]>[0], via: string, cardId: string) {
+  const linked = await safeApply(
+    g,
+    ownerScope,
+    `${via}-parent`,
+    [
+      {
+        kind: "edge",
+        value: {
+          id: `${via}-parent`,
+          fromId: cardId,
+          toId: "sys-1",
+          relationType: "partOf",
+          active: true,
+        },
+      },
+    ],
+    signal(),
+  );
+  assert.equal(linked.outcome, "committed");
+}
+async function assertImmutableQuote(
+  g: Graph,
+  ownerScope: Parameters<Graph["apply"]>[0],
+  via: string,
+  quote: Record<string, unknown>,
+) {
+  const immutable = await safeApply(
+    g,
+    ownerScope,
+    `${via}-edit-quote`,
+    [{ kind: "node", value: { ...quote, text: "Rewritten" } }],
+    signal(),
+  );
+  assert.equal(immutable.outcome, "rolled_back");
+}
+async function assertQuoteActivation(
+  g: Graph,
+  client: Operations,
+  revision: string,
+  via: "cli" | "mcp",
+  card: Record<string, unknown>,
+  cardId: string,
+  proofId: string,
+  quote: Record<string, unknown>,
+) {
+  const ownerScope = {
+    ...scope,
+    audit: {
+      via: "web" as const,
+      actor: { id: "owner", name: "Owner", kind: "user" as const },
+      effectivePrincipal: { id: "owner", revision, scope: { permissions: ["workspace.owner"] } },
+    },
+  };
+  const activate = [{ kind: "node" as const, value: { ...card, status: "active", version: 2 } }];
+  await linkQuoteRequirement(g, ownerScope, via, cardId);
+  const notOwner = {
+    ...ownerScope,
+    audit: {
+      ...ownerScope.audit,
+      effectivePrincipal: { ...ownerScope.audit.effectivePrincipal, scope: { permissions: [] } },
+    },
+  };
+  const denied = await safeApply(g, notOwner, `${via}-denied`, activate, signal());
+  assert.equal(denied.outcome, "rolled_back");
+  const activation = await safeApply(g, ownerScope, `${via}-active`, activate, signal());
+  assert.equal(activation.outcome, "committed", JSON.stringify(activation));
+  const approved = (await runViaAdapter(client, via, "statement.get", { id: proofId })) as {
+    entity: Record<string, unknown>;
+  };
+  assert.equal(approved.entity["acceptance"], "accepted");
+  await assertImmutableQuote(g, ownerScope, via, quote);
+}
+
 async function runClientKernel() {
   const host = createTestHost("owner", scope.graphId, clientPermissions);
   const k = buildClientKernel(host);
@@ -435,6 +625,21 @@ async function runClientKernel() {
     await k.stop();
   }
 }
+
+void it("ALX-5770 records quote-backed drafts through CLI and MCP", async () => {
+  const host = createTestHost("owner", scope.graphId, clientPermissions);
+  const kernel = buildClientKernel(host);
+  await kernel.start();
+  try {
+    await kernel.use(graph, (g) =>
+      kernel.use(operations, async (ops) => {
+        for (const via of ["cli", "mcp"] as const) await assertQuoteDraft(g, ops, host.current().revision, via);
+      }),
+    );
+  } finally {
+    await kernel.stop();
+  }
+});
 
 void describe("ALX-5677 rollback diagnostics and agent-guide", () => {
   void it("documents graph.apply-evidence, step order, statement reuse, and valid example in agent-guide", () => {
