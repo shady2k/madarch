@@ -37,6 +37,7 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    exact: [],
     out: ["partOf", "contains", "ownedBy"],
     in: ["hostedOn", "partOf", "contains", "owns", "describes", "documents"],
   },

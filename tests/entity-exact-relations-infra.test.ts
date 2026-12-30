@@ -122,6 +122,14 @@ void test("duplicate host edges and generic CI overlap are removed", () => {
   assert.equal(ciWorkflow.relations.out.includes("hasPart" as never), false);
   assert.equal(ciJob.relations.out.includes("partOf" as never), false);
   assert.equal(ciJob.relations.in.includes("hasPart" as never), false);
+  const enabled = () => true;
+  assert.equal(allowsWorkspaceEntityRelation("hasPart", "ci-workflow", "ci-job", enabled), false);
+  assert.equal(allowsWorkspaceEntityRelation("partOf", "ci-job", "ci-workflow", enabled), false);
+  assert.equal(allowsWorkspaceEntityRelation("hasHost", "environment", "host", enabled), false);
+  assert.equal(allowsWorkspaceEntityRelation("hasHost", "host", "environment", enabled), false);
+  assert.equal(allowsWorkspaceEntityRelation("hosts", "host", "environment", enabled), false);
+  assert.equal(allowsWorkspaceEntityRelation("affects", "incident", "requirement", enabled), false);
+  assert.equal(allowsWorkspaceEntityRelation("hasPart", "document", "section", enabled), true);
 });
 
 void test("one declaration supplies outgoing and inverse index with clean labels", () => {

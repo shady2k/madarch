@@ -240,6 +240,9 @@ const declaredSchemas = [...registrations.values()].flatMap(({ token }) => {
 const exactRelationTypes = new Set(
   declaredSchemas.flatMap(({ relations }) => relations.exact?.map((edge) => edge.relation) ?? []),
 );
+const migratedSchemas = new Map(
+  declaredSchemas.filter(({ relations }) => relations.exact !== undefined).map((schema) => [schema.prefix, schema]),
+);
 const exactRelationPairs = new Set(
   declaredSchemas.flatMap(
     ({ prefix, relations }) => relations.exact?.map((edge) => JSON.stringify([prefix, edge.relation])) ?? [],
@@ -292,14 +295,21 @@ const hasDeclaredExactEdge = (type: string, from: string, to: string, enabled: (
     .outgoing.get(from)
     ?.some((edge) => edge.labels && edge.relation === type && edge.to === to) ?? false;
 
+const isRemovedFromMigrated = (from: string, type: string): boolean => {
+  const migrated = migratedSchemas.get(from);
+  return migrated !== undefined && !migrated.relations.out.includes(type);
+};
+
 export function allowsWorkspaceEntityRelation(
   type: unknown,
   from: unknown,
   to: unknown,
   enabled: (id: string) => boolean,
 ): boolean {
-  const isStrings = typeof type === "string" && typeof from === "string" && typeof to === "string";
-  if (!isStrings) return !isGloballyExactRelation(type) && allowsLegacyRelation(type, from, to);
+  if (typeof type !== "string" || typeof from !== "string" || typeof to !== "string") {
+    return !isGloballyExactRelation(type) && allowsLegacyRelation(type, from, to);
+  }
+  if (isRemovedFromMigrated(from, type)) return false;
   if (exactRelationPairs.has(JSON.stringify([from, type]))) return hasDeclaredExactEdge(type, from, to, enabled);
   return !isGloballyExactRelation(type) && allowsLegacyRelation(type, from, to);
 }
