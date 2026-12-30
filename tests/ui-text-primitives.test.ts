@@ -197,6 +197,26 @@ void test("ui.inline-content parses inline markup and honors tag and size", asyn
   }
 });
 
+void test("ui.inline-content cleans escapes, codespans, links, del, images and heading prefix", async () => {
+  const preview = await render(InlineContent as UiReactComponent, {
+    source: "## ADR auth\\_\\* `#889` `Map` ~~old~~ [doc](https://example.com) ![alt](x.png)",
+  });
+  try {
+    const root = preview.host.querySelector<HTMLElement>("span.ui-inline-content");
+    assert.ok(root);
+    assert.equal(root.textContent, "ADR auth_* #889 Map old doc alt");
+    assert.deepEqual(
+      [...root.querySelectorAll("code.ui-inline-code")].map((node) => node.textContent),
+      ["#889", "Map"],
+    );
+    assert.equal(root.querySelector("del")?.textContent, "old");
+    assert.equal(root.querySelector("a"), null);
+    assert.equal(root.querySelector("img"), null);
+  } finally {
+    await preview.cleanup();
+  }
+});
+
 void test("ui.metadata-line renders items, children and its empty state", async () => {
   const view = await render(MetadataLine as UiReactComponent, {
     items: [

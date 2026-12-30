@@ -26,7 +26,8 @@ export function bindDiagram(svg: string, input: RenderInput): string {
 function bindErd(root: Element, erd: NonNullable<RenderInput["erd"]>): void {
   const ids = new Set(erd.entities.map(({ id }) => id));
   for (const node of root.querySelectorAll("g.node[id]")) {
-    const id = /^entity-(.+)-\d+$/.exec(node.id)?.[1];
+    const localId = root.id && node.id.startsWith(`${root.id}-`) ? node.id.slice(root.id.length + 1) : node.id;
+    const id = /^entity-(.+)-\d+$/.exec(localId)?.[1];
     if (id && ids.has(id)) {
       node.setAttribute("data-diagram-id", id);
       node.setAttribute("data-et", "node");

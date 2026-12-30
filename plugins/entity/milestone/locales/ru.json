@@ -51,5 +51,11 @@
   "rel-milestone-product:forward": "Продукт",
   "rel-milestone-product:inverse": "Вехи",
   "rel-has-statement:forward": "Имеет утверждение",
-  "rel-has-statement:inverse": "Утверждение для"
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-criteria-purpose": "Список критериев завершения вехи.",
+  "field-criterion-purpose": "Основной критерий завершения вехи.",
+  "field-identifier-purpose": "Уникальный код вехи.",
+  "field-name-purpose": "Название вехи.",
+  "field-status-purpose": "Текущий статус вехи.",
+  "field-target_date-purpose": "Плановая дата достижения вехи."
 }

@@ -36,5 +36,11 @@
   "rel-affects:forward": "Affects",
   "rel-affects:inverse": "Affected by",
   "rel-known-issue-scope:forward": "Applies to",
-  "rel-known-issue-scope:inverse": "Known issues"
+  "rel-known-issue-scope:inverse": "Known issues",
+  "field-audience-purpose": "Target users and customer segments.",
+  "field-identifier-purpose": "Unique code of the product.",
+  "field-name-purpose": "Display name of the product.",
+  "field-status-purpose": "Lifecycle status of the product.",
+  "field-summary-purpose": "Brief overview of what the product offers.",
+  "field-vision-purpose": "Long-term direction and desired future state."
 }

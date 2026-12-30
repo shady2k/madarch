@@ -20,5 +20,11 @@
   "space": "Entities",
   "title": "Design frame",
   "value-1440×900": "1440×900 (desktop)",
-  "value-390×844": "390×844 (mobile)"
+  "value-390×844": "390×844 (mobile)",
+  "field-canvasId-purpose": "Identifier of the parent design canvas.",
+  "field-doopUrl-purpose": "Direct link to the frame in Doop.",
+  "field-frameId-purpose": "Unique frame identifier inside the canvas.",
+  "field-name-purpose": "Display name of the design frame.",
+  "field-status-purpose": "Review or approval status of the frame.",
+  "field-viewport-purpose": "Target screen dimensions for the frame."
 }

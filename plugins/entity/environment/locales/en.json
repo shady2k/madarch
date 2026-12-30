@@ -33,5 +33,9 @@
   "title": "Environment",
   "value-local": "Local",
   "value-prod": "Production",
-  "value-staging": "Staging"
+  "value-staging": "Staging",
+  "field-name-purpose": "Name of the runtime environment.",
+  "field-status-purpose": "Current availability or operational state.",
+  "field-type-purpose": "Environment class such as dev, staging, or production.",
+  "field-url-purpose": "Base URL for accessing the environment."
 }

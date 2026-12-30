@@ -1,9 +1,13 @@
+import { createHash } from "node:crypto";
+import { archifyBridgeScript } from "./activation-bridge.ts";
 import type { Plugin } from "@madarch/plugin-api";
 import { archifyRenderer } from "@madarch/contract-renderer";
 import type { RenderInput, RenderOutput, Renderer, RendererMetadata } from "@madarch/contract-renderer";
 import { buildArchitectureDocument, buildErdDocument } from "./document.ts";
 import { renderArchifyDocument } from "./engine.ts";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
+
+export const archifyBridgeHash = createHash("sha256").update(archifyBridgeScript).digest("base64");
 
 export const archifyUi: UiToken = { name: "ui.renderer.archify", version: "1.0.0" };
 export function createArchifyUi() {

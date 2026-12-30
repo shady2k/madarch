@@ -1767,6 +1767,7 @@ likec4-view,
 
 .diagram-mermaid-browser > svg :is(.edgeLabel, .edgeLabel .labelBkg, .relationshipLabelBox) {
   background-color: var(--surface-card) !important;
+  fill: var(--surface-card) !important;
 }
 
 .diagram-mermaid-browser > svg :is(.edgeLabel rect, .edgeLabel polygon, .relationshipLabelBox) {
@@ -1782,6 +1783,10 @@ likec4-view,
 .diagram-mermaid-browser > svg :is(text, tspan) {
   fill: var(--text) !important;
   stroke: none !important;
+}
+
+.dg-zoom-box[data-diagram-mode="fit"] .diagram-mermaid-browser > svg :is(.relationshipLabel, .edgeLabel) {
+  font-size: 13px;
 }
 
 likec4-view {
@@ -3378,15 +3383,11 @@ a.graph-diagram-element-label:hover {
   font-weight: 500;
 }
 
-/* The source line is prose about the value, not a pill: one quiet 12.5px run with the links underlining only on hover. */
+/* The source line is prose about the value, not a pill: one quiet 12.5px run with links identifiable without hover. */
 .provenance-line {
   color: var(--text-muted);
 }
 .provenance-line a {
-  text-decoration: none;
-}
-.provenance-line a:hover,
-.provenance-line a:focus-visible {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -4843,6 +4844,179 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
 
 .dg-zoom-box .diagram-mermaid-browser > details {
   display: none;
+}
+
+.type-fan-viewport {
+  background-image: radial-gradient(color-mix(in srgb, var(--border-strong) 55%, transparent) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.type-fan-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.type-fan-container {
+  container-name: diagram;
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.type-fan {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 16px;
+  color: var(--text);
+  font: 500 14px/1.35 var(--font-sans);
+  box-sizing: border-box;
+}
+
+.type-fan > strong,
+.type-fan > section {
+  background: var(--surface-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  box-sizing: border-box;
+}
+
+.type-fan > strong {
+  padding: 16px 18px;
+  border-color: var(--text-secondary);
+  text-align: center;
+  font-weight: 600;
+}
+
+.type-fan > section {
+  width: 464px;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.type-fan header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding: 12px 16px;
+}
+
+.type-fan header b {
+  font-weight: 600;
+}
+
+.type-fan header span {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+.tf-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 6px;
+  gap: 0 4px;
+}
+
+.tf-list a,
+.tf-list > span {
+  display: flex;
+  align-items: center;
+  padding: 4px 10px;
+  min-height: 42px;
+  border-radius: var(--radius-row);
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.tf-list a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.tf-list a:hover,
+.tf-list a:focus-visible {
+  background: var(--bg-chrome);
+  text-decoration-color: currentColor;
+}
+
+.tf-arrow {
+  position: relative;
+  width: 132px;
+  height: 2px;
+  background: var(--text-secondary);
+  flex: none;
+}
+
+.tf-arrow::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: -4px;
+  border: 5px solid transparent;
+  border-left: 9px solid var(--text-secondary);
+  border-right: none;
+}
+
+.tf-arrow span {
+  position: absolute;
+  bottom: 7px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 13px;
+  background: var(--bg-page);
+  padding: 2px 5px;
+  white-space: nowrap;
+}
+
+@container diagram (max-width: 820px) {
+  .type-fan {
+    flex-direction: column;
+    padding: 18px 10px;
+  }
+
+  .type-fan > strong {
+    padding: 11px 16px;
+  }
+
+  .tf-arrow {
+    width: 2px;
+    height: 52px;
+  }
+
+  .tf-arrow::after {
+    top: auto;
+    bottom: 0;
+    right: -4px;
+    border: 5px solid transparent;
+    border-top: 9px solid var(--text-secondary);
+    border-bottom: none;
+  }
+
+  .tf-arrow span {
+    top: 50%;
+    bottom: auto;
+    left: 8px;
+    transform: translateY(-50%);
+  }
+
+  .tf-list a,
+  .tf-list > span {
+    min-height: 46px;
+    padding: 5px 6px;
+    font-size: 13px;
+  }
+
+  .tf-list {
+    gap: 0;
+  }
+
+  .type-fan header {
+    padding: 10px 12px;
+  }
 }
 
 .ui-toast-viewport {

@@ -25,5 +25,14 @@
   "space": "Entities",
   "title": "Defect",
   "rel-has-statement:forward": "Has statement",
-  "rel-has-statement:inverse": "Statement for"
+  "rel-has-statement:inverse": "Statement for",
+  "field-actual-purpose": "Observed erroneous behavior.",
+  "field-expected-purpose": "Correct behavior that should occur.",
+  "field-identifier-purpose": "Unique code of the defect.",
+  "field-name-purpose": "Short name of the defect.",
+  "field-priority-purpose": "Urgency level for scheduling the fix.",
+  "field-queue_position-purpose": "Order position in the triage or fix queue.",
+  "field-severity-purpose": "Impact level of the defect on users or systems.",
+  "field-status-purpose": "Current resolution state of the defect.",
+  "field-steps-purpose": "Steps required to reproduce the defect."
 }

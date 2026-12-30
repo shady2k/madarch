@@ -28,5 +28,12 @@
   "rel-partOf:forward": "Part of",
   "rel-partOf:inverse": "Contains part",
   "space": "Entities",
-  "title": "Table"
+  "title": "Table",
+  "field-columns-purpose": "Column definitions, types, and nullability.",
+  "field-constraint-purpose": "Table-level constraints such as primary or unique keys.",
+  "field-erDiagram-purpose": "ER diagram representation for the table relations.",
+  "field-indexes-purpose": "Index definitions supporting query performance.",
+  "field-name-purpose": "Table name in the database schema.",
+  "field-schema-purpose": "Database schema namespace containing the table.",
+  "field-unsupported-purpose": "DDL constructs not yet parsed structurally."
 }

@@ -18,6 +18,7 @@ export const schema = {
     },
     migrations: {
       type: "text",
+      sourceFile: "comma-list",
     },
     dbms: {
       type: "text",
@@ -25,6 +26,7 @@ export const schema = {
     },
     path: {
       type: "path",
+      sourceFile: "single",
       nullable: true,
     },
   },

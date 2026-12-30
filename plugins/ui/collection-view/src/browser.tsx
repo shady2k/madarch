@@ -116,8 +116,39 @@ interface BodyProps {
   readonly onClose: () => void;
 }
 
+interface EmptyActionConfig {
+  readonly label: string;
+  readonly href?: string;
+  readonly onClick?: () => void;
+}
+
+function isEmptyActionConfig(value: unknown): value is EmptyActionConfig {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !("$$typeof" in value) &&
+    "label" in value &&
+    typeof (value as { label?: unknown }).label === "string"
+  );
+}
+
 function emptyActionNode(context: UiComponentContext, empty: NonNullable<UiCollectionViewProps["empty"]>): ReactNode {
-  if (empty.action) return empty.action as ReactNode;
+  if (empty.action) {
+    if (isEmptyActionConfig(empty.action)) {
+      const Button = context.component<UiButtonProps>("ui.button");
+      return (
+        <Button
+          {...(empty.action.href ? { href: empty.action.href } : { type: "button" as const })}
+          {...(empty.action.onClick ? { onClick: empty.action.onClick } : {})}
+          variant="outline"
+          size="sm"
+        >
+          {empty.action.label}
+        </Button>
+      );
+    }
+    return empty.action as ReactNode;
+  }
   if (!empty.reset) return undefined;
   const Button = context.component<UiButtonProps>("ui.button");
   return (

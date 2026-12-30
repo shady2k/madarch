@@ -76,6 +76,7 @@ export interface UiTypeDefinitionProps extends UiHtmlProps {
   readonly relationsTitle?: string;
   readonly relations?: unknown;
   readonly schemaDiagram?: string;
+  readonly onActivate?: UiDiagramFrameProps["onActivate"];
   readonly schemaTitle?: string;
   readonly sourceTitle?: string;
   readonly source?: unknown;
@@ -94,6 +95,7 @@ export interface UiSchemaViewProps extends UiHtmlProps {
   readonly diagram?: string;
   readonly diagramTitle?: string;
   readonly diagramFormat?: string;
+  readonly onActivate?: UiDiagramFrameProps["onActivate"];
   readonly diagramEngines?: UiDiagramFrameProps["engines"];
   readonly diagramDefaultEngine?: UiDiagramFrameProps["defaultEngine"];
   readonly emptyFields?: string;

@@ -29,6 +29,7 @@ export const schema = {
     },
     path: {
       type: "path",
+      sourceFile: "single",
       nullable: true,
     },
     skipped: {

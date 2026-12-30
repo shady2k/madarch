@@ -24,5 +24,13 @@
   "space": "Entities",
   "title": "User story",
   "rel-has-statement:forward": "Has statement",
-  "rel-has-statement:inverse": "Statement for"
+  "rel-has-statement:inverse": "Statement for",
+  "field-asA-purpose": "Target user role performing the action.",
+  "field-iWant-purpose": "Capability or action the user wants.",
+  "field-identifier-purpose": "Unique code of the user story.",
+  "field-priority-purpose": "Relative delivery priority of the story.",
+  "field-soThat-purpose": "Value or benefit gained by the user.",
+  "field-status-purpose": "Workflow status of the user story.",
+  "field-summary-purpose": "Brief summary of the user story.",
+  "field-title-purpose": "Short title of the user story."
 }

@@ -14,5 +14,9 @@
   "rel-known-issue-scope:forward": "Относится к",
   "rel-known-issue-scope:inverse": "Известные проблемы",
   "rel-has-statement:forward": "Имеет утверждение",
-  "rel-has-statement:inverse": "Утверждение для"
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-fix-purpose": "Способ исправления или обходное решение.",
+  "field-issueCommand-purpose": "Команда для проверки или воспроизведения проблемы.",
+  "field-name-purpose": "Название известной проблемы.",
+  "field-symptom-purpose": "Наблюдаемый симптом или текст ошибки."
 }

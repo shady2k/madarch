@@ -13,6 +13,7 @@ import {
   type DiagramEngineOption,
   type DiagramMode,
 } from "./controls.tsx";
+import { DiagramRelationGroups } from "./relation-group.tsx";
 import { t } from "./messages.ts";
 
 type ZoomState = { readonly mode: "actual" | "fit"; readonly step: number };
@@ -372,21 +373,23 @@ function EngineAndModeSwitches(p: {
 
 function MobileZoom({ context, state }: Pick<FrameHeaderProps, "context" | "state">): ReactElement {
   const Button = context.component<Ui.UiButtonProps>("ui.button");
-  const Icon = context.hasReactComponent?.("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
   const actual = state.zoomState.mode === "actual";
+  const text = actual ? t("fit") : t("actual-size-short");
   const label = actual ? t("fit") : t("actual-size");
   return (
     <Button
-      variant="ghost"
+      variant={actual ? "outline" : "ghost"}
       size="sm"
-      className="shrink-0 px-1 sm:hidden"
+      className="shrink-0 px-1.5 text-meta tabular-nums sm:hidden"
       aria-label={label}
+      aria-pressed={actual}
       title={label}
+      data-testid="diagram-mobile-zoom"
       onClick={() => {
         state.setZoomState(actual ? INITIAL : ACTUAL_NORMAL);
       }}
     >
-      {Icon ? <Icon name="search" size={14} /> : <span className="text-meta">{label}</span>}
+      <span>{text}</span>
     </Button>
   );
 }
@@ -454,9 +457,62 @@ function FrameHeader({ boxRef, ...p }: FrameHeaderProps): ReactElement {
 
 // Keep fit-mode arbitrary classes as static literals so Tailwind v4 emits them.
 const FIT_CLASS =
-  "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(calc(72vh_-_2.5rem),var(--diagram-nat-h,calc(72vh_-_2.5rem)))]";
+  "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(var(--diagram-fit-max-h,72vh),var(--diagram-nat-h,72vh))]";
 const FIT_FULLSCREEN_CLASS =
-  "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(calc(100dvh_-_11rem),var(--diagram-nat-h,calc(100dvh_-_11rem)))]";
+  "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(var(--diagram-fit-max-h,calc(100dvh_-_11rem)),var(--diagram-nat-h,calc(100dvh_-_11rem)))]";
+
+function px(value: string): number {
+  const n = Number.parseFloat(value);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** Compute the max SVG height that keeps both the diagram and its non-SVG chrome inside `box`. */
+export function computeFitMaxHeight(box: HTMLElement): number | null {
+  const svg = box.querySelector<SVGSVGElement>("svg");
+  if (!svg || box.querySelector("details[open]")) return null;
+  const style = getComputedStyle(box);
+  const maxH = px(style.maxHeight);
+  const boxHeight = maxH > 0 ? maxH : box.clientHeight;
+  if (!(boxHeight > 0)) return null;
+  const border =
+    maxH > 0 && style.boxSizing === "border-box" ? px(style.borderTopWidth) + px(style.borderBottomWidth) : 0;
+  const chrome = Math.max(0, box.scrollHeight - svg.getBoundingClientRect().height);
+  const available = Math.floor(boxHeight - border - chrome);
+  return available > 0 ? available : null;
+}
+
+function observeFit(box: HTMLDivElement, update: () => void): () => void {
+  const observer = typeof MutationObserver === "function" ? new MutationObserver(update) : undefined;
+  observer?.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
+  const resize = typeof ResizeObserver === "function" ? new ResizeObserver(update) : undefined;
+  resize?.observe(box);
+  window.addEventListener("resize", update);
+  return () => {
+    observer?.disconnect();
+    resize?.disconnect();
+    window.removeEventListener("resize", update);
+  };
+}
+
+function useFitMaxHeight(boxRef: RefObject<HTMLDivElement | null>, enabled: boolean, renderKey: string): void {
+  useEffect(() => {
+    const box = boxRef.current;
+    const content = box?.firstElementChild as HTMLElement | null | undefined;
+    if (!box || !content || !enabled) {
+      content?.style.removeProperty("--diagram-fit-max-h");
+      return;
+    }
+    const update = () => {
+      const next = computeFitMaxHeight(box);
+      const value = next !== null ? `${String(next)}px` : "";
+      if (value && content.style.getPropertyValue("--diagram-fit-max-h") !== value) {
+        content.style.setProperty("--diagram-fit-max-h", value);
+      }
+    };
+    update();
+    return observeFit(box, update);
+  }, [boxRef, enabled, renderKey]);
+}
 
 function zoomContentClass(mode: ZoomState["mode"], step: number, fullscreen = false): string {
   const [, zoomClass] = ZOOM[step] ?? ZOOM[NORMAL];
@@ -481,6 +537,22 @@ interface ViewportProps {
   readonly onSwitchEngine: (id: string) => void;
 }
 
+function FrameDiagramViewport(p: ViewportProps): ReactElement {
+  const relationGroups = p.activeEngine.relationGroups ?? [];
+  const hasGroups = relationGroups.length > 0;
+  if (hasGroups && p.activeEngine.replaceViewport) return <DiagramRelationGroups groups={relationGroups} />;
+  const ReadingContent = p.context.component<Ui.UiReadingContentProps>("ui.reading-content");
+  const displaySource = hasGroups ? (p.activeEngine.viewportSource ?? p.activeEngine.source) : p.activeEngine.source;
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className={zoomContentClass(p.zoomState.mode, p.zoomState.step, p.fullscreen)}>
+        <ReadingContent format={p.activeEngine.format} source={displaySource} onActivate={p.onActivate} />
+      </div>
+      {hasGroups ? <DiagramRelationGroups groups={relationGroups} /> : null}
+    </div>
+  );
+}
+
 function FrameViewport(p: ViewportProps): ReactElement {
   if (p.mode === "code") {
     return (
@@ -503,12 +575,7 @@ function FrameViewport(p: ViewportProps): ReactElement {
       />
     );
   }
-  const ReadingContent = p.context.component<Ui.UiReadingContentProps>("ui.reading-content");
-  return (
-    <div className={zoomContentClass(p.zoomState.mode, p.zoomState.step, p.fullscreen)}>
-      <ReadingContent format={p.activeEngine.format} source={p.activeEngine.source} onActivate={p.onActivate} />
-    </div>
-  );
+  return <FrameDiagramViewport {...p} />;
 }
 
 function sourceFingerprint(source: string): string {
@@ -680,6 +747,53 @@ function EngineNotice({
   );
 }
 
+function isRelationOnlyViewport(engine: DiagramEngineOption): boolean {
+  return engine.replaceViewport === true && (engine.relationGroups?.length ?? 0) > 0;
+}
+
+function FrameViewportContainer(p: {
+  readonly boxRef: RefObject<HTMLDivElement | null>;
+  readonly renderKey: string;
+  readonly boxClass: string;
+  readonly replaceViewport: boolean;
+  readonly zoomMode: ZoomState["mode"];
+  readonly viewport: ReactElement;
+}): ReactElement {
+  return (
+    <div
+      key={p.renderKey}
+      ref={p.boxRef}
+      className={cn(p.boxClass, p.replaceViewport && "type-fan-viewport")}
+      data-diagram-mode={p.zoomMode}
+    >
+      {p.viewport}
+    </div>
+  );
+}
+
+function FrameViewportSlot(p: {
+  readonly boxRef: RefObject<HTMLDivElement | null>;
+  readonly renderKey: string;
+  readonly fullscreen: boolean;
+  readonly framed: boolean;
+  readonly replaceViewport: boolean;
+  readonly zoomMode: ZoomState["mode"];
+  readonly viewport: ReactElement;
+}): ReactElement {
+  if (!p.framed) return p.viewport;
+  const boxClass = cn("dg-zoom-box overflow-auto p-3", p.fullscreen ? "max-h-[calc(100dvh-10rem)]" : "max-h-[72vh]");
+  return (
+    <FrameViewportContainer
+      boxRef={p.boxRef}
+      renderKey={p.renderKey}
+      boxClass={boxClass}
+      replaceViewport={p.replaceViewport}
+      zoomMode={p.zoomMode}
+      viewport={p.viewport}
+    />
+  );
+}
+
 function FrameBody(p: {
   readonly context: Ui.UiComponentContext;
   readonly props: Ui.UiDiagramFrameProps;
@@ -689,32 +803,28 @@ function FrameBody(p: {
   const { context, props, allowFullscreen, fullscreen = false } = p;
   const boxRef = useRef<HTMLDivElement | null>(null);
   const s = useFrameState(props);
-  const showZoom = s.mode !== "code" && s.activeError === undefined;
+  const replaceViewport = isRelationOnlyViewport(s.activeEngine);
+  const showZoom = s.mode !== "code" && s.activeError === undefined && !replaceViewport;
   useRenderError(boxRef, s.renderKey, showZoom, (detail) => {
     s.setRenderError(detail ?? "");
   });
   useInitialActualScroll(boxRef, s.renderKey, props.defaultZoom, s.mode, s.activeError);
+  useFitMaxHeight(boxRef, showZoom && s.zoomState.mode === "fit", s.renderKey);
   useErrorToast(context, s.activeError, s.mode, s.renderKey);
   const viewport = <FrameViewport {...buildViewportProps(context, props, s)} boxRef={boxRef} fullscreen={fullscreen} />;
-  const boxClass = cn("dg-zoom-box overflow-auto p-3", fullscreen ? "max-h-[calc(100dvh-10rem)]" : "max-h-[72vh]");
   return (
     <div className="dg-frame-container min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)]">
-      <FrameHeader
-        context={context}
-        props={props}
-        state={s}
-        boxRef={boxRef}
-        showZoom={showZoom}
-        allowFullscreen={allowFullscreen}
-      />
+      <FrameHeader {...{ context, props, state: s, boxRef, showZoom, allowFullscreen }} />
       {s.activeEngine.notice ? <EngineNotice context={context} notice={s.activeEngine.notice} /> : null}
-      {showZoom ? (
-        <div key={s.renderKey} ref={boxRef} className={boxClass} data-diagram-mode={s.zoomState.mode}>
-          {viewport}
-        </div>
-      ) : (
-        viewport
-      )}
+      <FrameViewportSlot
+        boxRef={boxRef}
+        renderKey={s.renderKey}
+        fullscreen={fullscreen}
+        framed={showZoom || replaceViewport}
+        replaceViewport={replaceViewport}
+        zoomMode={s.zoomState.mode}
+        viewport={viewport}
+      />
     </div>
   );
 }

@@ -15,5 +15,10 @@
   "rel-uses:forward": "Использует",
   "rel-uses:inverse": "Используется",
   "space": "Сущности",
-  "title": "Навык"
+  "title": "Навык",
+  "field-name-purpose": "Название навыка.",
+  "field-skillVersion-purpose": "Версия описания навыка.",
+  "field-source-purpose": "Источник происхождения навыка.",
+  "field-status-purpose": "Текущий статус навыка.",
+  "field-summary-purpose": "Краткое описание возможностей навыка."
 }

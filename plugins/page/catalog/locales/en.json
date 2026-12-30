@@ -46,6 +46,7 @@
   "relations-incoming": "Referenced by",
   "relations-required": "Required owner",
   "relations-outgoing": "References",
+  "relation-group-heading": "Related types",
   "relation-key-only": "Key",
   "relation-managed": "Managed",
   "relation-required": "Required",

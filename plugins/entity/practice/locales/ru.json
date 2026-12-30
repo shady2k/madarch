@@ -17,5 +17,10 @@
   "rel-uses:forward": "Использует",
   "rel-uses:inverse": "Используется",
   "space": "Сущности",
-  "title": "Практика"
+  "title": "Практика",
+  "field-identifier-purpose": "Уникальный код практики.",
+  "field-scope-purpose": "Область применения практики.",
+  "field-status-purpose": "Статус применения практики.",
+  "field-summary-purpose": "Краткое описание практики.",
+  "field-title-purpose": "Название практики."
 }

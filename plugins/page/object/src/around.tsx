@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   loadQueryHrefs,
   readPresentation,
@@ -30,6 +30,7 @@ interface RelationGroup {
   readonly diagramRelationLabel: string;
   readonly entityKind: string;
   readonly label: string;
+  readonly displayLabel: string;
   readonly items: readonly UiObjectRelation[];
 }
 
@@ -38,13 +39,18 @@ function collectionLabel(context: UiComponentContext, entityKind: string): strin
   return op?.collection?.label;
 }
 
+type RelationBucket = Omit<RelationGroup, "id" | "displayLabel"> & {
+  readonly seenTargets: Set<string>;
+  readonly items: UiObjectRelation[];
+};
+
 function createRelationGroup(
   context: UiComponentContext,
   rel: UiObjectRelation,
   sources: UiRelationSourceMap,
   preset: UiPresentation | undefined,
   owner?: string,
-): Omit<RelationGroup, "id"> & { items: UiObjectRelation[] } {
+): RelationBucket {
   const direction = rel.direction === "out" ? "forward" : "inverse";
   const relationTitle = relationLabel(rel.key, direction, sources, preset, owner);
   const diagramRelationLabel =
@@ -56,8 +62,30 @@ function createRelationGroup(
     diagramRelationLabel,
     entityKind: rel.target.entityKind,
     label: collectionLabel(context, rel.target.entityKind) ?? relationTitle,
+    seenTargets: new Set(),
     items: [],
   };
+}
+
+function finalizeRelationGroups(map: ReadonlyMap<string, RelationBucket>): readonly RelationGroup[] {
+  const labelCounts = new Map<string, number>();
+  for (const g of map.values()) labelCounts.set(g.label, (labelCounts.get(g.label) ?? 0) + 1);
+  return [...map.entries()]
+    .map(([id, g]) => ({
+      id,
+      direction: g.direction,
+      relationKey: g.relationKey,
+      relationLabel: g.relationLabel,
+      diagramRelationLabel: g.diagramRelationLabel,
+      entityKind: g.entityKind,
+      label: g.label,
+      items: g.items,
+      displayLabel:
+        (labelCounts.get(g.label) ?? 0) > 1 && g.relationLabel !== g.label
+          ? `${g.label} (${g.relationLabel})`
+          : g.label,
+    }))
+    .sort((a, b) => b.items.length - a.items.length || a.displayLabel.localeCompare(b.displayLabel));
 }
 
 function groupRelations(
@@ -66,7 +94,7 @@ function groupRelations(
   sources: UiRelationSourceMap,
   preset: UiPresentation | undefined,
 ): readonly RelationGroup[] {
-  const map = new Map<string, Omit<RelationGroup, "id"> & { items: UiObjectRelation[] }>();
+  const map = new Map<string, RelationBucket>();
   for (const rel of model.relations) {
     const id = `${rel.direction}:${rel.key}:${rel.target.entityKind}`;
     let group = map.get(id);
@@ -74,13 +102,13 @@ function groupRelations(
       group = createRelationGroup(context, rel, sources, preset, model.owner);
       map.set(id, group);
     }
-    group.items.push(rel);
+    if (!group.seenTargets.has(rel.target.id)) {
+      group.seenTargets.add(rel.target.id);
+      group.items.push(rel);
+    }
   }
-  return [...map.entries()]
-    .map(([id, g]) => ({ id, ...g }))
-    .sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label));
+  return finalizeRelationGroups(map);
 }
-
 export function groupListHref(
   context: UiComponentContext,
   queryHrefs: ReadonlyMap<string, string>,
@@ -106,17 +134,13 @@ function AroundGroupRow({
   readonly group: RelationGroup;
   readonly listHref?: string;
 }): ReactElement {
-  const heading = `${group.label} · ${new Intl.NumberFormat().format(group.items.length)}`;
+  const heading = `${group.displayLabel} · ${new Intl.NumberFormat().format(group.items.length)}`;
   const collection = context.operations.find((op) => op.entityKind === group.entityKind && op.collection)?.collection;
+  const badge = group.displayLabel !== group.label ? group.displayLabel : (collection?.idPrefix ?? collection?.label);
   const list = listHref ? { href: listHref, label: heading } : undefined;
   return (
-    <div data-around-group={group.id} data-around-count={String(group.items.length)}>
-      <AroundGroupItems
-        context={context}
-        items={group.items}
-        badge={collection?.idPrefix ?? collection?.label}
-        list={list}
-      />
+    <div tabIndex={-1} data-around-group={group.id} data-around-count={String(group.items.length)}>
+      <AroundGroupItems context={context} items={group.items} badge={badge} list={list} />
     </div>
   );
 }
@@ -245,6 +269,28 @@ function toAroundDiagramGroup(group: RelationGroup): AroundDiagramGroup {
   };
 }
 
+function focusAroundGroup(root: HTMLElement | null, groupId: string): void {
+  const page = root?.closest(".ui-object-page");
+  if (!page) return;
+  const row = [...page.querySelectorAll<HTMLElement>("[data-around-group]")].find(
+    (element) => element.dataset.aroundGroup === groupId && element.closest(".ui-object-page") === page,
+  );
+  row?.focus({ preventScroll: true });
+  row?.scrollIntoView({ block: "nearest" });
+}
+
+function activateAroundNode(root: HTMLElement | null, groups: readonly RelationGroup[], key?: string): void {
+  if (!key) return;
+  if (key.startsWith("item:")) {
+    const target = groups.flatMap((group) => group.items).find((rel) => targetKeyOf(rel) === key.slice(5))?.target;
+    if (target) window.location.hash = targetHref({ kind: "object", ref: target });
+    return;
+  }
+  if (!key.startsWith("group:")) return;
+  const group = groups[Number(key.slice(6))];
+  if (group) focusAroundGroup(root, group.id);
+}
+
 function AroundDiagram({
   context,
   title,
@@ -257,17 +303,13 @@ function AroundDiagram({
   const DiagramFrame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const diagramTitle = t("around-diagram");
-  const engines = useMemo(
-    () => buildAroundDiagramEngines(title, diagramTitle, groups.map(toAroundDiagramGroup)),
-    [title, diagramTitle, groups],
-  );
-  const targets = aroundDiagramTargets(groups.map(toAroundDiagramGroup));
-  const relations = new Map(
-    groups.flatMap((group) => group.items.map((rel) => [targetKeyOf(rel), rel.target] as const)),
-  );
+  const input = useMemo(() => groups.map(toAroundDiagramGroup), [groups]);
+  const engines = useMemo(() => buildAroundDiagramEngines(title, diagramTitle, input), [title, diagramTitle, input]);
+  const nodeKeys = useMemo(() => aroundDiagramTargets(input), [input]);
+  const root = useRef<HTMLDivElement>(null);
   const mermaidSource = engines.find((engine) => engine.id === "mermaid")?.source ?? "";
   return (
-    <div className="min-w-0" data-around-diagram="1" tabIndex={-1}>
+    <div ref={root} className="min-w-0" data-around-diagram="1" tabIndex={-1}>
       <Header variant="section" title={diagramTitle} />
       <DiagramFrame
         title={diagramTitle}
@@ -276,8 +318,7 @@ function AroundDiagram({
         engines={engines}
         defaultEngine="mermaid"
         onActivate={({ type, id }) => {
-          const ref = relations.get(targets.get(id) ?? "");
-          if (type === "node" && ref) window.location.assign(targetHref({ kind: "object", ref }));
+          if (type === "node") activateAroundNode(root.current, groups, nodeKeys.get(id));
         }}
         hideTitle
       />

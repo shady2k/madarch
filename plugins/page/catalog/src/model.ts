@@ -15,6 +15,7 @@ import { parseEndpoints, type CatalogDependencyEndpoint } from "./dependency-dia
 import {
   buildSchemaDiagram,
   buildSchemaDiagramEngines,
+  schemaNodePrefixes,
   type DiagramEngineSource,
   type FieldEntry,
 } from "./schema-diagram.ts";
@@ -58,6 +59,7 @@ export interface CatalogEntry {
   readonly catalogSources?: readonly CatalogSourceEntry[];
   readonly schemaDiagram: string;
   readonly schemaDiagrams?: readonly DiagramEngineSource[];
+  readonly schemaNodePrefixes?: ReadonlyMap<string, string>;
   readonly keyFields?: readonly string[];
   readonly idPrefix?: string;
 }
@@ -206,6 +208,7 @@ function schemaDiagramMeta(
   prefix: string,
   label: string,
   typeLabels: ReadonlyMap<string, string>,
+  typeFields: ReadonlyMap<string, readonly FieldEntry[]>,
   schema: Record<string, unknown> | undefined,
   fields: readonly FieldEntry[],
   relations: readonly CatalogRelation[],
@@ -221,6 +224,7 @@ function schemaDiagramMeta(
     prefix,
     label,
     typeLabels,
+    typeFields,
     schema: {
       ...schema,
       ...(schema.directedRelations || directedRelations.inverse.length ? { directedRelations } : {}),
@@ -228,7 +232,11 @@ function schemaDiagramMeta(
     fields,
     relations,
   };
-  return { schemaDiagram: buildSchemaDiagram(input), schemaDiagrams: buildSchemaDiagramEngines(input) };
+  return {
+    schemaDiagram: buildSchemaDiagram(input),
+    schemaDiagrams: buildSchemaDiagramEngines(input),
+    schemaNodePrefixes: schemaNodePrefixes(input),
+  };
 }
 
 function addRelationPrefix(map: Map<string, Set<string>>, relId: string, prefix: string): void {
@@ -275,6 +283,34 @@ function buildRelationTypeIndex(
   };
 }
 
+const EXTRA_RELATED_FIELDS_LIMIT = 4;
+
+export function compactRelatedFields(fields: readonly FieldEntry[]): readonly FieldEntry[] {
+  const isTechnical = (field: FieldEntry) => field.rules?.includes(t("rule-technical")) === true;
+  const isKey = (field: FieldEntry) => field.rules?.includes(t("rule-key")) === true;
+  const keys = fields.filter((field) => isKey(field));
+  const extra = [
+    ...fields.filter((field) => !isKey(field) && !isTechnical(field)),
+    ...fields.filter((field) => !isKey(field) && isTechnical(field)),
+  ].slice(0, EXTRA_RELATED_FIELDS_LIMIT);
+  return [...keys, ...extra];
+}
+
+function buildTypeFieldsIndex(
+  ops: readonly OpDesc[],
+  schemas: readonly (Record<string, unknown> | undefined)[],
+): ReadonlyMap<string, readonly FieldEntry[]> {
+  const map = new Map<string, readonly FieldEntry[]>();
+  for (let i = 0; i < ops.length; i += 1) {
+    const op = ops[i];
+    const schema = schemas[i];
+    if (!op || !schema) continue;
+    const prefix = op.name.slice(0, -5);
+    map.set(prefix, compactRelatedFields(parseFields(schema, op)));
+  }
+  return map;
+}
+
 function toEntry(
   op: OpDesc,
   count: number | undefined,
@@ -283,6 +319,7 @@ function toEntry(
   sources: ReadonlyMap<string, Presentation | undefined>,
   queryHref: string | undefined,
   typeIndex: RelationTypeIndex,
+  typeFields: ReadonlyMap<string, readonly FieldEntry[]>,
   relationIndex: ReturnType<typeof indexCatalogEndpoints>,
 ): CatalogEntry {
   const prefix = op.name.slice(0, -5);
@@ -306,7 +343,7 @@ function toEntry(
     fields,
     relations,
     endpoints,
-    ...schemaDiagramMeta(prefix, label, typeIndex.labels, schema, fields, relations, relationIndex),
+    ...schemaDiagramMeta(prefix, label, typeIndex.labels, typeFields, schema, fields, relations, relationIndex),
   };
 }
 
@@ -417,6 +454,7 @@ export async function loadCatalogEntries(
     Promise.all(ops.map((op) => fetchSchema(context, op))),
   ]);
   const typeIndex = buildRelationTypeIndex(ops, schemas, extraTypeLabels);
+  const typeFields = buildTypeFieldsIndex(ops, schemas);
   const relationIndex = indexCatalogEndpoints(
     new Set(ops.map(({ owner }) => owner)),
     schemas,
@@ -432,6 +470,7 @@ export async function loadCatalogEntries(
       sources,
       queryHrefs.get(op.name),
       typeIndex,
+      typeFields,
       relationIndex,
     ),
   );

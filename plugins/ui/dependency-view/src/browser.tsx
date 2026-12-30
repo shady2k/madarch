@@ -53,7 +53,7 @@ function NodeSummary({
   const Badge = context.component<UiBadgeProps>("ui.badge");
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-      <span className="min-w-0 text-body font-medium text-ink [overflow-wrap:anywhere]">{node.title}</span>
+      <span className="min-w-0 break-words text-body font-medium text-ink">{node.title}</span>
       <NodeBadge context={context} node={node} />
       <Badge variant="outline">{REASON_LABELS[node.reason]()}</Badge>
     </div>
@@ -77,10 +77,8 @@ function NodeDetails({
   if (!details.length && !deps.length) return null;
   return (
     <div className="flex min-w-0 flex-col gap-0.5 text-small text-secondary">
-      {details.length > 0 ? <span className="[overflow-wrap:anywhere]">{details.join(" · ")}</span> : null}
-      {deps.length > 0 ? (
-        <span className="[overflow-wrap:anywhere]">{t("depends-on", { ids: deps.join(", ") })}</span>
-      ) : null}
+      {details.length > 0 ? <span className="break-words">{details.join(" · ")}</span> : null}
+      {deps.length > 0 ? <span className="break-words">{t("depends-on", { ids: deps.join(", ") })}</span> : null}
     </div>
   );
 }

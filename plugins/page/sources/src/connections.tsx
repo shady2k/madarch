@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   fillTarget,
   record,
+  resolveSourceReferences,
   showToast,
   staticCollection,
   type UiCollectionViewProps,
@@ -161,11 +162,11 @@ function sourceRows(rows: NonNullable<State["rows"]>, { types }: State) {
     meta: [
       translated(types.find(({ id }) => id === row.connectorId)?.displayNames),
       text(row.branch),
-      text(row.commit),
       text(row.remoteAddress),
     ]
       .filter(Boolean)
       .join(" · "),
+    commit: text(row.commit),
     alternatives: Array.isArray(row.alternatives)
       ? row.alternatives.filter((value): value is string => typeof value === "string").join(", ")
       : "",
@@ -188,6 +189,58 @@ function sourceActions(context: UiComponentContext, state: State, id: unknown): 
   return result;
 }
 
+type SourceLinks = Awaited<ReturnType<typeof resolveSourceReferences>>;
+
+function useSourceLinks(context: UiComponentContext, rows: NonNullable<State["rows"]>) {
+  const [resolved, setResolved] = useState<ReadonlyMap<string, SourceLinks>>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, context.signal]);
+    void Promise.all(
+      rows.map(
+        async (row) =>
+          [
+            text(row.id),
+            await resolveSourceReferences(context, text(row.repositoryName), text(row.commit), signal),
+          ] as const,
+      ),
+    ).then((entries) => {
+      if (!signal.aborted) setResolved(new Map(entries));
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [context, rows]);
+  return resolved;
+}
+
+function SourceSubtitle({
+  context,
+  details,
+  commit,
+  href,
+}: {
+  context: UiComponentContext;
+  details: string;
+  commit: string;
+  href: string | undefined;
+}) {
+  const Link = context.component<UiButtonProps>("ui.button");
+  return (
+    <>
+      {details}
+      {details && commit ? " · " : null}
+      {href ? (
+        <Link href={href} variant="link" size="content" className="max-w-full whitespace-normal break-all underline">
+          {commit}
+        </Link>
+      ) : (
+        commit
+      )}
+    </>
+  );
+}
+
 function SourceCollection({
   context,
   state,
@@ -198,17 +251,31 @@ function SourceCollection({
   rows: NonNullable<State["rows"]>;
 }) {
   const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
+  const resolved = useSourceLinks(context, rows);
   return (
     <Collection
       {...staticCollection({ entityKind: "page", id: "sources" }, sourceRows(rows, state), [
         { key: "title", label: t("title") },
       ])}
-      rowControls={(row) => ({
-        subtitle: [text(row.meta), row.alternatives ? `${t("nested")} ${text(row.alternatives)}` : ""]
+      rowControls={(row) => {
+        const links = resolved?.get(text(row.id));
+        const href = links?.repository?.href;
+        const details = [text(row.meta), row.alternatives ? `${t("nested")} ${text(row.alternatives)}` : ""]
           .filter(Boolean)
-          .join(" · "),
-        actions: sourceActions(context, state, row.id),
-      })}
+          .join(" · ");
+        return {
+          ...(href ? { href } : {}),
+          subtitle: (
+            <SourceSubtitle
+              context={context}
+              details={details}
+              commit={text(row.commit)}
+              href={links?.revision?.href}
+            />
+          ),
+          actions: sourceActions(context, state, row.id),
+        };
+      }}
     />
   );
 }

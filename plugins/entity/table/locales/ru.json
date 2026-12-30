@@ -28,5 +28,12 @@
   "rel-partOf:forward": "Является частью",
   "rel-partOf:inverse": "Содержит часть",
   "space": "Сущности",
-  "title": "Таблица"
+  "title": "Таблица",
+  "field-columns-purpose": "Описание колонок, их типов и обязательности.",
+  "field-constraint-purpose": "Ограничения таблицы (первичные, уникальные ключи и др.).",
+  "field-erDiagram-purpose": "ER-диаграмма связей таблицы.",
+  "field-indexes-purpose": "Индексы, объявленные на таблице.",
+  "field-name-purpose": "Имя таблицы в базе данных.",
+  "field-schema-purpose": "Схема базы данных, содержащая таблицу.",
+  "field-unsupported-purpose": "Неподдерживаемые при разборе конструкции DDL."
 }

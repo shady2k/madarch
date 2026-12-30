@@ -20,5 +20,8 @@
   "value-generic": "Общий",
   "value-supporting": "Поддерживающий",
   "rel-ddd.context-domain:forward": "Домен",
-  "rel-ddd.context-domain:inverse": "Содержит ограниченный контекст"
+  "rel-ddd.context-domain:inverse": "Содержит ограниченный контекст",
+  "field-description-purpose": "Бизнес-область и границы предметной области.",
+  "field-name-purpose": "Название предметной области.",
+  "field-type-purpose": "Тип области: основная, вспомогательная или общая."
 }

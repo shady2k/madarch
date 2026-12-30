@@ -33,5 +33,9 @@
   "title": "Окружение",
   "value-local": "Локальное",
   "value-prod": "Продакшен",
-  "value-staging": "Предпродакшен"
+  "value-staging": "Предпродакшен",
+  "field-name-purpose": "Название среды выполнения.",
+  "field-status-purpose": "Текущий статус работы среды.",
+  "field-type-purpose": "Тип среды (dev, staging, prod и т. п.).",
+  "field-url-purpose": "Базовый URL для доступа к среде."
 }

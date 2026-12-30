@@ -23,5 +23,14 @@
   "rel-targets:forward": "Относится к",
   "rel-targets:inverse": "Имеет замечание",
   "space": "Сущности",
-  "title": "Запрос на слияние"
+  "title": "Запрос на слияние",
+  "field-draft-purpose": "Признак черновика (Draft PR).",
+  "field-identifier-purpose": "Уникальный код запроса на слияние.",
+  "field-number-purpose": "Номер PR в репозитории.",
+  "field-sourceBranch-purpose": "Исходная ветка с изменениями.",
+  "field-status-purpose": "Текущий статус PR.",
+  "field-summary-purpose": "Краткое описание изменений в PR.",
+  "field-targetBranch-purpose": "Целевая ветка для слияния.",
+  "field-title-purpose": "Заголовок запроса на слияние.",
+  "field-url-purpose": "Ссылка на PR в веб-интерфейсе."
 }

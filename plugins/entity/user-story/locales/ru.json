@@ -24,5 +24,13 @@
   "space": "Сущности",
   "title": "Пользовательская история",
   "rel-has-statement:forward": "Имеет утверждение",
-  "rel-has-statement:inverse": "Утверждение для"
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-asA-purpose": "Роль пользователя, от лица которого описана история.",
+  "field-iWant-purpose": "Желаемое действие или возможность.",
+  "field-identifier-purpose": "Уникальный код пользовательской истории.",
+  "field-priority-purpose": "Приоритет реализации истории.",
+  "field-soThat-purpose": "Ценность или польза для пользователя.",
+  "field-status-purpose": "Текущий статус истории.",
+  "field-summary-purpose": "Краткое описание истории.",
+  "field-title-purpose": "Заголовок пользовательской истории."
 }

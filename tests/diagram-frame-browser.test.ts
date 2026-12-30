@@ -38,6 +38,8 @@ interface Metrics {
   readonly boxScrollW: number;
   readonly boxH: number;
   readonly boxScrollH: number;
+  readonly nodeCount: number;
+  readonly bottomNodeOverflow: number | null;
   readonly targetHeights: Readonly<Record<string, number>>;
   readonly docScrollW: number;
   readonly textFill: string;
@@ -61,6 +63,7 @@ async function readMetrics(page: CdpPage, scopeSelector: string, targets: readon
       return [label, ms.length ? Math.min(...ms.map((m) => m.h)) : 0];
     }));
     const r = svg.getBoundingClientRect();
+    const nodeBottoms = [...svg.querySelectorAll("g.node")].map((n) => n.getBoundingClientRect().bottom);
     const t0 = svg.querySelector("text");
     return {
       mode: box.getAttribute("data-diagram-mode") || "",
@@ -73,6 +76,8 @@ async function readMetrics(page: CdpPage, scopeSelector: string, targets: readon
       boxScrollW: Math.round(box.scrollWidth),
       boxH: Math.round(box.clientHeight),
       boxScrollH: Math.round(box.scrollHeight),
+      nodeCount: nodeBottoms.length,
+      bottomNodeOverflow: nodeBottoms.length ? Math.round(Math.max(...nodeBottoms) - box.getBoundingClientRect().bottom) : null,
       targetHeights,
       docScrollW: Math.round(document.documentElement.scrollWidth),
       textFill: t0 ? getComputedStyle(t0).fill : "",
@@ -124,6 +129,8 @@ function assertFitMetrics(fit: Metrics): void {
   assert.equal(fit.output, "");
   assert.ok(fit.svgW <= fit.boxW + 2 && fit.svgH <= fit.boxH + 2, `fit exceeded box: ${JSON.stringify(fit)}`);
   assert.ok(fit.boxScrollW <= fit.boxW + 2 && fit.boxScrollH <= fit.boxH + 2, `scroll in fit: ${JSON.stringify(fit)}`);
+  assert.ok(fit.nodeCount > 0 && fit.bottomNodeOverflow !== null, `no g.node found in fit: ${JSON.stringify(fit)}`);
+  assert.ok(fit.bottomNodeOverflow <= 2, `bottom node clipped in fit: ${JSON.stringify(fit)}`);
   const ratioDiff = Math.abs(fit.svgW / fit.svgH - fit.natW / fit.natH) / (fit.natW / fit.natH);
   assert.ok(ratioDiff <= 0.05, `aspect ratio distorted: ${JSON.stringify(fit)}`);
 }

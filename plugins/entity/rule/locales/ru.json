@@ -29,5 +29,9 @@
   "value-retired": "Выведено из использования",
   "value-needs-review": "Требует проверки",
   "rel-has-statement:forward": "Имеет утверждение",
-  "rel-has-statement:inverse": "Утверждение для"
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-identifier-purpose": "Уникальный код правила.",
+  "field-rationale-purpose": "Обоснование необходимости правила.",
+  "field-statement-purpose": "Точная формулировка ограничения или правила.",
+  "field-status-purpose": "Текущий статус действия правила."
 }

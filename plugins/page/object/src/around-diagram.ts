@@ -213,11 +213,7 @@ export function buildAroundArchify(title: string, diagramTitle: string, groups: 
 }
 
 export function aroundDiagramTargets(groups: readonly AroundDiagramGroup[]): ReadonlyMap<string, string> {
-  return new Map(
-    buildDiagramGraph(groups).nodes.flatMap(({ id, key }) =>
-      key.startsWith("item:") ? [[id, key.slice(5)] as const] : [],
-    ),
-  );
+  return new Map(buildDiagramGraph(groups).nodes.map(({ id, key }) => [id, key]));
 }
 
 export function buildAroundDiagramEngines(

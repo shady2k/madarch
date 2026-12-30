@@ -4,13 +4,33 @@ import { describe, it } from "node:test";
 import type { UiButtonProps, UiComponentContext, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
+import { bindDiagram } from "../plugins/renderer/mermaid/src/bindings.ts";
 import { sanitizeDiagram } from "../plugins/renderer/mermaid/src/browser.ts";
-import DiagramFrame from "../plugins/ui/diagram-frame/src/browser.tsx";
+import DiagramFrame, { computeFitMaxHeight } from "../plugins/ui/diagram-frame/src/browser.tsx";
 import en from "../plugins/ui/diagram-frame/locales/en.json";
 import ru from "../plugins/ui/diagram-frame/locales/ru.json";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
+
+void it("preserves the typed ER node ID through Mermaid's SVG prefix and browser activation", () => {
+  const svg =
+    '<svg id="diagram-1" xmlns="http://www.w3.org/2000/svg"><g class="node" id="diagram-1-entity-T2-1"/></svg>';
+  const bound = bindDiagram(svg, {
+    format: "mermaid",
+    erd: { entities: [{ id: "T2", label: "parent", attributes: [] }], relationships: [] },
+  });
+  const activated: unknown[] = [];
+  const fragment = sanitizeDiagram(bound, {
+    onActivate: (event) => {
+      activated.push(event);
+    },
+  });
+  const node = fragment.querySelector('[data-diagram-id="T2"]');
+  assert.ok(node);
+  node.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  assert.deepEqual(activated, [{ type: "node", id: "T2" }]);
+});
 
 const MockButton: UiReactComponent<UiButtonProps> = ({ props }) =>
   SharedReact.createElement(
@@ -18,7 +38,7 @@ const MockButton: UiReactComponent<UiButtonProps> = ({ props }) =>
     {
       type: "button",
       "aria-label": props?.["aria-label"],
-      "aria-pressed": props?.["aria-pressed"],
+      "aria-pressed": props?.["aria-pressed"] !== undefined ? String(props["aria-pressed"]) : undefined,
       disabled: props?.disabled,
       onClick: props?.onClick,
     },
@@ -79,7 +99,8 @@ async function mountFrame(extraProps: { readonly defaultZoom?: "fit" | "actual" 
 function assertModeClasses(box: Element, mode: "actual" | "fit"): void {
   const expectedWidth =
     mode === "fit" ? "[--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))]" : "[--diagram-svg-max-width:none]";
-  const expectedHeight = mode === "fit" ? "[--diagram-svg-max-height:min(" : "[--diagram-svg-max-height:none]";
+  const expectedHeight =
+    mode === "fit" ? "[--diagram-svg-max-height:min(var(--diagram-fit-max-h,72vh)," : "[--diagram-svg-max-height:none]";
   assert.ok(box.firstElementChild?.className.includes(expectedWidth));
   assert.ok(box.firstElementChild?.className.includes(expectedHeight));
 }
@@ -254,4 +275,28 @@ void describe("diagram-frame defaultZoom option", () => {
       left: 0,
       top: 0,
     }));
+});
+
+void describe("diagram-frame dynamic fit height", () => {
+  void it("computes fit max height from actual box height and non-SVG chrome taller than 4rem", () => {
+    const box = document.body.appendChild(document.createElement("div"));
+    try {
+      box.style.maxHeight = "600px";
+      box.style.boxSizing = "border-box";
+      box.style.borderTopWidth = "2px";
+      box.style.borderBottomWidth = "2px";
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.getBoundingClientRect = () => ({ height: 560 }) as DOMRect;
+      const details = document.createElement("details");
+      box.append(svg, details);
+      Object.defineProperty(box, "scrollHeight", { value: 650, configurable: true });
+      // chrome = 650 - 560 = 90px (> 4rem), border = 4px -> available = 600 - 4 - 90 = 506px
+      assert.equal(computeFitMaxHeight(box), 506);
+
+      details.open = true;
+      assert.equal(computeFitMaxHeight(box), null);
+    } finally {
+      box.remove();
+    }
+  });
 });

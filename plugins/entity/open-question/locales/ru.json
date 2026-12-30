@@ -32,5 +32,12 @@
   "title": "Открытый вопрос",
   "value-deferred": "Отложено",
   "value-open": "Открыто",
-  "value-resolved": "Решено"
+  "value-resolved": "Решено",
+  "field-context-purpose": "Контекст и важность вопроса.",
+  "field-identifier-purpose": "Уникальный код открытого вопроса.",
+  "field-options-purpose": "Варианты решения, вынесенные на обсуждение.",
+  "field-owner-purpose": "Ответственный за закрытие вопроса.",
+  "field-recommendation-purpose": "Рекомендуемый вариант ответа.",
+  "field-status-purpose": "Статус решения вопроса.",
+  "field-title-purpose": "Формулировка вопроса."
 }
