@@ -247,20 +247,27 @@ interface ArchifyBuckets {
   readonly bottom: string[];
 }
 
+function fitsVerticalSide(need: number, targetCap: number, used: number, sideCap: number): boolean {
+  return need <= targetCap && used + need <= sideCap;
+}
+
 function distributeArchifyTargets(
   visible: readonly string[],
   counts: ReadonlyMap<string, number>,
   sideCap: number,
 ): ArchifyBuckets {
+  // Empty target nodes (0 attributes, height 56px) only fit 2 ports on a vertical side.
+  // Route targets with more parallel edges to top/bottom (240px wide, up to 15 ports).
+  const targetCap = archifyVerticalSideCapacity(0);
   const buckets: ArchifyBuckets = { right: [], left: [], top: [], bottom: [] };
   let rightPorts = 0;
   let leftPorts = 0;
   for (const target of visible) {
     const need = counts.get(target) ?? 1;
-    if (rightPorts <= leftPorts && rightPorts + need <= sideCap) {
+    if (rightPorts <= leftPorts && fitsVerticalSide(need, targetCap, rightPorts, sideCap)) {
       buckets.right.push(target);
       rightPorts += need;
-    } else if (leftPorts + need <= sideCap) {
+    } else if (fitsVerticalSide(need, targetCap, leftPorts, sideCap)) {
       buckets.left.push(target);
       leftPorts += need;
     } else {
