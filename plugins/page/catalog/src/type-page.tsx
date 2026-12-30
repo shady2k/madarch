@@ -7,6 +7,7 @@ import {
   type UiDefinitionListItem,
   type UiDefinitionListProps,
   type UiSchemaViewProps,
+  type UiTypeAuthoringGuideProps,
   type UiInlineContentProps,
   type UiPageHeaderProps,
   type UiRecordHeaderProps,
@@ -405,6 +406,41 @@ function authoringHintLabel(entry: CatalogEntry, path: string): string {
   return entry.authoringGuideLabels?.[path] ?? entry.fields.find((field) => field.name === path)?.label ?? path;
 }
 
+function toAuthoringGuideProps(entry: CatalogEntry): UiTypeAuthoringGuideProps {
+  const guide = entry.authoringGuide;
+  const fillTips = guide
+    ? Object.entries(guide.hints).map(([path, description]) => ({
+        id: path,
+        label: authoringHintLabel(entry, path),
+        description,
+      }))
+    : [];
+  const sources = (entry.catalogSources ?? []).map((source) => ({
+    id: source.id,
+    title: source.document,
+    ...(source.href ? { href: source.href } : {}),
+    ...(source.details ? { description: source.details } : {}),
+    note: [
+      t(source.kind === "defined" ? "source-defined" : "source-adapted"),
+      source.internal ? t("source-internal") : undefined,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  }));
+  return {
+    ...(fillTips.length ? { fillTips } : {}),
+    ...(guide?.avoid.length ? { avoid: guide.avoid } : {}),
+    ...(guide?.example ? { example: guide.example } : {}),
+    ...(sources.length ? { sources } : {}),
+    fillTitle: t("how-to-fill"),
+    avoidTitle: t("authoring-avoid"),
+    exampleTitle: t("authoring-example"),
+    sourcesTitle: t("type-sources"),
+    testId: "catalog-authoring-guide",
+    sourcesTestId: "catalog-type-sources",
+  };
+}
+
 function TypeAuthoringGuide({
   context,
   entry,
@@ -520,10 +556,20 @@ export function CatalogTypePage({
         <Header variant="section" titleStyle="sans" title={t("fields")} className="!mb-0" />
         <FieldsList context={context} fields={entry.fields} />
       </section>
-      {entry.authoringGuide ? (
-        <TypeAuthoringGuide context={context} entry={entry} guide={entry.authoringGuide} />
-      ) : null}
-      <TypeSources context={context} entry={entry} />
+      {(entry.authoringGuide || entry.catalogSources?.length) &&
+      context.hasReactComponent?.("ui.type-authoring-guide") === true ? (
+        (() => {
+          const Guide = context.component<UiTypeAuthoringGuideProps>("ui.type-authoring-guide");
+          return <Guide {...toAuthoringGuideProps(entry)} />;
+        })()
+      ) : (
+        <>
+          {entry.authoringGuide ? (
+            <TypeAuthoringGuide context={context} entry={entry} guide={entry.authoringGuide} />
+          ) : null}
+          <TypeSources context={context} entry={entry} />
+        </>
+      )}
       <TypeSchemaSection context={context} entry={entry} {...(entriesByPrefix ? { entriesByPrefix } : {})} />
     </section>
   );

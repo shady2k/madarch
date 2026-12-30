@@ -94,7 +94,7 @@ test("every linked manifest entry pins a real per-component Doop revision", () =
   const snapRev = normalizeRevision(snapshot.revision);
   const byId = new Map(snapshot.components.map((comp) => [comp.id, comp]));
   const linked = manifest.components.filter((entry) => entry.status === "draft" || entry.status === "synced");
-  expect(linked.length).toBe(73);
+  expect(linked.length).toBe(74);
   for (const entry of linked) {
     expect(entry.doopComponentId).not.toBeNull();
     const id = entry.doopComponentId ?? "";

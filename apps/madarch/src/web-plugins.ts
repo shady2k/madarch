@@ -37,6 +37,7 @@ import { createEntityWorkspace, entityWorkspaceUi } from "@madarch/plugin-ui-ent
 import { createTypeDefinition, typeDefinitionUi } from "@madarch/plugin-ui-type-definition";
 import { createSchemaView, schemaViewUi } from "@madarch/plugin-ui-schema-view";
 import { createTypeCatalog, typeCatalogUi } from "@madarch/plugin-ui-type-catalog";
+import { createTypeAuthoringGuide, typeAuthoringGuideUi } from "@madarch/plugin-ui-type-authoring-guide";
 import { createDependencyView, dependencyViewUi } from "@madarch/plugin-ui-dependency-view";
 import { createServerFolderPicker, serverFolderPickerUi } from "@madarch/plugin-ui-server-folder-picker";
 import { createLanguageSwitcher, languageSwitcherUi } from "@madarch/plugin-language-switcher";
@@ -282,6 +283,7 @@ const UI_ENTRIES = [
   [typeDefinitionUi, createTypeDefinition],
   [schemaViewUi, createSchemaView],
   [typeCatalogUi, createTypeCatalog],
+  [typeAuthoringGuideUi, createTypeAuthoringGuide],
   [dependencyViewUi, createDependencyView],
   [serverFolderPickerUi, createServerFolderPicker],
 ] as const;

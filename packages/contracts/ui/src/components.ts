@@ -122,6 +122,33 @@ export interface UiCriteriaListProps extends UiHtmlProps {
   readonly testId?: string;
 }
 
+export interface UiTypeAuthoringFillTip {
+  readonly id?: string;
+  readonly label: string;
+  readonly description: string;
+}
+
+export interface UiTypeAuthoringSource {
+  readonly id?: string;
+  readonly title: string;
+  readonly href?: string;
+  readonly description?: string;
+  readonly note?: string;
+}
+
+export interface UiTypeAuthoringGuideProps extends UiHtmlProps {
+  readonly fillTips?: readonly UiTypeAuthoringFillTip[];
+  readonly avoid?: readonly string[];
+  readonly example?: string;
+  readonly sources?: readonly UiTypeAuthoringSource[];
+  readonly fillTitle?: string;
+  readonly avoidTitle?: string;
+  readonly exampleTitle?: string;
+  readonly sourcesTitle?: string;
+  readonly testId?: string;
+  readonly sourcesTestId?: string;
+}
+
 export interface UiRecordHeaderProps extends UiHtmlProps {
   readonly title: string;
   readonly variant?: "default" | "entity" | "section";

@@ -254,6 +254,7 @@
     "@madarch/plugin-ui-type-definition": "workspace:*",
     "@madarch/plugin-ui-schema-view": "workspace:*",
     "@madarch/plugin-ui-type-catalog": "workspace:*",
+    "@madarch/plugin-ui-type-authoring-guide": "workspace:*",
     "@madarch/plugin-ui-progress-summary": "workspace:*",
     "@madarch/plugin-ui-progress-breakdown": "workspace:*",
     "@madarch/plugin-ui-stage-item": "workspace:*",
