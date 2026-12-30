@@ -111,7 +111,7 @@ test("ui.table renders inline markdown cleanly in control title and subtitle", (
     rowControls: () => ({ href: "#adr/8", subtitle: "Uses `Map` instead of `Object`" }),
   };
   const ctx = makeContext(true, props);
-  const host = mount(createElement(Table, { context: ctx, props }));
+  const host = mount(createElement(Table, { context: ctx, props: props as never }));
   expect(host.textContent).toContain("ADR-0008: auth_* #889");
   expect(host.textContent).toContain("Uses Map instead of Object");
   expect(host.textContent).not.toContain("`");

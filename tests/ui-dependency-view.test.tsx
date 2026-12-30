@@ -194,7 +194,7 @@ test("dependency view wraps titles by word instead of overflow-wrap:anywhere", (
       dependsOn: ["graph"],
     },
   ];
-  const host = mount({ nodes: ruNodes, defaultView: "responsive" });
+  const host = mount({ nodes: ruNodes });
   const titleEl = [...host.querySelectorAll("span")].find((el) => el.textContent === "Архитектурные решения");
   expect(titleEl).toBeDefined();
   expect(titleEl?.className).toContain("break-words");

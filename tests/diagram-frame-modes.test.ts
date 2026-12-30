@@ -18,7 +18,7 @@ const MockButton: UiReactComponent<UiButtonProps> = ({ props }) =>
     {
       type: "button",
       "aria-label": props?.["aria-label"],
-      "aria-pressed": props?.["aria-pressed"],
+      "aria-pressed": props?.["aria-pressed"] !== undefined ? String(props["aria-pressed"]) : undefined,
       disabled: props?.disabled,
       onClick: props?.onClick,
     },
@@ -51,6 +51,7 @@ function makeContext(): UiComponentContext {
     invoke: () => Promise.resolve({}),
     navigate: () => undefined,
     renderBlock: () => document.createElement("div"),
+    signal: new AbortController().signal,
     operations: [],
     route: [],
     theme: "light",

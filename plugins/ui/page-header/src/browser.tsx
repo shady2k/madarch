@@ -1,17 +1,29 @@
 import { createElement, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
-import { cn, type UiPageHeaderProps, type UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  cn,
+  type UiComponentContext,
+  type UiInlineContentProps,
+  type UiPageHeaderProps,
+  type UiReactComponentProps,
+} from "@madarch/contract-ui";
+
+function renderInlineText(context: UiComponentContext, value: string): ReactNode {
+  if (!context.hasReactComponent?.("ui.inline-content")) return value;
+  const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
+  return <InlineContent source={value} className="[font-size:inherit] [line-height:inherit] [color:inherit]" />;
+}
 
 const HEADING_SIZE = "!text-[24px] min-[741px]:!text-[26px]";
 const SANS_HEADING = "![font-family:var(--font-sans)] !text-[20px] min-[741px]:!text-[24px] !leading-[1.25]";
 const DEFAULT_HEADING = `leading-[var(--fs-h1-line)] [font-family:var(--font-sans)] ${HEADING_SIZE}`;
 const SECTION_HEADING =
-  "m-0 break-words [overflow-wrap:anywhere] text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-sans)]";
+  "m-0 break-words text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-sans)]";
 
 const hasMarginOverride = (cls: unknown): boolean => typeof cls === "string" && /(?:^|\s)!?(?:m|my|mb)-/.test(cls);
 
 const headingClass = (raw: UiPageHeaderProps): string =>
   cn(
-    "m-0 break-words [overflow-wrap:anywhere] font-semibold tracking-[-0.02em] text-ink",
+    "m-0 break-words font-semibold tracking-[-0.02em] text-ink",
     raw.compact && "m-0!",
     raw.titleStyle === "sans" ? SANS_HEADING : DEFAULT_HEADING,
     Boolean(raw.hideTitle && raw.titleControl) && "sr-only",
@@ -35,9 +47,11 @@ function LeadingControl({ raw }: { readonly raw: UiPageHeaderProps }): ReactElem
 }
 
 function HeadlineTitle({
+  context,
   raw,
   inlineBadge,
 }: {
+  readonly context: UiComponentContext;
   readonly raw: UiPageHeaderProps;
   readonly inlineBadge: boolean;
 }): ReactElement {
@@ -47,7 +61,7 @@ function HeadlineTitle({
     <div className={titleLayout(raw)}>
       <LeadingControl raw={raw} />
       <h1 id={raw.id} className={headlineHeadingClass(raw)}>
-        {raw.title}
+        {renderInlineText(context, raw.title)}
         {!control && badge ? (
           <>
             {"\u00a0"}
@@ -62,9 +76,11 @@ function HeadlineTitle({
 }
 
 function PageHeadline({
+  context,
   raw,
   inlineBadge,
 }: {
+  readonly context: UiComponentContext;
   readonly raw: UiPageHeaderProps;
   readonly inlineBadge: boolean;
 }): ReactElement {
@@ -78,7 +94,7 @@ function PageHeadline({
         raw.compact ? "!gap-1" : "gap-x-3 gap-y-2",
       )}
     >
-      <HeadlineTitle raw={raw} inlineBadge={inlineBadge} />
+      <HeadlineTitle context={context} raw={raw} inlineBadge={inlineBadge} />
       {raw.actions ? (
         <div
           className={cn(
@@ -113,13 +129,13 @@ function HeaderMeta({
 const sectionTitleClass = (raw: UiPageHeaderProps) =>
   cn(SECTION_HEADING, Boolean(raw.hideTitle && raw.titleControl) && "sr-only");
 
-function SectionHeader(raw: UiPageHeaderProps): ReactElement {
+function SectionHeader(context: UiComponentContext, raw: UiPageHeaderProps): ReactElement {
   return (
     <header className={cn("page-header-section flex flex-col gap-1", raw.className)}>
       <div className="page-headline flex flex-wrap items-center justify-between gap-2">
         <div className="page-heading flex min-w-0 flex-wrap items-center gap-2">
           <h2 id={raw.id} className={sectionTitleClass(raw)}>
-            {raw.title}
+            {renderInlineText(context, raw.title)}
           </h2>
           {raw.titleControl ? (raw.titleControl as ReactNode) : null}
           {raw.badge ? (
@@ -133,13 +149,15 @@ function SectionHeader(raw: UiPageHeaderProps): ReactElement {
       {raw.metadata ? (
         <div className="page-header-metadata flex flex-wrap items-center gap-2">{raw.metadata as ReactNode}</div>
       ) : null}
-      {raw.description ? <p className="m-0 text-body text-secondary">{raw.description}</p> : null}
+      {raw.description ? (
+        <p className="m-0 text-body text-secondary">{renderInlineText(context, raw.description)}</p>
+      ) : null}
       {raw.children ? (raw.children as ReactNode) : null}
     </header>
   );
 }
 
-function DefaultPageHeader(raw: UiPageHeaderProps): ReactElement {
+function DefaultPageHeader(context: UiComponentContext, raw: UiPageHeaderProps): ReactElement {
   const badgeAbove = raw.badgePosition === "above";
   const headerClass = cn(
     !hasMarginOverride(raw.className) && "mb-6",
@@ -151,21 +169,23 @@ function DefaultPageHeader(raw: UiPageHeaderProps): ReactElement {
     "header",
     { className: headerClass } as HTMLAttributes<HTMLElement>,
     <HeaderMeta raw={raw} badgeAbove={badgeAbove} />,
-    <PageHeadline raw={raw} inlineBadge={!badgeAbove} />,
+    <PageHeadline context={context} raw={raw} inlineBadge={!badgeAbove} />,
     raw.metadata ? (
       <div className="page-header-metadata flex flex-wrap items-center gap-2">{raw.metadata as ReactNode}</div>
     ) : null,
     raw.lead ? (
-      <div className="page-header-lead m-0 max-w-[var(--prose)] text-body leading-[1.6] text-ink [overflow-wrap:anywhere]">
+      <div className="page-header-lead m-0 max-w-[var(--prose)] break-words text-body leading-[1.6] text-ink">
         {raw.lead as ReactNode}
       </div>
     ) : null,
-    raw.description ? <p className="m-0 text-small text-secondary">{raw.description}</p> : null,
+    raw.description ? (
+      <p className="m-0 text-small text-secondary">{renderInlineText(context, raw.description)}</p>
+    ) : null,
     raw.children ? (raw.children as ReactNode) : null,
   );
 }
 
 export default function PageHeaderPlugin({ context, props }: UiReactComponentProps<UiPageHeaderProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiPageHeaderProps;
-  return raw.variant === "section" ? SectionHeader(raw) : DefaultPageHeader(raw);
+  return raw.variant === "section" ? SectionHeader(context, raw) : DefaultPageHeader(context, raw);
 }
