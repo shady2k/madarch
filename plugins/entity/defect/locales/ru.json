@@ -34,5 +34,11 @@
   "field-queue_position-purpose": "Позиция дефекта в очереди обработки.",
   "field-severity-purpose": "Критичность влияния дефекта.",
   "field-status-purpose": "Текущий статус исправления дефекта.",
-  "field-steps-purpose": "Шаги для воспроизведения дефекта."
+  "field-steps-purpose": "Шаги для воспроизведения дефекта.",
+  "value-open": "Открыт",
+  "value-active": "Активен",
+  "value-in-progress": "В работе",
+  "value-resolved": "Исправлен",
+  "value-closed": "Закрыт",
+  "value-rejected": "Отклонён"
 }

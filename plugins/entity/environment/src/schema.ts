@@ -29,8 +29,15 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    out: ["hostedOn", "hasHost", "runs", "ownedBy", "contains", "dependsOn"],
-    in: ["deployedTo", "hosts", "hasHost", "owns", "partOf", "describes", "documents", "contains"],
+    exact: [
+      {
+        relation: "hostedOn",
+        to: "host",
+        labels: { en: ["Hosted on", "Hosts"], ru: ["Размещено на", "Размещает"] },
+      },
+    ],
+    out: ["hostedOn", "runs", "ownedBy", "contains", "dependsOn"],
+    in: ["deployedTo", "owns", "partOf", "describes", "documents", "contains"],
     keyOnly: ["deployedTo"],
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

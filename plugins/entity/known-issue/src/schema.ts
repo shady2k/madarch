@@ -27,14 +27,28 @@ export const schema = {
       type: "text",
       nullable: true,
     },
+    status: {
+      type: "value-set-value",
+      values: ["draft", "active", "resolved", "retired"],
+      nullable: true,
+    },
   },
   key: ["name"],
   relations: {
+    exact: [
+      {
+        relation: "known-issue-scope",
+        to: "product",
+        labels: { en: ["Applies to", "Known issues"], ru: ["Относится к", "Известные проблемы"] },
+      },
+      {
+        relation: "known-issue-scope",
+        to: "software-system",
+        labels: { en: ["Applies to", "Known issues"], ru: ["Относится к", "Известные проблемы"] },
+      },
+    ],
     out: ["refines", "documents", "known-issue-scope", "has-statement"],
     in: ["refines", "documents"],
-    endpoints: {
-      "known-issue-scope": [["known-issue"], ["product", "software-system"]],
-    },
   },
   presentation: {
     version: "1.0.0",

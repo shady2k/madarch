@@ -37,6 +37,7 @@ export const schema = {
     },
     status: {
       type: "value-set-value",
+      values: ["open", "active", "in-progress", "resolved", "closed", "rejected"],
       nullable: true,
     },
     priority: {
@@ -105,7 +106,13 @@ export const schema = {
       { field: "actual", kind: "field" },
     ],
     requiredRelations: [
-      { relation: "affects", targets: ["product", "software-system"], count: 1, minCount: true, requiredFor: ["active"] },
+      {
+        relation: "affects",
+        targets: ["product", "software-system"],
+        count: 1,
+        minCount: true,
+        requiredFor: ["active"],
+      },
     ],
   },
 } as const;

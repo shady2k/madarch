@@ -238,6 +238,15 @@ const declaredSchemas = [...registrations.values()].flatMap(({ token }) => {
   return schema ? [schema] : [];
 });
 const indexedSchemas = [...declaredSchemas, TASK_TYPE_RULE];
+const migratedSchemas = new Map(
+  indexedSchemas
+    .filter(({ relations }) => relations.exact !== undefined)
+    .map(({ prefix, relations }) => [prefix, new Set<string>(relations.out)]),
+);
+const isRemovedFromMigrated = (from: string, type: string): boolean => {
+  const outgoing = migratedSchemas.get(from);
+  return outgoing !== undefined && !outgoing.has(type);
+};
 const exactRelationTypes = new Set(
   indexedSchemas.flatMap(({ relations }) => relations.exact?.map((edge) => edge.relation) ?? []),
 );
@@ -311,21 +320,26 @@ export function allowsWorkspaceEntityRelation(
   to: unknown,
   enabled: (id: string) => boolean,
 ): boolean {
+  if (typeof from === "string" && typeof type === "string" && isRemovedFromMigrated(from, type)) return false;
   if (!isExactRelationType(type)) return allowsLegacyRelation(type, from, to);
   if (typeof from !== "string" || typeof to !== "string") return false;
-  const outgoing = workspaceRelationIndex(enabled).outgoing.get(from);
-  if (outgoing?.some((edge) => edge.labels && edge.relation === type && edge.to === to)) return true;
-  if (
-    enabled(from) &&
-    enabled(to) &&
-    !exactSourcesByRelation.get(type)?.has(from) &&
-    legacySourcesByRelation.get(type)?.has(from) &&
-    (!legacyEndpointsBySource.get(from)?.has(type) ||
-      outgoing?.some((edge) => edge.relation === type && edge.to === to))
-  ) {
-    return allowsLegacyRelation(type, from, to);
-  }
-  return false;
+  return allowsIndexedRelation(type, from, to, enabled);
+}
+
+const allowsLegacySource = (type: string, from: string): boolean =>
+  !exactSourcesByRelation.get(type)?.has(from) && (legacySourcesByRelation.get(type)?.has(from) ?? false);
+
+const usesLegacyEndpoints = (type: string, from: string): boolean =>
+  legacyEndpointsBySource.get(from)?.has(type) ?? false;
+
+function allowsIndexedRelation(type: string, from: string, to: string, enabled: (id: string) => boolean): boolean {
+  const outgoing = workspaceRelationIndex(enabled).outgoing.get(from) ?? [];
+  const matches = (edge: { relation?: string | undefined; to: string }): boolean =>
+    edge.relation === type && edge.to === to;
+  if (outgoing.some((edge) => Boolean(edge.labels) && matches(edge))) return true;
+  if (!enabled(from) || !enabled(to) || !allowsLegacySource(type, from)) return false;
+  if (usesLegacyEndpoints(type, from) && !outgoing.some(matches)) return false;
+  return allowsLegacyRelation(type, from, to);
 }
 
 export function allowsEntityRelation(type: unknown, from: unknown, to: unknown): boolean {

@@ -10,8 +10,6 @@
   "rel-code.ci-workflow-repository:inverse": "Содержит процесс CI",
   "rel-defines:forward": "Определяет",
   "rel-defines:inverse": "Определяется",
-  "rel-hasPart:forward": "Содержит часть",
-  "rel-hasPart:inverse": "Является частью",
   "space": "Сущности",
   "title": "Процесс CI",
   "field-name-purpose": "Название рабочего процесса CI.",

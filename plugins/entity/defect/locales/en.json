@@ -34,5 +34,11 @@
   "field-queue_position-purpose": "Order position in the triage or fix queue.",
   "field-severity-purpose": "Impact level of the defect on users or systems.",
   "field-status-purpose": "Current resolution state of the defect.",
-  "field-steps-purpose": "Steps required to reproduce the defect."
+  "field-steps-purpose": "Steps required to reproduce the defect.",
+  "value-open": "Open",
+  "value-active": "Active",
+  "value-in-progress": "In progress",
+  "value-resolved": "Resolved",
+  "value-closed": "Closed",
+  "value-rejected": "Rejected"
 }

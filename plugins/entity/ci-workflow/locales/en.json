@@ -10,8 +10,6 @@
   "rel-code.ci-workflow-repository:inverse": "Contains CI workflow",
   "rel-defines:forward": "Defines",
   "rel-defines:inverse": "Defined by",
-  "rel-hasPart:forward": "Has part",
-  "rel-hasPart:inverse": "Part of",
   "space": "Entities",
   "title": "CI workflow",
   "field-name-purpose": "Name of the CI workflow.",

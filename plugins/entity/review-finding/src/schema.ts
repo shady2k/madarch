@@ -29,6 +29,7 @@ export const schema = {
     },
     status: {
       type: "value-set-value",
+      values: ["open", "active", "resolved", "dismissed"],
       nullable: true,
     },
     location: {
@@ -42,11 +43,30 @@ export const schema = {
   },
   key: ["title"],
   relations: {
+    exact: [
+      {
+        relation: "targets",
+        to: "pull-request",
+        labels: { en: ["Targets", "Has review finding"], ru: ["Относится к", "Имеет замечание"] },
+      },
+      {
+        relation: "targets",
+        to: "design-frame",
+        labels: { en: ["Targets", "Has review finding"], ru: ["Относится к", "Имеет замечание"] },
+      },
+      {
+        relation: "targets",
+        to: "screen",
+        labels: { en: ["Targets", "Has review finding"], ru: ["Относится к", "Имеет замечание"] },
+      },
+      {
+        relation: "targets",
+        to: "file",
+        labels: { en: ["Targets", "Has review finding"], ru: ["Относится к", "Имеет замечание"] },
+      },
+    ],
     out: ["targets", "documents", "refines", "has-statement"],
     in: ["documents", "refines"],
-    endpoints: {
-      targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
-    },
   },
   presentation: {
     version: "1.0.0",

@@ -42,10 +42,28 @@ export const schema = {
     target: "environment",
   },
   relations: {
+    exact: [
+      {
+        relation: "deployedTo",
+        to: "environment",
+        labels: { en: ["Deployed to", "Has deployment"], ru: ["Развёрнуто в", "Имеет развёртывание"] },
+      },
+      {
+        relation: "deploysRelease",
+        to: "release",
+        labels: {
+          en: ["Deploys release", "Release deployed by"],
+          ru: ["Развёртывает выпуск", "Развёртывание выпуска"],
+        },
+      },
+      {
+        relation: "deploysCommit",
+        to: "commit",
+        labels: { en: ["Deploys commit", "Commit deployed by"], ru: ["Развёртывает коммит", "Развёртывание коммита"] },
+      },
+    ],
     out: ["deployedTo", "authoredBy", "executedBy", "ownedBy", "partOf", "contains", "deploysRelease", "deploysCommit"],
     endpoints: {
-      deploysRelease: [["deployment"], ["release"]],
-      deploysCommit: [["deployment"], ["commit"]],
       authoredBy: [["deployment"], ["person"]],
     },
     in: ["authored", "owns", "executes", "partOf", "contains", "describes", "documents"],

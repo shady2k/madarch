@@ -38,12 +38,15 @@ export const schema = {
     requiredForFill: true,
   },
   relations: {
+    exact: [
+      {
+        relation: "ops.release-repository",
+        to: "repository",
+        labels: { en: ["Release in repository", "Has release"], ru: ["Выпуск в репозитории", "Содержит выпуск"] },
+      },
+    ],
     out: ["contains", "hasDistributionArtifact", "ops.release-repository"],
     in: ["deploysRelease", "contains"],
-    endpoints: {
-      deploysRelease: [["deployment"], ["release"]],
-      "ops.release-repository": [["release"], ["repository"]],
-    },
   },
   presentation: {
     version: "1.0.0",
@@ -51,8 +54,6 @@ export const schema = {
     bodyFields: [{ field: "notes", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "notes", kind: "field" },
-    ],
+    blocks: [{ field: "notes", kind: "field" }],
   },
 } as const;
