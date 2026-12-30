@@ -8,6 +8,7 @@ import type {
   UiDisclosureProps,
   UiObjectModel,
   UiPageHeaderProps,
+  UiRadioGroupProps,
 } from "../packages/contracts/ui/src/index.ts";
 import type { Edge, Node } from "../packages/entity-runtime/src/index.ts";
 import { details, type Access } from "../plugins/entity/statement/src/sources.ts";
@@ -24,6 +25,14 @@ const components: Record<string, (props: Record<string, unknown>) => ReactElemen
   "ui.button": (props) => ButtonPlugin({ context: makeContext() as never, props: props as unknown as UiButtonProps }),
   "ui.badge": (props) => createElement("span", { "data-badge": str(props.variant) }, props.children as ReactNode),
   "ui.alert": (props) => createElement("div", { "data-alert": str(props.variant) }, props.children as ReactNode),
+  "ui.radio-group": (props) => {
+    const options = (props.options as UiRadioGroupProps["options"] | undefined) ?? [];
+    return createElement(
+      "div",
+      { role: "radiogroup", "data-value": str(props.value) },
+      options.map((opt) => createElement("label", { key: opt.value, "data-radio-value": opt.value }, opt.label)),
+    );
+  },
 };
 
 const quoteOps = [
@@ -255,5 +264,72 @@ test("FragmentInspector renders quote source in EN with localized labels and no 
     expect(html).toContain("Open quote");
     expect(html).toContain("#object/doc.quote/quote-1");
     expect(html).not.toContain("Confirm");
+  });
+});
+
+const MIXED_DIGEST = "b".repeat(64);
+const mixedGrounds = [
+  {
+    toId: "quote-1",
+    resolvedKind: "quote",
+    resolvedEvidence: { text: QUOTE_TEXT, author: "Александр", reportedBy: "madarch-product-agent" },
+    approvalBinding: { sourceId: "quote-1", sourceLocator: "quote:quote-1", sourceDigest: QUOTE_DIGEST },
+  },
+  {
+    toId: "doc-1",
+    resolvedKind: "file",
+    resolvedEvidence: { path: "docs/spec.md", lineStart: 10, lineEnd: 12, commitSha: "abc1234" },
+    approvalBinding: { sourceId: "doc-1", sourceLocator: "file:repo|docs/spec.md|abc1234|10-12", sourceDigest: MIXED_DIGEST },
+  },
+  {
+    toId: "ext-1",
+    resolvedKind: "external",
+    resolvedEvidence: { url: "https://example.com/spec", quote: "excerpt" },
+    approvalBinding: { sourceId: "ext-1", sourceLocator: "external:https://example.com/spec", sourceDigest: MIXED_DIGEST },
+  },
+];
+
+function mixedModel(): UiObjectModel {
+  return {
+    ...quoteModel(),
+    fragmentStatements: [
+      {
+        statement: {
+          id: "stmt-mix",
+          version: 2,
+          fragmentField: "statement",
+          fragmentId: "statement",
+          fragmentDigest: MIXED_DIGEST,
+          acceptance: "proposed",
+          freshness: "fresh",
+        },
+        grounds: mixedGrounds,
+      },
+    ],
+  } as unknown as UiObjectModel;
+}
+
+test("FragmentInspector places one approval control below the list for quote + two approvable sources", () => {
+  withLocale("ru", () => {
+    const html = renderToStaticMarkup(
+      createElement(FragmentInspector, {
+        context: makeContext(),
+        model: mixedModel(),
+        address: { field: "statement", fragmentId: "statement", label: "Основание" },
+        onBack: () => {},
+      }),
+    );
+    const listEnd = html.indexOf("</ul>");
+    const actionsStart = html.indexOf('data-region="fragment-actions"');
+    expect(listEnd).toBeGreaterThan(-1);
+    expect(actionsStart).toBeGreaterThan(listEnd);
+    const listHtml = html.slice(0, listEnd);
+    const actionsHtml = html.slice(actionsStart);
+    expect(listHtml).not.toContain("Подтвердить");
+    expect(actionsHtml.match(/Подтвердить/g)?.length).toBe(1);
+    expect(actionsHtml).toContain('role="radiogroup"');
+    expect(actionsHtml).toContain("docs/spec.md:10–12");
+    expect(actionsHtml).toContain("https://example.com/spec");
+    expect(actionsHtml).not.toContain("quote-1");
   });
 });

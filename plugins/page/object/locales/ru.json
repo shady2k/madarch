@@ -105,6 +105,7 @@
   "fragment-approve": "Подтвердить",
   "fragment-approve-failed": "Не удалось подтвердить фрагмент.",
   "fragment-approve-forbidden": "Подтверждать может только человек в интерактивной сессии.",
+  "fragment-approve-source": "Основание для подтверждения",
   "fragment-quote-heading": "Цитата · Дословно",
   "fragment-quote-reported-by": "Передал агент {{agent}}",
   "fragment-open-quote": "Открыть цитату",

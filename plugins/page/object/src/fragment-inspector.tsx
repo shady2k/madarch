@@ -10,6 +10,7 @@ import {
   type UiDisclosureProps,
   type UiObjectModel,
   type UiPageHeaderProps,
+  type UiRadioGroupProps,
 } from "@madarch/contract-ui";
 import { readableRelationTarget } from "./relations.ts";
 import { t } from "./messages.ts";
@@ -548,20 +549,17 @@ function FragmentEvidence({
   sources,
   label = t("fragment-evidence"),
   collapsible = true,
-  renderSourceAction,
 }: {
   readonly context: UiComponentContext;
   readonly sources: readonly FragmentSource[];
   readonly label?: string;
   readonly collapsible?: boolean;
-  readonly renderSourceAction?: ((source: FragmentSource) => ReactElement | null) | undefined;
 }) {
   const body = sources.length ? (
     <ul>
       {sources.map((source) => (
         <li key={JSON.stringify(source)} className="flex flex-col items-start gap-1">
           <SourceLink context={context} source={source} />
-          {renderSourceAction?.(source)}
         </li>
       ))}
     </ul>
@@ -808,30 +806,66 @@ function canApproveStatus(
   );
 }
 
+interface ApprovableOption {
+  readonly key: string;
+  readonly label: string;
+  readonly payload: ExpectedApprovalPayload;
+}
+
+function collectApprovableOptions(
+  ownerRef: UiObjectModel["ref"],
+  statement: Record<string, unknown> | undefined,
+  sources: readonly FragmentSource[],
+): ApprovableOption[] {
+  if (!statement) return [];
+  return sources.flatMap((src) => {
+    if (src.resolvedKind === "quote") return [];
+    const payload = buildExpectedApproval(ownerRef, statement, src);
+    if (!payload) return [];
+    return [{ key: `${payload.sourceId}:${payload.sourceLocator}`, label: src.label, payload }];
+  });
+}
+
+function selectRadioGroup(context: UiComponentContext, count: number) {
+  if (count <= 1 || context.hasReactComponent?.("ui.radio-group") === false) return undefined;
+  return context.component<UiRadioGroupProps>("ui.radio-group");
+}
+
 function ApprovalControl({
   context,
   status,
   statement,
-  expectedApprovals,
+  options,
   onChanged,
 }: {
   readonly context: UiComponentContext;
   readonly status: VerificationStatus;
   readonly statement?: Record<string, unknown> | undefined;
-  readonly expectedApprovals: readonly ExpectedApprovalPayload[];
+  readonly options: readonly ApprovableOption[];
   readonly onChanged?: (() => void) | undefined;
 }) {
-  if (!canApproveStatus(context, status, statement) || expectedApprovals.length !== 1) return null;
-  const pair = expectedApprovals[0];
-  if (!pair || typeof statement?.id !== "string" || typeof statement.version !== "number") return null;
+  const [selectedKey, setSelectedKey] = useState<string>(options[0]?.key ?? "");
+  const active = options.find((opt) => opt.key === selectedKey) ?? options[0];
+  if (!active || !canApproveStatus(context, status, statement) || !statement) return null;
+  const RadioGroup = selectRadioGroup(context, options.length);
   return (
-    <ApproveButton
-      context={context}
-      stmtId={statement.id}
-      version={statement.version}
-      expectedApproval={pair}
-      onChanged={onChanged}
-    />
+    <div className="flex flex-col items-start gap-2" data-region="fragment-actions">
+      {RadioGroup ? (
+        <RadioGroup
+          aria-label={t("fragment-approve-source")}
+          value={active.key}
+          onValueChange={setSelectedKey}
+          options={options.map((opt) => ({ value: opt.key, label: opt.label }))}
+        />
+      ) : null}
+      <ApproveButton
+        context={context}
+        stmtId={String(statement.id)}
+        version={Number(statement.version)}
+        expectedApproval={active.payload}
+        onChanged={onChanged}
+      />
+    </div>
   );
 }
 
@@ -857,41 +891,6 @@ type FragmentInspectorProps = {
   readonly onBack: () => void;
   readonly onChanged?: (() => void) | undefined;
 };
-
-function collectExpectedApprovals(
-  ownerRef: UiObjectModel["ref"],
-  statement: Record<string, unknown> | undefined,
-  sources: readonly FragmentSource[],
-): ExpectedApprovalPayload[] {
-  if (!statement) return [];
-  return sources.flatMap((src) => {
-    if (src.resolvedKind === "quote") return [];
-    const pair = buildExpectedApproval(ownerRef, statement, src);
-    return pair ? [pair] : [];
-  });
-}
-
-function sourceApproveRenderer(
-  context: UiComponentContext,
-  ownerRef: UiObjectModel["ref"],
-  statement: Record<string, unknown> | undefined,
-  onChanged?: () => void,
-) {
-  return (source: FragmentSource) => {
-    if (source.resolvedKind === "quote") return null;
-    if (!statement || typeof statement.id !== "string" || typeof statement.version !== "number") return null;
-    const pair = buildExpectedApproval(ownerRef, statement, source);
-    return pair ? (
-      <ApproveButton
-        context={context}
-        stmtId={statement.id}
-        version={statement.version}
-        expectedApproval={pair}
-        onChanged={onChanged}
-      />
-    ) : null;
-  };
-}
 
 function useMobileInspectorFocus(address: FragmentAddress) {
   const backButton = useRef<HTMLButtonElement>(null);
@@ -944,7 +943,7 @@ function resolveEffectiveAddress(rows: readonly unknown[], address: FragmentAddr
   return address;
 }
 
-function inspectorState(context: UiComponentContext, model: UiObjectModel, address: FragmentAddress) {
+function inspectorState(model: UiObjectModel, address: FragmentAddress) {
   const rows = model.fragmentStatements ?? [];
   const effectiveAddr = resolveEffectiveAddress(rows, address);
   const statementSources = fragmentSources(rows, effectiveAddr);
@@ -953,9 +952,8 @@ function inspectorState(context: UiComponentContext, model: UiObjectModel, addre
   const { status, statement } = effectiveAddr
     ? verificationStatus(rows, model.ref, effectiveAddr, statementSources)
     : { status: (statementSources.length ? "grounded" : "ungrounded") as VerificationStatus, statement: undefined };
-  const expectedApprovals = collectExpectedApprovals(model.ref, statement, statementSources);
-  const multiApprove = canApproveStatus(context, status, statement) && expectedApprovals.length > 1;
-  return { sources, status, statement, expectedApprovals, multiApprove };
+  const approvableOptions = collectApprovableOptions(model.ref, statement, statementSources);
+  return { sources, status, statement, approvableOptions };
 }
 
 export function FragmentInspector({
@@ -968,8 +966,7 @@ export function FragmentInspector({
   const Button = context.component<UiButtonProps>("ui.button");
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const backButton = useMobileInspectorFocus(address);
-  const { sources, status, statement, expectedApprovals, multiApprove } = inspectorState(context, model, address);
-  const renderAction = multiApprove ? sourceApproveRenderer(context, model.ref, statement, onChanged) : undefined;
+  const { sources, status, statement, approvableOptions } = inspectorState(model, address);
   return (
     <section data-region="fragment-inspector" className="flex flex-col gap-3">
       <Button ref={backButton} variant="ghost" onClick={onBack}>
@@ -978,16 +975,16 @@ export function FragmentInspector({
       <Header variant="section" title={inspectorHeading(address)} />
       <div className="flex flex-col items-start gap-2" data-verification-status={status}>
         <StatusBadge context={context} status={status} />
-        <ApprovalControl
-          context={context}
-          status={status}
-          statement={statement}
-          expectedApprovals={expectedApprovals}
-          onChanged={onChanged}
-        />
       </div>
       <FragmentText context={context} text={address.text} />
-      <FragmentEvidence context={context} sources={sources} collapsible={false} renderSourceAction={renderAction} />
+      <FragmentEvidence context={context} sources={sources} collapsible={false} />
+      <ApprovalControl
+        context={context}
+        status={status}
+        statement={statement}
+        options={approvableOptions}
+        onChanged={onChanged}
+      />
       <FragmentReferences context={context} model={model} address={address} />
     </section>
   );
