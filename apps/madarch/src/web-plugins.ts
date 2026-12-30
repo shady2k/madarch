@@ -298,6 +298,7 @@ const UI_IDS = new Map<string, string>([
   [chartsRendererUi.name, "renderer-charts"],
   [likec4Ui.name, "likec4"],
   [mermaidUi.name, "mermaid"],
+  [archifyUi.name, "archify"],
   ...[
     buttonUi,
     badgeUi,
