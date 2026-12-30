@@ -30,6 +30,14 @@ function resolveTrigger(raw: UiDropdownMenuProps) {
   return { accessible, triggerLabel, text: raw.labelled ? accessible : triggerLabel || raw.label };
 }
 
+function triggerClass(raw: UiDropdownMenuProps): string {
+  return cn(
+    "ui-dropdown-menu-trigger max-w-full min-w-0 justify-between gap-2 whitespace-nowrap text-left",
+    raw.compact ? "h-6 w-fit" : "h-[var(--control-page)] w-full",
+    raw.className ?? (raw.compact ? "" : "sm:w-48"),
+  );
+}
+
 function renderFallbackTrigger(context: UiComponentContext, raw: UiDropdownMenuProps, testId?: string): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
@@ -41,10 +49,7 @@ function renderFallbackTrigger(context: UiComponentContext, raw: UiDropdownMenuP
       size="default"
       disabled={disabled}
       disabledReason={raw.disabledReason ?? ""}
-      className={cn(
-        "ui-dropdown-menu-trigger h-[var(--control-page)] w-full max-w-full min-w-0 justify-between gap-2 whitespace-nowrap text-left",
-        raw.className ?? "sm:w-48",
-      )}
+      className={triggerClass(raw)}
       aria-label={raw["aria-label"] ?? meta.accessible}
       title={raw.title ?? meta.accessible}
       {...triggerA11yProps(raw)}

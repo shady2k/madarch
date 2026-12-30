@@ -180,6 +180,89 @@ test("card header exposes compact copy control for a non-title key field", () =>
   expect(html).toContain("Copy Identifier");
 });
 
+test("card header shows visible short entity id when keyField equals titleField", () => {
+  const shortModel = {
+    ref: { entityKind: "core.role", id: "role-owner" },
+    schema: {
+      keyFields: ["name"],
+      titleField: "name",
+      fieldRules: { name: { type: "text" } },
+    },
+    properties: { name: "Владелец пространства" },
+    title: "Владелец пространства",
+  } as unknown as UiObjectModel;
+  const shortHtml = renderToStaticMarkup(
+    createElement(
+      "div",
+      null,
+      HeaderKeyControl({
+        context: stubContext(),
+        model: shortModel,
+        binding: { owner: "role", collection: { label: "Роли", locales: {} } } as never,
+      }),
+    ),
+  );
+  expect(shortHtml).toContain('data-copy-key="role-owner"');
+  expect(shortHtml).toContain('data-copy="role-owner"');
+  expect(shortHtml).toContain('data-testid="copy-key-role-owner"');
+  expect(shortHtml).toContain("Copy ID");
+});
+
+test("card header truncates long entity id while copying the full value", () => {
+  const longId = "01941234-5678-7abc-def0-123456789abc";
+  const longModel = {
+    ref: { entityKind: "code.file", id: longId },
+    schema: {
+      keyFields: ["path"],
+      titleField: "path",
+      fieldRules: { path: { type: "text" } },
+    },
+    properties: { path: "plugins/page/object/src/key-copy.tsx" },
+    title: "plugins/page/object/src/key-copy.tsx",
+  } as unknown as UiObjectModel;
+  const longHtml = renderToStaticMarkup(
+    createElement(
+      "div",
+      null,
+      HeaderKeyControl({
+        context: stubContext(),
+        model: longModel,
+        binding: { owner: "file", collection: { label: "Файлы", locales: {} } } as never,
+      }),
+    ),
+  );
+  expect(longHtml).toContain('data-copy-key="01941234-567…"');
+  expect(longHtml).toContain(`data-copy="${longId}"`);
+  expect(longHtml).toContain(`data-testid="copy-key-${longId}"`);
+  expect(longHtml).toContain("Copy ID");
+});
+
+test("card header shows visible entity id when entity has no keyFields", () => {
+  const model = {
+    ref: { entityKind: "core.role", id: "role-admin" },
+    schema: {
+      titleField: "name",
+      fieldRules: { name: { type: "text" } },
+    },
+    properties: {},
+    title: "Администратор",
+  } as unknown as UiObjectModel;
+  const html = renderToStaticMarkup(
+    createElement(
+      "div",
+      null,
+      HeaderKeyControl({
+        context: stubContext(),
+        model,
+        binding: { owner: "role", collection: { label: "Роли", locales: {} } } as never,
+      }),
+    ),
+  );
+  expect(html).toContain('data-copy-key="role-admin"');
+  expect(html).toContain('data-copy="role-admin"');
+  expect(html).toContain('data-testid="copy-key-role-admin"');
+});
+
 test("property list avoids duplicating a non-technical key copy control", () => {
   const model = {
     schema: {

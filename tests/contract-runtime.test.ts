@@ -134,6 +134,7 @@ function operationProvider(
           {
             name: "example.write",
             description: "Write example",
+            locales: { en: { title: "Write example" }, ru: { title: "Запись примера" } },
             permission: "example.write",
             mode: "write",
             inputSchema,

@@ -79,15 +79,10 @@ async function expectFits(page: CdpPage, width: number, rootSelector = ".ui-onbo
 }
 
 async function selectLocalFolder(page: CdpPage): Promise<void> {
-  await page.evalJs(`document.querySelector(${JSON.stringify(SOURCE_TRIGGER)}).focus()`);
-  await page.pressKey("Enter");
-  await page.waitFor(`Boolean(document.querySelector("[role='menu'] [role='menuitemradio']"))`);
-  await page.evalJs(
-    `([...document.querySelectorAll("[role='menu'] [role='menuitemradio']")].find((node) => /Локальная папка/.test(node.textContent || ""))).click()`,
-  );
-  await page.waitFor(
-    `document.querySelector(${JSON.stringify(SOURCE_TRIGGER)})?.getAttribute("aria-label")?.includes("Локальная папка") === true`,
-  );
+  const option = `[...document.querySelectorAll(${JSON.stringify(`${SOURCE_TRIGGER} [role="radio"]`)})].find((item) => item.textContent.trim() === "Локальная папка")`;
+  await page.waitFor(`Boolean(${option})`);
+  await page.evalJs(`(${option}).click()`);
+  await page.waitFor(`(${option})?.getAttribute("aria-checked") === "true"`);
 }
 
 async function submitSource(page: CdpPage, selector: string): Promise<void> {
