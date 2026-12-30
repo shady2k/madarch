@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import {
   hashHref,
+  loadQueryHrefs,
   readerRole,
   record,
   resolveRole,
@@ -152,20 +153,56 @@ function ActivityCollection({
     />
   );
 }
-function WorkActivity({ context, data }: Pick<Props, "context" | "data">) {
+function firstWorkLink(config: HomeConfig, context: UiComponentContext) {
+  for (const sec of config.sections) {
+    for (const item of sec.items) {
+      if (item.kind === "link" && has(context, item.operation)) return item;
+    }
+  }
+  return undefined;
+}
+function useWorkActionHref(
+  context: UiComponentContext,
+  operation: string | undefined,
+  enabled: boolean,
+): string | undefined {
+  const [href, setHref] = useState<string | undefined>();
+  useEffect(() => {
+    if (!enabled || !operation) return;
+    const ctrl = new AbortController();
+    const signal = AbortSignal.any([context.signal, ctrl.signal]);
+    void loadQueryHrefs(context.operations, context.invoke, signal)
+      .then((map) => {
+        if (!signal.aborted) setHref(map.get(operation));
+      })
+      .catch(() => undefined);
+    return () => {
+      ctrl.abort();
+    };
+  }, [context, operation, enabled]);
+  return href;
+}
+function WorkActivity({ context, config, data }: Pick<Props, "context" | "config" | "data">) {
+  const items = data.sections.filter((s) => s.hasLinks).flatMap(combinedItems);
+  const link = firstWorkLink(config, context);
+  const queryHref = useWorkActionHref(context, link?.operation, items.length === 0);
   const catalogHref = context.pages?.find((page) => page.pageId === "catalog")?.href ?? hashHref("catalog");
+  const action =
+    queryHref && link
+      ? { label: tKey(link.labelKey), href: queryHref }
+      : { label: t("start-catalog"), href: catalogHref };
   return (
     <ActivityCollection
       context={context}
       title={t("work")}
-      items={data.sections.filter((s) => s.hasLinks).flatMap(combinedItems)}
+      items={items}
       emptyDescription={t("empty-work-description")}
-      emptyAction={{ label: t("start-catalog"), href: catalogHref }}
+      emptyAction={action}
     />
   );
 }
 function Activity({ context, config, data, changes }: Props & { readonly changes: boolean }) {
-  if (!changes) return <WorkActivity context={context} data={data} />;
+  if (!changes) return <WorkActivity context={context} config={config} data={data} />;
   const items = bodySections(data.sections)
     .flatMap((s) => s.cards.flatMap((c) => c.items))
     .filter((i) => i.date)

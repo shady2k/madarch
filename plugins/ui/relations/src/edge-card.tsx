@@ -25,19 +25,16 @@ export interface EdgeGroup {
 }
 
 export function groupEdgesByType(edges: readonly EdgeRecord[]): readonly EdgeGroup[] {
-  const groups = new Map<string, { seen: Set<string>; items: EdgeRecord[] }>();
+  const groups = new Map<string, EdgeRecord[]>();
   for (const edge of edges) {
     let bucket = groups.get(edge.relationType);
     if (!bucket) {
-      bucket = { seen: new Set(), items: [] };
+      bucket = [];
       groups.set(edge.relationType, bucket);
     }
-    const dedupeKey = `${edge.targetId}\0${edge.note ?? ""}\0${edge.evidence ?? ""}`;
-    if (bucket.seen.has(dedupeKey)) continue;
-    bucket.seen.add(dedupeKey);
-    bucket.items.push(edge);
+    bucket.push(edge);
   }
-  return [...groups.entries()].map(([relationType, { items }]) => ({ relationType, edges: items }));
+  return [...groups.entries()].map(([relationType, items]) => ({ relationType, edges: items }));
 }
 
 interface CardProps {

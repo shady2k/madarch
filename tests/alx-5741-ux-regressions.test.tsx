@@ -282,38 +282,59 @@ void test("AroundRelations disambiguates duplicate collection labels with relati
   }
 });
 
-void test("groupEdgesByType deduplicates identical edges while preserving distinct notes", () => {
+void test("groupEdgesByType preserves distinct edge IDs for editable unlink lists", () => {
   const groups = groupEdgesByType([
     { id: "e1", relationType: "contains", targetId: "dir-1" },
     { id: "e2", relationType: "contains", targetId: "dir-1" },
     { id: "e3", relationType: "contains", targetId: "dir-1", note: "Primary" },
   ]);
   assert.equal(groups.length, 1);
-  assert.equal(groups[0]?.edges.length, 2);
+  assert.deepEqual(
+    groups[0]?.edges.map((e) => e.id),
+    ["e1", "e2", "e3"],
+  );
 });
 
-void test("HomeView Work tab updates main header and shows empty-state action when tracker is empty", async () => {
+const HOME_WORK_OPS: UiComponentContext["operations"] = [
+  { name: "graph.counts", owner: "graph", description: "Counts" },
+  {
+    name: "data-query.list",
+    owner: "data-query",
+    description: "Queries",
+    entityKind: "view.query",
+    objectRole: "rows",
+    collection: { space: "System", label: "Queries", columns: ["title"] },
+  },
+  {
+    name: "task.list",
+    owner: "task",
+    description: "Tasks",
+    entityKind: "work.task",
+    collection: { space: "Work", label: "Tasks", columns: ["title"] },
+  },
+];
+
+void test("HomeView Work tab updates main header and links directly to configured work query when empty", async () => {
   const prev = location.hash;
   location.hash = "#page/home?tab=work";
   const ctx = makeCtx({
-    operations: [
-      { name: "graph.counts", owner: "graph", description: "Counts" },
-      {
-        name: "task.list",
-        owner: "task",
-        description: "Tasks",
-        entityKind: "work.task",
-        collection: { space: "Work", label: "Tasks", columns: ["title"] },
-      },
-    ],
+    operations: HOME_WORK_OPS,
     pages: [{ pageId: "catalog", href: "#catalog", page: { id: "catalog", title: "Catalog", nodes: [] } }],
-    invoke: (name) => Promise.resolve(name === "graph.counts" ? { "task.list": 0 } : { items: [] }),
+    invoke: (name) => {
+      if (name === "graph.counts") return Promise.resolve({ "task.list": 0 });
+      if (name === "data-query.list") {
+        return Promise.resolve({ items: [{ id: "q-tasks", sourceOperation: "task.list" }] });
+      }
+      return Promise.resolve({ items: [] });
+    },
   });
   const el = await mountInBody(Home, { ...ctx, props: PRODUCT_MANAGEMENT_PRESET.views.home });
   try {
     assert.equal(el.querySelector("h1")?.textContent.trim(), "Work");
     assert.ok(el.textContent.includes("Create your first task"));
-    assert.ok(el.querySelector<HTMLAnchorElement>('[role="tabpanel"] a[href="#catalog"]'));
+    const link = el.querySelector<HTMLAnchorElement>('[role="tabpanel"] a[href="#object/view.query/q-tasks"]');
+    assert.ok(link, "empty Work tab should link directly to the configured tasks query view");
+    assert.equal(link.textContent.trim(), "Tasks");
   } finally {
     el.remove();
     location.hash = prev;
