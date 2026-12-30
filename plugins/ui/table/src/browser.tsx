@@ -2,7 +2,14 @@ import { recordTitle } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import { CopyableKeyCell, TableHeaderRow } from "./table-cells.tsx";
 import { cellVisibility, readConfig, recordId, type TablePresentation, type TableRowActions } from "./table-config.ts";
-import { MobileRecordList, RecordOpenButton, renderBadgeOrText, RowActions, RowSwitch } from "./table-views.tsx";
+import {
+  MobileRecordList,
+  RecordOpenButton,
+  renderBadgeOrText,
+  renderInlineText,
+  RowActions,
+  RowSwitch,
+} from "./table-views.tsx";
 import { Fragment, useMemo, useSyncExternalStore, type ReactElement } from "react";
 import {
   cn,
@@ -61,12 +68,13 @@ function PrimaryCell(
   p: CellProps & { readonly id: string; readonly op: string; readonly label: string },
 ): ReactElement {
   const href = objectHrefForOperation(p.context.operations, p.op, p.id);
+  const label = renderInlineText(p.context, p.label);
   const link = href ? (
     <a href={href} className="break-words text-ink underline-offset-2 hover:underline">
-      {p.label}
+      {label}
     </a>
   ) : (
-    <span className="break-words text-ink">{p.label}</span>
+    <span className="break-words text-ink">{label}</span>
   );
   if (!p.onInspect || !p.singleColumn) return link;
   const Button = p.context.component<UiButtonProps>("ui.button");
@@ -109,6 +117,7 @@ function renderControlTitleEl(
   label: string,
   controls: UiCollectionRowControls,
 ): ReactElement {
+  const content = renderInlineText(context, label);
   if (controls.onOpen) {
     const Button = context.component<UiButtonProps>("ui.button");
     return (
@@ -119,7 +128,7 @@ function renderControlTitleEl(
         className="justify-start text-left font-semibold text-ink hover:underline"
         onClick={controls.onOpen}
       >
-        {label}
+        {content}
       </Button>
     );
   }
@@ -132,11 +141,11 @@ function renderControlTitleEl(
         size="content"
         className="justify-start text-left font-semibold text-ink hover:underline"
       >
-        {label}
+        {content}
       </Button>
     );
   }
-  return <span className="break-words font-medium text-ink">{label}</span>;
+  return <span className="break-words font-medium text-ink">{content}</span>;
 }
 
 function ControlTitle(p: {
@@ -150,7 +159,9 @@ function ControlTitle(p: {
       {controls.toggle ? <RowSwitch context={context} toggle={controls.toggle} /> : null}
       <div className="min-w-0 flex-1">
         {renderControlTitleEl(context, label, controls)}
-        {controls.subtitle ? <div className="break-words text-meta text-secondary">{controls.subtitle}</div> : null}
+        {controls.subtitle ? (
+          <div className="break-words text-meta text-secondary">{renderInlineText(context, controls.subtitle)}</div>
+        ) : null}
       </div>
     </div>
   );

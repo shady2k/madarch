@@ -140,3 +140,26 @@ test("dependency view defaults to list on mobile and shows empty state", () => {
   const emptyHost = mount({ nodes: [], defaultView: "responsive" });
   expect(emptyHost.querySelector("[data-testid='dependency-view']")?.textContent).toContain("No dependencies.");
 });
+
+test("dependency view wraps titles by word instead of overflow-wrap:anywhere", () => {
+  stubMobile(false);
+  const firstNode = nodes[0];
+  if (!firstNode) throw new Error("expected sample node");
+  const ruNodes: UiDependencyViewProps["nodes"] = [
+    {
+      ...firstNode,
+      id: "adr",
+      title: "Архитектурные решения",
+      pluginName: "entity.adr",
+      dependsOn: ["graph"],
+    },
+  ];
+  const host = mount({ nodes: ruNodes, defaultView: "responsive" });
+  const titleEl = [...host.querySelectorAll("span")].find((el) => el.textContent === "Архитектурные решения");
+  expect(titleEl).toBeDefined();
+  expect(titleEl?.className).toContain("break-words");
+  expect(titleEl?.className).not.toContain("overflow-wrap:anywhere");
+  for (const el of host.querySelectorAll("[data-node-id] *")) {
+    expect(el.className).not.toContain("overflow-wrap:anywhere");
+  }
+});

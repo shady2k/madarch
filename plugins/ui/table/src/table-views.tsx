@@ -1,5 +1,5 @@
 import { recordTitle } from "@madarch/contract-i18n";
-import { Fragment, useId, type MouseEvent, type ReactElement } from "react";
+import { Fragment, useId, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import {
   cn,
   objectHrefForOperation,
@@ -9,6 +9,7 @@ import {
   type UiButtonProps,
   type UiCollectionRowControls,
   type UiComponentContext,
+  type UiInlineContentProps,
   type UiRowAction,
   type UiRowToggle,
 } from "@madarch/contract-ui";
@@ -21,6 +22,12 @@ import {
   type TablePresentation,
   type TableRowActions,
 } from "./table-config.ts";
+
+export function renderInlineText(context: UiComponentContext, value: string): ReactNode {
+  if (!context.hasReactComponent?.("ui.inline-content")) return value;
+  const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
+  return <InlineContent source={value} className="[font-size:inherit] [line-height:inherit] [color:inherit]" />;
+}
 
 export function RecordOpenButton(p: {
   readonly context: UiComponentContext;
@@ -40,7 +47,7 @@ export function RecordOpenButton(p: {
         p.onOpen(p.id);
       }}
     >
-      {p.label || p.id}
+      {renderInlineText(p.context, p.label || p.id)}
     </Button>
   );
 }
@@ -199,8 +206,7 @@ const rowKey = (row: Record<string, unknown>, idField: string | undefined, idx: 
 };
 const rowLabel = (row: Record<string, unknown>, primary: string, id: unknown) =>
   recordTitle("ui.table", text(row[primary]), id);
-const mobileTitleCls =
-  "min-w-0 flex-1 break-words [overflow-wrap:anywhere] text-body font-medium leading-[1.3] text-ink";
+const mobileTitleCls = "min-w-0 flex-1 break-words text-body font-medium leading-[1.3] text-ink";
 
 function mobileTitleHref(
   p: MobileRowProps,
@@ -216,7 +222,8 @@ function MobileTitleLink(p: {
   readonly href: string | undefined;
   readonly title: string;
 }): ReactElement {
-  if (!p.href) return <span className={mobileTitleCls}>{p.title}</span>;
+  const label = renderInlineText(p.context, p.title);
+  if (!p.href) return <span className={mobileTitleCls}>{label}</span>;
   const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <Button
@@ -225,7 +232,7 @@ function MobileTitleLink(p: {
       size="content"
       className={`${mobileTitleCls} justify-start text-left hover:underline`}
     >
-      {p.title}
+      {label}
     </Button>
   );
 }
@@ -245,7 +252,7 @@ function MobileTitle(
         className={`${mobileTitleCls} justify-start text-left`}
         onClick={p.controls.onOpen}
       >
-        {title}
+        {renderInlineText(p.context, title)}
       </Button>
     );
   }
@@ -341,8 +348,14 @@ function MobileRowMeta(p: MobileRowProps & { readonly secondary: readonly string
   );
 }
 
-function MobileSubtitle({ text }: { readonly text?: string }): ReactElement | null {
-  return text ? <p className="m-0 break-words text-meta text-secondary">{text}</p> : null;
+function MobileSubtitle({
+  context,
+  text,
+}: {
+  readonly context: UiComponentContext;
+  readonly text?: string;
+}): ReactElement | null {
+  return text ? <p className="m-0 break-words text-meta text-secondary">{renderInlineText(context, text)}</p> : null;
 }
 
 const mobilePrimary = (p: MobileRowProps): string => p.presentation.titleField ?? p.columns[0] ?? p.idField ?? "id";
@@ -358,7 +371,7 @@ function MobileRowBody(p: MobileRowProps & { readonly controls?: UiCollectionRow
   return (
     <>
       <MobileRowTop {...p} primary={primary} showInspect={!secondary.length && !actions.length} controls={p.controls} />
-      <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
+      <MobileSubtitle context={p.context} {...(subtitle ? { text: subtitle } : {})} />
       <MobileRowMeta {...p} secondary={secondary} />
       <RowActions context={p.context} actions={actions} />
     </>

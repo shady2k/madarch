@@ -67,7 +67,7 @@ function NodeSummary({
   const Badge = context.component<UiBadgeProps>("ui.badge");
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-      <span className="min-w-0 text-body font-medium text-ink [overflow-wrap:anywhere]">{node.title}</span>
+      <span className="min-w-0 break-words text-body font-medium text-ink">{node.title}</span>
       <NodeBadge context={context} node={node} />
       <Badge variant="outline">{REASON_LABELS[node.reason]()}</Badge>
     </div>
@@ -78,9 +78,9 @@ function NodeDetails({ node }: { readonly node: UiDependencyNode }): ReactElemen
   const details = [node.pluginName, node.kind, node.unit, node.summary, node.error, node.skipReason].filter(Boolean);
   return (
     <div className="flex min-w-0 flex-col gap-0.5 text-small text-secondary">
-      <span className="[overflow-wrap:anywhere]">{details.join(" · ")}</span>
+      <span className="break-words">{details.join(" · ")}</span>
       {node.dependsOn.length > 0 ? (
-        <span className="[overflow-wrap:anywhere]">{t("depends-on", { ids: node.dependsOn.join(", ") })}</span>
+        <span className="break-words">{t("depends-on", { ids: node.dependsOn.join(", ") })}</span>
       ) : null}
     </div>
   );

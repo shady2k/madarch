@@ -88,7 +88,8 @@ function assertMode(host: Element, mode: "actual" | "fit", readout: string, pres
   assert.equal(fitBtn.getAttribute("aria-pressed"), String(pressedLabel === "Fit"));
   const expectedWidth =
     mode === "fit" ? "[--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))]" : "[--diagram-svg-max-width:none]";
-  const expectedHeight = mode === "fit" ? "[--diagram-svg-max-height:min(" : "[--diagram-svg-max-height:none]";
+  const expectedHeight =
+    mode === "fit" ? "[--diagram-svg-max-height:min(calc(72vh_-_4rem)," : "[--diagram-svg-max-height:none]";
   assert.ok(box.firstElementChild?.className.includes(expectedWidth));
   assert.ok(box.firstElementChild?.className.includes(expectedHeight));
 }

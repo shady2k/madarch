@@ -20,16 +20,34 @@ function childNodes(token: MarkdownToken, key: string): ReactNode {
   return token.text ?? token.raw;
 }
 
+const TAG_BY_TYPE: Readonly<Record<string, { readonly tag: string; readonly className?: string }>> = {
+  strong: { tag: "strong", className: PART_CLASS.strong },
+  em: { tag: "em", className: PART_CLASS.em },
+  del: { tag: "del" },
+};
+
+function leafText(token: MarkdownToken): string | undefined {
+  if (token.type === "escape") return token.text ?? token.raw.slice(1);
+  if (token.type === "br") return " ";
+  if (token.type === "image") return token.text ?? "";
+  return undefined;
+}
+
 function renderToken(token: MarkdownToken, key: string): ReactNode {
+  const leaf = leafText(token);
+  if (leaf !== undefined) return leaf;
   if (token.type === "codespan") return createElement("code", { key, className: PART_CLASS.code }, token.text ?? "");
-  if (token.type === "strong")
-    return createElement("strong", { key, className: PART_CLASS.strong }, childNodes(token, key));
-  if (token.type === "em") return createElement("em", { key, className: PART_CLASS.em }, childNodes(token, key));
+  const spec = TAG_BY_TYPE[token.type];
+  if (spec) return createElement(spec.tag, { key, className: spec.className }, childNodes(token, key));
   return childNodes(token, key);
 }
 
+function stripLeadingHeading(source: string): string {
+  return source.replace(/^(?:#{1,6}\s+)/gm, "");
+}
+
 function inlineParts(source: string): ReactNode[] {
-  return tokenNodes(Lexer.lexInline(source, { gfm: false }), "inline");
+  return tokenNodes(Lexer.lexInline(stripLeadingHeading(source), { gfm: true }), "inline");
 }
 
 function contentOf(raw: UiInlineContentProps): string | undefined {

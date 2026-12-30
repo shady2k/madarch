@@ -138,7 +138,7 @@ function ZoomPane({
   const [, zoomClass] = ZOOM[state.step] ?? ZOOM[NORMAL];
   const contentClass =
     state.mode === "fit"
-      ? "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(calc(72vh_-_2.5rem),var(--diagram-nat-h,72vh))]"
+      ? "w-full! [--diagram-svg-width:auto] [--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))] [--diagram-svg-max-height:min(calc(72vh_-_4rem),var(--diagram-nat-h,72vh))]"
       : cn(zoomClass, "w-max! min-w-full [--diagram-svg-max-width:none] [--diagram-svg-max-height:none]");
   return (
     <div className="min-w-0">
