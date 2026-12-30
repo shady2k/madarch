@@ -1,7 +1,4 @@
 {
-  "diagram": "Diagram",
-  "list": "List",
-  "views": "Dependency view",
   "empty": "No dependencies.",
   "depends-on": "Depends on: {{ids}}",
   "reason-selected": "Selected",

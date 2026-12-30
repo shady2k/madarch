@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "provenance-badge"
+    "id": "provenance-badge",
+    "locales": {
+      "ru": {
+        "title": "Метка происхождения",
+        "description": "Компонент интерфейса «Метка происхождения»."
+      },
+      "en": {
+        "title": "Provenance badge",
+        "description": "Interface component for provenance badge."
+      }
+    }
   }
 }

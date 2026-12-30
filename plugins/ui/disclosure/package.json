@@ -11,6 +11,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui.disclosure"
+    "id": "ui.disclosure",
+    "locales": {
+      "ru": {
+        "title": "Сворачиваемый раздел",
+        "description": "Компонент интерфейса «Сворачиваемый раздел»."
+      },
+      "en": {
+        "title": "Disclosure",
+        "description": "Interface component for disclosure."
+      }
+    }
   }
 }

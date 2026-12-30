@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-organization",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "organization",
+    "title": "Organization",
+    "description": "Company, customer, partner, or internal department",
+    "locales": {
+      "en": {
+        "title": "Organization",
+        "description": "Company, customer, partner, or internal department"
+      },
+      "ru": {
+        "title": "Организация",
+        "description": "Компания, клиент, партнёр или подразделение"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

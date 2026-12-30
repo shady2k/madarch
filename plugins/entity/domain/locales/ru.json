@@ -18,5 +18,7 @@
   "title": "Домен",
   "value-core": "Основной",
   "value-generic": "Общий",
-  "value-supporting": "Поддерживающий"
+  "value-supporting": "Поддерживающий",
+  "rel-ddd.context-domain:forward": "Домен",
+  "rel-ddd.context-domain:inverse": "Содержит ограниченный контекст"
 }

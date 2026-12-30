@@ -18,6 +18,16 @@
         "name": "ui.record-summary",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Сводка записи",
+        "description": "Компонент интерфейса «Сводка записи»."
+      },
+      "en": {
+        "title": "Record summary",
+        "description": "Interface component for record summary."
+      }
+    }
   }
 }

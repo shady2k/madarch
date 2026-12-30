@@ -17,6 +17,7 @@ const describe = (prefix: string, value: unknown): OperationProvider => ({
     {
       name: `${prefix}.get`,
       description: "Fixture",
+      locales: { en: { title: `Read ${prefix}` }, ru: { title: `Чтение ${prefix}` } },
       permission: `${prefix}.read`,
       mode: "read",
       inputSchema: anyObject,
@@ -83,6 +84,7 @@ function dependentsProvider(digest: string): OperationProvider {
       {
         name: "statement.dependents",
         description: "Fixture",
+        locales: { en: { title: "Statement dependents" }, ru: { title: "Зависимые утверждения" } },
         permission: "statement.read",
         mode: "read",
         inputSchema: anyObject,
@@ -99,6 +101,7 @@ function recheckProvider(onInput: (input: unknown) => void): OperationProvider {
       {
         name: "statement.recheck-source",
         description: "Fixture",
+        locales: { en: { title: "Recheck source" }, ru: { title: "Перепроверка источника" } },
         permission: "statement.write",
         mode: "write",
         inputSchema: anyObject,

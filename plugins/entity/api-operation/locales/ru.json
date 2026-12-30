@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
   "description": "Вызываемое действие, объявленное контрактом интерфейса",
   "field-httpMethod": "HTTP-метод",
   "field-name": "Имя",

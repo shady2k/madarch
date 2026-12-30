@@ -1,0 +1,231 @@
+import { expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ReactNode } from "react";
+import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
+import type {
+  UiComponentContext,
+  UiDefinitionListProps,
+  UiPageHeaderProps,
+} from "../packages/contracts/ui/src/index.ts";
+import {
+  matchesQuery,
+  queryMatchRank,
+  rankCatalogEntries,
+  type CatalogEntry,
+} from "../plugins/page/catalog/src/model.ts";
+import { catalogFieldLabel } from "../plugins/page/catalog/src/field-labels.ts";
+import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
+import { buildSchemaDiagramEngines } from "../plugins/page/catalog/src/schema-diagram.ts";
+import { renderArchifyDocument } from "../plugins/renderer/archify/src/engine.ts";
+
+function entry(
+  overrides: Partial<CatalogEntry> & Pick<CatalogEntry, "prefix" | "label" | "areaId" | "areaLabel">,
+): CatalogEntry {
+  return {
+    pluginId: `entity.${overrides.prefix}`,
+    enabled: true,
+    listOp: `${overrides.prefix}.list`,
+    areaOrder: 0,
+    openLabel: overrides.label,
+    section: overrides.areaLabel,
+    about: "",
+    fields: [],
+    relations: [],
+    schemaDiagram: "",
+    ...overrides,
+  };
+}
+
+test("rankCatalogEntries puts exact and prefix label matches strictly above area and description matches", () => {
+  const area = "Требования";
+  const items: CatalogEntry[] = [
+    entry({ prefix: "acceptance-criterion", label: "Критерии приёмки", areaId: "req", areaLabel: area }),
+    entry({ prefix: "glossary-term", label: "Глоссарий", areaId: "req", areaLabel: area }),
+    entry({ prefix: "defect", label: "Дефекты", areaId: "req", areaLabel: area }),
+    entry({ prefix: "rule", label: "Правила", areaId: "req", areaLabel: area, about: "Ограничения и требования" }),
+    entry({ prefix: "test-case", label: "Тесты", areaId: "req", areaLabel: area }),
+    entry({ prefix: "requirement", label: "Требования", areaId: "req", areaLabel: area }),
+    entry({ prefix: "requirement-note", label: "Требования к релизам", areaId: "other", areaLabel: "Прочее" }),
+  ];
+
+  const ranked = rankCatalogEntries(items, "требования");
+  expect(ranked[0]?.prefix).toBe("requirement");
+  expect(ranked[1]?.prefix).toBe("requirement-note");
+  expect(ranked[2]?.prefix).toBe("rule");
+  expect(ranked.length).toBe(items.length);
+
+  // Prefix match beats description/area match
+  expect(queryMatchRank(items[5]!, "требов")).toBeLessThan(queryMatchRank(items[3]!, "требов")!);
+  expect(queryMatchRank(items[3]!, "требов")).toBeLessThan(queryMatchRank(items[0]!, "требов")!);
+
+  // Empty query preserves original order
+  expect(rankCatalogEntries(items, "   ").map((x) => x.prefix)).toEqual(items.map((x) => x.prefix));
+
+  // matchesQuery matches queryMatchRank definition
+  expect(matchesQuery(items[5]!, "требования")).toBe(true);
+  expect(matchesQuery(items[5]!, "несуществующийзапрос")).toBe(false);
+});
+
+test("CatalogTypePage localizes authoringGuide field labels instead of rendering raw English keys", () => {
+  const Header = ({ title }: UiPageHeaderProps) => <h2>{title}</h2>;
+  const DefinitionList = ({ items }: UiDefinitionListProps) => (
+    <dl>
+      {items.map((item) => (
+        <div key={item.id}>
+          <dt>{String(item.label)}</dt>
+          <dd>{String(item.value)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+  const stub = () => null;
+  const map: Record<string, (props: never) => ReactNode> = {
+    "ui.page-header": Header as (props: never) => ReactNode,
+    "ui.definition-list": DefinitionList as (props: never) => ReactNode,
+    "ui.record-header": stub,
+    "ui.tabs": stub,
+    "ui.button": stub,
+    "ui.badge": stub,
+    "ui.collection-message": stub,
+    "ui.inline-content": stub,
+    "ui.typography": stub,
+    "ui.schema-view": stub,
+  };
+  const context = {
+    component: (id: string) => map[id] ?? stub,
+    hasReactComponent: () => false,
+    operations: [],
+    pages: [],
+    invoke: async () => ({}),
+    signal: new AbortController().signal,
+  } as unknown as UiComponentContext;
+
+  const req = entry({
+    prefix: "requirement",
+    label: "Требования",
+    areaId: "req",
+    areaLabel: "Требования",
+    fields: [
+      { name: "statement", label: "Формулировка", kind: "Текст" },
+      { name: "type", label: "Тип", kind: "Выбор" },
+    ],
+    authoringGuide: {
+      hints: { statement: "Проверяемое требование", type: "Функциональное или нефункциональное" },
+      avoid: ["Избегайте расплывчатых формулировок"],
+      example: "Система отвечает быстрее 200 мс",
+    },
+    authoringGuideLabels: {
+      statement: "Формулировка",
+      type: "Тип",
+    },
+  });
+
+  const html = renderToStaticMarkup(<CatalogTypePage context={context} entry={req} />);
+  expect(html).toContain('data-testid="catalog-authoring-guide"');
+  expect(html).toContain("<dt>Формулировка</dt>");
+  expect(html).toContain("<dt>Тип</dt>");
+  expect(html).not.toContain("<dt>statement</dt>");
+  expect(html).not.toContain("<dt>type</dt>");
+});
+
+test("gate: every entity authoringGuide hint key has localized en and ru labels", async () => {
+  const entityDir = join(process.cwd(), "plugins/entity");
+  const prev = localization();
+  const makeLoc = (lang: string) => ({
+    language: () => lang,
+    translate: (_ns: string, d: Record<string, Record<string, string>>, key: string) =>
+      d[lang]?.[key] ?? d.en?.[key] ?? key,
+    lookup: (_ns: string, d: Record<string, Record<string, string>>, key: string) => d[lang]?.[key] ?? d.en?.[key],
+    missing: (_ns: string, key: string) => `[missing:${key}]`,
+  });
+  try {
+    for (const lang of ["en", "ru"] as const) {
+      installLocalization(makeLoc(lang) as never);
+      const missing: string[] = [];
+      for (const name of readdirSync(entityDir)) {
+        const schemaFile = join(entityDir, name, "src/schema.ts");
+        if (!existsSync(schemaFile)) continue;
+        const mod = (await import(schemaFile)) as {
+          schema?: { authoringGuide?: { locales?: Record<string, { hints?: Record<string, string> }> } };
+        };
+        const hints = mod.schema?.authoringGuide?.locales?.[lang]?.hints;
+        if (!hints) continue;
+        const enFile = join(entityDir, name, "locales/en.json");
+        const ruFile = join(entityDir, name, "locales/ru.json");
+        const locales = {
+          en: existsSync(enFile) ? (JSON.parse(readFileSync(enFile, "utf8")) as Record<string, string>) : {},
+          ru: existsSync(ruFile) ? (JSON.parse(readFileSync(ruFile, "utf8")) as Record<string, string>) : {},
+        };
+        for (const path of Object.keys(hints)) {
+          const label = catalogFieldLabel(name, locales, path);
+          if (label.startsWith("[") || label === path) {
+            missing.push(`${lang}:${name}.${path} -> ${label}`);
+          }
+        }
+      }
+      expect(missing).toEqual([]);
+    }
+  } finally {
+    installLocalization(prev);
+  }
+});
+
+test("Archify ERD renders high-fan-in entity schemas without marker-capacity errors", async () => {
+  const entityDir = join(process.cwd(), "plugins/entity");
+  const typeLabels = new Map<string, string>();
+  const schemas = new Map<string, { schema: Record<string, unknown>; ru: Record<string, string>; label: string }>();
+  for (const name of readdirSync(entityDir)) {
+    const schemaFile = join(entityDir, name, "src/schema.ts");
+    const ruFile = join(entityDir, name, "locales/ru.json");
+    if (!existsSync(schemaFile)) continue;
+    const mod = (await import(schemaFile)) as { schema: Record<string, unknown> };
+    const ru = existsSync(ruFile) ? (JSON.parse(readFileSync(ruFile, "utf8")) as Record<string, string>) : {};
+    const label = ru.menu ?? ru.title ?? name;
+    typeLabels.set(name, label);
+    schemas.set(name, { schema: mod.schema, ru, label });
+  }
+  const outgoing = new Map<string, Record<string, string>[]>();
+  const inverse = new Map<string, Record<string, string>[]>();
+  for (const { schema } of schemas.values()) {
+    const endpoints = (schema.relations as { endpoints?: Record<string, unknown> } | undefined)?.endpoints ?? {};
+    for (const [relation, pair] of Object.entries(endpoints)) {
+      if (!Array.isArray(pair) || pair.length !== 2) continue;
+      for (const from of pair[0] as string[]) {
+        for (const to of pair[1] as string[]) {
+          const edge = { relation, from, to };
+          outgoing.set(from, [...(outgoing.get(from) ?? []), edge]);
+          inverse.set(to, [...(inverse.get(to) ?? []), edge]);
+        }
+      }
+    }
+  }
+  for (const name of ["requirement", "acceptance-criterion", "software-system"]) {
+    const entryData = schemas.get(name)!;
+    const fields = Object.keys(entryData.schema.fields as Record<string, unknown>).map((k) => ({
+      name: k,
+      label: entryData.ru[`field-${k}`] ?? k,
+      kind: "text",
+    }));
+    const engines = buildSchemaDiagramEngines({
+      prefix: name,
+      label: entryData.label,
+      typeLabels,
+      schema: {
+        ...entryData.schema,
+        directedRelations: {
+          outgoing: outgoing.get(name) ?? [],
+          inverse: inverse.get(name) ?? [],
+          labels: {},
+        },
+      },
+      fields,
+      relations: [],
+    });
+    const archify = engines.find((e) => e.id === "archify")!;
+    if (name === "requirement") expect(archify.notice).toBeTruthy();
+    const rendered = await renderArchifyDocument(JSON.parse(archify.source) as Record<string, unknown>);
+    expect(rendered.html).toContain("<svg");
+  }
+});

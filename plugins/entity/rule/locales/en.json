@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
   "description": "Constraints and their rationale",
   "field-identifier": "Identifier",
   "field-rationale": "Rationale",
@@ -24,5 +26,8 @@
   "space": "Entities",
   "title": "Architectural Rule",
   "value-active": "Active",
-  "value-retired": "Retired"
+  "value-retired": "Retired",
+  "value-needs-review": "Needs review",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

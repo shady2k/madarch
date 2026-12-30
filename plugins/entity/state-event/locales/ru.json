@@ -8,5 +8,7 @@
   "rel-triggers:forward": "Вызывает",
   "rel-triggers:inverse": "Вызывается",
   "space": "Сущности",
-  "title": "Событие перехода"
+  "title": "Событие перехода",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

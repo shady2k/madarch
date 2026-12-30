@@ -10,6 +10,16 @@
     "@madarch/plugin-api": "workspace:*"
   },
   "madarch": {
-    "id": "registry"
+    "id": "registry",
+    "locales": {
+      "ru": {
+        "title": "Реестр визуализаторов",
+        "description": "Средство визуализации «Реестр визуализаторов»."
+      },
+      "en": {
+        "title": "Registry",
+        "description": "Renderer for registry."
+      }
+    }
   }
 }
