@@ -78,6 +78,7 @@ void test("api-operation and contract do not overlap generic partOf/contains on 
   assert.equal(apiOperation.relations.out.includes("partOf" as never), false);
   assert.equal(apiOperation.relations.in.includes("contains" as never), false);
   assert.equal(contract.relations.out.includes("contains" as never), false);
+  assert.equal(contract.relations.out.includes("partOf" as never), false);
   assert.equal(contract.relations.in.includes("partOf" as never), false);
 });
 
