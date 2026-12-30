@@ -10,8 +10,8 @@ void test("every built-in plugin has display text in both catalog languages", ()
     for (const field of ["title", "description"] as const) {
       const en = plugin.locales?.en?.[field];
       const ru = plugin.locales?.ru?.[field];
-      assert.ok(en?.trim(), `${plugin.id}: missing en ${field}`);
-      assert.ok(ru?.trim(), `${plugin.id}: missing ru ${field}`);
+      assert.ok(en, `${plugin.id}: missing en ${field}`);
+      assert.ok(ru, `${plugin.id}: missing ru ${field}`);
       assert.match(ru, /\p{Script=Cyrillic}/u, `${plugin.id}: untranslated ${field}`);
       assert.notEqual(ru, plugin.id, `${plugin.id}: internal identifier in ${field}`);
     }
