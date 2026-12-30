@@ -71,7 +71,6 @@ function makeContext(): UiComponentContext {
     invoke: () => Promise.resolve({}),
     navigate: () => undefined,
     renderBlock: () => document.createElement("div"),
-    signal: new AbortController().signal,
     operations: [],
     route: [],
     theme: "light",
