@@ -60,7 +60,6 @@ export const schema = {
     out: ["contains", "uses", "domain.contains"],
     in: ["domain.contains", "architecture.serves-domain", "partOf", "ddd.context-domain"],
     keyOnly: ["ddd.context-domain"],
-    endpoints: {},
   },
   presentation: {
     version: "1.0.0",

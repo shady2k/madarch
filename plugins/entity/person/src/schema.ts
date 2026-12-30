@@ -132,10 +132,6 @@ export const schema = {
       "belongsTo",
       "maintainedBy",
     ],
-    endpoints: {
-      "owned-by": [["open-question"], ["person"]],
-      authoredBy: [["deployment", "document"], ["person"]],
-    },
     endpointValues: {
       belongsTo: { from: { kind: ["user"] } },
       maintainedBy: { from: { kind: ["bot", "service"] } },

@@ -22,6 +22,11 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "partOf",
+        to: "product",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
         relation: "primaryActor",
         to: "role",
         labels: { en: ["Primary actor", "Primary actor for"], ru: ["Основной участник", "Основной участник для"] },
@@ -41,9 +46,6 @@ export const schema = {
     in: [],
     required: { primaryActor: { target: ["role", "persona"], count: 1 } },
     ordered: ["journey-use-case"],
-    endpoints: {
-      partOf: [["user-journey"], ["product"]],
-    },
   },
   presentation: {
     version: "1.0.0",

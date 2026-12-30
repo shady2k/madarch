@@ -519,7 +519,7 @@ async function withMemoryGraph(
   }
 }
 
-test("write path rejects unlink of last required relation and unpublish of required use-case", async () => {
+test("write path gates publication and protects required relations", async () => {
   await withMemoryGraph(policy, async (backend) => {
     const scope: Scope = {
       graphId: "ws-dep",
@@ -534,6 +534,15 @@ test("write path rejects unlink of last required relation and unpublish of requi
     const sig = new AbortController().signal;
     const ev = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
     const txt = "Verified outcome";
+    const journey = { id: "uj-1", entityType: "user-journey", version: 1, status: "draft", name: "UJ1", outcome: txt };
+    const published = { ...journey, status: "active", version: 2 };
+    const useCaseEdge = {
+      id: "uj-1:journey-use-case:uc-1",
+      fromId: "uj-1",
+      toId: "uc-1",
+      relationType: "journey-use-case",
+      active: true,
+    };
     const srcDigest = await sha256Hex(txt);
     const fragDigest = await fragmentTextDigest(txt);
     const seed = await backend.apply(
@@ -549,7 +558,7 @@ test("write path rejects unlink of last required relation and unpublish of requi
         { kind: "node", value: { id: "uc-1", entityType: "use-case", version: 1, status: "active", name: "UC1" } },
         {
           kind: "node",
-          value: { id: "uj-1", entityType: "user-journey", version: 1, status: "active", name: "UJ1", outcome: txt },
+          value: journey,
         },
         {
           kind: "node",
@@ -600,20 +609,25 @@ test("write path rejects unlink of last required relation and unpublish of requi
             active: true,
           },
         },
-        {
-          kind: "edge",
-          value: {
-            id: "uj-1:journey-use-case:uc-1",
-            fromId: "uj-1",
-            toId: "uc-1",
-            relationType: "journey-use-case",
-            active: true,
-          },
-        },
       ],
       sig,
     );
     assert.equal(seed.outcome, "committed", JSON.stringify(seed));
+
+    const rejected = await backend.apply(scope, "publish-without-use-case", [{ kind: "node", value: published }], sig);
+    assert.equal(rejected.outcome, "rolled_back");
+    assert.ok(rejected.gaps?.some(({ code, field }) => code === "missing_relation" && field === "journey-use-case"));
+
+    const activated = await backend.apply(
+      scope,
+      "publish-with-use-case",
+      [
+        { kind: "node", value: published },
+        { kind: "edge", value: useCaseEdge },
+      ],
+      sig,
+    );
+    assert.equal(activated.outcome, "committed", JSON.stringify(activated));
 
     // Unlinking the last required journey-use-case MUST roll back
     const unlinkRes = await backend.apply(

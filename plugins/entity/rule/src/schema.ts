@@ -58,6 +58,16 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "has-statement",
+        to: "statement",
+        labels: { en: ["Has statement", "Statement for"], ru: ["Имеет утверждение", "Утверждение для"] },
+      },
+      {
+        relation: "partOf",
+        to: "milestone",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
         relation: "based-on",
         to: "adr",
         labels: { en: ["Based on", "Incoming: Based on"], ru: ["Основано на", "Входящая: Основано на"] },
@@ -82,9 +92,6 @@ export const schema = {
     out: ["based-on", "enforced-by", "partOf", "appliesTo", "has-statement"],
     in: ["verifies", "decides", "describes", "documents", "rule-check-rule"],
     keyOnly: ["rule-check-rule"],
-    endpoints: {
-      partOf: [["rule"], ["milestone"]],
-    },
   },
   presentation: {
     version: "1.0.0",

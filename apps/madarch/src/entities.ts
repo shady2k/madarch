@@ -239,15 +239,17 @@ export function buildEntityWiring(
 }
 
 // Store-backed rules supply relations without pretending to be full entity schemas.
-const indexedSchemas = [...registrations].map(([id, entry]): Parameters<typeof describeRelationIndex>[0][number] => {
-  const schema = declaredEntitySchema(entry.token);
-  if (schema?.prefix === id) return schema;
-  if ("rule" in entry && entry.rule.prefix === id) {
-    const { prefix, relations } = entry.rule;
-    return { prefix, relations };
-  }
-  throw new Error(`Missing relation schema for registered entity: ${id}`);
-});
+export const indexedSchemas = [...registrations].map(
+  ([id, entry]): Parameters<typeof describeRelationIndex>[0][number] => {
+    const schema = declaredEntitySchema(entry.token);
+    if (schema?.prefix === id) return schema;
+    if ("rule" in entry && entry.rule.prefix === id) {
+      const { prefix, relations } = entry.rule;
+      return { prefix, relations };
+    }
+    throw new Error(`Missing relation schema for registered entity: ${id}`);
+  },
+);
 const migratedSchemas = new Map(
   indexedSchemas
     .filter(({ relations }) => relations.exact !== undefined)
@@ -262,7 +264,6 @@ const exactRelationTypes = new Set(
 );
 const exactSourcesByRelation = new Map<string, Set<string>>();
 const legacySourcesByRelation = new Map<string, Set<string>>();
-const legacyEndpointsBySource = new Map<string, Set<string>>();
 for (const { prefix, relations } of indexedSchemas) {
   const exactForPrefix = new Set(relations.exact?.map((edge) => edge.relation) ?? []);
   for (const relation of exactForPrefix) {
@@ -275,11 +276,6 @@ for (const { prefix, relations } of indexedSchemas) {
     const sources = legacySourcesByRelation.get(relation) ?? new Set<string>();
     sources.add(prefix);
     legacySourcesByRelation.set(relation, sources);
-    if (relations.endpoints && Object.hasOwn(relations.endpoints, relation)) {
-      const withEndpoints = legacyEndpointsBySource.get(prefix) ?? new Set<string>();
-      withEndpoints.add(relation);
-      legacyEndpointsBySource.set(prefix, withEndpoints);
-    }
   }
 }
 const acyclicRelations = new Set<string>(indexedSchemas.flatMap(({ relations }) => relations.acyclic ?? []));
@@ -328,7 +324,7 @@ export function allowsWorkspaceEntityRelation(
   enabled: (id: string) => boolean,
 ): boolean {
   if (typeof from === "string" && typeof type === "string" && isRemovedFromMigrated(from, type)) return false;
-  if (!isExactRelationType(type)) return allowsLegacyRelation(type, from, to);
+  if (!isExactRelationType(type)) return true;
   if (typeof from !== "string" || typeof to !== "string") return false;
   return allowsIndexedRelation(type, from, to, enabled);
 }
@@ -336,30 +332,17 @@ export function allowsWorkspaceEntityRelation(
 const allowsLegacySource = (type: string, from: string): boolean =>
   !exactSourcesByRelation.get(type)?.has(from) && (legacySourcesByRelation.get(type)?.has(from) ?? false);
 
-const usesLegacyEndpoints = (type: string, from: string): boolean =>
-  legacyEndpointsBySource.get(from)?.has(type) ?? false;
-
 function allowsIndexedRelation(type: string, from: string, to: string, enabled: (id: string) => boolean): boolean {
   const outgoing = workspaceRelationIndex(enabled).outgoing.get(from) ?? [];
   const matches = (edge: { relation?: string | undefined; to: string }): boolean =>
     edge.relation === type && edge.to === to;
   if (outgoing.some((edge) => Boolean(edge.labels) && matches(edge))) return true;
   if (!enabled(from) || !enabled(to) || !allowsLegacySource(type, from)) return false;
-  if (usesLegacyEndpoints(type, from) && !outgoing.some(matches)) return false;
-  return allowsLegacyRelation(type, from, to);
+  return true;
 }
 
 export function allowsEntityRelation(type: unknown, from: unknown, to: unknown): boolean {
   return allowsWorkspaceEntityRelation(type, from, to, () => true);
-}
-
-function allowsLegacyRelation(type: unknown, from: unknown, to: unknown): boolean {
-  const adr = ADR_TYPE_RULE.prefix;
-  if (from !== adr && to !== adr) return true;
-  const policies: Readonly<Record<string, readonly [readonly string[], readonly string[]]>> =
-    ADR_TYPE_RULE.relations.endpoints;
-  const rule = typeof type === "string" && Object.hasOwn(policies, type) ? policies[type] : undefined;
-  return !rule || (rule[0].some((kind) => kind === from) && rule[1].some((kind) => kind === to));
 }
 
 function activeParents(schema: NonNullable<ReturnType<typeof declaredEntitySchema>>) {

@@ -31,14 +31,30 @@ export const schema = {
   key: ["name"],
   relations: {
     required: { partOf: { target: ["product", "software-system", "organization"], count: 1 } },
+    exact: [
+      {
+        relation: "partOf",
+        to: "organization",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
+        relation: "partOf",
+        to: "product",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
+        relation: "partOf",
+        to: "software-system",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+      {
+        relation: "partOf",
+        to: "team",
+        labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+      },
+    ] as const,
     out: ["partOf", "relatesTo"],
     in: ["primaryActor", "forPersona", "documents", "relatesTo"],
-    endpoints: {
-      partOf: [
-        ["role", "persona"],
-        ["product", "software-system", "organization"],
-      ],
-    },
   },
   presentation: {
     version: "1.0.0",

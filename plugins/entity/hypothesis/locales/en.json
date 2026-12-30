@@ -1,4 +1,6 @@
 {
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for",
   "description": "Product hypothesis with a measurable success criterion",
   "field-identifier": "Identifier",
   "field-result": "Result",

@@ -19,6 +19,16 @@ export const RELATION_RULES = Object.freeze({
   ] as const),
   exact: [
     {
+      relation: "partOf",
+      to: "milestone",
+      labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
+    },
+    {
+      relation: "supersedes",
+      to: "adr",
+      labels: { en: ["Supersedes", "Superseded by"], ru: ["Заменяет", "Заменено решением"] },
+    },
+    {
       relation: "doc.adr-system",
       to: "software-system",
       labels: {
@@ -32,13 +42,6 @@ export const RELATION_RULES = Object.freeze({
       labels: { en: ["Informs", "Informed by"], ru: ["Информирует", "Информировано"] },
     },
   ] as const,
-  endpoints: Object.freeze({
-    "based-on": [["rule"], ["adr"]],
-    affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
-    "resolved-by": [["open-question"], ["adr"]],
-    partOf: [["adr"], ["milestone"]],
-    supersedes: [["adr"], ["adr"]],
-  } as const),
 });
 export const RELATION_TYPES = Object.freeze([...new Set([...RELATION_RULES.out, ...RELATION_RULES.in])]);
 type RelationType = (typeof RELATION_RULES.out)[number] | (typeof RELATION_RULES.in)[number];

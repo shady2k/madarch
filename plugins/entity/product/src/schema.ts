@@ -53,9 +53,6 @@ export const schema = {
     ],
     out: ["hasGoal", "hasSystem", "ownedBy", "hasPart", "relatesTo"],
     in: ["partOf", "owns", "documents", "relatesTo", "milestone-product", "appliesTo", "affects", "known-issue-scope"],
-    endpoints: {
-      "known-issue-scope": [["known-issue"], ["product", "software-system"]],
-    },
   },
   presentation: {
     version: "1.0.0",

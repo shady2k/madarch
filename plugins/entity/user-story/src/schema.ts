@@ -48,6 +48,8 @@ export const schema = {
   key: ["identifier"],
   relations: {
     exact: [
+      { relation: "partOf", to: "product", labels: { en: ["Part of", "Contains"], ru: ["Часть", "Содержит"] } },
+      { relation: "partOf", to: "software-system", labels: { en: ["Part of", "Contains"], ru: ["Часть", "Содержит"] } },
       {
         relation: "forPersona",
         to: "persona",

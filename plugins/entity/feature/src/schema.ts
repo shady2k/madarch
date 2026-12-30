@@ -48,6 +48,16 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "implements",
+        to: "requirement",
+        labels: { en: ["Implements", "Implemented by"], ru: ["Реализует", "Реализуется через"] },
+      },
+      {
+        relation: "implements",
+        to: "use-case",
+        labels: { en: ["Implements", "Implemented by"], ru: ["Реализует", "Реализуется через"] },
+      },
+      {
         relation: "delivers",
         to: "goal",
         labels: { en: ["Delivers", "Delivered by"], ru: ["Реализует", "Реализуется через"] },
@@ -66,12 +76,6 @@ export const schema = {
     out: ["delivers", "inMilestone", "partOf", "hasPart", "forPersona", "ownedBy", "blocks", "implements", "relatesTo"],
     in: ["partOf", "hasPart", "blocks", "implements", "owns", "documents", "relatesTo", "leads-to"],
     legacyIds: ["implements"],
-    endpoints: {
-      implements: [
-        ["task", "feature"],
-        ["feature", "requirement", "use-case"],
-      ],
-    },
   },
   presentation: {
     version: "1.0.0",

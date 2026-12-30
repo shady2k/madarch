@@ -67,6 +67,11 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "implements",
+        to: "use-case",
+        labels: { en: ["Implements", "Implemented by"], ru: ["Реализует", "Реализуется"] },
+      },
+      {
         relation: "arc42.runtime-scenario-system",
         to: "software-system",
         labels: {

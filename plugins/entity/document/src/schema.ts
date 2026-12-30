@@ -48,11 +48,15 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
+    exact: [
+      {
+        relation: "authoredBy",
+        to: "person",
+        labels: { en: ["Authored by", "Author of"], ru: ["Автор", "Автор для"] },
+      },
+    ] as const,
     out: ["documents", "describes", "defines", "hasPart", "linksTo", "partOf", "uses", "ownedBy", "authoredBy"],
     in: ["documents", "describes", "defines", "hasPart", "linksTo", "partOf", "authored", "owns"],
-    endpoints: {
-      authoredBy: [["document"], ["person"]],
-    },
   },
   presentation: {
     version: "1.0.0",

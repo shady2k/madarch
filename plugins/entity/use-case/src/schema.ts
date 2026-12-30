@@ -116,9 +116,6 @@ export const schema = {
         },
       },
     ],
-    endpoints: {
-      implements: [["feature"], ["use-case"]],
-    },
     out: ["primaryActor", "forPersona", "hasPart", "refines", "partOf", "doc.use-case-system", "has-statement"],
     in: ["journey-use-case", "verifies", "supports", "realises", "documents", "refines", "implements"],
     managed: ["journey-use-case"],

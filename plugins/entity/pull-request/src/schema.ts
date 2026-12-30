@@ -59,6 +59,16 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "contains",
+        to: "commit",
+        labels: { en: ["Contains commit", "In pull request"], ru: ["Содержит коммит", "Входит в запрос на слияние"] },
+      },
+      {
+        relation: "implements",
+        to: "task",
+        labels: { en: ["Implements", "Implemented by"], ru: ["Реализует", "Реализуется"] },
+      },
+      {
         relation: "pr-repository",
         to: "repository",
         labels: {
@@ -69,11 +79,6 @@ export const schema = {
     ],
     out: ["pr-repository", "implements", "contains", "documents"],
     in: ["targets", "documents"],
-    endpoints: {
-      targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
-      implements: [["pull-request"], ["task"]],
-      contains: [["pull-request"], ["commit"]],
-    },
   },
   presentation: {
     version: "1.0.0",

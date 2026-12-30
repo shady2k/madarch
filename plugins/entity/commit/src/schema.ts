@@ -54,6 +54,11 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "authoredBy",
+        to: "account",
+        labels: { en: ["Authored by", "Commits"], ru: ["Автор", "Коммиты"] },
+      },
+      {
         relation: "code.commit-repository",
         to: "repository",
         labels: {
@@ -64,9 +69,5 @@ export const schema = {
     ],
     out: ["authoredBy", "commit", "code.commit-repository"],
     in: ["deploysCommit", "contains"],
-    endpoints: {
-      deploysCommit: [["deployment"], ["commit"]],
-      authoredBy: [["commit"], ["account"]],
-    },
   },
 } as const;
