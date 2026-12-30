@@ -18,6 +18,16 @@
         "name": "ui.segmented-bar",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Сегментная панель",
+        "description": "Компонент интерфейса «Сегментная панель»."
+      },
+      "en": {
+        "title": "Segmented bar",
+        "description": "Interface component for segmented bar."
+      }
+    }
   }
 }

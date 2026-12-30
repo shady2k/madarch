@@ -18,6 +18,16 @@
         "name": "ui.checkbox",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Флажок",
+        "description": "Компонент интерфейса «Флажок»."
+      },
+      "en": {
+        "title": "Checkbox",
+        "description": "Interface component for checkbox."
+      }
+    }
   }
 }

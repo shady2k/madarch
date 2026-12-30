@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-skill",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "skill",
+    "title": "Skill",
+    "description": "Reusable agent skill referencing its source and version",
+    "locales": {
+      "en": {
+        "title": "Skill",
+        "description": "Reusable agent skill referencing its source and version"
+      },
+      "ru": {
+        "title": "Навык",
+        "description": "Переиспользуемый навык агента со ссылкой на источник и версию"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

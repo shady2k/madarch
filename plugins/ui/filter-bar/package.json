@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "filter-bar"
+    "id": "filter-bar",
+    "locales": {
+      "ru": {
+        "title": "Панель фильтров",
+        "description": "Компонент интерфейса «Панель фильтров»."
+      },
+      "en": {
+        "title": "Filter bar",
+        "description": "Interface component for filter bar."
+      }
+    }
   }
 }

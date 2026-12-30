@@ -1,0 +1,39 @@
+{
+  "name": "@madarch/plugin-screen",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "screen",
+    "title": "Screen",
+    "description": "Product screen linked to use cases, design frames and UI components",
+    "locales": {
+      "en": {
+        "title": "Screen",
+        "description": "Product screen linked to use cases, design frames and UI components"
+      },
+      "ru": {
+        "title": "Экран",
+        "description": "Продуктовый экран, связанный со сценариями использования, макетами и UI-компонентами"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ],
+    "provides": [
+      {
+        "name": "entity.screen",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

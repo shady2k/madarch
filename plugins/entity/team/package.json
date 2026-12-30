@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-team",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/entity-runtime": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "team",
+    "title": "Team",
+    "description": "Team of people or agents owning a product or service",
+    "locales": {
+      "en": {
+        "title": "Team",
+        "description": "Team of people or agents owning a product or service"
+      },
+      "ru": {
+        "title": "Команда",
+        "description": "Команда людей или агентов, владеющая продуктом или сервисом"
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

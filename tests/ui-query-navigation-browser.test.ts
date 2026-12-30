@@ -105,9 +105,9 @@ async function checkListPanels(page: CdpPage) {
   assert.equal(await page.evalJs(`location.hash.includes("type=repository.list")`), true);
   await page.waitFor(`Boolean(document.querySelector('[data-testid="type-schema-diagram"]'))`);
   assert.equal(
-    await page.evalJs(`Boolean(document.querySelector('[data-testid="open-records"]'))`),
+    await page.evalJs(`Boolean(document.querySelector('[data-testid="type-page-tabs-records"]'))`),
     true,
-    "type page must offer open records",
+    "type page must offer a records tab",
   );
   await page.evalJs(`history.back()`);
   await page.waitFor(`!!document.querySelector('[data-layout-mode="list"] .ui-collection-view')`);
@@ -191,7 +191,14 @@ void test("template task list and board are separate links and separately pinned
     assert.ok(
       initial.views.every(({ operation }) => operation !== "data-query.list" && operation !== "saved-view.list"),
     );
-    await server.invoke("task.create", { title: "Sample task", status: "todo", requestId: "nav-task" });
+    const causeId = (
+      (await server.invoke("requirement.create", {
+        requestId: "task-cause",
+        identifier: "FR-TASK-CAUSE",
+        statement: "Task fixture requirement",
+      })) as { value: { entity: { id: string } } }
+    ).value.entity.id;
+    await server.invoke("task.create", { causeId, title: "Sample task", status: "todo", requestId: "nav-task" });
     const page = await launchCdpPage();
     try {
       await verifyTemplatePins(page, server, initial.pages);

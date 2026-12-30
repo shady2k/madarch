@@ -8,5 +8,9 @@
   "rel-triggers:forward": "Вызывает",
   "rel-triggers:inverse": "Вызывается",
   "space": "Сущности",
-  "title": "Событие перехода"
+  "title": "Событие перехода",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-description-purpose": "Смысл и влияние события состояния.",
+  "field-name-purpose": "Название события состояния."
 }
