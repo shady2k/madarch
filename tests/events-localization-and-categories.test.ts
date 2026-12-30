@@ -204,7 +204,7 @@ async function assertRussianFeed() {
   localStorage.setItem("madarch.language", "ru");
   await bootLocalization({});
   const ru = await mount();
-  assert.ok([...ru.querySelectorAll("label")].some((label) => label.textContent.trim() === "Автор"));
+  assert.ok([...ru.querySelectorAll("label")].some((label) => label.textContent.trim() === "Исполнитель"));
   assert.ok(ru.textContent.includes("Visible Task"));
   assert.ok(ru.textContent.includes("Запуск перевода"));
   assert.match(ru.querySelector('[data-variant="attention"]')?.textContent ?? "", /[!]Ошибка/i);
@@ -227,7 +227,7 @@ async function assertEnglishFeed() {
   localStorage.setItem("madarch.language", "en");
   await bootLocalization({});
   const en = await mount();
-  assert.ok([...en.querySelectorAll("label")].some((label) => label.textContent.trim() === "Author"));
+  assert.ok([...en.querySelectorAll("label")].some((label) => label.textContent.trim() === "Actor"));
   assert.match(en.textContent, /Run translation.*failed/is);
   assert.match(en.textContent, /Run fill.*denied/is);
   assert.ok(en.textContent.includes("Operation"));

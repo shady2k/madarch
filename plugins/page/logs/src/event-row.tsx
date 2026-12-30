@@ -124,14 +124,14 @@ export function resultTone(): Record<string, string> {
     ...[...SUCCESS_OUTCOMES].map((key) => [outcomeLabel(key), "code"] as const),
   ]);
 }
-function eventActor(item: EventItem) {
-  const actor = item.audit?.actor;
-  if (!actor) return actorLabel(item.actor);
+function formatActor(actor?: Audit["actor"], fallback?: string): string | undefined {
+  if (!actor) return actorLabel(fallback);
   if (actor.id === "local") return t("actor-local-owner");
   const kind = actorKindLabel(actor.kind);
-  return actor.name && actor.name !== actor.kind && actor.name !== actor.id
-    ? recordTitle("page.logs", actor.name, actor.id)
-    : kind;
+  const hasName = actor.name && actor.name !== actor.kind && actor.name !== actor.id;
+  if (!hasName) return kind;
+  const name = recordTitle("page.logs", actor.name, actor.id);
+  return actor.kind === "automation" ? t("actor-automation-named", { name }) : name;
 }
 function formatTime(iso: string) {
   const ms = Date.parse(iso);
@@ -163,11 +163,16 @@ function progressLabel(progress?: Record<string, unknown>) {
   if (typeof processed !== "number" || typeof total !== "number") return undefined;
   return t("fill-progress").replace("{processed}", String(processed)).replace("{total}", String(total));
 }
+function eventVia(audit?: EventItem["audit"]) {
+  return audit?.via ? viaLabel(audit.via) : "";
+}
 function eventOrigin(item: EventItem) {
+  const { audit } = item;
   return {
-    causeId: item.audit?.causedBy?.eventId,
-    author: eventActor(item) ?? "",
-    via: item.audit?.via ? viaLabel(item.audit.via) : "",
+    causeId: audit?.causedBy?.eventId,
+    author: formatActor(audit?.actor, item.actor) ?? "",
+    onBehalfOf: formatActor(audit?.causedBy?.actor) ?? "—",
+    via: eventVia(audit),
   };
 }
 export function toFeedItem(ctx: UiComponentContext, item: EventItem, names?: Names, catalog?: EventCatalog) {

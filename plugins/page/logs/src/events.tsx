@@ -54,6 +54,7 @@ const fields = () =>
       ["event", t("column-event")],
       ["result", t("column-result")],
       ["author", t("column-author")],
+      ["onBehalfOf", t("column-on-behalf-of")],
       ["via", t("column-via")],
     ] as const
   ).map(([key, label]) => ({ key, label }));
@@ -81,6 +82,7 @@ function eventCollection({
     event: item.title,
     result: item.result,
     author: item.author,
+    onBehalfOf: item.onBehalfOf,
     via: item.via,
   }));
   const collection = staticCollection({ entityKind: "page", id: "events" }, rows, fields(), "event");
@@ -90,9 +92,11 @@ function eventCollection({
     allowed: ["load-more"],
     state: { ...collection.state, busy: state.status === "loadingMore" },
     pagination: { kind: "cursor", ...(state.cursor ? { nextCursor: state.cursor } : {}) },
-    mobileColumns: ["time", "result", "author", "via"],
+    mobileColumns: ["time", "result", "author", "onBehalfOf", "via"],
+    mobileLabeledRows: true,
     badgeColumns: ["result"],
     statusIcons: true,
+    showStatusLabels: true,
     statusVariants: resultTone(),
     empty: filtered
       ? { title: t("events-no-matches"), reset }

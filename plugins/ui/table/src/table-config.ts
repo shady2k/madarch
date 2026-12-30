@@ -26,6 +26,7 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
 export interface TablePresentation {
   readonly badgeColumns: ReadonlySet<string>;
   readonly mobileColumns: ReadonlySet<string>;
+  readonly mobileLabeledRows: boolean;
   readonly statusIcons: boolean;
   readonly showStatusLabels: boolean;
   readonly statusVariants: Readonly<Record<string, UiBadgeVariant>>;
@@ -102,6 +103,7 @@ function parsePresentation(props: Readonly<Record<string, unknown>>): TablePrese
   return {
     badgeColumns: parseStringSet(props.badgeColumns),
     mobileColumns: parseStringSet(props.mobileColumns),
+    mobileLabeledRows: props.mobileLabeledRows === true,
     statusIcons: props.statusIcons === true,
     showStatusLabels: props.showStatusLabels === true,
     statusVariants: parseVariants(props.statusVariants),

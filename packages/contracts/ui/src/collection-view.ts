@@ -88,6 +88,8 @@ export interface UiCollectionViewProps {
   readonly onIntent: (event: UiIntent) => void;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
   readonly mobileColumns?: readonly string[];
+  /** Mobile card mode: render secondary fields as stacked labeled rows instead of a compact inline row. */
+  readonly mobileLabeledRows?: boolean;
   readonly filterPanel?: unknown;
   readonly statusIcons?: boolean;
   readonly showStatusLabels?: boolean;

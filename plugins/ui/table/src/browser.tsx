@@ -337,7 +337,14 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
   const opt = tableOpt(cfg);
   if (!isDesktop)
     return (
-      <MobileRecordList context={context} columns={cfg.columns} rows={cfg.rows} separators={cfg.separators} {...opt} />
+      <MobileRecordList
+        context={context}
+        columns={cfg.columns}
+        rows={cfg.rows}
+        separators={cfg.separators}
+        {...(cfg.columnLabels ? { columnLabels: cfg.columnLabels } : {})}
+        {...opt}
+      />
     );
   const rowControlsList = cfg.rows.map((row) => cfg.rowControls?.(row as Readonly<Record<string, JsonValue>>));
   const hasActions = rowControlsList.some((c) => Boolean(c?.actions?.length));

@@ -74,6 +74,7 @@ function EventSummary({ item, response }: { item: FeedItem; response: string | u
     [t("column-result"), item.result],
     [t("receipt-response"), response],
     [t("column-author"), item.author],
+    [t("column-on-behalf-of"), item.onBehalfOf],
     [t("column-via"), item.via],
     [
       t("column-time"),

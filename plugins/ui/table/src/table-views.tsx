@@ -16,6 +16,7 @@ import { t } from "./messages.ts";
 import {
   badgeVariant,
   displayValue,
+  headerLabel,
   recordId,
   type TableInspectEvent,
   type TablePresentation,
@@ -186,6 +187,7 @@ export function renderBadgeOrText(
 interface MobileListProps extends TableRowActions {
   readonly context: UiComponentContext;
   readonly columns: readonly string[];
+  readonly columnLabels?: Readonly<Record<string, string>>;
   readonly rows: readonly Record<string, unknown>[];
   readonly operation?: string;
   readonly idField?: string;
@@ -316,6 +318,7 @@ function MobileRowTop(
   p: MobileRowProps & {
     readonly primary: string;
     readonly showInspect: boolean;
+    readonly badges?: readonly string[];
     readonly controls?: UiCollectionRowControls | undefined;
   },
 ): ReactElement {
@@ -325,13 +328,42 @@ function MobileRowTop(
         {p.controls?.toggle ? <RowSwitch context={p.context} toggle={p.controls.toggle} /> : null}
         <MobileTitle {...p} primary={p.primary} controls={p.controls} />
       </div>
+      {p.badges?.length ? (
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+          {p.badges.map((col) => (
+            <MobileMetaCell key={col} {...p} column={col} />
+          ))}
+        </div>
+      ) : null}
       {p.showInspect ? <MobileInspectBtn {...p} column={p.primary} /> : null}
+    </div>
+  );
+}
+
+function MobileLabeledRow(p: MobileRowProps & { readonly column: string }): ReactElement | null {
+  const raw = text(p.row[p.column]);
+  if (!raw) return null;
+  const label = headerLabel(p.context, p.operation, p.column, p.columnLabels);
+  const badgeOrText = renderBadgeOrText(p.context, p.operation, p.column, raw, p.presentation);
+  return (
+    <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 text-meta">
+      <dt className="shrink-0 text-muted">{`${label}:`}</dt>
+      <dd className="m-0 min-w-0 break-words text-secondary">{badgeOrText}</dd>
     </div>
   );
 }
 
 function MobileRowMeta(p: MobileRowProps & { readonly secondary: readonly string[] }): ReactElement | null {
   if (!p.secondary.length) return null;
+  if (p.presentation.mobileLabeledRows) {
+    return (
+      <dl className="m-0 flex min-w-0 flex-col gap-1" data-testid="mobile-record-fields">
+        {p.secondary.map((col) => (
+          <MobileLabeledRow key={col} {...p} column={col} />
+        ))}
+      </dl>
+    );
+  }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       {p.secondary.map((col) => (
@@ -347,19 +379,35 @@ function MobileSubtitle({ text }: { readonly text?: string }): ReactElement | nu
 
 const mobilePrimary = (p: MobileRowProps): string => p.presentation.titleField ?? p.columns[0] ?? p.idField ?? "id";
 
+function splitMobileColumns(p: MobileRowProps, secondary: readonly string[]) {
+  if (!p.presentation.mobileLabeledRows) return { badges: [] as readonly string[], meta: secondary };
+  const isBadge = (column: string) => p.presentation.badgeColumns.has(column.toLowerCase());
+  return {
+    badges: secondary.filter(isBadge),
+    meta: secondary.filter((column) => !isBadge(column)),
+  };
+}
+
 function MobileRowBody(p: MobileRowProps & { readonly controls?: UiCollectionRowControls | undefined }): ReactElement {
   const primary = mobilePrimary(p);
   const remaining = p.columns.filter((column) => column !== primary);
   const secondary = p.presentation.mobileColumns.size
     ? remaining.filter((column) => p.presentation.mobileColumns.has(column.toLowerCase()))
     : remaining.slice(0, 3);
+  const { badges, meta } = splitMobileColumns(p, secondary);
   const actions = p.controls?.actions ?? [];
   const subtitle = p.controls?.subtitle;
   return (
     <>
-      <MobileRowTop {...p} primary={primary} showInspect={!secondary.length && !actions.length} controls={p.controls} />
+      <MobileRowTop
+        {...p}
+        primary={primary}
+        showInspect={!secondary.length && !actions.length}
+        badges={badges}
+        controls={p.controls}
+      />
       <MobileSubtitle {...(subtitle ? { text: subtitle } : {})} />
-      <MobileRowMeta {...p} secondary={secondary} />
+      <MobileRowMeta {...p} secondary={meta} />
       <RowActions context={p.context} actions={actions} />
     </>
   );

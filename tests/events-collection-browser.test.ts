@@ -33,12 +33,17 @@ void test("Events and Home render the shared collection in Chromium", { timeout:
       const headers = await page.evalJs<string[]>(
         `Array.from((${collection}).querySelectorAll('thead th'), th => th.innerText.trim())`,
       );
-      assert.deepEqual(headers.slice(0, 5), ["Time", "Event", "Result", "Author", "Run via"]);
+      assert.deepEqual(headers.slice(0, 6), ["Time", "Event", "Result", "Actor", "On behalf of", "Source"]);
       assert.equal(await page.evalJs(`Boolean((${collection}).querySelector('[data-testid="collection-day"]'))`), true);
       await checkDetail(page, server.url, event);
       await page.setViewport(390, 760);
       await page.waitFor(`Boolean((${event})?.closest('[data-testid="mobile-record-list"]'))`);
       assert.equal(await page.evalJs(`document.documentElement.scrollWidth <= innerWidth`), true);
+      const mobileLabels = await page.evalJs<string[]>(
+        `Array.from((${event}).querySelectorAll('[data-testid="mobile-record-fields"] dt'), dt => dt.textContent.trim())`,
+      );
+      assert.deepEqual(mobileLabels, ["Time:", "Actor:", "On behalf of:", "Source:"]);
+      assert.equal(await page.evalJs(`Boolean((${event}).querySelector('.sr-only'))`), false);
       await page.evalJs(`location.hash = "#?tab=changes"; void 0`);
       await page.waitFor(`Boolean((${event}) && document.querySelector('main a[href="#events"]'))`);
     } finally {

@@ -140,16 +140,20 @@ interface ContentProps {
   readonly onSort: (field: string) => void;
 }
 
+const definedEntries = (obj: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(obj).filter(([, value]) => value !== undefined && value !== false));
+
 function rowControlProps(raw: ContentProps["raw"]) {
-  return {
-    ...(raw.rowControls ? { rowControls: raw.rowControls } : {}),
-    ...(raw.mobileColumns ? { mobileColumns: raw.mobileColumns } : {}),
-    ...(raw.badgeColumns ? { badgeColumns: raw.badgeColumns } : {}),
-    ...(raw.statusIcons ? { statusIcons: true } : {}),
-    ...(raw.showStatusLabels ? { showStatusLabels: true } : {}),
-    ...(raw.statusVariants ? { statusVariants: raw.statusVariants } : {}),
-    ...(raw.compact ? { compact: true } : {}),
-  };
+  return definedEntries({
+    rowControls: raw.rowControls,
+    mobileColumns: raw.mobileColumns,
+    mobileLabeledRows: raw.mobileLabeledRows,
+    badgeColumns: raw.badgeColumns,
+    statusIcons: raw.statusIcons,
+    showStatusLabels: raw.showStatusLabels,
+    statusVariants: raw.statusVariants,
+    compact: raw.compact,
+  });
 }
 
 function tableTitleField(titleField: string | undefined, columns: readonly string[]): string | undefined {
