@@ -25,6 +25,7 @@ import {
   createProductManagement,
   productManagement,
 } from "@madarch/plugin-product-management";
+import { createEntityQuote, entityQuote } from "@madarch/plugin-quote";
 import { createEntityRequirement, entityRequirement } from "@madarch/plugin-requirement";
 import { createEntityDeployment, entityDeployment } from "@madarch/plugin-deployment";
 import { createEntityBlock, entityBlock } from "@madarch/plugin-block";
@@ -85,6 +86,7 @@ import { createEntityHandoff, entityHandoff } from "@madarch/plugin-handoff";
 import { codeEntities } from "./code-entities.ts";
 
 const ENTITY_REGISTRY = {
+  quote: { token: entityQuote, create: createEntityQuote },
   statement: { token: entityStatement, create: createEntityStatement },
   task: { token: entityTask, create: createEntityTask, rule: TASK_TYPE_RULE },
   requirement: { token: entityRequirement, create: createEntityRequirement },
@@ -364,6 +366,10 @@ const ADR_PUBLICATION = {
   grounding: { blocks: [], publication: { field: "status", values: ["accepted"] } },
 } as const;
 const isSystemConfigSchema = (schema: ReturnType<typeof declaredEntitySchema>) => schema?.systemConfig === true;
+export function registeredEntityKind(prefix: string) {
+  const entry = [...registrations].find(([id]) => id === prefix)?.[1];
+  return entry && declaredEntitySchema(entry.token)?.kind;
+}
 export function entityReferencePolicy(node: Readonly<Record<string, unknown>>) {
   const type = node["entityType"];
   const entry = [...registrations].find(([id]) => id === type)?.[1];

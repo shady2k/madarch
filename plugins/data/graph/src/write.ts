@@ -477,6 +477,27 @@ async function cyclicEdge(tx: Tx, rows: readonly J[], allows: EdgePolicy, at: nu
   return undefined;
 }
 
+const isQuoteWrite = (row: J, prior?: J) => body(prior)?.entityType === "quote" || body(row)?.entityType === "quote";
+function quoteAuditMatches(audit: G.Scope["audit"], quote: Rec) {
+  return (
+    audit?.actor.kind === "agent" &&
+    ["cli", "mcp"].includes(audit.via) &&
+    quote.reportedBy === audit.actor.id &&
+    quote.captureVia === audit.via
+  );
+}
+
+function quoteWriteGap(scope: G.Scope, rows: readonly J[], prior: ReadonlyMap<string, J>): G.WriteGap | undefined {
+  for (const row of rows) {
+    const previous = prior.get(row.id);
+    const quote = liveNodeBody(row);
+    if (!isQuoteWrite(row, previous)) continue;
+    if (previous || !quote || !quoteAuditMatches(scope.audit, quote))
+      return { code: "unverified_evidence", entityId: row.id, fix: "Quotes are immutable CLI/MCP agent reports." };
+  }
+  return undefined;
+}
+
 async function checkedBatch(
   tx: Tx,
   scope: G.Scope,
@@ -489,6 +510,9 @@ async function checkedBatch(
 ) {
   const applied = batch(changes, prior, allows, scope);
   if (!("rows" in applied)) return applied;
+  const priorMap = new Map(prior.map((row) => [row.id, row]));
+  const quoteGap = quoteWriteGap(scope, applied.rows, priorMap);
+  if (quoteGap) return { outcome: "rolled_back", gaps: [quoteGap] } as const;
   const at = Date.now();
   const cycle = await cyclicEdge(tx, applied.rows, allows, at);
   if (cycle !== undefined) {
@@ -498,7 +522,6 @@ async function checkedBatch(
       gaps: [{ code: "edge_blocked", entityId: cycle, fix: "Remove the link that creates a relation cycle." }],
     } satisfies BatchRejection;
   }
-  const priorMap = new Map(prior.map((row) => [row.id, row]));
   const owned = await applyOwnerChecks(tx, scope, applied.rows, approval, policy);
   const rows = await markCoverageGaps(tx, owned.rows, policy);
   const gaps = [
@@ -509,12 +532,20 @@ async function checkedBatch(
     ...(await validateEvidence(tx, scope, rows, deferredStatements, policy)),
   ];
   if (gaps.length) return { outcome: "rolled_back", gaps } as const;
+  return finalizeGroundingRows(tx, rows, priorMap, policy, at);
+}
+
+async function finalizeGroundingRows(
+  tx: Tx,
+  rows: readonly J[],
+  priorMap: ReadonlyMap<string, J>,
+  policy: NodeWritePolicy | undefined,
+  at: number,
+) {
   const aboutEdges = await syncFragmentRefAboutEdges(tx, rows, at);
   const extra = await collectGroundingInvalidations(tx, [...rows, ...aboutEdges], priorMap, policy, at);
-  if (!aboutEdges.length && !extra.length) return { rows };
   const merged = new Map(rows.map((row) => [row.id, row]));
-  for (const row of aboutEdges) merged.set(row.id, row);
-  for (const row of extra) merged.set(row.id, row);
+  for (const row of [...aboutEdges, ...extra]) merged.set(row.id, row);
   return { rows: [...merged.values()] };
 }
 function transition(c: Action, row?: J): J {

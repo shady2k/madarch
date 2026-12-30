@@ -8,7 +8,7 @@ export type FragmentEntityRef = Readonly<{ targetId: string; surface: string; oc
 export type FragmentEntry = Readonly<{ field: string; id: string; text: string; required: boolean }>;
 export type FragmentContext = Readonly<{ entityId: string; field: string; id: string; digest: string }>;
 export type VerifiedSource = Readonly<{
-  kind: "file" | "external" | "decision";
+  kind: "file" | "external" | "decision" | "quote";
   sourceLocator: string;
   sourceDigest: string;
 }>;
@@ -121,9 +121,7 @@ export function fragmentDigestWithRefs(raw: string, refs?: readonly FragmentEnti
 }
 
 export const isPublishedEntity = (value: Row): boolean =>
-  value["entityType"] === "adr"
-    ? value["status"] === "accepted"
-    : value["status"] === "active";
+  value["entityType"] === "adr" ? value["status"] === "accepted" : value["status"] === "active";
 
 export const isDelegatedAudit = (audit: NonNullable<Scope["audit"]>): boolean =>
   Boolean(audit.runId || audit.issuedBy || audit.causedBy || audit.effectivePrincipal.scope.allowedOperations);
@@ -361,6 +359,14 @@ async function verifyFileSource(sourceRow: Justification, evidence: Row): Promis
     }
   }
   return undefined;
+}
+
+/** A quote is an immutable report, not verified provenance until an owner approves its use. */
+export async function quoteBinding(sourceRow: Justification, marker: unknown): Promise<VerifiedSource | undefined> {
+  const quote = bodyOf(sourceRow);
+  if (marker !== "quote" || quote["entityType"] !== "quote" || !nonBlank(quote["id"]) || !nonBlank(quote["text"]))
+    return undefined;
+  return { kind: "quote", sourceLocator: `quote:${quote["id"]}`, sourceDigest: await sha256Hex(quote["text"]) };
 }
 
 export async function verifySourceRow(sourceRow: Justification, evidence: Row): Promise<VerifiedSource | undefined> {
@@ -747,11 +753,7 @@ async function aboutEdgeRemovalGap(
 }
 
 /** Forbids unlinking or revoking an about edge still referenced by live statement.fragmentRefs. */
-export async function validateAboutEdgeLocks(
-  tx: GraphTransaction,
-  changedRows: readonly Justification[],
-  at: number,
-) {
+export async function validateAboutEdgeLocks(tx: GraphTransaction, changedRows: readonly Justification[], at: number) {
   const gaps = [];
   if (!changedRows.length) return [];
   const overrides = new Map(changedRows.map((row) => [row.id, row]));
@@ -768,19 +770,22 @@ const isAboutEdgeFor = (edge: Justification, stmtId: string): boolean => {
   return kindOf(edge) === "edge" && v["relationType"] === "about" && v["fromId"] === stmtId;
 };
 
-const makeDerivedAboutEdge = (
-  stmtId: string,
-  targetId: string,
-  validFrom: string,
-  atIso: string,
-): Justification => {
+const makeDerivedAboutEdge = (stmtId: string, targetId: string, validFrom: string, atIso: string): Justification => {
   const id = derivedAboutEdgeId(stmtId, targetId);
   return {
     id: `edge:${id}`,
     validFrom,
     fact: {
       kind: "edge",
-      value: { id, fromId: stmtId, toId: targetId, relationType: "about", active: true, derivedFrom: DERIVED_ABOUT_SOURCE, updatedAt: atIso },
+      value: {
+        id,
+        fromId: stmtId,
+        toId: targetId,
+        relationType: "about",
+        active: true,
+        derivedFrom: DERIVED_ABOUT_SOURCE,
+        updatedAt: atIso,
+      },
     },
   };
 };

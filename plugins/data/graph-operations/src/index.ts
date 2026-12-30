@@ -52,6 +52,7 @@ interface GraphOperationsOptions {
   readonly translation?: ServiceToken<TranslationHost>;
   readonly ownerPrefixes?: readonly string[];
   readonly evidenceReferenceFields?: (entityType: string) => readonly string[];
+  readonly evidenceEntityHref?: (entity: { id: string; entityType: string }) => string | undefined;
   readonly eventCatalog?: () => readonly EventCatalogItem[];
 }
 interface OpRuntime {
@@ -62,6 +63,7 @@ interface OpRuntime {
   readonly lifecycle: AbortSignal;
   readonly writeOwners: ReadonlySet<string>;
   readonly evidenceReferenceFields?: GraphOperationsOptions["evidenceReferenceFields"];
+  readonly evidenceEntityHref?: GraphOperationsOptions["evidenceEntityHref"];
 }
 const APPLY_OUTCOMES = new Set<string>(["rolled_back", "committed", "unknown"]);
 const extractOutcome = (value: unknown): ApplyOutcome => {
@@ -296,9 +298,19 @@ function evidenceResult(
   result: ApplyOutcome,
   entities: LocalEntities,
   failure?: { index: number; operation: string } & EvidenceFailure,
+  hrefFor?: GraphOperationsOptions["evidenceEntityHref"],
 ) {
   if (result.outcome === "rolled_back" && failure) return { ...result, failure };
-  if (result.outcome === "committed" && entities.size) return { ...result, entities: Object.fromEntries(entities) };
+  if (result.outcome === "committed" && entities.size)
+    return {
+      ...result,
+      entities: Object.fromEntries(
+        [...entities].map(([label, entity]) => {
+          const href = hrefFor?.(entity);
+          return [label, href ? { ...entity, href } : entity];
+        }),
+      ),
+    };
   return result;
 }
 
@@ -330,7 +342,7 @@ const buildEvidenceBatchOp = (rt: OpRuntime): OperationSpec => ({
         if (write.label !== undefined && step.entity) entities.set(write.label, step.entity);
       }
     });
-    return evidenceResult(result, entities, failure);
+    return evidenceResult(result, entities, failure, rt.evidenceEntityHref);
   },
 });
 
@@ -355,6 +367,7 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
     lifecycle: lifecycle.signal,
     writeOwners: new Set(options.ownerPrefixes),
     evidenceReferenceFields: options.evidenceReferenceFields,
+    evidenceEntityHref: options.evidenceEntityHref,
   };
   return { runtime, stop };
 }

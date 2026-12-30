@@ -152,6 +152,7 @@
     "@madarch/plugin-entity-collection": "workspace:*",
     "@madarch/plugin-entity-query": "workspace:*",
     "@madarch/plugin-entity-saved-view": "workspace:*",
+    "@madarch/plugin-quote": "workspace:*",
     "@madarch/plugin-requirement": "workspace:*",
     "@madarch/plugin-use-case": "workspace:*",
     "@madarch/plugin-user-journey": "workspace:*",
