@@ -105,7 +105,7 @@ async function isTrustedFileLikeSource(source: Node, sourceRaw: Data): Promise<b
   return isHumanCreated(fact, source) || (await hasOwnerTextApproval(fact, source));
 }
 
-type ResolvedGroundKind = "file" | "external" | "decision";
+type ResolvedGroundKind = "file" | "external" | "decision" | "quote";
 type ComputedGround = Readonly<{
   resolvedKind: ResolvedGroundKind;
   resolvedEvidence: Data;
@@ -221,16 +221,40 @@ async function computeDecisionBinding(
   };
 }
 
-async function computeGroundBinding(source: Node, sourceRaw: Data, edgeEv: Data): Promise<ComputedGround | undefined> {
-  if (hasMixedSourceEvidence(edgeEv)) return undefined;
+async function computeQuoteBinding(source: Node, edgeEv: unknown): Promise<ComputedGround | undefined> {
+  if (edgeEv !== "quote" || source.entityType !== "quote" || !nonBlank(source["text"])) return undefined;
+  const resolvedEvidence: Record<string, unknown> = { text: source["text"] };
+  for (const key of ["author", "context", "captureVia", "reportedBy"] as const) {
+    if (nonBlank(source[key])) resolvedEvidence[key] = source[key];
+  }
+  return {
+    resolvedKind: "quote",
+    resolvedEvidence,
+    approvalBinding: {
+      sourceId: source.id,
+      sourceLocator: `quote:${source.id}`,
+      sourceDigest: await sha256(source["text"]),
+    },
+  };
+}
+
+async function computeGroundBinding(
+  source: Node,
+  sourceRaw: Data,
+  edgeEv: unknown,
+): Promise<ComputedGround | undefined> {
+  const quote = await computeQuoteBinding(source, edgeEv);
+  if (quote) return quote;
+  const ev = asData(edgeEv);
+  if (hasMixedSourceEvidence(ev)) return undefined;
   return (
-    (await computeFileBinding(source, sourceRaw, edgeEv)) ??
-    (await computeDecisionBinding(source, sourceRaw, edgeEv)) ??
-    (await computeExternalBinding(source, edgeEv))
+    (await computeFileBinding(source, sourceRaw, ev)) ??
+    (await computeDecisionBinding(source, sourceRaw, ev)) ??
+    (await computeExternalBinding(source, ev))
   );
 }
 
-async function verifySourceBinding(source: Node, sourceRaw: Data, edgeEv: Data, approval: Data): Promise<boolean> {
+async function verifySourceBinding(source: Node, sourceRaw: Data, edgeEv: unknown, approval: Data): Promise<boolean> {
   const locator = approval["sourceLocator"];
   const digest = approval["sourceDigest"];
   if (!nonBlank(locator) || !isHex64(digest)) return false;
@@ -274,7 +298,7 @@ async function matchesAnyGroundEdge(
   for (const edge of edges) {
     if (
       isMatchingGroundEdge(edge, id, targetId) &&
-      (await verifySourceBinding(source, sourceRaw, asData(edge["evidence"]), approval))
+      (await verifySourceBinding(source, sourceRaw, edge["evidence"], approval))
     ) {
       return true;
     }
@@ -380,7 +404,7 @@ async function enrichOutgoingEdge(
   const enriched = enrichEdgeLabel(e, peer);
   if (!isActiveGroundEdge(e, nodeId)) return enriched;
   const raw = raws.get(peer.id);
-  const computed = raw ? await computeGroundBinding(peer, raw, asData(e["evidence"])) : undefined;
+  const computed = raw ? await computeGroundBinding(peer, raw, e["evidence"]) : undefined;
   return computed
     ? {
         ...enriched,
@@ -428,7 +452,9 @@ function parseOneRawRef(item: unknown): { targetId: string; surface: string; occ
   };
 }
 
-export function parseRawFragmentRefs(raw: unknown): { targetId: string; surface: string; occurrence?: number }[] | undefined {
+export function parseRawFragmentRefs(
+  raw: unknown,
+): { targetId: string; surface: string; occurrence?: number }[] | undefined {
   if (raw === undefined || raw === null || raw === "") return [];
   const arr = decodeRefsJson(raw);
   if (!Array.isArray(arr)) return undefined;
@@ -452,7 +478,9 @@ const publicationSchemaFor = (descriptors: readonly OperationDescriptor[], targe
     };
   }
   const listOp = descriptors.find((d) => d.entityType === target.entityType && d.collection);
-  const hasStatus = listOp ? Boolean(listOp.collection?.fieldKeys?.includes("status")) : Object.hasOwn(target, "status");
+  const hasStatus = listOp
+    ? Boolean(listOp.collection?.fieldKeys?.includes("status"))
+    : Object.hasOwn(target, "status");
   return { fields: hasStatus ? { status: { type: "value-set-value" } } : {} };
 };
 const isSafeFragmentRefTarget = (
@@ -462,10 +490,7 @@ const isSafeFragmentRefTarget = (
 ): boolean =>
   Boolean(target && canRead(allowed, target) && isEntityPublished(publicationSchemaFor(descriptors, target), target));
 
-export async function redactFragmentRefsOnNodes(
-  a: Access,
-  nodes: readonly Data[],
-): Promise<Data[]> {
+export async function redactFragmentRefsOnNodes(a: Access, nodes: readonly Data[]): Promise<Data[]> {
   const targetIds = nodes.flatMap((n) => (parseRawFragmentRefs(n["fragmentRefs"]) ?? []).map((r) => r.targetId));
   if (!targetIds.length) return [...nodes];
   const targets = await sourceNodes(a, targetIds);
@@ -481,17 +506,30 @@ export async function redactFragmentRefsOnNodes(
 }
 
 function publicDetailNode(node: Node, binding: Data | undefined) {
-  return publicNode({ ...node, ownerApproved: Boolean(binding), ...(binding ? { ownerApprovalBinding: binding } : {}) });
+  return publicNode({
+    ...node,
+    ownerApproved: Boolean(binding),
+    ...(binding ? { ownerApprovalBinding: binding } : {}),
+  });
 }
 
 export async function details(a: Access, rows: readonly { node: Node; edges: readonly Edge[] }[]) {
-  const nodes = await sourceNodes(a, rows.flatMap(({ node, edges }) => edges.map((e) => other(e, node.id))));
+  const nodes = await sourceNodes(
+    a,
+    rows.flatMap(({ node, edges }) => edges.map((e) => other(e, node.id))),
+  );
   const descriptors = a.context.describeWorkspaceReads?.(publicationNames([...nodes.values()])) ?? [];
   const allowed = new Set(descriptors.map((d) => d.name));
   const groundIds = readableGroundTargetIds(rows, nodes, allowed);
   const groundRaws = groundIds.length ? await loadRawNodesByIds(a, groundIds) : new Map<string, Data>();
-  const bindings = await ownerApprovalBindings(a, rows.map(({ node }) => node.id));
-  const redactedEntities = await redactFragmentRefsOnNodes(a, rows.map(({ node }) => publicDetailNode(node, bindings.get(node.id))));
+  const bindings = await ownerApprovalBindings(
+    a,
+    rows.map(({ node }) => node.id),
+  );
+  const redactedEntities = await redactFragmentRefsOnNodes(
+    a,
+    rows.map(({ node }) => publicDetailNode(node, bindings.get(node.id))),
+  );
   const safeIn = (e: Edge, id: string) => {
     const peer = nodes.get(other(e, id));
     return canRead(allowed, peer) ? enrichEdgeLabel(e, peer) : restricted;

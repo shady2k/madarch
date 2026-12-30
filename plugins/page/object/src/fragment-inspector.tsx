@@ -68,24 +68,28 @@ function formatEvidencePath(evidence: Readonly<Record<string, unknown>>): string
 const fallbackSourceLabel = (g?: Record<string, unknown>) =>
   nonBlank(g?.targetLabel) ? g.targetLabel : nonBlank(g?.toId) ? g.toId : undefined;
 
-type ResolvedGroundKind = "file" | "external" | "decision";
+type ResolvedGroundKind = "file" | "external" | "decision" | "quote";
 
 function parseResolvedKind(value: unknown): ResolvedGroundKind | undefined {
-  return value === "file" || value === "external" || value === "decision" ? value : undefined;
+  return value === "file" || value === "external" || value === "decision" || value === "quote" ? value : undefined;
 }
+
+const rawSourceLabel = (
+  resolvedKind: ResolvedGroundKind | undefined,
+  resolvedEvidence: Record<string, unknown> | undefined,
+): string | undefined => {
+  if (resolvedKind === "file") return resolvedEvidence ? formatEvidencePath(resolvedEvidence) : undefined;
+  if (resolvedKind === "external") return safeHttpUrl(resolvedEvidence?.url);
+  if (resolvedKind === "quote") return optionalStr(resolvedEvidence?.text);
+  return undefined;
+};
 
 function sourceLabelForKind(
   ground: Record<string, unknown> | undefined,
   resolvedKind: ResolvedGroundKind | undefined,
   resolvedEvidence: Record<string, unknown> | undefined,
 ): string | undefined {
-  if (resolvedKind === "file") {
-    return (resolvedEvidence ? formatEvidencePath(resolvedEvidence) : undefined) ?? fallbackSourceLabel(ground);
-  }
-  if (resolvedKind === "external") {
-    return safeHttpUrl(resolvedEvidence?.url) ?? fallbackSourceLabel(ground);
-  }
-  return fallbackSourceLabel(ground);
+  return rawSourceLabel(resolvedKind, resolvedEvidence) ?? fallbackSourceLabel(ground);
 }
 
 interface SourceApprovalBinding {
@@ -110,6 +114,9 @@ interface FragmentSource {
   readonly href?: string;
   readonly url?: string;
   readonly quote?: string;
+  readonly quoteAuthor?: string;
+  readonly quoteContext?: string;
+  readonly quoteReportedBy?: string;
   readonly approvalBinding?: SourceApprovalBinding;
   readonly excerpt?: { path: string; commitSha: string; sourceId: string; statementId: string };
 }
@@ -148,6 +155,22 @@ function fileExtras(
   return excerpt ? { excerpt } : {};
 }
 
+const QUOTE_EXTRA_FIELDS = [
+  ["text", "quote"],
+  ["author", "quoteAuthor"],
+  ["context", "quoteContext"],
+  ["reportedBy", "quoteReportedBy"],
+] as const;
+
+function quoteExtras(resolvedEvidence: Record<string, unknown> | undefined): Partial<FragmentSource> {
+  const out: Partial<Record<(typeof QUOTE_EXTRA_FIELDS)[number][1], string>> = {};
+  for (const [srcKey, dstKey] of QUOTE_EXTRA_FIELDS) {
+    const value = optionalStr(resolvedEvidence?.[srcKey]);
+    if (value) out[dstKey] = value;
+  }
+  return out;
+}
+
 function resolvedSourceExtras(
   resolvedKind: ResolvedGroundKind,
   resolvedEvidence: Record<string, unknown> | undefined,
@@ -156,6 +179,7 @@ function resolvedSourceExtras(
 ): Partial<FragmentSource> {
   if (resolvedKind === "external") return externalExtras(resolvedEvidence);
   if (resolvedKind === "file") return fileExtras(resolvedEvidence, targetId, row);
+  if (resolvedKind === "quote") return quoteExtras(resolvedEvidence);
   return {};
 }
 
@@ -472,16 +496,51 @@ function resolveDirectHref(context: UiComponentContext, source: FragmentSource):
   return ref ? targetHref({ kind: "object", ref }) : undefined;
 }
 
-function SourceLink({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
-  if (source.resolvedKind === "external" && source.url)
-    return <SourceWithQuote context={context} label={source.label} href={source.url} quote={source.quote} />;
-  if (source.resolvedKind === "file" && canLoadExcerpt(context, source))
-    return <CitationExcerpt context={context} source={source} />;
+function QuoteSource({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
+  const Button = context.component<UiButtonProps>("ui.button");
+  const href = resolveDirectHref(context, source);
+  const text = source.quote ?? source.label;
+  return (
+    <div className="flex w-full flex-col gap-1.5" data-source-kind="quote">
+      <div className="text-small font-semibold text-ink">{t("fragment-quote-heading")}</div>
+      <blockquote className="m-0 border-s-2 border-[var(--quote-border)] ps-3 text-small whitespace-pre-wrap text-ink">
+        {text}
+      </blockquote>
+      {source.quoteAuthor || source.quoteReportedBy ? (
+        <div className="flex flex-col gap-0.5 text-caption text-secondary">
+          {source.quoteAuthor ? <span data-quote-author="">{source.quoteAuthor}</span> : null}
+          {source.quoteReportedBy ? (
+            <span data-quote-reported-by="">{t("fragment-quote-reported-by", { agent: source.quoteReportedBy })}</span>
+          ) : null}
+        </div>
+      ) : null}
+      {href ? (
+        <Button variant="link" size="content" href={href} className="self-start">
+          {t("fragment-open-quote")}{" "}
+          <span aria-hidden="true" className="text-secondary">
+            ↗
+          </span>
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function resolveStandardSourceLink(context: UiComponentContext, source: FragmentSource): ReactElement {
   const href = resolveDirectHref(context, source);
   if (href) return <SourceWithQuote context={context} label={source.label} href={href} />;
   if (source.resolvedKind === "file" && source.filePath)
     return <EvidenceFileLink context={context} label={source.label} filePath={source.filePath} />;
   return <SourceWithQuote context={context} label={source.label} />;
+}
+
+function SourceLink({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
+  if (source.resolvedKind === "quote") return <QuoteSource context={context} source={source} />;
+  if (source.resolvedKind === "external" && source.url)
+    return <SourceWithQuote context={context} label={source.label} href={source.url} quote={source.quote} />;
+  if (source.resolvedKind === "file" && canLoadExcerpt(context, source))
+    return <CitationExcerpt context={context} source={source} />;
+  return resolveStandardSourceLink(context, source);
 }
 
 function FragmentEvidence({
@@ -806,6 +865,7 @@ function collectExpectedApprovals(
 ): ExpectedApprovalPayload[] {
   if (!statement) return [];
   return sources.flatMap((src) => {
+    if (src.resolvedKind === "quote") return [];
     const pair = buildExpectedApproval(ownerRef, statement, src);
     return pair ? [pair] : [];
   });
@@ -818,6 +878,7 @@ function sourceApproveRenderer(
   onChanged?: () => void,
 ) {
   return (source: FragmentSource) => {
+    if (source.resolvedKind === "quote") return null;
     if (!statement || typeof statement.id !== "string" || typeof statement.version !== "number") return null;
     const pair = buildExpectedApproval(ownerRef, statement, source);
     return pair ? (

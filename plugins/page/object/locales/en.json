@@ -105,5 +105,8 @@
   "fragment-approve": "Confirm",
   "fragment-approve-failed": "Could not confirm fragment.",
   "fragment-approve-forbidden": "Only a human in an interactive session can confirm.",
+  "fragment-quote-heading": "Quote · Verbatim",
+  "fragment-quote-reported-by": "Reported by agent {{agent}}",
+  "fragment-open-quote": "Open quote",
   "around-diagram-subtitle": "Nodes: {{nodes}} · Relations: {{edges}}"
 }
