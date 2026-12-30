@@ -26,6 +26,7 @@ import {
   type OperationSpec,
 } from "@madarch/contract-operations";
 import { z } from "zod";
+import { typesOperation } from "./types.ts";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { findNode, progressiveReads, snapshotOf, type Lookup } from "@madarch/graph-query";
 import {
@@ -513,6 +514,7 @@ function setupGraphOperations(
     buildApplyOp(rt, applySchema),
     ...(options.atomicWrites ? [buildEvidenceBatchOp(rt)] : []),
     ...reads,
+    typesOperation,
   ]);
   ctx.provide(graphOperations, Object.freeze({ owner: "graph-operations", prefix: "graph", operations: ops }));
 }
