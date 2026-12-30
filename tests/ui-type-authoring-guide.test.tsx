@@ -1,21 +1,20 @@
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { UiComponentContext, UiTypeAuthoringGuideProps } from "../packages/contracts/ui/src/index.ts";
+import type { UiComponentContext, UiInlineContentProps, UiTypeAuthoringGuideProps } from "../packages/contracts/ui/src/index.ts";
 import TypeAuthoringGuide from "../plugins/ui/type-authoring-guide/src/browser.tsx";
 import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
 import type { CatalogEntry } from "../plugins/page/catalog/src/model.ts";
 
 const sampleGuide: UiTypeAuthoringGuideProps = {
   fillTips: [
-    {
-      id: "statement",
-      label: "Формулировка",
-      description: "Укажите условие и наблюдаемый результат или измеримый порог.",
-    },
+    { id: "statement", label: "Формулировка", description: "Укажите условие и наблюдаемый результат или измеримый порог." },
     { id: "type", label: "Тип", description: "Классифицируйте обязательство, а не способ его проверки." },
   ],
-  avoid: ["Не используйте расплывчатые цели вроде «должно быть удобно».", "Не подменяйте обязательство шагами теста."],
+  avoid: [
+    "Не используйте расплывчатые цели вроде «должно быть удобно».",
+    "Не подменяйте обязательство шагами теста.",
+  ],
   example:
     "docToolchain, EARS-6: если `createTask` или `copyTask` перезапишет существующий файл проекта, `dtcw` должен прервать операцию, не изменив файл.",
   sources: [
@@ -29,22 +28,21 @@ const sampleGuide: UiTypeAuthoringGuideProps = {
   ],
 };
 
-function stubContext(guideRegistered: boolean): UiComponentContext {
+function stubContext(): UiComponentContext {
+  const inlineCalls: string[] = [];
   const map: Record<string, (props: Record<string, unknown>) => ReturnType<typeof createElement>> = {
     "ui.page-header": (p) => createElement("header", null, String(p.title ?? "")),
     "ui.badge": (p) => createElement("span", null, p.children as never),
     "ui.collection-view": () => createElement("div", { "data-testid": "stub-fields" }),
     "ui.button": (p) => createElement("button", null, p.children as never),
-    "ui.definition-list": () => createElement("dl", null),
+    "ui.schema-view": () => createElement("div", { "data-testid": "stub-schema" }),
+    "ui.inline-content": (p) => {
+      const { source } = p as unknown as UiInlineContentProps;
+      inlineCalls.push(String(source));
+      return createElement("span", { "data-testid": "stub-inline-content" }, String(source));
+    },
   };
-  if (guideRegistered) {
-    map["ui.type-authoring-guide"] = (p) =>
-      createElement(TypeAuthoringGuide, {
-        context: {} as UiComponentContext,
-        props: p as UiTypeAuthoringGuideProps,
-      });
-  }
-  return {
+  const ctx = {
     operations: [],
     pages: [],
     signal: new AbortController().signal,
@@ -52,13 +50,21 @@ function stubContext(guideRegistered: boolean): UiComponentContext {
     hasReactComponent: (id: string) => id in map,
     component: (id: string) =>
       (map[id] ?? ((p: Record<string, unknown>) => createElement("div", null, p.children as never))) as never,
+    inlineCalls,
   } as unknown as UiComponentContext;
+  map["ui.type-authoring-guide"] = (p) =>
+    createElement(TypeAuthoringGuide, {
+      context: ctx,
+      props: p as UiTypeAuthoringGuideProps,
+    });
+  return ctx;
 }
 
-test("TypeAuthoringGuide renders all four sections with responsive stack and inline code", () => {
+test("TypeAuthoringGuide renders all four sections via ui.inline-content with responsive stack", () => {
+  const ctx = stubContext();
   const html = renderToStaticMarkup(
     createElement(TypeAuthoringGuide, {
-      context: {} as UiComponentContext,
+      context: ctx,
       props: {
         ...sampleGuide,
         fillTitle: "Как заполнить",
@@ -73,9 +79,7 @@ test("TypeAuthoringGuide renders all four sections with responsive stack and inl
   expect(html).toContain("Формулировка");
   expect(html).toContain("Чего избегать");
   expect(html).toContain("Пример");
-  expect(html).toContain('<code class="font-mono text-[13px]">createTask</code>');
-  expect(html).toContain('<code class="font-mono text-[13px]">copyTask</code>');
-  expect(html).toContain('<code class="font-mono text-[13px]">dtcw</code>');
+  expect(html).toContain('data-testid="stub-inline-content"');
   expect(html).toContain("Источники типа");
   expect(html).toContain('href="https://www.iso.org/standard/72089.html"');
   expect(html).toContain("ISO/IEC/IEEE 29148:2018 ↗");
@@ -88,9 +92,10 @@ test("TypeAuthoringGuide renders all four sections with responsive stack and inl
 });
 
 test("TypeAuthoringGuide returns empty markup when all sections are empty and rejects unsafe href", () => {
+  const ctx = stubContext();
   const empty = renderToStaticMarkup(
     createElement(TypeAuthoringGuide, {
-      context: {} as UiComponentContext,
+      context: ctx,
       props: {},
     }),
   );
@@ -98,7 +103,7 @@ test("TypeAuthoringGuide returns empty markup when all sections are empty and re
 
   const unsafe = renderToStaticMarkup(
     createElement(TypeAuthoringGuide, {
-      context: {} as UiComponentContext,
+      context: ctx,
       props: {
         sources: [{ title: "Bad link", href: "javascript:alert(1)" }],
       },
@@ -109,7 +114,7 @@ test("TypeAuthoringGuide returns empty markup when all sections are empty and re
   expect(unsafe).not.toContain("<a ");
 });
 
-test("CatalogTypePage renders ui.type-authoring-guide with authoringGuide and catalogSources", () => {
+test("CatalogTypePage renders sections in order: schema -> relations -> fields -> fill -> avoid -> example -> sources", () => {
   const entry: CatalogEntry = {
     pluginId: "system.entity.requirement",
     enabled: true,
@@ -124,7 +129,7 @@ test("CatalogTypePage renders ui.type-authoring-guide with authoringGuide and ca
     about: "Что должна обеспечивать система",
     fields: [{ name: "statement", label: "Формулировка", kind: "Текст" }],
     relations: [],
-    schemaDiagram: "",
+    schemaDiagram: "erDiagram\n  requirement",
     authoringGuide: {
       hints: { statement: "Укажите условие и наблюдаемый результат." },
       avoid: ["Не используйте расплывчатые цели."],
@@ -141,9 +146,22 @@ test("CatalogTypePage renders ui.type-authoring-guide with authoringGuide and ca
       },
     ],
   };
-  const html = renderToStaticMarkup(createElement(CatalogTypePage, { context: stubContext(true), entry }));
-  expect(html).toContain('data-testid="catalog-authoring-guide"');
-  expect(html).toContain('data-testid="catalog-type-sources"');
-  expect(html).toContain("ISO/IEC/IEEE 29148:2018 ↗");
-  expect(html).toContain('<code class="font-mono text-[13px]">createTask</code>');
+  const html = renderToStaticMarkup(createElement(CatalogTypePage, { context: stubContext(), entry }));
+  const idx = (needle: string) => {
+    const pos = html.indexOf(needle);
+    expect(pos).toBeGreaterThan(-1);
+    return pos;
+  };
+  const positions = [
+    idx('data-testid="stub-schema"'),
+    idx("Relations"),
+    idx('data-testid="stub-fields"'),
+    idx('data-testid="type-authoring-fill"'),
+    idx('data-testid="type-authoring-avoid"'),
+    idx('data-testid="type-authoring-example"'),
+    idx('data-testid="catalog-type-sources"'),
+  ];
+  for (let i = 1; i < positions.length; i += 1) {
+    expect(positions[i]!).toBeGreaterThan(positions[i - 1]!);
+  }
 });

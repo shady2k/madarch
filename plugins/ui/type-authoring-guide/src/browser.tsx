@@ -1,6 +1,8 @@
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement } from "react";
 import {
   cn,
+  type UiComponentContext,
+  type UiInlineContentProps,
   type UiReactComponentProps,
   type UiTypeAuthoringFillTip,
   type UiTypeAuthoringGuideProps,
@@ -17,18 +19,15 @@ const safeHref = (href: string | undefined): string | undefined => {
   return /^https?:\/\//i.test(trimmed) ? trimmed : undefined;
 };
 
-function renderInlineCode(text: string): ReactNode[] {
-  const parts = text.split(/(`[^`]+`)/g);
-  return parts.map((part, index) => {
-    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-      return (
-        <code key={`code-${String(index)}`} className="font-mono text-[13px]">
-          {part.slice(1, -1)}
-        </code>
-      );
-    }
-    return part;
-  });
+function RichInlineText({
+  context,
+  text,
+}: {
+  readonly context: UiComponentContext;
+  readonly text: string;
+}): ReactElement {
+  const InlineContent = context.component<UiInlineContentProps>("ui.inline-content");
+  return <InlineContent source={text} inline />;
 }
 
 function FillSection({
@@ -56,14 +55,22 @@ function FillSection({
   );
 }
 
-function AvoidSection({ title, items }: { readonly title: string; readonly items: readonly string[] }): ReactElement {
+function AvoidSection({
+  context,
+  title,
+  items,
+}: {
+  readonly context: UiComponentContext;
+  readonly title: string;
+  readonly items: readonly string[];
+}): ReactElement {
   return (
     <div data-testid="type-authoring-avoid">
       <h3 className="m-0 font-sans text-[15px] font-semibold leading-[1.4] text-ink">{title}</h3>
       <ul className="m-0 mt-[7px] grid list-disc gap-[4px] py-0 pl-[20px] pr-0">
         {items.map((item, index) => (
           <li key={`avoid-${String(index)}`} className="m-0 p-0 marker:text-[var(--facet-risk)]">
-            {renderInlineCode(item)}
+            <RichInlineText context={context} text={item} />
           </li>
         ))}
       </ul>
@@ -71,7 +78,15 @@ function AvoidSection({ title, items }: { readonly title: string; readonly items
   );
 }
 
-function ExampleSection({ title, text }: { readonly title: string; readonly text: string }): ReactElement {
+function ExampleSection({
+  context,
+  title,
+  text,
+}: {
+  readonly context: UiComponentContext;
+  readonly title: string;
+  readonly text: string;
+}): ReactElement {
   return (
     <figure
       className="m-0 block min-h-0 border-l-[3px] border-[var(--facet-code)] bg-[var(--surface-soft)] px-[14px] py-[10px] min-[700px]:px-[18px] min-[700px]:py-[14px]"
@@ -81,7 +96,7 @@ function ExampleSection({ title, text }: { readonly title: string; readonly text
         {title}
       </figcaption>
       <blockquote className="m-0 border-0 p-0 font-serif text-[15px] leading-[1.4] min-[700px]:text-[16px] min-[700px]:leading-[1.45]">
-        {renderInlineCode(text)}
+        <RichInlineText context={context} text={text} />
       </blockquote>
     </figure>
   );
@@ -160,8 +175,10 @@ export default function TypeAuthoringGuidePlugin({
       )}
     >
       {fillTips.length ? <FillSection title={raw.fillTitle ?? t("fill-title")} items={fillTips} /> : null}
-      {avoid.length ? <AvoidSection title={raw.avoidTitle ?? t("avoid-title")} items={avoid} /> : null}
-      {example ? <ExampleSection title={raw.exampleTitle ?? t("example-title")} text={example} /> : null}
+      {avoid.length ? <AvoidSection context={context} title={raw.avoidTitle ?? t("avoid-title")} items={avoid} /> : null}
+      {example ? (
+        <ExampleSection context={context} title={raw.exampleTitle ?? t("example-title")} text={example} />
+      ) : null}
       {sources.length ? (
         <SourcesSection title={raw.sourcesTitle ?? t("sources-title")} items={sources} testId={sourcesTestId} />
       ) : null}
