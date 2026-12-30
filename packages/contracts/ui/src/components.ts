@@ -414,7 +414,7 @@ export interface UiDialogProps {
   readonly onCloseAutoFocus?: (event: Event) => void;
   readonly className?: string;
   readonly showCloseLabel?: boolean;
-  readonly size?: "default" | "wide" | "full" | "picker";
+  readonly size?: "default" | "wide" | "full" | "picker" | "fullscreen";
   readonly hideHeader?: boolean;
   readonly overlayClassName?: string;
 }

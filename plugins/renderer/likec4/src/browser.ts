@@ -1,6 +1,6 @@
-import type { UiSlots } from "@madarch/contract-ui";
+import { UI_DIAGRAM_VIEWPORT_EVENT, type UiDiagramViewportCommand, type UiSlots } from "@madarch/contract-ui";
 import { LikeC4Model } from "@likec4/core/model";
-import { LikeC4ModelProvider, ReactLikeC4, type LikeC4DiagramProps } from "likec4/react";
+import { LikeC4ModelProvider, ReactLikeC4, type LikeC4DiagramProps, type OnInitialized } from "likec4/react";
 import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -68,6 +68,23 @@ function interactionProps(
   };
 }
 
+function connectViewport(host: HTMLElement, signal: AbortSignal): OnInitialized {
+  return ({ xyflow }) => {
+    const viewport = xyflow as {
+      getZoom(): number;
+      fitView(): Promise<boolean>;
+      zoomTo(zoom: number): Promise<boolean>;
+    };
+    const handle = (event: Event) => {
+      const { detail } = event as CustomEvent<UiDiagramViewportCommand>;
+      if (detail.type === "read") detail.report(viewport.getZoom() * 100);
+      else if (detail.type === "fit") void viewport.fitView();
+      else void viewport.zoomTo(detail.percent / 100);
+    };
+    host.addEventListener(UI_DIAGRAM_VIEWPORT_EVENT, handle, { signal });
+  };
+}
+
 function mountLikeC4(
   host: HTMLElement,
   layout: NonNullable<ReturnType<typeof modelOf>>,
@@ -92,6 +109,11 @@ function mountLikeC4(
         initialHeight: host.clientHeight,
         fitView: true,
         minZoom: 0.05,
+        maxZoom: 4,
+        onInitialized: connectViewport(host, signal),
+        pannable: true,
+        zoomable: true,
+        reactFlowProps: { panOnDrag: true, panOnScroll: true, zoomOnScroll: false, zoomOnPinch: true },
         ...interactionProps(onActivate),
         children: createElement("style", null, canvasStyles),
       }),
@@ -114,6 +136,7 @@ export default ((_, source, _dispatch, options) => {
       const theme = document.documentElement.dataset["theme"];
       const dark = theme === "dark" || (theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
       host.className = "dg-likec4-view";
+      host.dataset.nativeDiagramViewport = "";
       mountLikeC4(host, layout, dark, options.onActivate, signal);
     })
     .catch(() => undefined);

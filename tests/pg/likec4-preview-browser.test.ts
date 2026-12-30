@@ -34,6 +34,38 @@ async function selectLikeC4(
   await page.waitFor(`(() => { const button = ${engine}; if (!button) return false; button.click(); return true; })()`);
 }
 
+async function checkFullscreen(
+  page: Awaited<ReturnType<typeof launchCdpPage>>,
+  section: string,
+  width: number,
+  language: string,
+): Promise<void> {
+  await page.evalJs(`${section}.querySelector('[data-testid="diagram-fullscreen-trigger"]').click()`);
+  const dialog = `document.querySelector('[role="dialog"]')`;
+  const host = `${dialog}?.querySelector('[data-native-diagram-viewport]')`;
+  const viewport = `[...(${host}?.querySelectorAll('*') ?? [])].find(el => el.shadowRoot)?.shadowRoot?.querySelector('.react-flow__viewport')`;
+  await page.waitFor(`${viewport}?.querySelector('.react-flow__node')`);
+  const center = await page.evalJs<{ x: number; y: number }>(`(() => {
+    const rect = ${host}.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  })()`);
+  const transform = `(${viewport})?.style.transform`;
+  const scale = `new DOMMatrix(${transform}).a`;
+  const before = await page.evalJs<number>(scale);
+  await page.wheel(center.x, center.y, 0, -420, true);
+  await page.waitFor(`${scale} > ${String(before)}`);
+  const zoomed = await page.evalJs<number>(scale);
+  const fit = language === "ru" ? "Вписать" : "Fit";
+  await page.evalJs(`${dialog}.querySelector('button[aria-label="${fit}"]').click()`);
+  await page.waitFor(`${scale} < ${String(zoomed)}`);
+  if (process.env.MADARCH_TEST_SCREENSHOT_DIR) {
+    await page.screenshot(`${process.env.MADARCH_TEST_SCREENSHOT_DIR}/likec4-full-${language}-${String(width)}.png`);
+  }
+  const close = language === "ru" ? "Закрыть диаграмму" : "Close diagram";
+  await page.evalJs(`${dialog}.querySelector('button[aria-label="${close}"]').click()`);
+  await page.waitFor(`!${dialog}`);
+}
+
 async function checkSchema(
   page: Awaited<ReturnType<typeof launchCdpPage>>,
   url: string,
@@ -54,6 +86,7 @@ async function checkSchema(
       await page.evalJs(`${section}.scrollIntoView({block: 'center'})`);
       await page.screenshot(`${process.env.MADARCH_TEST_SCREENSHOT_DIR}/likec4-${language}-${String(width)}.png`);
     }
+    await checkFullscreen(page, section, width, language);
   }
 }
 

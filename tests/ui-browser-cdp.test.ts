@@ -172,6 +172,8 @@ export interface CdpPage {
   waitFor(predicateJs: string, timeoutMs?: number): Promise<void>;
   pressKey(key: "Enter" | " " | "Tab"): Promise<void>;
   clickPoint(x: number, y: number): Promise<void>;
+  wheel(x: number, y: number, deltaX: number, deltaY: number, ctrl?: boolean): Promise<void>;
+  spreadTouches(x: number, y: number): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -235,6 +237,25 @@ function cdpWaitFor(evalJs: CdpPage["evalJs"]): CdpPage["waitFor"] {
   };
 }
 
+async function spreadTouches(
+  send: (method: string, params?: Record<string, unknown>) => Promise<unknown>,
+  x: number,
+  y: number,
+): Promise<void> {
+  const points = (radius: number) => [
+    { id: 0, x: x - radius, y },
+    { id: 1, x: x + radius, y },
+  ];
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
+  try {
+    await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: points(30) });
+    await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: points(65) });
+    await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } finally {
+    await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  }
+}
+
 function buildCdpPage(
   send: (m: string, p?: Record<string, unknown>) => Promise<unknown>,
   close: () => Promise<void>,
@@ -264,6 +285,10 @@ function buildCdpPage(
       await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
     },
+    wheel: async (x, y, deltaX, deltaY, ctrl = false) => {
+      await send("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX, deltaY, modifiers: ctrl ? 2 : 0 });
+    },
+    spreadTouches: (x, y) => spreadTouches(send, x, y),
     pressKey: async (key) => {
       const extra = key === "Tab" ? { code: "Tab", windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9 } : {};
       for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, ...extra });

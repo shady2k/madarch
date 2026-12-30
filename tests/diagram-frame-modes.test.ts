@@ -101,8 +101,9 @@ function assertModeClasses(box: Element, mode: "actual" | "fit"): void {
     mode === "fit" ? "[--diagram-svg-max-width:min(100%,var(--diagram-nat-w,100%))]" : "[--diagram-svg-max-width:none]";
   const expectedHeight =
     mode === "fit" ? "[--diagram-svg-max-height:min(var(--diagram-fit-max-h,72vh)," : "[--diagram-svg-max-height:none]";
-  assert.ok(box.firstElementChild?.className.includes(expectedWidth));
-  assert.ok(box.firstElementChild?.className.includes(expectedHeight));
+  const content = box.querySelector(".dg-zoom-content");
+  assert.ok(content?.className.includes(expectedWidth));
+  assert.ok(content.className.includes(expectedHeight));
 }
 
 function assertMode(host: Element, mode: "actual" | "fit", readout: string | null, pressedLabel: string | null): void {

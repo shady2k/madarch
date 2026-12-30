@@ -3986,6 +3986,33 @@ a.graph-diagram-element-label:hover {
   max-height: 72vh;
   container-type: inline-size;
 }
+/* The actual-size surface can overflow the scrollport in either direction. */
+.dg-zoom-box[data-diagram-mode="actual"] .dg-zoom-content {
+  width: max-content;
+  min-width: 100cqi;
+}
+.dg-zoom-box-fullscreen {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  container-type: size;
+  --diagram-canvas-height: calc(100cqh);
+}
+.dg-zoom-box:has(.dg-zoom-content):not(:has([data-native-diagram-viewport])) {
+  touch-action: none;
+  user-select: none;
+}
+.dg-zoom-box[data-diagram-mode] .dg-zoom-content:has([data-native-diagram-viewport]) {
+  zoom: 1 !important;
+  width: 100%;
+}
+.dg-zoom-box[data-dragging="true"] {
+  cursor: grabbing;
+}
+.dg-zoom-box-fullscreen .dg-likec4-view {
+  height: var(--diagram-canvas-height);
+  min-height: 0;
+}
 /* Give the scaled content the scrollport width before applying zoom. */
 .dg-zoom-box > div {
   width: 100cqi;
