@@ -39,9 +39,12 @@ export async function get(a: Access, i: Data) {
   if (!stmt(node)) return null;
   return (await src.details(a, [{ node, edges: await src.edgesAt(a, id) }]))[0];
 }
-const thin = (nodes: readonly Node[]) => ({
-  items: nodes.map((node) => ({ entity: src.publicNode(node), outgoing: [], incoming: [] })),
-});
+const thin = async (a: Access, nodes: readonly Node[]) => {
+  const entities = await src.redactFragmentRefsOnNodes(a, nodes.map(src.publicNode));
+  return {
+    items: entities.map((entity) => ({ entity, outgoing: [], incoming: [] })),
+  };
+};
 function includeRelations(i: Data): boolean {
   const value = i["includeRelations"];
   if (value !== undefined && typeof value !== "boolean") throw new Error("Expected includeRelations boolean");
@@ -52,7 +55,7 @@ export async function page(a: Access, i: Data, orphans = false) {
   const { nodeFields, matches } = pageFilters(i);
   const { nodes } = await src.snapshot(a, { nodeType: "statement", nodeFields });
   const orderedNodes = [...nodes.values()].filter(matches).sort(ordered);
-  if (!orphans && !includeRelations(i)) return thin(orderedNodes);
+  if (!orphans && !includeRelations(i)) return thin(a, orderedNodes);
   const rows = await loadEdges(a, orderedNodes);
   return {
     items: await src.details(
@@ -79,5 +82,5 @@ export async function dependents(a: Access, i: Data) {
     return { items: [], source: src.restricted };
   const rows = await dependentRows(a, id, await src.edgesAt(a, id));
   const nodesInOrder = rows.map(({ node }) => node).sort(ordered);
-  return includeRelations(i) ? { items: await src.details(a, await loadEdges(a, nodesInOrder)) } : thin(nodesInOrder);
+  return includeRelations(i) ? { items: await src.details(a, await loadEdges(a, nodesInOrder)) } : thin(a, nodesInOrder);
 }

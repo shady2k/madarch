@@ -54,6 +54,7 @@ export function persistedTransition(storage: Storage, events?: PlatformEvents) {
           workspaceId,
           topic,
           version,
+          coalesceKey: runId,
           payload: { runId, status },
         });
       }
@@ -78,10 +79,11 @@ export function persistedProgress(storage: Storage, events?: PlatformEvents) {
         (await tx.query(sql, [workspaceId, runId, event.sequence, JSON.stringify(event)])).rows.length > 0;
       if (inserted && events) {
         await events.stage(handle, {
-          id: `${progressTopic}:${runId}:${event.sequence}`,
+          id: `${progressTopic}:${runId}:${String(event.sequence)}`,
           workspaceId,
           topic: progressTopic,
           version,
+          coalesceKey: runId,
           payload: { runId, sequence: event.sequence },
         });
       }

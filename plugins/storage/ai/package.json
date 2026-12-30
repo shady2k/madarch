@@ -16,7 +16,17 @@
         "name": "storage",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Хранилище настроек ИИ",
+        "description": "Хранилище «Хранилище настроек ИИ»."
+      },
+      "en": {
+        "title": "Ai",
+        "description": "Storage plugin for ai."
+      }
+    }
   },
   "exports": {
     ".": "./src/index.ts"

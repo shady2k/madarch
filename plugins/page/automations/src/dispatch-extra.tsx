@@ -45,6 +45,7 @@ export function ChoiceListField({ ctx, label, value, change, disabled, meta, opt
     <Field label={label} {...optionalFieldProps(meta)}>
       <Choice
         label={label}
+        className="w-full"
         value={selectedOption(options, value)}
         options={options}
         onChange={(next) => {

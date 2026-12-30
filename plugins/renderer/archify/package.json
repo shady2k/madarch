@@ -7,9 +7,20 @@
   },
   "dependencies": {
     "@madarch/plugin-api": "workspace:*",
-    "@madarch/contract-renderer": "workspace:*"
+    "@madarch/contract-renderer": "workspace:*",
+    "@madarch/contract-ui": "workspace:*"
   },
   "madarch": {
-    "id": "archify"
+    "id": "archify",
+    "locales": {
+      "ru": {
+        "title": "Визуализация Archify",
+        "description": "Средство визуализации «Визуализация Archify»."
+      },
+      "en": {
+        "title": "Archify",
+        "description": "Renderer for archify."
+      }
+    }
   }
 }

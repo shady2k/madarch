@@ -18,6 +18,16 @@
         "name": "ui.inline-content",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Встроенное содержимое",
+        "description": "Компонент интерфейса «Встроенное содержимое»."
+      },
+      "en": {
+        "title": "Inline content",
+        "description": "Interface component for inline content."
+      }
+    }
   }
 }

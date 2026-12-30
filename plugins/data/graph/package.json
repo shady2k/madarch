@@ -17,6 +17,16 @@
         "name": "graph",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Граф сущностей",
+        "description": "Модуль приложения «Граф сущностей»."
+      },
+      "en": {
+        "title": "Graph",
+        "description": "Application plugin for graph."
+      }
+    }
   }
 }

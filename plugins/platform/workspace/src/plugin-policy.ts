@@ -122,6 +122,35 @@ function canSatisfyWithin(
   return ok;
 }
 
+function preferredRequiredProvider(
+  current: string,
+  contract: ContractRef,
+  graph: ContractGraph,
+  policy: PluginPolicy,
+): string | undefined {
+  const providers = providersForContract(graph, contract).filter(
+    (candidate) => candidate !== current && readyFor(policy, candidate, contract),
+  );
+  return providers.find((candidate) => policy.defaults?.has(candidate)) ?? providers[0];
+}
+
+function activateRequiredDependencies(active: Set<string>, graph: ContractGraph, policy: PluginPolicy): void {
+  const queue = [...(policy.required?.keys() ?? [])];
+  const inspected = new Set<string>();
+  while (queue.length) {
+    const current = queue.shift() as string;
+    if (inspected.has(current)) continue;
+    inspected.add(current);
+    for (const contract of requiresOf(graph, current)) {
+      if (fulfilledBy(graph, policy, active, contract, current)) continue;
+      const preferred = preferredRequiredProvider(current, contract, graph, policy);
+      if (!preferred) continue;
+      active.add(preferred);
+      queue.push(preferred);
+    }
+  }
+}
+
 export function effectivePlugins(
   selected: readonly string[],
   disabled: ReadonlySet<string>,
@@ -129,6 +158,8 @@ export function effectivePlugins(
   policy: PluginPolicy,
 ): Set<string> {
   const active = new Set([...selected, ...(policy.required?.keys() ?? [])]);
+  // Required plugins stay active on legacy workspaces even if their dependencies were previously disabled.
+  activateRequiredDependencies(active, graph, policy);
   // Defaults are not explicit selections. Do not turn on a new prerequisite in an existing workspace.
   const defaults = [...(policy.defaults ?? [])].filter((id) => !disabled.has(id));
   const candidates = new Set([...active, ...defaults]);
@@ -242,7 +273,12 @@ export function unmetContracts(
 
 function category(item: CatalogItem): WorkspacePlugin["category"] {
   if (item.category === "entity") return "entities";
-  if (["fill", "source"].includes(item.category) || item.id === "fill" || item.id === "source-excerpt")
+  if (
+    ["fill", "source"].includes(item.category) ||
+    item.id === "fill" ||
+    item.id === "source-excerpt" ||
+    item.id === "file-source"
+  )
     return "fill-and-sources";
   if (["interface", "nav", "page", "renderer", "theme", "ui"].includes(item.category)) return "interface-and-pages";
   return "platform-and-storage";
