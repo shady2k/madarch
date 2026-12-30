@@ -525,11 +525,7 @@ function GroundableField(p: {
   const open = () => {
     if (!hasSelection()) onFragment({ field, fragmentId: field, label, text });
   };
-  const attrs = {
-    "data-body-item": field,
-    "data-groundable-field": field,
-    "data-current": active ? "fragment" : undefined,
-  };
+  const attrs = { "data-body-item": field, "data-groundable-field": field, "data-current": active ? "fragment" : undefined };
   if (hasMentions) {
     return (
       <MentionDiv
@@ -545,13 +541,7 @@ function GroundableField(p: {
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <div {...attrs}>
-      <Button
-        variant="ghost"
-        size="content"
-        selectable
-        {...(active ? { "aria-current": "true" as const } : {})}
-        onClick={open}
-      >
+      <Button variant="ghost" size="content" selectable {...(active ? { "aria-current": "true" as const } : {})} onClick={open}>
         {children}
       </Button>
     </div>

@@ -846,24 +846,9 @@ function StepRow(p: StepRowProps): ReactElement {
     </>
   );
   const meta = <StepMeta context={context} row={row} participants={participants} />;
-  if (!id)
-    return (
-      <li>
-        <div className="record-step-row">{inner}</div>
-        {meta}
-      </li>
-    );
+  if (!id) return <li><div className="record-step-row">{inner}</div>{meta}</li>;
   if (mentions?.length) {
-    return (
-      <MentionStepItem
-        active={active}
-        inner={inner}
-        meta={meta}
-        onSelect={() => {
-          onStep(id, order, text);
-        }}
-      />
-    );
+    return <MentionStepItem active={active} inner={inner} meta={meta} onSelect={() => { onStep(id, order, text); }} />;
   }
   const Button = context.component<UiButtonProps>("ui.button");
   return (
@@ -874,9 +859,7 @@ function StepRow(p: StepRowProps): ReactElement {
         selectable
         className="record-step-row"
         {...(active ? { "aria-current": "step" as const } : {})}
-        onClick={() => {
-          if (!hasTextSelection()) onStep(id, order, text);
-        }}
+        onClick={() => { if (!hasTextSelection()) onStep(id, order, text); }}
       >
         {inner}
       </Button>

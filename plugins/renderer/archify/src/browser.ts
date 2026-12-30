@@ -95,6 +95,12 @@ function attachMessageBridge(
   );
 }
 
+function previewSource(format: string, source: string): string {
+  return format === "archify-erd"
+    ? JSON.stringify(buildErdDocument(JSON.parse(source) as ErdDocument, document.documentElement.lang))
+    : source;
+}
+
 export default ((format, source, _dispatch, options) => {
   const host = document.createElement("div");
   const ru = document.documentElement.lang.startsWith("ru");
@@ -106,11 +112,7 @@ export default ((format, source, _dispatch, options) => {
     return host;
   }
   const { invoke, signal, onActivate } = options;
-  const documentSource =
-    format === "archify-erd"
-      ? JSON.stringify(buildErdDocument(JSON.parse(source) as ErdDocument, document.documentElement.lang))
-      : source;
-  void invoke("archify.preview", { source: documentSource }, signal)
+  void invoke("archify.preview", { source: previewSource(format, source) }, signal)
     .then((result) => {
       if (signal.aborted) return;
       const html = (result as { html?: unknown } | null)?.html;

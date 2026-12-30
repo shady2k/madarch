@@ -87,8 +87,8 @@ function assertModeClasses(box: Element, mode: "actual" | "fit"): void {
 function assertMode(host: Element, mode: "actual" | "fit", readout: string | null, pressedLabel: string | null): void {
   const box = host.querySelector(".dg-zoom-box");
   const output = host.querySelector(".dg-zoom-bar output");
-  const fitBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Fit"]');
-  const actualBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Actual size"]');
+  const fitBtn = host.querySelector<HTMLButtonElement>('.dg-zoom-bar button[aria-label="Fit"]');
+  const actualBtn = host.querySelector<HTMLButtonElement>('.dg-zoom-bar button[aria-label="Actual size"]');
   assert.ok(box && fitBtn && actualBtn);
   assert.equal(box.getAttribute("data-diagram-mode"), mode);
   assert.equal(output?.textContent ?? null, readout);
@@ -98,7 +98,7 @@ function assertMode(host: Element, mode: "actual" | "fit", readout: string | nul
 }
 
 async function clickLabel(host: Element, label: string): Promise<void> {
-  const btn = host.querySelector<HTMLButtonElement>(`button[aria-label=${JSON.stringify(label)}]`);
+  const btn = host.querySelector<HTMLButtonElement>(`.dg-zoom-bar button[aria-label=${JSON.stringify(label)}]`);
   assert.ok(btn, `button ${label} not found`);
   await SharedReact.act(() => {
     btn.click();
