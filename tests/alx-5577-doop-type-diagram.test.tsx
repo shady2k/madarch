@@ -14,6 +14,9 @@ import { buildSchemaDiagramEngines } from "../plugins/page/catalog/src/schema-di
 import { FieldsView } from "../plugins/ui/collection-view/src/fields.tsx";
 import DiagramFrame from "../plugins/ui/diagram-frame/src/browser.tsx";
 import SchemaViewPlugin from "../plugins/ui/schema-view/src/browser.tsx";
+import ReadingLayoutPlugin from "../plugins/ui/reading-layout/src/browser.tsx";
+import RelationRailPlugin from "../plugins/ui/relation-rail/src/browser.tsx";
+import TypeAuthoringGuidePlugin from "../plugins/ui/type-authoring-guide/src/browser.tsx";
 
 type StubProps = Readonly<Record<string, unknown>>;
 type StubComponent = ComponentType<StubProps>;
@@ -78,7 +81,9 @@ const sampleEntry: CatalogEntry = {
 };
 
 function catalogRegistry(): Record<string, StubComponent> {
-  return {
+  const reg: Record<string, StubComponent> = {
+    "ui.inline-content": (p) => createElement("span", null, asStr(p.source)),
+    "ui.field-heading": (p) => createElement("strong", null, asStr(p.label)),
     "ui.record-header": (p) =>
       createElement(
         "header",
@@ -108,12 +113,24 @@ function catalogRegistry(): Record<string, StubComponent> {
     },
     "ui.collection-view": (p) => {
       const fields = Array.isArray(p.fields) ? (p.fields as { key: string }[]) : [];
-      return createElement("div", {
-        "data-collection": "catalog-fields",
-        "data-cols": fields.map((f) => f.key).join(","),
-      });
+      const rows = (p.data as { rows?: Record<string, unknown>[] } | undefined)?.rows ?? [];
+      return createElement(
+        "div",
+        {
+          "data-collection": "catalog-fields",
+          "data-cols": fields.map((f) => f.key).join(","),
+        },
+        rows.map((r, i) =>
+          createElement("span", { key: String(i) }, `${String(r.label ?? "")}:${String(r.hint ?? "")}`),
+        ),
+      );
     },
   };
+  const ctx = makeContext(reg);
+  reg["ui.reading-layout"] = (p) => createElement(ReadingLayoutPlugin, { context: ctx, props: p as never });
+  reg["ui.relation-rail"] = (p) => createElement(RelationRailPlugin, { context: ctx, props: p as never });
+  reg["ui.type-authoring-guide"] = (p) => createElement(TypeAuthoringGuidePlugin, { context: ctx, props: p as never });
+  return reg;
 }
 
 function diagramRegistry(): Record<string, StubComponent> {

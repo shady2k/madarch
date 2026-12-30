@@ -122,6 +122,60 @@ export interface UiCriteriaListProps extends UiHtmlProps {
   readonly testId?: string;
 }
 
+export interface UiTypeAuthoringSource {
+  readonly id?: string;
+  readonly title: string;
+  readonly href?: string;
+  readonly description?: string;
+  readonly note?: string;
+}
+
+export interface UiTypeAuthoringGuideProps extends UiHtmlProps {
+  readonly avoid?: readonly string[];
+  readonly example?: string;
+  readonly schema?: unknown;
+  readonly sources?: readonly UiTypeAuthoringSource[];
+  readonly avoidTitle?: string;
+  readonly exampleTitle?: string;
+  readonly sourcesTitle?: string;
+  readonly testId?: string;
+  readonly sourcesTestId?: string;
+}
+
+export interface UiRelationRailItem {
+  readonly key: string;
+  readonly predicate: string;
+  readonly targetLabel: string;
+  readonly targetHref?: string;
+  readonly direction: "forward" | "inverse";
+  readonly roleLabels?: readonly string[];
+}
+
+export interface UiRelationRailGroup {
+  readonly id: string;
+  readonly title: string;
+  readonly items: readonly UiRelationRailItem[];
+  readonly empty?: string;
+  readonly note?: string;
+}
+
+export interface UiRelationRailProps extends UiHtmlProps {
+  readonly title?: string;
+  readonly groups: readonly UiRelationRailGroup[];
+  readonly defaultExpanded?: boolean;
+  readonly expandLabel?: string;
+  readonly collapseLabel?: string;
+  readonly testId?: string;
+}
+
+export interface UiReadingLayoutProps extends UiHtmlProps {
+  readonly heading?: unknown;
+  readonly lead?: unknown;
+  readonly main: unknown;
+  readonly aside?: unknown;
+  readonly testId?: string;
+}
+
 export interface UiRecordHeaderProps extends UiHtmlProps {
   readonly title: string;
   readonly variant?: "default" | "entity" | "section";
@@ -280,16 +334,7 @@ export interface UiInputChangeEvent {
 }
 
 export type UiInputType =
-  | "text"
-  | "search"
-  | "email"
-  | "password"
-  | "number"
-  | "url"
-  | "tel"
-  | "datetime-local"
-  | "time"
-  | "checkbox";
+  "text" | "search" | "email" | "password" | "number" | "url" | "tel" | "datetime-local" | "time" | "checkbox";
 
 export interface UiInputProps extends UiHtmlProps {
   readonly type?: UiInputType;

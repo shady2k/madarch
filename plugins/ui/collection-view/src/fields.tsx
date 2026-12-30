@@ -266,6 +266,48 @@ export function FieldsView({ context, raw }: FieldsViewProps): ReactElement {
     );
   }
   const testId = config.testId ?? "collection-fields";
+  if (config.hintField && hasFieldKey(raw, config.hintField)) {
+    const Heading = context.component<UiFieldHeadingProps>("ui.field-heading");
+    const purposeField = config.purposeField && hasFieldKey(raw, config.purposeField) ? config.purposeField : undefined;
+    const hintField = config.hintField;
+    return (
+      <ul
+        data-testid={testId}
+        className="m-0 grid list-none grid-cols-[minmax(0,1fr)] border-b border-[var(--border-subtle)] p-0"
+      >
+        {rows.map((row, index) => {
+          const label = fieldText(row, config.labelField);
+          if (!label) return null;
+          const key = fieldText(row, config.keyField);
+          const type = fieldText(row, config.typeField);
+          const rules = config.rulesField ? ruleParts(row[config.rulesField]) : [];
+          const meta = [...(type ? [type] : []), ...rules].join(" · ");
+          const purpose = purposeField ? fieldText(row, purposeField) : undefined;
+          const hint = fieldText(row, hintField);
+          const showHint = hint && (!purpose || hint.trim() !== purpose.trim());
+          return (
+            <li
+              key={`${key ?? label}-${String(index)}`}
+              className="grid min-w-0 gap-1 border-t border-[var(--border-subtle)] py-3"
+            >
+              <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                <div className="min-w-0">
+                  <Heading label={label} {...(key ? { name: key } : {})} />
+                </div>
+                {meta ? <span className="shrink-0 text-meta text-secondary">{meta}</span> : null}
+              </div>
+              {purpose ? (
+                <p className="m-0 text-small leading-[1.45] text-secondary [overflow-wrap:anywhere]">{purpose}</p>
+              ) : null}
+              {showHint ? (
+                <p className="m-0 text-small leading-[1.45] text-ink [overflow-wrap:anywhere]">{hint}</p>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
   if (config.rulesField && hasFieldKey(raw, config.rulesField)) {
     const purposeField = config.purposeField && hasFieldKey(raw, config.purposeField) ? config.purposeField : undefined;
     const tableProps = {

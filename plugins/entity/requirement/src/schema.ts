@@ -41,7 +41,7 @@ export const schema = {
         },
         avoid: ["Avoid vague goals such as “easy to use”.", "Do not replace the obligation with test steps."],
         example:
-          "docToolchain EARS-6: if createTask or copyTask would overwrite an existing project file, dtcw must abort without changing it.",
+          "docToolchain EARS-6: if `createTask` or `copyTask` would overwrite an existing project file, `dtcw` must abort without changing it.",
       },
       ru: {
         hints: {
@@ -53,7 +53,7 @@ export const schema = {
           "Не подменяйте обязательство шагами теста.",
         ],
         example:
-          "docToolchain, EARS-6: если createTask или copyTask перезапишет существующий файл проекта, dtcw должен прервать операцию, не изменив файл.",
+          "docToolchain, EARS-6: если `createTask` или `copyTask` перезапишет существующий файл проекта, `dtcw` должен прервать операцию, не изменив файл.",
       },
     },
   },

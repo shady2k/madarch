@@ -40,6 +40,8 @@
   "relations": "System context and relations",
   "relations-collapse": "Collapse",
   "relations-group-empty": "No relations in this group.",
+  "relations-required-empty": "No required relations across all statuses.",
+  "relations-hide": "Hide relations",
   "relations-show-all": "Show all ({{count}})",
   "relations-show-all_one": "Show all ({{count}})",
   "relations-show-all_other": "Show all ({{count}})",
@@ -90,5 +92,7 @@
   "view-schema": "Schema",
   "dependency-loading": "Loading dependency diagram…",
   "dependency-load-failed": "Could not build the type dependency diagram.",
-  "dependency-empty": "No type dependencies found for the selected area."
+  "dependency-empty": "No type dependencies found for the selected area.",
+  "tab-records": "Records",
+  "tab-about": "About type"
 }

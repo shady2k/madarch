@@ -15,15 +15,18 @@ const CATALOG_FIELD_HEADING = {
   typeField: "kind",
   rulesField: "rules",
   purposeField: "purpose",
+  hintField: "hint",
   testId: "catalog-fields",
 } as const;
 
 export function FieldsList({
   context,
   fields,
+  hints,
 }: {
   readonly context: UiComponentContext;
   readonly fields: CatalogEntry["fields"];
+  readonly hints?: Readonly<Record<string, string>>;
 }): ReactElement {
   const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
   const heading = context.hasReactComponent?.("ui.field-heading") === true;
@@ -34,12 +37,14 @@ export function FieldsList({
     kind,
     rules: rules?.length ? [...rules] : [],
     purpose: purpose ?? "",
+    hint: hints?.[name] ?? "",
   }));
   const columns = [
     { key: "label", label: t("schema-column-field") },
     { key: "kind", label: t("schema-column-format") },
     { key: "rules", label: t("schema-column-rules") },
     { key: "purpose", label: t("schema-column-purpose") },
+    { key: "hint", label: t("how-to-fill") },
   ];
   const base = staticCollection({ entityKind: "page", id: "catalog-fields" }, rows, columns);
   const headingProps = heading ? { presentation: "fields" as const, fieldHeading: CATALOG_FIELD_HEADING } : {};

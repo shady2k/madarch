@@ -44,6 +44,8 @@
   "relations": "Место в системе и связи",
   "relations-collapse": "Свернуть",
   "relations-group-empty": "Нет связей в этой группе.",
+  "relations-required-empty": "Для всех статусов обязательных связей нет.",
+  "relations-hide": "Скрыть связи",
   "relations-show-all": "Показать все ({{count}})",
   "relations-show-all_one": "Показать все ({{count}})",
   "relations-show-all_few": "Показать все ({{count}})",
@@ -106,5 +108,7 @@
   "view-schema": "Схема",
   "dependency-loading": "Загрузка диаграммы зависимостей…",
   "dependency-load-failed": "Не удалось построить диаграмму зависимостей типов.",
-  "dependency-empty": "Для выбранной области нет зависимостей между типами."
+  "dependency-empty": "Для выбранной области нет зависимостей между типами.",
+  "tab-records": "Записи",
+  "tab-about": "О типе"
 }

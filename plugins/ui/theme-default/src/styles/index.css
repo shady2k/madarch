@@ -6387,3 +6387,15 @@ main [data-testid="catalogue-kinds"] tbody tr:hover {
     justify-content: center;
   }
 }
+
+@media (max-width: 1040px) {
+  .ui-reading-layout .rl-grid:has(.rr-panel) .rl-main {
+    display: contents;
+  }
+  .ui-reading-layout .rl-grid:has(.rr-panel) .rl-aside {
+    order: 1;
+  }
+  .ui-reading-layout .rl-grid:has(.rr-panel) .rl-main > :nth-child(n + 3) {
+    order: 2;
+  }
+}
