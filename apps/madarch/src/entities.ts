@@ -30,7 +30,7 @@ import { createEntityHost, entityHost } from "@madarch/plugin-host";
 import { createEntityAccount, entityAccount } from "@madarch/plugin-account";
 import { createEntityPerson, entityPerson } from "@madarch/plugin-person";
 import { createEntityStatement, entityStatement } from "@madarch/plugin-statement";
-import { blocksRelation, createEntityTask, entityTask, implementsRelation } from "@madarch/plugin-task";
+import { blocksRelation, createEntityTask, entityTask, implementsRelation, TASK_TYPE_RULE } from "@madarch/plugin-task";
 import { createEntityUserJourney, entityUserJourney } from "@madarch/plugin-user-journey";
 import { createEntityUseCase, entityUseCase } from "@madarch/plugin-use-case";
 import { createEntityBoundedContext, entityBoundedContext } from "@madarch/plugin-bounded-context";
@@ -237,24 +237,41 @@ const declaredSchemas = [...registrations.values()].flatMap(({ token }) => {
   const schema = declaredEntitySchema(token);
   return schema ? [schema] : [];
 });
+const indexedSchemas = [...declaredSchemas, TASK_TYPE_RULE];
 const exactRelationTypes = new Set(
-  declaredSchemas.flatMap(({ relations }) => relations.exact?.map((edge) => edge.relation) ?? []),
+  indexedSchemas.flatMap(({ relations }) => relations.exact?.map((edge) => edge.relation) ?? []),
 );
+const exactSourcesByRelation = new Map<string, Set<string>>();
+const legacySourcesByRelation = new Map<string, Set<string>>();
+for (const { prefix, relations } of indexedSchemas) {
+  const exactForPrefix = new Set(relations.exact?.map((edge) => edge.relation) ?? []);
+  for (const relation of exactForPrefix) {
+    const sources = exactSourcesByRelation.get(relation) ?? new Set<string>();
+    sources.add(prefix);
+    exactSourcesByRelation.set(relation, sources);
+  }
+  for (const relation of relations.out) {
+    if (exactForPrefix.has(relation)) continue;
+    const sources = legacySourcesByRelation.get(relation) ?? new Set<string>();
+    sources.add(prefix);
+    legacySourcesByRelation.set(relation, sources);
+  }
+}
 const acyclicRelations = new Set<string>([
   ...ADR_TYPE_RULE.relations.acyclic,
-  ...declaredSchemas.flatMap(({ relations }) => relations.acyclic ?? []),
+  ...indexedSchemas.flatMap(({ relations }) => relations.acyclic ?? []),
 ]);
 
 export function entityAcyclicGroup(type: unknown): string | undefined {
   return typeof type === "string" && acyclicRelations.has(type) ? type : undefined;
 }
 
-let lastActive: readonly (typeof declaredSchemas)[number][] = [];
+let lastActive: readonly (typeof indexedSchemas)[number][] = [];
 let lastKnown = new Set<string>();
 let lastIndex = describeRelationIndex(lastActive);
 
 export function workspaceRelationIndex(enabled: (id: string) => boolean) {
-  const active = declaredSchemas.filter(({ prefix }) => enabled(prefix));
+  const active = indexedSchemas.filter(({ prefix }) => enabled(prefix));
   const known = new Set([...registrations.keys()].filter((id) => enabled(id)));
   if (
     active.length === lastActive.length &&
@@ -290,11 +307,21 @@ export function allowsWorkspaceEntityRelation(
 ): boolean {
   if (!isExactRelationType(type)) return allowsLegacyRelation(type, from, to);
   if (typeof from !== "string" || typeof to !== "string") return false;
-  return (
+  if (
     workspaceRelationIndex(enabled)
       .outgoing.get(from)
-      ?.some((edge) => edge.labels && edge.relation === type && edge.to === to) ?? false
-  );
+      ?.some((edge) => edge.labels && edge.relation === type && edge.to === to)
+  )
+    return true;
+  if (
+    enabled(from) &&
+    enabled(to) &&
+    !exactSourcesByRelation.get(type)?.has(from) &&
+    legacySourcesByRelation.get(type)?.has(from)
+  ) {
+    return allowsLegacyRelation(type, from, to);
+  }
+  return false;
 }
 
 export function allowsEntityRelation(type: unknown, from: unknown, to: unknown): boolean {

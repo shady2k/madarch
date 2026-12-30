@@ -97,7 +97,18 @@ void test("teams and processes domain exact triples and grounding fixes", () => 
   assert.deepEqual(risk.relations.endpoints.identifies, [["research"], ["risk", "technical-debt"]]);
   assert.deepEqual(technicalDebt.relations.endpoints.identifies, [["research"], ["risk", "technical-debt"]]);
 
-  // task exact implements declarations
+  // task exact implements is enforced by the live workspace relation index
+  assert.equal(allowsEntityRelation("implements", "task", "requirement"), true);
+  assert.equal(allowsEntityRelation("implements", "task", "feature"), true);
+  assert.equal(allowsEntityRelation("implements", "task", "technical-debt"), true);
+  assert.equal(allowsEntityRelation("implements", "task", "person"), false);
+  // unmigrated legacy source still allowed during Wave 2
+  assert.equal(allowsEntityRelation("implements", "pull-request", "task"), true);
+  // disabling task removes its exact outgoing rules from the workspace index
+  assert.equal(
+    allowsWorkspaceEntityRelation("implements", "task", "requirement", (id) => id !== "task"),
+    false,
+  );
   const taskImplements: readonly string[] = taskRelations.exact
     .filter((e) => e.relation === "implements")
     .map((e) => e.to);
