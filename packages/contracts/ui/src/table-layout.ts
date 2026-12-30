@@ -1,5 +1,6 @@
 /** Table cells supplied by UI Kit composites that render interactive content. */
 export interface UiTableLayout {
+  readonly responsive?: "scroll";
   readonly columns: readonly {
     readonly id: string;
     readonly label: string;

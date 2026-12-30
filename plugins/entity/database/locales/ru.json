@@ -1,7 +1,7 @@
 {
   "description": "Хранилища и миграции",
   "field-dbms": "СУБД",
-  "field-erDiagram": "Диаграмма связей",
+  "field-erDiagram": "ER-диаграмма базы данных",
   "field-migrations": "Миграции",
   "field-name": "Имя",
   "field-path": "Путь",

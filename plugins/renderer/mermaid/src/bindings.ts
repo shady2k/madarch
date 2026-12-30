@@ -14,12 +14,24 @@ function bind(element: Element, binding: Pick<GraphNodeData, "id" | "href" | "ti
 const hasBindings = ({ sequence, nodes, edges }: RenderInput) =>
   Boolean(sequence || (nodes && edges?.some(flowEdgeId)));
 export function bindDiagram(svg: string, input: RenderInput): string {
-  if (typeof input.source === "string" || input.erd || !hasBindings(input)) return svg;
+  if (typeof input.source === "string" || (!input.erd && !hasBindings(input))) return svg;
   const root = new DOMParser().parseFromString(svg, "image/svg+xml").querySelector("svg");
   if (!root) throw new Error("Mermaid produced an invalid SVG");
-  if (input.sequence) bindSequence(root, input.sequence);
+  if (input.erd) bindErd(root, input.erd);
+  else if (input.sequence) bindSequence(root, input.sequence);
   else bindFlowchart(root, input.edges ?? []);
   return new XMLSerializer().serializeToString(root);
+}
+
+function bindErd(root: Element, erd: NonNullable<RenderInput["erd"]>): void {
+  const ids = new Set(erd.entities.map(({ id }) => id));
+  for (const node of root.querySelectorAll("g.node[id]")) {
+    const id = /^entity-(.+)-\d+$/.exec(node.id)?.[1];
+    if (id && ids.has(id)) {
+      node.setAttribute("data-diagram-id", id);
+      node.setAttribute("data-et", "node");
+    }
+  }
 }
 
 function bindSequence(root: Element, sequence: NonNullable<RenderInput["sequence"]>): void {

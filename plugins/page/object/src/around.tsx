@@ -15,7 +15,7 @@ import {
   type UiPresentation,
   type UiRelationSourceMap,
 } from "@madarch/contract-ui";
-import { buildAroundDiagramEngines, type AroundDiagramGroup } from "./around-diagram.ts";
+import { aroundDiagramTargets, buildAroundDiagramEngines, type AroundDiagramGroup } from "./around-diagram.ts";
 import { relationLabel, t } from "./messages.ts";
 
 type UiObjectRelation = UiObjectModel["relations"][number];
@@ -261,6 +261,10 @@ function AroundDiagram({
     () => buildAroundDiagramEngines(title, diagramTitle, groups.map(toAroundDiagramGroup)),
     [title, diagramTitle, groups],
   );
+  const targets = aroundDiagramTargets(groups.map(toAroundDiagramGroup));
+  const relations = new Map(
+    groups.flatMap((group) => group.items.map((rel) => [targetKeyOf(rel), rel.target] as const)),
+  );
   const mermaidSource = engines.find((engine) => engine.id === "mermaid")?.source ?? "";
   return (
     <div className="min-w-0" data-around-diagram="1" tabIndex={-1}>
@@ -271,6 +275,10 @@ function AroundDiagram({
         source={mermaidSource}
         engines={engines}
         defaultEngine="mermaid"
+        onActivate={({ type, id }) => {
+          const ref = relations.get(targets.get(id) ?? "");
+          if (type === "node" && ref) window.location.assign(targetHref({ kind: "object", ref }));
+        }}
         hideTitle
       />
     </div>

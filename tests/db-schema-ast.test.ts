@@ -75,3 +75,10 @@ test("ALTER TABLE retains defaults in multiple ADD COLUMN clauses", () => {
   );
   expect(table?.columns.slice(1).map((c) => c.default)).toEqual(["concat('a', 'b')", "(7)"]);
 });
+
+test("focused ER preserves array types and distinguishes nullable columns", () => {
+  const tables = parseSchemaFile("types.sql", "CREATE TABLE items (tags text[], required_tags text[] NOT NULL);", true);
+  const diagram = erDiagram(tables, tables[0]);
+  expect(diagram).toContain('text[] tags "NULL"');
+  expect(diagram).toMatch(/text\[\] required_tags\n/);
+});

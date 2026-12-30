@@ -754,6 +754,7 @@ function renderBodyContent(
   return (
     <FormatValue
       context={context}
+      object={model}
       format={item.format}
       {...{ value: item.value, sequenceParticipants: item.sequenceParticipants }}
       {...(item.language ? { language: item.language } : {})}
