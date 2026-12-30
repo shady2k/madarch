@@ -653,43 +653,59 @@ export function buildCatalogDependencyDiagram(
   const nodeById = new Map(draft.nodes.map((n) => [n.id, n]));
   const edges = aggregateEdges(relevantEdges, draft.prefixToNodeId, nodeById);
   const title = diagramTitle(allTypes, scope, locale);
-  const typeCount = draft.nodes.filter((n) => n.kind === "type").length;
   return {
     scope,
     expandedGroups: [...expandedSet].sort(),
     locale,
-    summary: {
-      nodeCount: draft.nodes.length,
-      typeCount,
-      groupCount: draft.nodes.length - typeCount,
-      areaCount: new Set(draft.nodes.map(({ areaId }) => areaId)).size,
-      edgeCount: edges.length,
-      layers: countLayers(draft.nodes, edges),
-    },
-    engines: [
-      {
-        id: "likec4",
-        label: "LikeC4",
-        format: "likec4",
-        source: buildLikeC4Source(draft.nodes, draft.groups, edges, title),
-      },
-      {
-        id: "mermaid",
-        label: "Mermaid",
-        format: "mermaid",
-        source: buildMermaidSource(draft.nodes, draft.groups, edges),
-      },
-      {
-        id: "archify",
-        label: "Archify",
-        format: "archify",
-        source: buildArchifySource(draft.nodes, draft.groups, edges, title, locale),
-      },
-    ],
+    summary: summarizeDiagram(draft.nodes, edges),
+    engines: diagramEngines(draft, edges, title, locale),
     nodes: draft.nodes,
     groups: draft.groups,
     edges,
   };
+}
+
+function summarizeDiagram(
+  nodes: readonly CatalogDependencyNode[],
+  edges: readonly CatalogDependencyEdge[],
+): CatalogDependencySummary {
+  const typeCount = nodes.filter(({ kind }) => kind === "type").length;
+  return {
+    nodeCount: nodes.length,
+    typeCount,
+    groupCount: nodes.length - typeCount,
+    areaCount: new Set(nodes.map(({ areaId }) => areaId)).size,
+    edgeCount: edges.length,
+    layers: countLayers(nodes, edges),
+  };
+}
+
+function diagramEngines(
+  draft: GraphDraft,
+  edges: readonly CatalogDependencyEdge[],
+  title: string,
+  locale: "ru" | "en",
+): readonly CatalogDependencyEngineSource[] {
+  return [
+    {
+      id: "likec4",
+      label: "LikeC4",
+      format: "likec4",
+      source: buildLikeC4Source(draft.nodes, draft.groups, edges, title),
+    },
+    {
+      id: "mermaid",
+      label: "Mermaid",
+      format: "mermaid",
+      source: buildMermaidSource(draft.nodes, draft.groups, edges),
+    },
+    {
+      id: "archify",
+      label: "Archify",
+      format: "archify",
+      source: buildArchifySource(draft.nodes, draft.groups, edges, title, locale),
+    },
+  ];
 }
 
 function findAreaPlacement(opName: string, areas: readonly CatalogPresetArea[]) {

@@ -114,8 +114,13 @@ export async function readWorkspacePlugins(context: UiComponentContext): Promise
 
 export function pluginText(plugin: PluginEntry, field: "title" | "description"): string {
   const language = localization()?.language().split("-")[0] ?? "en";
-  const translated = record(plugin.locales?.[language])?.[field] ?? record(plugin.locales?.en)?.[field];
-  return typeof translated === "string" && translated.trim() ? translated : plugin[field];
+  const locales = plugin.locales ?? {};
+  return translatedField(locales[language], field) ?? translatedField(locales.en, field) ?? plugin[field];
+}
+
+function translatedField(locale: unknown, field: "title" | "description"): string | undefined {
+  const value = record(locale)?.[field];
+  return typeof value === "string" && value.trim() ? value : undefined;
 }
 
 function requiredReason(plugin: PluginEntry): string {
@@ -151,6 +156,22 @@ function categoryLabel(category: Category): string {
   }
 }
 
+function dependencyContractLabels(
+  plugins: readonly PluginEntry[],
+  names: ReadonlyMap<string, string>,
+): ReadonlyMap<string, readonly string[]> {
+  return new Map(
+    plugins.flatMap((plugin) => {
+      const name = names.get(plugin.id) ?? t("plugin-unknown");
+      return (plugin.dependentContracts ?? []).map(({ id, contracts }) => {
+        const versions = new Set(contracts.map(({ version }) => version));
+        const labels = Array.from(versions, (version) => t("plugin-contract-label", { name, version }));
+        return [`${plugin.id}\u0000${id}`, labels] as const;
+      });
+    }),
+  );
+}
+
 export function pluginGroups(
   visible: readonly PluginEntry[],
   all: readonly PluginEntry[],
@@ -158,20 +179,7 @@ export function pluginGroups(
   pending: string | undefined,
 ): UiPluginDirectoryProps["groups"] {
   const names = new Map(all.map((plugin) => [plugin.id, pluginText(plugin, "title")]));
-  const lost = new Map(
-    all.flatMap((plugin) =>
-      (plugin.dependentContracts ?? []).map(({ id, contracts }) => [
-        `${plugin.id}\u0000${id}`,
-        Array.from(
-          new Set(
-            contracts.map(({ version }) =>
-              t("plugin-contract-label", { name: names.get(plugin.id) ?? t("plugin-unknown"), version }),
-            ),
-          ),
-        ),
-      ]),
-    ),
-  );
+  const lost = dependencyContractLabels(all, names);
   const labels = (ids: readonly string[], owner?: string) =>
     ids.map((id) => {
       const contracts = owner ? lost.get(`${owner}\u0000${id}`) : undefined;
