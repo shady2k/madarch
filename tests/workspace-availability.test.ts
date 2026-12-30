@@ -18,6 +18,7 @@ const provider: Plugin = {
       operations: names.map<OperationSpec>((name) => ({
         name,
         description: name,
+        locales: { en: { title: `Operation ${name}` }, ru: { title: `Операция ${name}` } },
         scope: "workspace",
         permission: "demo.read",
         mode: "read",

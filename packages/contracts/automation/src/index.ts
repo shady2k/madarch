@@ -121,3 +121,5 @@ export interface AutomationRuntime {
 
 export const automationStore: ServiceToken<AutomationStore> = { name: "automation.storage", version: "1.0.0" };
 export const automationRuntime: ServiceToken<AutomationRuntime> = { name: "automation.runtime", version: "1.0.0" };
+
+export { automations, fillWorkflow } from "./fill-profile.ts";

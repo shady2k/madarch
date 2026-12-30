@@ -34,7 +34,7 @@ function makeContext(
     ["ui.statement-link", "mock-stmt"],
     ["ui.alert", "mock-alert"],
     ["ui.card", "mock-card"],
-    ["ui.skeleton", "mock-skeleton"],
+    ["ui.page-loading", "mock-page-loading"],
     ["ui.input", "mock-input"],
     ["ui.button", "mock-btn"],
     ["ui.badge", "mock-badge"],
@@ -123,7 +123,7 @@ void test("ui.page-header section variant renders h2 with text-h2 and descriptio
     assert.ok(h2.classList.contains("text-h2"));
     assert.ok(h2.classList.contains("font-semibold"));
     assert.ok(h2.className.includes("leading-[var(--fs-h2-line)]"));
-    assert.ok(h2.className.includes("[font-family:var(--font-serif)]"));
+    assert.ok(h2.className.includes("[font-family:var(--font-sans)]"));
     const desc = header.querySelector("p");
     assert.ok(desc, "expected description paragraph");
     assert.equal(desc.textContent.trim(), "Личные параметры отображения.");

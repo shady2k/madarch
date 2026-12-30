@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { localization, messages } from "@madarch/contract-i18n";
+import { localization, lookupLabel, messages } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import {
+  catalogTypeLocation,
   ownerPresentation,
+  loadCollectionCounts,
   type UiAlertProps,
   type UiComponentContext,
   type UiPluginDirectoryItem,
@@ -18,13 +20,14 @@ function localized(op: Op, key: string): string | undefined {
   if (dictionary === undefined) return undefined;
   return messages(source.namespace, source.locales)(key);
 }
-type KindEntry = { kind: string; label: string; description: string; space: string };
+type KindEntry = { kind: string; label: string; description: string; space: string; collection?: string };
 function kindEntry(op: Op): KindEntry | undefined {
   const { entityKind, collection } = op;
   if (!entityKind || !collection) return undefined;
   const description = localized(op, "description") ?? "";
   return {
     kind: entityKind,
+    collection: op.name,
     label: localized(op, "label") ?? localized(op, "menu") ?? collection.label,
     description,
     space: localized(op, "space") ?? t("types-group"),
@@ -34,33 +37,49 @@ function kindEntries(operations: readonly Op[], selected: readonly string[]): Ki
   const found = new Map<string, KindEntry>();
   for (const op of operations) {
     const entry = kindEntry(op);
-    if (entry && !found.has(entry.kind)) found.set(entry.kind, entry);
+    if (entry && (!found.has(entry.kind) || op.name.endsWith(".list"))) found.set(entry.kind, entry);
   }
   for (const kind of selected) {
     if (!found.has(kind)) found.set(kind, { kind, label: kind, description: "", space: t("types-group") });
   }
   return [...found.values()];
 }
-function kindGroups(entries: readonly KindEntry[]): readonly UiPluginDirectoryProps["groups"][number][] {
+function kindArea(entry: KindEntry, pages: UiComponentContext["pages"]) {
+  const location = entry.collection && catalogTypeLocation(pages, entry.collection);
+  if (!location || !location.areaId || !location.presentation) return { id: entry.space, title: entry.space };
+  const { namespace, locales } = location.presentation;
+  const title = lookupLabel(namespace, locales, `catalog-area-${location.areaId}`) ?? entry.space;
+  return { id: location.areaId, title };
+}
+
+function kindGroups(
+  entries: readonly KindEntry[],
+  counts: ReadonlyMap<string, number>,
+  pages: UiComponentContext["pages"],
+): readonly UiPluginDirectoryProps["groups"][number][] {
   const groups = new Map<string, UiPluginDirectoryProps["groups"][number]>();
   for (const entry of entries) {
-    const group = groups.get(entry.space) ?? { id: entry.space, title: entry.space, items: [] };
+    const area = kindArea(entry, pages);
+    const group = groups.get(area.id) ?? { ...area, items: [] };
     (group.items as UiPluginDirectoryItem[]).push({
       id: entry.kind,
       label: entry.label,
       description: entry.description,
+      meta: entry.collection ? counts.get(entry.collection) : undefined,
       testId: `kind-${entry.kind}`,
     });
-    groups.set(entry.space, group);
+    groups.set(area.id, group);
   }
   return [...groups.values()];
 }
 function withAbout(
   entries: readonly KindEntry[],
+  counts: ReadonlyMap<string, number>,
+  pages: UiComponentContext["pages"],
   disabled: boolean,
   show: (name: string, description: string) => void,
 ) {
-  return kindGroups(entries).map((group) => ({
+  return kindGroups(entries, counts, pages).map((group) => ({
     ...group,
     items: group.items.map((item) => {
       const entry = entries.find((candidate) => candidate.kind === item.id);
@@ -201,11 +220,33 @@ function kindActions(
       notify("");
       change(next.length === state.all.length ? undefined : next);
     },
-    clear: () => {
-      notify("");
-      change([]);
+    clear: (ids: readonly string[]) => {
+      const drop = new Set(ids.flatMap((id) => [id, ...transitiveDependents(id, state.deps)]));
+      const removed = state.selected.filter((id) => drop.has(id) && !ids.includes(id));
+      notify(removed.length ? t("dependents-removed", { names: formatLabels(state.entries, removed) }) : "");
+      change(state.selected.filter((id) => !drop.has(id)));
     },
   };
+}
+function useKindCounts(ctx: UiComponentContext) {
+  const { operations, invoke, signal } = ctx;
+  const [counts, setCounts] = useState<ReadonlyMap<string, number>>(new Map());
+  useEffect(() => {
+    const controller = new AbortController();
+    const request = AbortSignal.any([signal, controller.signal]);
+    const collections = operations.filter((op) => op.entityKind && op.collection && op.name.endsWith(".list"));
+    setCounts(new Map());
+    void loadCollectionCounts(
+      { operations, invoke, signal: request },
+      collections.map((op) => op.name),
+    ).then((next) => {
+      if (!request.aborted) setCounts(next);
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [operations, invoke, signal]);
+  return counts;
 }
 export function KindsField({ ctx, label, value, change, disabled }: Props) {
   const Directory = ctx.component<UiPluginDirectoryProps>("ui.plugin-directory");
@@ -213,16 +254,17 @@ export function KindsField({ ctx, label, value, change, disabled }: Props) {
   const [about, setAbout] = useState("");
   const [notice, setNotice] = useState("");
   const state = kindSelection(ctx, value);
+  const counts = useKindCounts(ctx);
   useEffect(() => {
     if (Array.isArray(value) && !sameSelection(value, state.selected)) change(state.selected);
   }, [value, state.selected, change]);
   const actions = kindActions(state, change, setNotice);
-  const groups = withAbout(state.entries, disabled, (name, description) => {
+  const groups = withAbout(state.entries, counts, ctx.pages, disabled, (name, description) => {
     setAbout(description ? `${name}: ${description}` : name);
   });
   return (
     <div className="grid gap-2">
-      <p className="m-0 text-small font-medium text-ink">{label}</p>
+      <p className="m-0! text-body font-semibold text-ink">{label}</p>
       {notice ? <Alert>{notice}</Alert> : null}
       {about ? <Alert>{about}</Alert> : null}
       <Directory

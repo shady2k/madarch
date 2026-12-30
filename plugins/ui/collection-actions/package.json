@@ -1,0 +1,32 @@
+{
+  "name": "@madarch/plugin-ui-collection-actions",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-collection-actions",
+    "provides": [
+      {
+        "name": "ui.collection-actions",
+        "version": "1.0.0"
+      }
+    ],
+    "locales": {
+      "ru": {
+        "title": "Действия коллекции",
+        "description": "Компонент интерфейса «Действия коллекции»."
+      },
+      "en": {
+        "title": "Collection actions",
+        "description": "Interface component for collection actions."
+      }
+    }
+  }
+}

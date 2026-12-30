@@ -1,0 +1,47 @@
+format: madarch.domain-pack/v1
+id: pilot-sandbox
+version: 1.0.0
+description: Pilot declarative YAML domain pack for Slice 0 isolated startup verification
+requiresPacks: []
+entities:
+  - id: pilot-entry
+    legacyId: pilot.entry
+    schema:
+      dag: root
+      prefix: pilot-entry
+      catalogId: pack.pilot-sandbox.pilot-entry
+      kind: pilot.entry
+      title: Pilot Entry
+      menu: Pilot Entries
+      titleField: title
+      summaryField: summary
+      fields:
+        title:
+          type: text
+        summary:
+          type: text
+          nullable: true
+      key:
+        - title
+      relations:
+        out:
+          - relatesTo
+        in:
+          - relatesTo
+      locales:
+        en:
+          title: Pilot Entry
+          menu: Pilot Entries
+          description: Declarative pilot entity compiled from YAML domain pack
+          field-title: Title
+          field-summary: Summary
+          rel-relatesTo:forward: Relates to
+          rel-relatesTo:inverse: Related from
+        ru:
+          title: Пилотная запись
+          menu: Пилотные записи
+          description: Декларативная пилотная сущность из YAML-пакета
+          field-title: Название
+          field-summary: Краткое описание
+          rel-relatesTo:forward: Связано с
+          rel-relatesTo:inverse: Связано из

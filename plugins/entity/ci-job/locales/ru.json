@@ -12,5 +12,9 @@
   "rel-partOf:forward": "Является частью",
   "rel-partOf:inverse": "Содержит часть",
   "space": "Сущности",
-  "title": "Задача CI"
+  "title": "Задача CI",
+  "field-name-purpose": "Название задания CI.",
+  "field-steps-purpose": "Последовательность шагов и команд задания.",
+  "field-uses-purpose": "Переиспользуемый воркфлоу или действие.",
+  "field-working_directory-purpose": "Рабочий каталог для выполнения команд задания."
 }

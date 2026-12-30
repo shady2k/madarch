@@ -93,7 +93,8 @@ const removedId = (item: UiContribution): string =>
   (item.formats ?? []).join(",");
 
 const contributionFingerprint = (item?: UiContribution): string | undefined =>
-  item?.slot === "object-extension" ? JSON.stringify(item) : item?.url;
+  // Workspace-specific declarations can change while the module URL stays the same.
+  item === undefined ? undefined : JSON.stringify(item);
 
 function collectChanged(prev: ReadonlyMap<string, UiContribution>, nextMap: ReadonlyMap<string, UiContribution>) {
   const changed: UiContribution[] = [];

@@ -1,0 +1,12 @@
+{
+  "screenId": "search",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "search",
+      "route": "/#catalog?q=роль",
+      "frameIds": []
+    }
+  ],
+  "frames": []
+}
