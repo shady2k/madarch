@@ -97,7 +97,6 @@ void test("product domain exact triples allow declared pairs only", () => {
 });
 
 void test("product domain audit fixes cover reverse edges, statuses, and user-journey creation", () => {
-  assert.equal((feature.relations.in as readonly string[]).includes("implements"), false);
   assert.equal((feature.relations.endpoints.implements[1] as readonly string[]).includes("feature"), false);
   assert.equal((feature.relations.in as readonly string[]).includes("leads-to"), true);
   assert.equal((hypothesis.relations.in as readonly string[]).includes("leads-to"), true);

@@ -43,11 +43,6 @@ export const schema = {
   relations: {
     exact: [
       {
-        relation: "resolved-by",
-        to: "adr",
-        labels: { en: ["Resolved by", "Resolves"], ru: ["Решён в", "Решает вопрос"] },
-      },
-      {
         relation: "owned-by",
         to: "person",
         labels: { en: ["Owned by", "Owns question"], ru: ["Ответственный", "Отвечает за вопрос"] },
@@ -56,6 +51,7 @@ export const schema = {
     out: ["partOf", "resolved-by", "affects", "owned-by", "blocks"],
     in: ["blocks", "decides", "describes", "documents", "leads-to", "investigates"],
     endpoints: {
+      "resolved-by": [["open-question"], ["adr"]],
       affects: [["open-question"], ["milestone", "requirement", "adr", "component", "task"]],
       partOf: [["open-question"], ["milestone"]],
     },

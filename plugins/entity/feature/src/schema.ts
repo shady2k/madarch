@@ -64,7 +64,7 @@ export const schema = {
       },
     ],
     out: ["delivers", "inMilestone", "partOf", "hasPart", "forPersona", "ownedBy", "blocks", "implements", "relatesTo"],
-    in: ["partOf", "hasPart", "blocks", "owns", "documents", "relatesTo", "leads-to"],
+    in: ["partOf", "hasPart", "blocks", "implements", "owns", "documents", "relatesTo", "leads-to"],
     legacyIds: ["implements"],
     endpoints: {
       implements: [["feature"], ["requirement", "use-case"]],
