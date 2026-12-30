@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { checkEntityDag, loadEntityDagDeclarations, validateEntityDag } from "../gates/entity-dag.ts";
+import { checkGroundingPolicy } from "../packages/entity-runtime/src/grounding.ts";
 import { normalizeEntityRelations } from "../packages/entity-runtime/src/entity-relations.ts";
 
 const root = { kind: "a", file: "a.ts", mode: "root", relations: [], parents: [] };
@@ -18,6 +19,52 @@ void test("entity dependency gate rejects cycles, missing declarations and broke
   assert.deepEqual(validateEntityDag([root, child]), []);
   assert.match(validateEntityDag([{ ...child, kind: "a" }])[0]?.message ?? "", /Dependency cycle/);
   assert.match(validateEntityDag([{ ...root, mode: undefined }])[0]?.message ?? "", /Declare root/);
+});
+
+void test("grounding blocks are dependencies and cannot ground statements recursively", () => {
+  const statement = { ...root, kind: "statement", in: ["has-statement"], sources: ["w3c.prov-o.2013"] };
+  const owner = { ...root, kind: "owner", out: ["has-statement"], hasGroundingBlocks: true };
+  const messages = (items: Parameters<typeof validateEntityDag>[0]) =>
+    validateEntityDag(items)
+      .map(({ message }) => message)
+      .join("\n");
+
+  assert.match(messages([owner, statement]), /grounding\.blocks.*dag: "root"/);
+  const dependent = { ...owner, mode: "dependencies" };
+  assert.deepEqual(validateEntityDag([dependent, statement]), []);
+  assert.match(messages([dependent]), /Unknown target: statement/);
+  assert.match(messages([{ ...statement, hasGroundingBlocks: true }]), /Dependency cycle: statement -> statement/);
+  assert.match(
+    messages([
+      dependent,
+      {
+        ...statement,
+        mode: "dependencies",
+        relations: ["parent"],
+        parents: [{ relation: "parent", targets: ["owner"] }],
+      },
+    ]),
+    /Dependency cycle: owner -> statement -> owner/,
+  );
+});
+
+void test("runtime rejects nonempty grounding blocks on statements and roots", () => {
+  const schema = {
+    fields: { text: { type: "text" } },
+    grounding: { blocks: [{ field: "text", kind: "field" }] },
+  } as const;
+  assert.throws(() => {
+    checkGroundingPolicy({ ...schema, prefix: "statement" });
+  }, /statement cannot declare/);
+  assert.throws(() => {
+    checkGroundingPolicy({ ...schema, prefix: "note", dag: "root" });
+  }, /conflicts with dag/);
+  assert.doesNotThrow(() => {
+    checkGroundingPolicy({ ...schema, prefix: "note", dag: "dependencies" });
+  });
+  assert.doesNotThrow(() => {
+    checkGroundingPolicy({ ...schema, dag: "root", grounding: { blocks: [] } });
+  });
 });
 
 void test("entity dependency gate rejects unknown targets and undeclared dependencies", () => {

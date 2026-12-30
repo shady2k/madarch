@@ -82,9 +82,19 @@ function assertDeclaredFields(fields: GroundableSchema["fields"], names: readonl
   }
 }
 
-export function checkGroundingPolicy(s: GroundableSchema): void {
+export const BLOCK_GROUNDING_DEPENDENCY = { relation: "has-statement", target: "statement" } as const;
+
+export function blockGroundingConflict(prefix: string | undefined, dag: string | undefined): string | undefined {
+  if (prefix === BLOCK_GROUNDING_DEPENDENCY.target) return "statement cannot declare grounding.blocks";
+  if (dag === "root") return 'grounding.blocks conflicts with dag: "root": blocks depend on statement';
+  return undefined;
+}
+
+export function checkGroundingPolicy(s: GroundableSchema & { readonly prefix?: string; readonly dag?: string }): void {
   const g = s.grounding;
   if (!g) return;
+  const conflict = g.blocks.length ? blockGroundingConflict(s.prefix, s.dag) : undefined;
+  if (conflict) throw new Error(conflict);
   const blockFields = g.blocks.map((block) => block.field);
   if (new Set(blockFields).size !== blockFields.length) throw new Error("Duplicate grounding field");
   assertDeclaredFields(s.fields, blockFields, "grounding field");

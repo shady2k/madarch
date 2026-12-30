@@ -1,3 +1,4 @@
+import { BLOCK_GROUNDING_DEPENDENCY, blockGroundingConflict } from "../packages/entity-runtime/src/grounding.ts";
 import { normalizeEntityRelations } from "../packages/entity-runtime/src/entity-relations.ts";
 import { catalogSources } from "../packages/entity-runtime/src/catalog-sources.ts";
 import fs from "node:fs";
@@ -21,6 +22,7 @@ export interface Declaration {
   readonly sources?: readonly string[] | undefined;
   readonly file: string;
   readonly mode?: string | undefined;
+  readonly hasGroundingBlocks?: boolean;
   readonly hasGrounding?: boolean | undefined;
   readonly relations: readonly string[];
   readonly out?: readonly string[];
@@ -217,12 +219,18 @@ function checkDeclaration(
   indexed: ReadonlyMap<string, Declaration>,
   report: (item: Declaration, message: string) => void,
 ): void {
-  if (item.mode !== (item.parents.length ? "dependencies" : "root"))
+  checkGroundingDeclaration(item, report);
+  if (item.mode !== (item.parents.length || item.hasGroundingBlocks ? "dependencies" : "root"))
     report(item, "Declare root or dependencies explicitly");
-  if (item.hasGrounding && !item.out?.includes("has-statement"))
-    report(item, "Schema declares grounding but relations.out is missing has-statement");
   checkDuplicateRelations(item, report);
   checkDirectionsAndKeyEdges(item, indexed, report);
+}
+
+function checkGroundingDeclaration(item: Declaration, report: (item: Declaration, message: string) => void): void {
+  const conflict = item.hasGroundingBlocks ? blockGroundingConflict(item.kind, item.mode) : undefined;
+  if (conflict) report(item, conflict);
+  if (item.hasGrounding && !item.out?.includes(BLOCK_GROUNDING_DEPENDENCY.relation))
+    report(item, "Schema declares grounding but relations.out is missing has-statement");
 }
 
 const SOURCE_REQUIRED_TYPES = new Set([
@@ -344,7 +352,12 @@ export function validateEntityDag(
   declarations.forEach((item) => {
     checkSources(item, report, options?.requireAllSources === true);
   });
-  const { outgoing } = normalizeEntityRelations(declarations);
+  const { relation, target } = BLOCK_GROUNDING_DEPENDENCY;
+  const { outgoing } = normalizeEntityRelations(
+    declarations.map((item) =>
+      item.hasGroundingBlocks ? { ...item, parents: [...item.parents, { relation, targets: [target] }] } : item,
+    ),
+  );
   const visiting = new Set<string>();
   const visited = new Set<string>();
   function visit(item: Declaration): void {
@@ -452,6 +465,13 @@ function readStrings(type: ts.Type | undefined, field: ReadField): string[] {
   );
 }
 
+function hasGroundingBlocks(grounding: ts.Type | undefined, field: ReadField): boolean {
+  const blocks = field(grounding, "blocks");
+  const count = field(blocks, "length");
+  // A non-tuple array may contain blocks; only a known empty tuple is exempt.
+  return Boolean(blocks && !(count?.isNumberLiteral() && count.value === 0));
+}
+
 function readDeclaration(
   kind: string,
   file: string,
@@ -470,24 +490,25 @@ function readDeclaration(
   const strings: ReadStrings = (type) => readStrings(type, field);
   const schema = checker.getTypeOfSymbolAtLocation(symbol, source);
   const dag = field(schema, "dag");
+  const grounding = field(schema, "grounding");
   const rules = field(schema, "relations");
   const edge = field(schema, "keyEdge");
   const parents = readParents(edge, field(rules, "required"), field, strings, checker);
   const out = strings(field(rules, "out"));
   const inn = strings(field(rules, "in"));
   const endpoints = readEndpoints(field(rules, "endpoints"), field, strings);
-  const keyEdge = readKeyEdge(edge, field);
   return {
     kind,
     file,
     sources: field(schema, "sources") ? strings(field(schema, "sources")) : undefined,
     mode: text(dag) ?? textMode(field(dag, "root"), checker),
-    hasGrounding: Boolean(field(schema, "grounding")),
+    hasGrounding: Boolean(grounding),
+    hasGroundingBlocks: hasGroundingBlocks(grounding, field),
     relations: [...out, ...inn],
     out,
     in: inn,
     endpoints,
-    keyEdge,
+    keyEdge: readKeyEdge(edge, field),
     parents,
   };
 }

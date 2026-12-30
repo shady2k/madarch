@@ -3,7 +3,7 @@ import { locales, t } from "./messages.ts";
 const ENFORCED_BY_TARGETS = ["rule", "ci-job", "ci-workflow", "test-case"] as const;
 
 export const schema = {
-  dag: "root",
+  dag: "dependencies",
   prefix: "practice",
   sources: ["agilealliance.retrospective"],
   catalogId: "local.practice",
