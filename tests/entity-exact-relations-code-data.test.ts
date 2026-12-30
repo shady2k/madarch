@@ -126,6 +126,20 @@ void test("repo fill emits exact code.contains triples and skips duplicate file-
       commitSha: "abc123",
       files: [
         {
+          path: "package.json",
+          bytes: 24,
+          binary: false,
+          digest: "d0",
+          content: '{"name":"demo-root"}\n',
+        },
+        {
+          path: "packages/foo/package.json",
+          bytes: 26,
+          binary: false,
+          digest: "d3",
+          content: '{"name":"@demo/foo"}\n',
+        },
+        {
           path: "src/helper.ts",
           bytes: 40,
           binary: false,
@@ -179,6 +193,29 @@ void test("repo fill emits exact code.contains triples and skips duplicate file-
     ),
     false,
   );
+  assert.equal(
+    rels.some(
+      (r) =>
+        r.relationType === "contains" &&
+        r.fromKind === REPO_KINDS.module &&
+        (r.toKind === REPO_KINDS.repository || r.toKind === REPO_KINDS.directory),
+    ),
+    false,
+  );
+  assert.equal(
+    rels.some(
+      (r) =>
+        r.relationType === "code.module-folder" &&
+        r.fromKind === REPO_KINDS.module &&
+        r.toKind === REPO_KINDS.directory,
+    ),
+    true,
+  );
+  const modules = batch.intents.filter((i) => i.intent === "entity" && i.entityKind === REPO_KINDS.module);
+  assert.equal(modules.length, 2);
+  for (const mod of modules) {
+    assert.equal(mod.intent === "entity" && mod.ownerKind, REPO_KINDS.repository);
+  }
   const sym = batch.intents.find((i) => i.intent === "entity" && i.entityKind === REPO_KINDS.symbol);
   assert.ok(sym && sym.intent === "entity");
   assert.equal(sym.ownerKind, REPO_KINDS.file);
