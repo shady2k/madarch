@@ -11,9 +11,14 @@ import { createEntityResearch, entityResearch } from "@madarch/plugin-research";
 import { createEntityOpenQuestion, entityOpenQuestion } from "@madarch/plugin-open-question";
 import { createEntityRule, entityRule } from "@madarch/plugin-rule";
 import { createEntityRuleCheck, entityRuleCheck } from "@madarch/plugin-rule-check";
-import { createEntityComponent, dependsOnRelation, entityComponent } from "@madarch/plugin-component";
+import {
+  COMPONENT_TYPE_RULE,
+  createEntityComponent,
+  dependsOnRelation,
+  entityComponent,
+} from "@madarch/plugin-component";
 import { DEV_WORKSPACE_PRESET, createDevWorkspace, devWorkspace } from "@madarch/plugin-dev-workspace";
-import { createEntityDiagram, describesRelation, entityDiagram } from "@madarch/plugin-diagram";
+import { DIAGRAM_TYPE_RULE, createEntityDiagram, describesRelation, entityDiagram } from "@madarch/plugin-diagram";
 import { createEntityMilestone, entityMilestone } from "@madarch/plugin-milestone";
 import {
   PRODUCT_MANAGEMENT_PRESET,
@@ -81,19 +86,19 @@ import { codeEntities } from "./code-entities.ts";
 
 const ENTITY_REGISTRY = {
   statement: { token: entityStatement, create: createEntityStatement },
-  task: { token: entityTask, create: createEntityTask },
+  task: { token: entityTask, create: createEntityTask, rule: TASK_TYPE_RULE },
   requirement: { token: entityRequirement, create: createEntityRequirement },
   "user-journey": { token: entityUserJourney, create: createEntityUserJourney },
   "use-case": { token: entityUseCase, create: createEntityUseCase },
   milestone: { token: entityMilestone, create: createEntityMilestone },
   idea: { token: entityIdea, create: createEntityIdea },
   research: { token: entityResearch, create: createEntityResearch },
-  adr: { token: entityAdr, create: createEntityAdr },
+  adr: { token: entityAdr, create: createEntityAdr, rule: ADR_TYPE_RULE },
   "open-question": { token: entityOpenQuestion, create: createEntityOpenQuestion },
   rule: { token: entityRule, create: createEntityRule },
   "rule-check": { token: entityRuleCheck, create: createEntityRuleCheck },
-  diagram: { token: entityDiagram, create: createEntityDiagram },
-  component: { token: entityComponent, create: createEntityComponent },
+  diagram: { token: entityDiagram, create: createEntityDiagram, rule: DIAGRAM_TYPE_RULE },
+  component: { token: entityComponent, create: createEntityComponent, rule: COMPONENT_TYPE_RULE },
   "glossary-term": { token: entityGlossaryTerm, create: createEntityGlossaryTerm },
   account: { token: entityAccount, create: createEntityAccount },
   person: { token: entityPerson, create: createEntityPerson },
@@ -233,11 +238,16 @@ export function buildEntityWiring(
   );
 }
 
-const declaredSchemas = [...registrations.values()].flatMap(({ token }) => {
-  const schema = declaredEntitySchema(token);
-  return schema ? [schema] : [];
+// Store-backed rules supply relations without pretending to be full entity schemas.
+const indexedSchemas = [...registrations].map(([id, entry]): Parameters<typeof describeRelationIndex>[0][number] => {
+  const schema = declaredEntitySchema(entry.token);
+  if (schema?.prefix === id) return schema;
+  if ("rule" in entry && entry.rule.prefix === id) {
+    const { prefix, relations } = entry.rule;
+    return { prefix, relations };
+  }
+  throw new Error(`Missing relation schema for registered entity: ${id}`);
 });
-const indexedSchemas = [...declaredSchemas, TASK_TYPE_RULE];
 const migratedSchemas = new Map(
   indexedSchemas
     .filter(({ relations }) => relations.exact !== undefined)
@@ -272,10 +282,7 @@ for (const { prefix, relations } of indexedSchemas) {
     }
   }
 }
-const acyclicRelations = new Set<string>([
-  ...ADR_TYPE_RULE.relations.acyclic,
-  ...indexedSchemas.flatMap(({ relations }) => relations.acyclic ?? []),
-]);
+const acyclicRelations = new Set<string>(indexedSchemas.flatMap(({ relations }) => relations.acyclic ?? []));
 
 export function entityAcyclicGroup(type: unknown): string | undefined {
   return typeof type === "string" && acyclicRelations.has(type) ? type : undefined;

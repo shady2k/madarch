@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allowsEntityRelation, allowsWorkspaceEntityRelation } from "../apps/madarch/src/entities.ts";
+import {
+  allowsEntityRelation,
+  allowsWorkspaceEntityRelation,
+  workspaceRelationIndex,
+} from "../apps/madarch/src/entities.ts";
+import { graph } from "../packages/contracts/graph/src/index.ts";
+import { safeApply } from "../packages/entity-runtime/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { isEntityPublished, resolveGroundingPolicy } from "../packages/entity-runtime/src/grounding.ts";
 import { describeRelationIndex } from "../packages/entity-runtime/src/schema.ts";
 import { schema as apiOperation } from "../plugins/entity/api-operation/src/schema.ts";
@@ -100,4 +109,92 @@ void test("workspace enablement gates exact architecture relations", () => {
     allowsWorkspaceEntityRelation("architecture.serves-domain", "software-system", "domain", enabled),
     false,
   );
+});
+
+void test("store-backed architecture triples enforce exact direction and workspace enablement", () => {
+  assert.equal(allowsEntityRelation("component.implemented-by", "service", "module"), false);
+  const triples = [
+    ["service", "container.contains-component", "component"],
+    ["rule", "based-on", "adr"],
+    ["adr", "doc.adr-system", "software-system"],
+    ["adr", "informs", "research"],
+    ["component", "component.implemented-by", "module"],
+  ] as const;
+  for (const [from, relation, to] of triples) {
+    const enabled = (id: string) => id === from || id === to;
+    const index = workspaceRelationIndex(enabled);
+    const edge = index.outgoing.get(from)?.find((e) => e.relation === relation && e.to === to);
+    assert.ok(edge?.labels?.ru[1], relation);
+    assert.ok(index.inverse.get(to)?.includes(edge), relation);
+    assert.equal(allowsWorkspaceEntityRelation(relation, from, to, enabled), true, relation);
+    assert.equal(
+      allowsWorkspaceEntityRelation(relation, from, to, (id) => id === from),
+      false,
+      relation,
+    );
+    assert.equal(
+      allowsWorkspaceEntityRelation(relation, from, to, (id) => id === to),
+      false,
+      relation,
+    );
+    assert.equal(allowsEntityRelation(relation, to, from), false, relation);
+  }
+});
+
+const scope = {
+  graphId: "architecture-test",
+  subject: "test",
+  revision: "1",
+  audit: {
+    actor: { kind: "user", id: "test", name: "Test" },
+    via: "web",
+    effectivePrincipal: { id: "test", revision: "1", scope: { permissions: ["graph.write"] } },
+  },
+} as const;
+
+function graphKernel() {
+  const plugins = [createMemoryGraphStorage(), createGraph(allowsEntityRelation)];
+  return createKernel({
+    plugins,
+    grants: Object.fromEntries(
+      plugins.map(({ manifest }) => [manifest.id, { read: manifest.requires, provide: manifest.provides }]),
+    ),
+  });
+}
+
+void test("graph writes reject a service implementation edge and accept a component implementation edge", async () => {
+  const kernel = graphKernel();
+  await kernel.start();
+  try {
+    await kernel.use(graph, async (service) => {
+      const write = (kind: "service" | "component") =>
+        safeApply(
+          service,
+          scope,
+          kind,
+          [
+            { kind: "node", value: { id: kind, entityType: kind, version: 1 } },
+            { kind: "node", value: { id: "module", entityType: "module", version: 1 } },
+            {
+              kind: "edge",
+              value: {
+                id: `edge-${kind}`,
+                fromId: kind,
+                toId: "module",
+                relationType: "component.implemented-by",
+                active: true,
+              },
+            },
+          ],
+          new AbortController().signal,
+        );
+      const bad = await write("service");
+      assert.equal(bad.outcome, "rolled_back");
+      assert.equal(bad.reason, "edge_blocked");
+      const good = await write("component");
+      assert.equal(good.outcome, "committed", JSON.stringify(good));
+    });
+  } finally {
+    await kernel.stop();
+  }
 });

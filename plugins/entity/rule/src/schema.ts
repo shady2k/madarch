@@ -58,6 +58,11 @@ export const schema = {
   relations: {
     exact: [
       {
+        relation: "based-on",
+        to: "adr",
+        labels: { en: ["Based on", "Incoming: Based on"], ru: ["Основано на", "Входящая: Основано на"] },
+      },
+      {
         relation: "enforced-by",
         to: "file",
         labels: {
@@ -78,7 +83,6 @@ export const schema = {
     in: ["verifies", "decides", "describes", "documents", "rule-check-rule"],
     keyOnly: ["rule-check-rule"],
     endpoints: {
-      "based-on": [["rule"], ["adr"]],
       partOf: [["rule"], ["milestone"]],
     },
   },
