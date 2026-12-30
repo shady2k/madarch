@@ -65,13 +65,19 @@ export const schema = {
     requiredForFill: true,
   },
   relations: {
-    out: ["hasPart", "realises", "implements", "arc42.runtime-scenario-system"],
+    exact: [
+      {
+        relation: "arc42.runtime-scenario-system",
+        to: "software-system",
+        labels: {
+          en: ["Belongs to software system", "Has runtime scenario"],
+          ru: ["Принадлежит программной системе", "Содержит сценарий выполнения"],
+        },
+      },
+    ],
+    out: ["realises", "implements", "arc42.runtime-scenario-system"],
     in: ["documents", "defines", "scenario-step-scenario"],
     keyOnly: ["scenario-step-scenario"],
-    endpoints: {
-      "scenario-step-scenario": [["scenario-step"], ["runtime-scenario"]],
-      "arc42.runtime-scenario-system": [["runtime-scenario"], ["software-system"]],
-    },
   },
   presentation: {
     version: "1.0.0",
@@ -79,8 +85,6 @@ export const schema = {
     bodyFields: [{ field: "description", format: "markdown" }],
   },
   grounding: {
-    blocks: [
-      { field: "description", kind: "field" },
-    ],
+    blocks: [{ field: "description", kind: "field" }],
   },
 } as const;

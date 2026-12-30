@@ -60,24 +60,69 @@ export const schema = {
     target: "file",
   },
   relations: {
+    exact: [
+      {
+        relation: "code.symbol-file",
+        to: "file",
+        labels: {
+          en: ["Symbol in file", "Has symbol"],
+          ru: ["Символ в файле", "Содержит символ"],
+        },
+      },
+      {
+        relation: "code.reads-table",
+        to: "table",
+        labels: {
+          en: ["Reads table", "Read by"],
+          ru: ["Читает таблицу", "Читается из"],
+        },
+      },
+      {
+        relation: "code.writes-table",
+        to: "table",
+        labels: {
+          en: ["Writes table", "Written by"],
+          ru: ["Пишет в таблицу", "Записывается из"],
+        },
+      },
+      {
+        relation: "code.calls",
+        to: "symbol",
+        labels: {
+          en: ["Calls", "Called by"],
+          ru: ["Вызывает", "Вызывается из"],
+        },
+      },
+      {
+        relation: "code.inherits",
+        to: "symbol",
+        labels: {
+          en: ["Inherits", "Inherited by"],
+          ru: ["Наследует", "Наследуется"],
+        },
+      },
+      {
+        relation: "code.implements",
+        to: "symbol",
+        labels: {
+          en: ["Implements", "Implemented by"],
+          ru: ["Реализует", "Реализуется"],
+        },
+      },
+    ],
     out: [
-      "partOf",
       "defines",
       "code.calls",
       "code.calls-remote",
       "code.inherits",
       "code.implements",
-      "contains",
       "code.reads-table",
       "code.writes-table",
       "code.symbol-file",
     ],
-    in: ["enforced-by", "partOf", "code.calls", "code.inherits", "code.implements", "code.references"],
+    in: ["enforced-by", "code.calls", "code.inherits", "code.implements", "code.references"],
     endpoints: {
       "enforced-by": [["rule"], ["file", "symbol"]],
-      "code.symbol-file": [["symbol"], ["file"]],
-      "code.reads-table": [["symbol"], ["table"]],
-      "code.writes-table": [["file", "symbol"], ["table"]],
     },
   },
   presentation: {

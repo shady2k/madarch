@@ -74,12 +74,37 @@ export const schema = {
     target: "repository",
   },
   relations: {
+    exact: [
+      {
+        relation: "code.file-repository",
+        to: "repository",
+        labels: {
+          en: ["File in repository", "Has file"],
+          ru: ["Файл в репозитории", "Содержит файл"],
+        },
+      },
+      {
+        relation: "code.writes-table",
+        to: "table",
+        labels: {
+          en: ["Writes table", "Written by"],
+          ru: ["Пишет в таблицу", "Записывается из"],
+        },
+      },
+      {
+        relation: "imports",
+        to: "file",
+        labels: {
+          en: ["Imports", "Imported by"],
+          ru: ["Импортирует", "Импортируется"],
+        },
+      },
+    ],
     out: ["contains", "imports", "code.writes-table", "code.file-repository"],
     in: [
       "enforced-by",
       "realises",
       "targets",
-      "partOf",
       "imports",
       "30",
       "90",
@@ -94,12 +119,6 @@ export const schema = {
       realises: [["ui-component"], ["file", "module"]],
       "enforced-by": [["rule"], ["file", "symbol"]],
       targets: [["review-finding"], ["pull-request", "design-frame", "screen", "file"]],
-      "code.contains": [
-        ["repository", "directory"],
-        ["directory", "file", "gitlink"],
-      ],
-      "code.symbol-file": [["symbol"], ["file"]],
-      "code.writes-table": [["file", "symbol"], ["table"]],
     },
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },

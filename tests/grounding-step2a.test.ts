@@ -472,8 +472,8 @@ test("BodyRegion renders clickable groundable blocks purely from schema.groundin
 });
 
 test("schema-owned isEntityPublished handles status-less types, nullable draft, and accepted ADR", () => {
-  // Status-less types are published when live (except user-journey, which must not block initial creation)
-  for (const s of [serviceSchema, teamSchema, stateEventSchema, knownIssueSchema, moduleSchema, boundedContextSchema]) {
+  // Status-less types are published when live (except user-journey and state-event, which must not block initial creation)
+  for (const s of [serviceSchema, teamSchema, knownIssueSchema, moduleSchema, boundedContextSchema]) {
     assert.equal(isEntityPublished(s, {}), true);
     assert.equal(isEntityPublished(s, { status: "draft" }), false);
   }
@@ -487,6 +487,7 @@ test("schema-owned isEntityPublished handles status-less types, nullable draft, 
     userStorySchema,
     defectSchema,
     reviewFindingSchema,
+    stateEventSchema,
   ]) {
     assert.equal(isEntityPublished(s, { status: null }), false);
     assert.equal(isEntityPublished(s, {}), false);
