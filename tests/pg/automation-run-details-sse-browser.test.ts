@@ -1,3 +1,4 @@
+import { UI_HOST_PROTOCOL } from "../../plugins/interface/web/src/live-reload-script.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer, type CdpPage } from "../ui-browser-cdp.test.ts";
@@ -50,7 +51,7 @@ async function startSseTap(baseUrl: string, signal: AbortSignal, sink: SseEntry[
     body: "{}",
   });
   const cookie = login.headers.get("set-cookie")?.split(";")[0] ?? "";
-  const res = await fetch(`${baseUrl}/api/ui/events?host=2`, {
+  const res = await fetch(`${baseUrl}/api/ui/events?host=${UI_HOST_PROTOCOL}`, {
     headers: { cookie, accept: "text/event-stream" },
     signal,
   });

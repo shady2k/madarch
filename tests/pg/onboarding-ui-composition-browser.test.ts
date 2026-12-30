@@ -1,3 +1,4 @@
+import { UI_HOST_PROTOCOL } from "../../plugins/interface/web/src/live-reload-script.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -105,7 +106,7 @@ async function verifyFillOffer(page: CdpPage, url: string, folder: string): Prom
 async function observePages(page: CdpPage): Promise<void> {
   await page.evalJs(`(() => {
     window.__workspacePages = {};
-    const es = new EventSource("/api/ui/events?host=2");
+    const es = new EventSource("/api/ui/events?host=${UI_HOST_PROTOCOL}");
     for (const event of ["ready", "ui-update"]) es.addEventListener(event, ({ data }) => {
       for (const item of JSON.parse(data).changed) {
         if (item.slot === "page") window.__workspacePages[item.pageId] = item.page.nodes.map((node) => node.props);
