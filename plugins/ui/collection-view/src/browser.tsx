@@ -118,6 +118,16 @@ function CollectionEmpty({
           {t("reset-filters")}
         </Button>
       ) : null}
+      {empty.action ? (
+        <Button
+          {...(empty.action.href ? { href: empty.action.href } : { type: "button" as const })}
+          {...(empty.action.onClick ? { onClick: empty.action.onClick } : {})}
+          variant="outline"
+          size="sm"
+        >
+          {empty.action.label}
+        </Button>
+      ) : null}
     </div>
   );
 }

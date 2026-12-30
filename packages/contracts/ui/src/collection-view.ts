@@ -102,6 +102,11 @@ export interface UiCollectionViewProps {
     readonly title: string;
     readonly description?: string;
     readonly reset?: () => void;
+    readonly action?: {
+      readonly label: string;
+      readonly href?: string;
+      readonly onClick?: () => void;
+    };
     readonly testId?: string;
   };
   readonly compact?: boolean;

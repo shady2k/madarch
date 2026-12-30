@@ -28,6 +28,7 @@ interface RelationGroup {
   readonly relationKey: string;
   readonly entityKind: string;
   readonly label: string;
+  readonly displayLabel: string;
   readonly relationTitle: string;
   readonly items: readonly UiObjectRelation[];
 }
@@ -41,23 +42,43 @@ function collectionLabel(context: UiComponentContext, entityKind: string): strin
   return op?.collection?.label;
 }
 
+interface RelationBucket {
+  readonly direction: "out" | "in";
+  readonly relationKey: string;
+  readonly entityKind: string;
+  readonly label: string;
+  readonly relationTitle: string;
+  readonly seenTargets: Set<string>;
+  readonly items: UiObjectRelation[];
+}
+
+function finalizeRelationGroups(map: ReadonlyMap<string, RelationBucket>): readonly RelationGroup[] {
+  const labelCounts = new Map<string, number>();
+  for (const g of map.values()) labelCounts.set(g.label, (labelCounts.get(g.label) ?? 0) + 1);
+  return [...map.entries()]
+    .map(([id, g]) => ({
+      id,
+      direction: g.direction,
+      relationKey: g.relationKey,
+      entityKind: g.entityKind,
+      label: g.label,
+      relationTitle: g.relationTitle,
+      items: g.items,
+      displayLabel:
+        (labelCounts.get(g.label) ?? 0) > 1 && g.relationTitle !== g.label
+          ? `${g.label} (${g.relationTitle})`
+          : g.label,
+    }))
+    .sort((a, b) => b.items.length - a.items.length || a.displayLabel.localeCompare(b.displayLabel));
+}
+
 function groupRelations(
   context: UiComponentContext,
   model: UiObjectModel,
   sources: UiRelationSourceMap,
   preset: UiPresentation | undefined,
 ): readonly RelationGroup[] {
-  const map = new Map<
-    string,
-    {
-      direction: "out" | "in";
-      relationKey: string;
-      entityKind: string;
-      label: string;
-      relationTitle: string;
-      items: UiObjectRelation[];
-    }
-  >();
+  const map = new Map<string, RelationBucket>();
   for (const rel of model.relations) {
     const id = `${rel.direction}:${rel.key}:${rel.target.entityKind}`;
     let group = map.get(id);
@@ -70,15 +91,17 @@ function groupRelations(
         entityKind: rel.target.entityKind,
         label: collectionLabel(context, rel.target.entityKind) ?? relationTitle,
         relationTitle,
+        seenTargets: new Set(),
         items: [],
       };
       map.set(id, group);
     }
-    group.items.push(rel);
+    if (!group.seenTargets.has(rel.target.id)) {
+      group.seenTargets.add(rel.target.id);
+      group.items.push(rel);
+    }
   }
-  return [...map.entries()]
-    .map(([id, g]) => ({ id, ...g }))
-    .sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label));
+  return finalizeRelationGroups(map);
 }
 
 function buildAroundMermaid(title: string, groups: readonly RelationGroup[]): string {
@@ -87,7 +110,7 @@ function buildAroundMermaid(title: string, groups: readonly RelationGroup[]): st
   for (const [index, group] of groups.entries()) {
     const nodeId = `g${String(index)}`;
     const count = numberFmt.format(group.items.length);
-    const label = `${escapeMermaid(group.label)} · ${count}`;
+    const label = `${escapeMermaid(group.displayLabel)} · ${count}`;
     lines.push(`  ${nodeId}["${label}"]`);
     if (group.direction === "out") lines.push(`  center --> ${nodeId}`);
     else lines.push(`  ${nodeId} --> center`);
@@ -120,7 +143,7 @@ function AroundGroupRow({
   readonly group: RelationGroup;
   readonly listHref?: string;
 }): ReactElement {
-  const heading = `${group.label} · ${new Intl.NumberFormat().format(group.items.length)}`;
+  const heading = `${group.displayLabel} · ${new Intl.NumberFormat().format(group.items.length)}`;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");

@@ -19,5 +19,6 @@
   "home": "Home",
   "close-tab": "Close {{name}}",
   "fill-action": "Fill…",
+  "loading": "Loading…",
   "version": "v2"
 }

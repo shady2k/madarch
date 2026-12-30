@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import {
+  hashHref,
   readerRole,
   record,
   resolveRole,
@@ -123,13 +124,16 @@ function ActivityCollection({
   context,
   title,
   items,
+  emptyDescription,
+  emptyAction,
 }: {
   context: UiComponentContext;
   title: string;
   items: readonly GroupItem[];
+  emptyDescription?: string;
+  emptyAction?: NonNullable<UiCollectionViewProps["empty"]>["action"];
 }) {
   const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
-  const Header = context.component("ui.page-header");
   const rows = items.map(({ label, href, description }, index) => ({
     id: `${href}:${String(index)}`,
     label,
@@ -137,25 +141,31 @@ function ActivityCollection({
     description: description ?? "",
   }));
   return (
-    <>
-      <Header variant="section" title={title} />
-      <Collection
-        {...staticCollection({ entityKind: "page", id: "home" }, rows, [{ key: "label", label: title }])}
-        empty={{ title: t("empty-section") }}
-        rowControls={(row) => ({ href: text(row.href), subtitle: text(row.description) })}
-      />
-    </>
+    <Collection
+      {...staticCollection({ entityKind: "page", id: "home" }, rows, [{ key: "label", label: title }])}
+      empty={{
+        title: t("empty-section"),
+        ...(emptyDescription ? { description: emptyDescription } : {}),
+        ...(emptyAction ? { action: emptyAction } : {}),
+      }}
+      rowControls={(row) => ({ href: text(row.href), subtitle: text(row.description) })}
+    />
+  );
+}
+function WorkActivity({ context, data }: Pick<Props, "context" | "data">) {
+  const catalogHref = context.pages?.find((page) => page.pageId === "catalog")?.href ?? hashHref("catalog");
+  return (
+    <ActivityCollection
+      context={context}
+      title={t("work")}
+      items={data.sections.filter((s) => s.hasLinks).flatMap(combinedItems)}
+      emptyDescription={t("empty-work-description")}
+      emptyAction={{ label: t("start-catalog"), href: catalogHref }}
+    />
   );
 }
 function Activity({ context, config, data, changes }: Props & { readonly changes: boolean }) {
-  if (!changes)
-    return (
-      <ActivityCollection
-        context={context}
-        title={t("work")}
-        items={data.sections.filter((s) => s.hasLinks).flatMap(combinedItems)}
-      />
-    );
+  if (!changes) return <WorkActivity context={context} data={data} />;
   const items = bodySections(data.sections)
     .flatMap((s) => s.cards.flatMap((c) => c.items))
     .filter((i) => i.date)
@@ -204,11 +214,12 @@ function HomePage(props: Props & { readonly running: boolean }) {
     </Badge>
   ) : null;
   const label = items.find((i) => i.id === tab)?.label ?? t("project-map");
+  const headerTitle = tab === "map" ? (data.project ? t("project-map") : data.title) : label;
   return (
     <div className="ui-home-view home-project-map">
       <RolePrompt context={context} />
       <Tabs activeId={tab} label={t("project-map")} items={items} onSelect={onSelect} />
-      <Header titleScale="project" title={data.project ? t("project-map") : data.title} actions={actions} />
+      <Header titleScale="project" title={headerTitle} actions={actions} />
       <div role="tabpanel" aria-label={label}>
         {tab === "map" ? <MapPanel {...props} /> : <Activity {...props} changes={tab === "changes"} />}
       </div>
