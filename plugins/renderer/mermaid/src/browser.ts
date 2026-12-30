@@ -50,7 +50,7 @@ function bindInteractiveSvgElement(
   };
 }
 
-function bindGraphElements(safe: DocumentFragment, onActivate: NonNullable<UiRenderOptions["onActivate"]>): void {
+function bindGraphNodes(safe: DocumentFragment, onActivate: NonNullable<UiRenderOptions["onActivate"]>): void {
   for (const node of safe.querySelectorAll<SVGElement>("g.node[id]")) {
     const rawId = node.getAttribute("id");
     if (rawId)
@@ -61,6 +61,10 @@ function bindGraphElements(safe: DocumentFragment, onActivate: NonNullable<UiRen
         onActivate,
       );
   }
+}
+
+function bindGraphElements(safe: DocumentFragment, onActivate: NonNullable<UiRenderOptions["onActivate"]>): void {
+  bindGraphNodes(safe, onActivate);
   for (const cluster of safe.querySelectorAll<SVGElement>("g.cluster[id]")) {
     const rawId = cluster.getAttribute("id");
     if (rawId) bindInteractiveSvgElement(cluster, "group", extractFlowchartId(rawId), onActivate);

@@ -30,6 +30,8 @@ function keysOf(attribute: ErdAttribute): string {
   return [...new Set(keys)].join(",");
 }
 
+const nullableLabel = (attribute: ErdAttribute) => (attribute.nullable ? "NULL" : "");
+
 function attributeRow(attribute: ErdAttribute): string {
   const declared = attribute.type ?? "unknown";
   const type = word(/^\S*/u.exec(declared.trim())?.[0] ?? "");
@@ -38,7 +40,7 @@ function attributeRow(attribute: ErdAttribute): string {
   const parts = [
     attribute.name !== name ? attribute.name : "",
     declared !== type ? declared : "",
-    attribute.nullable ? "NULL" : "",
+    nullableLabel(attribute),
   ].filter(Boolean);
   const comment = parts.length === 0 ? "" : ` "${labelText(parts.join(" · "))}"`;
   return `    ${type} ${name}${keys === "" ? "" : ` ${keys}`}${comment}`;

@@ -82,6 +82,18 @@ function collectFindings(repo: SchemaRepo): {
 
 const tableIdentity = (table: ParsedTable): string => (table.schema ? `${table.schema}.${table.name}` : table.name);
 
+function tableEvidence(ctx: BuildCtx, table: ParsedTable, digest: string): FillEvidence {
+  return makeEvidence(
+    ctx.repo.sourceName,
+    table.path,
+    table.lineStart,
+    table.lineEnd,
+    ctx.repo.commitSha,
+    digest,
+    ctx.verifiedAt,
+  );
+}
+
 function addTable(
   ctx: BuildCtx,
   table: ParsedTable,
@@ -91,15 +103,7 @@ function addTable(
 ): void {
   const tableRef = refFor(ctx.kinds.table, ctx.repo.sourceName, tableIdentity(table));
   const fileRef = refFor(ctx.kinds.file, ctx.repo.sourceName, table.path);
-  const ev: FillEvidence = makeEvidence(
-    ctx.repo.sourceName,
-    table.path,
-    table.lineStart,
-    table.lineEnd,
-    ctx.repo.commitSha,
-    digest,
-    ctx.verifiedAt,
-  );
+  const ev = tableEvidence(ctx, table, digest);
   addEntity(ctx, {
     intent: "entity",
     ref: tableRef,
@@ -123,6 +127,16 @@ function addTable(
     validFrom: ctx.validFrom,
   });
   addTableRelations(ctx, table, fileRef, tableRef, ev);
+  addForeignKeys(ctx, table, lookup, tableRef, ev);
+}
+
+function addForeignKeys(
+  ctx: BuildCtx,
+  table: ParsedTable,
+  lookup: ReadonlyMap<string, ParsedTable>,
+  tableRef: string,
+  ev: FillEvidence,
+): void {
   for (const { to } of relatedTables(table, lookup)) {
     addRelation(ctx, {
       intent: "relation",

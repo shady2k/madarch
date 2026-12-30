@@ -54,6 +54,7 @@ function makeContext(): UiComponentContext {
     operations: [],
     route: [],
     theme: "light",
+    signal: new AbortController().signal,
   } as unknown as UiComponentContext;
 }
 
