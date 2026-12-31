@@ -11,6 +11,7 @@ import {
   type PlatformEvent,
   type PlatformEvents,
 } from "../../packages/contracts/queue/src/index.ts";
+import { graphRow } from "../../packages/contracts/graph/src/graph-values.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { eventLog, eventLogAppended } from "../../packages/contracts/event-log/src/index.ts";
 import type { Operations } from "../../packages/contracts/operations/src/index.ts";
@@ -72,28 +73,22 @@ function fixture(workspaceId: string, seen: PlatformEvent[]) {
   return kernel;
 }
 
-const fieldKey = (value: unknown): string => (typeof value === "string" ? value : JSON.stringify(value ?? ""));
-
-const transitionKey = (topic: string, payload: unknown): string => {
-  const record = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
-  return JSON.stringify([topic, fieldKey(record.runId), fieldKey(record.status)]);
-};
-
 async function expectTransitions(seen: PlatformEvent[]) {
   const until = Date.now() + 6000;
   while (seen.length < 4 && Date.now() < until) await Bun.sleep(25);
-  const sortEntries = (entries: readonly (readonly [string, unknown])[]) =>
-    [...entries].sort(([ta, pa], [tb, pb]) => transitionKey(ta, pa).localeCompare(transitionKey(tb, pb)));
-  assert.equal(seen.length, 4);
-  assert.deepEqual(
-    sortEntries(seen.map(({ topic, payload }) => [topic, payload] as const)),
-    sortEntries([
-      ["automation.run.started", { runId: "first", status: "running" }],
-      ["automation.run.cancelled", { runId: "first", status: "cancelled" }],
-      ["automation.run.started", { runId: "second", status: "running" }],
-      ["automation.run.finished", { runId: "second", status: "completed" }],
-    ]),
-  );
+  const transitions = seen.map(({ topic, payload }) => {
+    const { runId, status } = graphRow.parse(payload);
+    assert.ok(typeof runId === "string" && runId.length > 0);
+    assert.ok(typeof status === "string");
+    assert.deepEqual(payload, { runId, status });
+    return [topic, runId, status];
+  });
+  assert.deepEqual(transitions.sort(), [
+    ["automation.run.cancelled", "first", "cancelled"],
+    ["automation.run.finished", "second", "completed"],
+    ["automation.run.started", "first", "running"],
+    ["automation.run.started", "second", "running"],
+  ]);
 }
 
 void test(
@@ -135,7 +130,7 @@ void test(
   },
 );
 
-function parseSseFrames(raw: string): { event: string; data: Record<string, unknown> }[] {
+function domainFrameData(raw: string): string[] {
   return raw.split("\n\n").flatMap((chunk) => {
     const event = chunk
       .split("\n")
@@ -145,9 +140,18 @@ function parseSseFrames(raw: string): { event: string; data: Record<string, unkn
       .split("\n")
       .find((line) => line.startsWith("data: "))
       ?.slice(6);
-    if (!event || !data) return [];
-    return [{ event, data: JSON.parse(data) as Record<string, unknown> }];
+    return event === "domain-event" ? [data ?? ""] : [];
   });
+}
+
+const access = { name: "automation.run.list", owner: "test", description: "list" };
+
+function decodeFrame(frame: string) {
+  const { topic, payload } = graphRow.parse(JSON.parse(frame));
+  assert.ok(typeof topic === "string");
+  const { runId } = graphRow.parse(payload);
+  assert.ok(typeof runId === "string" && runId.length > 0);
+  return { topic, runId };
 }
 
 function createSseProbe(workspaceId: string, relayEnabled = true) {
@@ -157,11 +161,11 @@ function createSseProbe(workspaceId: string, relayEnabled = true) {
     slot: "event.subscription" as const,
     id,
     eventVersion: version,
-    accessOperation: "automation.run.list",
+    accessOperation: access.name,
   }));
   const subscription = { ...platformEvents, extensions };
   let bus: PlatformEvents | undefined;
-  let relayOnce: ((signal: AbortSignal) => Promise<unknown>) | undefined;
+  let relayOnce: ReturnType<typeof connectBroker>["relay"] | undefined;
   const kernel = createKernel({
     plugins: [
       createPostgres({ connectionString: PG_URL }),
@@ -190,13 +194,13 @@ function createSseProbe(workspaceId: string, relayEnabled = true) {
 }
 
 function startSseReader(probe: ReturnType<typeof createSseProbe>, signal: AbortSignal) {
-  const frames: { topic: string; payload: unknown }[] = [];
-  const ops = {
-    list: () => ["automation.run.list"],
-    describe: (name: string) =>
-      name === "automation.run.list" ? { name, owner: "test", description: "list" } : undefined,
-    invoke: () => Promise.resolve({}),
-  } as unknown as Operations;
+  const frames: string[] = [];
+  const descriptors = new Map([[access.name, access]]);
+  const ops: Operations = {
+    list: () => [...descriptors.keys()],
+    describe: (name) => descriptors.get(name),
+    invoke: () => Promise.reject(new Error("The SSE probe only supports operation discovery")),
+  };
   const bus = probe.getBus();
   assert.ok(bus);
   const domain = subscribeDomain(
@@ -223,19 +227,13 @@ function startSseReader(probe: ReturnType<typeof createSseProbe>, signal: AbortS
   return frames;
 }
 
-async function readFrames(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  dec: TextDecoder,
-  frames: { topic: string; payload: unknown }[],
-) {
+async function readFrames(reader: ReadableStreamDefaultReader<Uint8Array>, dec: TextDecoder, frames: string[]) {
   let buffer = "";
   for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
     buffer += dec.decode(chunk.value, { stream: true });
     const end = buffer.lastIndexOf("\n\n");
     if (end === -1) continue;
-    for (const frame of parseSseFrames(buffer.slice(0, end))) {
-      if (frame.event === "domain-event") frames.push({ topic: String(frame.data.topic), payload: frame.data.payload });
-    }
+    frames.push(...domainFrameData(buffer.slice(0, end)));
     buffer = buffer.slice(end + 2);
   }
 }
@@ -292,7 +290,7 @@ void test("automation.run.* transitions and progress stream to web SSE subscribe
     );
     const until = Date.now() + 6000;
     while (frames.length < 4 && Date.now() < until) await Bun.sleep(25);
-    const topicsSeen = new Set(frames.map((frame) => frame.topic));
+    const topicsSeen = new Set(frames.map(decodeFrame).map((frame) => frame.topic));
     for (const expected of topics) assert.ok(topicsSeen.has(expected), `Missing SSE frame for ${expected}`);
   } finally {
     ac.abort();
@@ -341,10 +339,9 @@ void test(
       await relay(signal);
       const until = Date.now() + 6000;
       while (frames.length < 6 && Date.now() < until) await Bun.sleep(25);
+      const decoded = frames.map(decodeFrame);
       for (const topic of ["automation.run.started", "automation.run.progress", "automation.run.finished"]) {
-        const ids = new Set(
-          frames.filter((f) => f.topic === topic).map((f) => (f.payload as { runId?: unknown }).runId),
-        );
+        const ids = new Set(decoded.filter((f) => f.topic === topic).map((f) => f.runId));
         assert.ok(ids.has("batch-run-a"), `Missing ${topic} for batch-run-a: ${JSON.stringify([...ids])}`);
         assert.ok(ids.has("batch-run-b"), `Missing ${topic} for batch-run-b: ${JSON.stringify([...ids])}`);
       }
