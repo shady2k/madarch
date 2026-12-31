@@ -33,17 +33,55 @@ export function createAutomationOperations(
     },
   };
 }
-type CancelReceipt = { outcome: "committed"; value: { id: string } };
+type Committed<T> = { outcome: "committed"; value: T };
+type RunDispatch = { id: string; revision: string; input?: Exclude<A.AutomationRun["safeParams"], undefined> };
+type StartedRun = Pick<A.AutomationRun, "runId" | "workspaceId"> & { status: string };
 
-export const cancelAutomationRun = O.defineOperation<{ id: string }, CancelReceipt>("automation.run.cancel", (raw) => {
+function committedValue(raw: Awaited<ReturnType<O.Operations["invoke"]>>) {
   if (!raw || typeof raw !== "object" || !("outcome" in raw) || raw.outcome !== "committed" || !("value" in raw)) {
-    throw new Error("Invalid automation cancellation receipt");
+    throw new Error("Invalid automation operation receipt");
   }
-  return { outcome: raw.outcome, value: parseId(raw.value) };
-});
+  return raw.value;
+}
+
+function hasRunFields(value: object): value is StartedRun {
+  return (
+    "runId" in value &&
+    typeof value.runId === "string" &&
+    "workspaceId" in value &&
+    typeof value.workspaceId === "string" &&
+    "status" in value &&
+    typeof value.status === "string"
+  );
+}
+
+function readStartedRun(value: ReturnType<typeof committedValue>): StartedRun {
+  if (value === null || typeof value !== "object" || !hasRunFields(value)) {
+    throw new Error("Invalid automation run receipt");
+  }
+  return value;
+}
+
+export const startAutomationRun = O.defineOperation<RunDispatch, Committed<StartedRun>>(
+  "automation.run.start",
+  (raw) => ({
+    outcome: "committed",
+    value: readStartedRun(committedValue(raw)),
+  }),
+);
+export const cancelAutomationRun = O.defineOperation<{ id: string }, Committed<{ id: string }>>(
+  "automation.run.cancel",
+  (raw) => ({
+    outcome: "committed",
+    value: parseId(committedValue(raw)),
+  }),
+);
 
 function runOps(store: A.AutomationStore, runtime: A.AutomationRuntime): readonly O.OperationSpec[] {
-  const start = async ({ id, revision, dispatch }: ReturnType<typeof parseDispatch>, context: O.OperationContext) => {
+  const start = async (
+    { id, revision, dispatch }: ReturnType<typeof parseDispatch>,
+    context: O.OperationContext,
+  ): Promise<Committed<StartedRun>> => {
     const rule = await ownedRule(store, id, context);
     if (rule.revision !== revision) throw new Error("Automation rule changed");
     const initiator =
@@ -69,7 +107,7 @@ function runOps(store: A.AutomationStore, runtime: A.AutomationRuntime): readonl
     },
   });
   return [
-    operation("automation.run.start", "Queue a run", AUTO_LOC.runStart, "write", dispatchSchema, parseDispatch, start),
+    operation(startAutomationRun.name, "Queue a run", AUTO_LOC.runStart, "write", dispatchSchema, parseDispatch, start),
     cancel,
   ];
 }
