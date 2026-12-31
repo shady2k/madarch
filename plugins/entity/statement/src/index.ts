@@ -83,7 +83,7 @@ const withExpectedApprovalSchema = (op: OperationSpec): OperationSpec => ({ ...o
 const WRITES = new Set(["statement.update", "statement.create", "statement.upsert"]);
 function decorate(ctx: PluginContext, o: Options, op: OperationSpec): OperationSpec {
   if (op.name === "statement.get") return { ...op, handler: query(ctx, o, get) };
-  if (op.name === "statement.schema") return op;
+  if (op.entitySchema) return op;
   if (op.mode === "read") return { ...op, handler: query(ctx, o, simpleRead(op)) };
   if (op.universalWrite === "relation.link" || op.universalWrite === "relation.unlink")
     return { ...op, handler: query(ctx, o, guardStatementRelation(op, op.universalWrite)) };
