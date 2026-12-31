@@ -2,6 +2,7 @@ import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
   createRequestId,
   invokeFormWrite,
+  record,
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
@@ -22,6 +23,27 @@ import {
   type EditableField,
   type ParsedEditSchema,
 } from "./schema-edit.ts";
+
+async function writeObjectPatch(
+  ctx: UiComponentContext,
+  type: string,
+  id: string,
+  expectedVersion: number,
+  patch: ReturnType<typeof buildPatch>,
+) {
+  const reads = await Promise.all(
+    Object.keys(patch).map((field) => ctx.invoke("graph.text", { id, field }, ctx.signal)),
+  );
+  const fragments = reads.flatMap((read) => {
+    const list = record(read)?.fragments;
+    return Array.isArray(list) ? (list as unknown[]) : [];
+  });
+  return ctx.invoke(
+    "graph.write",
+    { key: createRequestId(), writes: [{ type, action: "update", input: { id, expectedVersion, patch }, fragments }] },
+    ctx.signal,
+  );
+}
 
 function useEditState(
   ctx: UiComponentContext,
@@ -44,13 +66,9 @@ function useEditState(
     }
     setBusy(true);
     setError(null);
-    const input = {
-      id: loaded.model.ref.id,
-      expectedVersion: revision,
-      patch,
-      requestId: createRequestId(),
-    };
-    const outcome = await invokeFormWrite(() => ctx.invoke(`${loaded.prefix}.update`, input, ctx.signal));
+    const outcome = await invokeFormWrite(() =>
+      writeObjectPatch(ctx, loaded.prefix, loaded.model.ref.id, revision, patch),
+    );
     setBusy(false);
     if (outcome === "committed") onSaved();
     else setError(outcome === "conflict" ? t("update-conflict") : t("update-failed"));
