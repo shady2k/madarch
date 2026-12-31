@@ -747,9 +747,14 @@ function useApproveAction(
         expectedVersion: version,
         expectedApproval,
         patch: { acceptance: "accepted" },
-        requestId: createRequestId(),
       };
-      const result = record(await context.invoke("statement.update", payload, context.signal));
+      const result = record(
+        await context.invoke(
+          "graph.write",
+          { key: createRequestId(), writes: [{ type: "statement", action: "update", input: payload }] },
+          context.signal,
+        ),
+      );
       if (result?.outcome === "committed") onChanged?.();
       else setError(t("fragment-approve-failed"));
     } catch (cause) {
@@ -800,7 +805,7 @@ function canApproveStatus(
   status: VerificationStatus,
   statement?: Record<string, unknown>,
 ) {
-  const canUpdate = context.operations.some((op) => op.name === "statement.update");
+  const canUpdate = context.operations.some((op) => op.name === "graph.write");
   return Boolean(
     statement &&
     canUpdate &&
