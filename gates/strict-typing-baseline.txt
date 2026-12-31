@@ -977,9 +977,7 @@ plugins/data/graph-operations/src/types.ts	strict-typing/unknown	5f6abdc9b41ede1
 plugins/data/graph-operations/src/types.ts	strict-typing/unknown	f65a16511192381bf55f2105
 plugins/data/graph-operations/src/write.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/data/graph-operations/src/write.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-plugins/data/graph-operations/src/write.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/data/graph-operations/src/write.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
-plugins/data/graph-operations/src/write.ts	strict-typing/unknown	daaba8087c3dc2fc9902bf4f
 plugins/data/graph/src/atomic.ts	strict-typing/unknown	110734e1cb48969a93a7456f
 plugins/data/graph/src/atomic.ts	strict-typing/unknown	18fd69fcc7e1757d608c75b1
 plugins/data/graph/src/atomic.ts	strict-typing/unknown	22b3a50dc3b9e6360c6a7352
@@ -4138,8 +4136,6 @@ tests/graph-commit.test.ts	strict-typing/double-cast	242bfd3371dc4cb2aece03e4
 tests/graph-commit.test.ts	strict-typing/double-cast	a4b85fa54766609c31aeaa7a
 tests/graph-commit.test.ts	strict-typing/string-invoke	6841149b61281e8191dbf59d
 tests/graph-contract.test.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
-tests/graph-operations.test.ts	strict-typing/string-invoke	87854a22c31d30b9e7194829
-tests/graph-operations.test.ts	strict-typing/string-invoke	c3ffab02c8229f842c6b6c27
 tests/graph-operations.test.ts	strict-typing/string-operation-filter	9922c431bef5ba9d28739029
 tests/graph-operations.test.ts	strict-typing/string-operation-filter	de9e794f9bd2f6b945bf7bb2
 tests/graph-operations.test.ts	strict-typing/unknown	7170b983c3397e0ec6c3f6f1
