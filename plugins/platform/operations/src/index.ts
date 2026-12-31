@@ -162,15 +162,20 @@ function checks(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAccess, cal
     },
   };
 }
-function entityWriteResolver(ic: InvokeCtx, access: A.HostAccess, check: () => void) {
+function availableEntityWrite(ic: InvokeCtx, access: A.HostAccess, type: string, action: O.EntityWriteAction) {
   const { opt, state, scope } = ic;
+  const entry = state.entities.writes.get(`${type}.${action}`);
+  if (!entry || !matchesWrite(entry, type, action)) return;
+  if (!access.permissions.includes(entry.permission)) return;
+  if (!permitsDelegatedWrite(entry, access, scope)) return;
+  if (opt.providerAvailability?.(access.workspaceId)(entry.descriptor.owner, entry.descriptor.name) === false) return;
+  return entry;
+}
+function entityWriteResolver(ic: InvokeCtx, access: A.HostAccess, check: () => void) {
   return (type: string, action: O.EntityWriteAction): O.EntityWritePrimitive | undefined => {
     check();
-    const entry = state.entities.writes.get(`${type}.${action}`);
-    if (!entry || !matchesWrite(entry, type, action)) return;
-    if (!access.permissions.includes(entry.permission)) return;
-    if (!permitsDelegatedWrite(entry, access, scope)) return;
-    if (opt.providerAvailability?.(access.workspaceId)(entry.descriptor.owner, entry.descriptor.name) === false) return;
+    const entry = availableEntityWrite(ic, access, type, action);
+    if (!entry) return;
     return {
       parse: entry.parse,
       write: (input, context) => entry.handler(input, { ...context, inEntityWriteTransaction: true }),
@@ -234,6 +239,19 @@ function entityListReader(
     return invoke(entry.descriptor.name, input, signal);
   };
 }
+function planEntityWrite(ic: InvokeCtx, access: A.HostAccess, check: () => void) {
+  const { opt, state, scope } = ic;
+  return (type: string, action: O.EntityWriteAction) => {
+    check();
+    const batch = state.table.get("graph.write");
+    return Boolean(
+      batch &&
+      (!scope || (state.receiptSink && allowedRun(scope.binding.runPrincipal, batch))) &&
+      discover(opt.host, opt.providerAvailability, state, [batch.descriptor.name], false, ic.client).length &&
+      availableEntityWrite(ic, access, type, action),
+    );
+  };
+}
 function operationContext(
   ic: InvokeCtx,
   access: A.HostAccess,
@@ -258,6 +276,7 @@ function operationContext(
     eventId,
     invoke,
     can: (permission: string) => (check(), !ic.client && !scope && access.permissions.includes(permission)),
+    ...(operation === "graph.types" && { canPlanEntityWrite: planEntityWrite(ic, access, check) }),
     ...((operation === "graph.write" || (operation === "graph.types" && ic.via === "web")) && {
       resolveEntityWrite: entityWriteResolver(ic, access, check),
     }),

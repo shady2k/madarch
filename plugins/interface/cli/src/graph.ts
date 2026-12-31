@@ -22,7 +22,7 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
     program.command(name).description(description).option("--json", "Write JSON to stdout");
   command("types", "List or describe enabled types (example: madarch types --query design)")
     .argument("[type]")
-    .option("--query <query>", "Filter by type identifier or name")
+    .option("--query <query>", "Filter by type identifier, ID prefix, or name")
     .action((type: string | undefined, { json, query }: { json?: boolean; query?: string }) => {
       if (type !== undefined && query !== undefined)
         throw new InvalidArgumentError("Choose a type or --query, not both");

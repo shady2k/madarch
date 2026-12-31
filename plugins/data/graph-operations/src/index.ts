@@ -9,6 +9,7 @@ import {
   type Scope,
 } from "@madarch/contract-graph";
 import {
+  entityTypesForRead,
   operationWriteTransaction,
   type OperationContext,
   type OperationProvider,
@@ -169,7 +170,7 @@ const buildNodesOp = (rt: OpRuntime): OperationSpec => ({
     const { scope, signal } = readAccess(rt, context);
     const ids = [...new Set((raw as { ids: string[] }).ids)];
     if (!ids.length) return {};
-    const types = context.principal.types;
+    const types = entityTypesForRead(context);
     const allowAll = !types || types.includes("*");
     const page = await rt.backend.read(scope, { ids: ids.map((id) => `node:${id}`) }, signal);
     signal.throwIfAborted();
@@ -313,17 +314,11 @@ async function expandLookup(snapshot: Snapshot, lookup: Lookup, read: ReadSnapsh
     frontier = [...next].filter((id) => !visited.has(id) && snapshot.nodes.has(id));
   }
 }
-function graphReadTypes(context: OperationContext) {
-  const types = context.principal.types;
-  if (types === undefined) return;
-  // Client grants carry registered kinds, while graph facts carry entity prefixes.
-  return [...(context.visibleEntitySchemas?.().keys() ?? [])];
-}
 function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
   return async (context: OperationContext, lookup?: Lookup) => {
     const { scope, signal } = readAccess(rt, context);
     const asOf = new Date().toISOString();
-    const types = graphReadTypes(context);
+    const types = entityTypesForRead(context);
     const read: ReadSnapshot = async (query, withEdges) =>
       snapshotOf(
         await readAllItems(rt.backend, scope, { ...query, asOf, includeJustifications: true }, signal),
@@ -362,11 +357,11 @@ function setupGraphOperations(
     ...(backend.digestFragments && { digestFragments: backend.digestFragments.bind(backend) }),
     observe: async (context) => {
       const { scope, signal } = readAccess(rt, context);
-      return rt.backend.observe?.(scope, graphReadTypes(context), signal);
+      return rt.backend.observe?.(scope, entityTypesForRead(context), signal);
     },
     search: async (context, query) => {
       const { scope, signal } = readAccess(rt, context);
-      const allowed = graphReadTypes(context);
+      const allowed = entityTypesForRead(context);
       return rt.backend.search?.(scope, { ...query, ...(allowed === undefined ? {} : { allowed }) }, signal);
     },
   });
