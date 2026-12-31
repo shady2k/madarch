@@ -65,7 +65,15 @@ const metaOf = (
 });
 type Binding = { target: string; field: string; id: string };
 type StatementFact = { requestId: string; text: string; sourceId: string; evidence: Row; validFrom: string };
-type Action = { type: string; action: string; input: Row; label?: string; binding?: Binding; fragments?: unknown };
+type FragmentPrecondition = { field: string; id: string; digest: string };
+type Action = {
+  type: string;
+  action: string;
+  input: Row;
+  label?: string;
+  binding?: Binding;
+  fragments?: readonly FragmentPrecondition[];
+};
 type Planned = { action: Action; row?: Pending };
 async function groundIntent(s: RunState, t: WriteTracker, item: F.FillIntent, binding?: Binding) {
   if (!s.prepareStatement || !s.planned) return undefined;
@@ -392,7 +400,16 @@ async function fieldFragments(s: RunState, id: string, field: string) {
   const result = await s.ops.invoke("graph.text", { id, field }, s.signal);
   if (!isRec(result) || !Array.isArray(result.fragments))
     throw new Error(`Cannot read fragment preconditions for ${field}`);
-  return (result.fragments as unknown[]).filter(isRec).map(({ field, id, digest }) => ({ field, id, digest }));
+  const fragments: FragmentPrecondition[] = [];
+  for (const item of result.fragments) {
+    const fragment = isRec(item) ? item : {};
+    const { field: name, id: fragmentId, digest } = fragment;
+    if (typeof name !== "string" || typeof fragmentId !== "string" || typeof digest !== "string") {
+      throw new Error(`Invalid fragment precondition for ${field}`);
+    }
+    fragments.push({ field: name, id: fragmentId, digest });
+  }
+  return fragments;
 }
 const CREATE_ONLY_FIELDS = new Set(["ownerId", "ownerEvidence", "requiredRelations"]);
 async function planEntity(s: RunState, type: string, row: Pending, label: string): Promise<Action> {
@@ -400,7 +417,11 @@ async function planEntity(s: RunState, type: string, row: Pending, label: string
   const keys = sc?.key ?? [];
   const entity = await existingEntity(s, type, row.body, keys, ownerKeyEdge(sc));
   if (typeof entity?.id !== "string") return { type, action: "create", label, input: row.body };
-  return planUpdate(s, type, row, label, sc, keys, entity.id, entity.version);
+  const { version } = entity;
+  if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) {
+    throw new Error(`Invalid fill record version for ${type}`);
+  }
+  return planUpdate(s, type, row, label, sc, keys, entity.id, version);
 }
 async function planUpdate(
   s: RunState,
@@ -410,7 +431,7 @@ async function planUpdate(
   sc: Meta | undefined,
   keys: readonly string[],
   id: string,
-  version: unknown,
+  version: number,
 ): Promise<Action> {
   const patch = Object.fromEntries(
     Object.entries(row.body).filter(([key]) => !keys.includes(key) && !CREATE_ONLY_FIELDS.has(key)),
