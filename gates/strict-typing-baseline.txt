@@ -2356,11 +2356,8 @@ plugins/platform/source-excerpt/src/recheck-compare.ts	strict-typing/unknown	a91
 plugins/platform/source-excerpt/src/recheck-compare.ts	strict-typing/unknown	b25f75dda121f31dec2f75ea
 plugins/platform/source-excerpt/src/recheck-compare.ts	strict-typing/unknown	cf3ea52ee5c78531f86c58d2
 plugins/platform/source-excerpt/src/recheck-compare.ts	strict-typing/unknown	ecd465ca15931ae8c80a4a3b
-plugins/platform/source-excerpt/src/recheck-input.ts	strict-typing/unknown	6b53e6456a53c85369e0eb9e
-plugins/platform/source-excerpt/src/recheck-input.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/platform/source-excerpt/src/recheck-input.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/platform/source-excerpt/src/recheck-input.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/platform/source-excerpt/src/recheck-input.ts	strict-typing/unknown	e481d46ab6100be9e4bc820d
 plugins/platform/source-excerpt/src/recheck.ts	strict-typing/string-invoke	cb393ec79a7b5665de48519f
 plugins/platform/source-excerpt/src/recheck.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/platform/translation/src/ai-port.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
