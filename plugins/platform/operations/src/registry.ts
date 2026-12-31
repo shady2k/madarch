@@ -52,18 +52,30 @@ function addProvider(table: OperationTable, b: OperationBase, p: Prov, compile: 
   for (const c of added) table.set(c.descriptor.name, c);
   return added;
 }
-function registerProvider(table: OperationTable, b: OperationBase, p: Prov, compile: Compile): () => void {
-  assertBindingId(b);
-  const added = addProvider(table, b, p, compile);
-  return () => {
-    for (const c of added) if (table.get(c.descriptor.name) === c) table.delete(c.descriptor.name);
-  };
+function indexEntityWrites(added: readonly CompiledOperation[], entityWrites: OperationTable) {
+  for (const entry of added) {
+    if (entry.universalWrite) entityWrites.set(entry.descriptor.name, entry);
+  }
 }
-export function registryApi(table: OperationTable, check: () => void, compile: Compile): OperationRegistry {
+export function registryApi(
+  table: OperationTable,
+  check: () => void,
+  compile: Compile,
+  entityWrites: OperationTable = new Map(),
+): OperationRegistry {
   return Object.freeze({
     register(provider: Prov, binding: OperationBase) {
       check();
-      return registerProvider(table, binding, provider, compile);
+      assertBindingId(binding);
+      const added = addProvider(table, binding, provider, compile);
+      indexEntityWrites(added, entityWrites);
+      return () => {
+        for (const entry of added) {
+          const name = entry.descriptor.name;
+          if (table.get(name) === entry) table.delete(name);
+          if (entityWrites.get(name) === entry) entityWrites.delete(name);
+        }
+      };
     },
   });
 }
@@ -73,12 +85,13 @@ export function buildTable(
   compile: Compile,
 ) {
   const table: OperationTable = new Map();
+  const entityWrites: OperationTable = new Map();
   for (const b of bs) {
     const p = resolve(b.token);
     if (!p) throw new Error(`Missing operation provider: ${b.owner}`);
-    addProvider(table, b, p, compile);
+    indexEntityWrites(addProvider(table, b, p, compile), entityWrites);
   }
-  return table;
+  return { table, entityWrites };
 }
 export const readOutcome = (r: unknown) => {
   const o = r && typeof r === "object" && Object.hasOwn(r, "outcome") ? (r as { outcome: unknown }).outcome : undefined;
