@@ -64,7 +64,13 @@ const metaOf = (
   fillMode: requiresAiProducer(t.producer) ? "agent" : "deterministic",
 });
 type Binding = { target: string; field: string; id: string };
-type StatementFact = { requestId: string; text: string; sourceId: string; evidence: Row; validFrom: string };
+type StatementFact = {
+  requestId: string;
+  text: string;
+  sourceId: string;
+  evidence: Omit<F.FillEvidence, "sourceId">;
+  validFrom: string;
+};
 type FragmentPrecondition = { field: string; id: string; digest: string };
 type Action = {
   type: string;
