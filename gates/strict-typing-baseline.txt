@@ -4137,12 +4137,6 @@ tests/graph-overlay.test.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 tests/graph-overlay.test.ts	strict-typing/unknown	e1cdd7b66f33328f6cf1a55f
 tests/graph-overlay.test.ts	strict-typing/unknown	e1cdd7b66f33328f6cf1a55f
 tests/graph-overlay.test.ts	strict-typing/unknown	f5d8ad426d7fe7d35bce416b
-tests/graph-query-filters.test.ts	strict-typing/string-invoke	462c8a7aa65fbd1fdedf4d41
-tests/graph-query-filters.test.ts	strict-typing/string-invoke	8d07945e97ad0e084c4c4901
-tests/graph-query-filters.test.ts	strict-typing/string-operation-filter	4d7fb65b3813ed6ed06fcb67
-tests/graph-query-filters.test.ts	strict-typing/string-operation-filter	f056c75790cced4ab646c63b
-tests/graph-query-filters.test.ts	strict-typing/unknown	90d03d125c915dfaf0f4b356
-tests/graph-show.test.ts	strict-typing/unknown	3c9ee7bad5836b2618843b20
 tests/graph-storage-suite.ts	strict-typing/unknown	4c4dd019b883fcedeab3294a
 tests/graph-storage-suite.ts	strict-typing/unknown	4c4dd019b883fcedeab3294a
 tests/graph-storage-suite.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753

@@ -1,4 +1,4 @@
-import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import { graphOperation, graphOperationsClient } from "../packages/contracts/graph/src/operations.ts";
 import { progressiveReads, snapshotOf } from "../packages/graph-query/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -6,6 +6,12 @@ import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/s
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+
+const filterFacts = [
+  { kind: "node", value: { id: "a", entityType: "item", tag: "GitHub", code: "1" } },
+  { kind: "node", value: { id: "b", entityType: "item", tag: "github", code: "2" } },
+  { kind: "edge", value: { id: "e1", fromId: "a", toId: "b", relationType: "links", active: true } },
+];
 
 void test("graph filters edgeEndpointId and nodeFields on fallback storage, validates inputs, and isolates cursors", async () => {
   const kernel = createKernel({
@@ -18,13 +24,15 @@ void test("graph filters edgeEndpointId and nodeFields on fallback storage, vali
   await kernel.start();
   try {
     const [sc, sig] = [{ graphId: "qf", subject: "alice", revision: "1" }, new AbortController().signal];
-    const items = [
-      { kind: "node", value: { id: "a", entityType: "item", tag: "GitHub", code: "1" } },
-      { kind: "node", value: { id: "b", entityType: "item", tag: "github", code: "2" } },
-      { kind: "edge", value: { id: "e1", fromId: "a", toId: "b", relationType: "links", active: true } },
-    ];
+    const seeded = await kernel.use(graphStorage, (store) =>
+      store.transaction(sc, sig, (tx) =>
+        tx.upsert(
+          filterFacts.map((fact) => ({ id: `${fact.kind}:${fact.value.id}`, fact, validFrom: "2026-01-01T00:00:00Z" })),
+        ),
+      ),
+    );
+    assert.equal(seeded.outcome, "committed");
     await kernel.use(graph, async (g) => {
-      await g.apply(sc, "seed", items, sig);
       const nf = [
         { field: "tag", value: "GITHUB", ignoreCase: true },
         { field: "code", value: "1" },
@@ -54,32 +62,30 @@ void test("text pages preserve a Unicode character at the byte boundary and repo
     resolve: (q) => q,
     save: (p) => p,
   });
-  const invoke = async (name: string, input: object) => {
-    const op = ops.find((spec) => spec.name === name);
-    assert.ok(op);
-    return (await op.handler(input, {
-      principal: { id: "s" },
-      workspaceId: "g",
-      revision: "1",
-      opaque: null,
-      signal,
-    })) as Record<string, unknown>;
-  };
-  for (const name of ["graph.schema", "graph.search", "graph.show", "graph.text"]) {
-    const result = await invoke(name, name === "graph.show" || name === "graph.text" ? { id: "a" } : {});
-    assert.deepEqual(result["freshness"], evidence);
+  const context = { principal: { id: "s" }, workspaceId: "g", revision: "1", opaque: null, signal };
+  const client = graphOperationsClient({
+    async invoke(name, input) {
+      const op = ops.find((spec) => spec.name === name);
+      assert.ok(op);
+      return op.handler(input, context);
+    },
+  });
+  for (const result of await Promise.all([client.schema(), client.search({}), client.show({ id: "a" })])) {
+    assert.ok("freshness" in result);
+    assert.deepEqual(result.freshness, evidence);
   }
-  await assert.rejects(
-    invoke(graphOperation.text.name, { id: "a", lineStart: 2, lineEnd: 1 }),
-    /End must not precede start/,
-  );
-  const first = await invoke("graph.text", { id: "a" });
-  assert.equal(first["truncated"], true);
-  assert.equal(Buffer.byteLength(String(first["text"])), 256 * 1024 - 1);
-  assert.deepEqual(first["continuation"], { lineStart: 1, columnStart: 256 * 1024 });
-  const second = await invoke("graph.text", { id: "a", ...(first["continuation"] as object) });
-  assert.equal(second["text"], "😀\nnext");
-  assert.equal(second["truncated"], false);
+  await assert.rejects(client.text({ id: "a", lineStart: 2, lineEnd: 1 }), /End must not precede start/);
+  const first = await client.text({ id: "a" });
+  assert.equal(first.status, "found");
+  assert.deepEqual(first.freshness, evidence);
+  assert.equal(first.truncated, true);
+  assert.equal(Buffer.byteLength(first.text), 256 * 1024 - 1);
+  assert.deepEqual(first.continuation, { lineStart: 1, columnStart: 256 * 1024 });
+  assert.ok(first.continuation);
+  const second = await client.text({ id: "a", ...first.continuation });
+  assert.equal(second.status, "found");
+  assert.equal(second.text, "😀\nnext");
+  assert.equal(second.truncated, false);
 });
 
 void test("invalid traversal inputs are rejected before graph reads", async () => {

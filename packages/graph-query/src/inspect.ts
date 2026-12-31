@@ -148,7 +148,9 @@ function edgeSection(
     .slice(0, limit)
     .map((edge) => projectEdge(snapshot, edge, id, input.include.includes("evidence")));
   const { total, hasMore } = pageInfo(edges.length, items.length);
-  return { [name]: items, [`${name}Total`]: total, [`${name}HasMore`]: hasMore };
+  return name === "edges"
+    ? { edges: items, edgesTotal: total, edgesHasMore: hasMore }
+    : { backlinks: items, backlinksTotal: total, backlinksHasMore: hasMore };
 }
 
 export function showNode(
