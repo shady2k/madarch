@@ -27,20 +27,19 @@ function pick<K extends string, T>(o: Rec, keys: readonly K[], parse: (v: Rec[K]
   }
   return picked;
 }
-const cMap = (v: unknown, k: string): Readonly<Record<string, string>> => {
-  if (!Array.isArray(v)) return bad(k);
+function parseAssignments({ assignments }: Rec): { assignments?: Readonly<Record<string, string>> } {
+  if (assignments === undefined) return {};
+  if (!Array.isArray(assignments)) return bad("assignments");
   const out: Record<string, string> = {};
-  const items: readonly Rec[string][] = v;
-  for (const item of items) {
-    if (!isRec(item)) return bad(k);
-    const entry = item;
-    const kind = cStr(entry.kind, k);
-    const producerId = cStr(entry.producerId, k);
-    if (out[kind] !== undefined) bad(k);
+  for (const entry of assignments) {
+    if (!isRec(entry)) return bad("assignments");
+    const kind = cStr(entry.kind, "assignments");
+    const producerId = cStr(entry.producerId, "assignments");
+    if (out[kind] !== undefined) return bad("assignments");
     out[kind] = producerId;
   }
-  return out;
-};
+  return { assignments: out };
+}
 const parsePlan = (
   r: Rec | undefined,
   sourceRoot?: string,
@@ -53,7 +52,7 @@ const parsePlan = (
   if (r === undefined) return {};
   return {
     ...pick(r, ["producers", "kinds"], cList),
-    ...(r.assignments !== undefined ? { assignments: cMap(r.assignments, "assignments") } : {}),
+    ...parseAssignments(r),
     ...(r.source !== undefined ? { source: parseSource(r.source, sourceRoot) } : {}),
   };
 };
@@ -75,7 +74,7 @@ const parseRun = (r: Rec, sourceRoot?: string): Omit<F.FillRunInput, "scope"> =>
   return {
     source: parseSource(r.source, sourceRoot),
     ...pick(r, ["producers", "kinds"], cList),
-    ...(r.assignments !== undefined ? { assignments: cMap(r.assignments, "assignments") } : {}),
+    ...parseAssignments(r),
     ...(b ? { budget: b } : {}),
     ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
   };
