@@ -1,3 +1,5 @@
+export type AutomationSqlParameter = string | null;
+
 export const migration = [
   `CREATE TABLE automation_rules (
     workspace_id TEXT NOT NULL,
