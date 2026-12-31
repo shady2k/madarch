@@ -8,7 +8,12 @@ import {
   type OperationContext,
   type OperationSpec,
 } from "@madarch/contract-operations";
-import { resolveEvidenceInput, writtenEntity, type LocalEntities } from "./evidence-references.ts";
+import {
+  EvidenceReferenceError,
+  resolveEvidenceInput,
+  writtenEntity,
+  type LocalEntities,
+} from "./evidence-references.ts";
 import { writeSchema } from "./graph-operations.operation-schemas.ts";
 
 type Input = {
@@ -75,6 +80,15 @@ async function bindingInput(entry: Entry, writes: readonly Entry[], backend: Gra
 }
 
 function issuesFor(error: unknown, path: string): Problem[] {
+  if (error instanceof EvidenceReferenceError)
+    return [
+      problem(
+        error.code,
+        path,
+        "The batch reference could not be resolved.",
+        "Use a matching label from an earlier write.",
+      ),
+    ];
   const issues = readOperationValidationIssues(error);
   return (
     issues?.map((issue) =>
@@ -157,6 +171,7 @@ type Planned = Pick<Entry, "type" | "action"> & {
   payload: unknown;
   label: Entry["label"];
   fragments: Entry["fragments"];
+  referenceFields?: readonly string[];
 };
 async function planEntry(
   entry: Entry,
@@ -281,7 +296,7 @@ async function executeWrite(
   if (!primitive) throw new Error("Write permission changed");
   let input: unknown;
   try {
-    input = primitive.parse(resolveEvidenceInput(payload, entities, []));
+    input = primitive.parse(resolveEvidenceInput(payload, entities, write.referenceFields ?? []));
   } catch (error) {
     return { problems: issuesFor(error, `${path}/input`) };
   }
@@ -367,6 +382,7 @@ function finish(outcome: ApplyOutcome, problems: readonly Problem[]) {
 export function writeOperation(
   backend: Graph,
   access: (context: OperationContext) => { scope: Scope; signal: AbortSignal },
+  referenceFields?: (type: string) => readonly string[],
 ): OperationSpec {
   return {
     name: "graph.write",
@@ -378,7 +394,9 @@ export function writeOperation(
     async handler(raw, context) {
       const input = raw as Input;
       const problems: Problem[] = [];
-      const writes = await plan(input, context, backend, problems);
+      const writes = (await plan(input, context, backend, problems)).map((write) =>
+        referenceFields ? { ...write, referenceFields: referenceFields(write.type) } : write,
+      );
       if (problems.length) return refused(problems);
       if (!backend.atomic) throw new Error("Missing graph transaction");
       const { scope, signal } = access(context);

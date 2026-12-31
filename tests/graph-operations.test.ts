@@ -114,6 +114,7 @@ function hostFixture() {
     revision: s.rev,
     permissions: s.expired ? [] : s.perms,
     opaque: { graphId: s.graphId },
+    via: "web" as const,
     signal: ctrl.signal,
   });
   return {
@@ -237,7 +238,7 @@ function testStorage(hooks?: Hooks): Plugin {
 function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks, pilot?: OperationReceipt[]) {
   const scopeFor = (context: OperationContext) => ({
     ...resolveScope(context),
-    ...(pilot && context.audit && { audit: context.audit }),
+    ...(context.audit && { audit: context.audit }),
   });
   const write = writeFixture(scopeFor, pilot);
   const ops = createOperations({
@@ -856,6 +857,17 @@ async function assertPilotPreview(cli: Operations, mcp: Operations, limited: Ope
   assert.equal((rolledBack as { outcome: string }).outcome, "rolled_back");
   assert.deepEqual(await rows(ops), []);
 }
+async function assertUnresolvedReference(cli: Operations, ops: Operations) {
+  const writes = [quote, { ...ground, input: { ...ground.input, fromId: "@local:absent:statement" } }];
+  const result = (await cli.invoke("graph.write", { key: "unresolved", writes })) as {
+    outcome: string;
+    problems: { code: string; path: string }[];
+  };
+  assert.equal(result.outcome, "rolled_back");
+  assert.equal(result.problems[0]?.code, "unresolved_local_reference");
+  assert.equal(result.problems[0].path, "/writes/1/input");
+  assert.deepEqual(await rows(ops), []);
+}
 async function assertPilotCommit(cli: Operations, ops: Operations) {
   await assertPilotCommittedBatch(cli, ops);
   await assertFragmentConflict(cli, ops);
@@ -933,6 +945,7 @@ void test("universal write previews, rolls back, replays and enforces each type 
       const limited = ops.forClient?.(grant(["doc.requirement"], "cli"));
       assert.ok(cli && mcp && limited);
       await assertPilotPreview(cli, mcp, limited, ops);
+      await assertUnresolvedReference(cli, ops);
       await assertPilotCommit(cli, ops);
       await assertHumanConfirmation(ops, cli);
       assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "cli"));

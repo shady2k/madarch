@@ -482,7 +482,12 @@ function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
   };
 }
 const writeOperations = (rt: OpRuntime, atomicWrites: boolean | undefined) =>
-  atomicWrites ? [buildEvidenceBatchOp(rt), writeOperation(rt.backend, (context) => readAccess(rt, context))] : [];
+  atomicWrites
+    ? [
+        buildEvidenceBatchOp(rt),
+        writeOperation(rt.backend, (context) => readAccess(rt, context), rt.evidenceReferenceFields),
+      ]
+    : [];
 function setupGraphOperations(
   ctx: PluginContext,
   options: GraphOperationsOptions,
