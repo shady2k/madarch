@@ -2,7 +2,7 @@ import * as A from "@madarch/contract-automation";
 import * as O from "@madarch/contract-operations";
 import { emptySchema, revisionSchema, ruleSchema, updateSchema } from "./automation.operation-schemas.ts";
 import { operation } from "./operations-factory.ts";
-import { committedId, type Committed } from "./receipts.ts";
+import { committedId, committedValue, type Committed } from "./receipts.ts";
 import { parseEmpty, parseRevision, parseRule, parseUpdate, validateRule } from "./rule-input.ts";
 import type { ResolveEventCatalog } from "./rule-operations.ts";
 
@@ -114,6 +114,18 @@ function deleteRule(store: A.AutomationStore): O.OperationSpec {
     },
   );
 }
+export const createAutomationRule = O.defineOperation<
+  ReturnType<typeof parseRule>,
+  Committed<Pick<A.AutomationRule, "ruleId" | "revision">>
+>("automation.rule.create", (raw) => {
+  const value = committedValue(raw);
+  if (value && typeof value === "object" && "ruleId" in value && "revision" in value) {
+    const { id: ruleId, revision } = parseRevision({ id: value.ruleId, revision: value.revision });
+    return { outcome: "committed", value: { ruleId, revision } };
+  }
+  throw new Error("Invalid automation rule receipt");
+});
+
 export function writes(
   store: A.AutomationStore,
   resolvePermissions: ResolvePermissions,
@@ -122,7 +134,7 @@ export function writes(
 ): readonly O.OperationSpec[] {
   return [
     operation(
-      "automation.rule.create",
+      createAutomationRule.name,
       "Create an automation rule",
       { en: { title: "Create automation rule" }, ru: { title: "Создание правила автоматизации" } },
       "write",
