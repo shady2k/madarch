@@ -44,6 +44,12 @@ export interface TextInput {
   readonly columnStart?: number;
 }
 const readId = z.string().min(1);
+export const graphTypesInput = z.union([
+  z.strictObject({ type: readId }),
+  z.strictObject({ query: readId }),
+  z.strictObject({}),
+]);
+export const graphTypesResult = results.types;
 export const GRAPH_READ_MAX_IDS = 200;
 export const GRAPH_READ_MAX_REQUEST_LIMIT = 1000;
 export const graphReadInput = z.strictObject({
@@ -174,7 +180,9 @@ export const graphOperation = Object.freeze({
   apply: defineOperation<ApplyInput, ApplyResult>("graph.apply", (raw) => graphApplyResult.parse(raw)),
   nodes: defineOperation<NodesInput, z.infer<typeof nodesOutput>>("graph.nodes", (raw) => nodesOutput.parse(raw)),
   counts: defineOperation<CountsInput, z.infer<typeof countsOutput>>("graph.counts", (raw) => countsOutput.parse(raw)),
-  types: defineOperation<TypesInput, z.infer<typeof results.types>>("graph.types", (raw) => results.types.parse(raw)),
+  types: defineOperation<TypesInput, z.infer<typeof graphTypesResult>>("graph.types", (raw) =>
+    graphTypesResult.parse(raw),
+  ),
   search: defineOperation<SearchInput, z.infer<typeof results.search>>("graph.search", (raw) =>
     results.search.parse(raw),
   ),

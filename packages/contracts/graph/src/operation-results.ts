@@ -42,6 +42,7 @@ const types = z.union([
     schema: jsonObject,
     prerequisites: prerequisite.array(),
     relations: relation.array(),
+    writeExample: z.object({ key: string, writes: jsonObject.array() }).optional(),
     examples: z.object({ cli: string, mcp: z.object({ name: string, arguments: z.object({ type: string }) }) }),
   }),
   z.object({
