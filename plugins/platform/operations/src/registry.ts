@@ -52,18 +52,44 @@ function addProvider(table: OperationTable, b: OperationBase, p: Prov, compile: 
   for (const c of added) table.set(c.descriptor.name, c);
   return added;
 }
-function registerProvider(table: OperationTable, b: OperationBase, p: Prov, compile: Compile): () => void {
-  assertBindingId(b);
-  const added = addProvider(table, b, p, compile);
-  return () => {
-    for (const c of added) if (table.get(c.descriptor.name) === c) table.delete(c.descriptor.name);
-  };
+export type EntityRegistry = { writes: OperationTable; schemas: OperationTable; lists: OperationTable };
+
+const entityRegistry = (): EntityRegistry => ({ writes: new Map(), schemas: new Map(), lists: new Map() });
+
+const listType = (entry: CompiledOperation) =>
+  entry.internalToWorkspace && entry.descriptor.collection ? entry.descriptor.entityType : undefined;
+
+function indexEntityEntries(added: readonly CompiledOperation[], entities: EntityRegistry) {
+  for (const entry of added) {
+    const name = entry.descriptor.name;
+    if (entry.universalWrite) entities.writes.set(name, entry);
+    if (entry.entitySchema) entities.schemas.set(name, entry);
+    const type = listType(entry);
+    if (type) entities.lists.set(type, entry);
+  }
 }
-export function registryApi(table: OperationTable, check: () => void, compile: Compile): OperationRegistry {
+export function registryApi(
+  table: OperationTable,
+  check: () => void,
+  compile: Compile,
+  entities: EntityRegistry = entityRegistry(),
+): OperationRegistry {
   return Object.freeze({
     register(provider: Prov, binding: OperationBase) {
       check();
-      return registerProvider(table, binding, provider, compile);
+      assertBindingId(binding);
+      const added = addProvider(table, binding, provider, compile);
+      indexEntityEntries(added, entities);
+      return () => {
+        for (const entry of added) {
+          const name = entry.descriptor.name;
+          if (table.get(name) === entry) table.delete(name);
+          if (entities.writes.get(name) === entry) entities.writes.delete(name);
+          if (entities.schemas.get(name) === entry) entities.schemas.delete(name);
+          const type = listType(entry);
+          if (type && entities.lists.get(type) === entry) entities.lists.delete(type);
+        }
+      };
     },
   });
 }
@@ -73,12 +99,13 @@ export function buildTable(
   compile: Compile,
 ) {
   const table: OperationTable = new Map();
+  const entities = entityRegistry();
   for (const b of bs) {
     const p = resolve(b.token);
     if (!p) throw new Error(`Missing operation provider: ${b.owner}`);
-    addProvider(table, b, p, compile);
+    indexEntityEntries(addProvider(table, b, p, compile), entities);
   }
-  return table;
+  return { table, entities };
 }
 export const readOutcome = (r: unknown) => {
   const o = r && typeof r === "object" && Object.hasOwn(r, "outcome") ? (r as { outcome: unknown }).outcome : undefined;

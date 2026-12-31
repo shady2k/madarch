@@ -43,7 +43,8 @@ export function resolveAutomationHost(host: Host, authority: RuleAuthority): Hos
   return undefined;
 }
 
-const FILL_READS = [...progressiveReadToolSchemas().map((tool) => tool.name), "graph.read"];
+const FILL_READS = ["graph.types", ...progressiveReadToolSchemas().map((tool) => tool.name), "graph.read"];
+const FILL_WRITES = ["graph.write"];
 export function buildRunAuthority(
   rule: AutomationRule,
   run: Parameters<NonNullable<Parameters<typeof createQueuedAutomation>[0]>>[1],
@@ -52,25 +53,16 @@ export function buildRunAuthority(
   const { workspaceId, principalId, ruleId } = rule;
   const { runId } = run;
   const isFill = rule.operation === "fill.run";
-  const fillReads = [...FILL_READS, ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.resolve`])];
-  const fillWrites = [
-    "graph.apply",
-    ...entityPrefixes.flatMap((prefix) => [
-      `${prefix}.upsert`,
-      `${prefix}.upsert-batch`,
-      `${prefix}.relation.link`,
-      `${prefix}.relation.link-batch`,
-    ]),
-  ];
-  const writeOperations = [rule.operation, ...(isFill ? fillWrites : [])];
+  const writeOperations = [rule.operation, ...(isFill ? FILL_WRITES : [])];
   const runPrincipal = {
     runId,
     workspaceId,
     principalId,
     automationId: ruleId,
     expiresAt: new Date(Date.now() + RUN_TTL_MS).toISOString(),
-    allowedOperations: [...writeOperations, ...(isFill ? fillReads : [])],
+    allowedOperations: [...writeOperations, ...(isFill ? FILL_READS : [])],
     writeOperations,
+    ...(isFill && { entityTypes: entityPrefixes }),
   };
   return {
     runId,

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ApplyOutcome, Graph, Scope } from "@madarch/contract-graph";
+import type { ApplyOutcome, Graph, GraphWriteResult, Scope } from "@madarch/contract-graph";
 import {
   readOperationErrorCode,
   readOperationValidationIssues,
@@ -8,7 +8,12 @@ import {
   type OperationContext,
   type OperationSpec,
 } from "@madarch/contract-operations";
-import { resolveEvidenceInput, writtenEntity, type LocalEntities } from "./evidence-references.ts";
+import {
+  EvidenceReferenceError,
+  resolveEvidenceInput,
+  writtenEntity,
+  type LocalEntities,
+} from "./evidence-references.ts";
 import { writeSchema } from "./graph-operations.operation-schemas.ts";
 
 type Input = {
@@ -24,6 +29,62 @@ type Entry = {
   fragments?: readonly { field: string; id: string; digest: string }[];
   binding?: { target: string; field: string; id: string };
 };
+
+const exampleStatement = "After saving a change, show its receipt.";
+const exampleQuote = "@local:source:quote";
+const exampleProof = "@local:proof:statement";
+const exampleCard = "@local:card:requirement";
+const groundedRequirementWrites: readonly Entry[] = [
+  {
+    type: "quote",
+    action: "create",
+    label: "source",
+    input: { text: "I need a receipt when I save a change.", author: "Example user", context: "Interview" },
+  },
+  {
+    type: "statement",
+    action: "create",
+    label: "proof",
+    binding: { target: "card", field: "statement", id: "statement" },
+    input: {
+      name: "receipt-requirement-evidence",
+      page: "requirements",
+      order: 0,
+      text: exampleStatement,
+      language: "en",
+      author: "Example agent",
+      authorKind: "agent",
+      availability: "available",
+      support: "unverified",
+      acceptance: "proposed",
+      freshness: "fresh",
+    },
+  },
+  {
+    type: "statement",
+    action: "relation.link",
+    input: { fromId: exampleProof, toId: exampleQuote, relationType: "grounded-in", evidence: "quote" },
+  },
+  {
+    type: "requirement",
+    action: "create",
+    label: "card",
+    input: { identifier: "FR-001", statement: exampleStatement, status: "draft", evidence: exampleProof },
+  },
+  {
+    type: "requirement",
+    action: "relation.link",
+    input: { fromId: exampleCard, toId: exampleProof, relationType: "has-statement", evidence: exampleProof },
+  },
+];
+
+export function groundedRequirementExample(context: OperationContext, visible: ReadonlySet<string>): Input | undefined {
+  const audit = context.audit;
+  if (audit?.actor.kind !== "agent" || (audit.via !== "cli" && audit.via !== "mcp")) return undefined;
+  const writes = groundedRequirementWrites;
+  const allowed = writes.every(({ type, action }) => visible.has(type) && context.canPlanEntityWrite?.(type, action));
+  return allowed ? { key: "receipt-requirement-example", writes: structuredClone(writes) } : undefined;
+}
 const asObject = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 const problem = (code: string, path: string, reason: string, nextAction: string, expected?: string) => ({
@@ -56,7 +117,7 @@ const isProposedStatement = (entry: Entry) =>
 async function bindingInput(entry: Entry, writes: readonly Entry[], backend: Graph) {
   const { binding, label } = entry;
   if (!binding) return {};
-  const target = writes.find((write) => write.label === binding.target && write.action !== "relation.link");
+  const target = writes.find((write) => write.label === binding.target && entityLabelAction(write.action));
   if (!label || !target || !isProposedStatement(entry)) return;
   const linked = writes.some(({ action, input }) => {
     const link = asObject(input);
@@ -75,6 +136,15 @@ async function bindingInput(entry: Entry, writes: readonly Entry[], backend: Gra
 }
 
 function issuesFor(error: unknown, path: string): Problem[] {
+  if (error instanceof EvidenceReferenceError)
+    return [
+      problem(
+        error.code,
+        path,
+        "The batch reference could not be resolved.",
+        "Use a matching label from an earlier write.",
+      ),
+    ];
   const issues = readOperationValidationIssues(error);
   return (
     issues?.map((issue) =>
@@ -104,16 +174,37 @@ function reservedFields(data: Record<string, unknown>, path: string) {
     .filter((key) => Object.hasOwn(data, key))
     .map((key) => problem("server_managed", `${path}/${key}`, "This field is server managed.", "Remove the field."));
 }
-function preconditions(entry: Entry, input: Record<string, unknown>, path: string) {
-  if (
-    entry.action === "update" &&
-    !(Number.isSafeInteger(input["expectedVersion"]) && Number(input["expectedVersion"]) > 0)
-  )
+const entityLabelAction = (action: EntityWriteAction) => action === "create" || action === "update";
+
+const validVersion = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
+const versioned = (action: EntityWriteAction) => action === "update" || action === "confirm";
+const humanWeb = ({ audit, runPrincipal }: OperationContext) =>
+  !runPrincipal && audit?.actor.kind === "user" && audit.via === "web" && !audit.causedBy;
+
+function supportsRelation(entry: Entry, writes: readonly Entry[]) {
+  if (!entry.label) return false;
+  const reference = `@local:${entry.label}:statement`;
+  const links = writes.filter(({ action }) => action === "relation.link");
+  const grounded = links.some(({ type, input }) => {
+    const link = asObject(input);
+    return type === "statement" && link["relationType"] === "grounded-in" && link["fromId"] === reference;
+  });
+  return (
+    grounded &&
+    links.some(({ input }) => {
+      const link = asObject(input);
+      return !["grounded-in", "has-statement"].includes(String(link["relationType"])) && link["evidence"] === reference;
+    })
+  );
+}
+
+function preconditions(entry: Entry, input: Record<string, unknown>, path: string, writes: readonly Entry[]) {
+  if (versioned(entry.action) && !validVersion(input["expectedVersion"]))
     return [
       problem(
         "expected_version_required",
         `${path}/input/expectedVersion`,
-        "Updates require a version precondition.",
+        "This action requires a version precondition.",
         "Read the entity and supply its version.",
       ),
     ];
@@ -126,7 +217,7 @@ function preconditions(entry: Entry, input: Record<string, unknown>, path: strin
         "Remove fragments from this entry.",
       ),
     ];
-  if (isProposedStatement(entry) && !entry.binding)
+  if (isProposedStatement(entry) && !entry.binding && !supportsRelation(entry, writes))
     return [
       problem(
         "binding_required",
@@ -153,6 +244,7 @@ type Planned = Pick<Entry, "type" | "action"> & {
   payload: unknown;
   label: Entry["label"];
   fragments: Entry["fragments"];
+  referenceFields?: readonly string[];
 };
 async function planEntry(
   entry: Entry,
@@ -162,6 +254,12 @@ async function planEntry(
   backend: Graph,
 ) {
   const { type, action, input: raw } = entry;
+  if (action === "confirm" && !humanWeb(context))
+    return {
+      problems: [
+        problem("forbidden", path, "Confirmation requires a direct human web session.", "Confirm in the web UI."),
+      ],
+    };
   const primitive = context.resolveEntityWrite?.(type, action);
   if (!primitive)
     return {
@@ -192,7 +290,7 @@ async function buildPlan(
   const problems = [
     ...reservedFields(input, `${path}/input`),
     ...reservedFields(asObject(input["patch"]), `${path}/input/patch`),
-    ...preconditions(entry, input, path),
+    ...preconditions(entry, input, path, writes),
   ];
   const anchor = await bindingInput(entry, writes, backend);
   if (!anchor)
@@ -219,7 +317,7 @@ async function plan({ writes }: Input, context: OperationContext, backend: Graph
   for (const [index, entry] of writes.entries()) {
     const { label, action } = entry;
     const path = `/writes/${String(index)}`;
-    if (label !== undefined && (labels.has(label) || action === "relation.link")) {
+    if (label !== undefined && (labels.has(label) || !entityLabelAction(action))) {
       problems.push(
         problem(
           "invalid_label",
@@ -271,7 +369,7 @@ async function executeWrite(
   if (!primitive) throw new Error("Write permission changed");
   let input: unknown;
   try {
-    input = primitive.parse(resolveEvidenceInput(payload, entities, []));
+    input = primitive.parse(resolveEvidenceInput(payload, entities, write.referenceFields ?? []));
   } catch (error) {
     return { problems: issuesFor(error, `${path}/input`) };
   }
@@ -280,7 +378,7 @@ async function executeWrite(
     if (conflicts.length) return { problems: conflicts };
     const result = (await primitive.write(input, context)) as ApplyOutcome;
     return result.outcome === "committed"
-      ? { entity: writtenEntity(result) }
+      ? { entity: writtenEntity(result), result: itemResult(write, result) }
       : { problems: refusalFor(result, `${path}/input`) };
   } catch (error) {
     return { problems: issuesFor(error, `${path}/input`) };
@@ -316,6 +414,27 @@ function refusalFor(result: ApplyOutcome, path: string): Problem[] {
   ];
 }
 
+const actionStatus = {
+  create: "created",
+  update: "updated",
+  confirm: "confirmed",
+  "relation.link": "linked",
+  "relation.unlink": "unlinked",
+} as const;
+
+function itemResult(write: Planned, result: ApplyOutcome): GraphWriteResult {
+  const value = asObject(result.value);
+  const { id, version } = asObject(value["entity"] ?? value["relation"]);
+  if (typeof id !== "string" || typeof version !== "number") throw new Error("Missing write result identity");
+  return {
+    ...(write.label === undefined ? {} : { ref: write.label }),
+    action: write.action,
+    id,
+    version,
+    status: value["unchanged"] === true ? "unchanged" : actionStatus[write.action],
+  };
+}
+
 async function executeBatch(
   writes: readonly Planned[],
   context: OperationContext,
@@ -325,6 +444,7 @@ async function executeBatch(
   problems: Problem[],
 ) {
   const entities = new Map<string, NonNullable<ReturnType<typeof writtenEntity>>>();
+  const results: GraphWriteResult[] = [];
   for (const write of writes) {
     signal.throwIfAborted();
     const result = await executeWrite(write, context, entities, backend, scope, signal);
@@ -332,10 +452,12 @@ async function executeBatch(
       problems.push(...result.problems);
       throw new Error("Atomic write rejected");
     }
+    results.push(result.result);
     if (write.label === undefined) continue;
     if (result.entity?.entityType !== write.type) throw new Error("Missing entity for local label");
     entities.set(write.label, result.entity);
   }
+  return results;
 }
 function finish(outcome: ApplyOutcome, problems: readonly Problem[]) {
   if (outcome.outcome === "unknown") return outcome;
@@ -350,13 +472,19 @@ function finish(outcome: ApplyOutcome, problems: readonly Problem[]) {
       ),
     ]);
   if (outcome.outcome === "committed")
-    return { outcome: "committed", written: !outcome.replayed, replayed: !!outcome.replayed };
+    return {
+      outcome: "committed",
+      written: !outcome.replayed,
+      replayed: !!outcome.replayed,
+      results: outcome.results ?? [],
+    };
   return refused(problems.length ? problems : refusalFor(outcome, "/writes"));
 }
 
 export function writeOperation(
   backend: Graph,
   access: (context: OperationContext) => { scope: Scope; signal: AbortSignal },
+  referenceFields?: (type: string) => readonly string[],
 ): OperationSpec {
   return {
     name: "graph.write",
@@ -368,7 +496,9 @@ export function writeOperation(
     async handler(raw, context) {
       const input = raw as Input;
       const problems: Problem[] = [];
-      const writes = await plan(input, context, backend, problems);
+      const writes = (await plan(input, context, backend, problems)).map((write) =>
+        referenceFields ? { ...write, referenceFields: referenceFields(write.type) } : write,
+      );
       if (problems.length) return refused(problems);
       if (!backend.atomic) throw new Error("Missing graph transaction");
       const { scope, signal } = access(context);
@@ -378,9 +508,7 @@ export function writeOperation(
       const outcome = await backend.atomic(
         scope,
         signal,
-        async () => {
-          await executeBatch(writes, context, backend, scope, signal, problems);
-        },
+        () => executeBatch(writes, context, backend, scope, signal, problems),
         { key: input.key, intent, dryRun: input.dryRun === true },
       );
       return finish(outcome, problems);

@@ -1,12 +1,12 @@
 import { useRef, useState, type ReactNode } from "react";
 import {
-  createRequestId,
   invokeFormWrite,
   type UiComponentContext,
   type UiDropdownMenuProps,
   type UiAlertProps,
 } from "@madarch/contract-ui";
 import type { ObjectEditActions } from "./edit-actions.tsx";
+import { writeObjectPatch } from "./object-edit.tsx";
 import { parseEditSchema } from "./schema-edit.ts";
 import { fieldLabel, t } from "./messages.ts";
 import { lookupLabel } from "@madarch/contract-i18n";
@@ -23,16 +23,7 @@ function useStatusWriter(context: UiComponentContext, actions: ObjectEditActions
     setBusy(true);
     setError(false);
     const outcome = await invokeFormWrite(() =>
-      context.invoke(
-        `${loaded.prefix}.update`,
-        {
-          id: loaded.model.ref.id,
-          expectedVersion: loaded.model.revision,
-          patch: { status: id },
-          requestId: createRequestId(),
-        },
-        context.signal,
-      ),
+      writeObjectPatch(context, loaded.prefix, loaded.model.ref.id, loaded.model.revision, { status: id }),
     );
     pending.current = false;
     setBusy(false);

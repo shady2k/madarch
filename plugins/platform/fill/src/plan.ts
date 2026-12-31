@@ -6,10 +6,10 @@ export function discoverKinds(ops: Operations) {
     if (!name.endsWith(".upsert")) continue;
     const prefix = name.slice(0, -7);
     const kind = ops.describe(name)?.entityKind;
-    if (!kind || !names.has(`${prefix}.schema`)) continue;
+    if (!kind || !names.has("graph.types")) continue;
     writable.set(kind, prefix);
     if (names.has(`${prefix}.relation.link`)) linkable.set(kind, prefix);
-    if (names.has(`${prefix}.resolve`)) readable.add(prefix);
+    if (names.has("graph.search")) readable.add(prefix);
   }
   return { writable, linkable, readable, names };
 }

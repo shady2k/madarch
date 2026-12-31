@@ -5,7 +5,15 @@ import type { Operations, RunPrincipal } from "@madarch/contract-operations";
 import type { SourceSnapshot } from "@madarch/contract-source";
 import * as FP from "@madarch/fill-plan";
 import { runAgentSession, type AgentRt } from "./agent.ts";
-import { executeIntents, loadSchema, makeTracker, note, type RunState, type WriteTracker } from "./executor.ts";
+import {
+  commitPlans,
+  executeIntents,
+  loadSchema,
+  makeTracker,
+  note,
+  type RunState,
+  type WriteTracker,
+} from "./executor.ts";
 import {
   buildHandoffNotes,
   collectAiWave,
@@ -34,16 +42,12 @@ type FillRt = AgentRt & {
   onProgress?: ProgressSink | undefined;
   maxConcurrency?: number | undefined;
   ops: Operations;
-  ground?:
+  prepareStatement?:
+    | undefined
     | ((
-        invoke: Operations["invoke"],
-        input: Parameters<NonNullable<RunState["ground"]>>[0] & { language: string; author: string },
-        signal: AbortSignal,
-      ) => Promise<string>)
-    | undefined;
-  atomic?:
-    | ((scope: F.FillScope, signal: AbortSignal, work: () => Promise<void>) => Promise<{ outcome: F.FillOutcome }>)
-    | undefined;
+        input: Parameters<NonNullable<RunState["prepareStatement"]>>[0] & { language: string; author: string },
+        ...args: [label: string, binding?: Parameters<NonNullable<RunState["prepareStatement"]>>[2]]
+      ) => ReturnType<NonNullable<RunState["prepareStatement"]>>);
   producers: readonly FP.AnyProducer[];
   lifecycle: AbortSignal;
   producerEnabled?: ((workspaceId: string, producerId: string) => boolean) | undefined;
@@ -99,6 +103,7 @@ function splitBatchForKinds(
   kinds: readonly string[] | undefined,
   plannedKinds: ReadonlySet<string> | undefined,
   stripSessionGapWarnings = false,
+  atomic = false,
 ): { readonly batch: F.FillBatch; readonly crossRelations: readonly F.FillRelationIntent[] } {
   if (!kinds) return { batch, crossRelations: [] };
   const selected = new Set(kinds);
@@ -107,6 +112,8 @@ function splitBatchForKinds(
   for (const i of batch.intents) {
     if (i.intent === "entity") {
       if (selected.has(i.entityKind)) intents.push(i);
+    } else if (atomic && i.toWhere) {
+      if (selected.has(i.fromKind)) intents.push(i);
     } else if (i.fromKind === i.toKind) {
       if (selected.has(i.fromKind)) intents.push(i);
     } else if (selected.has(i.fromKind) || selected.has(i.toKind)) {
@@ -134,6 +141,10 @@ async function execBatch(
   const [{ entities, relations }, t] = [FP.splitIntents(batch.intents), makeTracker(p, req, batch.problems ?? [])];
   try {
     await executeIntents(s, t, runId, entities, relations);
+    if (s.planned) {
+      if (t.problems.length) throw new Error(t.problems[0]?.message ?? "AI fill planning failed");
+      await commitPlans(s, t, s.planned);
+    }
     return finT(t, p, batch.commitSha);
   } catch (err) {
     const msg = errMsg(err);
@@ -243,8 +254,6 @@ async function preparePlan(
   return { producers, active, requiredParentGroups, aiAvailable, unit, plan: Object.freeze({ ...plan, aiAvailable }) };
 }
 async function executeAgentBatch(
-  atomic: NonNullable<FillRt["atomic"]>,
-  scope: F.FillScope,
   s: RunState,
   runId: string,
   req: string,
@@ -256,22 +265,12 @@ async function executeAgentBatch(
     refToId: new Map(s.refToId),
     committedByKind: new Map([...s.committedByKind].map(([kind, refs]) => [kind, new Map(refs)])),
   };
-  let result: FP.ExecResult | undefined;
-  const { outcome } = await atomic(scope, s.signal, async () => {
-    result = await execBatch(isolated, runId, req, producer, batch);
-    if (s.signal.aborted || result.outcome !== "committed" || result.report.error || result.report.problems.length) {
-      throw new Error("Agent proposal batch rejected");
-    }
-  });
-  if (outcome === "committed" && result) {
+  const result = await execBatch({ ...isolated, planned: [] }, runId, req, producer, batch);
+  if (result.outcome === "committed" && !result.report.error) {
     for (const [ref, id] of isolated.refToId) s.refToId.set(ref, id);
     for (const [kind, refs] of isolated.committedByKind) s.committedByKind.set(kind, refs);
-    return result;
   }
-  return {
-    ...FP.failProducerResult(producer, req, result?.report.error ?? "Agent proposal batch rejected", s.signal.aborted),
-    outcome,
-  };
+  return result;
 }
 
 function collectAgentBatch(
@@ -327,16 +326,25 @@ function collectSourceBatch(
   cache.set(p.id, pending);
   return pending;
 }
-function groundWriter(rt: FillRt, s: RunState, scope: F.FillScope): NonNullable<RunState["ground"]> {
-  const ground = rt.ground;
-  if (!ground) throw new Error("Missing statement writer");
+function statementPreparer(rt: FillRt, scope: F.FillScope): NonNullable<RunState["prepareStatement"]> {
+  const prepare = rt.prepareStatement;
+  if (!prepare) throw new Error("Missing statement preparer");
   const language = rt.lang?.(scope.graphId) ?? "en";
-  return (fact) =>
-    ground(
-      (name, payload, signal) => s.ops.invoke(name, payload, signal),
-      { ...fact, language, author: scope.subject },
-      s.signal,
-    );
+  return (fact, label, binding) => prepare({ ...fact, language, author: scope.subject }, label, binding);
+}
+function executeRelationBatch(
+  rt: FillRt,
+  scope: F.FillScope,
+  s: RunState,
+  runId: string,
+  req: string,
+  producer: FP.AnyProducer,
+  batch: F.FillBatch,
+) {
+  const run = () => execBatch(s, runId, req, producer, batch);
+  if (!requiresAiProducer(producer)) return rt.runDeterministic?.(producer.id, run) ?? run();
+  if (!rt.prepareStatement) return run();
+  return executeAgentBatch({ ...s, prepareStatement: statementPreparer(rt, scope) }, runId, req, producer, batch);
 }
 async function runProducer(
   s: RunState,
@@ -365,10 +373,9 @@ async function runProducer(
         })
       : collectSourceBatch(st, rt, input, p, snap, runId, batchCache));
     st.signal.throwIfAborted();
-    const atomic = isAi ? rt.atomic : undefined;
-    if (atomic) {
-      st.ground = groundWriter(rt, st, input.scope);
-      return await serializeWrite(() => executeAgentBatch(atomic, input.scope, st, runId, req, p, batch));
+    if (isAi && rt.prepareStatement) {
+      st.prepareStatement = statementPreparer(rt, input.scope);
+      return await serializeWrite(() => executeAgentBatch(st, runId, req, p, batch));
     }
     const split = splitBatchForKinds(batch, effectiveKinds, plannedKinds);
     if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
@@ -759,12 +766,7 @@ async function executeRun(
       if (s.signal.aborted || emitter.failed()) break;
       const reqId = `${runId}:${pid}:relations:${String(relationFlushSeq++)}`;
       const batch: F.FillBatch = { producerId: pid, commitSha: group.commitSha, intents: group.intents };
-      const runDet = !requiresAiProducer(group.producer) ? rt.runDeterministic : undefined;
-      const res = await writeLock(() =>
-        runDet
-          ? runDet(group.producer.id, () => execBatch(s, runId, reqId, group.producer, batch))
-          : execBatch(s, runId, reqId, group.producer, batch),
-      );
+      const res = await writeLock(() => executeRelationBatch(rt, input.scope, s, runId, reqId, group.producer, batch));
       FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
       const relFailed =
         res.outcome !== "committed" ||
@@ -843,9 +845,9 @@ async function executeRun(
     const sharedRefToId = new Map<string, string>();
 
     const commitAiBatch = (st: RunState, reqId: string, batch: F.FillBatch): Promise<FP.ExecResult> => {
-      if (rt.atomic) {
-        st.ground = groundWriter(rt, st, input.scope);
-        return writeLock(() => executeAgentBatch(rt.atomic!, input.scope, st, runId, reqId, p, batch));
+      if (rt.prepareStatement) {
+        st.prepareStatement = statementPreparer(rt, input.scope);
+        return writeLock(() => executeAgentBatch(st, runId, reqId, p, batch));
       }
       return writeLock(() => execBatch(st, runId, reqId, p, batch));
     };
@@ -1208,7 +1210,13 @@ async function executeRun(
             // Defer incomplete kind to the next session, while committing any valid entity intents already emitted.
             const hasPartialEntityData = n.kind === "*" ? batch.intents.length > 0 : entityIntentKinds.has(n.kind);
             if (hasPartialEntityData) {
-              const split = splitBatchForKinds(batch, kindList, plannedKinds, Boolean(rt.atomic));
+              const split = splitBatchForKinds(
+                batch,
+                kindList,
+                plannedKinds,
+                Boolean(rt.prepareStatement),
+                Boolean(rt.prepareStatement),
+              );
               if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
               const res = await commitAiBatch(writeState, `${runId}:${n.id}`, split.batch);
               FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);
@@ -1220,7 +1228,7 @@ async function executeRun(
             nextRemaining.push(n);
             continue;
           }
-          const split = splitBatchForKinds(batch, kindList, plannedKinds, splitMode);
+          const split = splitBatchForKinds(batch, kindList, plannedKinds, splitMode, Boolean(rt.prepareStatement));
           if (split.crossRelations.length > 0) onCrossRelations(p, batch.commitSha, split.crossRelations);
           const res = await commitAiBatch(writeState, `${runId}:${n.id}`, split.batch);
           FP.recordExecResult(acc, res, reports, problems, s.signal.aborted);

@@ -17,7 +17,7 @@ export const relations = {
 } as const;
 
 export const evidencePanel = {
-  operations: { ...operations("statement", "page", "dependents", "get"), excerpt: "source.excerpt" },
+  operations: { ...operations("statement", "page", "dependents"), get: "statement.details", excerpt: "source.excerpt" },
   relation: { id: "grounded-in", direction: "forward" },
   fields: {
     ...identity("page", "name", "section", "text", "staleReason"),

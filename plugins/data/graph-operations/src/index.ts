@@ -1,9 +1,3 @@
-import {
-  EvidenceReferenceError,
-  resolveEvidenceInput,
-  writtenEntity,
-  type LocalEntities,
-} from "./evidence-references.ts";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import {
   GRAPH_MAX_LIMIT,
@@ -15,12 +9,8 @@ import {
   type Scope,
 } from "@madarch/contract-graph";
 import {
+  entityTypesForRead,
   operationWriteTransaction,
-  PublicOperationError,
-  readOperationErrorCode,
-  readOperationValidationIssues,
-  withRollbackValidation,
-  type OperationValidationIssue,
   type OperationContext,
   type OperationProvider,
   type OperationSpec,
@@ -30,13 +20,7 @@ import { writeOperation } from "./write.ts";
 import { typesOperation } from "./types.ts";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { findNode, progressiveReads, snapshotOf, type Lookup } from "@madarch/graph-query";
-import {
-  evidenceBatchSchema,
-  countsSchema,
-  makeApplySchema,
-  nodesSchema,
-  readSchema,
-} from "./graph-operations.operation-schemas.ts";
+import { countsSchema, makeApplySchema, nodesSchema, readSchema } from "./graph-operations.operation-schemas.ts";
 import { createEventsOperationsPlugin, type EventCatalogItem, type TranslationHost } from "./events.ts";
 const isoOffset = z.iso.datetime({ offset: true });
 type ReadInput = { ids?: readonly string[]; idPrefix?: string; cursor?: string; limit?: number; asOf?: string };
@@ -55,7 +39,6 @@ interface GraphOperationsOptions {
   readonly translation?: ServiceToken<TranslationHost>;
   readonly ownerPrefixes?: readonly string[];
   readonly evidenceReferenceFields?: (entityType: string) => readonly string[];
-  readonly evidenceEntityHref?: (entity: { id: string; entityType: string }) => string | undefined;
   readonly eventCatalog?: () => readonly EventCatalogItem[];
 }
 interface OpRuntime {
@@ -64,9 +47,7 @@ interface OpRuntime {
   readonly searchCursors: CursorStore;
   readonly resolveScope: (c: OperationContext) => Scope;
   readonly lifecycle: AbortSignal;
-  readonly writeOwners: ReadonlySet<string>;
   readonly evidenceReferenceFields?: GraphOperationsOptions["evidenceReferenceFields"];
-  readonly evidenceEntityHref?: GraphOperationsOptions["evidenceEntityHref"];
 }
 const APPLY_OUTCOMES = new Set<string>(["rolled_back", "committed", "unknown"]);
 const extractOutcome = (value: unknown): ApplyOutcome => {
@@ -189,7 +170,7 @@ const buildNodesOp = (rt: OpRuntime): OperationSpec => ({
     const { scope, signal } = readAccess(rt, context);
     const ids = [...new Set((raw as { ids: string[] }).ids)];
     if (!ids.length) return {};
-    const types = context.principal.types;
+    const types = entityTypesForRead(context);
     const allowAll = !types || types.includes("*");
     const page = await rt.backend.read(scope, { ids: ids.map((id) => `node:${id}`) }, signal);
     signal.throwIfAborted();
@@ -250,131 +231,6 @@ const buildApplyOp = (rt: OpRuntime, applySchema: ReturnType<typeof makeApplySch
       return rt.backend.apply(scope, parsed.requestId, changes, signal).catch(extractOutcome);
     },
   });
-type EvidenceWrite = { operation: string; input: unknown; label?: string };
-type EvidenceBatch = { writes: readonly EvidenceWrite[] };
-type EvidenceFailure = {
-  code: string;
-  reason?: ApplyOutcome["reason"];
-  gaps?: ApplyOutcome["gaps"];
-  conflict?: ApplyOutcome["conflict"];
-  issues?: readonly OperationValidationIssue[];
-};
-type EvidenceWriteResult = { failure: EvidenceFailure } | { entity: ReturnType<typeof writtenEntity> };
-function evidenceRollback(code: string, result?: ApplyOutcome): EvidenceFailure {
-  const { reason, gaps, conflict } = result ?? {};
-  return { code, ...(reason && { reason }), ...(gaps && { gaps }), ...(conflict && { conflict }) };
-}
-function evidenceWriteResult(result: unknown, label: string | undefined, owner: string): EvidenceWriteResult {
-  const { outcome } = extractOutcome(result);
-  if (outcome !== "committed") return { failure: evidenceRollback(outcome, result as ApplyOutcome | undefined) };
-  if (label === undefined) return { entity: undefined };
-  const entity = writtenEntity(result);
-  return entity?.entityType === owner ? { entity } : { failure: { code: "local_label_requires_entity" } };
-}
-
-function evidenceFailure(error: unknown): EvidenceFailure {
-  if (error instanceof EvidenceReferenceError) return { code: error.code };
-  const code = error instanceof PublicOperationError ? readOperationErrorCode(error) : undefined;
-  const issues = code === "validation" ? readOperationValidationIssues(error) : undefined;
-  return { code: code ?? "operation_failed", ...(issues && { issues }) };
-}
-
-async function runEvidenceWrite(
-  rt: OpRuntime,
-  invoke: NonNullable<OperationContext["invoke"]>,
-  { operation, input, label }: EvidenceWrite,
-  signal: AbortSignal,
-  entities: LocalEntities,
-): Promise<EvidenceWriteResult> {
-  const owner = operation.split(".", 1)[0];
-  if (!owner || !rt.writeOwners.has(owner)) return { failure: { code: "outside_batch" } };
-  if (label !== undefined && entities.has(label)) return { failure: { code: "duplicate_local_label" } };
-  try {
-    const resolved = resolveEvidenceInput(input, entities, rt.evidenceReferenceFields?.(owner) ?? []);
-    return evidenceWriteResult(await invoke(operation, resolved, signal), label, owner);
-  } catch (error) {
-    return { failure: evidenceFailure(error) };
-  }
-}
-
-const evidenceDiagnostics = {
-  unverified_evidence: ["The write requires verified evidence.", "Attach verified evidence to the write."],
-  stale_fragment_digest: ["The evidence fragment has changed.", "Refresh the evidence and retry."],
-  outside_batch: ["This operation is unavailable in the batch.", "Use a supported write operation."],
-  duplicate_local_label: ["A local label is repeated.", "Use a unique label for each write."],
-  local_label_requires_entity: ["The labeled write did not return an entity.", "Label a write that returns an entity."],
-  invalid_local_reference: ["A local reference is invalid.", "Check the local reference syntax."],
-  unresolved_local_reference: ["A local reference could not be resolved.", "Refer to a label from an earlier write."],
-  local_reference_type_mismatch: [
-    "A local reference points to a different entity type.",
-    "Use a label of the required type.",
-  ],
-  validation: ["The write input failed validation.", "Check the input against the operation schema."],
-} as const;
-
-function evidenceDiagnostic(failure: { index: number } & EvidenceFailure): OperationValidationIssue | undefined {
-  const code = failure.code === "rolled_back" ? (failure.gaps?.[0]?.code ?? failure.reason) : failure.code;
-  if (!code || !Object.hasOwn(evidenceDiagnostics, code)) return undefined;
-  const [message, fix] = evidenceDiagnostics[code as keyof typeof evidenceDiagnostics];
-  return { path: `writes[${String(failure.index)}]`, code, message, fix };
-}
-
-function evidenceResult(
-  result: ApplyOutcome,
-  entities: LocalEntities,
-  failure?: { index: number; operation: string } & EvidenceFailure,
-  hrefFor?: GraphOperationsOptions["evidenceEntityHref"],
-) {
-  if (result.outcome === "rolled_back" && failure) {
-    const rolledBack = { ...result, failure };
-    const issue = evidenceDiagnostic(failure);
-    return issue ? withRollbackValidation(rolledBack, issue) : rolledBack;
-  }
-  if (result.outcome === "committed" && entities.size)
-    return {
-      ...result,
-      entities: Object.fromEntries(
-        [...entities].map(([label, entity]) => {
-          const href = hrefFor?.(entity);
-          return [label, href ? { ...entity, href } : entity];
-        }),
-      ),
-    };
-  return result;
-}
-
-const buildEvidenceBatchOp = (rt: OpRuntime): OperationSpec => ({
-  name: "graph.apply-evidence",
-  description: "Apply typed evidence-backed writes in dependency order in one graph transaction",
-  locales: { en: { title: "Apply evidence-backed writes" }, ru: { title: "Записать факты с основаниями" } },
-  permission: "graph.read",
-  inputSchema: evidenceBatchSchema,
-  inputDescription:
-    "Ordered typed writes. Give an entity write a unique label, then reference it in a later ID field with @local:<label>:<entityType> (for example, " +
-    "@local:proof:statement in grounded-in fromId and subsequent evidence fields). Labels are returned with their real IDs and types after commit.",
-  mode: "write",
-  async handler(raw, context) {
-    const { scope, signal } = readAccess(rt, context);
-    const atomic = rt.backend.atomic?.bind(rt.backend);
-    const { invoke, audit } = context;
-    if (!atomic || !invoke || audit?.actor.kind !== "agent")
-      throw new PublicOperationError("evidence_batch_access_denied");
-    const entities = new Map<string, NonNullable<ReturnType<typeof writtenEntity>>>();
-    let failure: ({ index: number; operation: string } & EvidenceFailure) | undefined;
-    const result = await atomic(scope, signal, async () => {
-      for (const [index, write] of (raw as EvidenceBatch).writes.entries()) {
-        const step = await runEvidenceWrite(rt, invoke, write, signal, entities);
-        if ("failure" in step) {
-          failure = { index, operation: write.operation, ...step.failure };
-          throw new Error("Evidence-backed write rejected");
-        }
-        if (write.label !== undefined && step.entity) entities.set(write.label, step.entity);
-      }
-    });
-    return evidenceResult(result, entities, failure, rt.evidenceEntityHref);
-  },
-});
-
 function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: number) {
   const [lifecycle, cursors, searchCursors] = [new AbortController(), new CursorStore(max), new CursorStore(max)];
   const unlisten = options.onAccessChange((c) => {
@@ -394,9 +250,7 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
     searchCursors,
     resolveScope: options.resolveScope,
     lifecycle: lifecycle.signal,
-    writeOwners: new Set(options.ownerPrefixes),
     evidenceReferenceFields: options.evidenceReferenceFields,
-    evidenceEntityHref: options.evidenceEntityHref,
   };
   return { runtime, stop };
 }
@@ -464,7 +318,7 @@ function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
   return async (context: OperationContext, lookup?: Lookup) => {
     const { scope, signal } = readAccess(rt, context);
     const asOf = new Date().toISOString();
-    const types = context.principal.types;
+    const types = entityTypesForRead(context);
     const read: ReadSnapshot = async (query, withEdges) =>
       snapshotOf(
         await readAllItems(rt.backend, scope, { ...query, asOf, includeJustifications: true }, signal),
@@ -482,7 +336,7 @@ function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
   };
 }
 const writeOperations = (rt: OpRuntime, atomicWrites: boolean | undefined) =>
-  atomicWrites ? [buildEvidenceBatchOp(rt), writeOperation(rt.backend, (context) => readAccess(rt, context))] : [];
+  atomicWrites ? [writeOperation(rt.backend, (context) => readAccess(rt, context), rt.evidenceReferenceFields)] : [];
 function setupGraphOperations(
   ctx: PluginContext,
   options: GraphOperationsOptions,
@@ -503,11 +357,11 @@ function setupGraphOperations(
     ...(backend.digestFragments && { digestFragments: backend.digestFragments.bind(backend) }),
     observe: async (context) => {
       const { scope, signal } = readAccess(rt, context);
-      return rt.backend.observe?.(scope, context.principal.types, signal);
+      return rt.backend.observe?.(scope, entityTypesForRead(context), signal);
     },
     search: async (context, query) => {
       const { scope, signal } = readAccess(rt, context);
-      const allowed = context.principal.types;
+      const allowed = entityTypesForRead(context);
       return rt.backend.search?.(scope, { ...query, ...(allowed === undefined ? {} : { allowed }) }, signal);
     },
   });

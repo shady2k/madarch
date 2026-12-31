@@ -8,7 +8,7 @@ import {
 } from "@madarch/contract-ai";
 import type * as F from "@madarch/contract-fill";
 import type { Operations, RunPrincipal } from "@madarch/contract-operations";
-import type { RunState } from "./executor.ts";
+import { loadSchema, type RunState } from "./executor.ts";
 const INTERNAL_READ = "graph.read";
 type Sess = F.FillAgentSession;
 export type AgentRt = {
@@ -47,11 +47,11 @@ const requireScoped = (s: RunState): { rp: RunPrincipal; inv: Operations["invoke
   if (!s.runPrincipal || !s.scopedInvoke) throw new AiError("forbidden", "Agent fill requires RunPrincipal");
   return { rp: s.runPrincipal, inv: s.scopedInvoke };
 };
-function schemasFor(s: RunState, kinds: ReadonlySet<string>, inv: Operations["invoke"]) {
+function schemasFor(s: RunState, kinds: ReadonlySet<string>) {
   return Promise.all(
     [...s.catalog.writable]
       .filter(([kind]) => kinds.has(kind))
-      .map(async ([k, pf]) => [k, pf, await inv(`${pf}.schema`, {}, s.signal)] as const),
+      .map(async ([k, pf]) => [k, pf, await loadSchema(s, pf)] as const),
   );
 }
 export type AgentSessionOpts = {
@@ -110,7 +110,7 @@ export async function runAgentSession(
     });
   };
   const kinds = new Set(i.kinds ?? s.catalog.writable.keys());
-  const schemas = await schemasFor(s, kinds, inv);
+  const schemas = await schemasFor(s, kinds);
   const committedParents = committedParentsFor(s, schemas);
   const sess = await create({
     ...(committedParents.length ? { committedParents } : {}),

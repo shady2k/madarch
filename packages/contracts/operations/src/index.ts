@@ -30,6 +30,8 @@ export function operationActor({ principal, audit }: ActorContext): string {
   return name && name !== actor.kind ? name : actor.id || principal.id;
 }
 export interface OperationContext {
+  readonly readEntityList?: (type: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
+  readonly visibleEntitySchemas?: () => ReadonlyMap<string, Readonly<Record<string, unknown>>>;
   readonly principal: Principal;
   readonly workspaceId: string;
   readonly revision: string;
@@ -37,6 +39,7 @@ export interface OperationContext {
   readonly audit?: Audit;
   readonly eventId?: string;
   readonly can?: (permission: string) => boolean;
+  readonly canPlanEntityWrite?: (type: string, action: EntityWriteAction) => boolean;
   /** Resolve a registered write primitive without dispatching a nested operation. */
   readonly inEntityWriteTransaction?: true;
   readonly resolveEntityWrite?: (type: string, action: EntityWriteAction) => EntityWritePrimitive | undefined;
@@ -46,6 +49,12 @@ export interface OperationContext {
   readonly scopedInvoke?: Operations["invoke"];
   readonly safeArgsFor?: (name: string, input: unknown) => SafeJson;
   readonly describeWorkspaceReads?: (names?: readonly string[]) => readonly OperationDescriptor[];
+}
+export function entityTypesForRead(context: OperationContext): readonly string[] | undefined {
+  const types = context.principal.types;
+  if (types === undefined) return;
+  const schemas = context.visibleEntitySchemas?.();
+  return schemas ? [...schemas.keys()] : types;
 }
 type DispatchChoice = { readonly value: string; readonly label: string };
 type DispatchCondition = { readonly path: readonly [string, ...string[]]; readonly contains: string };
@@ -137,6 +146,7 @@ interface CollectionPresentation {
   readonly labelListFields?: readonly string[];
   readonly schemaOperation?: string;
   readonly requiredOwner?: string;
+  readonly actions?: readonly EntityWriteAction[];
   readonly titleField?: string;
   readonly idPrefix?: string;
   readonly keyField?: string;
@@ -146,7 +156,7 @@ interface CollectionPresentation {
     Partial<Record<"entityField" | "titleField" | "outgoingField" | "incomingField", string>>;
   readonly fields?: Readonly<Record<string, string>>;
 }
-export type EntityWriteAction = "create" | "update" | "relation.link";
+export type EntityWriteAction = "create" | "update" | "relation.link" | "relation.unlink" | "confirm";
 export type EntityWritePrimitive = Readonly<{
   parse: (input: unknown) => unknown;
   write: OperationSpec["handler"];
@@ -154,6 +164,8 @@ export type EntityWritePrimitive = Readonly<{
 export interface OperationSpec extends OperationMetadata {
   /** Opt-in to the universal write engine; both surfaces share this primitive. */
   readonly universalWrite?: EntityWriteAction;
+  readonly entitySchema?: () => Readonly<Record<string, unknown>>;
+  readonly internalToWorkspace?: true;
   readonly name: string;
   readonly description: string;
   readonly permission: string;
@@ -292,6 +304,7 @@ export interface RunPrincipal {
   readonly expiresAt: string;
   readonly allowedOperations: readonly string[];
   readonly writeOperations: readonly string[];
+  readonly entityTypes?: readonly string[];
 }
 export interface RuleAuthority extends Pick<RunPrincipal, "workspaceId" | "principalId" | "runId"> {
   readonly ruleId: string;

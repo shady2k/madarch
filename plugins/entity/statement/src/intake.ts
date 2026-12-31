@@ -1,6 +1,3 @@
-import type { Operations } from "@madarch/contract-operations";
-import { object } from "./sources.ts";
-
 type Intake = {
   requestId: string;
   language: string;
@@ -18,7 +15,6 @@ async function proposal({
   author,
   language,
   text,
-  requestId,
   sourceId,
   evidence,
   fragmentField,
@@ -31,7 +27,6 @@ async function proposal({
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
   const digest = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
   return {
-    requestId,
     name: `fill-${digest}`,
     page: "fill",
     section: null,
@@ -55,30 +50,28 @@ async function proposal({
   };
 }
 
-function committed(value: unknown) {
-  if (!object(value) || value["outcome"] !== "committed") throw new Error("Evidence write rejected");
-  return value["value"];
-}
+type StatementBinding = { target: string; field: string; id: string };
 
-export async function groundProposedStatement(invoke: Operations["invoke"], input: Intake, signal: AbortSignal) {
-  const value = committed(await invoke("statement.upsert", await proposal(input), signal));
-  const entity = object(value) && value["entity"];
-  const id = object(entity) && entity["id"];
-  if (typeof id !== "string") throw new Error("Statement write did not return an ID");
-  committed(
-    await invoke(
-      "statement.relation.link",
+export async function prepareProposedStatement(input: Intake, label: string, binding?: StatementBinding) {
+  const { fragmentField, fragmentId, fragmentDigest, ...fields } = await proposal(input);
+  const ref = `@local:${label}:statement`;
+  return {
+    ref,
+    writes: [
+      { type: "statement", action: "create", label, input: fields, ...(binding && { binding }) },
       {
-        requestId: `${input.requestId}:source`,
-        relationType: "grounded-in",
-        fromId: id,
-        toId: input.sourceId,
-        evidence: input.evidence,
-        validFrom: input.validFrom,
-        fillMode: "agent",
+        type: "statement",
+        action: "relation.link",
+        input: {
+          relationType: "grounded-in",
+          fromId: ref,
+          toId: input.sourceId,
+          evidence: input.evidence,
+          validFrom: input.validFrom,
+          fillMode: "agent",
+        },
       },
-      signal,
-    ),
-  );
-  return id;
+    ] as const,
+    fragment: { fragmentField, fragmentId, fragmentDigest },
+  };
 }

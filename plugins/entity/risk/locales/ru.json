@@ -12,8 +12,6 @@
   "rel-affects:inverse": "Затрагивается",
   "rel-documents:forward": "Документирует",
   "rel-documents:inverse": "Документируется",
-  "rel-identifies:forward": "Выявляет",
-  "rel-identifies:inverse": "Выявлено в",
   "rel-mitigatedBy:forward": "Снижается",
   "rel-mitigatedBy:inverse": "Снижает риск",
   "rel-mitigates:forward": "Снижает",

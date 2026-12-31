@@ -212,6 +212,15 @@ const STUB_MAP: Record<string, UiComponentType> = {
   "ui.record-picker": recordPickerStub,
 };
 
+const createSchemaReply = { schema: { keyEdge: { target: "software-system" }, fields: [] } };
+
+function createdOwner(input?: Record<string, unknown>) {
+  const write = (input?.writes as { type: string; action: string; input: { ownerId?: string } }[] | undefined)?.[0];
+  expect(write?.type).toBe("use-case");
+  expect(write?.action).toBe("create");
+  return write?.input.ownerId;
+}
+
 function makeContext(opts: {
   readonly withPicker: boolean;
   readonly invoke: (op: string, input: Record<string, unknown>) => Promise<unknown>;
@@ -274,9 +283,9 @@ test("single owner is auto-selected and submitted without opening the picker", a
     withPicker: true,
     invoke: (op, input) => {
       calls.push({ op, input });
-      if (op === "use-case.schema") return Promise.resolve({ keyEdge: { target: "software-system" }, fields: [] });
+      if (op === "graph.types") return Promise.resolve(createSchemaReply);
       if (op === "software-system.list") return Promise.resolve({ items: systems, total: 1 });
-      if (op === "use-case.create") return Promise.resolve({ ok: true });
+      if (op === "graph.write") return Promise.resolve({ outcome: "committed" });
       return Promise.resolve({});
     },
   });
@@ -287,8 +296,8 @@ test("single owner is auto-selected and submitted without opening the picker", a
   expect(picker?.getAttribute("data-selected-id")).toBe("sys-1");
 
   await submitForm(container);
-  const createCall = calls.find((c) => c.op === "use-case.create");
-  expect(createCall?.input.ownerId).toBe("sys-1");
+  const createCall = calls.find((c) => c.op === "graph.write");
+  expect(createdOwner(createCall?.input)).toBe("sys-1");
 });
 
 test("multiple owners start unselected in choice-menu fallback and block submit", async () => {
@@ -298,7 +307,7 @@ test("multiple owners start unselected in choice-menu fallback and block submit"
     withPicker: false,
     invoke: (op, input) => {
       calls.push({ op, input });
-      if (op === "use-case.schema") return Promise.resolve({ keyEdge: { target: "software-system" }, fields: [] });
+      if (op === "graph.types") return Promise.resolve(createSchemaReply);
       if (op === "software-system.list") return Promise.resolve({ items: systems, total: 2 });
       return Promise.resolve({});
     },
@@ -311,7 +320,7 @@ test("multiple owners start unselected in choice-menu fallback and block submit"
   expect(choice?.getAttribute("data-display")).not.toBe("System 1");
 
   await submitForm(container);
-  expect(calls.some((c) => c.op === "use-case.create")).toBe(false);
+  expect(calls.some((c) => c.op === "graph.write")).toBe(false);
   expect(container.querySelector('[data-testid="field-error"]')?.textContent).toBeTruthy();
 });
 
@@ -322,13 +331,13 @@ test("paginates past 200 owners and submits the 201st owner id", async () => {
     withPicker: true,
     invoke: (op, input) => {
       calls.push({ op, input });
-      if (op === "use-case.schema") return Promise.resolve({ keyEdge: { target: "software-system" }, fields: [] });
+      if (op === "graph.types") return Promise.resolve(createSchemaReply);
       if (op === "software-system.list") {
         const offset = Number(input.offset ?? 0);
         const limit = Number(input.limit ?? 50);
         return Promise.resolve({ items: systems.slice(offset, offset + limit), total: systems.length });
       }
-      if (op === "use-case.create") return Promise.resolve({ ok: true });
+      if (op === "graph.write") return Promise.resolve({ outcome: "committed" });
       return Promise.resolve({});
     },
   });
@@ -352,15 +361,15 @@ test("paginates past 200 owners and submits the 201st owner id", async () => {
   });
 
   await submitForm(container);
-  const createCall = calls.find((c) => c.op === "use-case.create");
-  expect(createCall?.input.ownerId).toBe("sys-201");
+  const createCall = calls.find((c) => c.op === "graph.write");
+  expect(createdOwner(createCall?.input)).toBe("sys-201");
 });
 
 test("renders distinct empty and load-failure states", async () => {
   const emptyCtx = makeContext({
     withPicker: true,
     invoke: (op) => {
-      if (op === "use-case.schema") return Promise.resolve({ keyEdge: { target: "software-system" }, fields: [] });
+      if (op === "graph.types") return Promise.resolve(createSchemaReply);
       if (op === "software-system.list") return Promise.resolve({ items: [], total: 0 });
       return Promise.resolve({});
     },
@@ -373,7 +382,7 @@ test("renders distinct empty and load-failure states", async () => {
   const failCtx = makeContext({
     withPicker: true,
     invoke: (op) => {
-      if (op === "use-case.schema") return Promise.resolve({ keyEdge: { target: "software-system" }, fields: [] });
+      if (op === "graph.types") return Promise.resolve(createSchemaReply);
       if (op === "software-system.list") return Promise.reject(new Error("boom"));
       return Promise.resolve({});
     },
@@ -429,8 +438,8 @@ function deferredInvoke(
 ) {
   return (op: string, input: Record<string, unknown>): Promise<unknown> => {
     calls.push({ op, input });
-    if (op === "use-case.schema") return Promise.resolve({ keyEdge: { target: "software-system" }, fields: [] });
-    if (op === "use-case.create") return Promise.resolve({ ok: true });
+    if (op === "graph.types") return Promise.resolve(createSchemaReply);
+    if (op === "graph.write") return Promise.resolve({ outcome: "committed" });
     if (op === "software-system.search" && opToDefer === "search") {
       return deferPayload({ items: [systems[1]], total: 1 }, onDefer);
     }
@@ -474,12 +483,12 @@ test("clears stale rows while next page request is deferred and prevents selecti
   expect(container.querySelector('[data-testid="picker-loading"]')).toBeTruthy();
 
   await submitForm(container);
-  expect(calls.some((c) => c.op === "use-case.create")).toBe(false);
+  expect(calls.some((c) => c.op === "graph.write")).toBe(false);
 
   await resolve();
   await clickAndWait(container, "picker-item-sys-51");
   await submitForm(container);
-  expect(calls.find((c) => c.op === "use-case.create")?.input.ownerId).toBe("sys-51");
+  expect(createdOwner(calls.find((c) => c.op === "graph.write")?.input)).toBe("sys-51");
 });
 
 test("clears stale rows while deferred search request is in flight", async () => {
@@ -495,5 +504,5 @@ test("clears stale rows while deferred search request is in flight", async () =>
   await resolve();
   await clickAndWait(container, "picker-item-sys-2");
   await submitForm(container);
-  expect(calls.find((c) => c.op === "use-case.create")?.input.ownerId).toBe("sys-2");
+  expect(createdOwner(calls.find((c) => c.op === "graph.write")?.input)).toBe("sys-2");
 });

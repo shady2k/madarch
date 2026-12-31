@@ -78,16 +78,28 @@ function totalOf(res: Readonly<Record<string, unknown>> | undefined, fallback: n
   return Number.isFinite(rawTotal) ? rawTotal : fallback;
 }
 
+function queryTargets(context: UiComponentContext, prefix: string, q: TargetQuery, signal: AbortSignal) {
+  const page = { offset: q.offset, limit: PAGE_SIZE };
+  const source = context.operations.find(({ name }) => name === `${prefix}.list`);
+  if (source?.entityType && hasOp(context, "graph.search")) {
+    return context.invoke(
+      "graph.search",
+      { ...page, type: source.entityType, ...(q.query && { query: q.query }) },
+      signal,
+    );
+  }
+  return q.query && hasOp(context, `${prefix}.search`)
+    ? context.invoke(`${prefix}.search`, { ...page, query: q.query }, signal)
+    : context.invoke(`${prefix}.list`, page, signal);
+}
+
 async function fetchPrefixOptions(
   context: UiComponentContext,
   prefix: string,
   q: TargetQuery,
   signal: AbortSignal,
 ): Promise<TargetGroup> {
-  const useSearch = q.query.length > 0 && hasOp(context, `${prefix}.search`);
-  const rawRes = useSearch
-    ? await context.invoke(`${prefix}.search`, { query: q.query, offset: q.offset, limit: PAGE_SIZE }, signal)
-    : await context.invoke(`${prefix}.list`, { offset: q.offset, limit: PAGE_SIZE }, signal);
+  const rawRes = await queryTargets(context, prefix, q, signal);
   const res = record(rawRes);
   const rawItems: readonly unknown[] = Array.isArray(res?.items) ? res.items : [];
   return {
@@ -153,7 +165,12 @@ export function useTargetOptions(
   offset: number,
 ): TargetOptionsResult {
   const listable = targetPrefixes.filter((prefix) => hasOp(context, `${prefix}.list`));
-  const searchable = listable.some((prefix) => hasOp(context, `${prefix}.search`));
+  const searchable = listable.some(
+    (prefix) =>
+      (hasOp(context, "graph.search") &&
+        context.operations.some((op) => op.name === `${prefix}.list` && op.entityType !== undefined)) ||
+      hasOp(context, `${prefix}.search`),
+  );
   const key = listable.join(",");
   const trimmedQuery = query.trim();
   const [state, setState] = useState<TargetState>({
@@ -189,10 +206,15 @@ function useLinkAction(p: {
       relationType: relType,
       fromId: p.entityId,
       toId: targetId.trim(),
-      requestId: createRequestId(),
       ...detail,
     };
-    const outcome = await invokeFormWrite(() => p.context.invoke(`${p.prefix}.relation.link`, input, p.context.signal));
+    const outcome = await invokeFormWrite(() =>
+      p.context.invoke(
+        "graph.write",
+        { key: createRequestId(), writes: [{ type: p.prefix, action: "relation.link", input }] },
+        p.context.signal,
+      ),
+    );
     setBusy(false);
     if (outcome === "committed") p.onLinked();
     else setError(t("relation-failed"));

@@ -66,12 +66,42 @@ export async function invoke(operation: string, input: unknown, signal: AbortSig
 }
 
 type DescribeOptions = { readonly force?: boolean };
+type CollectionType = {
+  readonly type: string;
+  readonly entityKind?: string;
+  readonly collection?: NonNullable<OperationDescriptor["collection"]>;
+};
+
+async function loadDescriptors(): Promise<OperationDescriptor[]> {
+  const descriptors = await json<OperationDescriptor[]>("/api/operations?include=descriptors");
+  if (!descriptors.some(({ name }) => name === "graph.types")) return descriptors;
+  const discovery = (await invoke("graph.types", {}, AbortSignal.timeout(10_000)).catch(() => null)) as {
+    readonly types?: readonly CollectionType[];
+  } | null;
+  if (!Array.isArray(discovery?.types)) return descriptors;
+  const collections = discovery.types.flatMap((type: CollectionType): OperationDescriptor[] => {
+    if (!type.collection || !type.entityKind) return [];
+    const name = `${type.type}.list`;
+    if (descriptors.some((op) => op.name === name)) return [];
+    return [
+      {
+        name,
+        owner: type.type,
+        description: type.collection.label,
+        entityType: type.type,
+        entityKind: type.entityKind,
+        collection: type.collection,
+      },
+    ];
+  });
+  return [...descriptors, ...collections];
+}
 
 export function createDescriptorsLoader(): (options?: DescribeOptions) => Promise<OperationDescriptor[]> {
   let cachedDescriptors: Promise<OperationDescriptor[]> | null = null;
   return (options) => {
     if (options?.force || !cachedDescriptors) {
-      const request = json<OperationDescriptor[]>("/api/operations?include=descriptors").catch((err: unknown) => {
+      const request = loadDescriptors().catch((err: unknown) => {
         if (cachedDescriptors === request) cachedDescriptors = null;
         throw err;
       });

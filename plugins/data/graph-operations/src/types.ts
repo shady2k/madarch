@@ -1,15 +1,36 @@
 import { typesSchema } from "./graph-operations.operation-schemas.ts";
-import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
+import { groundedRequirementExample } from "./write.ts";
+import type {
+  EntityDependencies,
+  EntityWriteAction,
+  OperationContext,
+  OperationSpec,
+} from "@madarch/contract-operations";
 
 type Input = { type?: string; query?: string };
 type Requirement = { target: string | readonly string[]; count: number; targetOwnerRelation?: string };
+type DirectedRelation = { relation?: string; from: string; to: string };
+type GroundingRelation = {
+  targets: readonly string[];
+  targetContext?: Readonly<Record<string, readonly { target: string }[]>>;
+};
 type Schema = {
   title?: string;
+  kind?: string;
+  collection?: NonNullable<OperationSpec["collection"]>;
   menu?: string;
+  idPrefix?: string;
   keyEdge?: { target: string; relationType: string; optional?: boolean; requiredForFill?: boolean };
-  dag?: unknown;
-  directedRelations?: unknown;
+  dag?: EntityDependencies;
+  directedRelations?: { outgoing: readonly DirectedRelation[]; inverse: readonly DirectedRelation[] };
+  grounding?: {
+    requiredRelations?: readonly GroundingRelation[];
+    allowedReferenceTargets?: Readonly<Record<string, readonly string[]>>;
+  };
   relations?: {
+    exact?: readonly { relation: string; to: string }[];
+    managed?: readonly string[];
+    keyOnly?: readonly string[];
     in?: readonly string[];
     out?: readonly string[];
     required?: Readonly<Record<string, Requirement>>;
@@ -51,28 +72,67 @@ function prerequisites(schema: Schema, visible: ReadonlySet<string>) {
   ];
 }
 
-function relationTargets(schema: Schema, relation: string, direction: "in" | "out", visible: ReadonlySet<string>) {
-  const endpoints = schema.relations?.endpoints?.[relation];
-  return endpoints?.[direction === "out" ? 1 : 0].filter((type) => visible.has(type));
+function directionTargets(schema: Schema, direction: "in" | "out") {
+  const directed = schema.directedRelations;
+  if (directed)
+    return direction === "out"
+      ? normalizedTargets(directed.outgoing, "to")
+      : normalizedTargets(directed.inverse, "from");
+  return new Map(
+    Object.entries(schema.relations?.endpoints ?? {}).map(([name, [from, to]]) => [
+      name,
+      new Set(direction === "out" ? to : from),
+    ]),
+  );
+}
+
+function normalizedTargets(edges: readonly DirectedRelation[], target: "from" | "to") {
+  const byRelation = new Map<string, Set<string>>();
+  for (const edge of edges) {
+    const { relation } = edge;
+    if (!relation) continue;
+    const targets = byRelation.get(relation) ?? new Set<string>();
+    targets.add(edge[target]);
+    byRelation.set(relation, targets);
+  }
+  return byRelation;
 }
 
 function relations(schema: Schema, visible: ReadonlySet<string>) {
-  return (["in", "out"] as const).flatMap((direction) =>
-    (schema.relations?.[direction] ?? []).flatMap((relation) => {
-      const targetTypes = relationTargets(schema, relation, direction, visible);
+  return (["in", "out"] as const).flatMap((direction) => {
+    const targets = directionTargets(schema, direction);
+    return [...new Set([...(schema.relations?.[direction] ?? []), ...targets.keys()])].flatMap((relation) => {
+      const declared = targets.get(relation);
+      const targetTypes = declared && [...declared].filter((type) => visible.has(type));
       if (targetTypes?.length === 0) return [];
       return [{ relation, direction, ...(targetTypes ? { targetTypes } : {}) }];
-    }),
-  );
+    });
+  });
 }
 
-function catalog(context: OperationContext) {
-  return new Map(
-    (context.describeWorkspaceReads?.() ?? []).flatMap((entry) => {
-      const match = /^([a-z][a-z0-9-]*)\.schema$/.exec(entry.name);
-      return entry.registeredEntityKind && match?.[1] ? [[match[1], entry] as const] : [];
+function projectGrounding(grounding: NonNullable<Schema["grounding"]>, allowed: ReadonlySet<string>) {
+  const { requiredRelations, allowedReferenceTargets, ...rest } = grounding;
+  return {
+    ...rest,
+    ...(requiredRelations && {
+      requiredRelations: requiredRelations.flatMap(({ targets, targetContext, ...rule }) => {
+        const visible = targets.filter((target) => allowed.has(target));
+        if (!visible.length) return [];
+        const contexts = Object.entries(targetContext ?? {}).filter(
+          ([type, steps]) => allowed.has(type) && steps.every(({ target }) => allowed.has(target)),
+        );
+        return [{ ...rule, targets: visible, ...(contexts.length && { targetContext: Object.fromEntries(contexts) }) }];
+      }),
     }),
-  );
+    ...(allowedReferenceTargets && {
+      allowedReferenceTargets: Object.fromEntries(
+        Object.entries(allowedReferenceTargets).map(([field, types]) => [
+          field,
+          types.filter((type) => allowed.has(type)),
+        ]),
+      ),
+    }),
+  };
 }
 
 function unavailable(context: OperationContext) {
@@ -85,43 +145,111 @@ function unavailable(context: OperationContext) {
   };
 }
 
-function detail(type: string, schema: Schema, allowed: ReadonlySet<string>) {
+function visibleRelationIds(schema: Schema, direction: "in" | "out", allowed: ReadonlySet<string>) {
+  const targets = directionTargets(schema, direction);
+  return (schema.relations?.[direction] ?? []).filter((id) => {
+    const declared = targets.get(id);
+    return !declared || [...declared].some((target) => allowed.has(target));
+  });
+}
+
+function scopedRelations(schema: Schema, rules: NonNullable<Schema["relations"]>, allowed: ReadonlySet<string>) {
+  const targets = (types: readonly string[]) => types.filter((type) => allowed.has(type));
+  const endpoints = Object.entries(rules.endpoints ?? {}).flatMap(([id, [from, to]]) => {
+    const left = targets(from);
+    const right = targets(to);
+    return left.length && right.length ? [[id, [left, right]] as const] : [];
+  });
+  const required = Object.entries(rules.required ?? {}).flatMap(([id, rule]) => {
+    const visible = targets(typeof rule.target === "string" ? [rule.target] : rule.target);
+    return visible.length ? [[id, { ...rule, target: visible }] as const] : [];
+  });
+  return {
+    in: visibleRelationIds(schema, "in", allowed),
+    out: visibleRelationIds(schema, "out", allowed),
+    managed: rules.managed ?? [],
+    keyOnly: rules.keyOnly ?? [],
+    exact: rules.exact?.filter(({ to }) => allowed.has(to)) ?? [],
+    endpoints: Object.fromEntries(endpoints),
+    required: Object.fromEntries(required),
+  };
+}
+
+function scopedSchema(schema: Schema, allowed: ReadonlySet<string>) {
   const fields = { ...schema };
-  // Publish related types only through the scoped projections below.
-  delete fields.relations;
-  delete fields.directedRelations;
-  delete fields.dag;
+  if (schema.relations) fields.relations = scopedRelations(schema, schema.relations, allowed);
+  if (schema.directedRelations) {
+    const visibleEdge = ({ from, to }: { from: string; to: string }) => allowed.has(from) && allowed.has(to);
+    fields.directedRelations = {
+      outgoing: schema.directedRelations.outgoing.filter(visibleEdge),
+      inverse: schema.directedRelations.inverse.filter(visibleEdge),
+    };
+  }
+  if (schema.dag) {
+    fields.dag = {
+      ...schema.dag,
+      dependencies: schema.dag.dependencies.flatMap((dependency) => {
+        const targets = dependency.targets.filter((target) => allowed.has(target));
+        return targets.length ? [{ ...dependency, targets }] : [];
+      }),
+    };
+  }
   if (fields.keyEdge && !allowed.has(fields.keyEdge.target)) delete fields.keyEdge;
+  if (fields.grounding) fields.grounding = projectGrounding(fields.grounding, allowed);
+  return fields;
+}
+
+function detail(type: string, schema: Schema, allowed: ReadonlySet<string>, context: OperationContext) {
+  const writeExample = type === "requirement" ? groundedRequirementExample(context, allowed) : undefined;
   return {
     type,
-    schema: fields,
+    schema: scopedSchema(schema, allowed),
     prerequisites: prerequisites(schema, allowed),
     relations: relations(schema, allowed),
+    ...(writeExample && { writeExample }),
     examples: { cli: `madarch types ${type} --json`, mcp: { name: "madarch_types", arguments: { type } } },
   };
 }
 
-function readSchema(context: OperationContext, entry: OperationDescriptor): Promise<Schema> {
-  if (!context.invoke) throw new Error("Missing operation context");
-  return context.invoke(entry.name, {}, context.signal) as Promise<Schema>;
+const collectionActions = [
+  "create",
+  "update",
+  "relation.link",
+  "relation.unlink",
+] as const satisfies readonly EntityWriteAction[];
+
+function describeCollection(schema: Schema, type: string, context: OperationContext) {
+  if (!schema.collection) return {};
+  const actions = collectionActions.filter((action) => context.resolveEntityWrite?.(type, action) !== undefined);
+  return { collection: { ...schema.collection, ...(context.resolveEntityWrite && { actions }) } };
 }
 
-async function discover({ type, query }: Input, context: OperationContext) {
-  const visible = catalog(context);
+function discover({ type, query }: Input, context: OperationContext) {
+  const visible = context.visibleEntitySchemas?.() ?? new Map<string, Readonly<Record<string, unknown>>>();
   if (type !== undefined) {
-    const entry = visible.get(type);
-    return entry ? detail(type, await readSchema(context, entry), new Set(visible.keys())) : unavailable(context);
+    const schema = visible.get(type) as Schema | undefined;
+    return schema ? detail(type, schema, new Set<string>(visible.keys()), context) : unavailable(context);
   }
   const needle = query?.toLowerCase() ?? "";
-  const types = await Promise.all(
-    [...visible]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(async ([id, entry]) => {
-        const schema = await readSchema(context, entry);
-        return { type: id, title: schema.title ?? schema.menu ?? id };
-      }),
-  );
-  return { types: types.filter((item) => item.type.includes(needle) || item.title.toLowerCase().includes(needle)) };
+  const types = [...visible]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([id, raw]) => {
+      const schema = raw as Schema;
+      const title = schema.title ?? schema.menu ?? id;
+      const matches =
+        [id, title].some((value) => value.toLowerCase().includes(needle)) ||
+        schema.idPrefix?.toLowerCase().startsWith(needle);
+      if (!matches) return [];
+      return [
+        {
+          type: id,
+          title,
+          ...(schema.kind && { entityKind: schema.kind }),
+          ...describeCollection(schema, id, context),
+        },
+      ];
+    });
+  return { types };
 }
 
 export const typesOperation: OperationSpec = {
@@ -132,5 +260,5 @@ export const typesOperation: OperationSpec = {
   mode: "read",
   inputSchema: typesSchema,
   validate: (raw) => Object.keys(raw as Input).length <= 1,
-  handler: (raw, context) => discover(raw as Input, context),
+  handler: (raw, context) => Promise.resolve(discover(raw as Input, context)),
 };

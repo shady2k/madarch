@@ -12,8 +12,14 @@ import { label as tKey, t } from "./messages.ts";
 type Stmt = { id: string; text: string; entity: Row; outgoing: readonly unknown[] };
 type Item = { label: string; description?: string; date: string; href: string };
 export const has = (ctx: UiComponentContext, name: string) => ctx.operations.some((op) => op.name === name);
-const read = async (ctx: UiComponentContext, name: string, input: object) =>
-  has(ctx, name) ? record(await ctx.invoke(name, input, ctx.signal).catch(() => null)) : undefined;
+async function read(ctx: UiComponentContext, name: string, input: object) {
+  const op = ctx.operations.find((entry) => entry.name === name);
+  if (!op) return undefined;
+  if (!op.entityType || !op.collection) return record(await ctx.invoke(name, input, ctx.signal).catch(() => null));
+  const { where, search, ...params } = record(input) ?? {};
+  const query = { offset: 0, ...params, type: op.entityType, fields: where, query: search };
+  return record(await ctx.invoke("graph.search", query, ctx.signal).catch(() => null));
+}
 const optRead = (ctx: UiComponentContext, r: Row | undefined, counts?: Row) =>
   r && counts?.[strOf(r, "operation")] !== 0
     ? read(ctx, strOf(r, "operation"), record(r.input) ?? {})
