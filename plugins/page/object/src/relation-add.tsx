@@ -189,10 +189,15 @@ function useLinkAction(p: {
       relationType: relType,
       fromId: p.entityId,
       toId: targetId.trim(),
-      requestId: createRequestId(),
       ...detail,
     };
-    const outcome = await invokeFormWrite(() => p.context.invoke(`${p.prefix}.relation.link`, input, p.context.signal));
+    const outcome = await invokeFormWrite(() =>
+      p.context.invoke(
+        "graph.write",
+        { key: createRequestId(), writes: [{ type: p.prefix, action: "relation.link", input }] },
+        p.context.signal,
+      ),
+    );
     setBusy(false);
     if (outcome === "committed") p.onLinked();
     else setError(t("relation-failed"));
