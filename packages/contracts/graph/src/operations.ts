@@ -43,6 +43,18 @@ export interface TextInput {
   readonly columnStart?: number;
 }
 const readId = z.string().min(1);
+export interface BatchInput {
+  readonly ids: readonly string[];
+  readonly fields?: readonly string[] | undefined;
+}
+export const MAX_BATCH_ITEMS = 100;
+export const graphBatchInput = z.strictObject({
+  ids: readId.array().min(1).max(MAX_BATCH_ITEMS),
+  fields: readId.array().max(MAX_BATCH_ITEMS).optional(),
+});
+export const graphBatchResult = results.batch;
+export type BatchResult = z.infer<typeof graphBatchResult>;
+
 const positiveInt = z.int().positive();
 export const graphShowInput = z.strictObject({
   id: readId,
@@ -119,6 +131,7 @@ export const graphOperation = Object.freeze({
     results.search.parse(raw),
   ),
   show: defineOperation<ShowInput, z.infer<typeof results.show>>("graph.show", (raw) => results.show.parse(raw)),
+  batch: defineOperation<BatchInput, BatchResult>("graph.batch_get", (raw) => graphBatchResult.parse(raw)),
   text: defineOperation<TextInput, z.infer<typeof results.text>>("graph.text", (raw) => results.text.parse(raw)),
   neighbors: defineOperation<NeighborsInput, z.infer<typeof results.neighbors>>("graph.neighbors", (raw) =>
     results.neighbors.parse(raw),
@@ -136,6 +149,7 @@ export function graphOperationsClient(operations: Pick<Operations, "invoke">) {
     types: (input: TypesInput = {}, signal?: AbortSignal) => graphOperation.types.call(operations, input, signal),
     search: (input: SearchInput = {}, signal?: AbortSignal) => graphOperation.search.call(operations, input, signal),
     show: (input: ShowInput, signal?: AbortSignal) => graphOperation.show.call(operations, input, signal),
+    batch: (input: BatchInput, signal?: AbortSignal) => graphOperation.batch.call(operations, input, signal),
     text: (input: TextInput, signal?: AbortSignal) => graphOperation.text.call(operations, input, signal),
     neighbors: (input: NeighborsInput, signal?: AbortSignal) =>
       graphOperation.neighbors.call(operations, input, signal),

@@ -76,6 +76,23 @@ const show = z.discriminatedUnion("status", [
     traversal: z.object({ total: count, hasMore: z.boolean(), nodes: node.array(), edges: edge.array() }).optional(),
   }),
 ]);
+const batch = z.object({
+  items: z
+    .discriminatedUnion("status", [
+      z.object({
+        id: string,
+        status: z.literal("found"),
+        node: node.extend({ key: resultValue, fields: jsonObject.optional() }),
+      }),
+      z.object({ id: string, status: z.literal("unknown"), node: z.null() }),
+      z.object({ status: z.literal("too_large"), node: z.null() }),
+    ])
+    .array(),
+  processed: count,
+  total: count,
+  hasMore: z.boolean(),
+  freshness,
+});
 const text = z.discriminatedUnion("status", [
   z.object({ status: z.literal("unknown"), evidence: evidence.optional(), freshness }),
   z.object({
@@ -149,4 +166,4 @@ const write = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("unknown") }),
 ]);
 
-export const results = { types, search, show, text, neighbors, impact, write };
+export const results = { types, search, show, batch, text, neighbors, impact, write };

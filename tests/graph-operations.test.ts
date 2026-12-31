@@ -1,4 +1,5 @@
 import {
+  graphBatchResult,
   graphOperation,
   graphOperationsClient,
   type ImpactInput,
@@ -543,8 +544,6 @@ void test("summary-only graph.show reads the canonical node without a graph snap
   }
 });
 
-type BatchPage = { items: { id: string; node: unknown }[]; processed: number; total: number; hasMore: boolean };
-
 const batchSeedIds = ["first", "second", "oversized"];
 const batchSeedChanges = batchSeedIds.map((id, index) => ({
   kind: "support",
@@ -563,33 +562,51 @@ void test("graph.batch_get preserves order and bounds UTF-8 response bytes acros
       const changes = batchSeedChanges;
       assert.deepEqual(await ops.invoke("graph.apply", { requestId: "batch-seed", changes }), { outcome: "committed" });
       const input = { ids: ["missing", ...batchSeedIds], fields: ["text"] };
-      const result = (await ops.invoke("graph.batch_get", input)) as BatchPage;
+      const client = graphOperationsClient(ops);
+      const result = await client.batch(input);
       assert.ok(Buffer.byteLength(JSON.stringify(result)) <= 64 * 1024);
       assert.equal(result.hasMore, true);
       assert.equal(result.processed, 2);
       assert.equal(result.total, 4);
       assert.deepEqual(
-        result.items.map(({ id }) => id),
+        result.items.map((item) => (item.status === "too_large" ? undefined : item.id)),
         ["missing", "first"],
       );
       assert.equal(result.items[0]?.node, null);
-      const next = (await ops.invoke("graph.batch_get", {
-        ...input,
-        ids: input.ids.slice(result.processed),
-      })) as typeof result;
+      const next = await client.batch({ ...input, ids: input.ids.slice(result.processed) });
       assert.equal(next.hasMore, true);
       assert.deepEqual(
-        next.items.map(({ id }) => id),
+        next.items.map((item) => (item.status === "too_large" ? undefined : item.id)),
         ["second"],
       );
-      const oversized = (await ops.invoke("graph.batch_get", { ...input, ids: ["oversized"] })) as typeof result;
+      const oversized = await client.batch({ ...input, ids: ["oversized"] });
       assert.equal(oversized.hasMore, false);
       assert.equal(oversized.processed, 1);
       assert.deepEqual(oversized.items, [{ status: "too_large", node: null }]);
-      await assert.rejects(
-        () => ops.invoke("graph.batch_get", { ids: Array<string>(101).fill("first") }),
-        /Invalid input/,
+      await assert.rejects(() => client.batch({ ids: Array<string>(101).fill("first") }), /Invalid input/);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("graph batch cards budget includes freshness metadata", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    const id = "boundary";
+    const fact = { kind: "node", value: { id, fields: { text: "x".repeat(65_330) } } };
+    await kernel.use(graphStorage, async (storage) => {
+      const scope = { graphId: "a", subject: "alice", revision: "1" };
+      const seeded = await storage.transaction(scope, new AbortController().signal, (tx) =>
+        tx.upsert([sup(`node:${id}`, fact, T0).value]),
       );
+      assert.equal(seeded.outcome, "committed");
+    });
+    await kernel.use(operations, async (ops) => {
+      const raw = await ops.invoke(graphOperation.batch.name, { ids: [id], fields: ["text"] });
+      assert.ok(Buffer.byteLength(JSON.stringify(raw)) <= 64 * 1024);
+      assert.deepEqual(graphBatchResult.parse(raw).items, [{ status: "too_large", node: null }]);
     });
   } finally {
     await kernel.stop();

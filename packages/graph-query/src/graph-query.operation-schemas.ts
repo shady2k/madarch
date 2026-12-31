@@ -1,3 +1,4 @@
+import { MAX_BATCH_ITEMS } from "@madarch/contract-graph/operations";
 import type { OperationSchema } from "@madarch/contract-operations";
 import { listFilterDefinitions, listQueryProps } from "@madarch/entity-runtime";
 import { jsonDictionary } from "@madarch/plugin-api";
@@ -57,7 +58,6 @@ export const searchSchema = {
   },
 } as const;
 
-export const MAX_BATCH_IDS = 100;
 const names = { type: "array", items: nonEmpty, maxItems: 100 } as const;
 
 export const neighborsSchema = {
@@ -78,8 +78,8 @@ export const batchSchema = {
   ...emptySchema,
   required: ["ids"],
   properties: {
-    ids: { ...names, minItems: 1, maxItems: MAX_BATCH_IDS },
-    fields: names,
+    ids: { ...names, minItems: 1, maxItems: MAX_BATCH_ITEMS },
+    fields: { ...names, maxItems: MAX_BATCH_ITEMS },
   },
 } as const;
 

@@ -1,3 +1,4 @@
+import type { BatchInput, BatchResult } from "@madarch/contract-graph/operations";
 import { adjacent, projectEdge, type Direction } from "./inspect.ts";
 import { findNode, record, summary, withoutEvidence, type Entry, type Snapshot } from "./snapshot.ts";
 
@@ -48,16 +49,11 @@ export function pathMatches(prefix: string | undefined, ...paths: Entry["fields"
   });
 }
 
-export interface BatchInput {
-  ids: string[];
-  fields?: string[];
-}
-
 const BYTE_BUDGET = 64 * 1024;
 const encoder = new TextEncoder();
 const byteSize = (value: object) => encoder.encode(JSON.stringify(value)).byteLength;
 
-function card(snapshot: Snapshot, id: string, fields: string[] | undefined) {
+function card(snapshot: Snapshot, id: string, fields: BatchInput["fields"]): BatchResult["items"][number] {
   const node = findNode(snapshot, id);
   if (!node) return { id, status: "unknown", node: null };
   const data = { ...withoutEvidence(record(node.fields.fields)), ...withoutEvidence(node.fields) };
@@ -72,10 +68,10 @@ function card(snapshot: Snapshot, id: string, fields: string[] | undefined) {
   };
 }
 
-export function batchGet(snapshot: Snapshot, input: BatchInput) {
-  const items = [];
+export function batchGet(snapshot: Snapshot, input: BatchInput, freshness: BatchResult["freshness"]): BatchResult {
+  const items: BatchResult["items"] = [];
   const total = input.ids.length;
-  let bytes = byteSize({ items: [], processed: total, total, hasMore: false });
+  let bytes = byteSize({ items: [], processed: total, total, hasMore: false, freshness });
   for (const id of input.ids) {
     const value = card(snapshot, id, input.fields);
     const separator = Number(items.length > 0);
@@ -89,5 +85,5 @@ export function batchGet(snapshot: Snapshot, input: BatchInput) {
     bytes += size;
     items.push(value);
   }
-  return { items, processed: items.length, total, hasMore: items.length < total };
+  return { items, processed: items.length, total, hasMore: items.length < total, freshness };
 }
