@@ -104,4 +104,4 @@ export function createEntityStatement(o: Options): Plugin {
   };
   return { ...plugin, setup: (ctx) => plugin.setup({ ...ctx, provide: (_t, v) => wrap(ctx, v) }) };
 }
-export { groundProposedStatement, prepareProposedStatement } from "./intake.ts";
+export { prepareProposedStatement } from "./intake.ts";

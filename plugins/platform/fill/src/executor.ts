@@ -5,6 +5,7 @@ import { fillRefKey, noteProblem as note, recordWriteOutcome, type WriteTracker 
 import type { KindCatalog } from "./plan.ts";
 export { makeTracker, noteProblem as note, type WriteTracker } from "@madarch/fill-plan";
 type Meta = {
+  key?: readonly string[];
   dag?: EntityDependencies;
   unscopedKey?: boolean;
   keyEdge?: { relationType: string; target?: string; optional?: boolean; requiredForFill?: boolean };
@@ -22,16 +23,12 @@ export type RunState = {
   runPrincipal?: RunPrincipal | undefined;
   usage?: ((usage: NonNullable<F.FillRunReport["usage"]>) => void) | undefined;
   scopedInvoke?: Operations["invoke"] | undefined;
-  ground?: (input: {
-    requestId: string;
-    text: string;
-    sourceId: string;
-    evidence: Readonly<Record<string, unknown>>;
-    validFrom: string;
-    fragmentField?: string;
-    fragmentId?: string;
-    fragmentDigest?: string;
-  }) => Promise<string>;
+  prepareStatement?: (
+    input: StatementFact,
+    label: string,
+    binding?: Binding,
+  ) => Promise<{ ref: string; writes: readonly Action[] }>;
+  planned?: Planned[];
 };
 const canBatch = (s: RunState, op: string) => {
   const name = `${op}-batch`;
@@ -59,43 +56,26 @@ const metaOf = (
   producerId: t.producer.id,
   fillMode: requiresAiProducer(t.producer) ? "agent" : "deterministic",
 });
-function normalizeFragmentText(raw: string): string {
-  return raw
-    .replace(/\r\n?/g, "\n")
-    .split("\n")
-    .map((line) => line.replace(/[ \t]+/g, " ").trim())
-    .join("\n")
-    .trim();
-}
-async function fragmentAnchorFor(
-  sc: Meta | undefined,
-  fields: Row,
-): Promise<{ fragmentField?: string; fragmentId?: string; fragmentDigest?: string }> {
-  const block = sc?.grounding?.blocks?.find((b) => {
-    const val = fields[b.field];
-    return b.kind === "field" && typeof val === "string" && val.trim().length > 0;
-  });
-  if (!block) return {};
-  const text = normalizeFragmentText(fields[block.field] as string);
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  const digest = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return { fragmentField: block.field, fragmentId: block.field, fragmentDigest: digest };
-}
-async function groundIntent(
-  s: RunState,
-  t: WriteTracker,
-  item: F.FillEntityIntent | F.FillRelationIntent,
-  anchor?: { fragmentField?: string; fragmentId?: string; fragmentDigest?: string },
-) {
-  if (!s.ground) return undefined;
+type Binding = { target: string; field: string; id: string };
+type StatementFact = { requestId: string; text: string; sourceId: string; evidence: Row; validFrom: string };
+type Action = { type: string; action: string; input: Row; label?: string; binding?: Binding; fragments?: unknown };
+type Planned = { action: Action; row?: Pending };
+async function groundIntent(s: RunState, t: WriteTracker, item: F.FillIntent, binding?: Binding) {
+  if (!s.prepareStatement || !s.planned) return undefined;
   const {
     evidence: { sourceId, ...evidence },
     validFrom,
     ...fact
   } = item;
   if (!sourceId) throw new Error("Missing source locator");
-  const requestId = `${t.reqPrefix}:statement:${String(t.seq++)}`;
-  return s.ground({ requestId, text: JSON.stringify(fact), sourceId, evidence, validFrom, ...anchor });
+  const label = `proof-${String(t.seq++)}`;
+  const proposal = await s.prepareStatement(
+    { requestId: `${t.reqPrefix}:${label}`, text: JSON.stringify(fact), sourceId, evidence, validFrom },
+    label,
+    binding,
+  );
+  s.planned.push(...proposal.writes.map((action) => ({ action })));
+  return proposal.ref;
 }
 const invOpt = (s: RunState, op: string, i: Row) =>
   s.ops.invoke(op, i, s.signal).catch((e: unknown) => {
@@ -171,6 +151,17 @@ const ownerField = (oid: string | undefined, statementId: string | undefined, ev
   oid ? { ownerId: oid, ownerEvidence: statementId ?? evidence } : {};
 const canLinkStatement = (tgt: { pfx: string; sc: Meta }, statementId: string | undefined): statementId is string =>
   Boolean(statementId && tgt.pfx !== "statement" && tgt.sc.relations?.out?.includes("has-statement"));
+function isGroundedField(fields: Row, block: { field: string; kind: string }) {
+  const value = fields[block.field];
+  return block.kind === "field" && typeof value === "string" && value.trim().length > 0;
+}
+function groundEntity(s: RunState, t: WriteTracker, item: F.FillEntityIntent, sc: Meta, label: string) {
+  const field = sc.grounding?.blocks?.find((block) => isGroundedField(item.fields, block))?.field;
+  if (!field || !sc.relations?.out?.includes("has-statement")) {
+    throw new Error(`No grounded field supplied for ${item.entityKind}`);
+  }
+  return groundIntent(s, t, item, { target: label, field, id: field });
+}
 async function prepareEntity(s: RunState, t: WriteTracker, item: F.FillEntityIntent) {
   const tgt = await entityTarget(s, t, item.entityKind, item.evidence);
   if (!tgt) return;
@@ -184,11 +175,23 @@ async function prepareEntity(s: RunState, t: WriteTracker, item: F.FillEntityInt
     note(t, `Unresolved required relations for ${item.entityKind}`, `parents:${item.entityKind}`, locOf(item.evidence));
     return;
   }
-  const statementId = await groundIntent(s, t, item, await fragmentAnchorFor(tgt.sc, item.fields));
+  return entityRow(s, t, item, tgt, oid, required);
+}
+async function entityRow(
+  s: RunState,
+  t: WriteTracker,
+  item: F.FillEntityIntent,
+  tgt: { pfx: string; sc: Meta },
+  oid: string | undefined,
+  required: Record<string, readonly string[]>,
+) {
+  const label = s.planned ? `entity-${String(t.seq++)}` : undefined;
+  const statementId = label ? await groundEntity(s, t, item, tgt.sc, label) : undefined;
   const meta = metaOf(t, item, statementId);
   const relations = Object.keys(required).length ? { requiredRelations: required } : {};
   return {
     op: `${tgt.pfx}.upsert`,
+    ...(label && { label }),
     ref: item.ref,
     kind: item.entityKind,
     body: { ...item.fields, ...ownerField(oid, statementId, item.evidence), ...relations, ...meta },
@@ -232,6 +235,7 @@ async function prepareRelation(s: RunState, t: WriteTracker, item: F.FillRelatio
 }
 
 type Pending = {
+  label?: string;
   op: string;
   body: Row;
   ref?: string;
@@ -339,7 +343,82 @@ async function flushGroup(
     await write(s, t, op, items, { ...progress }, links);
   }
 }
+const entityOf = (result: unknown) => (isRec(result) && isRec(result.entity) ? result.entity : undefined);
+async function existingEntity(s: RunState, type: string, body: Row, keys: readonly string[]) {
+  const ownerId = typeof body.ownerId === "string" ? body.ownerId : undefined;
+  if (!keys.length || !keys.every((key) => body[key] !== undefined)) return;
+  if (ownerId?.startsWith("@local:")) return;
+  const lookup = Object.fromEntries(keys.map((key) => [key, body[key]]));
+  const result = await invOpt(s, `${type}.resolve`, { ...lookup, ...(ownerId && { ownerId }) });
+  return entityOf(result);
+}
+async function fieldFragments(s: RunState, id: string, field: string) {
+  const result = await s.ops.invoke("graph.text", { id, field }, s.signal);
+  if (!isRec(result) || !Array.isArray(result.fragments))
+    throw new Error(`Cannot read fragment preconditions for ${field}`);
+  return (result.fragments as unknown[]).filter(isRec).map(({ field, id, digest }) => ({ field, id, digest }));
+}
+const CREATE_ONLY_FIELDS = new Set(["ownerId", "ownerEvidence", "requiredRelations"]);
+async function planEntity(s: RunState, type: string, row: Pending, label: string): Promise<Action> {
+  const sc = await loadSchema(s, type);
+  const keys = sc?.key ?? [];
+  const entity = await existingEntity(s, type, row.body, keys);
+  if (typeof entity?.id !== "string") return { type, action: "create", label, input: row.body };
+  const patch = Object.fromEntries(
+    Object.entries(row.body).filter(([key]) => !keys.includes(key) && !CREATE_ONLY_FIELDS.has(key)),
+  );
+  const fields = (sc?.grounding?.blocks ?? []).filter(
+    ({ kind, field }) => kind === "field" && Object.hasOwn(patch, field),
+  );
+  const fragments = (await Promise.all(fields.map(({ field }) => fieldFragments(s, String(entity.id), field)))).flat();
+  return { type, action: "update", label, input: { id: entity.id, expectedVersion: entity.version, patch }, fragments };
+}
+async function planRows(s: RunState, rows: Pending[], planned: Planned[]) {
+  for (const row of rows) {
+    const [type, ...suffix] = row.op.split(".");
+    if (!type) throw new Error("Missing entity write type");
+    const action = row.label
+      ? await planEntity(s, type, row, row.label)
+      : { type, action: suffix.join("."), input: row.body };
+    planned.push({ action, row });
+    if (!row.label) continue;
+    const ref = `@local:${row.label}:${type}`;
+    recordCommittedEntity(s, row, ref);
+    const link = makeStatementLink(row, ref);
+    if (link) planned.push({ action: { type, action: "relation.link", input: link.body } });
+  }
+}
+function committedResults(output: unknown, size: number): unknown[] | undefined {
+  if (!isRec(output) || output.outcome !== "committed" || !Array.isArray(output.results)) return;
+  return output.results.length === size ? output.results : undefined;
+}
+function rejectedWrite(t: WriteTracker, output: unknown): never {
+  const data = isRec(output) ? output : {};
+  if (data.outcome !== "rolled_back") recordWriteOutcome(t, "unknown", undefined);
+  throw new Error(`AI fill write not committed: ${JSON.stringify(data.problems ?? data.outcome ?? null)}`);
+}
+export async function commitPlans(s: RunState, t: WriteTracker, planned: Planned[]) {
+  if (!planned.length) return;
+  s.signal.throwIfAborted();
+  const output = await s.ops.invoke(
+    "graph.write",
+    { key: t.reqPrefix, writes: planned.map(({ action }) => action) },
+    s.signal,
+  );
+  const results = committedResults(output, planned.length) ?? rejectedWrite(t, output);
+  for (const [index, { row }] of planned.entries()) {
+    if (!row) continue;
+    const result = results[index];
+    if (!isRec(result) || typeof result.id !== "string") throw new Error("Missing AI fill result identity");
+    count(s, t, row, {
+      outcome: "committed",
+      value: { entity: { id: result.id }, unchanged: result.status === "unchanged" },
+    });
+  }
+}
+
 async function flush(s: RunState, t: WriteTracker, rows: Pending[], progress: Progress) {
+  if (s.planned) return planRows(s, rows, s.planned);
   const statementLinks: Pending[] = [];
   for (const [op, group] of groupByOp(rows)) await flushGroup(s, t, op, group, progress, statementLinks);
   if (statementLinks.length && !s.signal.aborted && !t.stopped) {

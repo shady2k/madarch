@@ -18,7 +18,16 @@ import { createFillService } from "../plugins/platform/fill/src/orchestrator.ts"
 
 const NOW = () => "2026-12-28T00:00:00.000Z";
 
-function makeOps(schemas: Record<string, { keyEdge?: { target: string; relationType: string; optional: boolean } }>) {
+function makeOps(
+  schemas: Record<
+    string,
+    {
+      keyEdge?: { target: string; relationType: string; optional: boolean };
+      grounding?: { blocks: { field: string; kind: string }[] };
+      relations?: { out: string[] };
+    }
+  >,
+) {
   const kinds = Object.keys(schemas);
   const upserted: Array<{ kind: string; id: string }> = [];
   const appliedFacts: Array<{ id: string; fact: unknown }> = [];
@@ -648,9 +657,9 @@ void test("full-wave batch at >=80% context preserves all valid intents and save
   assert.deepEqual(persisted.remainingKinds, []);
 });
 
-void test("AI wave uses atomic transaction and ground writer when configured", async () => {
-  const { ops, upserted, opsList } = makeOps({
-    "kind.owner": {},
+void test("AI wave submits one graph.write batch when configured", async () => {
+  const { ops, opsList } = makeOps({
+    "kind.owner": { grounding: { blocks: [{ field: "name", kind: "field" }] }, relations: { out: ["has-statement"] } },
   });
   let atomicCalls = 0;
   let groundCalls = 0;
@@ -713,16 +722,20 @@ void test("AI wave uses atomic transaction and ground writer when configured", a
     lifecycle: new AbortController().signal,
     readTools: [],
     now: NOW,
-    atomic: async (_scope, _sig, work) => {
-      atomicCalls += 1;
-      await work();
-      return { outcome: "committed" };
-    },
-    ground: async () => {
+    prepareStatement: (_fact, label) => {
       groundCalls += 1;
-      return "stmt-1";
+      return Promise.resolve({ ref: `@local:${label}:statement`, writes: [] });
     },
   });
+  const invoke: Operations["invoke"] = (name, input, signal) => {
+    if (name !== "graph.write") return ops.invoke(name, input, signal);
+    atomicCalls += 1;
+    const { writes } = input as { writes: unknown[] };
+    return Promise.resolve({
+      outcome: "committed",
+      results: writes.map(() => ({ id: "entity-1", status: "created" })),
+    });
+  };
   const rep = await svc.runWithPrincipal(
     {
       scope: { graphId: "ws-1", subject: "u-1", revision: "1" },
@@ -733,12 +746,12 @@ void test("AI wave uses atomic transaction and ground writer when configured", a
     },
     new AbortController().signal,
     makeRunPrincipal(opsList),
-    ops.invoke.bind(ops),
+    invoke,
   );
   assert.equal(rep.status, "completed");
   assert.equal(atomicCalls, 1, "AI wave must commit through atomic transaction");
   assert.equal(groundCalls, 1, "AI wave must ground evidence statements");
-  assert.equal(upserted.length, 1);
+  assert.equal(rep.nodesWritten, 1);
 });
 
 void test("live usage event at >=70% warns and >=80% aborts session cleanly, saves handoff, and resumes in session 2", async () => {

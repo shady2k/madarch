@@ -1,3 +1,4 @@
+import { entityReferencePolicy } from "../apps/madarch/src/entities.ts";
 import { resolveScope as resolveGraphScope, runDeterministic } from "../apps/madarch/src/graph-wiring.ts";
 import {
   aiFor,
@@ -42,6 +43,7 @@ import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/i
 import { createEntityRepository, entityRepository, repositoryKind } from "../plugins/entity/repository/src/index.ts";
 import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
 import { createEntityService, entityService } from "../plugins/entity/service/src/index.ts";
+import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
 import { createEntitySymbol, entitySymbol, symbolKind } from "../plugins/entity/symbol/src/index.ts";
 import { createEntityTable, entityTable, tableKind } from "../plugins/entity/table/src/index.ts";
@@ -100,6 +102,7 @@ const act = [
   ["requirement", entityRequirement, createEntityRequirement],
   ["use-case", entityUseCase, createEntityUseCase],
   ["service", entityService, createEntityService],
+  ["software-system", entitySoftwareSystem, createEntitySoftwareSystem],
   ["component", entityComponent, createEntityComponent],
 ] as const;
 export const AGENT_PREFIXES: readonly string[] = act.map(([p]) => p);
@@ -172,6 +175,7 @@ function makeHost(opts?: { readonly permissions?: readonly string[]; readonly ha
     permissions: opts?.permissions ?? [
       "ai.use",
       "graph.read",
+      "graph.write",
       "fill.read",
       "fill.write",
       "workspace.read",
@@ -193,7 +197,7 @@ function makeHost(opts?: { readonly permissions?: readonly string[]; readonly ha
   };
 }
 type KOpts = {
-  readonly ground?: NonNullable<Parameters<typeof createFill>[0]>["ground"];
+  readonly ground?: NonNullable<Parameters<typeof createFill>[0]>["prepareStatement"];
   readonly permissions?: readonly string[];
   readonly policy?: AiPolicy;
   readonly workspaceStateFile?: string;
@@ -215,7 +219,7 @@ const makeWs = (file?: string) => {
 const fillPlugins = (
   lang?: (ws: string) => string | undefined,
   wrapAgent?: (plugin: Plugin) => Plugin,
-  ground?: NonNullable<Parameters<typeof createFill>[0]>["ground"],
+  ground?: NonNullable<Parameters<typeof createFill>[0]>["prepareStatement"],
 ) => [
   createFillRepo({ kinds: RK, relations: REPO_RELATIONS }),
   createFillMarkdown({
@@ -233,7 +237,7 @@ const fillPlugins = (
     readTools: progressiveReadToolSchemas(),
     now: NOW,
     ...(lang ? { resolveContentLanguage: lang } : {}),
-    ...(ground ? { ground, runDeterministic } : {}),
+    ...(ground ? { prepareStatement: ground, runDeterministic } : {}),
   }),
 ];
 const wrapSvc = (p: string, pl: Plugin, fn?: (plugin: Plugin) => Plugin) => (p === "service" && fn ? fn(pl) : pl);
@@ -269,7 +273,7 @@ export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     plugins: [
       createMemoryGraphStorage(),
-      createGraph(),
+      createGraph(undefined, settings.ground ? entityReferencePolicy : undefined),
       gOps,
       ...ws.plugins,
       ...entityPlugins,

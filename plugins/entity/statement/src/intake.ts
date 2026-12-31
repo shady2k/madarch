@@ -1,6 +1,3 @@
-import type { Operations } from "@madarch/contract-operations";
-import { object } from "./sources.ts";
-
 type Intake = {
   requestId: string;
   language: string;
@@ -77,37 +74,4 @@ export async function prepareProposedStatement(input: Intake, label: string, bin
     ] as const,
     fragment: { fragmentField, fragmentId, fragmentDigest },
   };
-}
-
-function committed(value: unknown) {
-  if (!object(value) || value["outcome"] !== "committed") throw new Error("Evidence write rejected");
-  return value["value"];
-}
-
-export async function groundProposedStatement(invoke: Operations["invoke"], input: Intake, signal: AbortSignal) {
-  const {
-    writes: [statement, source],
-    fragment,
-  } = await prepareProposedStatement(input, "statement");
-  const anchor = fragment.fragmentField
-    ? {
-        fragmentField: fragment.fragmentField,
-        fragmentId: fragment.fragmentId,
-        ...(fragment.fragmentDigest ? { fragmentDigest: fragment.fragmentDigest } : {}),
-      }
-    : {};
-  const value = committed(
-    await invoke("statement.upsert", { ...statement.input, ...anchor, requestId: input.requestId }, signal),
-  );
-  const entity = object(value) && value["entity"];
-  const id = object(entity) && entity["id"];
-  if (typeof id !== "string") throw new Error("Statement write did not return an ID");
-  committed(
-    await invoke(
-      "statement.relation.link",
-      { ...source.input, fromId: id, requestId: `${input.requestId}:source` },
-      signal,
-    ),
-  );
-  return id;
 }

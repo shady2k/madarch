@@ -1,12 +1,7 @@
 import { platformEvents } from "@madarch/contract-queue";
 import { AiError, aiFor, type Ai, type AiTool } from "@madarch/contract-ai";
 import { fill, type FillProducer, type FillSource } from "@madarch/contract-fill";
-import {
-  operationRegistry,
-  operationWriteTransaction,
-  operations,
-  type OperationRegistry,
-} from "@madarch/contract-operations";
+import { operationRegistry, operations, type OperationRegistry } from "@madarch/contract-operations";
 import { gitSource, worktreeSource, type SourceSnapshot } from "@madarch/contract-source";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { buildFillProvider } from "./operations.ts";
@@ -31,7 +26,7 @@ const fillChanged = {
 type Opts = {
   live?: boolean;
   onProgress?: (runId: string, event: import("@madarch/contract-fill").FillPlanEvent) => Promise<void>;
-  ground?: NonNullable<Parameters<typeof createFillService>[0]["ground"]>;
+  prepareStatement?: NonNullable<Parameters<typeof createFillService>[0]["prepareStatement"]>;
   sourceRoot?: string;
   connections?: ConnectionOptions;
   readTools?: readonly AiTool[];
@@ -105,7 +100,6 @@ export function createFill(o: Opts = {}): Plugin {
   if (o.connections) requires.push(worktreeSource);
   const optional: ServiceToken<unknown>[] = [...toks];
   if (ag) optional.push(ag, AGENT_AI);
-  optional.push(...writeRequirements(o.ground));
   optional.push(...liveRequirements(o.live));
   const setup: Plugin["setup"] = (ctx) => {
     setupFill(o, ctx);
@@ -128,13 +122,6 @@ export function createFill(o: Opts = {}): Plugin {
   };
 }
 
-const writeRequirements = (ground: Opts["ground"]) => (ground ? [operationWriteTransaction] : []);
-function writer(o: Opts, ctx: PluginContext) {
-  if (!o.ground) return {};
-  const transaction = ctx.get(operationWriteTransaction);
-  if (!transaction) throw new Error("Missing operation write transaction");
-  return { atomic: transaction.run.bind(transaction), ground: o.ground };
-}
 const liveRequirements = (live?: boolean) => (live ? [platformEvents] : []);
 const lazyAi = (ctx: PluginContext): Ai =>
   Object.freeze<Ai>({
@@ -174,7 +161,7 @@ function setupFill(o: Opts, ctx: PluginContext) {
           )
       : undefined,
     ops,
-    ...writer(o, ctx),
+    prepareStatement: o.prepareStatement,
     producers,
     lifecycle: ac.signal,
     now,
