@@ -1,3 +1,4 @@
+import { prepareProposedStatement } from "../plugins/entity/statement/src/intake.ts";
 import { test } from "node:test";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
@@ -783,35 +784,21 @@ const quote = {
   label: "quote",
   input: { text: "I saw it", author: "Reporter", context: "Interview" },
 };
-const proof = {
-  type: "statement",
-  action: "create",
-  label: "proof",
-  binding: { target: "card", field: "statement", id: "statement" },
-  input: {
-    name: "pilot-proof",
-    page: "requirements",
-    order: 0,
+const grounding = await prepareProposedStatement(
+  {
+    requestId: "pilot-proof",
     text,
     language: "en",
     author: "agent",
-    authorKind: "agent",
-    availability: "available",
-    support: "unverified",
-    acceptance: "proposed",
-    freshness: "fresh",
+    sourceId: "@local:quote:quote",
+    evidence: {},
+    validFrom: "2026-12-31T00:00:00.000Z",
   },
-};
-const ground = {
-  type: "statement",
-  action: "relation.link",
-  input: {
-    fromId: "@local:proof:statement",
-    toId: "@local:quote:quote",
-    relationType: "grounded-in",
-    evidence: "quote",
-  },
-};
+  "proof",
+  { target: "card", field: "statement", id: "statement" },
+);
+const [proof, groundSource] = grounding.writes;
+const ground = { ...groundSource, input: { ...groundSource.input, evidence: "quote" } };
 const link = {
   type: "requirement",
   action: "relation.link",
