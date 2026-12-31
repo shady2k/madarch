@@ -25,10 +25,13 @@ function selectedLines(input: object) {
   return excerptRange(input);
 }
 function excerptRange(input: object) {
-  return excerptLines(
-    "lineStart" in input ? input.lineStart : undefined,
-    "lineEnd" in input ? input.lineEnd : undefined,
-  );
+  const start = "lineStart" in input ? input.lineStart : undefined;
+  const end = "lineEnd" in input ? input.lineEnd : undefined;
+  if ([start, end].every((value) => value === undefined)) return undefined;
+  const first = start ?? 1;
+  const last = end ?? start;
+  if (typeof first !== "number" || typeof last !== "number") throw new Error("Invalid line range");
+  return requiredRange(first, last);
 }
 export function validExcerptPath(path: string): boolean {
   return (
@@ -39,11 +42,7 @@ export function validExcerptPath(path: string): boolean {
 }
 const lineNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-function excerptLines(start: unknown, end: unknown) {
-  if (start === undefined && end === undefined) return undefined;
-  const first = start ?? 1;
-  const last = end ?? start;
-  if (typeof first !== "number" || typeof last !== "number") throw new Error("Invalid line range");
+function requiredRange(first: number, last: number) {
   const range = sourceLineRange(first, last);
   if (!range) throw new Error("Invalid line range");
   return range;
