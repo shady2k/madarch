@@ -27,7 +27,25 @@ function isJsonParse(node: ts.Node, checker: ts.TypeChecker): boolean {
   return Boolean(declarations?.length && declarations.every((d) => d.getSourceFile().hasNoDefaultLib));
 }
 
-function jsonParseName(node: ts.Node): ts.Identifier | undefined {
+function isRawInput(node: ts.Node, checker: ts.TypeChecker): boolean {
+  const input = unwrap(node);
+  if (!ts.isAwaitExpression(input)) return isJsonParse(input, checker);
+  const call = unwrap(input.expression);
+  if (!ts.isCallExpression(call) || ts.isCallChain(call) || !ts.isPropertyAccessExpression(call.expression))
+    return false;
+  const method = call.expression.name;
+  if (method.text !== "json") return false;
+  return Boolean(checker.getSymbolAtLocation(method)?.declarations?.some(isHttpBodyMethod));
+}
+
+function isHttpBodyMethod(declaration: ts.Declaration): boolean {
+  const parent = declaration.parent;
+  if (!ts.isInterfaceDeclaration(parent)) return false;
+  const file = declaration.getSourceFile();
+  return parent.name.text === "Body" && (file.hasNoDefaultLib || file.fileName.includes("/undici-types/"));
+}
+
+function jsonParseName(node: ts.Node): ts.MemberName | undefined {
   if (!ts.isCallExpression(node) || ts.isCallChain(node) || !ts.isPropertyAccessExpression(node.expression)) {
     return undefined;
   }
@@ -44,24 +62,35 @@ function isZodSchema(node: ts.Node, checker: ts.TypeChecker): boolean {
   return Boolean(
     declaredByZod &&
     outputs?.length &&
-    outputs.every((signature) => !hasUnsafeType(checker.getReturnTypeOfSignature(signature))),
+    outputs.every((signature) => !hasUnsafeType(checker.getReturnTypeOfSignature(signature), checker, node)),
   );
 }
 
-function hasUnsafeType(type: ts.Type): boolean {
+function hasUnsafeType(type: ts.Type, checker: ts.TypeChecker, node: ts.Node, seen = new Set<ts.Type>()): boolean {
+  if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return true;
+  if (seen.has(type)) return false;
+  seen.add(type);
+  const unsafe = (child: ts.Type): boolean => hasUnsafeType(child, checker, node, seen);
+  if (type.isUnionOrIntersection()) return type.types.some(unsafe);
+  if (!(type.flags & ts.TypeFlags.Object)) return false;
   return (
-    Boolean(type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) ||
-    (type.isUnionOrIntersection() && type.types.some(hasUnsafeType))
+    checker.getIndexInfosOfType(type).some((index) => unsafe(index.type)) ||
+    type.getProperties().some((property) => unsafe(checker.getTypeOfSymbolAtLocation(property, node)))
   );
 }
 
 function consumesWithSchema(node: ts.Node, checker: ts.TypeChecker): boolean {
   const call = node.parent;
-  if (!ts.isCallExpression(call) || call.arguments[0] !== node || !ts.isPropertyAccessExpression(call.expression)) {
+  if (
+    !ts.isCallExpression(call) ||
+    ts.isCallChain(call) ||
+    call.arguments[0] !== node ||
+    !ts.isPropertyAccessExpression(call.expression)
+  ) {
     return false;
   }
   const { expression, name } = call.expression;
-  return name.text === "parse" && isZodSchema(expression, checker);
+  return (name.text === "parse" || name.text === "safeParse") && isZodSchema(expression, checker);
 }
 
 function isValidatedInput(node: ts.TypeNode, checker: ts.TypeChecker): boolean {
@@ -70,14 +99,14 @@ function isValidatedInput(node: ts.TypeNode, checker: ts.TypeChecker): boolean {
   if (isAssertion(parent)) {
     let raw: ts.Node = parent;
     while (ts.isParenthesizedExpression(raw.parent)) raw = raw.parent;
-    return isJsonParse(unwrap(parent.expression), checker) && consumesWithSchema(raw, checker);
+    return isRawInput(parent.expression, checker) && consumesWithSchema(raw, checker);
   }
   return ts.isVariableDeclaration(parent) && isImmediatelyReturned(parent, checker);
 }
 
 function isImmediatelyReturned(decl: ts.VariableDeclaration, checker: ts.TypeChecker): boolean {
   const { name, initializer } = decl;
-  if (!initializer || !ts.isIdentifier(name) || !isJsonParse(unwrap(initializer), checker)) return false;
+  if (!initializer || !ts.isIdentifier(name) || !isRawInput(initializer, checker)) return false;
   const arg = immediatelyReturnedArgument(decl);
   return Boolean(
     arg &&
