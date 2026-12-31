@@ -59,10 +59,7 @@ void test("graph.show caps edge results and previews nested text while graph.tex
   assert.equal(page.status, "found");
   assert.ok("text" in page);
   assert.equal(page.text, text.split("\n").slice(0, 100).join("\n"));
-  const { edges, edgesTotal, edgesHasMore, backlinks, backlinksTotal, backlinksHasMore } = result as Record<
-    string,
-    unknown
-  >;
+  const { edges, edgesTotal, edgesHasMore, backlinks, backlinksTotal, backlinksHasMore } = result;
   assert.equal(edgesTotal, 70);
   assert.equal(edgesHasMore, true);
   assert.deepEqual(backlinks, []);
