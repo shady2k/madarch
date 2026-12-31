@@ -291,6 +291,27 @@ export const eventsTraceOperation = defineOperation<z.infer<typeof eventsTraceIn
   (raw) => eventsTraceResult.parse(raw),
 );
 
+export const eventsCatalogInput = z.strictObject({});
+const eventCatalogLocale = z.object({ title: z.string(), description: z.string().optional() });
+export const eventsCatalogResult = z.object({
+  items: z
+    .object({
+      topic: readId,
+      owner: readId,
+      locales: z.record(readId, eventCatalogLocale),
+      description: z.string().optional(),
+      triggerable: z.boolean(),
+      eventVersion: z.string().optional(),
+      payloadSchema: graphValue.optional(),
+    })
+    .catchall(graphValue.optional())
+    .array(),
+});
+export const eventsCatalogOperation = defineOperation<Record<string, never>, z.infer<typeof eventsCatalogResult>>(
+  "events.catalog",
+  (raw) => eventsCatalogResult.parse(raw),
+);
+
 export const graphOperation = Object.freeze({
   schema: defineOperation<Record<string, never>, GraphObservation>("graph.schema", (raw) =>
     graphObservation.parse(raw),
