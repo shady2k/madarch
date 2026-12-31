@@ -28,11 +28,10 @@ async function save(store: A.AutomationStore, rule: A.AutomationRule, expected: 
   if (!(await store.saveRule(rule, expected, signal))) throw new Error("Automation rule changed");
   return { outcome: "committed" as const, value: rule };
 }
-function validateUpdate(raw: unknown): boolean {
-  const rule = raw as Record<string, unknown>;
-  if (!("name" in rule) && typeof rule.enabled === "boolean") return true;
-  return validateRule(raw);
-}
+const validateUpdate: NonNullable<O.OperationSpec["validate"]> = (raw) => {
+  const update = parseUpdate(raw);
+  return !("name" in update) || validateRule(update);
+};
 function updateRule(
   store: A.AutomationStore,
   resolvePermissions: ResolvePermissions,

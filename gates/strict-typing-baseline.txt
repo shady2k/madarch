@@ -2138,8 +2138,6 @@ plugins/platform/automation-operations/src/rule-input.ts	strict-typing/unknown	b
 plugins/platform/automation-operations/src/rule-input.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/automation-operations/src/rule-input.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/automation-operations/src/rule-input.ts	strict-typing/unknown	d2ec9e3681d6a89fa30abdd6
-plugins/platform/automation-operations/src/write-operations.ts	strict-typing/unknown	058c238032851afcc2480213
-plugins/platform/automation-operations/src/write-operations.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/platform/automation/src/triggers.ts	strict-typing/unknown	7a6f86a4dc5e1a4460be4246
 plugins/platform/automation/src/triggers.ts	strict-typing/unknown	7a6f86a4dc5e1a4460be4246
 plugins/platform/automation/src/triggers.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
