@@ -1,3 +1,4 @@
+import { GRAPH_READ_MAX_IDS, GRAPH_READ_MAX_REQUEST_LIMIT } from "@madarch/contract-graph/operations";
 import { MAX_JSON_DEPTH, jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
 
 const payloadDepth = MAX_JSON_DEPTH - 4;
@@ -50,10 +51,10 @@ export const readSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
-    ids: { type: "array", items: nonEmpty, maxItems: 200 },
+    ids: { type: "array", items: nonEmpty, maxItems: GRAPH_READ_MAX_IDS },
     idPrefix: nonEmpty,
     cursor: nonEmpty,
-    limit: { type: "integer", minimum: 1, maximum: 1000 },
+    limit: { type: "integer", minimum: 1, maximum: GRAPH_READ_MAX_REQUEST_LIMIT },
     asOf: { type: "string", minLength: 1 },
   },
 } as const;
