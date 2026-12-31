@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AutomationRun } from "../../packages/contracts/automation/src/index.ts";
+import { graphRow } from "../../packages/contracts/graph/src/graph-values.ts";
+import { eventsListOperation } from "../../packages/contracts/graph/src/operations.ts";
 import { operations, type Operations } from "../../packages/contracts/operations/src/index.ts";
 import { queue, type Queue } from "../../packages/contracts/queue/src/index.ts";
 import { seedDoc, withRoot } from "../ai-acp-accept-fx.ts";
@@ -35,30 +37,37 @@ async function queueFill(ops: Operations) {
 }
 
 async function verifyManualAudit(ops: Operations, run: AutomationRun) {
-  type AuditView = {
-    actor: { id: string; name: string };
-    via: string;
-    causedBy?: { eventId: string };
-    effectivePrincipal?: unknown;
-  };
-  type Entry = { id: string; summary: string; audit?: AuditView };
-  const list = async (query: object) => (await ops.invoke("events.list", query)) as { items: Entry[] };
   const {
     items: [queued],
-  } = await list({ topic: "automation.queued", entityId: run.runId });
-  assert.ok(queued?.audit);
-  assert.equal(queued.audit.actor.name, "Fill");
-  assert.equal(queued.audit.via, "automation:manual");
-  assert.equal(queued.audit.effectivePrincipal, undefined);
-  const id = queued.audit.causedBy?.eventId;
-  assert.ok(id);
+  } = await eventsListOperation.call(ops, { topic: "automation.queued", entityId: run.runId });
+  const audit = graphRow.parse(queued?.audit);
+  assert.equal(graphRow.parse(audit.actor).name, "Fill");
+  assert.equal(audit.via, "automation:manual");
+  assert.equal(audit.effectivePrincipal, undefined);
+  const id = graphRow.parse(audit.causedBy).eventId;
+  assert.ok(typeof id === "string" && id.length > 0);
   const {
     items: [root],
-  } = await list({ id });
-  assert.ok(root?.audit);
-  assert.equal(root.audit.actor.id, "pg-auto-actor");
-  assert.equal(root.audit.via, "web");
+  } = await eventsListOperation.call(ops, { id });
+  const rootAudit = graphRow.parse(root?.audit);
+  assert.equal(graphRow.parse(rootAudit.actor).id, "pg-auto-actor");
+  assert.equal(rootAudit.via, "web");
 }
+
+void test("PostgreSQL links a queued manual automation to its initiating actor", { timeout: 15000 }, () =>
+  withRoot(async () => {
+    const { k } = prodKernel(crypto.randomUUID(), () => "");
+    try {
+      await k.start();
+      await k.use(operations, async (ops) => {
+        const run = await queueFill(ops.forWeb?.() ?? ops);
+        await verifyManualAudit(ops, run);
+      });
+    } finally {
+      await k.stop();
+    }
+  }),
+);
 
 function queueUnrelatedEvents(broker: Queue) {
   const workspaceId = crypto.randomUUID();
@@ -95,10 +104,8 @@ void test(
             report?: { status?: string };
           };
           assert.equal(status.report?.status, "completed");
-          const { items } = (await ops.invoke("events.list", { topic: "operation.receipt" })) as {
-            items: Array<{ payload: Record<string, unknown> }>;
-          };
-          const writes = items.filter(({ payload }) => payload.runId === run.runId).map(({ payload }) => payload);
+          const { items } = await eventsListOperation.call(ops, { topic: "operation.receipt" });
+          const writes = items.map(({ payload }) => graphRow.parse(payload)).filter(({ runId }) => runId === run.runId);
           assert.ok(writes.some((item) => item.operation === "fill.run" && item.automationId === run.ruleId));
           assert.ok(writes.some((item) => item.operation === "service.upsert-batch" && item.outcome === "committed"));
         });
