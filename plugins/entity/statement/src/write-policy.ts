@@ -140,8 +140,7 @@ async function checkFragmentRefsAccess(a: Access, fields: Data) {
   }
 }
 
-export const guardStatementWrite = (op: OperationSpec) => async (a: Access, i: Data) => {
-  const upd = op.name === "statement.update";
+export const guardStatementWrite = (op: OperationSpec, upd: boolean) => async (a: Access, i: Data) => {
   const fields = upd ? record(i["patch"]) : i;
   validateFields(a, fields, upd ? i["expectedVersion"] : undefined);
   await checkFragmentRefsAccess(a, fields);

@@ -445,6 +445,18 @@ const collection = (s: S.EntitySchema) => ({
   detail: { ...top, operation: `${s.prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
 });
 type Queries = Readonly<Record<string, EntityQuery>>;
+type RecordAction = "get" | "create" | "upsert" | "update";
+export type EntityOperationSpec = OperationSpec & { readonly recordAction?: RecordAction };
+const recordOp = (
+  rt: G.Runtime,
+  s: Owner,
+  action: RecordAction,
+  inputSchema: OperationSpec["inputSchema"],
+  fn: Direct,
+): EntityOperationSpec => ({
+  ...op(rt, s, action, action === "get" ? "read" : "write", inputSchema, fn),
+  recordAction: action,
+});
 export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true, batching = true) {
   const inputs = entityInputs(s);
   const relations = relationInputs(s);
@@ -460,15 +472,15 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
       entitySchema: () => ({ ...entitySchema(), collection: collection(s) }),
     },
     op(rt, s, "resolve", "read", inputs.resolve, (i, a) => resolve(rt, s, i, a)),
-    op(rt, s, "get", "read", inputs.get, (i, a, c) => get(rt, s, a, c, S.string(i["id"]))),
+    recordOp(rt, s, "get", inputs.get, (i, a, c) => get(rt, s, a, c, S.string(i["id"]))),
     {
       ...op(rt, s, "list", "read", inputs.list, (i, a, c) => listPaged(rt, s, i, a, c)),
       collection: collection(s),
     },
     full(rt, s, "search", inputs.search, (i, sn) => list(sn, s, i, S.string(i["query"]))),
-    op(rt, s, "create", "write", inputs.create, writeHandler(rt, s, false)),
-    op(rt, s, "upsert", "write", inputs.upsert, writeHandler(rt, s, true)),
-    op(rt, s, "update", "write", inputs.update, (i, a, c) => update(rt, s, i, a, c)),
+    recordOp(rt, s, "create", inputs.create, writeHandler(rt, s, false)),
+    recordOp(rt, s, "upsert", inputs.upsert, writeHandler(rt, s, true)),
+    recordOp(rt, s, "update", inputs.update, (i, a, c) => update(rt, s, i, a, c)),
     op(rt, s, "confirm", "write", entityDeleteInput, (i, a, c) => confirm(rt, s, i, a, c)),
     ...(s.legacyUnscopedId && s.keyEdge
       ? [op(rt, s, "reconcile", "write", entityReconcileInput, (i, a, c) => reconcileOwner(rt, s, i, a, c))]
