@@ -61,14 +61,19 @@ function normalizeClientGrant(
   const normalized = normalizedTypes(types, table);
   return normalized ? { ...grant, types: normalized } : grant;
 }
+function hiddenFromSurface(entry: R.CompiledOperation, client: boolean | undefined, via: Via | undefined) {
+  return entry.internalToWorkspace && (client || (via === "web" && entry.entitySchema !== undefined));
+}
+function invocationHidden(ic: InvokeCtx, entry: R.CompiledOperation): boolean {
+  return (Boolean(ic.client) || ic.cause === undefined) && Boolean(hiddenFromSurface(entry, ic.client, ic.via));
+}
 const lookupOp = (ic: InvokeCtx, name: string) => {
   A.assertActive(ic.state);
   const e = ic.state.table.get(name);
   if (
     !e ||
-    (ic.client &&
-      (e.internalToWorkspace ||
-        !S.clientOperation(e, A.readAuthorized(ic.opt.host, e.permission, e.scope).clientRights)))
+    invocationHidden(ic, e) ||
+    (ic.client && !S.clientOperation(e, A.readAuthorized(ic.opt.host, e.permission, e.scope).clientRights))
   )
     throw new Error(A.ERR_NOT_FOUND);
   if (ic.scope && !allowedRun(ic.scope.binding.runPrincipal, e)) throw new Error(A.ERR_NOT_FOUND);
@@ -396,7 +401,10 @@ const ctxInvoke = (ic: InvokeCtx, check: () => void, sig: AbortSignal, cause: No
   A.bindInvoke(check, sig, (n, i, s) => execute({ ...ic, cause }, n, i, s));
 const makeApi = (opt: Opts, state: OpState, client = false, via?: Via): O.Operations => {
   const describe = (ns: Iterable<string>) => {
-    const names = client ? [...ns].filter((name) => !state.table.get(name)?.internalToWorkspace) : ns;
+    const names = [...ns].filter((name) => {
+      const entry = state.table.get(name);
+      return entry && !hiddenFromSurface(entry, client, via);
+    });
     return discover(opt.host, opt.providerAvailability, state, names, false, client);
   };
   const ic: InvokeCtx = { opt, state, client, ...(via && { via }) };

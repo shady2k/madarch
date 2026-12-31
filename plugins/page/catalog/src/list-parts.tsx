@@ -39,11 +39,7 @@ function entryCount(context: UiComponentContext, entry: CatalogEntry): ReactElem
   ) : (
     <span className="tabular-nums text-secondary">{count}</span>
   );
-  return (
-    <Tooltip content={label} testId={`catalog-count-${entry.prefix}`}>
-      {control}
-    </Tooltip>
-  );
+  return <Tooltip content={label} testId={`catalog-count-${entry.prefix}`} trigger={control} />;
 }
 
 function entryPin(context: UiComponentContext, entry: CatalogEntry): ReactElement | null {
