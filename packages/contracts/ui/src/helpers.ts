@@ -72,11 +72,22 @@ export function createRequestId(): string {
   return `local-${Date.now().toString(36)}-${(++fallbackSequence).toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-function formWriteOutcome(result: unknown): "committed" | "rolled_back" | "unknown" {
+function hasWriteConflict(problems: unknown): boolean {
+  return (
+    Array.isArray(problems) &&
+    problems.some((problem: unknown) => {
+      const code = record(problem)?.code;
+      return code === "version_conflict" || code === "fragment_conflict";
+    })
+  );
+}
+
+function formWriteOutcome(result: unknown): "committed" | "rolled_back" | "conflict" | "unknown" {
   const receipt = record(result);
   if (!receipt) return "unknown";
   const outcome = receipt.outcome;
-  if (outcome === "rolled_back" || outcome === "committed") return outcome;
+  if (outcome === "rolled_back") return hasWriteConflict(receipt.problems) ? "conflict" : outcome;
+  if (outcome === "committed") return outcome;
   if (Object.hasOwn(receipt, "outcome")) return "unknown";
   return typeof record(receipt.entity)?.id === "string" ? "committed" : "unknown";
 }

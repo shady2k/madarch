@@ -7,6 +7,9 @@ import { schemaView, type EntitySchema } from "../packages/entity-runtime/src/sc
 import { loadCatalogEntries } from "../plugins/page/catalog/src/model.ts";
 import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
 import SchemaView from "../plugins/ui/schema-view/src/browser.tsx";
+import ReadingLayout from "../plugins/ui/reading-layout/src/browser.tsx";
+import RelationRail from "../plugins/ui/relation-rail/src/browser.tsx";
+import TypeAuthoringGuide from "../plugins/ui/type-authoring-guide/src/browser.tsx";
 
 function fixture(prefix: string, relations: EntitySchema["relations"]) {
   return schemaView({
@@ -76,23 +79,24 @@ function fixtureContext(): UiComponentContext {
     instanceId: "fixture",
     componentId: "page.catalog",
     signal: new AbortController().signal,
-    operations: [...schemas.keys()].flatMap((prefix) => [
-      {
-        name: `${prefix}.list`,
-        owner: prefix,
-        description: "",
-        collection: {
-          space: "Fixture",
-          columns: ["title"],
-          label: labels.get(prefix) ?? prefix,
-          schemaOperation: `${prefix}.schema`,
-        },
-      },
-      { name: `${prefix}.schema`, owner: prefix, description: "" },
-    ]),
-    invoke: (name) => Promise.resolve(schemas.get(name.slice(0, -7))),
+    operations: [...schemas.keys()].map((prefix) => ({
+      name: `${prefix}.list`,
+      owner: prefix,
+      description: "",
+      collection: { space: "Fixture", columns: ["title"], label: labels.get(prefix) ?? prefix },
+    })),
+    invoke: (_name, input) => Promise.resolve({ schema: schemas.get((input as { type: string }).type) }),
     hasReactComponent: (id) => id === "ui.schema-view" || id === "ui.diagram-frame",
     component: ((id: string) => {
+      if (id === "ui.reading-layout")
+        return (props: NonNullable<Parameters<typeof ReadingLayout>[0]["props"]>) =>
+          createElement(ReadingLayout, { context, props });
+      if (id === "ui.relation-rail")
+        return (props: NonNullable<Parameters<typeof RelationRail>[0]["props"]>) =>
+          createElement(RelationRail, { context, props });
+      if (id === "ui.type-authoring-guide")
+        return (props: NonNullable<Parameters<typeof TypeAuthoringGuide>[0]["props"]>) =>
+          createElement(TypeAuthoringGuide, { context, props });
       if (id === "ui.schema-view") return (props: UiSchemaViewProps) => createElement(SchemaView, { context, props });
       if (id === "ui.diagram-frame")
         return ({ source }: { source: string }) => createElement("pre", { id: "diagram-source" }, source);
@@ -111,12 +115,12 @@ test("the type panel and SchemaView share exact directional relations", async ()
   assert.ok(entry);
   const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry }));
   const [panel, diagram] = html.split('<pre id="diagram-source">');
-  expect(panel).toContain("Checks · Reports");
-  expect(panel).toContain("Reviews · Reports");
-  expect(panel).toContain("Checks · Notes");
-  expect(panel).toContain("Contained in · Folders");
-  expect(panel).not.toContain("Checks · Folders");
-  expect(panel?.match(/>Required</g)).toHaveLength(1);
+  expect(panel).toContain("Checks → </span>");
+  expect(panel).toContain("Reviews → </span>");
+  expect(panel).toContain(">Notes</span>");
+  expect(panel).toContain(" → Contained in</span>");
+  expect(panel).not.toContain('Checks → </span><span class="font-medium text-ink">Folders');
+  expect(panel?.match(/>Required</g)).toHaveLength(2);
   expect(panel?.match(/>Managed</g)).toHaveLength(2);
   expect(panel?.match(/>Key</g)).toHaveLength(1);
   expect(diagram).toContain("widget ||--o{ report : &quot;Checks&quot;");

@@ -387,11 +387,11 @@ const verifyPersistedService = async (ops: Operations) => {
   );
 };
 
-void test("automation buildRunAuthority exposes all 6 read tools, rejects direct ACP writes, and writes valid entity+relation via Fill", async () => {
+void test("automation buildRunAuthority exposes all 7 read tools, rejects direct ACP writes, and writes valid entity+relation via Fill", async () => {
   const expectedReads = progressiveReadToolSchemas()
     .map((t) => t.name)
     .sort();
-  assert.equal(expectedReads.length, 6);
+  assert.equal(expectedReads.length, 7);
   const state = { neighborsOk: false, batchGetOk: false };
   const fx = makeMdFixture();
   const { kernel, host } = makeKWithHost(makeProdMock(expectedReads, state), { ground: groundProposedStatement });

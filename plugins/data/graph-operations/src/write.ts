@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ApplyOutcome, Graph, Scope } from "@madarch/contract-graph";
+import type { ApplyOutcome, Graph, GraphWriteResult, Scope } from "@madarch/contract-graph";
 import {
   readOperationErrorCode,
   readOperationValidationIssues,
@@ -305,7 +305,7 @@ async function executeWrite(
     if (conflicts.length) return { problems: conflicts };
     const result = (await primitive.write(input, context)) as ApplyOutcome;
     return result.outcome === "committed"
-      ? { entity: writtenEntity(result) }
+      ? { entity: writtenEntity(result), result: itemResult(write, result) }
       : { problems: refusalFor(result, `${path}/input`) };
   } catch (error) {
     return { problems: issuesFor(error, `${path}/input`) };
@@ -341,6 +341,27 @@ function refusalFor(result: ApplyOutcome, path: string): Problem[] {
   ];
 }
 
+const actionStatus = {
+  create: "created",
+  update: "updated",
+  confirm: "confirmed",
+  "relation.link": "linked",
+  "relation.unlink": "unlinked",
+} as const;
+
+function itemResult(write: Planned, result: ApplyOutcome): GraphWriteResult {
+  const value = asObject(result.value);
+  const { id, version } = asObject(value["entity"] ?? value["relation"]);
+  if (typeof id !== "string" || typeof version !== "number") throw new Error("Missing write result identity");
+  return {
+    ...(write.label === undefined ? {} : { ref: write.label }),
+    action: write.action,
+    id,
+    version,
+    status: value["unchanged"] === true ? "unchanged" : actionStatus[write.action],
+  };
+}
+
 async function executeBatch(
   writes: readonly Planned[],
   context: OperationContext,
@@ -350,6 +371,7 @@ async function executeBatch(
   problems: Problem[],
 ) {
   const entities = new Map<string, NonNullable<ReturnType<typeof writtenEntity>>>();
+  const results: GraphWriteResult[] = [];
   for (const write of writes) {
     signal.throwIfAborted();
     const result = await executeWrite(write, context, entities, backend, scope, signal);
@@ -357,10 +379,12 @@ async function executeBatch(
       problems.push(...result.problems);
       throw new Error("Atomic write rejected");
     }
+    results.push(result.result);
     if (write.label === undefined) continue;
     if (result.entity?.entityType !== write.type) throw new Error("Missing entity for local label");
     entities.set(write.label, result.entity);
   }
+  return results;
 }
 function finish(outcome: ApplyOutcome, problems: readonly Problem[]) {
   if (outcome.outcome === "unknown") return outcome;
@@ -375,7 +399,12 @@ function finish(outcome: ApplyOutcome, problems: readonly Problem[]) {
       ),
     ]);
   if (outcome.outcome === "committed")
-    return { outcome: "committed", written: !outcome.replayed, replayed: !!outcome.replayed };
+    return {
+      outcome: "committed",
+      written: !outcome.replayed,
+      replayed: !!outcome.replayed,
+      results: outcome.results ?? [],
+    };
   return refused(problems.length ? problems : refusalFor(outcome, "/writes"));
 }
 
@@ -406,9 +435,7 @@ export function writeOperation(
       const outcome = await backend.atomic(
         scope,
         signal,
-        async () => {
-          await executeBatch(writes, context, backend, scope, signal, problems);
-        },
+        () => executeBatch(writes, context, backend, scope, signal, problems),
         { key: input.key, intent, dryRun: input.dryRun === true },
       );
       return finish(outcome, problems);

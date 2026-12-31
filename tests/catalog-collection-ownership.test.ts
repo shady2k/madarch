@@ -72,17 +72,23 @@ const WIDGET_OPS: OperationDescriptor[] = [
   { name: "widget.describe", owner: "widget", description: "Describe widget" },
 ];
 
-void test("catalog loads schema via collection.schemaOperation and reads owner description", async () => {
+void test("catalog loads type metadata via graph.types and reads owner description", async () => {
   const called: string[] = [];
+  const [widget] = WIDGET_OPS;
+  assert.ok(widget);
   const ctx: UiComponentContext = {
     instanceId: "test-cat",
     componentId: "page.catalog",
     signal: new AbortController().signal,
     component: () => () => null,
-    operations: WIDGET_OPS,
+    operations: [
+      { ...widget, entityType: "widget" },
+      { name: "graph.search", description: "", owner: "graph" },
+    ],
     invoke: (name) => {
       called.push(name);
-      return Promise.resolve({ fields: ["code"], fieldRules: { code: { type: "timestamp" } } });
+      if (name === "graph.search") return Promise.resolve({ total: 12, items: [{}] });
+      return Promise.resolve({ schema: { fields: ["code"], fieldRules: { code: { type: "timestamp" } } } });
     },
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
@@ -90,8 +96,9 @@ void test("catalog loads schema via collection.schemaOperation and reads owner d
   installLocalization(makeI18n("ru"));
   try {
     const [entry] = await loadCatalogEntries(ctx);
-    assert.deepEqual(called, ["widget.describe"]);
+    assert.deepEqual(called.sort(), ["graph.search", "graph.types"]);
     assert.ok(entry);
+    assert.equal(entry.count, 12);
     assert.equal(entry.about, "Описание виджета");
     assert.deepEqual(entry.fields, [{ name: "code", label: "Код виджета", kind: "Дата" }]);
   } finally {
@@ -99,7 +106,7 @@ void test("catalog loads schema via collection.schemaOperation and reads owner d
   }
 });
 
-function relationContext(schemaName: string): UiComponentContext {
+function relationContext(): UiComponentContext {
   return {
     instanceId: "fixture",
     componentId: "page.catalog",
@@ -107,11 +114,13 @@ function relationContext(schemaName: string): UiComponentContext {
     component: () => () => null,
     operations: [],
     invoke: (name) => {
-      assert.equal(name, schemaName);
+      assert.equal(name, "graph.types");
       return Promise.resolve({
-        directedRelations: {
-          outgoing: [{ from: "widget", to: "provider", relation: "declares" }],
-          inverse: [{ from: "provider", to: "widget", relation: "declares" }],
+        schema: {
+          directedRelations: {
+            outgoing: [{ from: "widget", to: "provider", relation: "declares" }],
+            inverse: [{ from: "provider", to: "widget", relation: "declares" }],
+          },
         },
       });
     },
@@ -128,7 +137,7 @@ void test("catalog groups unconfigured collections by their declared spaces", as
     name: "other.list",
     collection: { ...widget.collection, space: "Independent", label: "Other widgets" },
   };
-  const rows = await loadCatalogEntries({ ...relationContext("unused"), operations: [widget, other] });
+  const rows = await loadCatalogEntries({ ...relationContext(), operations: [widget, other] });
   assert.deepEqual(
     groupAreas(rows).map(({ label, items }) => [label, items.map(({ listOp }) => listOp)]),
     [
@@ -150,7 +159,7 @@ void test("catalog resolves each direction from the visible collection that owns
       locales: { en: { "rel-declares:forward": "Declares", "rel-declares:inverse": "Declared by" } },
     },
   };
-  const context = relationContext(schemaOp.name);
+  const context = relationContext();
   for (const operations of [
     [widget, owner, schemaOp],
     [owner, schemaOp, widget],

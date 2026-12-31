@@ -16,7 +16,7 @@ import type { CliObservability, CliResult, CliRuntime, ParseSink } from "./types
 import { agentGuide } from "./guide.ts";
 const CLEANUP_FAILURE_METRIC = "activation.cleanup_failure";
 const HELP_FOOTER =
-  "Workflow: list -> describe -> invoke (invoke accepts JSON)\nExample: madarch invoke graph.schema '{}'";
+  "Graph: types, search, show, text, neighbors, impact, write\nExample: madarch types --query FR --json";
 const SAFE_ERRORS = new Set([
   "Operations service unavailable",
   "Cannot reach the madarch server",

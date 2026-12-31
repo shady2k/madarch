@@ -125,7 +125,12 @@ function providerPlugins(): Plugin[] {
       `test.${type}`,
     ),
     entityType: type,
-    entitySchema: () => ({ title: `Example ${type}`, fields: ["title"], ...(type === "task" ? taskMetadata : {}) }),
+    entitySchema: () => ({
+      title: `Example ${type}`,
+      idPrefix: "WK",
+      fields: ["title"],
+      ...(type === "task" ? taskMetadata : {}),
+    }),
   });
   task.push(describeType("task"));
   return [
@@ -418,7 +423,19 @@ function assertScopedTypeDetails(detail: { schema: unknown }) {
   assert.doesNotMatch(JSON.stringify(detail), /"adr"/);
   assert.deepEqual(detail.schema, {
     title: "Example task",
+    idPrefix: "WK",
+    relations: {
+      managed: [],
+      keyOnly: [],
+      exact: [],
+      endpoints: { reference: [["task"], ["task"]] },
+      required: { reference: { target: ["task"], count: 2 } },
+    },
     fields: ["title"],
+    directedRelations: {
+      outgoing: [{ from: "task", relation: "reference", to: "task" }],
+      inverse: [{ from: "task", relation: "reference", to: "task" }],
+    },
     keyEdge: { target: "task", relationType: "parent", optional: true, requiredForFill: true },
   });
   assert.deepEqual(detail, {
@@ -442,7 +459,7 @@ void test("types discovers enabled empty kinds and shares exact examples across 
       const client = clientFor(ops, grant());
       const cli = (args: string[]) => runCli(args, { operations: client });
       assert.deepEqual((await cli(["ls", "--json"])).output, { types: [{ type: "task", title: "Example task" }] });
-      assert.deepEqual((await cli(["types", "--query", "EXAMPLE", "--json"])).output, {
+      assert.deepEqual((await cli(["types", "--query", "WK", "--json"])).output, {
         types: [{ type: "task", title: "Example task" }],
       });
       const result = await cli(["types", "task", "--json"]);

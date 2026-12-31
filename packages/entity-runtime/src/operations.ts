@@ -212,6 +212,7 @@ async function confirm(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.A
   const changes =
     current && observedVersion === expectedVersion ? [{ kind: "node", value: { ...current, confirmation } }] : [];
   const { outcome, conflict } = await G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
+  if (outcome === "committed" && current && c.inEntityWriteTransaction) return { outcome, value: { entity: current } };
   return conflict ? { outcome, conflict } : { outcome };
 }
 function conflictingOwnerEdge(s: S.EntitySchema, edges: readonly G.Edge[], id: string, ownerId: string): boolean {

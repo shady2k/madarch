@@ -147,7 +147,11 @@ async function entityTarget(s: RunState, t: WriteTracker, kind: string, ev: F.Fi
   note(t, `Entity plugin ${pfx ? "unreadable" : "unavailable"} for kind: ${kind}`, `kind:${kind}`, locOf(ev));
   return;
 }
-async function resolveDepIds(s: RunState, dep: NonNullable<Meta["dag"]>["dependencies"][number], item: F.FillEntityIntent) {
+async function resolveDepIds(
+  s: RunState,
+  dep: NonNullable<Meta["dag"]>["dependencies"][number],
+  item: F.FillEntityIntent,
+) {
   const refs = item.requiredRelations?.[dep.relationType];
   if (!refs?.length) return undefined;
   const ids = await Promise.all(refs.map((ref) => ownerOf(s, ref)));
@@ -338,7 +342,10 @@ async function flushGroup(
 async function flush(s: RunState, t: WriteTracker, rows: Pending[], progress: Progress) {
   const statementLinks: Pending[] = [];
   for (const [op, group] of groupByOp(rows)) await flushGroup(s, t, op, group, progress, statementLinks);
-  if (statementLinks.length && !s.signal.aborted && !t.stopped) await flush(s, t, statementLinks, { ...progress });
+  if (statementLinks.length && !s.signal.aborted && !t.stopped) {
+    progress.total += statementLinks.length;
+    await flush(s, t, statementLinks, progress);
+  }
 }
 
 async function wave<T>(
