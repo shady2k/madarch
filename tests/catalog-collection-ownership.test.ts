@@ -108,7 +108,12 @@ function relationContext(schemaName: string): UiComponentContext {
     operations: [],
     invoke: (name) => {
       assert.equal(name, schemaName);
-      return Promise.resolve({ relations: { out: ["declares"], in: ["declares"] } });
+      return Promise.resolve({
+        directedRelations: {
+          outgoing: [{ from: "widget", to: "provider", relation: "declares" }],
+          inverse: [{ from: "provider", to: "widget", relation: "declares" }],
+        },
+      });
     },
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
@@ -162,6 +167,12 @@ void test("catalog resolves each direction from the visible collection that owns
   const [restricted] = await loadCatalogEntries({ ...context, operations: [widget, schemaOp] });
   assert.deepEqual(
     restricted?.relations.map(({ label }) => label),
-    ["Label unavailable", "Label unavailable"],
+    [],
   );
+  const [withFallback] = await loadCatalogEntries(
+    { ...context, operations: [widget, schemaOp] },
+    {},
+    new Map([["feature", "Фича"]]),
+  );
+  assert.ok(withFallback);
 });

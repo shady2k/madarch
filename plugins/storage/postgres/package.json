@@ -23,6 +23,16 @@
         "name": "eventLog",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Подключение к PostgreSQL",
+        "description": "Хранилище «Подключение к PostgreSQL»."
+      },
+      "en": {
+        "title": "Postgres",
+        "description": "Storage plugin for postgres."
+      }
+    }
   }
 }

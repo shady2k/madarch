@@ -1,0 +1,78 @@
+{
+  "screenId": "onboarding-folder-picker",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "folder-picker",
+      "route": "/#onboarding",
+      "frameIds": ["Kg7fIYJfsm", "liskNOeKq1"],
+      "setup": [
+        {
+          "name": "Локальная папка",
+          "role": "radio",
+          "selector": "[data-testid='onboarding-source-type'] [role='radio']:has-text('Локальная папка')",
+          "waitFor": "[data-testid='source-folder-picker-trigger']"
+        },
+        {
+          "name": "Выбрать папку…",
+          "role": "button",
+          "selector": "[data-testid='source-folder-picker-trigger']",
+          "waitFor": "[data-testid='source-folder-picker']"
+        }
+      ],
+      "ready": "[data-testid=onboarding-source-location]"
+    }
+  ],
+  "frames": [
+    {
+      "frameId": "Kg7fIYJfsm",
+      "revision": "2026-12-24T16:35:40.441Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "place": "sources",
+            "preview": "folder"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "liskNOeKq1",
+      "revision": "2026-12-24T16:35:40.515Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "place": "sources",
+            "preview": "folder"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

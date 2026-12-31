@@ -1,6 +1,10 @@
 import path from "node:path";
 import { runEventLocales } from "./event-locales.ts";
-import { checkForeignRelationLabels, runEntityLocales } from "./entity-locales.ts";
+import {
+  checkForeignRelationLabels,
+  checkSchemaPresentationFieldPurposes,
+  runEntityLocales,
+} from "./entity-locales.ts";
 import { isLocaleDictionary, LOCALE_FILE } from "./locale-format.ts";
 import { runOperationLocales } from "./operation-locales.ts";
 import ts from "typescript";
@@ -15,6 +19,7 @@ const constants = /^(TITLE|DESCRIPTION|ENTITY_SPECS)$/;
 const samples = new Set(["plugins/preset/dev-workspace/src/seed.ts", "plugins/preset/dev-workspace/src/seed-data.ts"]);
 const requiredLanguages = ["en", "ru"];
 const pluralSuffix = /_(zero|one|two|few|many|other)$/;
+const singleBracePlaceholder = /(?<!\{)\{\s*[\w-]+\s*\}(?!\})/g;
 type Dictionaries = Map<string, Readonly<Record<string, unknown>>>;
 
 function readDictionaries(root: string, out: Violation[]): Map<string, Dictionaries> {
@@ -58,6 +63,23 @@ function checkParity(dir: string, dictionaries: Dictionaries, out: Violation[]):
     for (const key of pluralRoots) {
       if (!hasKey(values, key, language, true))
         add(out, "i18n/dictionary-parity", `${dir}/locales/${language}.json`, 1, `Missing plural forms: ${key}`);
+    }
+  }
+}
+
+function checkPlaceholders(dir: string, dictionaries: Dictionaries, out: Violation[]): void {
+  for (const [language, values] of dictionaries) {
+    for (const [key, value] of Object.entries(values)) {
+      if (typeof value !== "string") continue;
+      const matches = value.match(singleBracePlaceholder);
+      if (!matches?.length) continue;
+      add(
+        out,
+        "i18n/single-brace-placeholder",
+        `${dir}/locales/${language}.json`,
+        1,
+        `Use double braces for interpolation in ${key}: ${matches.join(", ")}`,
+      );
     }
   }
 }
@@ -216,11 +238,15 @@ export function runI18n(root: string): Violation[] {
   const files = walkFiles(root, CODE_EXTS).filter((file) => scope.test(file) && !testFile.test(file));
   if (!files.length) add(out, "i18n/empty-scan", ".", 1, "No plugin source files scanned");
   const plugins = readDictionaries(root, out);
-  for (const [dir, dictionaries] of plugins) checkParity(dir, dictionaries, out);
+  for (const [dir, dictionaries] of plugins) {
+    checkParity(dir, dictionaries, out);
+    checkPlaceholders(dir, dictionaries, out);
+  }
   scanPluginCalls(root, files, plugins, out);
   out.push(...runEventLocales(root, plugins));
   out.push(...runOperationLocales(root));
   checkForeignRelationLabels(plugins, out);
+  checkSchemaPresentationFieldPurposes(out);
   out.push(
     ...runEntityLocales(
       root,

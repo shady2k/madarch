@@ -1,8 +1,18 @@
+import { analyzeImpact, type ImpactInput } from "./impact.ts";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
-import type { Page, Query, Scope } from "@madarch/contract-graph";
-import { emptySchema, searchSchema, showSchema, textSchema } from "./graph-query.operation-schemas.ts";
-import { readText, schemaFor, showNode } from "./inspect.ts";
-import { record, snapshotOf, summary, type Snapshot } from "./snapshot.ts";
+import type { GraphObservation, GraphSearch, GraphSearchPage, Page, Query, Scope } from "@madarch/contract-graph";
+import {
+  batchSchema,
+  emptySchema,
+  impactSchema,
+  neighborsSchema,
+  searchSchema,
+  showSchema,
+  textSchema,
+} from "./graph-query.operation-schemas.ts";
+import { DEFAULT_SHOW_LIMIT, MAX_SHOW_LIMIT, readText, schemaFor, showNode } from "./inspect.ts";
+import { batchGet, neighborEdges, pathMatches, type BatchInput, type NeighborsInput } from "./navigation.ts";
+import { findNode, record, snapshotOf, summary, type Entry, type Snapshot } from "./snapshot.ts";
 interface CursorStore {
   resolve(query: Query, scope: Scope): Query;
   save(page: Page, scope: Scope, signal: AbortSignal): Page;
@@ -12,9 +22,15 @@ interface Access {
   readonly scope: Scope;
   readonly signal: AbortSignal;
 }
-type Load = (context: OperationContext) => Promise<Access>;
+export type Lookup = {
+  readonly ids: readonly string[];
+  readonly depth?: number;
+  readonly direction?: "in" | "out" | "both";
+};
+type Load = (context: OperationContext, lookup?: Lookup) => Promise<Access>;
 type SearchInput = {
   query?: string;
+  path?: string;
   type?: string;
   fields?: Readonly<Record<string, string | number | boolean | null>>;
   cursor?: string;
@@ -24,9 +40,10 @@ type ShowInput = {
   id: string;
   include: ("fields" | "edges" | "backlinks" | "evidence")[];
   depth?: number;
+  limit?: number;
   direction: "in" | "out" | "both";
 };
-type TextInput = { id: string; field?: string; lineStart: number; lineEnd?: number };
+type TextInput = { id: string; field?: string; lineStart: number; lineEnd?: number; columnStart?: number };
 type ReadMeta = Pick<OperationSpec, "name" | "description"> & {
   readonly locales: NonNullable<OperationSpec["locales"]>;
   readonly parameters: Readonly<Record<string, unknown>>;
@@ -40,25 +57,43 @@ const define = (
 const READS = Object.freeze({
   schema: define(
     "graph.schema",
-    "List observed node types, fields, counts and relation types. Takes {}.",
+    "List observed graph types and relations, not the creation schema; use <type>.schema for creation fields.",
     { en: { title: "Graph schema" }, ru: { title: "Схема графа" } },
     emptySchema,
   ),
   search: define(
     "graph.search",
-    "Search nodes with query, type, fields, limit and cursor (all optional).",
+    "Search nodes with query, type, fields, path, limit and cursor (all optional).",
     { en: { title: "Search graph" }, ru: { title: "Поиск по графу" } },
     searchSchema,
   ),
   show: define(
     "graph.show",
-    "Read id or key. Optional include (fields, edges, backlinks, evidence), depth (1–3), direction.",
+    `Read id or key. Optional include (fields, edges, backlinks, evidence), depth (1–3), direction and limit (1–${String(MAX_SHOW_LIMIT)}, default ${String(DEFAULT_SHOW_LIMIT)} per edge section). Fields are previews. Use graph.text for full text.`,
     { en: { title: "Show record" }, ru: { title: "Просмотр записи" } },
     showSchema,
   ),
+  neighbors: define(
+    "graph.neighbors",
+    "List direct neighbors by id or key. Filter by direction, relationTypes and nodeTypes. Defaults to both directions and 25 items; pass cursor for the next page and evidence: true for provenance.",
+    { en: { title: "Graph neighbors" }, ru: { title: "Соседи узла графа" } },
+    neighborsSchema,
+  ),
+  batch: define(
+    "graph.batch_get",
+    "Read cards in input order (up to 100 ids, 64 KiB total). Optionally select fields. Resubmit ids starting at processed if hasMore is true.",
+    { en: { title: "Read graph cards" }, ru: { title: "Чтение карточек графа" } },
+    batchSchema,
+  ),
+  impact: define(
+    "graph.impact",
+    "Analyze dependencies (outgoing), dependents (incoming), or both. Supply to for a shortest path.",
+    { en: { title: "Analyze impact" }, ru: { title: "Анализ влияния" } },
+    impactSchema,
+  ),
   text: define(
     "graph.text",
-    "Read text by id or key. Optional field, lineStart and lineEnd (inclusive, 1-based). If supplied, lineEnd must be at least lineStart (defaults to 1).",
+    "Read text by id or key. Optional field, lineStart and lineEnd (inclusive, 1-based). Defaults to 100 lines; resume using continuation.lineStart and columnStart (UTF-16 units).",
     { en: { title: "Read record text" }, ru: { title: "Чтение текста записи" } },
     textSchema,
   ),
@@ -73,6 +108,15 @@ function snippet(text: string, query: string): string {
   const fragment = text.slice(start, start + 120);
   return (start ? "…" : "") + fragment + (start + fragment.length < text.length ? "…" : "");
 }
+function searchItem(node: Entry, text: string | undefined, query: string) {
+  const item = summary(node);
+  return { ...item, snippet: snippet(text ?? String(item.title), query) };
+}
+function searchText(data: Readonly<Record<string, unknown>>, query: string) {
+  return Object.values(data).find(
+    (value): value is string => typeof value === "string" && value.toLowerCase().includes(query),
+  );
+}
 function matches(snapshot: Snapshot, input: SearchInput) {
   const query = input.query?.toLowerCase() ?? "";
   const filters = Object.entries(input.fields ?? {});
@@ -80,29 +124,109 @@ function matches(snapshot: Snapshot, input: SearchInput) {
     const item = summary(node);
     if (input.type && item.type !== input.type) return [];
     const data = { ...record(node.fields.fields), ...node.fields };
+    if (!pathMatches(input.path, data.path, node.evidence.path)) return [];
     if (!filters.every(([key, expected]) => Object.hasOwn(data, key) && data[key] === expected)) return [];
-    const values = Object.values(data).filter((value): value is string => typeof value === "string");
-    const matching = values.find((value) => value.toLowerCase().includes(query));
+    const matching = searchText(data, query);
     if (query && matching === undefined) return [];
-    return [{ ...item, snippet: snippet(matching ?? String(item.title), query) }];
+    return [searchItem(node, matching, query)];
   });
 }
 const compareId = (a: string, b: string): number => (a < b ? -1 : Number(a !== b));
 
-function continuation(access: Access, input: SearchInput, cursors: CursorStore) {
-  const { cursor, query, type, fields } = input;
-  const filter = JSON.stringify([query, type, Object.entries(fields ?? {}).sort(([a], [b]) => a.localeCompare(b))]);
+function continuation(
+  access: Omit<Access, "snapshot">,
+  cursor: string | undefined,
+  filter: unknown,
+  cursors: CursorStore,
+) {
   const token = cursors.resolve(cursor === undefined ? {} : { cursor }, access.scope).cursor;
-  const prefix = filter + ":";
+  const prefix = JSON.stringify(filter) + ":";
   if (token !== undefined && !token.startsWith(prefix)) throw new Error("Invalid cursor");
   return { prefix, after: token?.slice(prefix.length) };
 }
 
-function search(access: Access, input: SearchInput, cursors: CursorStore) {
-  const { prefix, after } = continuation(access, input, cursors);
-  const found = matches(access.snapshot, input).sort((a, b) => compareId(String(a.id), String(b.id)));
+function searchFilter(input: SearchInput) {
+  const { query, type, fields, path } = input;
+  const filter = [query, type, Object.entries(fields ?? {}).sort(([a], [b]) => a.localeCompare(b))];
+  if (path !== undefined) filter.push(path);
+  return filter;
+}
+function searchResult(page: Page, total: number, more: boolean) {
+  return { ...page, total, count: page.items.length, coverage: more ? "partial" : "complete" };
+}
+interface ReadSource {
+  access(context: OperationContext): Omit<Access, "snapshot">;
+  observe(context: OperationContext): Promise<GraphObservation | undefined>;
+  search(context: OperationContext, query: GraphSearch): Promise<GraphSearchPage | undefined>;
+  digestFragments?(
+    value: Readonly<Record<string, unknown>>,
+    fields: readonly string[],
+  ): Promise<readonly { field: string; id: string; digest: string }[]>;
+}
+function renderSearchPage(page: GraphSearchPage, input: SearchInput) {
+  const snapshot = snapshotOf(page.items);
+  const query = input.query?.toLowerCase() ?? "";
+  const items = [...snapshot.nodes.values()].map((node) =>
+    searchItem(node, searchText({ ...record(node.fields.fields), ...node.fields }, query), query),
+  );
+  return { snapshot, items, total: page.total };
+}
+async function fallbackSearch(load: Load, context: OperationContext, input: SearchInput, after?: string) {
+  const { snapshot } = await load(context);
+  const found = matches(snapshot, input);
+  const items = found.filter((item) => after === undefined || compareId(String(item.id), after) > 0);
+  items.sort((a, b) => compareId(String(a.id), String(b.id)));
+  return { snapshot, items, total: found.length };
+}
+function saveSearch(
+  access: Omit<Access, "snapshot">,
+  cursors: CursorStore,
+  prefix: string,
+  limit: number,
+  result: ReturnType<typeof renderSearchPage>,
+) {
+  const items = result.items.slice(0, limit);
+  const last = items.at(-1);
+  const more = result.items.length > items.length;
+  const saved = cursors.save(
+    { items, ...(more && last ? { cursor: `${prefix}${String(last.id)}` } : {}) },
+    access.scope,
+    access.signal,
+  );
+  return { ...searchResult(saved, result.total, more), freshness: freshness(result.snapshot) };
+}
+function searchOperation(load: Load, cursors: CursorStore, source?: ReadSource): OperationSpec {
+  const op = readOp<SearchInput>(load, READS.search, searchSchema, () => ({}));
+  return {
+    ...op,
+    async handler(raw, context) {
+      const { cursor, ...input } = raw as SearchInput;
+      const limit = input.limit ?? 20;
+      const access = source?.access(context) ?? (await load(context));
+      const { prefix, after } = continuation(access, cursor, searchFilter(input), cursors);
+      const page = await source?.search(context, {
+        ...input,
+        limit: limit + 1,
+        ...(after === undefined ? {} : { after }),
+      });
+      const result = page ? renderSearchPage(page, input) : await fallbackSearch(load, context, input, after);
+      return saveSearch(access, cursors, prefix, limit, result);
+    },
+  };
+}
+
+function paginate(
+  access: Access,
+  found: { id: unknown }[],
+  cursor: string | undefined,
+  filter: unknown,
+  limit: number,
+  cursors: CursorStore,
+) {
+  const { prefix, after } = continuation(access, cursor, filter, cursors);
+  found.sort((a, b) => compareId(String(a.id), String(b.id)));
   const remaining = after === undefined ? found : found.filter((item) => compareId(String(item.id), after) > 0);
-  const items = remaining.slice(0, input.limit ?? 20);
+  const items = remaining.slice(0, limit);
   const last = items.at(-1);
   const more = remaining.length > items.length;
   const page = cursors.save(
@@ -115,18 +239,75 @@ function search(access: Access, input: SearchInput, cursors: CursorStore) {
   );
   return {
     ...page,
-    count: page.items.length,
     total: found.length,
-    coverage: more ? "partial" : "complete",
+    hasMore: more,
   };
+}
+
+function sourceMarker(evidence: Readonly<Record<string, unknown>>) {
+  const { verifiedAt, commitSha } = evidence;
+  if (typeof verifiedAt !== "string" || !Number.isFinite(Date.parse(verifiedAt))) return undefined;
+  return { verifiedAt, commitSha: typeof commitSha === "string" ? commitSha : null };
+}
+function sameTimeMarker(marker: NonNullable<ReturnType<typeof sourceMarker>>, latest: ReturnType<typeof sourceMarker>) {
+  return latest?.commitSha === marker.commitSha ? marker : { ...marker, commitSha: null };
+}
+function freshness(snapshot: Snapshot) {
+  let latest: ReturnType<typeof sourceMarker>;
+  for (const entries of [snapshot.nodes, snapshot.edges]) {
+    for (const { evidence } of entries.values()) {
+      const marker = sourceMarker(evidence);
+      if (!marker) continue;
+      const delta = latest ? Date.parse(marker.verifiedAt) - Date.parse(latest.verifiedAt) : 1;
+      if (delta > 0) latest = marker;
+      else if (delta === 0) latest = sameTimeMarker(marker, latest);
+    }
+  }
+  return latest ?? { verifiedAt: null, commitSha: null };
+}
+
+function impactOffset(access: Access, input: ImpactInput, revision: string, cursors: CursorStore) {
+  const { id, to, direction, depth, edgeTypes, entityTypes, cursor } = input;
+  const prefix = JSON.stringify([id, to, direction, depth, edgeTypes, entityTypes, revision]) + ":";
+  const saved = cursors.resolve(cursor === undefined ? {} : { cursor }, access.scope).cursor;
+  if (saved !== undefined && !saved.startsWith(prefix)) throw new Error("Impact cursor expired; restart analysis");
+  return { prefix, offset: saved === undefined ? 0 : Number(saved.slice(prefix.length)) };
+}
+
+function impact(access: Access, input: ImpactInput, cursors: CursorStore) {
+  const { items, ...summary } = analyzeImpact(access.snapshot, input);
+  const { prefix, offset } = impactOffset(access, input, summary.revision, cursors);
+  const page = items.slice(offset, offset + (input.limit ?? 20));
+  const response = (next?: string) => ({
+    revision: summary.revision,
+    ...(offset === 0 && { countsByDepth: summary.countsByDepth, countsByType: summary.countsByType }),
+    items: page,
+    truncated: offset + page.length < items.length,
+    ...(next && { cursor: next }),
+  });
+  const size = () => new TextEncoder().encode(JSON.stringify(response("00000000-0000-0000-0000-000000000000"))).length;
+  while (page.length > 1 && size() > 32_768) page.pop();
+  if (size() > 32_768) throw new Error("Impact result exceeds the response size limit");
+  const next = offset + page.length;
+  const stored = cursors.save(
+    { items: [], ...(next < items.length && { cursor: prefix + String(next) }) },
+    access.scope,
+    access.signal,
+  );
+  return response(stored.cursor);
 }
 
 function readOp<T>(
   load: Load,
   { name, description, locales }: ReadMeta,
   inputSchema: OperationSpec["inputSchema"],
-  run: (access: Access, input: T) => unknown,
-  opts?: { parse?: (input: unknown) => T; validate?: (input: unknown) => boolean },
+  run: (access: Access, input: T) => object | Promise<object>,
+  opts?: {
+    parse?: (input: unknown) => T;
+    validate?: (input: unknown) => boolean;
+    target?: (input: T) => Lookup;
+    freshness?: false;
+  },
 ): OperationSpec {
   return Object.freeze({
     name,
@@ -136,8 +317,14 @@ function readOp<T>(
     mode: "read",
     inputSchema,
     ...(opts?.validate ? { validate: opts.validate } : {}),
-    handler: async (input: unknown, context: OperationContext) =>
-      run(await load(context), opts?.parse ? opts.parse(input) : (input as T)),
+    handler: async (input: unknown, context: OperationContext) => {
+      const parsed = opts?.parse ? opts.parse(input) : (input as T);
+      const access = await load(context, opts?.target?.(parsed));
+      return {
+        ...(await run(access, parsed)),
+        ...(opts?.freshness !== false && { freshness: freshness(access.snapshot) }),
+      };
+    },
   });
 }
 function normalizeShow(raw: unknown): ShowInput {
@@ -147,6 +334,7 @@ function normalizeShow(raw: unknown): ShowInput {
     include: value.include ?? ["fields", "edges", "backlinks", "evidence"],
     ...(value.depth === undefined ? {} : { depth: value.depth }),
     direction: value.direction ?? "both",
+    ...(value.limit === undefined ? {} : { limit: value.limit }),
   };
 }
 function normalizeText(raw: unknown): TextInput {
@@ -155,23 +343,86 @@ function normalizeText(raw: unknown): TextInput {
     id: value.id as string,
     ...(value.field === undefined ? {} : { field: value.field }),
     lineStart: value.lineStart ?? 1,
+    ...(value.columnStart === undefined ? {} : { columnStart: value.columnStart }),
     ...(value.lineEnd === undefined ? {} : { lineEnd: value.lineEnd }),
   };
 }
 function validTextLines(raw: unknown): boolean {
-  const value = raw as { lineStart?: number; lineEnd?: number };
+  const value = raw as { lineStart?: number; lineEnd?: number; columnStart?: number };
   return value.lineEnd === undefined || value.lineEnd >= (value.lineStart ?? 1);
 }
-export function progressiveReads(load: Load, cursors: CursorStore): OperationSpec[] {
+function neighborsOperation(load: Load, cursors: CursorStore) {
+  return readOp<NeighborsInput>(
+    load,
+    READS.neighbors,
+    neighborsSchema,
+    (access, input) => {
+      const {
+        id,
+        direction = "both",
+        relationTypes,
+        nodeTypes,
+        evidence = false,
+        cursor,
+        limit = DEFAULT_SHOW_LIMIT,
+      } = input;
+      const filter = [
+        "neighbors",
+        id,
+        direction,
+        [...new Set(relationTypes)].sort(),
+        [...new Set(nodeTypes)].sort(),
+        evidence,
+      ];
+      const edges = neighborEdges(access.snapshot, input);
+      return { status: edges ? "found" : "unknown", ...paginate(access, edges ?? [], cursor, filter, limit, cursors) };
+    },
+    { target: (input) => ({ ids: [input.id], depth: 1, direction: input.direction ?? "both" }) },
+  );
+}
+function textOperation(load: Load, source?: ReadSource) {
+  return readOp(
+    load,
+    READS.text,
+    textSchema,
+    async ({ snapshot }, input) => {
+      const value = readText(snapshot, input);
+      if (value.status !== "found" || typeof value.field !== "string") return value;
+      const node = findNode(snapshot, input.id);
+      const fragments = node && (await source?.digestFragments?.(node.fields, [value.field]));
+      return fragments?.length ? { ...value, fragments } : value;
+    },
+    { parse: normalizeText, validate: validTextLines, target: (input) => ({ ids: [input.id] }) },
+  );
+}
+
+export function progressiveReads(load: Load, cursors: CursorStore, source?: ReadSource): OperationSpec[] {
+  const schema = readOp(load, READS.schema, emptySchema, ({ snapshot }) => schemaFor(snapshot));
   return [
-    readOp(load, READS.schema, emptySchema, ({ snapshot }) => schemaFor(snapshot)),
-    readOp<SearchInput>(load, READS.search, searchSchema, (access, input) => search(access, input, cursors)),
-    readOp(load, READS.show, showSchema, ({ snapshot }, input) => showNode(snapshot, input), { parse: normalizeShow }),
-    readOp(load, READS.text, textSchema, ({ snapshot }, input) => readText(snapshot, input), {
-      parse: normalizeText,
-      validate: validTextLines,
+    {
+      ...schema,
+      async handler(input, context) {
+        return (await source?.observe(context)) ?? schema.handler(input, context);
+      },
+    },
+    searchOperation(load, cursors, source),
+    readOp(load, READS.show, showSchema, ({ snapshot }, input) => showNode(snapshot, input), {
+      parse: normalizeShow,
+      target: (input) => ({
+        ids: [input.id],
+        depth: input.depth ?? Number(input.include.some((section) => section === "edges" || section === "backlinks")),
+        direction: input.include.includes("edges") || input.include.includes("backlinks") ? "both" : input.direction,
+      }),
     }),
+    neighborsOperation(load, cursors),
+    readOp<BatchInput>(load, READS.batch, batchSchema, ({ snapshot }, input) => batchGet(snapshot, input), {
+      target: (input) => ({ ids: input.ids }),
+    }),
+    readOp<ImpactInput>(load, READS.impact, impactSchema, (access, input) => impact(access, input, cursors), {
+      freshness: false,
+    }),
+    textOperation(load, source),
   ];
 }
 
-export { snapshotOf };
+export { findNode, snapshotOf } from "./snapshot.ts";

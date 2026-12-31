@@ -1,13 +1,14 @@
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "state",
+  sources: ["omg.uml.2.5.1.state-machines"],
   catalogId: "uml.state",
   kind: "uml.state",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "state-",
   titleField: "name",
   summaryField: "stateLabel",
   fields: {
@@ -35,13 +36,18 @@ export const schema = {
     target: "state-machine",
   },
   relations: {
-    out: ["partOf", "constrains", "state-belongs-to-machine"],
-    in: ["hasPart", "transition-from", "transition-to"],
+    exact: [
+      {
+        relation: "state-belongs-to-machine",
+        to: "state-machine",
+        labels: {
+          en: ["State machine", "Has state"],
+          ru: ["Конечный автомат", "Содержит состояние"],
+        },
+      },
+    ],
+    out: ["constrains", "state-belongs-to-machine"],
+    in: ["transition-from", "transition-to"],
     managed: ["transition-from", "transition-to"],
-    endpoints: {
-      "state-belongs-to-machine": [["state"], ["state-machine"]],
-      "transition-from": [["transition"], ["state"]],
-      "transition-to": [["transition"], ["state"]],
-    },
   },
 } as const;

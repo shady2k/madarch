@@ -11,6 +11,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-record-trail"
+    "id": "ui-record-trail",
+    "locales": {
+      "ru": {
+        "title": "Путь к записи",
+        "description": "Компонент интерфейса «Путь к записи»."
+      },
+      "en": {
+        "title": "Record trail",
+        "description": "Interface component for record trail."
+      }
+    }
   }
 }
