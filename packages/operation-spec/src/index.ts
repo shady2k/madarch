@@ -8,6 +8,7 @@ export type OperationBase = { readonly owner: string; readonly prefix: string };
 export type CompiledOperation = Pick<OperationSpec, "permission" | "handler"> & {
   universalWrite: OperationSpec["universalWrite"];
   entitySchema: OperationSpec["entitySchema"];
+  internalToWorkspace: OperationSpec["internalToWorkspace"];
   scope: OperationScope;
   mode: "read" | "write";
   parse: (i: unknown) => unknown;
@@ -208,6 +209,7 @@ export function compileSpec(b: OperationBase, s: OperationSpec, compile?: Compil
     permission: s.permission,
     universalWrite: s.universalWrite,
     entitySchema: s.entitySchema,
+    internalToWorkspace: s.internalToWorkspace,
     scope,
     mode,
     parse,

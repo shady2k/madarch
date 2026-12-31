@@ -5,6 +5,8 @@ type Input = { type?: string; query?: string };
 type Requirement = { target: string | readonly string[]; count: number; targetOwnerRelation?: string };
 type Schema = {
   title?: string;
+  kind?: string;
+  collection?: NonNullable<OperationSpec["collection"]>;
   menu?: string;
   idPrefix?: string;
   keyEdge?: { target: string; relationType: string; optional?: boolean; requiredForFill?: boolean };
@@ -157,7 +159,15 @@ function discover({ type, query }: Input, context: OperationContext) {
       const schema = raw as Schema;
       const title = schema.title ?? schema.menu ?? id;
       const matches = [id, title, schema.idPrefix].some((value) => value?.toLowerCase().includes(needle));
-      return matches ? [{ type: id, title }] : [];
+      if (!matches) return [];
+      return [
+        {
+          type: id,
+          title,
+          ...(schema.kind && { entityKind: schema.kind }),
+          ...(schema.collection && { collection: schema.collection }),
+        },
+      ];
     });
   return { types };
 }

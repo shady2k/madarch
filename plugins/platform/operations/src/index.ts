@@ -64,7 +64,12 @@ function normalizeClientGrant(
 const lookupOp = (ic: InvokeCtx, name: string) => {
   A.assertActive(ic.state);
   const e = ic.state.table.get(name);
-  if (!e || (ic.client && !S.clientOperation(e, A.readAuthorized(ic.opt.host, e.permission, e.scope).clientRights)))
+  if (
+    !e ||
+    (ic.client &&
+      (e.internalToWorkspace ||
+        !S.clientOperation(e, A.readAuthorized(ic.opt.host, e.permission, e.scope).clientRights)))
+  )
     throw new Error(A.ERR_NOT_FOUND);
   if (ic.scope && !allowedRun(ic.scope.binding.runPrincipal, e)) throw new Error(A.ERR_NOT_FOUND);
   requireReceipt(ic, e.mode);
@@ -350,7 +355,10 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
 const ctxInvoke = (ic: InvokeCtx, check: () => void, sig: AbortSignal, cause: NonNullable<Audit["causedBy"]>) =>
   A.bindInvoke(check, sig, (n, i, s) => execute({ ...ic, cause }, n, i, s));
 const makeApi = (opt: Opts, state: OpState, client = false, via?: Via): O.Operations => {
-  const describe = (ns: Iterable<string>) => discover(opt.host, opt.providerAvailability, state, ns, false, client);
+  const describe = (ns: Iterable<string>) => {
+    const names = client ? [...ns].filter((name) => !state.table.get(name)?.internalToWorkspace) : ns;
+    return discover(opt.host, opt.providerAvailability, state, names, false, client);
+  };
   const ic: InvokeCtx = { opt, state, client, ...(via && { via }) };
   const api: O.Operations = {
     auditDenied: (name) => traced(ic, (call) => noteDenied(call, name)),

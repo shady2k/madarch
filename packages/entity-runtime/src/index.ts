@@ -51,9 +51,19 @@ function validateLabels(def: EntitySchema): void {
   }
 }
 
-function markUniversal<T extends { name: string }>(op: T, prefix: string, actions?: readonly EntityWriteAction[]) {
-  const action = actions?.find((name) => op.name === `${prefix}.${name}`);
-  return Object.freeze(action ? { ...op, universalWrite: action } : op);
+function entityOperation<T extends { name: string }>(
+  op: T,
+  prefix: string,
+  queries: Readonly<Record<string, EntityQuery>>,
+  actions: readonly EntityWriteAction[],
+) {
+  const name = op.name.slice(prefix.length + 1);
+  const action = actions.find((candidate) => candidate === name);
+  return Object.freeze({
+    ...op,
+    ...(action && { universalWrite: action }),
+    ...(!Object.hasOwn(queries, name) && { internalToWorkspace: true as const }),
+  });
 }
 
 const declaredSchemas = new WeakMap<object, EntitySchema>();
@@ -95,7 +105,9 @@ export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<
         ...(o.idPrefixes ? { idPrefixes: o.idPrefixes } : {}),
       };
       const operations = Object.freeze(
-        operationsFor(rt, def, queries, deletable, batching).map((op) => markUniversal(op, prefix, universalWrites)),
+        operationsFor(rt, def, queries, deletable, batching).map((op) =>
+          entityOperation(op, prefix, queries, universalWrites),
+        ),
       );
       ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations }));
     },

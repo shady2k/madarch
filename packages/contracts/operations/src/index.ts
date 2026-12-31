@@ -156,6 +156,7 @@ export interface OperationSpec extends OperationMetadata {
   /** Opt-in to the universal write engine; both surfaces share this primitive. */
   readonly universalWrite?: EntityWriteAction;
   readonly entitySchema?: () => Readonly<Record<string, unknown>>;
+  readonly internalToWorkspace?: true;
   readonly name: string;
   readonly description: string;
   readonly permission: string;

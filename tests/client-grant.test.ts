@@ -111,9 +111,17 @@ const taskMetadata = {
   },
   dag: { dependencies: [{ relationType: "reference", targets: ["task", "adr"], requiredForFillOnly: false }] },
 };
+function taskReads() {
+  return [
+    read("task.list"),
+    read("task.get", "task.list"),
+    read("task.relation.list", "adr.list"),
+    { ...read("task.search"), internalToWorkspace: true as const },
+  ];
+}
 function providerPlugins(): Plugin[] {
   const w = (x: string) => write(`task.${x}`);
-  const task = [read("task.list"), read("task.get", "task.list"), read("task.relation.list", "adr.list")];
+  const task = taskReads();
   task.push(...["create", "upsert", "update", "delete", "relation.link", "relation.unlink"].map(w));
   const graph = [...["schema", "search", "show", "text"].map((x) => read(`graph.${x}`)), typesOperation];
   const describeType = (type: string) => ({
@@ -195,6 +203,8 @@ void test("client grant actions and types restrict visibility and invocation", a
       "task.schema",
     ]);
     assert.equal(read.describe("task.create"), undefined);
+    assert.equal(read.describe("task.search"), undefined);
+    await assert.rejects(read.invoke("task.search", {}), /Operation not found/);
     assert.equal(read.describe("adr.list"), undefined);
     assert.equal(read.describe("software-system.list"), undefined);
     assert.equal(read.describe("repository.list"), undefined);
