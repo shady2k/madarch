@@ -458,29 +458,27 @@ async function planRows(s: RunState, rows: Pending[], planned: Planned[]) {
     if (link) planned.push({ action: { type, action: "relation.link", input: link.body } });
   }
 }
-function committedResults(output: unknown, size: number): unknown[] | undefined {
-  if (!isRec(output) || output.outcome !== "committed" || !Array.isArray(output.results)) return;
-  return output.results.length === size ? output.results : undefined;
+function committedResults(output: Row | undefined, size: number): ReadonlyArray<Row | undefined> | undefined {
+  if (output?.outcome !== "committed" || !Array.isArray(output.results) || output.results.length !== size) return;
+  return output.results.map((entry) => (isRec(entry) ? entry : undefined));
 }
-function rejectedWrite(t: WriteTracker, output: unknown): never {
-  const data = isRec(output) ? output : {};
+function rejectedWrite(t: WriteTracker, output: Row | undefined): never {
+  const data = output ?? {};
   if (data.outcome !== "rolled_back") recordWriteOutcome(t, "unknown", undefined);
   throw new Error(`Fill graph write not committed: ${JSON.stringify(data.problems ?? data.outcome ?? null)}`);
+}
+function writeResult(result: Row | undefined): WriteResult {
+  if (typeof result?.id !== "string") throw new Error("Missing fill write result identity");
+  return { outcome: "committed", writtenId: result.id, changed: result.status !== "unchanged" };
 }
 export async function commitPlans(s: RunState, t: WriteTracker, planned: Planned[], key = t.reqPrefix) {
   if (!planned.length) return;
   s.signal.throwIfAborted();
   const output = await s.ops.invoke("graph.write", { key, writes: planned.map(({ action }) => action) }, s.signal);
-  const results = committedResults(output, planned.length) ?? rejectedWrite(t, output);
+  const receipt = isRec(output) ? output : undefined;
+  const results = committedResults(receipt, planned.length) ?? rejectedWrite(t, receipt);
   for (const [index, { row }] of planned.entries()) {
-    if (!row) continue;
-    const result = results[index];
-    if (!isRec(result) || typeof result.id !== "string") throw new Error("Missing fill write result identity");
-    count(s, t, row, {
-      outcome: "committed",
-      writtenId: result.id,
-      changed: result.status !== "unchanged",
-    });
+    if (row) count(s, t, row, writeResult(results[index]));
   }
 }
 
