@@ -63,8 +63,9 @@ function entityPath(file: unknown): string {
   if (typeof path !== "string" || !validExcerptPath(path)) throw new Error("Forbidden");
   return path;
 }
-function sourceRecord(deps: unknown): Record<string, unknown> | undefined {
-  return object(deps) && object(deps["source"]) ? deps["source"] : undefined;
+function sourceRestricted(deps: unknown): boolean {
+  const source = object(deps) ? deps["source"] : undefined;
+  return object(source) && Boolean(source["restricted"]);
 }
 export async function authorized(ops: Operations, r: RecheckInput, context: OperationContext) {
   const names = ["file.get", "statement.dependents"];
@@ -74,7 +75,7 @@ export async function authorized(ops: Operations, r: RecheckInput, context: Oper
     ops.invoke("file.get", { id: r.sourceId }, context.signal),
     ops.invoke("statement.dependents", { sourceId: r.sourceId }, context.signal),
   ]);
-  if (sourceRecord(deps)?.["restricted"]) throw new Error("Forbidden");
+  if (sourceRestricted(deps)) throw new Error("Forbidden");
   return { path: entityPath(file), edges: edgesOf(deps, r.sourceId) };
 }
 async function sha256(text: string): Promise<string> {
