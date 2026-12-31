@@ -1,3 +1,4 @@
+import { buildRunAuthority } from "../apps/madarch/src/automation.ts";
 import { prepareProposedStatement } from "../plugins/entity/statement/src/intake.ts";
 import { test } from "node:test";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
@@ -17,6 +18,7 @@ import {
 import {
   operations,
   operationWriteTransaction,
+  scopedOperations,
   type Operations,
   type OperationContext,
 } from "../packages/contracts/operations/src/index.ts";
@@ -246,7 +248,7 @@ function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks, pilot?: Ope
     validator: createContractValidator(),
     host: f.host,
     providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...write.providers],
-    ...(write.onReceipt && { onReceipt: write.onReceipt }),
+    ...(write.onReceipt && { onReceipt: write.onReceipt, ruleHost: () => f.host }),
   });
   return createKernel({
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
@@ -263,7 +265,10 @@ function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks, pilot?: Ope
       "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
       "graph-operations": { read: [graph], provide: [graphOperations, ...(pilot ? [operationWriteTransaction] : [])] },
       ...write.grants,
-      operations: { read: [graphOperations, ...write.tokens], provide: [operations] },
+      operations: {
+        read: [graphOperations, ...write.tokens],
+        provide: [operations, ...(pilot ? [scopedOperations] : [])],
+      },
       mcp: { read: [], provide: [mcp] },
     },
   });
@@ -981,6 +986,61 @@ void test("universal write previews, rolls back, replays and enforces each type 
       await assertVersionedUpdate(cli);
       assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "cli"));
       assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "mcp"));
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+function quoteFillAuthority(permissions: string[]) {
+  const rule = {
+    ruleId: "fill-rule",
+    revision: "1",
+    name: "Fill",
+    workspaceId: "a",
+    principalId: "alice",
+    operation: "fill.run",
+    permissions,
+    enabled: true,
+    input: {},
+    trigger: { manual: true as const },
+  };
+  return buildRunAuthority(
+    rule,
+    {
+      runId: "fill-run",
+      ruleId: rule.ruleId,
+      ruleRevision: "1",
+      name: rule.name,
+      workspaceId: "a",
+      principalId: "alice",
+      status: "running",
+      startedAt: T0,
+    },
+    ["quote"],
+  );
+}
+void test("fill automation can dispatch graph.write but cannot write an unlisted type", async () => {
+  const host = hostFixture();
+  const permissions = ["graph.write", "quote.write", "requirement.write"];
+  host.setPermissions(permissions);
+  const authority = quoteFillAuthority(permissions);
+  const kernel = makeStack(host, undefined, []);
+  await kernel.start();
+  try {
+    await kernel.use(scopedOperations, async (ops) => {
+      const write = (key: string, writes: unknown[]) =>
+        ops.invoke(authority, permissions, "graph.write", { key, writes }, AbortSignal.timeout(2000), () => undefined);
+      const allowed = (await write("allowed", [{ ...quote, input: {} }])) as {
+        outcome: string;
+        problems: { code: string; path: string }[];
+      };
+      assert.equal(allowed.outcome, "rolled_back");
+      assert.match(allowed.problems[0]?.path ?? "", /^\/writes\/0\/input/);
+      assert.notEqual(allowed.problems[0]?.code, "write_unavailable");
+      const denied = (await write("denied", [create])) as { outcome: string; problems: { code: string }[] };
+      assert.equal(denied.outcome, "rolled_back");
+      assert.equal(denied.problems[0]?.code, "write_unavailable");
     });
   } finally {
     await kernel.stop();
