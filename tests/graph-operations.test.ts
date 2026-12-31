@@ -1,3 +1,9 @@
+import {
+  graphOperation,
+  graphOperationsClient,
+  type ImpactInput,
+  type WriteInput,
+} from "../packages/contracts/graph/src/operations.ts";
 import { buildRunAuthority } from "../apps/madarch/src/automation.ts";
 import { prepareProposedStatement } from "../plugins/entity/statement/src/intake.ts";
 import { test } from "node:test";
@@ -455,28 +461,17 @@ void test("graph.search returns identifier as key and graph.show/text resolve it
       assert.deepEqual(await ops.invoke("graph.apply", { requestId: "seed-adr-9", changes: adrNineSeed }), {
         outcome: "committed",
       });
-      const res = (await ops.invoke("graph.search", { type: "adr" })) as {
-        items: Array<{ id: string; key: string | null }>;
-      };
+      const client = graphOperationsClient(ops);
+      const res = await client.search({ type: "adr" });
       assert.deepEqual(
         res.items.map((item) => ({ id: item.id, key: item.key })),
         [{ id: "adr-0009", key: "ADR-0009" }],
       );
-      const shown = (await ops.invoke("graph.show", { id: "ADR-0009" })) as {
-        status: string;
-        id: string;
-        key: string | null;
-      };
-      assert.deepEqual(
-        { status: shown.status, id: shown.id, key: shown.key },
-        { status: "found", id: "adr-0009", key: "ADR-0009" },
-      );
-      const text = (await ops.invoke("graph.text", { id: "ADR-0009" })) as {
-        status: string;
-        id: string;
-        field: string;
-        text: string;
-      };
+      const shown = await client.show({ id: "ADR-0009" });
+      assert.equal(shown.status, "found");
+      assert.deepEqual({ id: shown.id, key: shown.key }, { id: "adr-0009", key: "ADR-0009" });
+      const text = await client.text({ id: "ADR-0009" });
+      assert.equal(text.status, "found");
       assert.deepEqual(
         { status: text.status, id: text.id, field: text.field, text: text.text },
         { status: "found", id: "adr-0009", field: "description", text: "Storage decision" },
@@ -503,7 +498,8 @@ void test("graph.text resolves ID and identifier without reading the full graph"
       });
       reads.length = 0;
       for (const id of ["adr-0009", "ADR-0009"]) {
-        const result = (await ops.invoke("graph.text", { id })) as { text?: string };
+        const result = await graphOperationsClient(ops).text({ id });
+        assert.equal(result.status, "found");
         assert.equal(result.text, "Storage decision");
       }
       assert.deepEqual(reads, [["node:adr-0009"], ["node:ADR-0009"]]);
@@ -525,7 +521,7 @@ void test("summary-only graph.show reads the canonical node without a graph snap
         changes: adrNineSeed.map((change) => ({ ...change, value: { ...change.value, id: "node:adr-0009" } })),
       });
       reads.length = 0;
-      assert.deepEqual(await ops.invoke("graph.show", { id: "adr-0009", include: [] }), {
+      assert.deepEqual(await graphOperationsClient(ops).show({ id: "adr-0009", include: [] }), {
         status: "found",
         id: "adr-0009",
         type: "adr",
@@ -535,8 +531,8 @@ void test("summary-only graph.show reads the canonical node without a graph snap
       });
       assert.deepEqual(reads, [["node:adr-0009"]]);
       reads.length = 0;
-      const alias = await ops.invoke("graph.show", { id: "ADR-0009", include: [] });
-      assert.equal((alias as { status: string }).status, "found");
+      const alias = await graphOperationsClient(ops).show({ id: "ADR-0009", include: [] });
+      assert.equal(alias.status, "found");
       assert.deepEqual(reads, [["node:ADR-0009"]]);
     });
   } finally {
@@ -597,6 +593,45 @@ void test("graph.batch_get preserves order and bounds UTF-8 response bytes acros
   }
 });
 
+void test("graph.counts uses the collection type declared in operation metadata", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(graphStorage, async (storage) => {
+      const scope = { graphId: "a", subject: "alice", revision: "1" };
+      const seeded = await storage.transaction(scope, new AbortController().signal, (tx) =>
+        tx.upsert(adrNineSeed.map(({ value }) => value)),
+      );
+      assert.equal(seeded.outcome, "committed");
+    });
+    await kernel.use(graphOperations, async ({ operations: specs }) => {
+      const counts = specs.find((op) => op.name === graphOperation.counts.name);
+      assert.ok(counts);
+      const descriptor = {
+        name: "reports.list",
+        owner: "reports",
+        description: "Reports",
+        entityType: "adr",
+        collection: { space: "test", label: "Reports", columns: [] },
+      };
+      const result = await counts.handler(
+        { collections: [descriptor.name, "hidden.list", descriptor.name] },
+        {
+          principal: { id: "alice" },
+          workspaceId: "a",
+          revision: "1",
+          opaque: null,
+          signal: new AbortController().signal,
+          describeWorkspaceReads: (names) => (names?.includes(descriptor.name) ? [descriptor] : []),
+        },
+      );
+      assert.deepEqual(result, { "reports.list": 1 });
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
 void test("graph.schema paginates across GRAPH_DEFAULT_LIMIT and GRAPH_MAX_LIMIT snapshots", async () => {
   const kernel = makeStack(hostFixture());
   await kernel.start();
@@ -617,9 +652,7 @@ void test("graph.schema paginates across GRAPH_DEFAULT_LIMIT and GRAPH_MAX_LIMIT
         schema.types.map(({ type, count }) => ({ type, count })),
         [{ type: "adr", count: total }],
       );
-      const search = (await ops.invoke("graph.search", { type: "adr", query: "ADR 519" })) as {
-        items: { id: string }[];
-      };
+      const search = await graphOperationsClient(ops).search({ type: "adr", query: "ADR 519" });
       assert.deepEqual(
         search.items.map((item) => item.id),
         ["adr-519"],
@@ -649,7 +682,7 @@ void test("graph.schema and default graph.show do not request a full storage sna
     await kernel.use(operations, async (ops) => {
       await ops.invoke("graph.apply", { requestId: "seed-target", changes: adrNineSeed });
       assert.deepEqual(await ops.invoke("graph.schema", {}), observation);
-      assert.equal(((await ops.invoke("graph.show", { id: "adr-0009" })) as { status: string }).status, "found");
+      assert.equal((await graphOperationsClient(ops).show({ id: "adr-0009" })).status, "found");
       assert.deepEqual(endpoints, ["adr-0009"]);
     });
   } finally {
@@ -676,14 +709,11 @@ async function seedImpact(seed: SeedImpact) {
   ]);
 }
 
-type ImpactResult = {
-  revision: string;
-  cursor?: string;
-  truncated: boolean;
-  items: { id: string; depth: number; path: unknown[] }[];
-};
-const callImpact = (ops: Operations) => async (input: Record<string, unknown>) =>
-  (await ops.invoke("graph.impact", { id: "a", ...input })) as ImpactResult;
+type GraphClient = ReturnType<typeof graphOperationsClient>;
+type ImpactResult = Awaited<ReturnType<GraphClient["impact"]>>;
+type WriteResult = Awaited<ReturnType<GraphClient["write"]>>;
+const callImpact = (ops: Operations) => (input: Omit<ImpactInput, "id">) =>
+  graphOperationsClient(ops).impact({ id: "a", ...input });
 
 async function checkImpactTraversal(ops: Operations) {
   const call = callImpact(ops);
@@ -699,7 +729,7 @@ async function checkImpactTraversal(ops: Operations) {
     ["d"],
   );
   const tool = (await mcpCall.listTools(ops)).tools.find(({ name }) => name === "madarch_impact");
-  assert.deepEqual(tool?.inputSchema, ops.describe("graph.impact")?.inputSchema);
+  assert.deepEqual(tool?.inputSchema, ops.describe(graphOperation.impact.name)?.inputSchema);
   assert.ok(tool);
   const byRelation = await call({ edgeTypes: ["uses"], direction: "both" });
   assert.deepEqual(
@@ -721,8 +751,8 @@ async function checkImpactPages(ops: Operations, seed: SeedImpact) {
   const call = callImpact(ops);
   const first = await call({ limit: 1 });
   assert.equal(first.truncated, true);
-  assert.deepEqual(Reflect.get(first, "countsByDepth"), { 1: 2, 2: 1 });
-  assert.deepEqual(Reflect.get(first, "countsByType"), { module: 1, service: 2 });
+  assert.deepEqual(first.countsByDepth, { 1: 2, 2: 1 });
+  assert.deepEqual(first.countsByType, { module: 1, service: 2 });
   assert.ok(first.cursor);
   const second = await call({ limit: 1, cursor: first.cursor });
   assert.equal(Object.hasOwn(second, "countsByDepth"), false);
@@ -749,6 +779,17 @@ void test("impact traverses visible dependencies and pages a consistent revision
         });
       };
       await seedImpact(seed);
+      const client = graphOperationsClient(ops);
+      const neighbors = await client.neighbors({ id: "a", direction: "out", evidence: true });
+      assert.equal(neighbors.status, "found");
+      assert.deepEqual(
+        neighbors.items.map(({ toId }) => toId),
+        ["b"],
+      );
+      assert.deepEqual(
+        (await client.impact({ id: "a", to: "c" })).items.map(({ id }) => id),
+        ["c"],
+      );
       await checkImpactTraversal(ops);
       await checkImpactPages(ops, seed);
     });
@@ -770,7 +811,7 @@ async function checkImpactSize(ops: Operations, seed: SeedImpact) {
     ];
   }).flat();
   await seed(changes);
-  const page = await callImpact(ops)({ limit: 100 });
+  const page = (await ops.invoke(graphOperation.impact.name, { id: "a", limit: 100 })) as ImpactResult;
   assert.equal(page.truncated, true);
   assert.ok(page.cursor);
   assert.ok(Buffer.byteLength(JSON.stringify(page)) <= 32_768);
@@ -779,13 +820,13 @@ async function checkImpactSize(ops: Operations, seed: SeedImpact) {
 const text = "Keep a receipt";
 const create = {
   type: "requirement",
-  action: "create",
+  action: "create" as const,
   label: "card",
   input: { identifier: "FR-001", statement: text, status: "draft", evidence: "@local:proof:statement" },
 };
 const quote = {
   type: "quote",
-  action: "create",
+  action: "create" as const,
   label: "quote",
   input: { text: "I saw it", author: "Reporter", context: "Interview" },
 };
@@ -806,7 +847,7 @@ const [proof, groundSource] = grounding.writes;
 const ground = { ...groundSource, input: { ...groundSource.input, evidence: "quote" } };
 const link = {
   type: "requirement",
-  action: "relation.link",
+  action: "relation.link" as const,
   input: {
     fromId: "@local:card:requirement",
     toId: "@local:proof:statement",
@@ -829,7 +870,7 @@ const batch = { key: "pilot", writes: [quote, proof, ground, create, link] };
 const rows = async (ops: Operations) => ((await ops.invoke("graph.read", {})) as { items: unknown[] }).items;
 const stale = {
   type: "requirement",
-  action: "update",
+  action: "update" as const,
   input: { id: "missing", expectedVersion: 8, patch: { statement: "Out of date" } },
 };
 async function assertPilotPreview(cli: Operations, mcp: Operations, limited: Operations, ops: Operations) {
@@ -840,34 +881,30 @@ async function assertPilotPreview(cli: Operations, mcp: Operations, limited: Ope
   );
   assert.equal(cliResult.exitCode, 0);
   const preview = cliResult.output;
+  assert.deepEqual(await graphOperationsClient(cli).write({ ...batch, dryRun: true }, signal), preview);
   assert.deepEqual(preview, { outcome: "rolled_back", written: false, dryRun: true, valid: true });
   assert.deepEqual(preview, await invokeTool(mcp, "madarch_write", { ...batch, dryRun: true }, signal));
   assert.deepEqual(await rows(ops), []);
-  const invalid = await limited.invoke("graph.write", { ...batch, writes: [{ ...create, input: {} }, quote] });
-  assert.equal((invalid as { problems: unknown[] }).problems.length, 2);
-  const rolledBack = await cli.invoke("graph.write", { key: "rollback", writes: [quote, stale] });
-  assert.equal((rolledBack as { outcome: string }).outcome, "rolled_back");
+  const invalid = await graphOperationsClient(limited).write({ ...batch, writes: [{ ...create, input: {} }, quote] });
+  assert.equal(invalid.outcome, "rolled_back");
+  assert.equal(invalid.problems?.length, 2);
+  const rolledBack = await graphOperationsClient(cli).write({ key: "rollback", writes: [quote, stale] });
+  assert.equal(rolledBack.outcome, "rolled_back");
   assert.deepEqual(await rows(ops), []);
 }
 async function assertUnboundStatementRejected(cli: Operations, ops: Operations) {
   const statement = { type: proof.type, action: proof.action, label: proof.label, input: proof.input };
-  const result = (await cli.invoke("graph.write", { key: "dangling-proof", writes: [quote, statement, ground] })) as {
-    outcome: string;
-    problems: { code: string }[];
-  };
+  const result = await graphOperationsClient(cli).write({ key: "dangling-proof", writes: [quote, statement, ground] });
   assert.equal(result.outcome, "rolled_back");
-  assert.equal(result.problems[0]?.code, "binding_required");
+  assert.equal(result.problems?.[0]?.code, "binding_required");
   assert.deepEqual(await rows(ops), []);
 }
 
 async function assertUnresolvedReference(cli: Operations, ops: Operations) {
   const writes = [quote, { ...ground, input: { ...ground.input, fromId: "@local:absent:statement" } }];
-  const result = (await cli.invoke("graph.write", { key: "unresolved", writes })) as {
-    outcome: string;
-    problems: { code: string; path: string }[];
-  };
+  const result = await graphOperationsClient(cli).write({ key: "unresolved", writes });
   assert.equal(result.outcome, "rolled_back");
-  assert.equal(result.problems[0]?.code, "unresolved_local_reference");
+  assert.equal(result.problems?.[0]?.code, "unresolved_local_reference");
   assert.equal(result.problems[0].path, "/writes/1/input");
   assert.deepEqual(await rows(ops), []);
 }
@@ -876,34 +913,28 @@ async function assertPilotCommit(cli: Operations, ops: Operations) {
   await assertFragmentConflict(cli, ops);
 }
 async function assertPilotCommittedBatch(cli: Operations, ops: Operations) {
-  const committed = (await cli.invoke("graph.write", batch)) as {
-    outcome: string;
-    written: boolean;
-    replayed: boolean;
-    results: { action: string; id: string; version: number }[];
-  };
+  const client = graphOperationsClient(cli);
+  const committed = await client.write(batch);
   assert.equal(committed.outcome, "committed");
   assert.equal(committed.written, true);
   assert.equal(committed.replayed, false);
+  assert.ok(committed.results);
   assert.deepEqual(
     committed.results.map(({ action }) => action),
     batch.writes.map(({ action }) => action),
   );
   assert.ok(committed.results.every(({ id, version }) => id && version > 0));
   assert.equal((await rows(ops)).length, 5);
-  assert.deepEqual(await cli.invoke("graph.write", batch), { ...committed, written: false, replayed: true });
-  const conflict = (await cli.invoke("graph.write", { ...batch, writes: [quote] })) as {
-    problems: { code: string }[];
-  };
-  assert.equal(conflict.problems[0]?.code, "idempotency_conflict");
+  assert.deepEqual(await client.write(batch), { ...committed, written: false, replayed: true });
+  const conflict = await client.write({ ...batch, writes: [quote] });
+  assert.equal(problemCode(conflict), "idempotency_conflict");
 }
 async function assertFragmentConflict(cli: Operations, ops: Operations) {
-  const output = (await ops.invoke("graph.text", { id: "FR-001", field: "statement" })) as {
-    id: string;
-    fragments: { field: string; id: string; digest: string }[];
-  };
+  const output = await graphOperationsClient(ops).text({ id: "FR-001", field: "statement" });
+  assert.equal(output.status, "found");
+  assert.ok(output.fragments);
   assert.equal(output.fragments[0]?.field, "statement");
-  const fragmentMismatch = (await cli.invoke("graph.write", {
+  const fragmentMismatch = await graphOperationsClient(cli).write({
     key: "stale-fragment",
     writes: [
       {
@@ -912,70 +943,99 @@ async function assertFragmentConflict(cli: Operations, ops: Operations) {
         fragments: output.fragments.map((fragment) => ({ ...fragment, digest: "0".repeat(64) })),
       },
     ],
-  })) as { problems: { code: string }[] };
-  assert.equal(fragmentMismatch.problems[0]?.code, "fragment_conflict");
+  });
+  assert.equal(problemCode(fragmentMismatch), "fragment_conflict");
   assert.equal((await rows(ops)).length, 5);
 }
+const problemCode = (result: WriteResult) =>
+  result.outcome === "rolled_back" ? result.problems?.[0]?.code : undefined;
+
 async function assertHumanConfirmation(ops: Operations, cli: Operations) {
   const web = ops.forWeb?.();
   assert.ok(web);
-  const { id } = (await ops.invoke("graph.text", { id: "FR-001", field: "statement" })) as { id: string };
-  const input = (expectedVersion: number, key: string) => ({
+  const found = await graphOperationsClient(ops).text({ id: "FR-001", field: "statement" });
+  assert.equal(found.status, "found");
+  const { id } = found;
+  const input = (expectedVersion: number, key: string): WriteInput => ({
     key,
     writes: [{ type: "requirement", action: "confirm", input: { id, expectedVersion } }],
   });
-  const code = (result: unknown) => (result as { problems?: { code: string }[] }).problems?.[0]?.code;
   const valid = input(1, "confirm-version");
-  assert.equal(code(await cli.invoke("graph.write", valid)), "forbidden");
-  assert.equal(code(await web.invoke("graph.write", input(8, "stale-confirm"))), "version_conflict");
-  const confirmed = (await web.invoke("graph.write", valid)) as { outcome: string; results: unknown[] };
+  assert.equal(problemCode(await graphOperationsClient(cli).write(valid)), "forbidden");
+  assert.equal(problemCode(await graphOperationsClient(web).write(input(8, "stale-confirm"))), "version_conflict");
+  const confirmed = await graphOperationsClient(web).write(valid);
   assert.equal(confirmed.outcome, "committed");
   assert.deepEqual(confirmed.results, [{ action: "confirm", id, version: 1, status: "confirmed" }]);
-  assert.equal(code(await cli.invoke("graph.write", valid)), "forbidden");
+  assert.equal(problemCode(await graphOperationsClient(cli).write(valid)), "forbidden");
 }
 async function assertConfirmationVersion(ops: Operations, version: number, confirmed: boolean) {
-  const result = (await ops.invoke("graph.show", { id: "FR-001", include: ["fields"] })) as {
-    fields: { version: number; confirmation?: { version: number } };
-  };
-  assert.equal(result.fields.version, version);
-  assert.equal(result.fields.confirmation?.version === version, confirmed);
+  const result = await graphOperationsClient(ops).show({ id: "FR-001", include: ["fields"] });
+  assert.equal(result.status, "found");
+  assert.equal(result.fields?.version, version);
+  const confirmation = result.fields.confirmation;
+  const confirmationVersion =
+    confirmation && typeof confirmation === "object" && "version" in confirmation ? confirmation.version : undefined;
+  assert.equal(confirmationVersion === version, confirmed);
 }
 async function assertVersionedUpdate(cli: Operations) {
-  const matches = (await cli.invoke("graph.search", { type: "requirement" })) as { items: { id: string }[] };
-  const found = (await cli.invoke("graph.show", { id: "FR-001" })) as { id: string };
+  const client = graphOperationsClient(cli);
+  const matches = await client.search({ type: "requirement" });
+  const found = await client.show({ id: "FR-001" });
+  assert.equal(found.status, "found");
   assert.deepEqual(
     matches.items.map(({ id }) => id),
     [found.id],
   );
   const { id } = found;
   assert.ok(id);
-  const writes = [
+  const writes: WriteInput["writes"] = [
     { type: "requirement", action: "update", input: { id, expectedVersion: 1, patch: { type: "functional" } } },
   ];
-  const changed = await cli.invoke("graph.write", { key: "update-version", writes });
+  const changed = await client.write({ key: "update-version", writes });
   assert.deepEqual(changed, {
     outcome: "committed",
     written: true,
     replayed: false,
     results: [{ action: "update", id, version: 2, status: "updated" }],
   });
-  const staleResult = (await cli.invoke("graph.write", { key: "new-key-stale-version", writes })) as {
-    problems: { code: string }[];
-  };
-  assert.equal(staleResult.problems[0]?.code, "version_conflict");
+  const staleResult = await client.write({ key: "new-key-stale-version", writes });
+  assert.equal(problemCode(staleResult), "version_conflict");
 }
 async function assertRepeatUpdate(cli: Operations, ops: Operations) {
-  const { id } = (await cli.invoke("graph.show", { id: "FR-001" })) as { id: string };
+  const client = graphOperationsClient(cli);
+  const found = await client.show({ id: "FR-001" });
+  assert.equal(found.status, "found");
+  const { id } = found;
   const patch = { type: "functional" };
-  const write = (key: string, input: unknown) =>
-    cli.invoke("graph.write", { key, writes: [{ type: "requirement", action: "update", input }] });
-  const missing = (await write("no-version", { id, patch })) as { outcome: string };
+  const write = (key: string, expectedVersion?: number) =>
+    client.write({
+      key,
+      writes: [
+        {
+          type: "requirement",
+          action: "update",
+          input: { id, patch, ...(expectedVersion === undefined ? {} : { expectedVersion }) },
+        },
+      ],
+    });
+  const missing = await write("no-version");
   assert.equal(missing.outcome, "rolled_back");
   await assertConfirmationVersion(ops, 2, false);
-  const result = (await write("repeat-update", { id, expectedVersion: 2, patch })) as { results: unknown[] };
+  const result = await write("repeat-update", 2);
+  assert.equal(result.outcome, "committed");
   assert.deepEqual(result.results, [{ action: "update", id, version: 3, status: "updated" }]);
   await assertConfirmationVersion(ops, 3, false);
 }
+async function checkTypedTypeAndCollection(ops: Operations) {
+  const client = graphOperationsClient(ops);
+  const listed = await client.types();
+  assert.ok("types" in listed);
+  const collection = listed.types.find((entry) => entry.collection);
+  assert.ok(collection);
+  assert.ok("schema" in (await client.types({ type: collection.type })));
+  assert.deepEqual(await client.search({ type: collection.type, offset: 0 }), { items: [], total: 0 });
+}
+
 void test("universal write previews, rolls back, replays and enforces each type grant", async () => {
   const host = hostFixture();
   const audit: OperationReceipt[] = [];
@@ -997,6 +1057,7 @@ void test("universal write previews, rolls back, replays and enforces each type 
       const mcp = ops.forClient?.(grant(["doc.requirement", "doc.quote", "doc.statement"], "mcp"));
       const limited = ops.forClient?.(grant(["doc.requirement"], "cli"));
       assert.ok(cli && mcp && limited);
+      await checkTypedTypeAndCollection(cli);
       await assertPilotPreview(cli, mcp, limited, ops);
       await assertUnboundStatementRejected(cli, ops);
       await assertUnresolvedReference(cli, ops);
@@ -1071,12 +1132,9 @@ void test("fill automation can dispatch graph.write but cannot write an unlisted
 async function seedFillSource(ops: Operations) {
   const cli = ops.forClient?.(grant(["doc.quote"], "cli"));
   assert.ok(cli);
-  const seeded = (await cli.invoke("graph.write", { key: "fill-source", writes: [quote] })) as {
-    outcome: string;
-    results: { id: string }[];
-  };
+  const seeded = await graphOperationsClient(cli).write({ key: "fill-source", writes: [quote] });
   assert.equal(seeded.outcome, "committed");
-  const sourceId = seeded.results[0]?.id;
+  const sourceId = seeded.results?.[0]?.id;
   assert.ok(sourceId);
   return sourceId;
 }

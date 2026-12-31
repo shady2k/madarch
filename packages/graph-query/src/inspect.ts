@@ -1,10 +1,11 @@
+import type { GraphRow, GraphValue } from "@madarch/contract-graph";
 import { findNode, record, summary, withoutEvidence, type Entry, type Snapshot } from "./snapshot.ts";
 
 export function schemaFor(snapshot: Snapshot) {
-  const types = new Map<unknown, { count: number; fields: Set<string>; kinds: Set<unknown> }>();
+  const types = new Map<string, { count: number; fields: Set<string>; kinds: Set<GraphValue | undefined> }>();
   for (const node of snapshot.nodes.values()) {
     const { type } = summary(node);
-    const entry = types.get(type) ?? { count: 0, fields: new Set<string>(), kinds: new Set<unknown>() };
+    const entry = types.get(type) ?? { count: 0, fields: new Set<string>(), kinds: new Set<GraphValue | undefined>() };
     entry.count++;
     for (const field of Object.keys(node.fields)) entry.fields.add(field);
     if (node.fields.kind !== undefined) entry.kinds.add(node.fields.kind);
@@ -27,15 +28,16 @@ export const MAX_SHOW_LIMIT = 100;
 
 type Section = "fields" | "edges" | "backlinks" | "evidence";
 
-export function adjacent(snapshot: Snapshot, ids: Set<unknown>, direction: Direction) {
+export function adjacent(snapshot: Snapshot, ids: Set<GraphValue | undefined>, direction: Direction) {
   return [...snapshot.edges.values()].filter(
     ({ fields }) => (direction !== "in" && ids.has(fields.fromId)) || (direction !== "out" && ids.has(fields.toId)),
   );
 }
 
-export function projectEdge(snapshot: Snapshot, edge: Entry, origin: unknown, includeEvidence: boolean) {
+export function projectEdge(snapshot: Snapshot, edge: Entry, origin: GraphValue | undefined, includeEvidence: boolean) {
   const { id, fromId, toId, relationType, note } = edge.fields;
-  const neighbor = snapshot.nodes.get(String(fromId === origin ? toId : fromId));
+  const target = fromId === origin ? toId : fromId;
+  const neighbor = typeof target === "string" ? snapshot.nodes.get(target) : undefined;
   const { type, title } = neighbor ? summary(neighbor) : { type: undefined, title: undefined };
   const { source, path, lineStart, commitSha, verifiedAt } = edge.evidence;
   return {
@@ -53,12 +55,12 @@ function pageInfo(total: number, shown: number) {
   return { total, hasMore: total > shown };
 }
 
-function walk(snapshot: Snapshot, id: unknown, depth: number, direction: Direction) {
-  const visited = new Set([id]);
-  const links = new Map<unknown, { edge: Entry; origin: unknown }>();
+function walk(snapshot: Snapshot, id: string, depth: number, direction: Direction) {
+  const visited = new Set<GraphValue | undefined>([id]);
+  const links = new Map<GraphValue | undefined, { edge: Entry; origin: GraphValue | undefined }>();
   let frontier = visited;
   for (let step = 0; step < depth; step++) {
-    const next = new Set<unknown>();
+    const next = new Set<GraphValue | undefined>();
     for (const edge of adjacent(snapshot, frontier, direction)) {
       const { id: edgeId, fromId, toId } = edge.fields;
       const origin = frontier.has(fromId) ? fromId : toId;
@@ -75,7 +77,7 @@ function walk(snapshot: Snapshot, id: unknown, depth: number, direction: Directi
 
 function traversal(
   snapshot: Snapshot,
-  id: unknown,
+  id: string,
   depth: number,
   direction: Direction,
   includeEvidence: boolean,
@@ -83,7 +85,7 @@ function traversal(
 ) {
   const links = walk(snapshot, id, depth, direction);
   const shown = [...links.values()].slice(0, limit);
-  const nodeIds = new Set([id]);
+  const nodeIds = new Set<GraphValue | undefined>([id]);
   for (const { edge } of shown) {
     nodeIds.add(edge.fields.fromId);
     nodeIds.add(edge.fields.toId);
@@ -99,10 +101,10 @@ function previewText(value: string) {
   return value.length > 256 ? value.slice(0, 255) + "…" : value;
 }
 
-function boundedFields(data: Readonly<Record<string, unknown>>) {
+function boundedFields(data: GraphRow) {
   let remaining = 1024;
   let truncated = false;
-  const entries: [string, unknown][] = [];
+  const entries: [string, GraphValue][] = [];
   for (const [key, value] of Object.entries(data)) {
     if (value === undefined) continue;
     const preview = typeof value === "string" ? previewText(value) : value;
@@ -118,7 +120,7 @@ function boundedFields(data: Readonly<Record<string, unknown>>) {
   return { values: Object.fromEntries(entries), truncated };
 }
 
-function previewFields(data: Readonly<Record<string, unknown>>) {
+function previewFields(data: GraphRow) {
   const { fields: nested, ...outer } = data;
   const customFields = record(nested);
   if (nested !== customFields) {
@@ -135,13 +137,13 @@ function previewFields(data: Readonly<Record<string, unknown>>) {
 
 function edgeSection(
   snapshot: Snapshot,
-  id: unknown,
+  id: string,
   input: { include: Section[] },
   name: "edges" | "backlinks",
   limit: number,
 ) {
   if (!input.include.includes(name)) return {};
-  const edges = adjacent(snapshot, new Set([id]), name === "edges" ? "out" : "in");
+  const edges = adjacent(snapshot, new Set<GraphValue | undefined>([id]), name === "edges" ? "out" : "in");
   const items = edges
     .slice(0, limit)
     .map((edge) => projectEdge(snapshot, edge, id, input.include.includes("evidence")));
@@ -176,7 +178,7 @@ export function showNode(
   };
 }
 
-function textField(fields: Readonly<Record<string, unknown>>, requested?: string) {
+function textField(fields: GraphRow, requested?: string) {
   const nested = record(fields.fields);
   const value = (key: string) => (Object.hasOwn(fields, key) ? fields[key] : nested[key]);
   const field =

@@ -1,3 +1,4 @@
+export { defineOperation, type OperationImplementation, type TypedOperation } from "./typed.ts";
 export * from "./authoring-guide.ts";
 export { listOperations, operationListSchema } from "./discovery.ts";
 export {

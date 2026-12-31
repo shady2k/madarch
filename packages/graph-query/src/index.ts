@@ -1,6 +1,15 @@
+import { graphOperation, type SearchInput } from "@madarch/contract-graph/operations";
 import { analyzeImpact, type ImpactInput } from "./impact.ts";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
-import type { GraphObservation, GraphSearch, GraphSearchPage, Page, Query, Scope } from "@madarch/contract-graph";
+import type {
+  GraphObservation,
+  GraphRow,
+  GraphSearch,
+  GraphSearchPage,
+  Page,
+  Query,
+  Scope,
+} from "@madarch/contract-graph";
 import {
   batchSchema,
   emptySchema,
@@ -28,18 +37,6 @@ export type Lookup = {
   readonly direction?: "in" | "out" | "both";
 };
 type Load = (context: OperationContext, lookup?: Lookup) => Promise<Access>;
-type SearchInput = {
-  offset?: number;
-  sort?: { field: string; direction: "asc" | "desc" };
-  relations?: readonly unknown[];
-  filter?: unknown;
-  query?: string;
-  path?: string;
-  type?: string;
-  fields?: Readonly<Record<string, string | number | boolean | null>>;
-  cursor?: string;
-  limit?: number;
-};
 type ShowInput = {
   id: string;
   include: ("fields" | "edges" | "backlinks" | "evidence")[];
@@ -50,13 +47,13 @@ type ShowInput = {
 type TextInput = { id: string; field?: string; lineStart: number; lineEnd?: number; columnStart?: number };
 type ReadMeta = Pick<OperationSpec, "name" | "description"> & {
   readonly locales: NonNullable<OperationSpec["locales"]>;
-  readonly parameters: Readonly<Record<string, unknown>>;
+  readonly parameters: OperationSpec["inputSchema"];
 };
 const define = (
   name: string,
   description: string,
   locales: NonNullable<OperationSpec["locales"]>,
-  parameters: Readonly<Record<string, unknown>>,
+  parameters: ReadMeta["parameters"],
 ): ReadMeta => Object.freeze({ name, description, locales, parameters });
 const READS = Object.freeze({
   schema: define(
@@ -66,19 +63,19 @@ const READS = Object.freeze({
     emptySchema,
   ),
   search: define(
-    "graph.search",
+    graphOperation.search.name,
     "Search nodes with query, type, fields, path, limit and cursor (all optional).",
     { en: { title: "Search graph" }, ru: { title: "Поиск по графу" } },
     searchSchema,
   ),
   show: define(
-    "graph.show",
+    graphOperation.show.name,
     `Read id or key. Optional include (fields, edges, backlinks, evidence), depth (1–3), direction and limit (1–${String(MAX_SHOW_LIMIT)}, default ${String(DEFAULT_SHOW_LIMIT)} per edge section). Fields are previews. Use graph.text for full text.`,
     { en: { title: "Show record" }, ru: { title: "Просмотр записи" } },
     showSchema,
   ),
   neighbors: define(
-    "graph.neighbors",
+    graphOperation.neighbors.name,
     "List direct neighbors by id or key. Filter by direction, relationTypes and nodeTypes. Defaults to both directions and 25 items; pass cursor for the next page and evidence: true for provenance.",
     { en: { title: "Graph neighbors" }, ru: { title: "Соседи узла графа" } },
     neighborsSchema,
@@ -90,13 +87,13 @@ const READS = Object.freeze({
     batchSchema,
   ),
   impact: define(
-    "graph.impact",
+    graphOperation.impact.name,
     "Analyze dependencies (outgoing), dependents (incoming), or both. Supply to for a shortest path.",
     { en: { title: "Analyze impact" }, ru: { title: "Анализ влияния" } },
     impactSchema,
   ),
   text: define(
-    "graph.text",
+    graphOperation.text.name,
     "Read text by id or key. Optional field, lineStart and lineEnd (inclusive, 1-based). Defaults to 100 lines; resume using continuation.lineStart and columnStart (UTF-16 units).",
     { en: { title: "Read record text" }, ru: { title: "Чтение текста записи" } },
     textSchema,
@@ -114,9 +111,9 @@ function snippet(text: string, query: string): string {
 }
 function searchItem(node: Entry, text: string | undefined, query: string) {
   const item = summary(node);
-  return { ...item, snippet: snippet(text ?? String(item.title), query) };
+  return { ...item, snippet: snippet(text ?? item.title, query) };
 }
-function searchText(data: Readonly<Record<string, unknown>>, query: string) {
+function searchText(data: GraphRow, query: string) {
   return Object.values(data).find(
     (value): value is string => typeof value === "string" && value.toLowerCase().includes(query),
   );
@@ -137,10 +134,12 @@ function matches(snapshot: Snapshot, input: SearchInput) {
 }
 const compareId = (a: string, b: string): number => (a < b ? -1 : Number(a !== b));
 
+type CursorFilter = ReturnType<typeof searchFilter> | readonly (string | boolean | readonly string[])[];
+
 function continuation(
   access: Omit<Access, "snapshot">,
   cursor: string | undefined,
-  filter: unknown,
+  filter: CursorFilter,
   cursors: CursorStore,
 ) {
   const token = cursors.resolve(cursor === undefined ? {} : { cursor }, access.scope).cursor;
@@ -163,7 +162,7 @@ interface ReadSource {
   observe(context: OperationContext): Promise<GraphObservation | undefined>;
   search(context: OperationContext, query: GraphSearch): Promise<GraphSearchPage | undefined>;
   digestFragments?(
-    value: Readonly<Record<string, unknown>>,
+    value: GraphRow,
     fields: readonly string[],
   ): Promise<readonly { field: string; id: string; digest: string }[]>;
 }
@@ -178,8 +177,8 @@ function renderSearchPage(page: GraphSearchPage, input: SearchInput) {
 async function fallbackSearch(load: Load, context: OperationContext, input: SearchInput, after?: string) {
   const { snapshot } = await load(context);
   const found = matches(snapshot, input);
-  const items = found.filter((item) => after === undefined || compareId(String(item.id), after) > 0);
-  items.sort((a, b) => compareId(String(a.id), String(b.id)));
+  const items = found.filter((item) => after === undefined || compareId(item.id, after) > 0);
+  items.sort((a, b) => compareId(a.id, b.id));
   return { snapshot, items, total: found.length };
 }
 function saveSearch(
@@ -193,7 +192,7 @@ function saveSearch(
   const last = items.at(-1);
   const more = result.items.length > items.length;
   const saved = cursors.save(
-    { items, ...(more && last ? { cursor: `${prefix}${String(last.id)}` } : {}) },
+    { items, ...(more && last ? { cursor: `${prefix}${last.id}` } : {}) },
     access.scope,
     access.signal,
   );
@@ -211,13 +210,17 @@ function collectionInput({ query, fields, offset = 0, limit = 20, sort, relation
   };
 }
 
+function hasCollectionField(collection: object, field: string): boolean {
+  return "fieldKeys" in collection && Array.isArray(collection.fieldKeys) && collection.fieldKeys.includes(field);
+}
+
 function validateCollectionType(type: string, sort: SearchInput["sort"], context: OperationContext) {
   const schema = context.visibleEntitySchemas?.().get(type);
   if (!schema) throw new Error("Collection type unavailable");
-  if (!sort) return;
-  const fields = record(schema.collection)["fieldKeys"];
-  if (!["id", "shortId", "summary"].includes(sort.field) && !(Array.isArray(fields) && fields.includes(sort.field)))
-    throw new Error("Unknown collection sort field");
+  if (!sort || ["id", "shortId", "summary"].includes(sort.field)) return;
+  const { collection } = schema;
+  if (collection !== null && typeof collection === "object" && hasCollectionField(collection, sort.field)) return;
+  throw new Error("Unknown collection sort field");
 }
 
 function searchCollection(input: SearchInput, context: OperationContext) {
@@ -257,22 +260,22 @@ function searchOperation(load: Load, cursors: CursorStore, source?: ReadSource):
 
 function paginate(
   access: Access,
-  found: { id: unknown }[],
+  found: { id: string }[],
   cursor: string | undefined,
-  filter: unknown,
+  filter: CursorFilter,
   limit: number,
   cursors: CursorStore,
 ) {
   const { prefix, after } = continuation(access, cursor, filter, cursors);
-  found.sort((a, b) => compareId(String(a.id), String(b.id)));
-  const remaining = after === undefined ? found : found.filter((item) => compareId(String(item.id), after) > 0);
+  found.sort((a, b) => compareId(a.id, b.id));
+  const remaining = after === undefined ? found : found.filter((item) => compareId(item.id, after) > 0);
   const items = remaining.slice(0, limit);
   const last = items.at(-1);
   const more = remaining.length > items.length;
   const page = cursors.save(
     {
       items,
-      ...(more && last ? { cursor: `${prefix}${String(last.id)}` } : {}),
+      ...(more && last ? { cursor: `${prefix}${last.id}` } : {}),
     },
     access.scope,
     access.signal,
@@ -284,7 +287,7 @@ function paginate(
   };
 }
 
-function sourceMarker(evidence: Readonly<Record<string, unknown>>) {
+function sourceMarker(evidence: GraphRow) {
   const { verifiedAt, commitSha } = evidence;
   if (typeof verifiedAt !== "string" || !Number.isFinite(Date.parse(verifiedAt))) return undefined;
   return { verifiedAt, commitSha: typeof commitSha === "string" ? commitSha : null };

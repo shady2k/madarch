@@ -1,5 +1,5 @@
 import { adjacent, projectEdge, type Direction } from "./inspect.ts";
-import { findNode, record, summary, withoutEvidence, type Snapshot } from "./snapshot.ts";
+import { findNode, record, summary, withoutEvidence, type Entry, type Snapshot } from "./snapshot.ts";
 
 export interface NeighborsInput {
   id: string;
@@ -11,19 +11,24 @@ export interface NeighborsInput {
   cursor?: string;
 }
 
+function matchesFilter(selected: ReadonlySet<string>, value: Entry["fields"][string]): boolean {
+  return selected.size === 0 || (typeof value === "string" && selected.has(value));
+}
+
 export function neighborEdges(snapshot: Snapshot, input: NeighborsInput) {
   const node = findNode(snapshot, input.id);
   if (!node) return undefined;
   const id = node.fields.id;
-  const relations = new Set<unknown>(input.relationTypes);
-  const types = new Set<unknown>(input.nodeTypes);
+  const relations = new Set(input.relationTypes);
+  const types = new Set(input.nodeTypes);
   return adjacent(snapshot, new Set([id]), input.direction ?? "both").flatMap((edge) => {
     const { fromId, toId, relationType } = edge.fields;
-    if (relations.size && !relations.has(relationType)) return [];
-    const target = snapshot.nodes.get(String(fromId === id ? toId : fromId));
+    if (!matchesFilter(relations, relationType)) return [];
+    const targetId = fromId === id ? toId : fromId;
+    const target = typeof targetId === "string" ? snapshot.nodes.get(targetId) : undefined;
     if (!target) return [];
     const { id: neighborId, type, title } = summary(target);
-    if (types.size && !types.has(type)) return [];
+    if (!matchesFilter(types, type)) return [];
     return [{ ...projectEdge(snapshot, edge, id, input.evidence ?? false), neighbor: { id: neighborId, type, title } }];
   });
 }
@@ -32,7 +37,7 @@ function repoPath(value: string): string {
   return value.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
 }
 
-export function pathMatches(prefix: string | undefined, ...paths: unknown[]): boolean {
+export function pathMatches(prefix: string | undefined, ...paths: Entry["fields"][string][]): boolean {
   if (prefix === undefined) return true;
   const root = repoPath(prefix);
   if (!root) return false;
@@ -50,7 +55,7 @@ export interface BatchInput {
 
 const BYTE_BUDGET = 64 * 1024;
 const encoder = new TextEncoder();
-const byteSize = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
+const byteSize = (value: object) => encoder.encode(JSON.stringify(value)).byteLength;
 
 function card(snapshot: Snapshot, id: string, fields: string[] | undefined) {
   const node = findNode(snapshot, id);

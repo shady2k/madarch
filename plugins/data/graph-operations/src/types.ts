@@ -1,3 +1,4 @@
+import { graphOperation } from "@madarch/contract-graph/operations";
 import { typesSchema } from "./graph-operations.operation-schemas.ts";
 import { groundedRequirementExample } from "./write.ts";
 import type {
@@ -253,7 +254,7 @@ function discover({ type, query }: Input, context: OperationContext) {
 }
 
 export const typesOperation: OperationSpec = {
-  name: "graph.types",
+  name: graphOperation.types.name,
   description: "List, search or describe enabled entity types without reading graph records.",
   locales: { en: { title: "Entity types" }, ru: { title: "Типы сущностей" } },
   permission: "graph.read",

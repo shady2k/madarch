@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readText, showNode } from "../packages/graph-query/src/inspect.ts";
+import { neighborEdges } from "../packages/graph-query/src/navigation.ts";
 import { snapshotOf } from "../packages/graph-query/src/snapshot.ts";
 
 const text = "export const handler = () => true;\n".repeat(1800);
@@ -50,8 +51,10 @@ void test("graph.show caps edge results and previews nested text while graph.tex
   assert.equal(result.status, "found");
   const raw = JSON.stringify(result);
   assert.ok(Buffer.byteLength(raw) < 9000, `graph.show returned ${String(Buffer.byteLength(raw))} bytes`);
+  assert.ok("fieldsTruncated" in result);
   assert.equal(result.fieldsTruncated, true);
-  assert.deepEqual(result.fields?.fields, { text: text.slice(0, 255) + "…", language: "typescript" });
+  assert.ok("fields" in result);
+  assert.deepEqual(result.fields.fields, { text: text.slice(0, 255) + "…", language: "typescript" });
   const page = readText(snapshot, { id: "file", field: "text", lineStart: 1 });
   assert.equal(page.status, "found");
   assert.ok("text" in page);
@@ -106,4 +109,31 @@ void test("an inbound traversal retains the root and endpoints of the returned e
       },
     ],
   });
+});
+
+void test("graph.neighbors combines node and relation filters; empty filters match all", () => {
+  const snapshot = snapshotOf([root, ...references(3)]);
+  const selected = (relationTypes: string[], nodeTypes: string[]) =>
+    neighborEdges(snapshot, { id: "file", direction: "out", relationTypes, nodeTypes });
+  assert.deepEqual(
+    selected([], [])?.map(({ id }) => id),
+    ["ref-symbol-0", "ref-symbol-1", "ref-symbol-2"],
+  );
+  assert.deepEqual(
+    selected(["contains"], ["symbol"])?.map(({ id }) => id),
+    ["ref-symbol-0", "ref-symbol-1", "ref-symbol-2"],
+  );
+  assert.deepEqual(selected(["other"], ["symbol"]), []);
+  assert.deepEqual(selected(["contains"], ["file"]), []);
+});
+
+void test("graph snapshots accept wrapped and bare rows and skip non-JSON fields", () => {
+  const snapshot = snapshotOf([
+    { kind: "node", value: { id: "bare", fields: { count: 2 } } },
+    { id: "support-wrapped", validFrom: citation.verifiedAt, fact: { kind: "node", value: { id: "wrapped" } } },
+    { kind: "node", value: { id: "invalid", fields: { callback: () => null } } },
+  ]);
+  assert.deepEqual([...snapshot.nodes.keys()], ["bare", "wrapped"]);
+  assert.deepEqual(snapshot.nodes.get("bare")?.fields.fields, { count: 2 });
+  assert.equal(snapshot.nodes.get("wrapped")?.evidence.supportId, "support-wrapped");
 });
