@@ -36,20 +36,15 @@ const discovery = [
 ];
 const toolAliases = new Map([
   ["graph.types", "madarch_types"],
+  ["graph.search", "madarch_search"],
+  ["graph.show", "madarch_show"],
+  ["graph.text", "madarch_text"],
+  ["graph.neighbors", "madarch_neighbors"],
   ["graph.impact", "madarch_impact"],
   ["graph.write", "madarch_write"],
 ]);
-const graphNames = [
-  "graph.schema",
-  "graph.search",
-  "graph.show",
-  "graph.text",
-  "graph.neighbors",
-  "graph.batch_get",
-  ...toolAliases.keys(),
-];
 export async function listTools(ops: McpOperations) {
-  const descriptors = await Promise.all(graphNames.map((name) => Promise.resolve(ops.describe(name))));
+  const descriptors = await Promise.all([...toolAliases.keys()].map((name) => Promise.resolve(ops.describe(name))));
   return {
     tools: [
       ...discovery,

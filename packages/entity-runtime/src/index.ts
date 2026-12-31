@@ -64,8 +64,9 @@ type EntityDefinition = EntitySchema & {
   readonly batching?: false;
   readonly universalWrites?: readonly EntityWriteAction[];
 };
+const defaultUniversalWrites = ["create", "update", "relation.link", "relation.unlink", "confirm"] as const;
 export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<string, EntityQuery>> = {}) {
-  const { deletable, batching, universalWrites, ...def } = structuredClone(schema);
+  const { deletable, batching, universalWrites = defaultUniversalWrites, ...def } = structuredClone(schema);
   const { prefix } = validateSchema(def);
   validateLabels(def);
   const extensions = Object.freeze([Object.freeze({ slot: "entity", id: def.kind })]);

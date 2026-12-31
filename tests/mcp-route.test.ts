@@ -358,8 +358,8 @@ test("MCP advertises registry parameters and paginates permitted matching operat
     invoke: () => Promise.resolve(null),
   };
   const { tools } = await listTools(ops);
-  expect(tools.find(({ name }) => name === "graph.text")).toEqual({
-    name: "graph.text",
+  expect(tools.find(({ name }) => name === "madarch_text")).toEqual({
+    name: "madarch_text",
     description: "Read indexed text",
     inputSchema: textSchema,
   });

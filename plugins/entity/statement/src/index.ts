@@ -16,7 +16,11 @@ import { guardStatementRelation, guardStatementWrite } from "./write-policy.ts";
 import { invalidate } from "./invalidate.ts";
 import { recheck } from "./recheck.ts";
 import { publicNode, record, redactFragmentRefsOnNodes, type Access, type Data } from "./sources.ts";
-const base = defineEntity({ ...schema, batching: false, universalWrites: ["create", "relation.link"] });
+const base = defineEntity({
+  ...schema,
+  batching: false,
+  universalWrites: ["create", "update", "relation.link", "relation.unlink", "confirm"],
+});
 export const entityStatement = base.token;
 type Options = Parameters<typeof base.create>[0];
 type Handler = (a: Access, i: Data) => Promise<unknown>;

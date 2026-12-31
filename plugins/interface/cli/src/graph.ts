@@ -33,7 +33,8 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
     .action((type: string | undefined, opts: { json?: boolean }) =>
       type ? invoke("graph.search", { type }, !!opts.json) : invoke("graph.types", {}, !!opts.json),
     );
-  command("grep", "Search the graph for text")
+  command("search", "Search the graph for text")
+    .alias("grep")
     .argument("<query>")
     .option("--type <type>", "Only search this type")
     .option("--limit <n>", "Maximum matches", positive)
@@ -74,7 +75,8 @@ function addWriteCommand(command: (name: string, description: string) => Command
 }
 function addCat(program: Command, invoke: Invoke) {
   program
-    .command("cat")
+    .command("text")
+    .alias("cat")
     .description("Read a graph text field")
     .option("--json", "Write JSON to stdout")
     .argument("<id>")

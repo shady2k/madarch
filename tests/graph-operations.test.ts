@@ -896,6 +896,21 @@ async function assertFragmentConflict(cli: Operations, ops: Operations) {
   assert.equal(fragmentMismatch.problems[0]?.code, "fragment_conflict");
   assert.equal((await rows(ops)).length, 5);
 }
+async function assertHumanConfirmation(ops: Operations, cli: Operations) {
+  const web = ops.forWeb?.();
+  assert.ok(web);
+  const { id } = (await ops.invoke("graph.text", { id: "FR-001", field: "statement" })) as { id: string };
+  const input = (expectedVersion: number, key: string) => ({
+    key,
+    writes: [{ type: "requirement", action: "confirm", input: { id, expectedVersion } }],
+  });
+  const code = (result: unknown) => (result as { problems?: { code: string }[] }).problems?.[0]?.code;
+  const valid = input(1, "confirm-version");
+  assert.equal(code(await cli.invoke("graph.write", valid)), "forbidden");
+  assert.equal(code(await web.invoke("graph.write", input(8, "stale-confirm"))), "version_conflict");
+  assert.deepEqual(await web.invoke("graph.write", valid), { outcome: "committed", written: true, replayed: false });
+  assert.equal(code(await cli.invoke("graph.write", valid)), "forbidden");
+}
 void test("universal write previews, rolls back, replays and enforces each type grant", async () => {
   const host = hostFixture();
   const audit: OperationReceipt[] = [];
@@ -919,6 +934,7 @@ void test("universal write previews, rolls back, replays and enforces each type 
       assert.ok(cli && mcp && limited);
       await assertPilotPreview(cli, mcp, limited, ops);
       await assertPilotCommit(cli, ops);
+      await assertHumanConfirmation(ops, cli);
       assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "cli"));
       assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "mcp"));
     });

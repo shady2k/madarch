@@ -56,7 +56,7 @@ const isProposedStatement = (entry: Entry) =>
 async function bindingInput(entry: Entry, writes: readonly Entry[], backend: Graph) {
   const { binding, label } = entry;
   if (!binding) return {};
-  const target = writes.find((write) => write.label === binding.target && write.action !== "relation.link");
+  const target = writes.find((write) => write.label === binding.target && entityLabelAction(write.action));
   if (!label || !target || !isProposedStatement(entry)) return;
   const linked = writes.some(({ action, input }) => {
     const link = asObject(input);
@@ -104,16 +104,20 @@ function reservedFields(data: Record<string, unknown>, path: string) {
     .filter((key) => Object.hasOwn(data, key))
     .map((key) => problem("server_managed", `${path}/${key}`, "This field is server managed.", "Remove the field."));
 }
+const entityLabelAction = (action: EntityWriteAction) => action === "create" || action === "update";
+
+const validVersion = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
+const versioned = (action: EntityWriteAction) => action === "update" || action === "confirm";
+const humanWeb = ({ audit, runPrincipal }: OperationContext) =>
+  !runPrincipal && audit?.actor.kind === "user" && audit.via === "web" && !audit.causedBy;
+
 function preconditions(entry: Entry, input: Record<string, unknown>, path: string) {
-  if (
-    entry.action === "update" &&
-    !(Number.isSafeInteger(input["expectedVersion"]) && Number(input["expectedVersion"]) > 0)
-  )
+  if (versioned(entry.action) && !validVersion(input["expectedVersion"]))
     return [
       problem(
         "expected_version_required",
         `${path}/input/expectedVersion`,
-        "Updates require a version precondition.",
+        "This action requires a version precondition.",
         "Read the entity and supply its version.",
       ),
     ];
@@ -162,6 +166,12 @@ async function planEntry(
   backend: Graph,
 ) {
   const { type, action, input: raw } = entry;
+  if (action === "confirm" && !humanWeb(context))
+    return {
+      problems: [
+        problem("forbidden", path, "Confirmation requires a direct human web session.", "Confirm in the web UI."),
+      ],
+    };
   const primitive = context.resolveEntityWrite?.(type, action);
   if (!primitive)
     return {
@@ -219,7 +229,7 @@ async function plan({ writes }: Input, context: OperationContext, backend: Graph
   for (const [index, entry] of writes.entries()) {
     const { label, action } = entry;
     const path = `/writes/${String(index)}`;
-    if (label !== undefined && (labels.has(label) || action === "relation.link")) {
+    if (label !== undefined && (labels.has(label) || !entityLabelAction(action))) {
       problems.push(
         problem(
           "invalid_label",
