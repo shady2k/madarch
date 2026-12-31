@@ -2,14 +2,21 @@ import type { GraphTransaction } from "@madarch/contract-graph";
 import type { JsonValue, Queue } from "@madarch/contract-queue";
 
 type Events = NonNullable<Parameters<GraphTransaction["record"]>[2]>;
+function isPayloadObject(payload: Events[number]["payload"]): payload is object {
+  return payload !== null && typeof payload === "object" && !Array.isArray(payload);
+}
+
+function hasBatchTranslationTargets(payload: Events[number]["payload"]): boolean {
+  return !(isPayloadObject(payload) && "hasTranslationTargets" in payload && payload.hasTranslationTargets === false);
+}
+
 const isNodeEvent = (event: Events[number]): boolean => {
+  const { payload } = event;
   if (event.topic === "graph.batch.committed") {
-    const payload = event.payload as { hasTranslationTargets?: unknown } | undefined;
-    return payload?.hasTranslationTargets !== false;
+    return hasBatchTranslationTargets(payload);
   }
   if (!event.topic.startsWith("entity.") || !event.entityType || event.translationChanged === false) return false;
-  const payload = event.payload as { kind?: unknown } | undefined;
-  return payload?.kind === "node";
+  return isPayloadObject(payload) && "kind" in payload && payload.kind === "node";
 };
 export const stageAutomationEvents = (
   broker: Queue,
