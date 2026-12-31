@@ -2,6 +2,7 @@ import * as A from "@madarch/contract-automation";
 import * as O from "@madarch/contract-operations";
 import { emptySchema, revisionSchema, ruleSchema, updateSchema } from "./automation.operation-schemas.ts";
 import { operation } from "./operations-factory.ts";
+import { committedId, type Committed } from "./receipts.ts";
 import { parseEmpty, parseRevision, parseRule, parseUpdate, validateRule } from "./rule-input.ts";
 import type { ResolveEventCatalog } from "./rule-operations.ts";
 
@@ -93,15 +94,20 @@ function ensureDefaults(store: A.AutomationStore, resolvePermissions: ResolvePer
     { optionalInput: true },
   );
 }
+export const deleteAutomationRule = O.defineOperation<ReturnType<typeof parseRevision>, Committed<{ id: string }>>(
+  "automation.rule.delete",
+  committedId,
+);
+
 function deleteRule(store: A.AutomationStore): O.OperationSpec {
   return operation(
-    "automation.rule.delete",
+    deleteAutomationRule.name,
     "Delete an automation rule",
     { en: { title: "Delete automation rule" }, ru: { title: "Удаление правила автоматизации" } },
     "write",
     revisionSchema,
     parseRevision,
-    async ({ id, revision }, ctx) => {
+    async ({ id, revision }, ctx): Promise<Committed<{ id: string }>> => {
       await ownedRule(store, id, ctx);
       if (!(await store.deleteRule(ctx.workspaceId, id, revision, ctx.signal)))
         throw new Error("Automation rule changed");

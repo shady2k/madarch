@@ -9,6 +9,7 @@ import {
   automationOperations,
   createAutomationOperations,
 } from "../../plugins/platform/automation-operations/src/index.ts";
+import { deleteAutomationRule } from "../../plugins/platform/automation-operations/src/write-operations.ts";
 import { createOperations } from "../../plugins/platform/operations/src/index.ts";
 import { createPostgresAutomationStorage } from "../../plugins/storage/automation/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
@@ -46,12 +47,25 @@ async function exerciseCrud(ops: Operations, permissions: string[]) {
   })) as { value: AutomationRule };
   assert.equal(cleared.value.input, null);
   assert.deepEqual(await ops.invoke("automation.rule.get", { id }), { rule: cleared.value });
-  await assert.rejects(() => ops.invoke("automation.rule.delete", { id, revision }), /Operation failed/);
+  await verifyDeletion(ops, permissions, id, revision, cleared);
+}
+
+async function verifyDeletion(
+  ops: Operations,
+  permissions: string[],
+  id: string,
+  revision: string,
+  cleared: { value: AutomationRule },
+) {
+  await assert.rejects(() => deleteAutomationRule.call(ops, { id, revision }), /Operation failed/);
   permissions.splice(1, 1);
-  await assert.rejects(() => ops.invoke("automation.rule.delete", { id, revision: cleared.value.revision }));
+  await assert.rejects(() => deleteAutomationRule.call(ops, { id, revision: cleared.value.revision }));
   assert.deepEqual(await ops.invoke("automation.rule.list", {}), { items: [cleared.value] });
   permissions.push("automation.write");
-  await ops.invoke("automation.rule.delete", { id, revision: cleared.value.revision });
+  assert.deepEqual(await deleteAutomationRule.call(ops, { id, revision: cleared.value.revision }), {
+    outcome: "committed",
+    value: { id },
+  });
   assert.deepEqual(await ops.invoke("automation.rule.list", {}), { items: [] });
 }
 

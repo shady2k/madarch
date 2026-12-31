@@ -4525,12 +4525,9 @@ tests/pg/automation-fill.test.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	1d37d5c9a5f8cf6788a73c60
 tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	38b618918310e708cb5d169d
 tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	5280621e09485283dc6d3529
-tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	902dd83a47b95c5e08c1c4d4
-tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	95f2383e04c151c1078410ff
 tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	9bb40cbfc7e9215307f6899a
 tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	a91528440068c78b429b2d8f
 tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	bcee5f3fc457b8851a525ffe
-tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	c3d20e768f5608c0b5bf2c51
 tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	ff792ddb2f50fdaa0f67f765
 tests/pg/automation-run-details-lifecycle-server.ts	strict-typing/unknown	47fee72aeedda7b0ef7eae27
 tests/pg/automation-run-details-lifecycle-server.ts	strict-typing/unknown	c2212d71df27515076a6fae1
