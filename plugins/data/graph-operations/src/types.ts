@@ -1,5 +1,10 @@
 import { typesSchema } from "./graph-operations.operation-schemas.ts";
-import type { EntityDependencies, OperationContext, OperationSpec } from "@madarch/contract-operations";
+import type {
+  EntityDependencies,
+  EntityWriteAction,
+  OperationContext,
+  OperationSpec,
+} from "@madarch/contract-operations";
 
 type Input = { type?: string; query?: string };
 type Requirement = { target: string | readonly string[]; count: number; targetOwnerRelation?: string };
@@ -146,6 +151,19 @@ function detail(type: string, schema: Schema, allowed: ReadonlySet<string>) {
   };
 }
 
+const collectionActions = [
+  "create",
+  "update",
+  "relation.link",
+  "relation.unlink",
+] as const satisfies readonly EntityWriteAction[];
+
+function describeCollection(schema: Schema, type: string, context: OperationContext) {
+  if (!schema.collection) return {};
+  const actions = collectionActions.filter((action) => context.resolveEntityWrite?.(type, action) !== undefined);
+  return { collection: { ...schema.collection, ...(context.resolveEntityWrite && { actions }) } };
+}
+
 function discover({ type, query }: Input, context: OperationContext) {
   const visible = context.visibleEntitySchemas?.() ?? new Map<string, Readonly<Record<string, unknown>>>();
   if (type !== undefined) {
@@ -165,7 +183,7 @@ function discover({ type, query }: Input, context: OperationContext) {
           type: id,
           title,
           ...(schema.kind && { entityKind: schema.kind }),
-          ...(schema.collection && { collection: schema.collection }),
+          ...describeCollection(schema, id, context),
         },
       ];
     });

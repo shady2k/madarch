@@ -79,17 +79,22 @@ async function loadDescriptors(): Promise<OperationDescriptor[]> {
     readonly types?: readonly CollectionType[];
   } | null;
   if (!Array.isArray(discovery?.types)) return descriptors;
-  const types = new Map<string, CollectionType>(discovery.types.map((entry: CollectionType) => [entry.type, entry]));
-  return descriptors.map((operation) => {
-    if (!operation.collection || !operation.entityType) return operation;
-    const type = types.get(operation.entityType);
-    if (!type?.collection) return operation;
-    return {
-      ...operation,
-      ...(type.entityKind && { entityKind: type.entityKind }),
-      collection: { ...operation.collection, ...type.collection },
-    };
+  const collections = discovery.types.flatMap((type: CollectionType): OperationDescriptor[] => {
+    if (!type.collection || !type.entityKind) return [];
+    const name = `${type.type}.list`;
+    if (descriptors.some((op) => op.name === name)) return [];
+    return [
+      {
+        name,
+        owner: type.type,
+        description: type.collection.label,
+        entityType: type.type,
+        entityKind: type.entityKind,
+        collection: type.collection,
+      },
+    ];
   });
+  return [...descriptors, ...collections];
 }
 
 export function createDescriptorsLoader(): (options?: DescribeOptions) => Promise<OperationDescriptor[]> {

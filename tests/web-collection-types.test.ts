@@ -4,7 +4,7 @@ import { createDescriptorsLoader } from "../plugins/interface/web/src/operations
 
 test("uses graph type presentation for authorized collection routes", async () => {
   const collection = { space: "Work", label: "Old label", columns: ["title"] };
-  const descriptors = [{ name: "graph.types" }, { name: "sample.list", entityType: "sample", collection }];
+  const descriptors = [{ name: "graph.types" }];
   const mockFetch = (input: RequestInfo | URL) => {
     const response =
       typeof input === "string" && input.startsWith("/api/operations/invoke")
@@ -16,7 +16,7 @@ test("uses graph type presentation for authorized collection routes", async () =
                   entityKind: "test.sample",
                   collection: { ...collection, label: "From type registry" },
                 },
-                { type: "hidden", collection },
+                { type: "hidden" },
               ],
             },
           }
@@ -30,7 +30,10 @@ test("uses graph type presentation for authorized collection routes", async () =
     assert.deepEqual(await createDescriptorsLoader()(), [
       descriptors[0],
       {
-        ...descriptors[1],
+        name: "sample.list",
+        owner: "sample",
+        description: "From type registry",
+        entityType: "sample",
         entityKind: "test.sample",
         collection: { ...collection, label: "From type registry" },
       },

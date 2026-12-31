@@ -138,6 +138,7 @@ export function provenanceProps(entity: Readonly<Record<string, unknown>>) {
   if (Object.keys(merged).length > 0) return merged;
   const origin = entity.origin;
   if (typeof origin === "string" && origin.trim().length > 0) return {};
+  if (readStr(expandProvenanceSources([entity]), [PROVENANCE_FIELDS.source]) === "unknown") return {};
   return undefined;
 }
 

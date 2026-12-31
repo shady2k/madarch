@@ -457,7 +457,7 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
     {
       ...op(rt, s, "schema", "read", inputs.schema, () => Promise.resolve(entitySchema())),
       description: `Describe fields accepted when creating ${s.prefix} records`,
-      entitySchema: () => ({ ...entitySchema(), collection: collectionPresentation(s) }),
+      entitySchema: () => ({ ...entitySchema(), collection: collection(s) }),
     },
     op(rt, s, "resolve", "read", inputs.resolve, (i, a) => resolve(rt, s, i, a)),
     op(rt, s, "get", "read", inputs.get, (i, a, c) => get(rt, s, a, c, S.string(i["id"]))),

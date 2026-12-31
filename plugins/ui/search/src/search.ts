@@ -140,7 +140,9 @@ export async function loadHitsFromOperations(
   const results = await Promise.all(
     ops.map(async (op) => {
       try {
-        const res = await ctx.invoke(op.name, {}, signal);
+        const res = op.entityType
+          ? await ctx.invoke("graph.search", { type: op.entityType, offset: 0 }, signal)
+          : await ctx.invoke(op.name, {}, signal);
         const group = resolveGroup(op.name, raw);
         return asArray(res).map((item) => toHit(item, group, op.name, op.collection));
       } catch {

@@ -113,7 +113,10 @@ export async function lookupGlossaryTerm(
   if (!op) return "";
   const { titleField, idField } = glossaryFields(op);
   try {
-    return findDefinition(await ctx.invoke(operationName, {}, ctx.signal), term, titleField, idField);
+    const response = op.entityType
+      ? await ctx.invoke("graph.search", { type: op.entityType, query: term, offset: 0 }, ctx.signal)
+      : await ctx.invoke(operationName, {}, ctx.signal);
+    return findDefinition(response, term, titleField, idField);
   } catch {
     return "";
   }

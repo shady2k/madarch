@@ -453,7 +453,10 @@ async function lookupPathMatch(
   const { entityKind, collection } = op;
   if (!entityKind || !collection) return undefined;
   const pathField = collection.titleField ?? "path";
-  const raw = await context.invoke(op.name, { where: { [pathField]: filePath }, limit: 1 }, context.signal);
+  const fields = { [pathField]: filePath };
+  const raw = op.entityType
+    ? await context.invoke("graph.search", { type: op.entityType, fields, offset: 0, limit: 1 }, context.signal)
+    : await context.invoke(op.name, { where: fields, limit: 1 }, context.signal);
   const hit = extractListRows(raw).find((row) => readRowPath(row, pathField) === filePath);
   const id = hit ? readRowId(hit, readDetailIdField(collection)) : undefined;
   return id ? { entityKind, id } : undefined;

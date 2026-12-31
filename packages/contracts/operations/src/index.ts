@@ -139,6 +139,7 @@ interface CollectionPresentation {
   readonly labelListFields?: readonly string[];
   readonly schemaOperation?: string;
   readonly requiredOwner?: string;
+  readonly actions?: readonly EntityWriteAction[];
   readonly titleField?: string;
   readonly idPrefix?: string;
   readonly keyField?: string;

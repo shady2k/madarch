@@ -137,6 +137,17 @@ function canReadBinding(
   return entityType !== undefined || hasSchemaAndDetail(operations, schema, detail, owner);
 }
 
+export function supportsCollectionAction(
+  operations: readonly OperationDescriptor[],
+  listOperation: string,
+  owner: string,
+  actions: NonNullable<OperationDescriptor["collection"]>["actions"],
+  action: NonNullable<NonNullable<OperationDescriptor["collection"]>["actions"]>[number],
+): boolean {
+  if (actions) return actions.includes(action) && operations.some((op) => op.name === "graph.write");
+  return hasOwnedOp(operations, `${listOperation.replace(/\.list$/, "")}.${action}`, owner);
+}
+
 export function resolveObjectBinding(
   operations: readonly OperationDescriptor[],
   entityKind: string,
@@ -148,7 +159,13 @@ export function resolveObjectBinding(
   const schemaOperation = schemaOpName(primary);
   const entityType = registeredType(operations, primary, schemaOperation);
   if (!canReadBinding(operations, entityType, schemaOperation, detail.operation, primary.owner)) return undefined;
-  const canUpdate = hasOwnedOp(operations, `${primary.name.replace(/\.list$/, "")}.update`, primary.owner);
+  const canUpdate = supportsCollectionAction(
+    operations,
+    primary.name,
+    primary.owner,
+    primary.collection.actions,
+    "update",
+  );
   return {
     owner: primary.owner,
     entityKind,

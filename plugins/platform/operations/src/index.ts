@@ -62,10 +62,7 @@ function normalizeClientGrant(
   return normalized ? { ...grant, types: normalized } : grant;
 }
 function hiddenFromSurface(entry: R.CompiledOperation, client: boolean | undefined, via: Via | undefined) {
-  const internalLookup =
-    entry.entitySchema !== undefined ||
-    (entry.descriptor.entityType !== undefined && entry.descriptor.name.endsWith(".resolve"));
-  return entry.internalToWorkspace && (client || (via === "web" && internalLookup));
+  return entry.internalToWorkspace && (client || via === "web");
 }
 function invocationHidden(ic: InvokeCtx, entry: R.CompiledOperation): boolean {
   return (Boolean(ic.client) || ic.cause === undefined) && Boolean(hiddenFromSurface(entry, ic.client, ic.via));
@@ -261,7 +258,9 @@ function operationContext(
     eventId,
     invoke,
     can: (permission: string) => (check(), !ic.client && !scope && access.permissions.includes(permission)),
-    ...(operation === "graph.write" && { resolveEntityWrite: entityWriteResolver(ic, access, check) }),
+    ...((operation === "graph.write" || (operation === "graph.types" && ic.via === "web")) && {
+      resolveEntityWrite: entityWriteResolver(ic, access, check),
+    }),
     safeArgsFor: (name: string, value: unknown) => safeFor(state.table.get(name), value),
     ...(operation === "graph.search" && { readEntityList: entityListReader(ic, control) }),
     visibleEntitySchemas: () => entitySchemas(ic, check),
