@@ -428,13 +428,9 @@ async function flushGraphRows(s: RunState, t: WriteTracker, rows: Pending[], pro
     progress.processed += chunk.length;
   }
 }
-const usesGraphWrite = (s: RunState, t: WriteTracker) =>
-  !requiresAiProducer(t.producer) && s.catalog.names.has("graph.write");
 async function flush(s: RunState, t: WriteTracker, rows: Pending[], progress: Progress) {
   if (s.planned) return planRows(s, rows, s.planned);
-  if (usesGraphWrite(s, t)) {
-    return flushGraphRows(s, t, rows, progress);
-  }
+  if (!requiresAiProducer(t.producer)) return flushGraphRows(s, t, rows, progress);
   const statementLinks: Pending[] = [];
   for (const [op, group] of groupByOp(rows)) await flushGroup(s, t, op, group, progress, statementLinks);
   if (statementLinks.length && !s.signal.aborted && !t.stopped) {
