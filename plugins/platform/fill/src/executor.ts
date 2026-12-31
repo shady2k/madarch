@@ -84,11 +84,15 @@ async function groundIntent(s: RunState, t: WriteTracker, item: F.FillIntent, bi
   s.planned.push(...proposal.writes.map((action) => ({ action })));
   return proposal.ref;
 }
-const invOpt = (s: RunState, op: string, i: Row) =>
-  s.ops.invoke(op, i, s.signal).catch((e: unknown) => {
+async function invOpt(s: RunState, op: string, i: Row) {
+  const pending = s.ops.invoke(op, i, s.signal);
+  try {
+    return await pending;
+  } catch (e) {
     if (e instanceof Error && e.message === "Operation not found") return;
     throw e;
-  });
+  }
+}
 export async function loadSchema(s: RunState, pfx: string): Promise<Meta | undefined> {
   if (s.schemas.has(pfx)) return s.schemas.get(pfx);
   const raw = await invOpt(s, "graph.types", { type: pfx });
