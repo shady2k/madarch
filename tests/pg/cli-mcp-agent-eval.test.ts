@@ -145,13 +145,14 @@ async function setupWorkspace(app: App): Promise<Post> {
   return post;
 }
 
-async function mcpHttpStatus(origin: string, token: string, method: string) {
+async function mcpHttpPost(origin: string, token: string, method: string) {
   const res = await fetch(`${origin}/mcp`, {
     method: "POST",
     headers: { ...MCP_HEADERS, authorization: `Bearer ${token}` },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method }),
   });
-  return res.status;
+  const body = (await res.json().catch(() => ({}))) as { result?: { tools?: { name: string }[] } };
+  return { status: res.status, body };
 }
 
 async function assertEvidenceChain(call: AgentCall, example: WriteExample) {
@@ -350,14 +351,21 @@ void test(
 void test("eval(pg): working token transitions to stale check_grant and real revoked 401", { timeout: 60_000 }, () =>
   withApp(async (app) => {
     const post = await setupWorkspace(app);
-    const cliToken = await pairClient(app, post, "cli", PARTICIPANT_TYPES, ["read"]);
-    const mcpToken = await pairClient(app, post, "mcp", PARTICIPANT_TYPES, ["read"]);
+    const cliToken = await pairClient(app, post, "cli", PARTICIPANT_TYPES, ["read", "create"]);
+    const mcpToken = await pairClient(app, post, "mcp", PARTICIPANT_TYPES, ["read", "create"]);
     const before = await execCli(app, ["types", "quote", "--json"]);
     assert.equal(before.exitCode, 0);
     assert.equal((before.json as TypeDetail).type, "quote");
     await withMcpCaller(app, { count: 0 }, async (call) => {
       assert.equal(((await call("types", { type: "quote" }, [])) as TypeDetail).type, "quote");
     });
+    // Positive control on direct HTTP POST /mcp with the active paired token before narrowing/revocation.
+    const listedBefore = await mcpHttpPost(app.origin, mcpToken.token, "tools/list");
+    assert.equal(listedBefore.status, 200);
+    assert.deepEqual(
+      listedBefore.body.result?.tools?.map((tool) => tool.name),
+      SEVEN_COMMANDS.map((name) => `madarch_${name}`),
+    );
     await updateTokenScope(cliToken.actorId, ["doc.requirement"], ["read"]);
     await updateTokenScope(mcpToken.actorId, ["doc.requirement"], ["read"]);
     const expected = {
@@ -377,8 +385,7 @@ void test("eval(pg): working token transitions to stale check_grant and real rev
     const revokedCli = await execCli(app, ["types", "--json"]);
     assert.notEqual(revokedCli.exitCode, 0);
     assert.match(revokedCli.stdout + revokedCli.stderr, /madarch connect/);
-    // Production handleMcpRequest rejects revoked tokens with HTTP 401.
-    // Note: positive control on direct POST /mcp is blocked by a separate runtime bug (mcp-route.ts:69).
-    assert.equal(await mcpHttpStatus(app.origin, mcpToken.token, "tools/list"), 401);
+    // Production handleMcpRequest rejects the exact same token with HTTP 401 after revocation.
+    assert.equal((await mcpHttpPost(app.origin, mcpToken.token, "tools/list")).status, 401);
   }),
 );
