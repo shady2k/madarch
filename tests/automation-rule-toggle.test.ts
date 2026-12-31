@@ -14,6 +14,10 @@ import {
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 
+function unexpectedStoreCall(): never {
+  throw new Error("Unexpected automation storage call in rule toggle test");
+}
+
 function memoryStore(): AutomationStore {
   const rules = new Map<string, AutomationRule>();
   return {
@@ -40,10 +44,18 @@ function memoryStore(): AutomationStore {
       rules.delete(ruleId);
       return Promise.resolve(true);
     },
-    listRuns: () => Promise.resolve([]),
-    getRun: () => Promise.resolve(undefined),
-    listProgress: () => Promise.resolve([]),
-  } as unknown as AutomationStore;
+    schedules: unexpectedStoreCall,
+    cancelRunningRun: unexpectedStoreCall,
+    listRuns: unexpectedStoreCall,
+    getRun: unexpectedStoreCall,
+    createRun: unexpectedStoreCall,
+    queueRun: unexpectedStoreCall,
+    claimRun: unexpectedStoreCall,
+    cancelQueuedRun: unexpectedStoreCall,
+    finishRun: unexpectedStoreCall,
+    appendProgress: unexpectedStoreCall,
+    listProgress: unexpectedStoreCall,
+  };
 }
 
 function makeKernel(store: AutomationStore, principalId: () => string, permissions: readonly string[]) {

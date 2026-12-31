@@ -3474,7 +3474,6 @@ tests/auth-oauth.test.ts	strict-typing/unknown	ba8d5de13eb84fc477c63b1b
 tests/auth-rejection-audit.test.ts	strict-typing/unknown	2135cea7c708283381250dbe
 tests/auth-rejection-audit.test.ts	strict-typing/unknown	b8a6b9b0645538cfab6b5917
 tests/auth-rejection-audit.test.ts	strict-typing/unknown	f2b51222c8292675b4ce02df
-tests/automation-rule-toggle.test.ts	strict-typing/double-cast	597fc4a8678389fc9225fdcb
 tests/automation-rule-toggle.test.ts	strict-typing/string-invoke	2085d179ea2961d751bc48bd
 tests/automation-rule-toggle.test.ts	strict-typing/string-invoke	7039ad5b67fefef5c1dd21e5
 tests/automation-rule-toggle.test.ts	strict-typing/string-invoke	b25259a0eee7cf255949907e
