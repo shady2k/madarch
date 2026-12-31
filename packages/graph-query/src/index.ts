@@ -1,11 +1,14 @@
 import {
   graphBatchInput,
+  graphImpactInput,
+  graphNeighborsInput,
+  graphSchemaInput,
   graphOperation,
   graphShowInput,
   graphTextInput,
   type SearchInput,
 } from "@madarch/contract-graph/operations";
-import { analyzeImpact, type ImpactInput } from "./impact.ts";
+import { analyzeImpact } from "./impact.ts";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import type {
   GraphObservation,
@@ -26,7 +29,7 @@ import {
   textSchema,
 } from "./graph-query.operation-schemas.ts";
 import { DEFAULT_SHOW_LIMIT, MAX_SHOW_LIMIT, readText, schemaFor, showNode } from "./inspect.ts";
-import { batchGet, neighborEdges, pathMatches, type NeighborsInput } from "./navigation.ts";
+import { batchGet, neighborEdges, pathMatches } from "./navigation.ts";
 import { findNode, record, snapshotOf, summary, type Entry, type Snapshot } from "./snapshot.ts";
 interface CursorStore {
   resolve(query: Query, scope: Scope): Query;
@@ -244,7 +247,7 @@ function isCollectionSearch(input: SearchInput): boolean {
 }
 
 function searchOperation(load: Load, cursors: CursorStore, source?: ReadSource): OperationSpec {
-  const op = readOp<SearchInput>(load, READS.search, searchSchema, () => ({}));
+  const op = readSpec(READS.search);
   return {
     ...op,
     async handler(raw, context) {
@@ -315,7 +318,12 @@ function freshness(snapshot: Snapshot) {
   return latest ?? { verifiedAt: null, commitSha: null };
 }
 
-function impactOffset(access: Access, input: ImpactInput, revision: string, cursors: CursorStore) {
+function impactOffset(
+  access: Access,
+  input: ReturnType<typeof graphImpactInput.parse>,
+  revision: string,
+  cursors: CursorStore,
+) {
   const { id, to, direction, depth, edgeTypes, entityTypes, cursor } = input;
   const prefix = JSON.stringify([id, to, direction, depth, edgeTypes, entityTypes, revision]) + ":";
   const saved = cursors.resolve(cursor === undefined ? {} : { cursor }, access.scope).cursor;
@@ -323,7 +331,7 @@ function impactOffset(access: Access, input: ImpactInput, revision: string, curs
   return { prefix, offset: saved === undefined ? 0 : Number(saved.slice(prefix.length)) };
 }
 
-function impact(access: Access, input: ImpactInput, cursors: CursorStore) {
+function impact(access: Access, input: ReturnType<typeof graphImpactInput.parse>, cursors: CursorStore) {
   const { items, ...summary } = analyzeImpact(access.snapshot, input);
   const { prefix, offset } = impactOffset(access, input, summary.revision, cursors);
   const page = items.slice(offset, offset + (input.limit ?? 20));
@@ -346,32 +354,30 @@ function impact(access: Access, input: ImpactInput, cursors: CursorStore) {
   return response(stored.cursor);
 }
 
+function readSpec({ name, description, locales, parameters }: ReadMeta): Omit<OperationSpec, "handler"> {
+  return { name, description, locales, permission: "graph.read", mode: "read", inputSchema: parameters };
+}
+
 function readOp<T>(
   load: Load,
-  { name, description, locales }: ReadMeta,
-  inputSchema: OperationSpec["inputSchema"],
+  meta: ReadMeta,
   run: (access: Access, input: T, context: OperationContext) => object | Promise<object>,
-  opts?: {
-    parse?: (input: unknown) => T;
-    validate?: (input: unknown) => boolean;
+  opts: {
+    parse: (input: Parameters<OperationSpec["handler"]>[0]) => T;
+    validate?: NonNullable<OperationSpec["validate"]>;
     target?: (input: T) => Lookup;
     freshness?: false;
   },
 ): OperationSpec {
   return Object.freeze({
-    name,
-    description,
-    locales,
-    permission: "graph.read",
-    mode: "read",
-    inputSchema,
-    ...(opts?.validate ? { validate: opts.validate } : {}),
-    handler: async (input: unknown, context: OperationContext) => {
-      const parsed = opts?.parse ? opts.parse(input) : (input as T);
-      const access = await load(context, opts?.target?.(parsed));
+    ...readSpec(meta),
+    ...(opts.validate ? { validate: opts.validate } : {}),
+    handler: async (input: Parameters<OperationSpec["handler"]>[0], context: OperationContext) => {
+      const parsed = opts.parse(input);
+      const access = await load(context, opts.target?.(parsed));
       return {
         ...(await run(access, parsed, context)),
-        ...(opts?.freshness !== false && { freshness: freshness(access.snapshot) }),
+        ...(opts.freshness !== false && { freshness: freshness(access.snapshot) }),
       };
     },
   });
@@ -395,10 +401,9 @@ function normalizeText(value: ReturnType<typeof graphTextInput.parse>): TextInpu
   };
 }
 function neighborsOperation(load: Load, cursors: CursorStore) {
-  return readOp<NeighborsInput>(
+  return readOp<ReturnType<typeof graphNeighborsInput.parse>>(
     load,
     READS.neighbors,
-    neighborsSchema,
     (access, input) => {
       const {
         id,
@@ -420,14 +425,16 @@ function neighborsOperation(load: Load, cursors: CursorStore) {
       const edges = neighborEdges(access.snapshot, input);
       return { status: edges ? "found" : "unknown", ...paginate(access, edges ?? [], cursor, filter, limit, cursors) };
     },
-    { target: (input) => ({ ids: [input.id], depth: 1, direction: input.direction ?? "both" }) },
+    {
+      parse: (raw) => graphNeighborsInput.parse(raw),
+      target: (input) => ({ ids: [input.id], depth: 1, direction: input.direction ?? "both" }),
+    },
   );
 }
 function textOperation(load: Load, source?: ReadSource) {
   return readOp<TextInput>(
     load,
     READS.text,
-    textSchema,
     async ({ snapshot }, input) => {
       const value = readText(snapshot, input);
       if (value.status !== "found" || typeof value.field !== "string") return value;
@@ -459,20 +466,26 @@ function batchOperation(load: Load): OperationSpec {
   });
 }
 
-export function progressiveReads(load: Load, cursors: CursorStore, source?: ReadSource): OperationSpec[] {
-  const schema = readOp(load, READS.schema, emptySchema, ({ snapshot }) => schemaFor(snapshot));
-  return [
-    {
-      ...schema,
-      async handler(input, context) {
-        return (await source?.observe(context)) ?? schema.handler(input, context);
-      },
+function schemaOperation(load: Load, source?: ReadSource): OperationSpec {
+  return graphOperation.schema.implement({
+    ...readSpec(READS.schema),
+    parseInput: (raw) => graphSchemaInput.parse(raw),
+    async handler(_input, context) {
+      const observed = await source?.observe(context);
+      if (observed) return observed;
+      const { snapshot } = await load(context);
+      return { ...schemaFor(snapshot), freshness: freshness(snapshot) };
     },
+  });
+}
+
+export function progressiveReads(load: Load, cursors: CursorStore, source?: ReadSource): OperationSpec[] {
+  return [
+    schemaOperation(load, source),
     searchOperation(load, cursors, source),
     readOp<ShowInput>(
       load,
       READS.show,
-      showSchema,
       ({ snapshot }, input, context) => showNode(snapshot, input, context.audit?.via === "web"),
       {
         parse: (raw) => normalizeShow(graphShowInput.parse(raw)),
@@ -485,9 +498,15 @@ export function progressiveReads(load: Load, cursors: CursorStore, source?: Read
     ),
     neighborsOperation(load, cursors),
     batchOperation(load),
-    readOp<ImpactInput>(load, READS.impact, impactSchema, (access, input) => impact(access, input, cursors), {
-      freshness: false,
-    }),
+    readOp<ReturnType<typeof graphImpactInput.parse>>(
+      load,
+      READS.impact,
+      (access, input) => impact(access, input, cursors),
+      {
+        parse: (raw) => graphImpactInput.parse(raw),
+        freshness: false,
+      },
+    ),
     textOperation(load, source),
   ];
 }

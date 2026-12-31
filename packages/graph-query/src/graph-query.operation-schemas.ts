@@ -1,4 +1,9 @@
-import { MAX_BATCH_ITEMS } from "@madarch/contract-graph/operations";
+import {
+  GRAPH_IMPACT_MAX_DEPTH,
+  GRAPH_TRAVERSAL_MAX_FILTER_ITEMS,
+  GRAPH_TRAVERSAL_MAX_LIMIT,
+  MAX_BATCH_ITEMS,
+} from "@madarch/contract-graph/operations";
 import type { OperationSchema } from "@madarch/contract-operations";
 import { listFilterDefinitions, listQueryProps } from "@madarch/entity-runtime";
 import { jsonDictionary } from "@madarch/plugin-api";
@@ -58,7 +63,7 @@ export const searchSchema = {
   },
 } as const;
 
-const names = { type: "array", items: nonEmpty, maxItems: 100 } as const;
+const names = { type: "array", items: nonEmpty, maxItems: GRAPH_TRAVERSAL_MAX_FILTER_ITEMS } as const;
 
 export const neighborsSchema = {
   ...emptySchema,
@@ -68,7 +73,7 @@ export const neighborsSchema = {
     direction: showSchema.properties.direction,
     relationTypes: names,
     nodeTypes: names,
-    limit: showSchema.properties.limit,
+    limit: { ...positiveInt, maximum: GRAPH_TRAVERSAL_MAX_LIMIT },
     cursor: nonEmpty,
     evidence: { type: "boolean" },
   },
@@ -83,7 +88,6 @@ export const batchSchema = {
   },
 } as const;
 
-const typeList = { type: "array", items: nonEmpty, maxItems: 100 } as const;
 export const impactSchema = {
   ...emptySchema,
   required: ["id"],
@@ -91,11 +95,11 @@ export const impactSchema = {
     id: nonEmpty,
     to: nonEmpty,
     direction: { type: "string", enum: ["dependents", "dependencies", "both"] },
-    depth: { ...positiveInt, maximum: 20 },
-    edgeTypes: typeList,
-    entityTypes: typeList,
+    depth: { ...positiveInt, maximum: GRAPH_IMPACT_MAX_DEPTH },
+    edgeTypes: names,
+    entityTypes: names,
     cursor: nonEmpty,
-    limit: { ...positiveInt, maximum: 100 },
+    limit: { ...positiveInt, maximum: GRAPH_TRAVERSAL_MAX_LIMIT },
   },
 } as const;
 
