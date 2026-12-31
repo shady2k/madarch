@@ -139,15 +139,18 @@ export function sourcePathForConsumer(path: string, consumer: string): boolean {
   );
 }
 
-export function sourceLineRange(start: unknown, end: unknown): number[] | undefined {
-  if (typeof start !== "number" || typeof end !== "number") return undefined;
+export function sourceLineRange(start: number | undefined, end: number | undefined): number[] | undefined {
+  if (start === undefined || end === undefined) return undefined;
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start || end - start >= 200)
     return undefined;
   return Array.from({ length: end - start + 1 }, (_, i) => start + i);
 }
 export function evidenceLines(note: unknown, start: unknown, end: unknown): number[] | undefined {
   if (typeof note !== "string" || !/^\d+(?:[-–]\d+)?(?:,\s*\d+(?:[-–]\d+)?)*$/.test(note))
-    return sourceLineRange(start, end);
+    return sourceLineRange(typeof start === "number" ? start : undefined, typeof end === "number" ? end : undefined);
+  return sparseEvidenceLines(note);
+}
+function sparseEvidenceLines(note: string): number[] | undefined {
   const lines = new Set<number>();
   for (const part of note.split(",")) {
     const [first, last = first] = part.split(/[-–]/).map(Number);
