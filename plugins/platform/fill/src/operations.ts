@@ -63,11 +63,10 @@ function parseSource(source: unknown, root?: string): F.FillSource {
     ...pick(source, ["include", "exclude"], cList),
   };
 }
-const parseRun = (i: unknown, sourceRoot?: string) => {
-  if (!isRec(i) || (i.budget !== undefined && !isRec(i.budget))) bad("input");
-  const r = i as Rec;
-  const b = isRec(r.budget)
-    ? (pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget)
+const parseRun = (r: unknown, sourceRoot?: string): Omit<F.FillRunInput, "scope"> => {
+  if (!isRec(r) || (r.budget !== undefined && !isRec(r.budget))) return bad("input");
+  const b: F.FillBudget | undefined = isRec(r.budget)
+    ? pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos)
     : undefined;
   return {
     source: parseSource(r.source, sourceRoot),
@@ -176,13 +175,12 @@ const scopeOf = (c: O.OperationContext) =>
   !c.workspaceId || !c.principal.id || !c.revision
     ? bad("Forbidden")
     : { graphId: c.workspaceId, subject: c.principal.id, revision: c.revision };
-type RdFn = (r: unknown, c: O.OperationContext) => unknown;
-const rd = (
+const rd = <Out extends object>(
   name: string,
   description: string,
   locales: O.OperationLocales,
   inputSchema: O.OperationSchema,
-  h: RdFn,
+  h: (...args: Parameters<O.OperationSpec["handler"]>) => Out | Promise<Out>,
   optionalInput?: true,
 ) =>
   Object.freeze<O.OperationSpec>({
@@ -226,7 +224,7 @@ function buildRunOp(
     inputDescription: "{ source: { revision?, include?, exclude? }, producers?, kinds?, budget? }",
     inputExample: connected ? { source: { id: "connected-source-id" } } : { source: { path: "/path/to/source" } },
     async handler(r, c) {
-      const inp = { ...(parseRun(r, sourceRoot) as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) };
+      const inp = { ...parseRun(r, sourceRoot), scope: scopeOf(c) };
       const rep = await svc.runWithPrincipal(inp, c.signal, c.runPrincipal, c.scopedInvoke ?? c.invoke);
       return Object.freeze({ outcome: rep.outcome, value: rep });
     },
