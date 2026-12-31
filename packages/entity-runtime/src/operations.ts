@@ -212,6 +212,8 @@ async function confirm(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.A
   const changes =
     current && observedVersion === expectedVersion ? [{ kind: "node", value: { ...current, confirmation } }] : [];
   const { outcome, conflict } = await G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
+  if (outcome === "committed" && current && c.inEntityWriteTransaction)
+    return { outcome, value: { entity: { ...current, confirmation } } };
   return conflict ? { outcome, conflict } : { outcome };
 }
 function conflictingOwnerEdge(s: S.EntitySchema, edges: readonly G.Edge[], id: string, ownerId: string): boolean {
@@ -423,7 +425,7 @@ function keyFieldOf(s: S.EntitySchema): { readonly keyField?: string } {
   const [key] = s.key;
   return s.key.length === 1 && key ? { keyField: key } : {};
 }
-const collection = (s: S.EntitySchema) => ({
+const collectionPresentation = (s: S.EntitySchema) => ({
   space: s.locales?.en?.space ?? "Entities",
   label: s.menu,
   idPrefix: s.idPrefix,
@@ -432,27 +434,30 @@ const collection = (s: S.EntitySchema) => ({
   ...(s.labelListFields ? { labelListFields: s.labelListFields } : {}),
   enumFields: Object.keys(s.fields).filter((name) => s.fields[name]?.values !== undefined),
   ...keyFieldOf(s),
-  schemaOperation: `${s.prefix}.schema`,
-  ...(s.keyEdge && !s.keyEdge.optional ? { requiredOwner: s.keyEdge.target } : {}),
   titleField: s.titleField,
   summaryField: s.summaryField,
-  detail: { ...top, operation: `${s.prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
   locales: collectionLocales(s),
+});
+const collection = (s: S.EntitySchema) => ({
+  ...collectionPresentation(s),
+  schemaOperation: `${s.prefix}.schema`,
+  ...(s.keyEdge && !s.keyEdge.optional ? { requiredOwner: s.keyEdge.target } : {}),
+  detail: { ...top, operation: `${s.prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
 });
 type Queries = Readonly<Record<string, EntityQuery>>;
 export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true, batching = true) {
   const inputs = entityInputs(s);
   const relations = relationInputs(s);
-  const describe = () => Promise.resolve(S.schemaView(s));
+  const entitySchema = () => S.schemaView(s);
   const rel = (on: boolean) =>
     op(rt, s, on ? "relation.link" : "relation.unlink", "write", on ? relations.link : relations.unlink, (i, _a, c) =>
       relationOpHandler(rt, s, on)(i, c),
     );
   return [
     {
-      ...op(rt, s, "schema", "read", inputs.schema, describe),
+      ...op(rt, s, "schema", "read", inputs.schema, () => Promise.resolve(entitySchema())),
       description: `Describe fields accepted when creating ${s.prefix} records`,
-      handler: describe,
+      entitySchema: () => ({ ...entitySchema(), collection: collection(s) }),
     },
     op(rt, s, "resolve", "read", inputs.resolve, (i, a) => resolve(rt, s, i, a)),
     op(rt, s, "get", "read", inputs.get, (i, a, c) => get(rt, s, a, c, S.string(i["id"]))),

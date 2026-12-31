@@ -1,3 +1,5 @@
+import { graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
+import { entityId } from "../packages/entity-runtime/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { McpOverAcpCaller } from "../plugins/ai/acp/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/acp.js";
@@ -13,7 +15,7 @@ import {
   type RunPrincipal,
 } from "../packages/contracts/operations/src/index.ts";
 import { progressiveReadToolSchemas } from "../plugins/data/graph-operations/src/index.ts";
-import { groundProposedStatement } from "../plugins/entity/statement/src/intake.ts";
+import { prepareProposedStatement } from "../plugins/entity/statement/src/intake.ts";
 import { createToolGateway, validatePrincipal } from "../plugins/platform/ai/src/grant.ts";
 import { buildFillProvider } from "../plugins/platform/fill/src/operations.ts";
 import { createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
@@ -330,14 +332,15 @@ const firstDocId = (obs: unknown) => (obs as { items?: { id: string }[] } | unde
 const serviceProposals = (docId: string) => {
   const citation = { id: docId, lineStart: 1, lineEnd: 1 };
   return [
-    {
-      fact: { intent: "entity", entityKind: "code.service", ref: "svc-api", fields: { name: "api-service" } },
+    ...["api", "worker"].map((service) => ({
+      fact: {
+        intent: "entity",
+        entityKind: "code.service",
+        ref: `svc-${service}`,
+        fields: { name: `${service}-service`, purpose: "The graph stores nodes." },
+      },
       citation,
-    },
-    {
-      fact: { intent: "entity", entityKind: "code.service", ref: "svc-worker", fields: { name: "worker-service" } },
-      citation,
-    },
+    })),
     {
       fact: {
         intent: "relation",
@@ -349,6 +352,18 @@ const serviceProposals = (docId: string) => {
       },
       citation,
     },
+    ...["svc-api", "svc-worker"].map((fromRef) => ({
+      fact: {
+        intent: "relation",
+        relationType: "service-system",
+        fromKind: "code.service",
+        fromRef,
+        toKind: "c4.software-system",
+        toRef: "system",
+        toWhere: { name: "Example system" },
+      },
+      citation,
+    })),
   ];
 };
 
@@ -387,14 +402,33 @@ const verifyPersistedService = async (ops: Operations) => {
   );
 };
 
-void test("automation buildRunAuthority exposes all 6 read tools, rejects direct ACP writes, and writes valid entity+relation via Fill", async () => {
+async function seedExistingSystem(
+  storage: GraphStorage,
+  access: ReturnType<ReturnType<typeof makeKWithHost>["host"]["current"]>,
+) {
+  const id = await entityId("software-system", ["Example system", null]);
+  const entity = { id, entityType: "software-system", name: "Example system", version: 1 };
+  const scope = { graphId: access.workspaceId, subject: access.principal.id, revision: access.revision };
+  const result = await storage.transaction(scope, access.signal, (tx) =>
+    tx.upsert([
+      {
+        id: `node:${id}`,
+        validFrom: "2026-12-20T00:00:00.000Z",
+        fact: { kind: "node", value: entity, ownerCreated: true },
+      },
+    ]),
+  );
+  assert.equal(result.outcome, "committed");
+}
+
+void test("automation buildRunAuthority exposes all 7 read tools, rejects direct ACP writes, and writes valid entity+relation via Fill", async () => {
   const expectedReads = progressiveReadToolSchemas()
     .map((t) => t.name)
     .sort();
-  assert.equal(expectedReads.length, 6);
+  assert.equal(expectedReads.length, 7);
   const state = { neighborsOk: false, batchGetOk: false };
   const fx = makeMdFixture();
-  const { kernel, host } = makeKWithHost(makeProdMock(expectedReads, state), { ground: groundProposedStatement });
+  const { kernel, host } = makeKWithHost(makeProdMock(expectedReads, state), { ground: prepareProposedStatement });
   await kernel.start();
   try {
     const access = host.current();
@@ -406,10 +440,11 @@ void test("automation buildRunAuthority exposes all 6 read tools, rejects direct
         ) as Promise<FillOut>;
       const seed = await invokeFill({ source: { kind: "git-repo", path: fx.dir }, producers: ["markdown"] });
       assert.equal(seed.value.status, "completed", JSON.stringify(seed.value.problems));
+      await kernel.use(graphStorage, (storage) => seedExistingSystem(storage, access));
       const report = await invokeFill({
         source: { kind: "git-repo", path: fx.dir },
         producers: ["agent"],
-        kinds: ["code.service"],
+        kinds: ["code.service", "c4.software-system"],
       });
       assert.equal(report.value.status, "completed", JSON.stringify(report.value.problems));
       assert.ok(report.value.nodesWritten >= 2, `expected >=2 nodes written, got ${String(report.value.nodesWritten)}`);

@@ -453,7 +453,10 @@ async function lookupPathMatch(
   const { entityKind, collection } = op;
   if (!entityKind || !collection) return undefined;
   const pathField = collection.titleField ?? "path";
-  const raw = await context.invoke(op.name, { where: { [pathField]: filePath }, limit: 1 }, context.signal);
+  const fields = { [pathField]: filePath };
+  const raw = op.entityType
+    ? await context.invoke("graph.search", { type: op.entityType, fields, offset: 0, limit: 1 }, context.signal)
+    : await context.invoke(op.name, { where: fields, limit: 1 }, context.signal);
   const hit = extractListRows(raw).find((row) => readRowPath(row, pathField) === filePath);
   const id = hit ? readRowId(hit, readDetailIdField(collection)) : undefined;
   return id ? { entityKind, id } : undefined;
@@ -747,9 +750,14 @@ function useApproveAction(
         expectedVersion: version,
         expectedApproval,
         patch: { acceptance: "accepted" },
-        requestId: createRequestId(),
       };
-      const result = record(await context.invoke("statement.update", payload, context.signal));
+      const result = record(
+        await context.invoke(
+          "graph.write",
+          { key: createRequestId(), writes: [{ type: "statement", action: "update", input: payload }] },
+          context.signal,
+        ),
+      );
       if (result?.outcome === "committed") onChanged?.();
       else setError(t("fragment-approve-failed"));
     } catch (cause) {
@@ -800,7 +808,7 @@ function canApproveStatus(
   status: VerificationStatus,
   statement?: Record<string, unknown>,
 ) {
-  const canUpdate = context.operations.some((op) => op.name === "statement.update");
+  const canUpdate = context.operations.some((op) => op.name === "graph.write");
   return Boolean(
     statement &&
     canUpdate &&

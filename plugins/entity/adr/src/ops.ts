@@ -44,19 +44,21 @@ import {
 import { isEntity, checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 import { upsertOp } from "./upsert.ts";
 import { relationId } from "./relation-id.ts";
+const entitySchema = () => ({
+  ...ADR_TYPE_RULE,
+  directedRelations: describeSchemaRelations(ADR_TYPE_RULE),
+  catalogSources: describeCatalogSources(ADR_TYPE_RULE.sources),
+});
 const schemaOp = (): OperationSpec => ({
   name: "adr.schema",
+  entityType: "adr",
   description: "Return adr schema",
   locales: { en: { title: "ADR schema" }, ru: { title: "Схема ADR" } },
   permission: "adr.read",
   inputSchema: emptySchema,
   mode: "read",
-  handler: () =>
-    Promise.resolve({
-      ...ADR_TYPE_RULE,
-      directedRelations: describeSchemaRelations(ADR_TYPE_RULE),
-      catalogSources: describeCatalogSources(ADR_TYPE_RULE.sources),
-    }),
+  entitySchema,
+  handler: () => Promise.resolve(entitySchema()),
 });
 const getOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.get",
@@ -168,6 +170,8 @@ const summaryOp = (rt: EntityRuntime): OperationSpec => ({
 function createOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "adr.create",
+    entityType: "adr",
+    universalWrite: "create",
     description: "Create adr",
     locales: { en: { title: "Create ADR" }, ru: { title: "Создание ADR" } },
     permission: "adr.write",
@@ -203,6 +207,8 @@ function createOp(rt: EntityRuntime): OperationSpec {
 function updateOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "adr.update",
+    entityType: "adr",
+    universalWrite: "update",
     description: "Update adr",
     locales: { en: { title: "Update ADR" }, ru: { title: "Изменение ADR" } },
     permission: "adr.write",

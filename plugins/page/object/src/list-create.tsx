@@ -67,17 +67,23 @@ function ownerDescriptor(context: UiComponentContext, ownerType: string | undefi
 function useCreateSchema(p: CreateProps) {
   const { context, binding } = p;
   const { invoke, signal } = context;
+  const type = p.operation.replace(/\.create$/, "");
   const [schema, setSchema] = useState<ReturnType<typeof parseCreateSchema>>();
   const [schemaOwner, setSchemaOwner] = useState<string>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     const abort = new AbortController();
     const requestSignal = AbortSignal.any([signal, abort.signal]);
-    void invoke(binding.schemaOperation, {}, requestSignal).then(
+    void invoke("graph.types", { type }, requestSignal).then(
       (raw) => {
         if (requestSignal.aborted) return;
-        setSchemaOwner(requiredOwnerFromSchema(raw));
-        setSchema(parseCreateSchema(raw, binding.collection.fields));
+        const metadata = record(record(raw)?.schema);
+        if (!metadata) {
+          setFailed(true);
+          return;
+        }
+        setSchemaOwner(requiredOwnerFromSchema(metadata));
+        setSchema(parseCreateSchema(metadata, binding.collection.fields));
       },
       () => {
         if (!requestSignal.aborted) setFailed(true);
@@ -86,7 +92,7 @@ function useCreateSchema(p: CreateProps) {
     return () => {
       abort.abort();
     };
-  }, [binding.schemaOperation, binding.collection.fields, invoke, signal]);
+  }, [type, binding.collection.fields, invoke, signal]);
   return { schema, requiredType: binding.collection.requiredOwner ?? schemaOwner, failed, setFailed };
 }
 
@@ -337,9 +343,14 @@ function useCreateRecord(p: CreateProps) {
     const input = {
       ...buildCreateFields(schema, draft),
       ...(owner.requiredType ? { ownerId } : {}),
-      requestId: createRequestId(),
     };
-    const result = await invokeFormWrite(() => invoke(p.operation, input, signal));
+    const result = await invokeFormWrite(() =>
+      invoke(
+        "graph.write",
+        { key: createRequestId(), writes: [{ type: p.operation.replace(/\.create$/, ""), action: "create", input }] },
+        signal,
+      ),
+    );
     setBusy(false);
     if (result === "committed") p.onSaved();
     else setFailed(true);

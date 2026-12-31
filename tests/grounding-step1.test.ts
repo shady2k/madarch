@@ -764,7 +764,7 @@ function uiCtx(canApprove = true): UiComponentContext {
   return {
     instanceId: "test",
     componentId: "page.object",
-    operations: canApprove ? [{ name: "statement.update", owner: "statement" }] : [],
+    operations: canApprove ? [{ name: "graph.write", owner: "graph-operations" }] : [],
     signal: new AbortController().signal,
     hasReactComponent: (id: string) => Object.hasOwn(components, id),
     component: (id: string) => components[id] ?? (() => null),

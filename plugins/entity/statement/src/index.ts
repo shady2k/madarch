@@ -1,7 +1,7 @@
 import { graph } from "@madarch/contract-graph";
 import type { OperationSpec } from "@madarch/contract-operations";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
-import { defineEntity } from "@madarch/entity-runtime";
+import { defineEntity, idInput } from "@madarch/entity-runtime";
 import {
   dependentsInput,
   invalidateInput,
@@ -16,7 +16,11 @@ import { guardStatementRelation, guardStatementWrite } from "./write-policy.ts";
 import { invalidate } from "./invalidate.ts";
 import { recheck } from "./recheck.ts";
 import { publicNode, record, redactFragmentRefsOnNodes, type Access, type Data } from "./sources.ts";
-const base = defineEntity({ ...schema, batching: false, universalWrites: ["create", "relation.link"] });
+const base = defineEntity({
+  ...schema,
+  batching: false,
+  universalWrites: ["create", "update", "relation.link", "relation.unlink", "confirm"],
+});
 export const entityStatement = base.token;
 type Options = Parameters<typeof base.create>[0];
 type Handler = (a: Access, i: Data) => Promise<unknown>;
@@ -32,6 +36,7 @@ const query =
   };
 const STATEMENT_OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
   page: ["List statement page", "Страница утверждений"],
+  details: ["Read statement with source evidence", "Утверждение с доказательствами"],
   orphans: ["List orphan statements", "Утверждения без связей"],
   dependents: ["List dependent statements", "Зависимые утверждения"],
   invalidate: ["Invalidate statements", "Отзыв утверждений"],
@@ -85,6 +90,7 @@ function decorate(ctx: PluginContext, o: Options, op: OperationSpec): OperationS
 export function createEntityStatement(o: Options): Plugin {
   const plugin = base.create(o);
   const extra = (ctx: PluginContext) => [
+    custom(ctx, o, "details", get, idInput),
     custom(ctx, o, "page", page, pageInput),
     custom(ctx, o, "orphans", (a, i) => page(a, i, true), orphansInput),
     custom(ctx, o, "dependents", dependents, dependentsInput),
@@ -100,4 +106,4 @@ export function createEntityStatement(o: Options): Plugin {
   };
   return { ...plugin, setup: (ctx) => plugin.setup({ ...ctx, provide: (_t, v) => wrap(ctx, v) }) };
 }
-export { groundProposedStatement } from "./intake.ts";
+export { prepareProposedStatement } from "./intake.ts";

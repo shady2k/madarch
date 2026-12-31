@@ -175,9 +175,9 @@ function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEn
 }
 
 async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<Record<string, unknown> | undefined> {
-  const opName = op.collection?.schemaOperation;
-  if (!opName || !context.operations.some(({ name }) => name === opName)) return undefined;
-  return record(await context.invoke(opName, {}, context.signal).catch(() => null));
+  const type = op.name.slice(0, -5);
+  const result = record(await context.invoke("graph.types", { type }, context.signal).catch(() => null));
+  return record(result?.schema);
 }
 
 function authoringGuideMeta(schema: Record<string, unknown>, op: OpDesc) {
@@ -293,21 +293,66 @@ function toEntry(
   };
 }
 
+function withCollectionPresentation(op: OpDesc, schema: Record<string, unknown> | undefined): OpDesc {
+  const presentation = record(schema?.collection);
+  if (!presentation || !op.collection) return op;
+  const { space, label, columns } = presentation;
+  const collection = {
+    ...op.collection,
+    ...(typeof space === "string" && { space }),
+    ...(typeof label === "string" && { label }),
+    ...(Array.isArray(columns) && { columns: stringItems(columns) }),
+  };
+  return { ...op, collection };
+}
+
+function typeCollection(raw: unknown, types: ReadonlyMap<string | undefined, OpDesc>): OpDesc[] {
+  const type = record(raw);
+  if (typeof type?.type !== "string") return [];
+  const metadata = record(type.collection);
+  if (typeof metadata?.label !== "string" || typeof metadata.space !== "string") return [];
+  const descriptor: OpDesc = types.get(type.type) ?? {
+    name: `${type.type}.list`,
+    owner: type.type,
+    description: metadata.label,
+    entityType: type.type,
+  };
+  const collection = {
+    ...descriptor.collection,
+    space: metadata.space,
+    label: metadata.label,
+    columns: stringItems(metadata.columns),
+  };
+  return [{ ...descriptor, ...(typeof type.entityKind === "string" && { entityKind: type.entityKind }), collection }];
+}
+
+async function catalogDescriptors(context: UiComponentContext): Promise<readonly OpDesc[]> {
+  const collections = context.operations.filter((op) => op.collection && op.name.endsWith(".list"));
+  if (!context.operations.some(({ name }) => name === "graph.types")) return collections;
+  const result = record(await context.invoke("graph.types", {}, context.signal).catch(() => null));
+  if (!Array.isArray(result?.types)) return collections;
+  const types = new Map(collections.map((op) => [op.entityType, op]));
+  const registered = result.types.flatMap((raw: unknown) => typeCollection(raw, types));
+  const discovered = new Set(registered.map(({ name }) => name));
+  return [...registered, ...collections.filter(({ name }) => !discovered.has(name))];
+}
+
 export async function loadCatalogEntries(
   context: UiComponentContext,
   config: CatalogBindings = {},
   extraTypeLabels?: ReadonlyMap<string, string>,
 ): Promise<readonly CatalogEntry[]> {
-  const ops = context.operations.filter((op) => op.collection && op.name.endsWith(".list"));
-  const sources = relationSources(ops);
+  const descriptors = await catalogDescriptors(context);
   const [counts, queryHrefs, schemas] = await Promise.all([
     loadCollectionCounts(
-      context,
-      ops.map((op) => op.name),
+      { ...context, operations: [...context.operations, ...descriptors] },
+      descriptors.map((op) => op.name),
     ),
     loadQueryHrefs(context.operations, context.invoke, context.signal),
-    Promise.all(ops.map((op) => fetchSchema(context, op))),
+    Promise.all(descriptors.map((op) => fetchSchema(context, op))),
   ]);
+  const ops = descriptors.map((op, index) => withCollectionPresentation(op, schemas[index]));
+  const sources = relationSources(ops);
   const typeLabels = new Map(extraTypeLabels);
   const schemasByPrefix = new Map(ops.map((op, index) => [op.name.slice(0, -5), schemas[index]]));
   for (const op of ops) {

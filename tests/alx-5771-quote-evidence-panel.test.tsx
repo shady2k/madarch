@@ -47,7 +47,7 @@ const quoteOps = [
   { name: "quote.get", owner: "quote", mode: "read", entityKind: "doc.quote", entityType: "quote" },
   { name: "quote.schema", owner: "quote", mode: "read", entityKind: "doc.quote", entityType: "quote" },
   {
-    name: "statement.update",
+    name: "graph.write",
     owner: "statement",
     mode: "write",
     entityKind: "doc.statement",

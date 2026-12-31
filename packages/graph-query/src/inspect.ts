@@ -152,6 +152,7 @@ function edgeSection(
 export function showNode(
   snapshot: Snapshot,
   input: { id: string; include: Section[]; depth?: number | undefined; direction: Direction; limit?: number },
+  fullFields = false,
 ) {
   const node = findNode(snapshot, input.id);
   if (!node) return { status: "unknown" as const } as const;
@@ -161,7 +162,11 @@ export function showNode(
   return {
     ...summary(node),
     status: "found" as const,
-    ...(input.include.includes("fields") ? previewFields(withoutEvidence(node.fields)) : {}),
+    ...(input.include.includes("fields")
+      ? fullFields
+        ? { fields: withoutEvidence(node.fields) }
+        : previewFields(withoutEvidence(node.fields))
+      : {}),
     ...edgeSection(snapshot, id, input, "edges", limit),
     ...edgeSection(snapshot, id, input, "backlinks", limit),
     ...(includeEvidence ? { evidence: node.evidence } : {}),

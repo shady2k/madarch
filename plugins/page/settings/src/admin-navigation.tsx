@@ -18,7 +18,7 @@ import {
 } from "@madarch/contract-ui";
 import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
-import { buildNavigationOptions, unavailableView } from "./navigation-options.ts";
+import { buildNavigationOptions, unavailableView, useCollectionLabels } from "./navigation-options.ts";
 
 type Feedback = NonNullable<UiWorkspaceNavigationProps["status"]>;
 
@@ -159,7 +159,11 @@ function useNavigationEditorState({
   readonly workspaceId: string;
   readonly onSaved: () => void;
 }) {
-  const options = useMemo(() => buildNavigationOptions(context, snapshot.navigation), [context, snapshot.navigation]);
+  const collectionLabels = useCollectionLabels(context);
+  const options = useMemo(
+    () => buildNavigationOptions(context, snapshot.navigation, collectionLabels),
+    [context, snapshot.navigation, collectionLabels],
+  );
   const initial = useMemo(
     () => snapshot.navigation ?? defaultWorkspaceNavigation(options.pages, options.views, context.operations),
     [snapshot.navigation, options, context.operations],

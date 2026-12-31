@@ -9,7 +9,6 @@ import {
   type UiPluginDirectoryItem,
   type UiPluginDirectoryProps,
   type UiTabsProps,
-  type UiTooltipProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { entryHref, formatAreaCounts, type CatalogEntry } from "./model.ts";
@@ -30,19 +29,13 @@ function entryCount(context: UiComponentContext, entry: CatalogEntry): ReactElem
   const count = String(entry.count);
   const href = entryHref(entry);
   const label = t("open-count-records", { count: entry.count });
-  const Tooltip = context.component<UiTooltipProps>("ui.tooltip");
   const Button = context.component<UiButtonProps>("ui.button");
-  const control = href ? (
+  return href ? (
     <Button href={href} variant="link" underline="hover" size="content" aria-label={label} className="tabular-nums">
       {count}
     </Button>
   ) : (
     <span className="tabular-nums text-secondary">{count}</span>
-  );
-  return (
-    <Tooltip content={label} testId={`catalog-count-${entry.prefix}`}>
-      {control}
-    </Tooltip>
   );
 }
 

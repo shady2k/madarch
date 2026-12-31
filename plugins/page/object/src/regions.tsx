@@ -4,6 +4,7 @@ import {
   hashHref,
   loadQueryHrefs,
   provenanceProps,
+  supportsCollectionAction,
   readProvenance,
   resolveCardReference,
   resolveSourceReferences,
@@ -892,10 +893,15 @@ function RelationLinkAction({
   );
 }
 
-function canManageRelations(context: UiComponentContext, prefix: string): boolean {
+function canManageRelations(
+  context: UiComponentContext,
+  { listOperation, owner, collection }: UiObjectBinding,
+): boolean {
   return (
     context.hasReactComponent?.("ui.relations") === true &&
-    context.operations.some((op) => op.name === `${prefix}.relation.link` || op.name === `${prefix}.relation.unlink`)
+    (["relation.link", "relation.unlink"] as const).some((action) =>
+      supportsCollectionAction(context.operations, listOperation, owner, collection.actions, action),
+    )
   );
 }
 
@@ -910,7 +916,7 @@ export function RelationsRegion({
   readonly showDiagramJump?: boolean;
   readonly actions?: ObjectEditActions;
 }): ReactElement | null {
-  const editor = actions && canManageRelations(context, actions.loaded.prefix) ? actions : undefined;
+  const editor = actions && canManageRelations(context, actions.loaded.binding) ? actions : undefined;
   const [open, setOpen] = useState(false);
   const linkAction = editor ? (
     <RelationLinkAction

@@ -6,7 +6,7 @@ import { NO_ABORT, withStorage } from "./pg-helpers.ts";
 
 type App = Parameters<Parameters<typeof withApp>[0]>[0];
 type Adapter = "cli" | "mcp";
-type Receipt = { outcome: string; written: boolean };
+type Receipt = { outcome: string; written: boolean; replayed?: boolean; results?: unknown[] };
 type Write = { type: string; input: Record<string, unknown>; binding?: object };
 type Example = { key: string; writes: Write[] };
 type Details = {
@@ -146,7 +146,10 @@ async function verify(call: Call) {
         targetTypes[0] === "statement",
     ),
   );
-  assert.deepEqual(await write(call, writeExample), { outcome: "committed", written: true, replayed: false });
+  const receipt = await write(call, writeExample);
+  const { results, ...outcome } = receipt;
+  assert.deepEqual(outcome, { outcome: "committed", written: true, replayed: false });
+  assert.equal(results?.length, writeExample.writes.length);
   await assertEvidencePath(call, writeExample);
   const writes = structuredClone(writeExample.writes);
   for (const entry of writes) delete entry.binding;

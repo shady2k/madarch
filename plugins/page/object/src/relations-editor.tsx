@@ -1,3 +1,4 @@
+import { supportsCollectionAction } from "@madarch/contract-ui";
 import { useMemo, useState, type ReactElement } from "react";
 import {
   createRequestId,
@@ -55,8 +56,6 @@ function parseEdges(raw: unknown, targetKey: "fromId" | "toId", relations: reado
   });
 }
 
-const hasOp = (ctx: UiComponentContext, name: string) => ctx.operations.some((op) => op.name === name);
-
 function useUnlinkAction(context: UiComponentContext, prefix: string, onChanged: () => void) {
   const [error, setError] = useState<string | null>(null);
   const unlink = async (edge: EdgeRow) => {
@@ -65,9 +64,14 @@ function useUnlinkAction(context: UiComponentContext, prefix: string, onChanged:
       relationType: edge.relationType,
       fromId: edge.fromId,
       toId: edge.toId,
-      requestId: createRequestId(),
     };
-    const outcome = await invokeFormWrite(() => context.invoke(`${prefix}.relation.unlink`, input, context.signal));
+    const outcome = await invokeFormWrite(() =>
+      context.invoke(
+        "graph.write",
+        { key: createRequestId(), writes: [{ type: prefix, action: "relation.unlink", input }] },
+        context.signal,
+      ),
+    );
     if (outcome === "committed") onChanged();
     else setError(t("relation-failed"));
   };
@@ -91,6 +95,16 @@ function useEditorRelations(loaded: LoadedObjectModel) {
   return { outEdges, inEdges, schema, allowedOutTypes };
 }
 
+function relationActionAvailability(
+  context: UiComponentContext,
+  { listOperation, owner, collection }: LoadedObjectModel["binding"],
+  allowed: readonly string[],
+) {
+  const can = (action: "relation.link" | "relation.unlink") =>
+    supportsCollectionAction(context.operations, listOperation, owner, collection.actions, action);
+  return { canLink: allowed.length > 0 && can("relation.link"), canUnlink: can("relation.unlink") };
+}
+
 export function RelationsEditor(p: {
   readonly context: UiComponentContext;
   readonly loaded: LoadedObjectModel;
@@ -98,8 +112,7 @@ export function RelationsEditor(p: {
 }): ReactElement | null {
   const { context, loaded, onChanged } = p;
   const { outEdges, inEdges, schema, allowedOutTypes } = useEditorRelations(loaded);
-  const canLink = hasOp(context, `${loaded.prefix}.relation.link`) && allowedOutTypes.length > 0;
-  const canUnlink = hasOp(context, `${loaded.prefix}.relation.unlink`);
+  const { canLink, canUnlink } = relationActionAvailability(context, loaded.binding, allowedOutTypes);
   const { error, unlink } = useUnlinkAction(context, loaded.prefix, onChanged);
   const [Relations, Alert] = [context.component("ui.relations"), context.component<UiAlertProps>("ui.alert")];
   if (!outEdges.length && !inEdges.length && !canLink) return null;

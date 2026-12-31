@@ -6,7 +6,7 @@
       "id": "record",
       "route": "/#object/doc.use-case/{use-case}",
       "frameIds": ["kAJrdI824u", "CRAStcKCkw"],
-      "ready": "[data-groundable-field='goal'] button:has-text('Участник получает доступ к пространству.')"
+      "ready": "[data-region='title'] h1"
     },
     {
       "id": "fragment-inspector",

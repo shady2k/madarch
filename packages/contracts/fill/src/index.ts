@@ -149,6 +149,11 @@ export interface FillHandoffStore {
     signal: AbortSignal,
   ): Promise<FillFrontierHandoff | undefined>;
 }
+export const fillHandoffStore: ServiceToken<FillHandoffStore> = {
+  name: "fill.handoff-store",
+  version: "1.0.0",
+  contract: { requiredMethods: ["save", "load"], controls: { save: { 2: "signal" }, load: { 3: "signal" } } },
+};
 export type FillAgentParseResult =
   | {
       readonly ok: true;

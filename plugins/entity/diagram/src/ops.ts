@@ -32,20 +32,22 @@ import {
   type DiagramListInput,
 } from "./spec.ts";
 import { isEntity, checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+const entitySchema = () => ({
+  ...DIAGRAM_TYPE_RULE,
+  directedRelations: describeSchemaRelations(DIAGRAM_TYPE_RULE),
+  catalogSources: describeCatalogSources(DIAGRAM_TYPE_RULE.sources),
+});
 function schemaOp(): OperationSpec {
   return {
     name: "diagram.schema",
+    entityType: "diagram",
     description: "Return diagram entity type descriptor, allowed fields, enums, and relation rules",
     locales: { en: { title: "Diagram schema" }, ru: { title: "Схема диаграммы" } },
     permission: "diagram.read",
     inputSchema: emptySchema,
     mode: "read",
-    handler: () =>
-      Promise.resolve({
-        ...DIAGRAM_TYPE_RULE,
-        directedRelations: describeSchemaRelations(DIAGRAM_TYPE_RULE),
-        catalogSources: describeCatalogSources(DIAGRAM_TYPE_RULE.sources),
-      }),
+    entitySchema,
+    handler: () => Promise.resolve(entitySchema()),
   };
 }
 function getOp(rt: EntityRuntime): OperationSpec {

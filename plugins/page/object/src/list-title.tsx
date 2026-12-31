@@ -2,6 +2,7 @@ import { useState, type ReactNode, type ReactElement } from "react";
 import {
   catalogTypeLocation,
   resolveObjectBinding,
+  supportsCollectionAction,
   type UiBadgeProps,
   type UiButtonProps,
   type UiComponentContext,
@@ -31,7 +32,13 @@ function createBinding(context: UiComponentContext, kind: string | undefined) {
   if (!binding) return undefined;
   const operation = binding.detail.operation.replace(/\.get$/, ".create");
   if (operation === binding.detail.operation) return undefined;
-  return context.operations.some((op) => op.name === operation && op.owner === binding.owner)
+  return supportsCollectionAction(
+    context.operations,
+    binding.listOperation,
+    binding.owner,
+    binding.collection.actions,
+    "create",
+  )
     ? { binding, operation }
     : undefined;
 }

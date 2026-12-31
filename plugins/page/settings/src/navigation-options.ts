@@ -1,9 +1,11 @@
+import { useEffect, useState } from "react";
 import { messages } from "@madarch/contract-i18n";
 import {
   DEFAULT_COLLECTION_VIEW,
   navigationViewKey,
   navigationViewLabel,
   readNavigationViews,
+  record,
   type UiComponentContext,
   type UiWorkspaceNavigationPageOption,
   type UiWorkspaceNavigationViewOption,
@@ -12,7 +14,37 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-type Operation = UiComponentContext["operations"][number];
+async function loadCollectionLabels(context: UiComponentContext): Promise<ReadonlyMap<string, string>> {
+  const result = record(await context.invoke("graph.types", {}, context.signal));
+  return new Map(Array.isArray(result?.types) ? result.types.flatMap(collectionLabel) : []);
+}
+
+function collectionLabel(raw: unknown): [string, string][] {
+  const item = record(raw);
+  const label = record(item?.collection)?.label ?? item?.title;
+  return typeof item?.type === "string" && typeof label === "string" ? [[`${item.type}.list`, label]] : [];
+}
+
+export function useCollectionLabels(context: UiComponentContext) {
+  const [collections, setCollections] = useState<{
+    context: UiComponentContext;
+    labels: ReadonlyMap<string, string>;
+  }>();
+  useEffect(() => {
+    if (!context.operations.some(({ name }) => name === "graph.types")) return;
+    let active = true;
+    void loadCollectionLabels(context).then(
+      (labels) => {
+        if (active && !context.signal.aborted) setCollections({ context, labels });
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+    };
+  }, [context]);
+  return collections?.context === context ? collections.labels : undefined;
+}
 
 interface NavigationOptions {
   readonly pages: readonly UiWorkspaceNavigationPageOption[];
@@ -63,25 +95,24 @@ function presentationLabel(context: UiComponentContext, labelKey: string): strin
   return value === labelKey ? undefined : value;
 }
 
-function defaultView(operation: Operation, label: string): readonly UiWorkspaceNavigationViewOption[] {
-  return [{ operation: operation.name, view: DEFAULT_COLLECTION_VIEW, label }];
+function defaultView(operation: string, label: string): readonly UiWorkspaceNavigationViewOption[] {
+  return [{ operation, view: DEFAULT_COLLECTION_VIEW, label }];
 }
 
 function operationViews(
   context: UiComponentContext,
-  operation: Operation,
+  operation: string,
   declared: ReturnType<typeof readNavigationViews>,
+  collectionLabel: string | undefined,
 ): readonly UiWorkspaceNavigationViewOption[] {
-  const collectionLabel = operation.collection?.label;
-  const label =
-    collectionLabel && collectionLabel !== operation.name ? collectionLabel : t("navigation-unavailable-view");
-  const views = declared.get(operation.name);
+  const label = collectionLabel && collectionLabel !== operation ? collectionLabel : t("navigation-unavailable-view");
+  const views = declared.get(operation);
   if (!views?.length) return defaultView(operation, label);
   return views.map((view): UiWorkspaceNavigationViewOption => {
     const resolved = presentationLabel(context, view.labelKey);
     const viewLabel = resolved ?? label;
     return {
-      operation: operation.name,
+      operation,
       view: view.key,
       label: viewLabel,
       ...(viewLabel === label ? {} : { group: label }),
@@ -89,12 +120,18 @@ function operationViews(
   });
 }
 
-function viewOptions(context: UiComponentContext): readonly UiWorkspaceNavigationViewOption[] {
+function viewOptions(
+  context: UiComponentContext,
+  collectionLabels?: ReadonlyMap<string, string>,
+): readonly UiWorkspaceNavigationViewOption[] {
   const declared = readNavigationViews(context.pages);
-  return context.operations.flatMap((operation) => {
-    if (!operation.collection || !operation.name.endsWith(".list")) return [];
-    return operationViews(context, operation, declared);
-  });
+  const labels = new Map(collectionLabels);
+  for (const operation of context.operations) {
+    if (!operation.collection || !operation.name.endsWith(".list")) continue;
+    if (collectionLabels && operation.entityType) continue;
+    labels.set(operation.name, operation.collection.label);
+  }
+  return [...labels].flatMap(([operation, label]) => operationViews(context, operation, declared, label));
 }
 
 function appendMissingPages(
@@ -145,9 +182,10 @@ function appendMissingViews(
 export function buildNavigationOptions(
   context: UiComponentContext,
   navigation: WorkspaceNavigation | null,
+  collectionLabels?: ReadonlyMap<string, string>,
 ): NavigationOptions {
   return {
     pages: appendMissingPages(pageOptions(context), navigation),
-    views: appendMissingViews(context, viewOptions(context), navigation),
+    views: appendMissingViews(context, viewOptions(context, collectionLabels), navigation),
   };
 }

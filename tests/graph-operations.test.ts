@@ -1,3 +1,5 @@
+import { buildRunAuthority } from "../apps/madarch/src/automation.ts";
+import { prepareProposedStatement } from "../plugins/entity/statement/src/intake.ts";
 import { test } from "node:test";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
@@ -16,6 +18,7 @@ import {
 import {
   operations,
   operationWriteTransaction,
+  scopedOperations,
   type Operations,
   type OperationContext,
 } from "../packages/contracts/operations/src/index.ts";
@@ -114,6 +117,7 @@ function hostFixture() {
     revision: s.rev,
     permissions: s.expired ? [] : s.perms,
     opaque: { graphId: s.graphId },
+    via: "web" as const,
     signal: ctrl.signal,
   });
   return {
@@ -237,14 +241,14 @@ function testStorage(hooks?: Hooks): Plugin {
 function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks, pilot?: OperationReceipt[]) {
   const scopeFor = (context: OperationContext) => ({
     ...resolveScope(context),
-    ...(pilot && context.audit && { audit: context.audit }),
+    ...(context.audit && { audit: context.audit }),
   });
   const write = writeFixture(scopeFor, pilot);
   const ops = createOperations({
     validator: createContractValidator(),
     host: f.host,
     providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...write.providers],
-    ...(write.onReceipt && { onReceipt: write.onReceipt }),
+    ...(write.onReceipt && { onReceipt: write.onReceipt, ruleHost: () => f.host }),
   });
   return createKernel({
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
@@ -261,7 +265,10 @@ function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks, pilot?: Ope
       "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
       "graph-operations": { read: [graph], provide: [graphOperations, ...(pilot ? [operationWriteTransaction] : [])] },
       ...write.grants,
-      operations: { read: [graphOperations, ...write.tokens], provide: [operations] },
+      operations: {
+        read: [graphOperations, ...write.tokens],
+        provide: [operations, ...(pilot ? [scopedOperations] : [])],
+      },
       mcp: { read: [], provide: [mcp] },
     },
   });
@@ -782,35 +789,21 @@ const quote = {
   label: "quote",
   input: { text: "I saw it", author: "Reporter", context: "Interview" },
 };
-const proof = {
-  type: "statement",
-  action: "create",
-  label: "proof",
-  binding: { target: "card", field: "statement", id: "statement" },
-  input: {
-    name: "pilot-proof",
-    page: "requirements",
-    order: 0,
+const grounding = await prepareProposedStatement(
+  {
+    requestId: "pilot-proof",
     text,
     language: "en",
     author: "agent",
-    authorKind: "agent",
-    availability: "available",
-    support: "unverified",
-    acceptance: "proposed",
-    freshness: "fresh",
+    sourceId: "@local:quote:quote",
+    evidence: {},
+    validFrom: "2026-12-31T00:00:00.000Z",
   },
-};
-const ground = {
-  type: "statement",
-  action: "relation.link",
-  input: {
-    fromId: "@local:proof:statement",
-    toId: "@local:quote:quote",
-    relationType: "grounded-in",
-    evidence: "quote",
-  },
-};
+  "proof",
+  { target: "card", field: "statement", id: "statement" },
+);
+const [proof, groundSource] = grounding.writes;
+const ground = { ...groundSource, input: { ...groundSource.input, evidence: "quote" } };
 const link = {
   type: "requirement",
   action: "relation.link",
@@ -856,22 +849,49 @@ async function assertPilotPreview(cli: Operations, mcp: Operations, limited: Ope
   assert.equal((rolledBack as { outcome: string }).outcome, "rolled_back");
   assert.deepEqual(await rows(ops), []);
 }
+async function assertUnboundStatementRejected(cli: Operations, ops: Operations) {
+  const statement = { type: proof.type, action: proof.action, label: proof.label, input: proof.input };
+  const result = (await cli.invoke("graph.write", { key: "dangling-proof", writes: [quote, statement, ground] })) as {
+    outcome: string;
+    problems: { code: string }[];
+  };
+  assert.equal(result.outcome, "rolled_back");
+  assert.equal(result.problems[0]?.code, "binding_required");
+  assert.deepEqual(await rows(ops), []);
+}
+
+async function assertUnresolvedReference(cli: Operations, ops: Operations) {
+  const writes = [quote, { ...ground, input: { ...ground.input, fromId: "@local:absent:statement" } }];
+  const result = (await cli.invoke("graph.write", { key: "unresolved", writes })) as {
+    outcome: string;
+    problems: { code: string; path: string }[];
+  };
+  assert.equal(result.outcome, "rolled_back");
+  assert.equal(result.problems[0]?.code, "unresolved_local_reference");
+  assert.equal(result.problems[0].path, "/writes/1/input");
+  assert.deepEqual(await rows(ops), []);
+}
 async function assertPilotCommit(cli: Operations, ops: Operations) {
   await assertPilotCommittedBatch(cli, ops);
   await assertFragmentConflict(cli, ops);
 }
 async function assertPilotCommittedBatch(cli: Operations, ops: Operations) {
-  assert.deepEqual(await cli.invoke("graph.write", batch), {
-    outcome: "committed",
-    written: true,
-    replayed: false,
-  });
+  const committed = (await cli.invoke("graph.write", batch)) as {
+    outcome: string;
+    written: boolean;
+    replayed: boolean;
+    results: { action: string; id: string; version: number }[];
+  };
+  assert.equal(committed.outcome, "committed");
+  assert.equal(committed.written, true);
+  assert.equal(committed.replayed, false);
+  assert.deepEqual(
+    committed.results.map(({ action }) => action),
+    batch.writes.map(({ action }) => action),
+  );
+  assert.ok(committed.results.every(({ id, version }) => id && version > 0));
   assert.equal((await rows(ops)).length, 5);
-  assert.deepEqual(await cli.invoke("graph.write", batch), {
-    outcome: "committed",
-    written: false,
-    replayed: true,
-  });
+  assert.deepEqual(await cli.invoke("graph.write", batch), { ...committed, written: false, replayed: true });
   const conflict = (await cli.invoke("graph.write", { ...batch, writes: [quote] })) as {
     problems: { code: string }[];
   };
@@ -896,6 +916,66 @@ async function assertFragmentConflict(cli: Operations, ops: Operations) {
   assert.equal(fragmentMismatch.problems[0]?.code, "fragment_conflict");
   assert.equal((await rows(ops)).length, 5);
 }
+async function assertHumanConfirmation(ops: Operations, cli: Operations) {
+  const web = ops.forWeb?.();
+  assert.ok(web);
+  const { id } = (await ops.invoke("graph.text", { id: "FR-001", field: "statement" })) as { id: string };
+  const input = (expectedVersion: number, key: string) => ({
+    key,
+    writes: [{ type: "requirement", action: "confirm", input: { id, expectedVersion } }],
+  });
+  const code = (result: unknown) => (result as { problems?: { code: string }[] }).problems?.[0]?.code;
+  const valid = input(1, "confirm-version");
+  assert.equal(code(await cli.invoke("graph.write", valid)), "forbidden");
+  assert.equal(code(await web.invoke("graph.write", input(8, "stale-confirm"))), "version_conflict");
+  const confirmed = (await web.invoke("graph.write", valid)) as { outcome: string; results: unknown[] };
+  assert.equal(confirmed.outcome, "committed");
+  assert.deepEqual(confirmed.results, [{ action: "confirm", id, version: 1, status: "confirmed" }]);
+  assert.equal(code(await cli.invoke("graph.write", valid)), "forbidden");
+}
+async function assertConfirmationVersion(ops: Operations, version: number, confirmed: boolean) {
+  const result = (await ops.invoke("graph.show", { id: "FR-001", include: ["fields"] })) as {
+    fields: { version: number; confirmation?: { version: number } };
+  };
+  assert.equal(result.fields.version, version);
+  assert.equal(result.fields.confirmation?.version === version, confirmed);
+}
+async function assertVersionedUpdate(cli: Operations) {
+  const matches = (await cli.invoke("graph.search", { type: "requirement" })) as { items: { id: string }[] };
+  const found = (await cli.invoke("graph.show", { id: "FR-001" })) as { id: string };
+  assert.deepEqual(
+    matches.items.map(({ id }) => id),
+    [found.id],
+  );
+  const { id } = found;
+  assert.ok(id);
+  const writes = [
+    { type: "requirement", action: "update", input: { id, expectedVersion: 1, patch: { type: "functional" } } },
+  ];
+  const changed = await cli.invoke("graph.write", { key: "update-version", writes });
+  assert.deepEqual(changed, {
+    outcome: "committed",
+    written: true,
+    replayed: false,
+    results: [{ action: "update", id, version: 2, status: "updated" }],
+  });
+  const staleResult = (await cli.invoke("graph.write", { key: "new-key-stale-version", writes })) as {
+    problems: { code: string }[];
+  };
+  assert.equal(staleResult.problems[0]?.code, "version_conflict");
+}
+async function assertRepeatUpdate(cli: Operations, ops: Operations) {
+  const { id } = (await cli.invoke("graph.show", { id: "FR-001" })) as { id: string };
+  const patch = { type: "functional" };
+  const write = (key: string, input: unknown) =>
+    cli.invoke("graph.write", { key, writes: [{ type: "requirement", action: "update", input }] });
+  const missing = (await write("no-version", { id, patch })) as { outcome: string };
+  assert.equal(missing.outcome, "rolled_back");
+  await assertConfirmationVersion(ops, 2, false);
+  const result = (await write("repeat-update", { id, expectedVersion: 2, patch })) as { results: unknown[] };
+  assert.deepEqual(result.results, [{ action: "update", id, version: 3, status: "updated" }]);
+  await assertConfirmationVersion(ops, 3, false);
+}
 void test("universal write previews, rolls back, replays and enforces each type grant", async () => {
   const host = hostFixture();
   const audit: OperationReceipt[] = [];
@@ -918,9 +998,119 @@ void test("universal write previews, rolls back, replays and enforces each type 
       const limited = ops.forClient?.(grant(["doc.requirement"], "cli"));
       assert.ok(cli && mcp && limited);
       await assertPilotPreview(cli, mcp, limited, ops);
+      await assertUnboundStatementRejected(cli, ops);
+      await assertUnresolvedReference(cli, ops);
       await assertPilotCommit(cli, ops);
+      await assertHumanConfirmation(ops, cli);
+      await assertConfirmationVersion(ops, 1, true);
+      await assertVersionedUpdate(cli);
+      await assertRepeatUpdate(cli, ops);
       assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "cli"));
       assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "mcp"));
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+function fillAuthority(permissions: string[], prefixes: readonly string[]) {
+  const rule = {
+    ruleId: "fill-rule",
+    revision: "1",
+    name: "Fill",
+    workspaceId: "a",
+    principalId: "alice",
+    operation: "fill.run",
+    permissions,
+    enabled: true,
+    input: {},
+    trigger: { manual: true as const },
+  };
+  return buildRunAuthority(
+    rule,
+    {
+      runId: "fill-run",
+      ruleId: rule.ruleId,
+      ruleRevision: "1",
+      name: rule.name,
+      workspaceId: "a",
+      principalId: "alice",
+      status: "running",
+      startedAt: T0,
+    },
+    prefixes,
+  );
+}
+void test("fill automation can dispatch graph.write but cannot write an unlisted type", async () => {
+  const host = hostFixture();
+  const permissions = ["graph.write", "quote.write", "requirement.write"];
+  host.setPermissions(permissions);
+  const authority = fillAuthority(permissions, ["quote"]);
+  const kernel = makeStack(host, undefined, []);
+  await kernel.start();
+  try {
+    await kernel.use(scopedOperations, async (ops) => {
+      const write = (key: string, writes: unknown[]) =>
+        ops.invoke(authority, permissions, "graph.write", { key, writes }, AbortSignal.timeout(2000), () => undefined);
+      const allowed = (await write("allowed", [{ ...quote, input: {} }])) as {
+        outcome: string;
+        problems: { code: string; path: string }[];
+      };
+      assert.equal(allowed.outcome, "rolled_back");
+      assert.match(allowed.problems[0]?.path ?? "", /^\/writes\/0\/input/);
+      assert.notEqual(allowed.problems[0]?.code, "write_unavailable");
+      const denied = (await write("denied", [create])) as { outcome: string; problems: { code: string }[] };
+      assert.equal(denied.outcome, "rolled_back");
+      assert.equal(denied.problems[0]?.code, "write_unavailable");
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+async function seedFillSource(ops: Operations) {
+  const cli = ops.forClient?.(grant(["doc.quote"], "cli"));
+  assert.ok(cli);
+  const seeded = (await cli.invoke("graph.write", { key: "fill-source", writes: [quote] })) as {
+    outcome: string;
+    results: { id: string }[];
+  };
+  assert.equal(seeded.outcome, "committed");
+  const sourceId = seeded.results[0]?.id;
+  assert.ok(sourceId);
+  return sourceId;
+}
+
+void test("a scoped fill.run authority can commit a grounded graph.write package", async () => {
+  const host = hostFixture();
+  const permissions = [
+    "graph.write",
+    "graph.read",
+    "quote.write",
+    "quote.read",
+    "requirement.write",
+    "statement.write",
+  ];
+  host.setPermissions(permissions);
+  const authority = fillAuthority(permissions, ["requirement", "statement"]);
+  const kernel = makeStack(host, undefined, []);
+  await kernel.start();
+  try {
+    const sourceId = await kernel.use(operations, seedFillSource);
+    await kernel.use(scopedOperations, async (ops) => {
+      const writes = [proof, { ...ground, input: { ...ground.input, toId: sourceId } }, create, link];
+      const value = await ops.invoke(
+        authority,
+        permissions,
+        "graph.write",
+        { key: "fill-proposal", writes },
+        AbortSignal.timeout(2000),
+        () => undefined,
+      );
+      assert.equal((value as { outcome: string }).outcome, "committed", JSON.stringify(value));
+    });
+    await kernel.use(operations, async (ops) => {
+      assert.equal((await rows(ops)).length, 5);
     });
   } finally {
     await kernel.stop();

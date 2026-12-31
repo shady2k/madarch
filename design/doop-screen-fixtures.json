@@ -8,39 +8,44 @@
     }
   },
   {
-    "operation": "software-system.create",
     "saveId": "system",
     "input": {
-      "name": "Управление пространством",
-      "requestId": "system"
+      "name": "Управление пространством"
+    },
+    "fact": {
+      "kind": "node",
+      "type": "software-system"
     }
   },
   {
-    "operation": "role.create",
     "saveId": "role",
     "input": {
       "name": "Владелец пространства",
       "summary": "Отвечает за доступ участников.",
-      "requestId": "role",
       "requiredRelations": {
         "partOf": ["{system}"]
       }
+    },
+    "fact": {
+      "kind": "node",
+      "type": "role"
     }
   },
   {
-    "operation": "role.create",
     "saveId": "ungrounded",
     "input": {
       "name": "Проверяющий",
       "summary": "Проверяет доступ.",
-      "requestId": "ungrounded",
       "requiredRelations": {
         "partOf": ["{system}"]
       }
+    },
+    "fact": {
+      "kind": "node",
+      "type": "role"
     }
   },
   {
-    "operation": "use-case.create",
     "saveId": "use-case",
     "input": {
       "identifier": "UC-005",
@@ -48,38 +53,45 @@
       "goal": "Участник получает доступ к пространству.",
       "preconditions": "Пространство уже создано.",
       "ownerId": "{system}",
-      "participants": "[{\"id\":\"owner\",\"label\":\"Владелец\",\"targetRef\":\"{role}\"}]",
-      "requestId": "UC-005"
+      "participants": "[{\"id\":\"owner\",\"label\":\"Владелец\",\"targetRef\":\"{role}\"}]"
+    },
+    "fact": {
+      "kind": "node",
+      "type": "use-case"
     }
   },
   {
-    "operation": "use-case.create",
     "saveId": "other-use-case",
     "input": {
       "identifier": "UC-006",
       "name": "Проверить права",
       "goal": "Участник получает доступ к пространству.",
       "ownerId": "{system}",
-      "participants": "[{\"id\":\"owner\",\"label\":\"Владелец\",\"targetRef\":\"{role}\"}]",
-      "requestId": "UC-006"
+      "participants": "[{\"id\":\"owner\",\"label\":\"Владелец\",\"targetRef\":\"{role}\"}]"
+    },
+    "fact": {
+      "kind": "node",
+      "type": "use-case"
     }
   },
   {
-    "operation": "use-case.relation.link",
     "input": {
-      "requestId": "actor-005",
-      "relationType": "primaryActor",
       "fromId": "{use-case}",
       "toId": "{role}"
+    },
+    "fact": {
+      "kind": "edge",
+      "type": "primaryActor"
     }
   },
   {
-    "operation": "use-case.relation.link",
     "input": {
-      "requestId": "actor-006",
-      "relationType": "primaryActor",
       "fromId": "{other-use-case}",
       "toId": "{role}"
+    },
+    "fact": {
+      "kind": "edge",
+      "type": "primaryActor"
     }
   },
   {

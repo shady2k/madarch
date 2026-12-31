@@ -5,18 +5,13 @@
     {
       "id": "catalog",
       "route": "/#catalog",
-      "frameIds": [
-        "ibQ-YzOuDi",
-        "Zwzg5RRMo3"
-      ]
+      "ready": "[data-testid='catalog-area-menu']:visible, [data-testid='catalog-area-toggle']:visible",
+      "frameIds": ["ibQ-YzOuDi", "Zwzg5RRMo3"]
     },
     {
       "id": "schema",
       "route": "/#catalog?view=schema&area=code",
-      "frameIds": [
-        "VE3ic1JAHY",
-        "BpDXQkx1GB"
-      ],
+      "frameIds": ["VE3ic1JAHY", "BpDXQkx1GB"],
       "ready": "[data-testid='catalog-dependency-diagram'][data-state='ready'] .dg-zoom-box svg"
     }
   ],

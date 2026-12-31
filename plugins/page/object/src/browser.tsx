@@ -76,7 +76,7 @@ function useEditActions(
   onReload: () => void,
 ): ObjectEditActions {
   const [editing, setEditing] = useState(false);
-  const canEditObject = context.operations.some((op) => op.name === `${loaded.prefix}.update`);
+  const canEditObject = loaded.binding.canUpdate;
   const tr = loaded.translation;
   const canWriteTranslation =
     context.operations.some((op) => op.name === `${loaded.prefix}.translation.write`) &&
