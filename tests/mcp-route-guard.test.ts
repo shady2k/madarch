@@ -66,6 +66,7 @@ test("builds a live client grant and passes scoped operations to MCP", async () 
   expect(state.captured).toMatchObject({
     grantId: "grant-1",
     principalId: "cli",
+    issuedBy: "cli",
     workspaceId: "ws-a",
     name: "MCP test client",
     revision: "7",
@@ -73,6 +74,31 @@ test("builds a live client grant and passes scoped operations to MCP", async () 
     types: ["task"],
   });
   expect((state.captured?.live as () => boolean)()).toBe(true);
+});
+
+test("uses scope.ownerId as principalId, agentId as grantId, and keeps grant.principalId as issuedBy", async () => {
+  const { ops, mcp, scoped, state } = setup();
+  const grant: AuthGrant = { ...baseGrant, principalId: "owner-uuid-123", agentId: "agent-stable-1" };
+  const route: McpRoute = {
+    ops,
+    services: { auth: () => auth(grant), mcp: () => mcp },
+    scope: () => ({ workspaceId: "ws-a", revision: "7", ownerId: "local" }),
+    resource: "https://mcp.example/mcp",
+    metadataUrl: META,
+  };
+  const res = await handleMcpRequest(request(), url, route);
+  expect(res?.status).toBe(200);
+  expect(state.seen).toBe(scoped);
+  expect(state.captured).toMatchObject({
+    grantId: "agent-stable-1",
+    via: "mcp",
+    principalId: "local",
+    issuedBy: "owner-uuid-123",
+    workspaceId: "ws-a",
+    revision: "7",
+    actions: ["read"],
+    types: ["task"],
+  });
 });
 
 test("expired grants and missing services fail closed before transport", async () => {

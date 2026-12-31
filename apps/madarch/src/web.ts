@@ -139,7 +139,11 @@ export async function collectPrebuiltUi(): Promise<void> {
 function workspaceScope(access: AppHost | undefined) {
   const current = access?.current();
   if (!current?.workspaceId || !current.revision || current.signal.aborted) return undefined;
-  return { workspaceId: current.workspaceId, revision: current.revision };
+  return {
+    workspaceId: current.workspaceId,
+    revision: current.revision,
+    ...(current.principal.id ? { ownerId: current.principal.id } : {}),
+  };
 }
 
 export const webForServe = (
