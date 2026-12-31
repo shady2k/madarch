@@ -9,13 +9,26 @@ import {
   automationOperations,
   createAutomationOperations,
 } from "../../plugins/platform/automation-operations/src/index.ts";
+import { previewAutomationSchedule } from "../../plugins/platform/automation-operations/src/rule-operations.ts";
 import { deleteAutomationRule } from "../../plugins/platform/automation-operations/src/write-operations.ts";
 import { createOperations } from "../../plugins/platform/operations/src/index.ts";
 import { createPostgresAutomationStorage } from "../../plugins/storage/automation/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { NO_ABORT, PG_GRANTS, PG_URL } from "./pg-helpers.ts";
 
+async function verifySchedulePreview(ops: Operations) {
+  const input = { cron: "0 9 * * *", timeZone: "Europe/Moscow" };
+  const { occurrences } = await previewAutomationSchedule.call(ops, input);
+  assert.equal(occurrences.length, 5);
+  for (const occurrence of occurrences) assert.match(occurrence, /T06:00:00\.000Z$/u);
+  const limited = await previewAutomationSchedule.call(ops, { ...input, count: 1 });
+  assert.equal(limited.occurrences.length, 1);
+  assert.match(limited.occurrences[0] ?? "", /T06:00:00\.000Z$/u);
+  await assert.rejects(() => previewAutomationSchedule.call(ops, { ...input, count: 0 }), /Invalid input/);
+}
+
 async function exerciseCrud(ops: Operations, permissions: string[]) {
+  await verifySchedulePreview(ops);
   const definition = { name: "Fill", enabled: true, trigger: { topic: "source.changed" }, operation: "fill.run" };
   const input = { revision: "HEAD", nested: [null, false, { "custom:key": 0 }] };
   await assert.rejects(
@@ -69,7 +82,7 @@ async function verifyDeletion(
   assert.deepEqual(await ops.invoke("automation.rule.list", {}), { items: [] });
 }
 
-void test("automation registry persists rules and rejects unauthorized writes and stale revisions", async () => {
+void test("automation registry previews schedules, persists rules and rejects invalid writes", async () => {
   const workspaceId = crypto.randomUUID();
   const permissions = ["automation.read", "automation.write", "fill.write"];
   const host = {

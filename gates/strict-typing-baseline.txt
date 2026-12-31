@@ -3495,7 +3495,6 @@ tests/automations-editor.test.ts	strict-typing/string-operation-filter	62d5391bc
 tests/automations-editor.test.ts	strict-typing/unknown	3cb3a2903d0d4fc3fe80afa6
 tests/automations-editor.test.ts	strict-typing/unknown	890e61316dfed39f774f000c
 tests/automations-editor.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-tests/automations-schedule-form.test.ts	strict-typing/string-operation-filter	ce8e7fec4d7c53fa38516bd1
 tests/automations-schedule-form.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 tests/automations-schedule-form.test.ts	strict-typing/unknown	dab34007f2d50c2a3f63218e
 tests/automations-workflow-harness.ts	strict-typing/unknown	3cb3a2903d0d4fc3fe80afa6
@@ -3513,7 +3512,6 @@ tests/automations-workflow.test.ts	strict-typing/string-operation-filter	9579e03
 tests/automations-workflow.test.ts	strict-typing/string-operation-filter	c489b96926088d738b1d55e1
 tests/automations-workflow.test.ts	strict-typing/string-operation-filter	cb9d77635e66fd5931754626
 tests/automations-workflow.test.ts	strict-typing/string-operation-filter	decaa11787fe1544247d7523
-tests/automations-workflow.test.ts	strict-typing/string-operation-filter	f4740b2bb6c62502bd4544b6
 tests/automations-workflow.test.ts	strict-typing/unknown	188f510f04824aeca547ab55
 tests/automations-workflow.test.ts	strict-typing/unknown	445576fec39e92c02b02e641
 tests/automations-workflow.test.ts	strict-typing/unknown	7a6f86a4dc5e1a4460be4246

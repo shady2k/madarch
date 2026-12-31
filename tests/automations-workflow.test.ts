@@ -12,6 +12,7 @@ import {
   setSelectValue,
 } from "./automations-workflow-harness.ts";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { previewAutomationSchedule } from "../plugins/platform/automation-operations/src/rule-operations.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 const wait = async (ms: number) => {
   await SharedReact.act(async () => {
@@ -74,7 +75,7 @@ async function assertSettingsForm(host: HTMLElement, calls: { op: string; input:
   await clickButton(host, /Weekdays|По будням/);
   await wait(300);
   await flush();
-  const preview = calls.find((call) => call.op === "automation.schedule.preview");
+  const preview = calls.find((call) => call.op === previewAutomationSchedule.name);
   assert.deepEqual(preview?.input, { cron: "0 9 * * 1-5", timeZone: "Europe/Moscow", count: 5 });
   assert.match(host.textContent, /Next runs|Ближайшие запуски/);
   const submit = host.querySelector<HTMLFormElement>("form");
@@ -94,7 +95,7 @@ void test("typed workflow route splits the clean run form and workflow settings"
       "connections.list": { items: [] },
       "automation.rule.list": { items: [makeRule({ manual: true })] },
       "automation.run.list": { items: [] },
-      "automation.schedule.preview": { occurrences: ["2027-01-04T06:00:00.000Z"] },
+      [previewAutomationSchedule.name]: { occurrences: ["2027-01-04T06:00:00.000Z"] },
       "automation.rule.update": { outcome: "committed" },
     },
     calls,
