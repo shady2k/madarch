@@ -1065,7 +1065,6 @@ plugins/data/graph/src/write.ts	strict-typing/unknown	c3522b3c3618eeca07a2d0d1
 plugins/data/graph/src/write.ts	strict-typing/unknown	d97bb82435de1dcd5d8a59fa
 plugins/data/graph/src/write.ts	strict-typing/unknown	e1cdd7b66f33328f6cf1a55f
 plugins/data/graph/src/write.ts	strict-typing/unknown	fb9900e4893a77e8156cff80
-plugins/data/graph/src/write.ts	strict-typing/unknown	fb9900e4893a77e8156cff80
 plugins/entity/adr/src/meta.ts	strict-typing/unknown	13e3998b6a9f3bd3a2f258cb
 plugins/entity/adr/src/meta.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/adr/src/meta.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
@@ -4639,8 +4638,6 @@ tests/pg/evidence-rollback-receipt.test.ts	strict-typing/string-invoke	a7097a7c8
 tests/pg/evidence-rollback-receipt.test.ts	strict-typing/string-operation-filter	ad32f95bd6eeea709517e39b
 tests/pg/evidence-rollback-receipt.test.ts	strict-typing/unknown	d246c6391029eae6cf39028d
 tests/pg/field-rule-badges-browser.test.ts	strict-typing/string-invoke	ec66031616bf62bf09d2c155
-tests/pg/graph-batch-events.test.ts	strict-typing/unknown	322d851c6260da35e61b501f
-tests/pg/graph-batch-events.test.ts	strict-typing/unknown	fb9900e4893a77e8156cff80
 tests/pg/graph-counts-http.test.ts	strict-typing/string-invoke	1d4e2e5365c70c31017b58c0
 tests/pg/graph-counts-http.test.ts	strict-typing/string-invoke	3d4af234a67ef7fbdd2b4da5
 tests/pg/graph-counts-http.test.ts	strict-typing/string-invoke	651d69f2377a3821e44e1bfe

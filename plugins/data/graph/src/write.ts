@@ -34,7 +34,7 @@ type Rec = Record<string, unknown>;
 type Ov = { entityId: string; locale: string; revision: number; sourceVersion: number; fields: Rec };
 type Action = G.SupportChange | (J & { action: "upsert" });
 type EdgePolicy = ((type: unknown, from: unknown, to: unknown, scope: G.Scope) => boolean) & {
-  readonly acyclicGroup?: (type: unknown) => string | undefined;
+  readonly acyclicGroup?: (type: string) => string | undefined;
 };
 const bad = (msg: string) => Object.assign(new Error(msg), { outcome: "rolled_back" as const });
 const EPOCH = "1970-01-01T00:00:00.000Z";
@@ -438,12 +438,19 @@ async function applyOwnerChecks(
 
 type CycleLink = { from: string; to: string; group: string };
 
+function cycleCandidate(row: J) {
+  const value = body(row);
+  if (!text(value?.fromId) || !text(value.toId) || typeof value.relationType !== "string") return undefined;
+  return { from: value.fromId, to: value.toId, relationType: value.relationType };
+}
+
 function cycleLink(row: J, groupOf: NonNullable<EdgePolicy["acyclicGroup"]>, at: number): CycleLink | undefined {
   if (row.revokedAt || !isVisible(row, at) || endpoints(row).length !== 2) return undefined;
-  const value = body(row);
-  if (!text(value?.fromId) || !text(value.toId)) return undefined;
-  const group = groupOf(value.relationType);
-  return group ? { from: value.fromId, to: value.toId, group } : undefined;
+  const candidate = cycleCandidate(row);
+  if (!candidate) return undefined;
+  const { from, to, relationType } = candidate;
+  const group = groupOf(relationType);
+  return group ? { from, to, group } : undefined;
 }
 
 async function reaches(start: CycleLink, next: (id: string) => Promise<CycleLink[]>) {
