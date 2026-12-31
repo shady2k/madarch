@@ -1,3 +1,4 @@
+import { graphOperationsClient } from "../../packages/contracts/graph/src/operations.ts";
 import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -214,6 +215,24 @@ async function assertFiltersAndIsolation(
   assert.equal(other.items.length, 1);
   assert.equal(other.items[0]?.summary, "Other WS Event");
 }
+
+void test("typed graph apply preserves PostgreSQL rollback details", async () => {
+  const { kernel } = createPgEventsKernel(crypto.randomUUID());
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const client = graphOperationsClient(ops);
+      const row = { id: "unverified", fact: { title: "Fixture" }, validFrom: "2026-01-01T00:00:00Z" };
+      const input = { requestId: "typed-rollback", changes: [{ kind: "support" as const, value: row }] };
+      const result = await client.apply(input);
+      assert.equal(result.outcome, "rolled_back");
+      assert.match(JSON.stringify(result.gaps), /unverified_evidence/);
+      assert.deepEqual((await client.read({ ids: [row.id] })).items, []);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
 
 void test("PostgreSQL event log persists, classifies, rolls back, escapes LIKE, filters, paginates, and isolates", async () => {
   const suffix = `${String(Date.now())}_${Math.random().toString(36).slice(2, 8)}`;
