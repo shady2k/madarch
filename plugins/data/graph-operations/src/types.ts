@@ -1,5 +1,5 @@
 import { typesSchema } from "./graph-operations.operation-schemas.ts";
-import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
+import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 
 type Input = { type?: string; query?: string };
 type Requirement = { target: string | readonly string[]; count: number; targetOwnerRelation?: string };
@@ -66,15 +66,6 @@ function relations(schema: Schema, visible: ReadonlySet<string>) {
   );
 }
 
-function catalog(context: OperationContext) {
-  return new Map(
-    (context.describeWorkspaceReads?.() ?? []).flatMap((entry) => {
-      const match = /^([a-z][a-z0-9-]*)\.schema$/.exec(entry.name);
-      return entry.registeredEntityKind && match?.[1] ? [[match[1], entry] as const] : [];
-    }),
-  );
-}
-
 function unavailable(context: OperationContext) {
   const scope = context.principal.types;
   return {
@@ -101,26 +92,19 @@ function detail(type: string, schema: Schema, allowed: ReadonlySet<string>) {
   };
 }
 
-function readSchema(context: OperationContext, entry: OperationDescriptor): Promise<Schema> {
-  if (!context.invoke) throw new Error("Missing operation context");
-  return context.invoke(entry.name, {}, context.signal) as Promise<Schema>;
-}
-
-async function discover({ type, query }: Input, context: OperationContext) {
-  const visible = catalog(context);
+function discover({ type, query }: Input, context: OperationContext) {
+  const visible = context.visibleEntitySchemas?.() ?? new Map<string, Readonly<Record<string, unknown>>>();
   if (type !== undefined) {
-    const entry = visible.get(type);
-    return entry ? detail(type, await readSchema(context, entry), new Set(visible.keys())) : unavailable(context);
+    const schema = visible.get(type) as Schema | undefined;
+    return schema ? detail(type, schema, new Set<string>(visible.keys())) : unavailable(context);
   }
   const needle = query?.toLowerCase() ?? "";
-  const types = await Promise.all(
-    [...visible]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(async ([id, entry]) => {
-        const schema = await readSchema(context, entry);
-        return { type: id, title: schema.title ?? schema.menu ?? id };
-      }),
-  );
+  const types = [...visible]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, raw]) => {
+      const schema = raw as Schema;
+      return { type: id, title: schema.title ?? schema.menu ?? id };
+    });
   return { types: types.filter((item) => item.type.includes(needle) || item.title.toLowerCase().includes(needle)) };
 }
 
@@ -132,5 +116,5 @@ export const typesOperation: OperationSpec = {
   mode: "read",
   inputSchema: typesSchema,
   validate: (raw) => Object.keys(raw as Input).length <= 1,
-  handler: (raw, context) => discover(raw as Input, context),
+  handler: (raw, context) => Promise.resolve(discover(raw as Input, context)),
 };

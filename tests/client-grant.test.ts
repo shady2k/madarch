@@ -121,9 +121,11 @@ function providerPlugins(): Plugin[] {
       `${type}.schema`,
       "read",
       `${type}.read`,
-      () => Promise.resolve({ title: `Example ${type}`, fields: ["title"], ...(type === "task" ? taskMetadata : {}) }),
+      () => Promise.reject(new Error("Schema RPC called")),
       `test.${type}`,
     ),
+    entityType: type,
+    entitySchema: () => ({ title: `Example ${type}`, fields: ["title"], ...(type === "task" ? taskMetadata : {}) }),
   });
   task.push(describeType("task"));
   return [

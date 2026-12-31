@@ -44,19 +44,21 @@ import {
 import { isEntity, checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 import { upsertOp } from "./upsert.ts";
 import { relationId } from "./relation-id.ts";
+const entitySchema = () => ({
+  ...ADR_TYPE_RULE,
+  directedRelations: describeSchemaRelations(ADR_TYPE_RULE),
+  catalogSources: describeCatalogSources(ADR_TYPE_RULE.sources),
+});
 const schemaOp = (): OperationSpec => ({
   name: "adr.schema",
+  entityType: "adr",
   description: "Return adr schema",
   locales: { en: { title: "ADR schema" }, ru: { title: "Схема ADR" } },
   permission: "adr.read",
   inputSchema: emptySchema,
   mode: "read",
-  handler: () =>
-    Promise.resolve({
-      ...ADR_TYPE_RULE,
-      directedRelations: describeSchemaRelations(ADR_TYPE_RULE),
-      catalogSources: describeCatalogSources(ADR_TYPE_RULE.sources),
-    }),
+  entitySchema,
+  handler: () => Promise.resolve(entitySchema()),
 });
 const getOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.get",
