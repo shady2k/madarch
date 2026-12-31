@@ -1,4 +1,10 @@
-import { graphOperation, graphShowInput, graphTextInput, type SearchInput } from "@madarch/contract-graph/operations";
+import {
+  graphBatchInput,
+  graphOperation,
+  graphShowInput,
+  graphTextInput,
+  type SearchInput,
+} from "@madarch/contract-graph/operations";
 import { analyzeImpact, type ImpactInput } from "./impact.ts";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import type {
@@ -20,7 +26,7 @@ import {
   textSchema,
 } from "./graph-query.operation-schemas.ts";
 import { DEFAULT_SHOW_LIMIT, MAX_SHOW_LIMIT, readText, schemaFor, showNode } from "./inspect.ts";
-import { batchGet, neighborEdges, pathMatches, type BatchInput, type NeighborsInput } from "./navigation.ts";
+import { batchGet, neighborEdges, pathMatches, type NeighborsInput } from "./navigation.ts";
 import { findNode, record, snapshotOf, summary, type Entry, type Snapshot } from "./snapshot.ts";
 interface CursorStore {
   resolve(query: Query, scope: Scope): Query;
@@ -81,7 +87,7 @@ const READS = Object.freeze({
     neighborsSchema,
   ),
   batch: define(
-    "graph.batch_get",
+    graphOperation.batch.name,
     "Read cards in input order (up to 100 ids, 64 KiB total). Optionally select fields. Resubmit ids starting at processed if hasMore is true.",
     { en: { title: "Read graph cards" }, ru: { title: "Чтение карточек графа" } },
     batchSchema,
@@ -437,6 +443,22 @@ function textOperation(load: Load, source?: ReadSource) {
   );
 }
 
+function batchOperation(load: Load): OperationSpec {
+  const { description, locales } = READS.batch;
+  return graphOperation.batch.implement({
+    description,
+    locales,
+    permission: "graph.read",
+    mode: "read",
+    inputSchema: batchSchema,
+    parseInput: (raw) => graphBatchInput.parse(raw),
+    async handler(input, context) {
+      const { snapshot } = await load(context, { ids: input.ids });
+      return batchGet(snapshot, input, freshness(snapshot));
+    },
+  });
+}
+
 export function progressiveReads(load: Load, cursors: CursorStore, source?: ReadSource): OperationSpec[] {
   const schema = readOp(load, READS.schema, emptySchema, ({ snapshot }) => schemaFor(snapshot));
   return [
@@ -462,9 +484,7 @@ export function progressiveReads(load: Load, cursors: CursorStore, source?: Read
       },
     ),
     neighborsOperation(load, cursors),
-    readOp<BatchInput>(load, READS.batch, batchSchema, ({ snapshot }, input) => batchGet(snapshot, input), {
-      target: (input) => ({ ids: input.ids }),
-    }),
+    batchOperation(load),
     readOp<ImpactInput>(load, READS.impact, impactSchema, (access, input) => impact(access, input, cursors), {
       freshness: false,
     }),
