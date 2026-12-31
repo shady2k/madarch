@@ -69,6 +69,21 @@ test("readListRows is physically removed from @madarch/entity-runtime", () => {
   assert.equal(typeof entityRuntime.verifyParentAccess, "function");
 });
 
+test("parent access requires the requested ID in the declared detail response", async () => {
+  const parent = { entityKind: "code.repository", id: "repo-1" };
+  const reads = [
+    makeDesc("repository.list", parent.entityKind, "key"),
+    makeDesc("code.repository.get", parent.entityKind),
+  ];
+  const signal = new AbortController().signal;
+  const verify = (result: object | null) =>
+    entityRuntime.verifyParentAccess(parent, reads, () => Promise.resolve(result), signal);
+  await verify({ entity: { key: parent.id } });
+  for (const result of [null, { key: parent.id }, { entity: [] }, { entity: { key: "repo-2" } }]) {
+    await assert.rejects(verify(result), /Parent context not found/);
+  }
+});
+
 test("data-query.rows and data-collection.rows make exactly one paged source call with all predicates", async () => {
   const totalItems = 520;
   const rows = Array.from({ length: totalItems }, (_, i) => ({

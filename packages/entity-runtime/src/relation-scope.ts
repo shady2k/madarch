@@ -12,11 +12,8 @@ export const relationScopeInput = closed(
   ["origin", "key", "direction"],
 );
 
-const unwrapDetail = (res: unknown, entityField?: string) => {
-  if (!isRecord(res)) return undefined;
-  const inner = entityField ? res[entityField] : res;
-  return isRecord(inner) ? inner : undefined;
-};
+const detailFor = (reads: readonly OperationDescriptor[], entityKind: string) =>
+  reads.find((d) => d.entityKind === entityKind && d.collection?.detail)?.collection?.detail;
 
 export async function verifyParentAccess(
   ref: { readonly entityKind: string; readonly id: string },
@@ -24,13 +21,12 @@ export async function verifyParentAccess(
   invoke: NonNullable<OperationContext["invoke"]>,
   signal: AbortSignal,
 ): Promise<void> {
-  const detail = reads.find((d) => d.entityKind === ref.entityKind && d.collection?.detail)?.collection?.detail;
+  const detail = detailFor(reads, ref.entityKind);
   if (!detail || !reads.some((d) => d.name === detail.operation)) throw new Error("Parent context unavailable");
-  const inner = unwrapDetail(
-    await invoke(detail.operation, { [detail.inputField]: ref.id }, signal),
-    detail.entityField,
-  );
-  if (!inner || inner[detail.idField] !== ref.id) throw new Error("Parent context not found");
+  const result = await invoke(detail.operation, { [detail.inputField]: ref.id }, signal);
+  if (!isRecord(result)) throw new Error("Parent context not found");
+  const entity = detail.entityField ? result[detail.entityField] : result;
+  if (!isRecord(entity) || entity[detail.idField] !== ref.id) throw new Error("Parent context not found");
 }
 
 export async function readRelatedIds(
