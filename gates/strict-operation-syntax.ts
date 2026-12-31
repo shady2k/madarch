@@ -131,7 +131,7 @@ function isStringFilter(callee: ts.Expression, first: ts.Expression, suffixes: R
   return fragment !== undefined && (suffixes.has(fragment) || explicitOperationReceiver(callee.expression));
 }
 
-// Names from the operation catalog and the existing literal call sites ground filters on plain string variables.
+// Names from the operation catalog, typed descriptors and literal calls ground filters on plain string variables.
 export function operationFragments(source: ts.SourceFile, into: Set<string>): void {
   const addName = (value: string): void => {
     if (!/^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+$/.test(value)) return;
@@ -155,9 +155,8 @@ function literalOperationName(node: ts.Node): string | undefined {
   if (!ts.isCallExpression(node)) return undefined;
   const arg = node.arguments[0];
   const callee = unwrap(node.expression);
-  return arg && ts.isStringLiteralLike(arg) && (member(callee) ?? propertyText(callee)) === "invoke"
-    ? arg.text
-    : undefined;
+  const name = member(callee) ?? propertyText(callee);
+  return arg && ts.isStringLiteralLike(arg) && (name === "invoke" || name === "defineOperation") ? arg.text : undefined;
 }
 
 function definitionName(node: ts.PropertyAssignment): string | undefined {

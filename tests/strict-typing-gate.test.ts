@@ -92,6 +92,15 @@ test("detects raw invoke forms and operation filters, not protocol names or file
   ]);
 });
 
+test("recognizes operation names declared only in typed descriptors", () => {
+  expect(
+    findings(`
+      const descriptor = defineOperation("task.inspect", decoder);
+      const found = names.filter((name) => name === "task.inspect");
+    `),
+  ).toEqual(["strict-typing/string-operation-filter"]);
+});
+
 function withRepo(fn: (root: string, git: (...args: string[]) => void) => void): void {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-strict-typing-"));
   const git = (...args: string[]): void => {

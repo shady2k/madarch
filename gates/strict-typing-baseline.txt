@@ -199,9 +199,7 @@ packages/contracts/graph/src/event-relation.ts	strict-typing/unknown	e8e4a544209
 packages/contracts/graph/src/index.ts	strict-typing/unknown	16e2cd9ad9842b763a0a238d
 packages/contracts/graph/src/index.ts	strict-typing/unknown	216569499f179f48c9de0f8f
 packages/contracts/graph/src/index.ts	strict-typing/unknown	234daefc58c373ff0395fb2a
-packages/contracts/graph/src/index.ts	strict-typing/unknown	28bb5b561de09f9e6906ed81
 packages/contracts/graph/src/index.ts	strict-typing/unknown	2d8f6e7b29dcaaf9b307252b
-packages/contracts/graph/src/index.ts	strict-typing/unknown	59ccf3293af753edefda61dc
 packages/contracts/graph/src/index.ts	strict-typing/unknown	5a5863591c2f15e7715a224a
 packages/contracts/graph/src/index.ts	strict-typing/unknown	5a5863591c2f15e7715a224a
 packages/contracts/graph/src/index.ts	strict-typing/unknown	5c726346a86fb9676e39e49b
@@ -209,7 +207,6 @@ packages/contracts/graph/src/index.ts	strict-typing/unknown	5c726346a86fb9676e39
 packages/contracts/graph/src/index.ts	strict-typing/unknown	7e89bac56a8c3f28039d3ae9
 packages/contracts/graph/src/index.ts	strict-typing/unknown	7e89bac56a8c3f28039d3ae9
 packages/contracts/graph/src/index.ts	strict-typing/unknown	98c2386b5ab2e3a5c67a098e
-packages/contracts/graph/src/index.ts	strict-typing/unknown	a1134d4e328541ff6d8b99b2
 packages/contracts/graph/src/index.ts	strict-typing/unknown	b4bed4b04753d4485b48c829
 packages/contracts/graph/src/index.ts	strict-typing/unknown	baa415ba71a63dc2ae5e15ef
 packages/contracts/graph/src/index.ts	strict-typing/unknown	c15a4978766907f0175aabe0
@@ -4176,7 +4173,6 @@ tests/graph-commit.test.ts	strict-typing/double-cast	242bfd3371dc4cb2aece03e4
 tests/graph-commit.test.ts	strict-typing/double-cast	a4b85fa54766609c31aeaa7a
 tests/graph-commit.test.ts	strict-typing/string-invoke	6841149b61281e8191dbf59d
 tests/graph-contract.test.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
-tests/graph-operations.test.ts	strict-typing/string-invoke	155aa921fc1bd15519df1424
 tests/graph-operations.test.ts	strict-typing/string-invoke	3db3541e84fb5d475ad76de7
 tests/graph-operations.test.ts	strict-typing/string-invoke	4503b89bad7d63d7a1e8f79a
 tests/graph-operations.test.ts	strict-typing/string-invoke	4648914440b45ca0481fe2cb
@@ -4201,7 +4197,6 @@ tests/graph-operations.test.ts	strict-typing/string-invoke	c3ffab02c8229f842c6b6
 tests/graph-operations.test.ts	strict-typing/string-invoke	cf543774196726d62b52c2e3
 tests/graph-operations.test.ts	strict-typing/string-invoke	d9e80c8840cb1145c982f879
 tests/graph-operations.test.ts	strict-typing/string-invoke	e4b6469a4a93e262ddc9b098
-tests/graph-operations.test.ts	strict-typing/string-invoke	e6b5cd8337a1a677ff95a136
 tests/graph-operations.test.ts	strict-typing/string-operation-filter	9922c431bef5ba9d28739029
 tests/graph-operations.test.ts	strict-typing/string-operation-filter	de9e794f9bd2f6b945bf7bb2
 tests/graph-operations.test.ts	strict-typing/unknown	18fd69fcc7e1757d608c75b1

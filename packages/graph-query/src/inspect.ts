@@ -2,10 +2,10 @@ import type { GraphRow, GraphValue } from "@madarch/contract-graph";
 import { findNode, record, summary, withoutEvidence, type Entry, type Snapshot } from "./snapshot.ts";
 
 export function schemaFor(snapshot: Snapshot) {
-  const types = new Map<string, { count: number; fields: Set<string>; kinds: Set<GraphValue | undefined> }>();
+  const types = new Map<string, { count: number; fields: Set<string>; kinds: Set<GraphValue> }>();
   for (const node of snapshot.nodes.values()) {
     const { type } = summary(node);
-    const entry = types.get(type) ?? { count: 0, fields: new Set<string>(), kinds: new Set<GraphValue | undefined>() };
+    const entry = types.get(type) ?? { count: 0, fields: new Set<string>(), kinds: new Set<GraphValue>() };
     entry.count++;
     for (const field of Object.keys(node.fields)) entry.fields.add(field);
     if (node.fields.kind !== undefined) entry.kinds.add(node.fields.kind);
