@@ -1,10 +1,5 @@
 const KEYS = new Set(["sourceId", "requestId", "commitSha", "reason"]);
 
-function optional(value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "string" || !value.trim()) throw new Error("Invalid input");
-  return value.trim();
-}
 export type RecheckInput = {
   sourceId: string;
   requestId: string;
@@ -25,11 +20,19 @@ function recheckIds(input: object) {
   return { sourceId: sourceId.trim(), requestId: requestId.trim() };
 }
 function recheckOptions(input: object) {
-  const commitSha = optional("commitSha" in input ? input.commitSha : undefined);
-  if (commitSha !== undefined && !/^[0-9a-f]{7,40}$/i.test(commitSha)) throw new Error("Invalid commitSha");
-  const reason = optional("reason" in input ? input.reason : undefined);
+  const commitSha = recheckCommit(input);
+  const reason = "reason" in input ? input.reason : undefined;
+  if (reason !== undefined && (typeof reason !== "string" || !reason.trim())) throw new Error("Invalid input");
   return {
-    ...(commitSha === undefined ? {} : { commitSha: commitSha.toLowerCase() }),
-    ...(reason === undefined ? {} : { reason }),
+    ...(commitSha === undefined ? {} : { commitSha }),
+    ...(reason === undefined ? {} : { reason: reason.trim() }),
   };
+}
+function recheckCommit(input: object) {
+  const value = "commitSha" in input ? input.commitSha : undefined;
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !value.trim()) throw new Error("Invalid input");
+  const sha = value.trim();
+  if (!/^[0-9a-f]{7,40}$/i.test(sha)) throw new Error("Invalid commitSha");
+  return sha.toLowerCase();
 }
