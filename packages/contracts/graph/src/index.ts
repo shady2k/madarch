@@ -2,6 +2,7 @@ import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 export { eventRelation, isRelation } from "./event-relation.ts";
 export { GRAPH_EVENTS } from "./events.ts";
+export { decodeGraphReadRow, type GraphRow, type GraphValue } from "./graph-values.ts";
 
 /** graphId is the isolation boundary. */
 export interface Scope {

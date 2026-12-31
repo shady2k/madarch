@@ -1,7 +1,15 @@
 import { graphOperation, type SearchInput } from "@madarch/contract-graph/operations";
 import { analyzeImpact, type ImpactInput } from "./impact.ts";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
-import type { GraphObservation, GraphSearch, GraphSearchPage, Page, Query, Scope } from "@madarch/contract-graph";
+import type {
+  GraphObservation,
+  GraphRow,
+  GraphSearch,
+  GraphSearchPage,
+  Page,
+  Query,
+  Scope,
+} from "@madarch/contract-graph";
 import {
   batchSchema,
   emptySchema,
@@ -103,9 +111,9 @@ function snippet(text: string, query: string): string {
 }
 function searchItem(node: Entry, text: string | undefined, query: string) {
   const item = summary(node);
-  return { ...item, snippet: snippet(text ?? String(item.title), query) };
+  return { ...item, snippet: snippet(text ?? item.title, query) };
 }
-function searchText(data: Readonly<Record<string, unknown>>, query: string) {
+function searchText(data: GraphRow, query: string) {
   return Object.values(data).find(
     (value): value is string => typeof value === "string" && value.toLowerCase().includes(query),
   );
@@ -154,7 +162,7 @@ interface ReadSource {
   observe(context: OperationContext): Promise<GraphObservation | undefined>;
   search(context: OperationContext, query: GraphSearch): Promise<GraphSearchPage | undefined>;
   digestFragments?(
-    value: Readonly<Record<string, unknown>>,
+    value: GraphRow,
     fields: readonly string[],
   ): Promise<readonly { field: string; id: string; digest: string }[]>;
 }
@@ -169,8 +177,8 @@ function renderSearchPage(page: GraphSearchPage, input: SearchInput) {
 async function fallbackSearch(load: Load, context: OperationContext, input: SearchInput, after?: string) {
   const { snapshot } = await load(context);
   const found = matches(snapshot, input);
-  const items = found.filter((item) => after === undefined || compareId(String(item.id), after) > 0);
-  items.sort((a, b) => compareId(String(a.id), String(b.id)));
+  const items = found.filter((item) => after === undefined || compareId(item.id, after) > 0);
+  items.sort((a, b) => compareId(a.id, b.id));
   return { snapshot, items, total: found.length };
 }
 function saveSearch(
@@ -184,7 +192,7 @@ function saveSearch(
   const last = items.at(-1);
   const more = result.items.length > items.length;
   const saved = cursors.save(
-    { items, ...(more && last ? { cursor: `${prefix}${String(last.id)}` } : {}) },
+    { items, ...(more && last ? { cursor: `${prefix}${last.id}` } : {}) },
     access.scope,
     access.signal,
   );
@@ -202,13 +210,17 @@ function collectionInput({ query, fields, offset = 0, limit = 20, sort, relation
   };
 }
 
+function hasCollectionField(collection: object, field: string): boolean {
+  return "fieldKeys" in collection && Array.isArray(collection.fieldKeys) && collection.fieldKeys.includes(field);
+}
+
 function validateCollectionType(type: string, sort: SearchInput["sort"], context: OperationContext) {
   const schema = context.visibleEntitySchemas?.().get(type);
   if (!schema) throw new Error("Collection type unavailable");
-  if (!sort) return;
-  const fields = record(schema.collection)["fieldKeys"];
-  if (!["id", "shortId", "summary"].includes(sort.field) && !(Array.isArray(fields) && fields.includes(sort.field)))
-    throw new Error("Unknown collection sort field");
+  if (!sort || ["id", "shortId", "summary"].includes(sort.field)) return;
+  const { collection } = schema;
+  if (collection !== null && typeof collection === "object" && hasCollectionField(collection, sort.field)) return;
+  throw new Error("Unknown collection sort field");
 }
 
 function searchCollection(input: SearchInput, context: OperationContext) {
@@ -248,22 +260,22 @@ function searchOperation(load: Load, cursors: CursorStore, source?: ReadSource):
 
 function paginate(
   access: Access,
-  found: Pick<Entry["fields"], "id">[],
+  found: { id: string }[],
   cursor: string | undefined,
   filter: CursorFilter,
   limit: number,
   cursors: CursorStore,
 ) {
   const { prefix, after } = continuation(access, cursor, filter, cursors);
-  found.sort((a, b) => compareId(String(a.id), String(b.id)));
-  const remaining = after === undefined ? found : found.filter((item) => compareId(String(item.id), after) > 0);
+  found.sort((a, b) => compareId(a.id, b.id));
+  const remaining = after === undefined ? found : found.filter((item) => compareId(item.id, after) > 0);
   const items = remaining.slice(0, limit);
   const last = items.at(-1);
   const more = remaining.length > items.length;
   const page = cursors.save(
     {
       items,
-      ...(more && last ? { cursor: `${prefix}${String(last.id)}` } : {}),
+      ...(more && last ? { cursor: `${prefix}${last.id}` } : {}),
     },
     access.scope,
     access.signal,
@@ -275,7 +287,7 @@ function paginate(
   };
 }
 
-function sourceMarker(evidence: Readonly<Record<string, unknown>>) {
+function sourceMarker(evidence: GraphRow) {
   const { verifiedAt, commitSha } = evidence;
   if (typeof verifiedAt !== "string" || !Number.isFinite(Date.parse(verifiedAt))) return undefined;
   return { verifiedAt, commitSha: typeof commitSha === "string" ? commitSha : null };

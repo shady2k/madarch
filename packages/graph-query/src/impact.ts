@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { findNode, type Snapshot } from "./snapshot.ts";
+import { findNode, type Entry, type Snapshot } from "./snapshot.ts";
 
 export interface ImpactInput {
   id: string;
@@ -19,7 +19,7 @@ interface Step {
   reversed: boolean;
 }
 
-function visibleEdge(snapshot: Snapshot, fields: Readonly<Record<string, unknown>>, selected?: Set<string>) {
+function visibleEdge(snapshot: Snapshot, fields: Entry["fields"], selected?: Set<string>) {
   const { fromId, toId, relationType } = fields;
   if (typeof fromId !== "string" || typeof toId !== "string" || typeof relationType !== "string") return;
   if (!snapshot.nodes.has(fromId) || !snapshot.nodes.has(toId) || (selected && !selected.has(relationType))) return;

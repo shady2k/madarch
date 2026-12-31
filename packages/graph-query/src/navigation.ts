@@ -24,7 +24,8 @@ export function neighborEdges(snapshot: Snapshot, input: NeighborsInput) {
   return adjacent(snapshot, new Set([id]), input.direction ?? "both").flatMap((edge) => {
     const { fromId, toId, relationType } = edge.fields;
     if (!matchesFilter(relations, relationType)) return [];
-    const target = snapshot.nodes.get(String(fromId === id ? toId : fromId));
+    const targetId = fromId === id ? toId : fromId;
+    const target = typeof targetId === "string" ? snapshot.nodes.get(targetId) : undefined;
     if (!target) return [];
     const { id: neighborId, type, title } = summary(target);
     if (!matchesFilter(types, type)) return [];
@@ -36,7 +37,7 @@ function repoPath(value: string): string {
   return value.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
 }
 
-export function pathMatches(prefix: string | undefined, ...paths: unknown[]): boolean {
+export function pathMatches(prefix: string | undefined, ...paths: Entry["fields"][string][]): boolean {
   if (prefix === undefined) return true;
   const root = repoPath(prefix);
   if (!root) return false;

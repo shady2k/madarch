@@ -1,15 +1,9 @@
 import { z } from "zod";
+import { graphRow as jsonObject, graphValue as resultValue } from "./graph-values.ts";
 
 const string = z.string();
 const count = z.int().nonnegative();
 const json = z.json();
-// In-process operation results can contain explicit undefined optional properties
-// which the HTTP/CLI serializer omits. Preserve them without accepting opaque values.
-type ResultValue = z.infer<typeof json> | ResultValue[] | { [key: string]: ResultValue | undefined };
-const resultValue: z.ZodType<ResultValue> = z.lazy(() =>
-  z.union([z.null(), z.boolean(), z.number(), string, z.array(resultValue), jsonObject]),
-);
-const jsonObject: z.ZodType<Record<string, ResultValue | undefined>> = z.record(string, resultValue.optional());
 const freshness = z.object({ verifiedAt: string.nullable(), commitSha: string.nullable() });
 const page = { total: count, cursor: string.optional() };
 const evidence = z.object({ path: string.optional(), lineStart: count.optional() }).catchall(resultValue.optional());
