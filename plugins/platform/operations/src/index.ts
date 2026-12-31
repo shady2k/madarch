@@ -174,8 +174,10 @@ function matchesWrite(entry: R.CompiledOperation, type: string, action: O.Entity
 }
 function entitySchemas(ic: InvokeCtx, check: () => void) {
   check();
-  const { opt, state, client } = ic;
-  const names = [...state.table].filter(([, entry]) => entry.entitySchema).map(([name]) => name);
+  const { opt, state, client, scope } = ic;
+  const names = [...state.table]
+    .filter(([, entry]) => entry.entitySchema && (!scope || allowedRun(scope.binding.runPrincipal, entry)))
+    .map(([name]) => name);
   const visible = discover(opt.host, opt.providerAvailability, state, names, true, client);
   return new Map(
     visible.flatMap(({ name, entityType }) => {
