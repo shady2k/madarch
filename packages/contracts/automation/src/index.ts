@@ -108,11 +108,13 @@ export interface AutomationStore {
   listProgress(workspaceId: string, runId: string, signal: AbortSignal): Promise<readonly AutomationProgress[]>;
 }
 
+export type AutomationDispatch = { readonly input: SafeJson };
+
 export interface AutomationRuntime {
   start(
     rule: AutomationRule,
     signal: AbortSignal,
-    dispatch?: { readonly input: unknown },
+    dispatch?: AutomationDispatch,
     initiator?: NonNullable<Audit["causedBy"]>,
     safeParams?: SafeJson,
   ): Promise<AutomationRun>;

@@ -1316,6 +1316,7 @@
       "name": "@madarch/plugin-automation-operations",
       "dependencies": {
         "@madarch/contract-automation": "workspace:*",
+        "@madarch/contract-object": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "cron-parser": "5.10.2",

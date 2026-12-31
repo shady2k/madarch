@@ -1,5 +1,5 @@
 import type { Audit, SafeJson } from "@madarch/contract-audit";
-import type { AutomationRule, AutomationRun, AutomationStore } from "@madarch/contract-automation";
+import type { AutomationDispatch, AutomationRule, AutomationRun, AutomationStore } from "@madarch/contract-automation";
 import type { Delivery, JsonValue, Queue } from "@madarch/contract-queue";
 import { CronExpressionParser } from "cron-parser";
 
@@ -88,11 +88,7 @@ function snapshotOf(rule: AutomationRule, runId: string, delivery?: Delivery, in
     status: "queued" as const,
   };
 }
-function jobFor(
-  { workspaceId, runId }: AutomationRun,
-  delivery?: Delivery,
-  dispatch?: { readonly input: unknown },
-): Delivery {
+function jobFor({ workspaceId, runId }: AutomationRun, delivery?: Delivery, dispatch?: AutomationDispatch): Delivery {
   return {
     channel: "automation",
     subscriptionId: dispatch ? DISPATCH : RUN,
@@ -101,7 +97,7 @@ function jobFor(
       id: runId,
       workspaceId,
       topic: RUN,
-      payload: dispatch ? (dispatch.input as JsonValue) : (delivery?.event.payload ?? null),
+      payload: dispatch ? dispatch.input : (delivery?.event.payload ?? null),
     },
   };
 }
@@ -110,7 +106,7 @@ export async function enqueueRun(
   rule: AutomationRule,
   signal: AbortSignal,
   delivery?: Delivery,
-  dispatch?: { readonly input: unknown },
+  dispatch?: AutomationDispatch,
   initiator?: Audit["causedBy"],
   safeParams?: SafeJson,
 ) {
