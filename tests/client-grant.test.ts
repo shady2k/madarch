@@ -1,3 +1,4 @@
+import { graphOperationsClient, graphTypesResult } from "../packages/contracts/graph/src/operations.ts";
 import { runCli } from "../plugins/interface/cli/src/index.ts";
 import { invokeTool } from "../plugins/interface/mcp/src/tools.ts";
 import { typesOperation } from "../plugins/data/graph-operations/src/types.ts";
@@ -6,7 +7,7 @@ import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import type { OperationProvider, OperationSpec, Operations } from "../packages/contracts/operations/src/index.ts";
-import type { Graph, Query } from "../packages/contracts/graph/src/index.ts";
+import type { Graph, GraphRow, Query } from "../packages/contracts/graph/src/index.ts";
 import { readSnapshot } from "../packages/entity-runtime/src/index.ts";
 import { snapshotOf } from "../packages/graph-query/src/snapshot.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
@@ -436,7 +437,7 @@ void test("strict accepts only the live callback in client grants and keeps chec
   }
 });
 
-function assertScopedTypeDetails(detail: { schema: unknown }) {
+function assertScopedTypeDetails(detail: { schema: GraphRow }) {
   assert.doesNotMatch(JSON.stringify(detail), /"adr"/);
   assert.deepEqual(detail.schema, {
     title: "Example task",
@@ -471,6 +472,31 @@ function assertScopedTypeDetails(detail: { schema: unknown }) {
   });
 }
 
+void test("typed graph types preserves the grounded write example for an authorized agent", async () => {
+  const signal = new AbortController().signal;
+  const principal = { id: "agent" };
+  const context: Parameters<OperationSpec["handler"]>[1] = {
+    principal,
+    workspaceId: "workspace",
+    revision: "1",
+    opaque: null,
+    signal,
+    audit: {
+      actor: { ...principal, kind: "agent", name: "Fixture" },
+      via: "cli",
+      effectivePrincipal: { ...principal, revision: "1", scope: { permissions: ["graph.read"] } },
+    },
+    visibleEntitySchemas: () => new Map(["requirement", "statement", "quote"].map((type) => [type, {}])),
+    canPlanEntityWrite: () => true,
+  };
+  const typed = graphOperationsClient({ invoke: (_name, input) => typesOperation.handler(input, context) });
+  const input = { type: "requirement" };
+  await assert.rejects(typed.types({ type: "" }), /type/);
+  const raw = await typesOperation.handler(input, context);
+  assert.match(JSON.stringify(raw), /receipt-requirement-example/);
+  assert.deepEqual(await typed.types(input), raw);
+});
+
 void test("types discovers enabled empty kinds and shares exact examples across CLI and MCP", async () => {
   const kernel = makeKernel(makeHost().host);
   await kernel.start();
@@ -484,21 +510,21 @@ void test("types discovers enabled empty kinds and shares exact examples across 
       });
       const result = await cli(["types", "task", "--json"]);
       assert.equal(result.exitCode, 0);
-      const detail = result.output as {
-        schema: unknown;
-        examples: { cli: string; mcp: { name: string; arguments: { type: string } } };
-      };
+      const detail = graphTypesResult.parse(result.output);
+      assert.ok("schema" in detail);
+      const typed = graphOperationsClient(client);
+      assert.deepEqual(await typed.types({ type: "task" }), detail);
       assertScopedTypeDetails(detail);
       assert.equal(detail.examples.cli, "madarch types task --json");
       assert.deepEqual(detail.examples.mcp, { name: "madarch_types", arguments: { type: "task" } });
       assert.deepEqual((await cli(detail.examples.cli.split(" ").slice(1))).output, detail);
       const { name, arguments: args } = detail.examples.mcp;
       assert.deepEqual(await invokeTool(client, name, args, AbortSignal.timeout(1000)), detail);
-      const denied = await client.invoke("graph.types", { type: "adr" });
-      assert.deepEqual(denied, await client.invoke("graph.types", { type: "nonexistent" }));
-      assert.deepEqual(await client.invoke("graph.types", { query: "adr" }), { types: [] });
+      const denied = await typed.types({ type: "adr" });
+      assert.deepEqual(denied, await typed.types({ type: "nonexistent" }));
+      assert.deepEqual(await typed.types({ query: "adr" }), { types: [] });
       const empty = clientFor(ops, grant({ types: ["test.repository"] }));
-      assert.deepEqual(await empty.invoke("graph.types", {}), { types: [] });
+      assert.deepEqual(await graphOperationsClient(empty).types(), { types: [] });
     });
   } finally {
     await kernel.stop();

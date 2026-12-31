@@ -1,4 +1,4 @@
-import { graphOperation } from "@madarch/contract-graph/operations";
+import { graphOperation, graphTypesInput, graphTypesResult, type TypesInput } from "@madarch/contract-graph/operations";
 import { typesSchema } from "./graph-operations.operation-schemas.ts";
 import { groundedRequirementExample } from "./write.ts";
 import type {
@@ -8,7 +8,6 @@ import type {
   OperationSpec,
 } from "@madarch/contract-operations";
 
-type Input = { type?: string; query?: string };
 type Requirement = { target: string | readonly string[]; count: number; targetOwnerRelation?: string };
 type DirectedRelation = { relation?: string; from: string; to: string };
 type GroundingRelation = {
@@ -225,11 +224,11 @@ function describeCollection(schema: Schema, type: string, context: OperationCont
   return { collection: { ...schema.collection, ...(context.resolveEntityWrite && { actions }) } };
 }
 
-function discover({ type, query }: Input, context: OperationContext) {
-  const visible = context.visibleEntitySchemas?.() ?? new Map<string, Readonly<Record<string, unknown>>>();
+function discover({ type, query }: TypesInput, context: OperationContext) {
+  const visible = context.visibleEntitySchemas?.() ?? new Map<string, never>();
   if (type !== undefined) {
     const schema = visible.get(type) as Schema | undefined;
-    return schema ? detail(type, schema, new Set<string>(visible.keys()), context) : unavailable(context);
+    return schema ? detail(type, schema, new Set(visible.keys()), context) : unavailable(context);
   }
   const needle = query?.toLowerCase() ?? "";
   const types = [...visible]
@@ -253,13 +252,13 @@ function discover({ type, query }: Input, context: OperationContext) {
   return { types };
 }
 
-export const typesOperation: OperationSpec = {
-  name: graphOperation.types.name,
+export const typesOperation: OperationSpec = graphOperation.types.implement({
   description: "List, search or describe enabled entity types without reading graph records.",
   locales: { en: { title: "Entity types" }, ru: { title: "Типы сущностей" } },
   permission: "graph.read",
   mode: "read",
   inputSchema: typesSchema,
-  validate: (raw) => Object.keys(raw as Input).length <= 1,
-  handler: (raw, context) => Promise.resolve(discover(raw as Input, context)),
-};
+  validate: (raw) => graphTypesInput.safeParse(raw).success,
+  parseInput: (raw) => graphTypesInput.parse(raw),
+  handler: (input, context) => Promise.resolve(graphTypesResult.parse(discover(input, context))),
+});

@@ -3636,7 +3636,6 @@ tests/cli.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 tests/client-grant.test.ts	strict-typing/double-cast	da43fba36589ff96f069bac3
 tests/client-grant.test.ts	strict-typing/string-invoke	19090db15d7b68dc5e25dcb2
 tests/client-grant.test.ts	strict-typing/string-invoke	1ad1b4deda0b2ac006011c16
-tests/client-grant.test.ts	strict-typing/string-invoke	1c31094249da9bd2de93d0a6
 tests/client-grant.test.ts	strict-typing/string-invoke	2044288725aabbfa221d9af0
 tests/client-grant.test.ts	strict-typing/string-invoke	2c8245d758025626ba2886a4
 tests/client-grant.test.ts	strict-typing/string-invoke	4a30b5993447d413715f8642
@@ -3644,7 +3643,6 @@ tests/client-grant.test.ts	strict-typing/string-invoke	4b3ff195d3e99f909b0523a4
 tests/client-grant.test.ts	strict-typing/string-invoke	4d5dae18d99efc704d7c3386
 tests/client-grant.test.ts	strict-typing/string-invoke	6258a58852b1686ab354b933
 tests/client-grant.test.ts	strict-typing/string-invoke	69b10bee351a2ef7c828d361
-tests/client-grant.test.ts	strict-typing/string-invoke	7d667e86d5b90a44b8826c2a
 tests/client-grant.test.ts	strict-typing/string-invoke	7da2b0bfe41fbc82c31ef926
 tests/client-grant.test.ts	strict-typing/string-invoke	822a01db381caa07b9695e57
 tests/client-grant.test.ts	strict-typing/string-invoke	838a7ab93c6255a7596acc4c
@@ -3655,11 +3653,9 @@ tests/client-grant.test.ts	strict-typing/string-invoke	9a88a238087b34d173c5a16b
 tests/client-grant.test.ts	strict-typing/string-invoke	a23b55233158d15119db06d4
 tests/client-grant.test.ts	strict-typing/string-invoke	a94091c40abc0c9361c1eed4
 tests/client-grant.test.ts	strict-typing/string-invoke	abbb33fbd12dd25347ca71ac
-tests/client-grant.test.ts	strict-typing/string-invoke	b3049d9521e756656e4c1d78
 tests/client-grant.test.ts	strict-typing/string-invoke	bf1872da89906c767b9be341
 tests/client-grant.test.ts	strict-typing/string-invoke	c7ef81b23b72f6fb845a3193
 tests/client-grant.test.ts	strict-typing/string-invoke	c9a6b7c3c3f0cd2c28147ff0
-tests/client-grant.test.ts	strict-typing/string-invoke	d975b77f13bf32c8214beac9
 tests/client-grant.test.ts	strict-typing/string-invoke	dbcf32998542d6eccbb4881d
 tests/client-grant.test.ts	strict-typing/string-invoke	dbe8baa0983e5f34803de697
 tests/client-grant.test.ts	strict-typing/string-invoke	e3072a830f4727a12e9d9ddb
@@ -3681,8 +3677,6 @@ tests/client-grant.test.ts	strict-typing/string-operation-filter	f753280a25cbf40
 tests/client-grant.test.ts	strict-typing/unknown	22a23dfba38cda0a32354c7a
 tests/client-grant.test.ts	strict-typing/unknown	5bd6d5326c25df2d78f35ec8
 tests/client-grant.test.ts	strict-typing/unknown	aa0f408c31525b3025e3b219
-tests/client-grant.test.ts	strict-typing/unknown	d2fa6679552f6d12307299ea
-tests/client-grant.test.ts	strict-typing/unknown	fc06cc9a8520c2546330d2fd
 tests/collection-layout-browser.test.ts	strict-typing/string-invoke	7d94226df06d3290375236ae
 tests/collection-layout-browser.test.ts	strict-typing/string-invoke	a8dd84581eff6a4f4784ceaf
 tests/collection-layout-browser.test.ts	strict-typing/string-invoke	ea53ab5226112529575dd911
