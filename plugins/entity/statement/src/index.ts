@@ -85,7 +85,8 @@ function decorate(ctx: PluginContext, o: Options, op: OperationSpec): OperationS
   if (op.name === "statement.get") return { ...op, handler: query(ctx, o, get) };
   if (op.name === "statement.schema") return op;
   if (op.mode === "read") return { ...op, handler: query(ctx, o, simpleRead(op)) };
-  if (op.name.startsWith("statement.relation.")) return { ...op, handler: query(ctx, o, guardStatementRelation(op)) };
+  if (op.universalWrite === "relation.link" || op.universalWrite === "relation.unlink")
+    return { ...op, handler: query(ctx, o, guardStatementRelation(op, op.universalWrite)) };
   if (!WRITES.has(op.name)) return op;
   const guarded = { ...op, handler: query(ctx, o, guardStatementWrite(op)) };
   return op.name === "statement.update" ? withExpectedApprovalSchema(guarded) : guarded;
