@@ -30,6 +30,7 @@ export function operationActor({ principal, audit }: ActorContext): string {
   return name && name !== actor.kind ? name : actor.id || principal.id;
 }
 export interface OperationContext {
+  readonly visibleEntitySchemas?: () => ReadonlyMap<string, Readonly<Record<string, unknown>>>;
   readonly principal: Principal;
   readonly workspaceId: string;
   readonly revision: string;
@@ -154,6 +155,7 @@ export type EntityWritePrimitive = Readonly<{
 export interface OperationSpec extends OperationMetadata {
   /** Opt-in to the universal write engine; both surfaces share this primitive. */
   readonly universalWrite?: EntityWriteAction;
+  readonly entitySchema?: () => Readonly<Record<string, unknown>>;
   readonly name: string;
   readonly description: string;
   readonly permission: string;

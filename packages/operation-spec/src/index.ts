@@ -7,6 +7,7 @@ import type {
 export type OperationBase = { readonly owner: string; readonly prefix: string };
 export type CompiledOperation = Pick<OperationSpec, "permission" | "handler"> & {
   universalWrite: OperationSpec["universalWrite"];
+  entitySchema: OperationSpec["entitySchema"];
   scope: OperationScope;
   mode: "read" | "write";
   parse: (i: unknown) => unknown;
@@ -206,6 +207,7 @@ export function compileSpec(b: OperationBase, s: OperationSpec, compile?: Compil
   return Object.freeze({
     permission: s.permission,
     universalWrite: s.universalWrite,
+    entitySchema: s.entitySchema,
     scope,
     mode,
     parse,

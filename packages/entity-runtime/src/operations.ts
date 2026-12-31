@@ -443,16 +443,16 @@ type Queries = Readonly<Record<string, EntityQuery>>;
 export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true, batching = true) {
   const inputs = entityInputs(s);
   const relations = relationInputs(s);
-  const describe = () => Promise.resolve(S.schemaView(s));
+  const entitySchema = () => S.schemaView(s);
   const rel = (on: boolean) =>
     op(rt, s, on ? "relation.link" : "relation.unlink", "write", on ? relations.link : relations.unlink, (i, _a, c) =>
       relationOpHandler(rt, s, on)(i, c),
     );
   return [
     {
-      ...op(rt, s, "schema", "read", inputs.schema, describe),
+      ...op(rt, s, "schema", "read", inputs.schema, () => Promise.resolve(entitySchema())),
       description: `Describe fields accepted when creating ${s.prefix} records`,
-      handler: describe,
+      entitySchema,
     },
     op(rt, s, "resolve", "read", inputs.resolve, (i, a) => resolve(rt, s, i, a)),
     op(rt, s, "get", "read", inputs.get, (i, a, c) => get(rt, s, a, c, S.string(i["id"]))),

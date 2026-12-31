@@ -172,6 +172,18 @@ function matchesWrite(entry: R.CompiledOperation, type: string, action: O.Entity
     entry.descriptor.entityType === type
   );
 }
+function entitySchemas(ic: InvokeCtx, check: () => void) {
+  check();
+  const { opt, state, client } = ic;
+  const names = [...state.table].filter(([, entry]) => entry.entitySchema).map(([name]) => name);
+  const visible = discover(opt.host, opt.providerAvailability, state, names, true, client);
+  return new Map(
+    visible.flatMap(({ name, entityType }) => {
+      const schema = state.table.get(name)?.entitySchema;
+      return schema && entityType ? [[entityType, schema()] as const] : [];
+    }),
+  );
+}
 function operationContext(
   ic: InvokeCtx,
   access: A.HostAccess,
@@ -195,6 +207,7 @@ function operationContext(
     can: (permission: string) => (check(), !ic.client && !scope && access.permissions.includes(permission)),
     ...(operation === "graph.write" && { resolveEntityWrite: entityWriteResolver(ic, access, check) }),
     safeArgsFor: (name: string, value: unknown) => safeFor(state.table.get(name), value),
+    visibleEntitySchemas: () => entitySchemas(ic, check),
     describeWorkspaceReads: (ns?: readonly string[]) => (
       check(),
       discover(opt.host, opt.providerAvailability, state, ns ?? state.table.keys(), true, ic.client)
