@@ -12,7 +12,7 @@ export type Broker = {
   translationEligible?:
     | ((event: Delivery["event"], fields: readonly string[], signal: AbortSignal) => Promise<boolean>)
     | undefined;
-  safeFor?: ((name: string, input: unknown) => SafeJson) | undefined;
+  safeFor?: ((name: string, input: AutomationRule["input"]) => SafeJson) | undefined;
   workspaceEnabled?: ((id: string) => boolean) | undefined;
   eventAvailable?: ((topic: string, workspaceId?: string) => boolean) | undefined;
 };

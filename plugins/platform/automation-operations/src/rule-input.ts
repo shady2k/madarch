@@ -14,10 +14,13 @@ export function parseId(value: unknown) {
   const raw = object(value);
   return { id: text("id" in raw ? raw.id : undefined) };
 }
-export function parseDispatch(value: unknown) {
-  const raw = object(value);
+function optionalInput(raw: object) {
   const input = "input" in raw ? raw.input : undefined;
   if (input !== undefined && !isJsonValue(input, payloadDepth)) throw new Error("Expected a JSON value");
+  return input;
+}
+export function parseDispatch(value: unknown) {
+  const input = optionalInput(object(value));
   return { ...parseRevision(value), ...(input === undefined ? {} : { dispatch: { input } }) };
 }
 export function parseRevision(value: unknown) {
@@ -37,7 +40,9 @@ export function validateRule(raw: unknown): boolean {
   return !rule.operation.trim().startsWith("automation.");
 }
 export function parseRule(value: unknown): RuleInput {
-  const { name, enabled, trigger, operation, input } = value as RuleInput;
+  const raw = object(value);
+  const { name, enabled, trigger, operation } = raw as Omit<RuleInput, "input">;
+  const input = optionalInput(raw);
   return {
     name: name.trim(),
     enabled,

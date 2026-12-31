@@ -11,7 +11,7 @@ export interface AutomationWorkflow {
   readonly name: string;
   readonly titles?: Readonly<Record<string, string>>;
   readonly operation: string;
-  readonly input?: unknown;
+  readonly input?: SafeJson;
 }
 
 export interface AutomationRule {
@@ -25,7 +25,7 @@ export interface AutomationRule {
   readonly titles?: Readonly<Record<string, string>>;
   readonly operation: string;
   readonly permissions: readonly string[];
-  readonly input?: unknown;
+  readonly input?: SafeJson;
   readonly retryLimit?: number;
   /** Computed when reading rules: true if the trigger's event topic is currently unregistered or non-triggerable. */
   readonly autostartBlocked?: boolean;
