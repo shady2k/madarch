@@ -1,4 +1,4 @@
-import { graphOperation, type CountsInput } from "@madarch/contract-graph/operations";
+import { graphOperation, graphReadInput, graphReadResult, type CountsInput } from "@madarch/contract-graph/operations";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import {
   decodeGraphReadRow,
@@ -27,11 +27,6 @@ import { findNode, progressiveReads, snapshotOf, type Lookup } from "@madarch/gr
 import { countsSchema, makeApplySchema, nodesSchema, readSchema } from "./graph-operations.operation-schemas.ts";
 import { createEventsOperationsPlugin, type EventCatalogItem, type TranslationHost } from "./events.ts";
 const isoOffset = z.iso.datetime({ offset: true });
-type ReadInput = { ids?: readonly string[]; idPrefix?: string; cursor?: string; limit?: number; asOf?: string };
-const validateRead = (raw: unknown): boolean => {
-  const { asOf } = raw as ReadInput;
-  return asOf === undefined || isoOffset.safeParse(asOf).success;
-};
 export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.operations", version: "1.0.0" };
 interface GraphOperationsOptions {
   readonly resolveScope: (c: OperationContext) => Scope;
@@ -192,17 +187,16 @@ const buildNodesOp = (rt: OpRuntime): OperationSpec => ({
   },
 });
 const buildReadOp = (rt: OpRuntime): OperationSpec =>
-  Object.freeze({
-    name: "graph.read",
+  graphOperation.read.implement({
     description: "Read a scoped page from the bound graph",
     locales: { en: { title: "Read graph" }, ru: { title: "Чтение графа" } },
     permission: "graph.read",
     inputSchema: readSchema,
-    validate: validateRead,
-    mode: "read" as const,
-    handler: async (raw: unknown, context: OperationContext) => {
+    validate: (raw) => graphReadInput.safeParse(raw).success,
+    parseInput: (raw) => graphReadInput.parse(raw),
+    mode: "read",
+    async handler({ ids, idPrefix, cursor, limit, asOf }, context) {
       const { scope, signal } = readAccess(rt, context);
-      const { ids, idPrefix, cursor, limit, asOf } = raw as ReadInput;
       const rawQ = {
         ...(ids && { ids }),
         ...(idPrefix && { idPrefix }),
@@ -214,7 +208,8 @@ const buildReadOp = (rt: OpRuntime): OperationSpec =>
       signal.throwIfAborted();
       const page = await rt.backend.read(scope, q, signal);
       signal.throwIfAborted();
-      return rt.cursors.save(page, scope, signal);
+      const { items } = graphReadResult.parse(page);
+      return { ...rt.cursors.save(page, scope, signal), items };
     },
   });
 type ApplyInput = {

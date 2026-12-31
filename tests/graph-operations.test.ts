@@ -16,8 +16,10 @@ import {
   graph,
   graphStorage,
   type ApplyOutcome,
+  type GraphRow,
   type GraphStorage,
   type GraphTransaction,
+  type GraphValue,
   type Justification,
   type Scope,
   GRAPH_EVENTS,
@@ -280,14 +282,14 @@ function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks, pilot?: Ope
     },
   });
 }
-const sup = (id: string, fact: unknown, validFrom: string) => ({ kind: "support", value: { id, fact, validFrom } });
+const sup = (id: string, fact: GraphValue, validFrom: string) => ({ kind: "support", value: { id, fact, validFrom } });
 const rev = (id: string, revokedAt: string) => ({ kind: "revoke", value: { id, revokedAt } });
 const T0 = "2026-01-01T00:00:00Z";
-const BAD_CALLS: Array<[string, Record<string, unknown>]> = [
-  ["graph.read", { cursor: "" }],
-  ["graph.read", { limit: 0 }],
-  ["graph.read", { graphId: "b" }],
-  ["graph.read", { asOf: "not-a-date" }],
+const BAD_CALLS: Array<[string, GraphRow]> = [
+  [graphOperation.read.name, { cursor: "" }],
+  [graphOperation.read.name, { limit: 0 }],
+  [graphOperation.read.name, { graphId: "b" }],
+  [graphOperation.read.name, { asOf: "not-a-date" }],
   ["graph.apply", { requestId: "", changes: [] }],
   ["graph.apply", { requestId: "1", changes: [{ kind: "node", value: { id: "1" } }] }],
   ["graph.apply", { requestId: "1", changes: [{ kind: "edge", value: { id: "1" } }] }],
@@ -314,23 +316,48 @@ void test("graph operations enforce strict input, graph isolation, asOf history,
       outcome: "rolled_back",
     });
     await ops.invoke("graph.apply", { requestId: "rev", changes: [rev("j1", "2026-02-01T00:00:00Z")] });
-    const before = (await ops.invoke("graph.read", { asOf: "2026-01-15T00:00:00Z" })) as { items: Justification[] };
-    const after = (await ops.invoke("graph.read", { asOf: "2026-02-15T00:00:00Z" })) as { items: Justification[] };
-    assert.deepEqual(
-      before.items.map((i) => i.id),
-      ["j1", "j2"],
-    );
-    assert.deepEqual(
-      after.items.map((i) => i.id),
-      ["j2"],
-    );
+    const client = graphOperationsClient(ops);
+    const asOf = "2026-01-15T00:00:00Z";
+    const before = await client.read({ asOf });
+    const after = await client.read({ asOf: "2026-02-15T00:00:00Z" });
+    const j1 = { ...sup("j1", "f1", T0).value, revokedAt: "2026-02-01T00:00:00Z" };
+    const j2 = sup("j2", "f2", T0).value;
+    assert.deepEqual(before.items, [j1, j2]);
+    assert.deepEqual(after.items, [j2]);
+    const first = await client.read({ asOf, limit: 1 });
+    assert.deepEqual(first.items, [j1]);
+    assert.ok(first.cursor);
+    assert.deepEqual((await client.read({ asOf, cursor: first.cursor })).items, [j2]);
+    const { cursor } = await client.read({ asOf, limit: 1 });
+    assert.ok(cursor);
     f.setGraph("b");
-    assert.deepEqual(
-      ((await ops.invoke("graph.read", { asOf: "2026-01-15T00:00:00Z" })) as { items: Justification[] }).items,
-      [],
-    );
+    assert.deepEqual((await client.read({ asOf })).items, []);
+    await assert.rejects(client.read({ asOf, cursor }));
   });
   await kernel.stop();
+});
+
+void test("graph read handler rejects a date without a time before storage access", async () => {
+  const kernel = makeStack(hostFixture(), {
+    onRead: () => assert.fail("Invalid date reached graph storage"),
+  });
+  await kernel.start();
+  try {
+    await kernel.use(graphOperations, async ({ operations: specs }) => {
+      const read = specs.find((op) => op.name === graphOperation.read.name);
+      assert.ok(read);
+      const context = {
+        principal: { id: "alice" },
+        workspaceId: "a",
+        revision: "1",
+        opaque: null,
+        signal: new AbortController().signal,
+      };
+      await assert.rejects(read.handler({ asOf: "2026-01-15" }, context), /invalid_format/);
+    });
+  } finally {
+    await kernel.stop();
+  }
 });
 
 void test("graph operations handle canonical retry after unknown and in-flight abort rollback", async () => {
@@ -379,7 +406,7 @@ const deepApplyInput = (depth: number, path: string) => ({
   changes: [
     sup(
       path,
-      Array.from({ length: depth }).reduce<unknown>((value) => [value], "leaf"),
+      Array.from({ length: depth }).reduce<GraphValue>((value) => [value], "leaf"),
       T0,
     ),
   ],
@@ -887,7 +914,7 @@ const grant = (types: string[], via: string) => ({
 });
 
 const batch = { key: "pilot", writes: [quote, proof, ground, create, link] };
-const rows = async (ops: Operations) => ((await ops.invoke("graph.read", {})) as { items: unknown[] }).items;
+const rows = async (ops: Operations) => (await graphOperationsClient(ops).read()).items;
 const stale = {
   type: "requirement",
   action: "update" as const,

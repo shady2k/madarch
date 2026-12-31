@@ -2,6 +2,7 @@ import { defineOperation, type Operations } from "@madarch/contract-operations";
 import { z } from "zod";
 import type { NodeListRelation, NodeListSort } from "./index.ts";
 import { graphObservation, type GraphObservation } from "./graph-observation.ts";
+import { graphValue } from "./graph-values.ts";
 import { results } from "./operation-results.ts";
 
 type Scalar = string | number | boolean | null;
@@ -43,6 +44,19 @@ export interface TextInput {
   readonly columnStart?: number;
 }
 const readId = z.string().min(1);
+export const GRAPH_READ_MAX_IDS = 200;
+export const GRAPH_READ_MAX_REQUEST_LIMIT = 1000;
+export const graphReadInput = z.strictObject({
+  ids: readId.array().max(GRAPH_READ_MAX_IDS).optional(),
+  idPrefix: readId.optional(),
+  cursor: readId.optional(),
+  limit: z.int().positive().max(GRAPH_READ_MAX_REQUEST_LIMIT).optional(),
+  asOf: z.iso.datetime({ offset: true }).optional(),
+});
+export type ReadInput = z.infer<typeof graphReadInput>;
+export const graphReadResult = z.object({ items: graphValue.array(), cursor: readId.optional() });
+type ReadResult = z.infer<typeof graphReadResult>;
+
 export interface BatchInput {
   readonly ids: readonly string[];
   readonly fields?: readonly string[] | undefined;
@@ -125,6 +139,7 @@ export const graphOperation = Object.freeze({
   schema: defineOperation<Record<string, never>, GraphObservation>("graph.schema", (raw) =>
     graphObservation.parse(raw),
   ),
+  read: defineOperation<ReadInput, ReadResult>("graph.read", (raw) => graphReadResult.parse(raw)),
   counts: defineOperation<CountsInput, z.infer<typeof countsOutput>>("graph.counts", (raw) => countsOutput.parse(raw)),
   types: defineOperation<TypesInput, z.infer<typeof results.types>>("graph.types", (raw) => results.types.parse(raw)),
   search: defineOperation<SearchInput, z.infer<typeof results.search>>("graph.search", (raw) =>
@@ -146,6 +161,7 @@ export const graphOperation = Object.freeze({
 export function graphOperationsClient(operations: Pick<Operations, "invoke">) {
   return Object.freeze({
     schema: (signal?: AbortSignal) => graphOperation.schema.call(operations, {}, signal),
+    read: (input: ReadInput = {}, signal?: AbortSignal) => graphOperation.read.call(operations, input, signal),
     types: (input: TypesInput = {}, signal?: AbortSignal) => graphOperation.types.call(operations, input, signal),
     search: (input: SearchInput = {}, signal?: AbortSignal) => graphOperation.search.call(operations, input, signal),
     show: (input: ShowInput, signal?: AbortSignal) => graphOperation.show.call(operations, input, signal),
