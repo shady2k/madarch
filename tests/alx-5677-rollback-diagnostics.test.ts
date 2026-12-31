@@ -320,7 +320,6 @@ function buildClientKernel(
       onAccessChange: host.subscribe,
       atomicWrites: true,
       ownerPrefixes: ["use-case", "statement", "service", "quote", "requirement"],
-      evidenceEntityHref: ({ id, entityType }) => `#object/doc.${entityType}/${id}`,
     }),
     createEntityQuote({ resolveScope }),
     createEntityRequirement({ resolveScope }),
