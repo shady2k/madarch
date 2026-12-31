@@ -37,8 +37,7 @@ function checkFields(v: Data): Omit<Check, "outcome"> {
   const digest = v["digest"];
   return { ...fields, ...(digest === undefined ? {} : { digest: digest === null ? null : string(digest) }) };
 }
-export function recheckInput(input: unknown) {
-  const v = record(input ?? {});
+function recheckInput(v: Data) {
   assertKeys(v, INPUT_KEYS);
   const checks = v["checks"];
   if (!Array.isArray(checks) || !checks.length) throw new PublicOperationError("statement_recheck_invalid");

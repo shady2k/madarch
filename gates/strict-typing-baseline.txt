@@ -1198,7 +1198,6 @@ plugins/entity/statement/src/intake.ts	strict-typing/string-invoke	d83ae980e9a04
 plugins/entity/statement/src/intake.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/entity/statement/src/intake.ts	strict-typing/unknown	c5ce85d09c79f5260d8bc091
 plugins/entity/statement/src/invalidate.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/entity/statement/src/recheck.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/entity/statement/src/sources.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/entity/statement/src/sources.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/entity/statement/src/sources.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
