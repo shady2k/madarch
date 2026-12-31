@@ -18,6 +18,16 @@
         "name": "queue",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Очередь фоновых задач",
+        "description": "Модуль приложения «Очередь фоновых задач»."
+      },
+      "en": {
+        "title": "Pg boss",
+        "description": "Application plugin for pg boss."
+      }
+    }
   }
 }

@@ -10,5 +10,11 @@
   "rel-partOf:forward": "Является частью",
   "rel-partOf:inverse": "Содержит часть",
   "space": "Сущности",
-  "title": "Ограниченный контекст"
+  "title": "Ограниченный контекст",
+  "rel-ddd.context-domain:forward": "Домен",
+  "rel-ddd.context-domain:inverse": "Содержит ограниченный контекст",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-description-purpose": "Назначение, состав и границы ограниченного контекста.",
+  "field-name-purpose": "Название ограниченного контекста."
 }

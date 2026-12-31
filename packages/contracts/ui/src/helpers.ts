@@ -16,7 +16,7 @@ export function record(value: unknown): Record<string, unknown> | undefined {
 
 export function text(value: unknown): string {
   if (typeof value === "string") return value;
-  if (value === undefined) return "—";
+  if (value === undefined || value === null) return "—";
   return JSON.stringify(value, undefined, 2);
 }
 
@@ -85,10 +85,11 @@ const rejectedWriteStatuses = new Set<unknown>([400, 403, 404, 415, 422]);
 
 export async function invokeFormWrite(
   write: () => Promise<unknown>,
-): Promise<"committed" | "rolled_back" | "rejected" | "unknown"> {
+): Promise<"committed" | "rolled_back" | "rejected" | "conflict" | "unknown"> {
   try {
     return formWriteOutcome(await write());
   } catch (error) {
+    if (record(error)?.status === 409) return "conflict";
     return rejectedWriteStatuses.has(record(error)?.status) ? "rejected" : "unknown";
   }
 }

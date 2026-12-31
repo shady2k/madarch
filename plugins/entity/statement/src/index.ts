@@ -8,14 +8,15 @@ import {
   orphansInput,
   pageInput,
   recheckSourceInput,
+  statementUpdateInput,
 } from "./statement.operation-schemas.ts";
 import { schema } from "./schema.ts";
 import { get, page, dependents } from "./queries.ts";
 import { guardStatementRelation, guardStatementWrite } from "./write-policy.ts";
 import { invalidate } from "./invalidate.ts";
 import { recheck } from "./recheck.ts";
-import { publicNode, record, type Access, type Data } from "./sources.ts";
-const base = defineEntity({ ...schema, batching: false });
+import { publicNode, record, redactFragmentRefsOnNodes, type Access, type Data } from "./sources.ts";
+const base = defineEntity({ ...schema, batching: false, universalWrites: ["create", "relation.link"] });
 export const entityStatement = base.token;
 type Options = Parameters<typeof base.create>[0];
 type Handler = (a: Access, i: Data) => Promise<unknown>;
@@ -57,21 +58,29 @@ const custom = (
   };
 };
 const project = (v: unknown) => publicNode(record(v));
-async function simpleRead(op: OperationSpec, raw: unknown, c: Parameters<OperationSpec["handler"]>[1]) {
-  const result = await op.handler(raw, c);
-  if (result === null) return null;
-  const r = record(result);
-  return Array.isArray(r["items"])
-    ? { items: (r["items"] as unknown[]).map(project), total: r["total"] }
-    : { entity: project(r["entity"]) };
-}
+const simpleRead =
+  (op: OperationSpec): Handler =>
+  async (a, raw) => {
+    const result = await op.handler(raw, { ...a.context, signal: a.signal });
+    if (result === null) return null;
+    const r = record(result);
+    if (Array.isArray(r["items"])) {
+      const items = await redactFragmentRefsOnNodes(a, (r["items"] as unknown[]).map(project));
+      return { items, total: r["total"] };
+    }
+    const [entity] = await redactFragmentRefsOnNodes(a, [project(r["entity"])]);
+    return { entity };
+  };
+const withExpectedApprovalSchema = (op: OperationSpec): OperationSpec => ({ ...op, inputSchema: statementUpdateInput });
 const WRITES = new Set(["statement.update", "statement.create", "statement.upsert"]);
 function decorate(ctx: PluginContext, o: Options, op: OperationSpec): OperationSpec {
   if (op.name === "statement.get") return { ...op, handler: query(ctx, o, get) };
   if (op.name === "statement.schema") return op;
-  if (op.mode === "read") return { ...op, handler: (raw, c) => simpleRead(op, raw, c) };
+  if (op.mode === "read") return { ...op, handler: query(ctx, o, simpleRead(op)) };
   if (op.name.startsWith("statement.relation.")) return { ...op, handler: query(ctx, o, guardStatementRelation(op)) };
-  return WRITES.has(op.name) ? { ...op, handler: query(ctx, o, guardStatementWrite(op)) } : op;
+  if (!WRITES.has(op.name)) return op;
+  const guarded = { ...op, handler: query(ctx, o, guardStatementWrite(op)) };
+  return op.name === "statement.update" ? withExpectedApprovalSchema(guarded) : guarded;
 }
 export function createEntityStatement(o: Options): Plugin {
   const plugin = base.create(o);
@@ -91,3 +100,4 @@ export function createEntityStatement(o: Options): Plugin {
   };
   return { ...plugin, setup: (ctx) => plugin.setup({ ...ctx, provide: (_t, v) => wrap(ctx, v) }) };
 }
+export { groundProposedStatement } from "./intake.ts";

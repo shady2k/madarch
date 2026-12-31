@@ -9,6 +9,16 @@
     "@madarch/contract-ui": "workspace:*"
   },
   "madarch": {
-    "id": "theme-default"
+    "id": "theme-default",
+    "locales": {
+      "ru": {
+        "title": "Основная тема",
+        "description": "Компонент интерфейса «Основная тема»."
+      },
+      "en": {
+        "title": "Theme default",
+        "description": "Interface component for theme default."
+      }
+    }
   }
 }
