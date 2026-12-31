@@ -2348,7 +2348,6 @@ plugins/platform/source-excerpt/src/input.ts	strict-typing/unknown	f9b68629c85be
 plugins/platform/source-excerpt/src/recheck-compare.ts	strict-typing/string-invoke	30e67a43667b96e8b28b4097
 plugins/platform/source-excerpt/src/recheck-compare.ts	strict-typing/string-invoke	dac3807ef05fe29d9815daaa
 plugins/platform/source-excerpt/src/recheck-compare.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/platform/source-excerpt/src/recheck-compare.ts	strict-typing/unknown	64b1b075572923ddc6e92fd4
 plugins/platform/source-excerpt/src/recheck-compare.ts	strict-typing/unknown	6ba9d71e1c6a638b5020e5e6
 plugins/platform/source-excerpt/src/recheck-compare.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/platform/source-excerpt/src/recheck-compare.ts	strict-typing/unknown	a9168972526280ccbd6593e9
