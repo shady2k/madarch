@@ -17,7 +17,7 @@ import { createPostgresOperationReceipts } from "../plugins/storage/operation-re
 import { stageAutomationEvents } from "../plugins/storage/graph/src/automation-events.ts";
 import { createWebhooks } from "../plugins/interface/webhooks/src/index.ts";
 import { withAutostartStatus } from "../plugins/platform/automation-operations/src/rule-operations.ts";
-import { dispatchTrigger, nextOccurrence } from "../plugins/platform/automation/src/triggers.ts";
+import { dispatchTrigger, nextOccurrence, RUN } from "../plugins/platform/automation/src/triggers.ts";
 import { startWorker } from "../plugins/platform/automation/src/worker.ts";
 import type { AutomationRule, AutomationRun, AutomationStore } from "../packages/contracts/automation/src/index.ts";
 
@@ -445,6 +445,40 @@ void test("automation worker persists failure when progress cannot be written", 
     assert.equal(finished?.status, "failed");
     assert.equal(finished.error, "Automation progress was not persisted");
     assert.ok(finished.finishedAt);
+  } finally {
+    ac.abort();
+  }
+});
+
+void test("worker records failed status and error message when execute throws", async () => {
+  const { rule, queuedRun, broker, getConsumer } = makeWorkerFixtures();
+  let finished: AutomationRun | undefined;
+  const store = makeMockStore(rule, queuedRun, (_status, run) => {
+    finished = run;
+  });
+  const ac = new AbortController();
+  startWorker(
+    makeWorkerCtx(ac.signal),
+    { store, queue: broker },
+    () => Promise.reject(new Error("source is required")),
+    {
+      invoke: () => Promise.reject(new Error("Unexpected scoped operation")),
+    },
+  );
+  const consumer = getConsumer();
+  assert.ok(consumer);
+  try {
+    await consumer(
+      {
+        channel: "automation",
+        subscriptionId: RUN,
+        event: { id: queuedRun.runId, workspaceId: queuedRun.workspaceId, topic: RUN, payload: null },
+      },
+      ac.signal,
+      0,
+    );
+    assert.equal(finished?.status, "failed");
+    assert.equal(finished.error, "source is required");
   } finally {
     ac.abort();
   }

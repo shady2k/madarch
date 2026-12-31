@@ -2,8 +2,7 @@ import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AutomationRule, AutomationRun, AutomationStore } from "../packages/contracts/automation/src/index.ts";
-import type { Queue, Delivery } from "../packages/contracts/queue/src/index.ts";
+import type { AutomationRule, AutomationRun } from "../packages/contracts/automation/src/index.ts";
 import type { RuleAuthority, ScopedOperations } from "../packages/contracts/operations/src/index.ts";
 import { parseInput } from "../plugins/platform/operations/src/access.ts";
 import { buildFillProvider } from "../plugins/platform/fill/src/operations.ts";
@@ -25,8 +24,6 @@ import Header from "../plugins/ui/page-header/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Automations from "../plugins/page/automations/src/browser.tsx";
-import { startWorker } from "../plugins/platform/automation/src/worker.ts";
-import { RUN } from "../plugins/platform/automation/src/triggers.ts";
 import { failureOutcome, failureStatus, statusOf } from "../apps/madarch/src/automation-trigger.ts";
 import { buildRunAuthority, invokeRule } from "../apps/madarch/src/automation.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -358,16 +355,16 @@ void test("real fill.run validation failure with empty or revision-only input re
 });
 
 void test("invokeRule preserves completed outcome when usage progress write fails", async () => {
-  const scoped = {
+  const scoped: ScopedOperations = {
     invoke: () =>
       Promise.resolve({
         outcome: "committed",
         value: { status: "completed", usage: { inputTokens: 10, outputTokens: 5 } },
       }),
-  } as unknown as ScopedOperations;
+  };
   const result = await invokeRule(
     scoped,
-    {} as RuleAuthority,
+    buildRunAuthority(WORKER_RULE, WORKER_RUN, []),
     { ...WORKER_RULE, input: { source: { id: "conn-1" } } },
     new AbortController().signal,
     () => Promise.reject(new Error("PG write failed")),
@@ -436,59 +433,3 @@ const WORKER_RUN: AutomationRun = {
   startedAt: "2026-12-24T19:08:55Z",
   status: "queued",
 };
-
-function makeWorkerHarness() {
-  let finished: (AutomationRun & { status: string; finishedAt: string }) | undefined;
-  let handler: ((job: Delivery, signal: AbortSignal, attempt: number) => Promise<void>) | undefined;
-  const store = {
-    schedules: () => Promise.resolve([]),
-    getRule: () => Promise.resolve(WORKER_RULE),
-    getRun: () => Promise.resolve(WORKER_RUN),
-    claimRun: () => Promise.resolve({ ...WORKER_RUN, status: "running" as const }),
-    appendProgress: () => Promise.resolve(true),
-    finishRun: (value: AutomationRun & { status: string; finishedAt: string }) => {
-      finished = value;
-      return Promise.resolve(true);
-    },
-  } as unknown as AutomationStore;
-  const queue = {
-    enqueue: () => Promise.resolve(),
-    consume: (_id: string, fn: typeof handler) => {
-      handler = fn;
-      return () => Promise.resolve();
-    },
-  } as unknown as Queue;
-  return { store, queue, getFinished: () => finished, getHandler: () => handler };
-}
-
-void test("worker records failed status and error message when execute throws", async () => {
-  const harness = makeWorkerHarness();
-  const controller = new AbortController();
-  startWorker(
-    {
-      signal: controller.signal,
-      log: { log: () => {} },
-      effect: (fn: () => unknown) => {
-        fn();
-      },
-    } as unknown as Parameters<typeof startWorker>[0],
-    { store: harness.store, queue: harness.queue },
-    () => Promise.reject(new Error("source is required")),
-    {} as ScopedOperations,
-  );
-  const handler = harness.getHandler();
-  assert.ok(handler);
-  await handler(
-    {
-      subscriptionId: RUN,
-      event: { id: "run-1", workspaceId: "ws-1", topic: RUN, payload: null, occurredAt: "2026-12-24T19:08:55Z" },
-    } as unknown as Delivery,
-    controller.signal,
-    0,
-  );
-  controller.abort();
-  const finished = harness.getFinished();
-  assert.ok(finished);
-  assert.equal(finished.status, "failed");
-  assert.equal(finished.error, "source is required");
-});

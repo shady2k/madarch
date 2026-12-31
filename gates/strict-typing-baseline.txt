@@ -3057,11 +3057,6 @@ tests/alx-5466-adr-ui.test.tsx	strict-typing/double-cast	df30edabe716f720636615d
 tests/alx-5466-adr-ui.test.tsx	strict-typing/string-operation-filter	aac40abc8a8992bd3afa8ae9
 tests/alx-5466-adr-ui.test.tsx	strict-typing/unknown	ca84e0e425f40b1fa6e3fe15
 tests/alx-5473-settings-shell.test.ts	strict-typing/unknown	1c7c4a563dfef23344e40a43
-tests/alx-5477-automations.test.ts	strict-typing/double-cast	2b35c18f2475a919c0e37184
-tests/alx-5477-automations.test.ts	strict-typing/double-cast	2d6c94ead5bb4ff06589225f
-tests/alx-5477-automations.test.ts	strict-typing/double-cast	339c4f191484365cb9c0e285
-tests/alx-5477-automations.test.ts	strict-typing/double-cast	8cb248adc54bd405662e9c70
-tests/alx-5477-automations.test.ts	strict-typing/double-cast	f1ed37e6bec21c9920255934
 tests/alx-5477-automations.test.ts	strict-typing/string-operation-filter	16fcfe8bf957d624f91e5b46
 tests/alx-5477-automations.test.ts	strict-typing/string-operation-filter	3dc903d0e37d844815c079f5
 tests/alx-5477-automations.test.ts	strict-typing/string-operation-filter	57abe0201b9bdbe27da43953
@@ -3072,7 +3067,6 @@ tests/alx-5477-automations.test.ts	strict-typing/string-operation-filter	85d2131
 tests/alx-5477-automations.test.ts	strict-typing/string-operation-filter	c5b5f073ee2cc089e3b5884e
 tests/alx-5477-automations.test.ts	strict-typing/string-operation-filter	d4c81f63da1ec0c6d39deb45
 tests/alx-5477-automations.test.ts	strict-typing/string-operation-filter	fe703a49d912659d5b321b2b
-tests/alx-5477-automations.test.ts	strict-typing/unknown	0b01a1924c4b9ec3d743567b
 tests/alx-5495-authored-by.test.ts	strict-typing/unknown	587e1998a68d824a23e9afc8
 tests/alx-5495-authored-by.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 tests/alx-5495-authored-by.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
