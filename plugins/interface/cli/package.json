@@ -11,6 +11,16 @@
     "commander": "14.0.2"
   },
   "madarch": {
-    "id": "cli"
+    "id": "cli",
+    "locales": {
+      "ru": {
+        "title": "Командная строка",
+        "description": "Модуль приложения «Командная строка»."
+      },
+      "en": {
+        "title": "Cli",
+        "description": "Application plugin for cli."
+      }
+    }
   }
 }

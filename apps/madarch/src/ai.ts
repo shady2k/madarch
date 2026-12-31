@@ -1,3 +1,5 @@
+import { basename } from "node:path";
+import { operationRegistry } from "@madarch/contract-operations";
 import { storageGrant } from "@madarch/plugin-postgres";
 import { aiFor, aiProvider, aiStore, type AiPolicy } from "@madarch/contract-ai";
 import { createAiPlatform } from "@madarch/plugin-ai";
@@ -25,18 +27,27 @@ export function buildAiWiring(host: Host, pgUrl: string | undefined, env: NodeJS
   const storeGrant = isPg
     ? { "ai-storage-postgres": { read: [storageGrant], provide: [aiStore] } }
     : { "ai-storage-memory": { read: [], provide: [aiStore] } };
-  const driverPlugin = profiles.length > 0 ? [createAcpProvider({ profiles })] : [];
+  const driverPlugin = [createAcpProvider({ profiles })];
   const driverToken = aiProvider(DEFAULT_ACP_DRIVER_ID);
-  const driverIds = profiles.length > 0 ? [DEFAULT_ACP_DRIVER_ID] : [];
-  const driverGrant =
-    profiles.length > 0 ? { [`ai.${DEFAULT_ACP_DRIVER_ID}`]: { read: [], provide: [driverToken] } } : {};
+  const driverIds = [DEFAULT_ACP_DRIVER_ID];
+  const driverGrant = { [`ai.${DEFAULT_ACP_DRIVER_ID}`]: { read: [], provide: [driverToken] } };
+  const settingsProfiles = profiles.map(({ id, command }) => ({
+    id,
+    label: id,
+    command: basename(command),
+    driverId: DEFAULT_ACP_DRIVER_ID,
+  }));
   return {
-    plugins: [storePlugin, ...driverPlugin, createAiPlatform({ host, consumers: CONSUMERS, driverIds })],
+    plugins: [
+      storePlugin,
+      ...driverPlugin,
+      createAiPlatform({ host, consumers: CONSUMERS, driverIds, profiles: settingsProfiles }),
+    ],
     grants: {
       ...storeGrant,
       ...driverGrant,
       "platform.ai": {
-        read: [aiStore, ...(profiles.length > 0 ? [driverToken] : [])],
+        read: [operationRegistry, aiStore, driverToken],
         provide: CONSUMERS.map((id) => aiFor(id)),
       },
     },

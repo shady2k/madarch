@@ -109,7 +109,7 @@ export function Tree({ context, items, active, select }: TreeProps): ReactElemen
       <TreeHeading count={count} />
       <Input
         type="search"
-        className="mt-2"
+        className="mt-2 shrink-0"
         aria-label={t("search")}
         placeholder={t("search")}
         value={query}
@@ -117,7 +117,7 @@ export function Tree({ context, items, active, select }: TreeProps): ReactElemen
           setQuery(event.target.value);
         }}
       />
-      <ul className="m-0 mt-2 flex list-none flex-col gap-0.5 p-0">
+      <ul className="m-0 mt-2 flex list-none flex-col gap-0.5 p-0 min-[841px]:min-h-0 min-[841px]:overflow-auto">
         {visible.map((item) => (
           <TreeRow
             key={item.path}

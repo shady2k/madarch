@@ -16,6 +16,16 @@
         "name": "network",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Сетевые запросы",
+        "description": "Модуль приложения «Сетевые запросы»."
+      },
+      "en": {
+        "title": "Network",
+        "description": "Application plugin for network."
+      }
+    }
   }
 }

@@ -18,6 +18,16 @@
         "name": "ui.record-header",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Заголовок записи",
+        "description": "Компонент интерфейса «Заголовок записи»."
+      },
+      "en": {
+        "title": "Record header",
+        "description": "Interface component for record header."
+      }
+    }
   }
 }

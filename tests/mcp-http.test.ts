@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { Operations } from "../packages/contracts/operations/src/index.ts";
+import { PublicOperationError, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { mcp } from "../packages/contracts/mcp/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createMcp } from "../plugins/interface/mcp/src/index.ts";
@@ -18,7 +18,10 @@ const request = (method: string, params?: object) =>
   });
 const operations = (names: readonly string[]): Operations => ({
   list: () => names,
-  describe: () => undefined,
+  describe: (name) =>
+    names.includes(name)
+      ? { name, owner: "graph", description: name, inputSchema: { type: "object", additionalProperties: false } }
+      : undefined,
   invoke: (name) => (names.includes(name) ? Promise.resolve({ name }) : Promise.reject(new Error("Not available"))),
 });
 
@@ -42,12 +45,22 @@ test("list and call use the operations supplied for each request", async () => {
     const payload = (await res.json()) as { result: { tools: { name: string }[] } };
     return payload.result.tools.map(({ name }) => name);
   };
-  const [allowed, denied] = await Promise.all([list(["graph.schema"]), list([])]);
-  expect(allowed).toContain("graph.schema");
-  expect(denied).not.toContain("graph.schema");
-  const call = (ops: Operations) => handle(request("tools/call", { name: "graph.schema" }), ops);
-  expect(await (await call(operations(["graph.schema"]))).json()).toMatchObject({
-    result: { structuredContent: { name: "graph.schema" } },
+  const names = ["types", "search", "show", "text", "neighbors", "impact", "write"];
+  const [allowed, denied] = await Promise.all([
+    list([
+      ...names.map((name) => `graph.${name}`),
+      "graph.schema",
+      "graph.batch_get",
+      "graph.apply-evidence",
+      ...Array.from({ length: 501 }, (_, index) => `type-${String(index)}.upsert`),
+    ]),
+    list([]),
+  ]);
+  expect(allowed).toEqual(names.map((name) => `madarch_${name}`));
+  expect(denied).toEqual([]);
+  const call = (ops: Operations) => handle(request("tools/call", { name: "madarch_search" }), ops);
+  expect(await (await call(operations(["graph.search"]))).json()).toMatchObject({
+    result: { structuredContent: { name: "graph.search" } },
   });
   expect(await (await call(operations([]))).json()).toMatchObject({ result: { isError: true } });
 });
@@ -76,14 +89,9 @@ test("rejects non-POST requests with 405", async () => {
   expect(reply.headers.get("allow")).toBe("POST");
 });
 
-test("operations.invoke advertises a closed envelope and delivers arbitrary JSON input unchanged", async () => {
+test("explicit operations.invoke validates a closed envelope and delivers arbitrary JSON input unchanged", async () => {
   const names = ["example.read"];
   const ops = { ...operations(names), invoke: (_name: string, input: unknown) => Promise.resolve({ input }) };
-  const list = await handle(request("tools/list"), ops);
-  const { result } = (await list.json()) as { result: { tools: { name: string; inputSchema: unknown }[] } };
-  expect(result.tools.find(({ name }) => name === "operations.invoke")?.inputSchema).toMatchObject({
-    additionalProperties: false,
-  });
   const call = async (args: object): Promise<unknown> =>
     (
       await handle(request("tools/call", { name: "operations.invoke", arguments: args }), ops)
@@ -94,4 +102,45 @@ test("operations.invoke advertises a closed envelope and delivers arbitrary JSON
     result: { structuredContent: { input: {} } },
   });
   expect(await call({ name: "example.read", extra: 1 })).toMatchObject({ result: { isError: true } });
+});
+
+test("validation failures return concrete, safe field guidance through MCP", async () => {
+  const issues = [
+    {
+      path: "$.requestId",
+      code: "required",
+      expected: "present",
+      message: 'missing required field "requestId"',
+      fix: 'add the required field "requestId"',
+    },
+    {
+      path: '$["<field>"]',
+      code: "additionalProperties",
+      expected: "declared field",
+      received: "unknown field",
+      message: "unknown field",
+      fix: "remove the unknown field or use a declared field",
+    },
+  ] as const;
+  const ops: Operations = {
+    list: () => ["use-case.create"],
+    describe: () => undefined,
+    invoke: () =>
+      Promise.reject(
+        new PublicOperationError("validation", 'Invalid input: missing required field "requestId"', issues),
+      ),
+  };
+  const res = await handle(
+    request("tools/call", { name: "operations.invoke", arguments: { name: "use-case.create", input: {} } }),
+    ops,
+  );
+  const payload = (await res.json()) as { result: { isError: boolean; content: { text: string }[] } };
+  expect(payload.result.isError).toBe(true);
+  const text = payload.result.content[0]?.text ?? "";
+  expect(text).toContain("Invalid input:");
+  expect(text).toContain('missing required field "requestId"');
+  expect(text).toContain('$.requestId (required): missing required field "requestId"; add the required field');
+  expect(text).toContain("remove the unknown field or use a declared field");
+  expect(text).not.toContain("password");
+  expect(text).not.toMatch(/hunter2|secret-password/);
 });

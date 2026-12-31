@@ -1,0 +1,963 @@
+{
+  "screenId": "automation-run-details",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "run-running",
+      "route": "/#automations/fill-from-sources/runs/{fill-running}",
+      "frameIds": ["UOCxNjnKvI", "LKPqPc2Ae8"],
+      "ready": "[data-testid=\"run-plan-diagram\"] .diagram-mermaid-browser > svg, [data-testid=\"dependency-list\"] > li"
+    },
+    {
+      "id": "run-partial",
+      "route": "/#automations/fill-from-sources/runs/{fill-partial}",
+      "frameIds": ["twNbANSez8"],
+      "ready": "[data-testid=\"run-plan-diagram\"] .diagram-mermaid-browser > svg, [data-testid=\"dependency-list\"] > li"
+    },
+    {
+      "id": "run-plan",
+      "route": "/#automations/fill-from-sources/runs/{fill-queued}",
+      "frameIds": ["0zeGaM-5JQ"],
+      "ready": "[aria-label=\"Копировать ID запуска\"]"
+    }
+  ],
+  "frames": [
+    {
+      "frameId": "UOCxNjnKvI",
+      "revision": "2026-12-25T08:28:02.570Z",
+      "viewport": {
+        "width": 1440,
+        "height": 1520
+      },
+      "instances": [
+        {
+          "componentId": "c3bzlyr5bn",
+          "slot": "root",
+          "props": {
+            "label-3": "Всё",
+            "label-4": "Главная",
+            "shell-action-label": "Заполнить…",
+            "shell-product-name": "madarch",
+            "shell-product-revision": ""
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 1520
+          },
+          "children": [
+            {
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": {
+                "x": 470,
+                "y": 11,
+                "w": 500,
+                "h": 34
+              },
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
+              "props": {},
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "cvzu705pzu",
+              "slot": "navigation",
+              "props": {
+                "to-catalog": "navigate:ibQ-YzOuDi",
+                "to-glossary": "navigate:vbtx5jK4Dy",
+                "to-home": "navigate:aXGsEjb0bV",
+                "to-milestones": "navigate:q9VCXfcwsi"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 56,
+                "w": 224,
+                "h": 1335
+              },
+              "children": []
+            },
+            {
+              "componentId": "cxjkhwh6ck",
+              "slot": "nav-footer",
+              "props": {
+                "target": "navigate:BQC2KGlNLX"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 1475,
+                "w": 224,
+                "h": 36
+              },
+              "children": [
+                {
+                  "componentId": "c7of08xccl",
+                  "slot": "content",
+                  "props": {
+                    "active": "false",
+                    "children": "Настройки",
+                    "href": "#settings",
+                    "icon": "settings"
+                  },
+                  "bbox": {
+                    "x": 18,
+                    "y": 1475,
+                    "w": 224,
+                    "h": 36
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cjzby88vii",
+              "slot": "page-tabs",
+              "props": {},
+              "bbox": {
+                "x": 260,
+                "y": 56,
+                "w": 1180,
+                "h": 38
+              },
+              "children": [
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "children": "Автоматизации · Ход запуска"
+                  },
+                  "bbox": {
+                    "x": 287,
+                    "y": 62,
+                    "w": 206,
+                    "h": 31
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cz9hcoj2e0",
+              "slot": "page",
+              "props": {},
+              "bbox": {
+                "x": 319,
+                "y": 111,
+                "w": 1062,
+                "h": 1161
+              },
+              "children": [
+                {
+                  "componentId": "cxhg7ujlhw",
+                  "slot": "content",
+                  "props": {
+                    "layout": "desktop",
+                    "state": "running"
+                  },
+                  "bbox": {
+                    "x": 319,
+                    "y": 111,
+                    "w": 1062,
+                    "h": 1161
+                  },
+                  "children": [
+                    {
+                      "componentId": "c8iroqrrda",
+                      "slot": "content",
+                      "props": {
+                        "note": "Сплошные зелёные стрелки — зависимости выполнены. Пунктирные фиолетовые — активные переходы. Пунктирная рамка — шаг добавлен по ходу (reason: gap).",
+                        "title": "План выполнения и зависимости",
+                        "view": "diagram"
+                      },
+                      "bbox": {
+                        "x": 319,
+                        "y": 285,
+                        "w": 1062,
+                        "h": 470
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "Снимок собран: +86 создано, ~12 изменено, −2 удалено.",
+                        "origin": "source/git",
+                        "time": "22:48:12.114"
+                      },
+                      "bbox": {
+                        "x": 328,
+                        "y": 1085,
+                        "w": 1044,
+                        "h": 28
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "Актуально — узел пропущен без повторного обхода.",
+                        "origin": "entity/person",
+                        "time": "22:48:14.009"
+                      },
+                      "bbox": {
+                        "x": 328,
+                        "y": 1115,
+                        "w": 1044,
+                        "h": 28
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "Компоненты обновлены: +41 создано, ~19 изменено, −2 удалено.",
+                        "origin": "fill/repo",
+                        "time": "22:48:17.442"
+                      },
+                      "bbox": {
+                        "x": 328,
+                        "y": 1145,
+                        "w": 1044,
+                        "h": 28
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "Схема БД обновлена: +21 создано, ~6 изменено.",
+                        "origin": "fill/db-schema",
+                        "time": "22:48:19.830"
+                      },
+                      "bbox": {
+                        "x": 328,
+                        "y": 1175,
+                        "w": 1044,
+                        "h": 28
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "Обнаружен пробел зависимостей модулей — добавлен узел gap.module-deps.",
+                        "origin": "platform.fill",
+                        "time": "22:48:21.205"
+                      },
+                      "bbox": {
+                        "x": 328,
+                        "y": 1205,
+                        "w": 1044,
+                        "h": 28
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "deepseek/deepseek-chat: in 8 420, out 1 980, cache_read 3 100.",
+                        "origin": "fill/agent",
+                        "time": "22:48:22.912"
+                      },
+                      "bbox": {
+                        "x": 328,
+                        "y": 1235,
+                        "w": 1044,
+                        "h": 28
+                      },
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "frameId": "LKPqPc2Ae8",
+      "revision": "2026-12-25T08:27:14.190Z",
+      "viewport": {
+        "width": 390,
+        "height": 1380
+      },
+      "instances": [
+        {
+          "componentId": "c3bzlyr5bn",
+          "slot": "root",
+          "props": {
+            "label-3": "Всё",
+            "label-4": "Главная",
+            "shell-action-label": "Заполнить…",
+            "shell-product-name": "madarch",
+            "shell-product-revision": ""
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 1380
+          },
+          "children": [
+            {
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
+              "props": {},
+              "bbox": {
+                "x": 190,
+                "y": 14,
+                "w": 28,
+                "h": 28
+              },
+              "children": []
+            },
+            {
+              "componentId": "cvzu705pzu",
+              "slot": "navigation",
+              "props": {
+                "to-catalog": "navigate:ibQ-YzOuDi",
+                "to-glossary": "navigate:vbtx5jK4Dy",
+                "to-home": "navigate:aXGsEjb0bV",
+                "to-milestones": "navigate:q9VCXfcwsi"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "cxjkhwh6ck",
+              "slot": "nav-footer",
+              "props": {
+                "target": "navigate:BQC2KGlNLX"
+              },
+              "bbox": null,
+              "children": [
+                {
+                  "componentId": "c7of08xccl",
+                  "slot": "content",
+                  "props": {
+                    "active": "false",
+                    "children": "Настройки",
+                    "href": "#settings",
+                    "icon": "settings"
+                  },
+                  "bbox": null,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cjzby88vii",
+              "slot": "page-tabs",
+              "props": {},
+              "bbox": {
+                "x": 0,
+                "y": 56,
+                "w": 390,
+                "h": 38
+              },
+              "children": [
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "children": "Ход запуска"
+                  },
+                  "bbox": {
+                    "x": 12,
+                    "y": 62,
+                    "w": 112,
+                    "h": 31
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cz9hcoj2e0",
+              "slot": "page",
+              "props": {},
+              "bbox": {
+                "x": 27,
+                "y": 111,
+                "w": 336,
+                "h": 1144
+              },
+              "children": [
+                {
+                  "componentId": "cxhg7ujlhw",
+                  "slot": "content",
+                  "props": {
+                    "layout": "mobile",
+                    "state": "running"
+                  },
+                  "bbox": {
+                    "x": 27,
+                    "y": 111,
+                    "w": 336,
+                    "h": 1144
+                  },
+                  "children": [
+                    {
+                      "componentId": "c8iroqrrda",
+                      "slot": "content",
+                      "props": {
+                        "note": "На узком экране по умолчанию открыт список; можно переключить на диаграмму.",
+                        "title": "План и зависимости",
+                        "view": "list"
+                      },
+                      "bbox": {
+                        "x": 27,
+                        "y": 372,
+                        "w": 336,
+                        "h": 475
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "+41 ~19 −2",
+                        "origin": "fill/repo",
+                        "time": "22:48:17"
+                      },
+                      "bbox": {
+                        "x": 34,
+                        "y": 1160,
+                        "w": 322,
+                        "h": 28
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "Добавлен gap.module-deps",
+                        "origin": "fill",
+                        "time": "22:48:21"
+                      },
+                      "bbox": {
+                        "x": 34,
+                        "y": 1190,
+                        "w": 322,
+                        "h": 28
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "deepseek: 10 400 токенов",
+                        "origin": "agent",
+                        "time": "22:48:22"
+                      },
+                      "bbox": {
+                        "x": 34,
+                        "y": 1220,
+                        "w": 322,
+                        "h": 28
+                      },
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "frameId": "twNbANSez8",
+      "revision": "2026-12-25T08:28:02.228Z",
+      "viewport": {
+        "width": 1440,
+        "height": 1540
+      },
+      "instances": [
+        {
+          "componentId": "c3bzlyr5bn",
+          "slot": "root",
+          "props": {
+            "label-3": "Всё",
+            "label-4": "Главная",
+            "shell-action-label": "Заполнить…",
+            "shell-product-name": "madarch",
+            "shell-product-revision": ""
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 1540
+          },
+          "children": [
+            {
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": {
+                "x": 470,
+                "y": 11,
+                "w": 500,
+                "h": 34
+              },
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
+              "props": {},
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "cvzu705pzu",
+              "slot": "navigation",
+              "props": {
+                "to-catalog": "navigate:ibQ-YzOuDi",
+                "to-glossary": "navigate:vbtx5jK4Dy",
+                "to-home": "navigate:aXGsEjb0bV",
+                "to-milestones": "navigate:q9VCXfcwsi"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 56,
+                "w": 224,
+                "h": 1355
+              },
+              "children": []
+            },
+            {
+              "componentId": "cxjkhwh6ck",
+              "slot": "nav-footer",
+              "props": {
+                "target": "navigate:BQC2KGlNLX"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 1495,
+                "w": 224,
+                "h": 36
+              },
+              "children": [
+                {
+                  "componentId": "c7of08xccl",
+                  "slot": "content",
+                  "props": {
+                    "active": "false",
+                    "children": "Настройки",
+                    "href": "#settings",
+                    "icon": "settings"
+                  },
+                  "bbox": {
+                    "x": 18,
+                    "y": 1495,
+                    "w": 224,
+                    "h": 36
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cjzby88vii",
+              "slot": "page-tabs",
+              "props": {},
+              "bbox": {
+                "x": 260,
+                "y": 56,
+                "w": 1180,
+                "h": 38
+              },
+              "children": [
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "children": "Автоматизации · Итог"
+                  },
+                  "bbox": {
+                    "x": 287,
+                    "y": 62,
+                    "w": 159,
+                    "h": 31
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cz9hcoj2e0",
+              "slot": "page",
+              "props": {},
+              "bbox": {
+                "x": 319,
+                "y": 111,
+                "w": 1062,
+                "h": 1216
+              },
+              "children": [
+                {
+                  "componentId": "cxhg7ujlhw",
+                  "slot": "content",
+                  "props": {
+                    "layout": "desktop",
+                    "state": "partial"
+                  },
+                  "bbox": {
+                    "x": 319,
+                    "y": 111,
+                    "w": 1062,
+                    "h": 1216
+                  },
+                  "children": [
+                    {
+                      "componentId": "c8iroqrrda",
+                      "slot": "content",
+                      "props": {
+                        "note": "5 узлов выполнено, 1 пропущен (актуально), 1 завершился с ошибкой.",
+                        "title": "Итоговый план и зависимости",
+                        "view": "diagram"
+                      },
+                      "bbox": {
+                        "x": 319,
+                        "y": 419,
+                        "w": 1062,
+                        "h": 452
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "Документация сохранена: +10 создано, ~3 изменено.",
+                        "origin": "fill/markdown",
+                        "time": "22:48:49.210"
+                      },
+                      "bbox": {
+                        "x": 328,
+                        "y": 1201,
+                        "w": 1044,
+                        "h": 28
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "Зависимости модулей (gap) завершены: +6 создано, ~2 изменено.",
+                        "origin": "fill/agent",
+                        "time": "22:48:58.614"
+                      },
+                      "bbox": {
+                        "x": 328,
+                        "y": 1231,
+                        "w": 1044,
+                        "h": 28
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "Ошибка ADR-0007: не удалось разобрать ссылку на документ.",
+                        "origin": "fill/agent",
+                        "time": "22:49:03.880"
+                      },
+                      "bbox": {
+                        "x": 328,
+                        "y": 1261,
+                        "w": 1044,
+                        "h": 28
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "Запуск run_01JFQ7M9A4 завершён со статусом partial (commitSha 454a2b53f).",
+                        "origin": "automation",
+                        "time": "22:49:04.015"
+                      },
+                      "bbox": {
+                        "x": 328,
+                        "y": 1291,
+                        "w": 1044,
+                        "h": 28
+                      },
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "frameId": "0zeGaM-5JQ",
+      "revision": "2026-12-25T08:28:02.914Z",
+      "viewport": {
+        "width": 1440,
+        "height": 1320
+      },
+      "instances": [
+        {
+          "componentId": "c3bzlyr5bn",
+          "slot": "root",
+          "props": {
+            "label-3": "Всё",
+            "label-4": "Главная",
+            "shell-action-label": "Заполнить…",
+            "shell-product-name": "madarch",
+            "shell-product-revision": ""
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 1320
+          },
+          "children": [
+            {
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": {
+                "x": 470,
+                "y": 11,
+                "w": 500,
+                "h": 34
+              },
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
+              "props": {},
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "cvzu705pzu",
+              "slot": "navigation",
+              "props": {
+                "to-catalog": "navigate:ibQ-YzOuDi",
+                "to-glossary": "navigate:vbtx5jK4Dy",
+                "to-home": "navigate:aXGsEjb0bV",
+                "to-milestones": "navigate:q9VCXfcwsi"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 56,
+                "w": 224,
+                "h": 1135
+              },
+              "children": []
+            },
+            {
+              "componentId": "cxjkhwh6ck",
+              "slot": "nav-footer",
+              "props": {
+                "target": "navigate:BQC2KGlNLX"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 1275,
+                "w": 224,
+                "h": 36
+              },
+              "children": [
+                {
+                  "componentId": "c7of08xccl",
+                  "slot": "content",
+                  "props": {
+                    "active": "false",
+                    "children": "Настройки",
+                    "href": "#settings",
+                    "icon": "settings"
+                  },
+                  "bbox": {
+                    "x": 18,
+                    "y": 1275,
+                    "w": 224,
+                    "h": 36
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cjzby88vii",
+              "slot": "page-tabs",
+              "props": {},
+              "bbox": {
+                "x": 260,
+                "y": 56,
+                "w": 1180,
+                "h": 38
+              },
+              "children": [
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "children": "Автоматизации · План"
+                  },
+                  "bbox": {
+                    "x": 287,
+                    "y": 62,
+                    "w": 162,
+                    "h": 31
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cz9hcoj2e0",
+              "slot": "page",
+              "props": {},
+              "bbox": {
+                "x": 319,
+                "y": 111,
+                "w": 1062,
+                "h": 1004
+              },
+              "children": [
+                {
+                  "componentId": "cxhg7ujlhw",
+                  "slot": "content",
+                  "props": {
+                    "layout": "desktop",
+                    "state": "plan"
+                  },
+                  "bbox": {
+                    "x": 319,
+                    "y": 111,
+                    "w": 1062,
+                    "h": 1004
+                  },
+                  "children": [
+                    {
+                      "componentId": "c8iroqrrda",
+                      "slot": "content",
+                      "props": {
+                        "note": "Узлы без родителей стартуют параллельно. Статус плана: в очереди. Новые проверки при пробелах добавляются по ходу без нумерации.",
+                        "title": "План выполнения и зависимости",
+                        "view": "diagram"
+                      },
+                      "bbox": {
+                        "x": 319,
+                        "y": 285,
+                        "w": 1062,
+                        "h": 470
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "Запуск run_01JFQ7M9A4 поставлен в очередь (правило rev 3).",
+                        "origin": "automation",
+                        "time": "22:48:10.042"
+                      },
+                      "bbox": {
+                        "x": 328,
+                        "y": 1018,
+                        "w": 1044,
+                        "h": 28
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "План построен: 7 узлов, 2 корневых готовы к параллельному старту.",
+                        "origin": "platform.fill",
+                        "time": "22:48:10.188"
+                      },
+                      "bbox": {
+                        "x": 328,
+                        "y": 1048,
+                        "w": 1044,
+                        "h": 28
+                      },
+                      "children": []
+                    },
+                    {
+                      "componentId": "csskt470ja",
+                      "slot": "content",
+                      "props": {
+                        "message": "Проверка доступности ИИ пройдена; лимит бюджета 120 000 токенов.",
+                        "origin": "platform.ai",
+                        "time": "22:48:10.195"
+                      },
+                      "bbox": {
+                        "x": 328,
+                        "y": 1078,
+                        "w": 1044,
+                        "h": 28
+                      },
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

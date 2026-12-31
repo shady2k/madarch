@@ -1,5 +1,12 @@
 import { runCli } from "@madarch/plugin-cli";
-import type { OperationDescriptor } from "@madarch/contract-operations";
+import {
+  PublicOperationError,
+  isWriteVersionConflict,
+  operationLocale,
+  readOperationErrorCode,
+  readOperationValidationIssues,
+  type OperationDescriptor,
+} from "@madarch/contract-operations";
 import { readProfile, saveProfile, serverOrigin } from "./cli-profile.ts";
 import { runMcpApp } from "./mcp.ts";
 import { resolveServerUrl } from "./start-flow.ts";
@@ -53,25 +60,48 @@ async function connect(explicit?: string, adapter: Adapter = "cli", name?: strin
     throw new Error("Pairing unavailable. Ask the server operator to enable pairing and activate a workspace.");
   const { code, claim } = (await started.json()) as { code: string; claim: string };
   console.error(`Open ${origin}/#settings?section=pairing and approve this pairing code: ${code}`);
-  const end = Date.now() + 5 * 60_000;
-  while (Date.now() < end) {
-    const response = await fetchApi(origin, "/api/pairing/claim", post({ claim }));
-    if (response.ok) {
-      const { token, expiresAt } = (await response.json()) as { token: string; expiresAt: string };
-      await saveProfile({ origin, token, expiresAt }, adapter);
-      return { connected: true, origin, expiresAt };
-    }
-    if (response.status !== 409) throw new Error("Pairing claim failed");
-    await Bun.sleep(1000);
-  }
-  throw new Error("Pairing timed out. Run madarch connect again.");
+  const signal = AbortSignal.timeout(300_000);
+  const decision = await awaitPairing(origin, claim, signal);
+  if (decision === "rejected") throw new Error("Pairing rejected.");
+  if (decision !== "approved") throw new Error("Pairing timed out. Run madarch connect again.");
+  const response = await fetchApi(origin, "/api/pairing/claim", { ...post({ claim }), signal });
+  if (!response.ok) throw new Error("Pairing claim failed");
+  const { token, expiresAt } = (await response.json()) as { token: string; expiresAt: string };
+  await saveProfile({ origin, token, expiresAt }, adapter);
+  return { connected: true, origin, expiresAt };
 }
+
+// The server sends one terminal SSE frame and closes; reconnect once after interruption.
+async function awaitPairing(origin: string, claim: string, signal: AbortSignal) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetchApi(origin, "/api/pairing/wait", { ...post({ claim }), signal }).catch(() => undefined);
+    if (!response) continue;
+    if (!response.ok) throw new Error(`Pairing decision unavailable (HTTP ${String(response.status)}).`);
+    try {
+      const frame = await response.text();
+      if (frame) return parsePairingFrame(frame);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (attempt === 1) throw error;
+    }
+  }
+  return undefined;
+}
+
+function parsePairingFrame(frame: string) {
+  if (frame === "data: approved\n\n") return "approved";
+  if (frame === "data: rejected\n\n") return "rejected";
+  return undefined;
+}
+
+const cliLocale = () => operationLocale(process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "");
 
 function client(explicit?: string, adapter: Adapter = "cli") {
   let connection: ReturnType<typeof target> | undefined;
   async function request(path: string, init?: RequestInit) {
     const { origin, token } = await (connection ??= target(explicit, adapter));
     const headers = new Headers(init?.headers);
+    headers.set("accept-language", cliLocale());
     if (path !== "/health" && !token)
       throw new Error(
         adapter === "mcp"
@@ -80,7 +110,7 @@ function client(explicit?: string, adapter: Adapter = "cli") {
       );
     if (token) headers.set("authorization", `Bearer ${token}`);
     const res = await fetchApi(origin, path, { ...init, headers });
-    return checked(res);
+    return await checked(res, path.startsWith("/api/operations/invoke?"));
   }
   const list = async () =>
     (await (await request("/api/operations?include=descriptors")).json()) as OperationDescriptor[];
@@ -94,7 +124,8 @@ function client(explicit?: string, adapter: Adapter = "cli") {
     return ((await r.json()) as { value: unknown }).value;
   };
   return {
-    list: async () => (await list()).map(({ name }) => name),
+    describeAll: list,
+    list: async () => (await (await request("/api/operations")).json()) as string[],
     describe: async (name: string) => (await list()).find((entry) => entry.name === name),
     invoke,
     health: async () => (await (await request("/health")).json()) as { live: boolean; ready: boolean },
@@ -102,14 +133,40 @@ function client(explicit?: string, adapter: Adapter = "cli") {
 }
 
 export async function runClient(args: readonly string[]) {
-  const result = await runCli(args, { client, connect, mcp: (url) => runMcpApp(client(url, "mcp")) });
+  const result = await runCli(args, {
+    locale: cliLocale(),
+    client,
+    connect,
+    mcp: (url) => runMcpApp(client(url, "mcp")),
+  });
   if (result.output !== undefined)
     console.log(result.format === "text" ? result.output : JSON.stringify(result.output));
   process.exitCode = result.exitCode;
 }
 
-function checked(res: Response) {
+async function throwResponseError(res: Response): Promise<never> {
+  if (res.status !== 404) {
+    const body: unknown = await res.json().catch(() => undefined);
+    const code = res.status === 422 ? readOperationErrorCode(body) : undefined;
+    const issues = readOperationValidationIssues(body);
+    if (code) throw new PublicOperationError(code, undefined, code === "validation" ? issues : undefined);
+    if (issues?.length) {
+      const summaries = [...new Set(issues.map((issue) => issue.message))].join("; ");
+      throw Object.assign(new Error(`Invalid input: ${summaries}`), { issues });
+    }
+  }
+  throw new Error(res.status === 404 ? "Operation not found" : "Operation failed");
+}
+
+async function checked(res: Response, invoking: boolean) {
+  if (invoking && res.status === 409) {
+    const body = (await res
+      .clone()
+      .json()
+      .catch(() => undefined)) as { value?: unknown } | undefined;
+    if (isWriteVersionConflict(body?.value)) return res;
+  }
   if (res.status === 401) throw new Error("Connection required. Run madarch connect.");
-  if (!res.ok) throw new Error(res.status === 404 ? "Operation not found" : "Operation failed");
+  if (!res.ok) await throwResponseError(res);
   return res;
 }

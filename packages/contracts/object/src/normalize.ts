@@ -7,11 +7,22 @@ type BodyItem =
 
 const technicalRule = (value: unknown) => (typeof value === "boolean" ? { technical: value } : {});
 
+const sourceFileRule = (value: unknown) =>
+  value === "single" || value === "comma-list" ? ({ sourceFile: value } as const) : {};
+
+function recordReferenceRule(raw: unknown) {
+  if (!isPlainRecord(raw)) return {};
+  const entries = Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === "string");
+  return { recordReferences: Object.fromEntries(entries) };
+}
+
 function parseFieldRule(raw: unknown): FieldRule | undefined {
   if (!isPlainRecord(raw) || typeof raw.type !== "string") return undefined;
   const values = Array.isArray(raw.values) && raw.values.every((v) => typeof v === "string") ? raw.values : undefined;
   return {
     ...technicalRule(raw.technical),
+    ...sourceFileRule(raw.sourceFile),
+    ...recordReferenceRule(raw.recordReferences),
     type: raw.type,
     ...(typeof raw.nullable === "boolean" ? { nullable: raw.nullable } : {}),
     ...(values ? { values } : {}),
@@ -44,8 +55,11 @@ export function extractBodyFields(
   schemaRaw: Readonly<Record<string, unknown>>,
   titleField: string,
   declared?: readonly ObjectBodyField[],
+  groundedFields?: ReadonlySet<string>,
 ): readonly ObjectBodyField[] {
-  if (declared && declared.length > 0) return declared.filter((f) => f.field !== titleField);
+  if (declared && declared.length > 0) {
+    return declared.filter((f) => f.field !== titleField || groundedFields?.has(f.field));
+  }
   if (!isPlainRecord(schemaRaw.content)) return [];
   const field = nonEmptyString(schemaRaw.content.field);
   if (!field || field === titleField) return [];
@@ -107,6 +121,9 @@ function relationEntityKind(
 const relationKey = (raw: Readonly<Record<string, unknown>>) =>
   nonEmptyString(raw.relationType) ?? nonEmptyString(raw.type);
 
+const orderedRelationNote = (raw: Readonly<Record<string, unknown>>) =>
+  typeof raw.order === "number" ? nonEmptyString(raw.note) : undefined;
+
 export function extractRelationMeta(
   raw: unknown,
   direction: "in" | "out",
@@ -119,5 +136,11 @@ export function extractRelationMeta(
   if (!id || !key) return undefined;
   const entityKind = relationEntityKind(raw, kindByType) ?? kindById?.(id);
   if (!entityKind) return undefined;
-  return { id, key, entityKind, label: nonEmptyString(raw.label) ?? id };
+  return {
+    id,
+    key,
+    entityKind,
+    label: nonEmptyString(raw.label) ?? id,
+    note: orderedRelationNote(raw),
+  };
 }

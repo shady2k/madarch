@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-ui-event-feed",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-event-feed",
+    "provides": [
+      {
+        "name": "ui.event-feed",
+        "version": "1.0.0"
+      }
+    ],
+    "locales": {
+      "ru": {
+        "title": "Лента событий",
+        "description": "Компонент интерфейса «Лента событий»."
+      },
+      "en": {
+        "title": "Event feed",
+        "description": "Interface component for event feed."
+      }
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-ui-automation-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-automation-workspace",
+    "provides": [
+      {
+        "name": "ui.automation-workspace",
+        "version": "1.0.0"
+      }
+    ],
+    "locales": {
+      "ru": {
+        "title": "Рабочая область автоматизаций",
+        "description": "Компонент интерфейса «Рабочая область автоматизаций»."
+      },
+      "en": {
+        "title": "Automation workspace",
+        "description": "Interface component for automation workspace."
+      }
+    }
+  }
+}

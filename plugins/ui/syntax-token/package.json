@@ -17,6 +17,16 @@
         "name": "ui.syntax-token",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Элемент подсветки синтаксиса",
+        "description": "Компонент интерфейса «Элемент подсветки синтаксиса»."
+      },
+      "en": {
+        "title": "Syntax token",
+        "description": "Interface component for syntax token."
+      }
+    }
   }
 }

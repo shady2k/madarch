@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { operations, PublicOperationError } from "../packages/contracts/operations/src/index.ts";
 import type { OperationProvider } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { runCli } from "../plugins/interface/cli/src/index.ts";
@@ -89,6 +89,7 @@ function echoPlugin(): Plugin {
       {
         name: "echo.read",
         description: "Echo text",
+        locales: { en: { title: "Echo text" }, ru: { title: "Эхо текста" } },
         permission: "echo.read",
         mode: "read",
         inputSchema: {
@@ -120,7 +121,7 @@ void test("empty registry and CLI are ready without graph or db and log diagnost
     const st = await run([]);
     assert.equal(st.exitCode, 0);
     assert.deepEqual(st.output, { live: true, ready: true, metrics: { "activation.cleanup_failure": 0 } });
-    assert.deepEqual(await run(["list"]), { exitCode: 0, output: [] });
+    assert.deepEqual(await run(["list"]), { exitCode: 0, output: { operations: [] } });
     assert.equal((await run(["describe", "graph.read"])).exitCode, 1);
     assert.equal((await run(["invoke", "graph.read", "{}"])).exitCode, 1);
     assert.equal((await run(["unknown"])).exitCode, 1);
@@ -155,10 +156,26 @@ void test("CLI runs arbitrary provider strictly through operations and handles e
   await kernel.start();
   await kernel.use(operations, async (ops) => {
     const run = (args: string[]) => runCli(args, { ...makeDiag(() => kernel), operations: ops });
-    assert.deepEqual(await run(["list"]), { exitCode: 0, output: ["echo.read"] });
+    assert.deepEqual(await run(["list", "--type", "echo", "--mode", "read", "--query", "text", "--limit", "1"]), {
+      exitCode: 0,
+      output: { operations: ["echo.read"] },
+    });
     assert.deepEqual(await run(["describe", "echo.read"]), {
       exitCode: 0,
-      output: { name: "echo.read", owner: "echo", description: "Echo text" },
+      output: {
+        name: "echo.read",
+        owner: "echo",
+        description: "Echo text",
+        locales: { en: { title: "Echo text" }, ru: { title: "Эхо текста" } },
+        mode: "read",
+        inputSchema: {
+          type: "object",
+          additionalProperties: false,
+          required: ["text"],
+          properties: { text: { type: "string" } },
+        },
+        inputFields: { required: ["text"], optional: [], allowed: ["text"] },
+      },
     });
     assert.deepEqual(await run(["invoke", "echo.read", '{"text":"hi"}']), {
       exitCode: 0,
@@ -166,7 +183,7 @@ void test("CLI runs arbitrary provider strictly through operations and handles e
     });
     assert.equal((await run(["invoke", "echo.read", "{bad"])).exitCode, 1);
     h.revoke();
-    assert.deepEqual(await run(["list"]), { exitCode: 0, output: [] });
+    assert.deepEqual(await run(["list"]), { exitCode: 0, output: { operations: [] } });
     assert.equal((await run(["invoke", "echo.read", '{"text":"hi"}'])).exitCode, 1);
   });
   await kernel.stop();
@@ -179,7 +196,7 @@ void test("help works before touching kernel or operations in ready and unready 
   const boom = { health: no, observability: { logger: no, logs: { subscribe: no }, metric: no } };
   const top = await runCli(["--help"], boom);
   assert.equal(top.exitCode, 0);
-  assert.match(String(top.output), /list -> describe -> invoke[\s\S]*JSON/);
+  assert.match(String(top.output), /madarch types --query FR/);
   const sub = await runCli(["invoke", "--help"], boom);
   assert.equal(sub.exitCode, 0);
   assert.match(String(sub.output), /json/i);
@@ -191,9 +208,53 @@ cliTest("entrypoint explains how to connect without starting a second kernel", (
     spawnSync("bun", ["apps/madarch/src/main.ts", ...args], { encoding: "utf8", env, timeout: CLI_PROCESS_TIMEOUT_MS });
   const help = run(["--help"]);
   assert.equal(help.status, 0, help.stderr);
-  assert.match(help.stdout, /list -> describe -> invoke/);
-  assert.match(help.stdout, /connect/);
+  const commands = help.stdout.split("Commands:\n")[1]?.split("\n\n")[0];
+  assert.deepEqual(
+    commands
+      ?.split("\n")
+      .flatMap((line) => /^ {2}(\S+)/.exec(line)?.[1]?.split("|")[0] ?? [])
+      .sort(),
+    [
+      "connect",
+      "connect-mcp",
+      "impact",
+      "ls",
+      "mcp",
+      "neighbors",
+      "search",
+      "show",
+      "status",
+      "text",
+      "types",
+      "write",
+    ],
+  );
+  assert.match(help.stdout, /search\|grep/);
+  assert.match(help.stdout, /text\|cat/);
+  assert.doesNotMatch(help.stdout, /graph\.|apply-evidence/);
   const status = run(["status", "--api-url", "http://127.0.0.1:1"]);
   assert.equal(status.status, 1);
   assert.deepEqual(JSON.parse(status.stdout), { error: "Cannot reach the madarch server" });
+});
+
+void test("CLI returns structured validation issues and fixes", async () => {
+  const issues = [
+    {
+      path: "$.requestId",
+      code: "required",
+      message: 'missing required field "requestId"',
+      fix: 'add the required field "requestId"',
+    },
+  ] as const;
+  const error = new PublicOperationError("validation", 'Invalid input: missing required field "requestId"', issues);
+  const result = await runCli(["invoke", "use-case.create", "{}"], {
+    operations: { list: () => ["use-case.create"], describe: () => undefined, invoke: () => Promise.reject(error) },
+  });
+  assert.equal(result.exitCode, 1);
+  const output = result.output as { error: string; issues: readonly { path: string; fix: string }[] };
+  assert.equal(output.error, 'Invalid input: missing required field "requestId"');
+  const first = output.issues[0];
+  assert.ok(first);
+  assert.equal(first.path, "$.requestId");
+  assert.equal(first.fix, 'add the required field "requestId"');
 });
