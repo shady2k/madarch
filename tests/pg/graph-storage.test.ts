@@ -2,7 +2,14 @@ import { MigrationChecksumMismatchError } from "../../packages/contracts/storage
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { graph, graphStorage, type Graph, type Scope, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
+import {
+  graph,
+  graphStorage,
+  type Graph,
+  type GraphValue,
+  type Scope,
+  GRAPH_EVENTS,
+} from "../../packages/contracts/graph/src/index.ts";
 import { storage, type Storage } from "../../packages/contracts/storage/src/index.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
@@ -33,9 +40,30 @@ async function withGraph<T>(appName: string, max: number, fn: (g: Graph) => Prom
 }
 
 const scope = (graphId: string): Scope => ({ graphId, subject: "alice", revision: "1" });
-const support = (id: string, fact: unknown, validFrom = "2026-01-01T00:00:00Z") => ({
+const support = (id: string, fact: GraphValue, validFrom = "2026-01-01T00:00:00Z") => ({
   kind: "support",
   value: { id, fact, validFrom },
+});
+
+void test("PostgreSQL graph transactions propagate only tagged rollback errors", async () => {
+  const kernel = createKernel({
+    plugins: [createPostgres({ connectionString: PG_URL, max: 1 }), createPostgresGraphStorage()],
+    grants: GRANTS,
+  });
+  await kernel.start();
+  try {
+    await kernel.use(graphStorage, async (svc) => {
+      const sc = scope(crypto.randomUUID());
+      const tagged = Object.assign(new Error("Graph write rejected"), { outcome: "rolled_back" });
+      const plain = new Error("Generic failure");
+      const uncertain = Object.assign(new Error("Commit not confirmed"), { outcome: "unknown" });
+      const fail = (error: Error) => svc.transaction(sc, NO_ABORT(), () => Promise.reject(error));
+      await assert.rejects(fail(tagged), (error) => error === tagged);
+      for (const error of [plain, uncertain]) assert.deepEqual(await fail(error), { outcome: "rolled_back" });
+    });
+  } finally {
+    await kernel.stop();
+  }
 });
 
 void test("Postgres node pages advance through 30,000 rows in under 150 ms per page", async () => {
@@ -90,10 +118,10 @@ void test("postgresGraphStorage persists justifications, supports asOf, isolates
     assert.equal(after.items.length, 0);
     const other = await svc.read(g2, { asOf: "2026-03-01T00:00:00Z" }, NO_ABORT());
     assert.equal(other.items.length, 1);
-    await assert.rejects(
-      svc.apply(g1, "req-bad", [support("j2", "ok"), support("j1", "dup")], NO_ABORT()),
-      (err: unknown) => err instanceof Error && (err as { outcome?: unknown }).outcome === "rolled_back",
-    );
+    await assert.rejects(svc.apply(g1, "req-bad", [support("j2", "ok"), support("j1", "dup")], NO_ABORT()), {
+      name: "Error",
+      outcome: "rolled_back",
+    });
     const afterBad = await svc.read(g1, { asOf: "2026-01-15T00:00:00Z" }, NO_ABORT());
     assert.equal(afterBad.items.length, 1);
   });
@@ -119,10 +147,10 @@ void test("postgresGraphStorage handles unknown commit, idempotent retry, confli
   await withGraph("madarch_gs_retry", 4, async (svc) => {
     const retry = await svc.apply(gScope, "req-unk", [support("j1", { v: 1 })], NO_ABORT());
     assert.deepEqual(retry, { outcome: "committed" });
-    await assert.rejects(
-      svc.apply(gScope, "req-unk", [support("j1", { v: 2 })], NO_ABORT()),
-      (err: unknown) => err instanceof Error && (err as { outcome?: unknown }).outcome === "rolled_back",
-    );
+    await assert.rejects(svc.apply(gScope, "req-unk", [support("j1", { v: 2 })], NO_ABORT()), {
+      name: "Error",
+      outcome: "rolled_back",
+    });
     const concurrent = await Promise.all(
       [1, 2, 3, 4].map((n) => svc.apply(gScope, `conc-${String(n)}`, [support(`c${String(n)}`, n)], NO_ABORT())),
     );
@@ -148,7 +176,7 @@ void test("postgresGraphStorage fails startup cleanly on migration checksum mism
     grants: GRANTS,
   });
   try {
-    await assert.rejects(kernel.start(), (error: unknown) => {
+    await assert.rejects(kernel.start(), (error) => {
       assert.ok(error instanceof MigrationChecksumMismatchError);
       assert.equal(error.code, "MIGRATION_CHECKSUM_MISMATCH");
       assert.equal(error.migrationId, "graph.v1.schema.1");
