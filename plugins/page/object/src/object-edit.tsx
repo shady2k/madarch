@@ -24,7 +24,7 @@ import {
   type ParsedEditSchema,
 } from "./schema-edit.ts";
 
-async function writeObjectPatch(
+export async function writeObjectPatch(
   ctx: UiComponentContext,
   type: string,
   id: string,
