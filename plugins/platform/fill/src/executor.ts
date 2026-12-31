@@ -303,10 +303,6 @@ async function write(s: RunState, t: WriteTracker, op: string, rows: Pending[], 
   const raw = await s.ops.invoke(`${op}-batch`, { requestId, items: rows.map((r) => r.body), progress }, s.signal);
   acceptChunk(s, t, rows, isRec(raw) ? raw : undefined, links);
 }
-const isResult = (v: unknown): v is { id: string; changed: boolean } =>
-  isRec(v) && typeof v["id"] === "string" && typeof v["changed"] === "boolean";
-const isResults = (v: unknown, size: number): v is { id: string; changed: boolean }[] =>
-  Array.isArray(v) && v.length === size && v.every(isResult);
 function abortedCount(signal: AbortSignal, outcome: string, raw: Row | undefined, size: number) {
   const n = raw?.["changedCount"];
   return outcome === "committed" &&
@@ -320,7 +316,13 @@ function abortedCount(signal: AbortSignal, outcome: string, raw: Row | undefined
 }
 function batchResults(raw: Row | undefined, size: number) {
   const value = isRec(raw?.value) ? raw.value["entity"] : undefined;
-  return isResults(value, size) ? value : undefined;
+  if (!Array.isArray(value) || value.length !== size) return;
+  const rows = value.map((entry) => (isRec(entry) ? entry : undefined));
+  return rows.every(
+    (row): row is { id: string; changed: boolean } => typeof row?.id === "string" && typeof row.changed === "boolean",
+  )
+    ? rows
+    : undefined;
 }
 function acceptChunk(s: RunState, t: WriteTracker, rows: Pending[], raw: Row | undefined, links?: Pending[]) {
   const { outcome } = parseRes(raw);
