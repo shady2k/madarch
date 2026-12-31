@@ -1,5 +1,7 @@
 import type { AutomationRule } from "@madarch/contract-automation";
+import { isJsonValue } from "@madarch/contract-object";
 import { CronExpressionParser } from "cron-parser";
+import { payloadDepth } from "./automation.operation-schemas.ts";
 function object(value: unknown): object {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected an object");
   return value;
@@ -15,6 +17,7 @@ export function parseId(value: unknown) {
 export function parseDispatch(value: unknown) {
   const raw = object(value);
   const input = "input" in raw ? raw.input : undefined;
+  if (input !== undefined && !isJsonValue(input, payloadDepth)) throw new Error("Expected a JSON value");
   return { ...parseRevision(value), ...(input === undefined ? {} : { dispatch: { input } }) };
 }
 export function parseRevision(value: unknown) {
