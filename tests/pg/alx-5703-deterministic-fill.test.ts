@@ -15,6 +15,7 @@ import {
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { entityExtensions } from "../../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
+import { startAutomationRun } from "../../plugins/platform/automation-operations/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { buildRuntimeWiring } from "../../apps/madarch/src/graph-wiring.ts";
 import { readHost } from "../../apps/madarch/src/host.ts";
@@ -113,10 +114,7 @@ async function verifyDeterministicAutomationRun(opsSvc: Operations) {
     operation: "fill.run",
     input: { source: { kind: "git-repo", revision: "HEAD" }, producers: ["repo"] },
   })) as { value: { ruleId: string; revision: string } };
-  const queued = (await webOps.invoke("automation.run.start", {
-    id: rule.value.ruleId,
-    revision: rule.value.revision,
-  })) as { value: AutomationRun };
+  const queued = await startAutomationRun.call(webOps, { id: rule.value.ruleId, revision: rule.value.revision });
   assert.equal(queued.value.status, "queued");
   const detail = await waitForRun(opsSvc, queued.value.runId);
   assert.equal(detail.run.status, "completed", JSON.stringify(detail.run));
