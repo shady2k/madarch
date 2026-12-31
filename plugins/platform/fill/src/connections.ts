@@ -106,7 +106,8 @@ export function createConnections(options: ConnectionOptions, connectors: Readon
 }
 
 type ConnectInput = { type: string; location: string; name?: string; branch?: string };
-type Connect = (workspace: string, input: ConnectInput, signal: AbortSignal) => Promise<unknown>;
+type ConnectReceipt = { outcome: "committed"; value: ReturnType<typeof publicItem> };
+type Connect = (workspace: string, input: ConnectInput, signal: AbortSignal) => Promise<ConnectReceipt>;
 function connectionOptions(input: ConnectInput) {
   return { name: input.name?.trim() || undefined, branch: input.branch?.trim() || undefined };
 }
@@ -134,7 +135,7 @@ function connectWith(
   connectors: ReadonlyMap<string, SourceConnector>,
   available: (workspace: string, type: string) => SourceConnector,
 ): Connect {
-  async function connect(workspace: string, input: ConnectInput, signal: AbortSignal) {
+  async function connect(workspace: string, input: ConnectInput, signal: AbortSignal): Promise<ConnectReceipt> {
     const id = crypto.randomUUID();
     const cache = options.cachePath(workspace, id);
     const location = input.location.trim();
