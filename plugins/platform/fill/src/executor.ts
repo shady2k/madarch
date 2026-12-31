@@ -395,21 +395,17 @@ function committedResults(output: unknown, size: number): unknown[] | undefined 
 function rejectedWrite(t: WriteTracker, output: unknown): never {
   const data = isRec(output) ? output : {};
   if (data.outcome !== "rolled_back") recordWriteOutcome(t, "unknown", undefined);
-  throw new Error(`AI fill write not committed: ${JSON.stringify(data.problems ?? data.outcome ?? null)}`);
+  throw new Error(`Fill graph write not committed: ${JSON.stringify(data.problems ?? data.outcome ?? null)}`);
 }
-export async function commitPlans(s: RunState, t: WriteTracker, planned: Planned[]) {
+export async function commitPlans(s: RunState, t: WriteTracker, planned: Planned[], key = t.reqPrefix) {
   if (!planned.length) return;
   s.signal.throwIfAborted();
-  const output = await s.ops.invoke(
-    "graph.write",
-    { key: t.reqPrefix, writes: planned.map(({ action }) => action) },
-    s.signal,
-  );
+  const output = await s.ops.invoke("graph.write", { key, writes: planned.map(({ action }) => action) }, s.signal);
   const results = committedResults(output, planned.length) ?? rejectedWrite(t, output);
   for (const [index, { row }] of planned.entries()) {
     if (!row) continue;
     const result = results[index];
-    if (!isRec(result) || typeof result.id !== "string") throw new Error("Missing AI fill result identity");
+    if (!isRec(result) || typeof result.id !== "string") throw new Error("Missing fill write result identity");
     count(s, t, row, {
       outcome: "committed",
       value: { entity: { id: result.id }, unchanged: result.status === "unchanged" },
@@ -417,8 +413,27 @@ export async function commitPlans(s: RunState, t: WriteTracker, planned: Planned
   }
 }
 
+// graph.write accepts at most 100 entries. Keep deterministic progress and
+// cancellation boundaries while sharing the same scoped writer as AI fill.
+const GRAPH_WRITE_LIMIT = 100;
+async function flushGraphRelations(s: RunState, t: WriteTracker, rows: Pending[], progress: Progress) {
+  for (let offset = 0; offset < rows.length; offset += GRAPH_WRITE_LIMIT) {
+    if (s.signal.aborted || t.stopped) return;
+    const chunk = rows.slice(offset, offset + GRAPH_WRITE_LIMIT);
+    const planned: Planned[] = [];
+    await planRows(s, chunk, planned);
+    const key = `${t.reqPrefix}:relations:${String(t.seq++)}`;
+    await commitPlans(s, t, planned, key);
+    progress.processed += chunk.length;
+  }
+}
+const usesGraphRelations = (s: RunState, t: WriteTracker, rows: Pending[]) =>
+  !requiresAiProducer(t.producer) && s.catalog.names.has("graph.write") && rows.every((row) => !row.ref);
 async function flush(s: RunState, t: WriteTracker, rows: Pending[], progress: Progress) {
   if (s.planned) return planRows(s, rows, s.planned);
+  if (usesGraphRelations(s, t, rows)) {
+    return flushGraphRelations(s, t, rows, progress);
+  }
   const statementLinks: Pending[] = [];
   for (const [op, group] of groupByOp(rows)) await flushGroup(s, t, op, group, progress, statementLinks);
   if (statementLinks.length && !s.signal.aborted && !t.stopped) {
