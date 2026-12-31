@@ -234,6 +234,40 @@ void test("stageAutomationEvents fails closed when registry is missing or topic 
   );
 });
 
+void test("translation staging honors node and batch hints without dropping automation deliveries", async () => {
+  const staged: Delivery[] = [];
+  const broker: Queue = {
+    enqueue: () => Promise.resolve(),
+    stage: (_tx, items) => {
+      staged.push(...items);
+      return Promise.resolve();
+    },
+    consume: () => () => undefined,
+  };
+  const base = { workspaceId: "ws", occurredAt: "2026-12-24T12:00:00.000Z" };
+  const entity = { ...base, topic: "entity.created", entityType: "task" };
+  const batch = { ...base, topic: "graph.batch.committed" };
+  const target = { kind: "node", id: "a" };
+  await stageAutomationEvents(
+    broker,
+    Symbol("tx"),
+    [
+      { ...entity, id: "a", payload: target, changedTextFields: ["title"] },
+      { ...entity, id: "edge", payload: { kind: "edge" } },
+      { ...entity, id: "scalar", payload: "node" },
+      { ...batch, id: "disabled", payload: { hasTranslationTargets: false } },
+      { ...batch, id: "default", payload: {} },
+    ],
+    () => true,
+  );
+  assert.deepEqual(
+    staged.map((item) => item.event.id),
+    ["a", "edge", "scalar", "disabled", "default", "a", "default"],
+  );
+  assert.deepEqual(staged[5]?.event.payload, { target, fields: ["title"] });
+  assert.deepEqual(staged[6]?.event.payload, { target: {}, fields: [] });
+});
+
 function makeMockStore(
   rule: AutomationRule,
   queuedRun: AutomationRun,
