@@ -18,7 +18,10 @@ const buildAdr = (ex: AdrEntity | undefined, i: Raw, tid: string | undefined, p:
   ex ? patchAdr(ex, body(i.data), p, now) : createAdr(i.data, tid, p, now);
 const identifierText = (value: unknown): string | undefined =>
   typeof value === "string" && value.trim() ? value : undefined;
-async function allIdentifiers(rt: EntityRuntime, ctx: Parameters<OperationSpec["handler"]>[1]): Promise<unknown[]> {
+async function allIdentifiers(
+  rt: EntityRuntime,
+  ctx: Parameters<OperationSpec["handler"]>[1],
+): Promise<(string | undefined)[]> {
   const { snapshot } = await loadSnapshot<AdrEntity>(rt, ctx, "adr", true);
   return [...snapshot.entities.values()].map((a) => a.identifier);
 }

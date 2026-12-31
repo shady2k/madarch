@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
-import { entityExtensions, type IdPrefixOverrides } from "../packages/entity-runtime/src/index.ts";
+import { entityExtensions, nextIdentifier, type IdPrefixOverrides } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityDefect, entityDefect } from "../plugins/entity/defect/src/index.ts";
@@ -74,6 +74,11 @@ async function create(env: Env, fields: Readonly<Record<string, unknown>>, reque
   assert.equal(res.outcome, "committed");
   return res.value.entity;
 }
+
+void it("allocates the next identifier from matching safe counters", () => {
+  assert.equal(nextIdentifier("ADR", [undefined, "TASK-999", "ADR-007", "ADR-1x", "ADR-9007199254740992"]), "ADR-008");
+  assert.equal(nextIdentifier("ADR", []), "ADR-001");
+});
 
 void it("generates sequential reference identifiers and respects explicit values", async () => {
   const env = await boot();
