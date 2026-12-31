@@ -1,5 +1,5 @@
 import { typesSchema } from "./graph-operations.operation-schemas.ts";
-import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
+import type { EntityDependencies, OperationContext, OperationSpec } from "@madarch/contract-operations";
 
 type Input = { type?: string; query?: string };
 type Requirement = { target: string | readonly string[]; count: number; targetOwnerRelation?: string };
@@ -8,7 +8,7 @@ type Schema = {
   menu?: string;
   idPrefix?: string;
   keyEdge?: { target: string; relationType: string; optional?: boolean; requiredForFill?: boolean };
-  dag?: unknown;
+  dag?: EntityDependencies;
   directedRelations?: {
     outgoing: readonly { from: string; to: string }[];
     inverse: readonly { from: string; to: string }[];
@@ -83,6 +83,16 @@ function unavailable(context: OperationContext) {
   };
 }
 
+function visibleRelationIds(
+  rules: NonNullable<Schema["relations"]>,
+  direction: "in" | "out",
+  allowed: ReadonlySet<string>,
+) {
+  return (rules[direction] ?? []).filter(
+    (id) => relationTargets({ relations: rules }, id, direction, allowed)?.length !== 0,
+  );
+}
+
 function scopedRelations(rules: NonNullable<Schema["relations"]>, allowed: ReadonlySet<string>) {
   const targets = (types: readonly string[]) => types.filter((type) => allowed.has(type));
   const endpoints = Object.entries(rules.endpoints ?? {}).flatMap(([id, [from, to]]) => {
@@ -95,6 +105,8 @@ function scopedRelations(rules: NonNullable<Schema["relations"]>, allowed: Reado
     return visible.length ? [[id, { ...rule, target: visible }] as const] : [];
   });
   return {
+    in: visibleRelationIds(rules, "in", allowed),
+    out: visibleRelationIds(rules, "out", allowed),
     managed: rules.managed ?? [],
     keyOnly: rules.keyOnly ?? [],
     exact: rules.exact?.filter(({ to }) => allowed.has(to)) ?? [],
@@ -113,7 +125,15 @@ function detail(type: string, schema: Schema, allowed: ReadonlySet<string>) {
       inverse: schema.directedRelations.inverse.filter(visibleEdge),
     };
   }
-  delete fields.dag;
+  if (schema.dag) {
+    fields.dag = {
+      ...schema.dag,
+      dependencies: schema.dag.dependencies.flatMap((dependency) => {
+        const targets = dependency.targets.filter((target) => allowed.has(target));
+        return targets.length ? [{ ...dependency, targets }] : [];
+      }),
+    };
+  }
   if (fields.keyEdge && !allowed.has(fields.keyEdge.target)) delete fields.keyEdge;
   return {
     type,

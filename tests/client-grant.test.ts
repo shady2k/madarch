@@ -425,6 +425,8 @@ function assertScopedTypeDetails(detail: { schema: unknown }) {
     title: "Example task",
     idPrefix: "WK",
     relations: {
+      in: ["reference"],
+      out: ["reference"],
       managed: [],
       keyOnly: [],
       exact: [],
@@ -432,6 +434,7 @@ function assertScopedTypeDetails(detail: { schema: unknown }) {
       required: { reference: { target: ["task"], count: 2 } },
     },
     fields: ["title"],
+    dag: { dependencies: [{ relationType: "reference", targets: ["task"], requiredForFillOnly: false }] },
     directedRelations: {
       outgoing: [{ from: "task", relation: "reference", to: "task" }],
       inverse: [{ from: "task", relation: "reference", to: "task" }],

@@ -84,8 +84,11 @@ const invOpt = (s: RunState, op: string, i: Row) =>
   });
 export async function loadSchema(s: RunState, pfx: string): Promise<Meta | undefined> {
   if (s.schemas.has(pfx)) return s.schemas.get(pfx);
-  const raw = await invOpt(s, `${pfx}.schema`, {});
-  return raw === undefined ? undefined : (s.schemas.set(pfx, isRec(raw) ? (raw as Meta) : {}), s.schemas.get(pfx));
+  const raw = await invOpt(s, "graph.types", { type: pfx });
+  if (!isRec(raw) || !isRec(raw.schema)) return undefined;
+  const schema = raw.schema as Meta;
+  s.schemas.set(pfx, schema);
+  return schema;
 }
 const readPfx = (s: RunState, k?: string, w?: Row) =>
   k && w && s.catalog.readable.has(s.catalog.writable.get(k) ?? "") ? s.catalog.writable.get(k) : undefined;
