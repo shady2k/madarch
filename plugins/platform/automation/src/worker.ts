@@ -104,7 +104,7 @@ async function executeClaim(
     if ((await store.getRun(workspaceId, runId, signal))?.cancelRequested) return "cancelled";
     const input = inputFor(rule, job);
     return execute(
-      { ...rule, input },
+      { ...rule, ...(input === undefined ? {} : { input }) },
       run,
       signal,
       async (event) => {
