@@ -8,10 +8,6 @@ apps/madarch/src/automation-trigger.ts	strict-typing/unknown	c703f7f57275e80bd0d
 apps/madarch/src/automation.ts	strict-typing/string-operation-filter	6f02f2cec1b6f6f6d05816b9
 apps/madarch/src/automation.ts	strict-typing/string-operation-filter	a85422508ad22c77a46ef9a2
 apps/madarch/src/automation.ts	strict-typing/string-operation-filter	b7575ba33e9521681db71f7d
-apps/madarch/src/automation.ts	strict-typing/unknown	265a56cf86553e3d2c7db92e
-apps/madarch/src/automation.ts	strict-typing/unknown	a9168972526280ccbd6593e9
-apps/madarch/src/automation.ts	strict-typing/unknown	a9168972526280ccbd6593e9
-apps/madarch/src/automation.ts	strict-typing/unknown	a9168972526280ccbd6593e9
 apps/madarch/src/catalog-dependencies.ts	strict-typing/string-operation-filter	35a23dc1039a4d40faae82dc
 apps/madarch/src/catalog-dependencies.ts	strict-typing/string-operation-filter	9429464043594ffcbcb81f92
 apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf

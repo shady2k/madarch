@@ -3,7 +3,6 @@ import { storageGrant } from "@madarch/plugin-postgres";
 import { platformEvents, queue } from "@madarch/contract-queue";
 import { eventLog, eventLogAppended } from "@madarch/contract-event-log";
 import { createEvents } from "@madarch/plugin-events";
-import type { ServiceToken } from "@madarch/plugin-api";
 import {
   automationRuntime,
   automationStore,
@@ -108,8 +107,12 @@ async function recordUsage(
   if (usage) await report({ at: new Date().toISOString(), kind: "usage", value: usage });
 }
 
-function fillValue(result: unknown): object | undefined {
-  if (!result || typeof result !== "object" || !("value" in result)) return undefined;
+function operationResult(raw: Awaited<ReturnType<ScopedOperations["invoke"]>>): object | undefined {
+  return raw !== null && typeof raw === "object" ? raw : undefined;
+}
+
+function fillValue(result: object | undefined): object | undefined {
+  if (!result || !("value" in result)) return undefined;
   const { value } = result;
   return value && typeof value === "object" ? value : undefined;
 }
@@ -124,7 +127,7 @@ function fillCounts(fill: object | undefined) {
 
 async function summarizeFill(
   status: ReturnType<typeof statusOf>,
-  result: unknown,
+  result: object | undefined,
   report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
 ) {
   const fill = fillValue(result);
@@ -148,13 +151,14 @@ export async function invokeRule(
 ) {
   const revoked = new AbortController();
   const tracking = rule.operation === "fill.run" ? fillProgress : undefined;
-  let result: unknown;
+  let result: object | undefined;
   if (tracking)
     tracking.set(authority.runId, (ev) => report({ at: new Date().toISOString(), kind: "progress", value: ev }));
   try {
-    result = await scoped.invoke(authority, rule.permissions, rule.operation, rule.input, signal, () => {
+    const raw = await scoped.invoke(authority, rule.permissions, rule.operation, rule.input, signal, () => {
       revoked.abort();
     });
+    result = operationResult(raw);
   } catch (error) {
     tracking?.delete(authority.runId);
     return failureOutcome(error, revoked.signal.aborted, signal.aborted, {
@@ -217,7 +221,7 @@ export function automationWiring(
   fillProgress?: Map<string, (event: FillPlanEvent) => Promise<void>>,
   translationLanguages?: Parameters<typeof createQueuedAutomation>[4],
 ) {
-  if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as ServiceToken<unknown>[] };
+  if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] };
   const pgStorage = createPostgresAutomationStorage(Boolean(live));
   const eventAvailable = eventCatalog
     ? (topic: string, workspaceId?: string) =>
