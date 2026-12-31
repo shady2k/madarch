@@ -1,3 +1,4 @@
+import type { FillPlanEvent } from "@madarch/contract-fill";
 import { storageGrant } from "@madarch/plugin-postgres";
 import { platformEvents, queue } from "@madarch/contract-queue";
 import { eventLog, eventLogAppended } from "@madarch/contract-event-log";
@@ -82,7 +83,7 @@ export function buildRunAuthority(
 function executeWith(
   entityPrefixes: readonly string[],
   fillSource?: FillSourceContract,
-  fillProgress?: Map<string, (event: unknown) => Promise<void>>,
+  fillProgress?: Map<string, (event: FillPlanEvent) => Promise<void>>,
 ): Parameters<typeof createQueuedAutomation>[0] {
   return async (rule, run, signal, report, scoped) => {
     const authority = buildRunAuthority(rule, run, entityPrefixes);
@@ -129,7 +130,7 @@ export async function invokeRule(
   signal: AbortSignal,
   report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
   fillSource?: FillSourceContract,
-  fillProgress?: Map<string, (event: unknown) => Promise<void>>,
+  fillProgress?: Map<string, (event: FillPlanEvent) => Promise<void>>,
 ) {
   const revoked = new AbortController();
   const tracking = rule.operation === "fill.run" ? fillProgress : undefined;
@@ -199,7 +200,7 @@ export function automationWiring(
   eventCatalog?: (workspaceId?: string) => readonly { readonly topic: string; readonly triggerable: boolean }[],
   fillSource?: FillSourceContract,
   live?: Parameters<typeof createEvents>[0],
-  fillProgress?: Map<string, (event: unknown) => Promise<void>>,
+  fillProgress?: Map<string, (event: FillPlanEvent) => Promise<void>>,
   translationLanguages?: Parameters<typeof createQueuedAutomation>[4],
 ) {
   if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as ServiceToken<unknown>[] };
