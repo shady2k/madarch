@@ -1,4 +1,4 @@
-import { graphOperation } from "@madarch/contract-graph/operations";
+import { graphOperation, type SearchInput } from "@madarch/contract-graph/operations";
 import { analyzeImpact, type ImpactInput } from "./impact.ts";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import type { GraphObservation, GraphSearch, GraphSearchPage, Page, Query, Scope } from "@madarch/contract-graph";
@@ -29,18 +29,6 @@ export type Lookup = {
   readonly direction?: "in" | "out" | "both";
 };
 type Load = (context: OperationContext, lookup?: Lookup) => Promise<Access>;
-type SearchInput = {
-  offset?: number;
-  sort?: { field: string; direction: "asc" | "desc" };
-  relations?: readonly unknown[];
-  filter?: unknown;
-  query?: string;
-  path?: string;
-  type?: string;
-  fields?: Readonly<Record<string, string | number | boolean | null>>;
-  cursor?: string;
-  limit?: number;
-};
 type ShowInput = {
   id: string;
   include: ("fields" | "edges" | "backlinks" | "evidence")[];
@@ -51,13 +39,13 @@ type ShowInput = {
 type TextInput = { id: string; field?: string; lineStart: number; lineEnd?: number; columnStart?: number };
 type ReadMeta = Pick<OperationSpec, "name" | "description"> & {
   readonly locales: NonNullable<OperationSpec["locales"]>;
-  readonly parameters: Readonly<Record<string, unknown>>;
+  readonly parameters: OperationSpec["inputSchema"];
 };
 const define = (
   name: string,
   description: string,
   locales: NonNullable<OperationSpec["locales"]>,
-  parameters: Readonly<Record<string, unknown>>,
+  parameters: ReadMeta["parameters"],
 ): ReadMeta => Object.freeze({ name, description, locales, parameters });
 const READS = Object.freeze({
   schema: define(
@@ -138,10 +126,12 @@ function matches(snapshot: Snapshot, input: SearchInput) {
 }
 const compareId = (a: string, b: string): number => (a < b ? -1 : Number(a !== b));
 
+type CursorFilter = ReturnType<typeof searchFilter> | readonly (string | boolean | readonly string[])[];
+
 function continuation(
   access: Omit<Access, "snapshot">,
   cursor: string | undefined,
-  filter: unknown,
+  filter: CursorFilter,
   cursors: CursorStore,
 ) {
   const token = cursors.resolve(cursor === undefined ? {} : { cursor }, access.scope).cursor;
@@ -258,9 +248,9 @@ function searchOperation(load: Load, cursors: CursorStore, source?: ReadSource):
 
 function paginate(
   access: Access,
-  found: { id: unknown }[],
+  found: Pick<Entry["fields"], "id">[],
   cursor: string | undefined,
-  filter: unknown,
+  filter: CursorFilter,
   limit: number,
   cursors: CursorStore,
 ) {

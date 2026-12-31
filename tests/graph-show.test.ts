@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readText, showNode } from "../packages/graph-query/src/inspect.ts";
+import { neighborEdges } from "../packages/graph-query/src/navigation.ts";
 import { snapshotOf } from "../packages/graph-query/src/snapshot.ts";
 
 const text = "export const handler = () => true;\n".repeat(1800);
@@ -106,4 +107,20 @@ void test("an inbound traversal retains the root and endpoints of the returned e
       },
     ],
   });
+});
+
+void test("graph.neighbors combines node and relation filters; empty filters match all", () => {
+  const snapshot = snapshotOf([root, ...references(3)]);
+  const selected = (relationTypes: string[], nodeTypes: string[]) =>
+    neighborEdges(snapshot, { id: "file", direction: "out", relationTypes, nodeTypes });
+  assert.deepEqual(
+    selected([], [])?.map(({ id }) => id),
+    ["ref-symbol-0", "ref-symbol-1", "ref-symbol-2"],
+  );
+  assert.deepEqual(
+    selected(["contains"], ["symbol"])?.map(({ id }) => id),
+    ["ref-symbol-0", "ref-symbol-1", "ref-symbol-2"],
+  );
+  assert.deepEqual(selected(["other"], ["symbol"]), []);
+  assert.deepEqual(selected(["contains"], ["file"]), []);
 });

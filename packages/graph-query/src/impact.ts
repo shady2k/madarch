@@ -44,7 +44,7 @@ function adjacency(snapshot: Snapshot, input: ImpactInput) {
   return edges;
 }
 
-function traverse(start: string, target: unknown, edges: Map<string, Step[]>, maxDepth: number) {
+function traverse(start: string, target: string | undefined, edges: Map<string, Step[]>, maxDepth: number) {
   const reached = new Map([[start, { depth: 0, path: [] as Step[] }]]);
   for (const [id, { depth, path }] of reached) {
     if (id === target) break;
