@@ -27,7 +27,7 @@ import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Automations from "../plugins/page/automations/src/browser.tsx";
 import { startWorker } from "../plugins/platform/automation/src/worker.ts";
 import { RUN } from "../plugins/platform/automation/src/triggers.ts";
-import { failureOutcome, failureStatus } from "../apps/madarch/src/automation-trigger.ts";
+import { failureOutcome, failureStatus, statusOf } from "../apps/madarch/src/automation-trigger.ts";
 import { invokeRule } from "../apps/madarch/src/automation.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -373,6 +373,19 @@ void test("invokeRule preserves completed outcome when usage progress write fail
     () => Promise.reject(new Error("PG write failed")),
   );
   assert.equal(result, "completed");
+});
+
+void test("automation receipt preserves settlement and stop precedence", () => {
+  assert.equal(statusOf({ outcome: "unknown" }, true, true), "unknown");
+  assert.equal(statusOf({ outcome: "rolled_back" }, false, false), "failed");
+  assert.equal(statusOf({ outcome: "rolled_back" }, true, true), "revoked");
+  for (const status of ["failed", "partial", "cancelled", "skipped"]) {
+    assert.equal(statusOf({ outcome: "committed", value: { status } }, false, false), status);
+  }
+  assert.equal(statusOf({ outcome: "committed", value: { status: "partial" } }, false, true), "cancelled");
+  assert.equal(statusOf({ outcome: "committed", value: null }, false, false), "completed");
+  assert.equal(statusOf({ outcome: "committed", value: { status: 42 } }, false, false), "completed");
+  assert.equal(statusOf(null, false, false), "completed");
 });
 
 void test("failureOutcome returns failed with error reason instead of unknown", () => {

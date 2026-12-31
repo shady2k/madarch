@@ -116,8 +116,13 @@ export function createTranslationTrigger(host: Host, entityPrefixes: readonly st
   };
 }
 
-function committedStatus(value?: { status?: unknown }): Status {
-  const status = value?.status;
+function reportedStatus(receipt: object) {
+  const value = "value" in receipt ? receipt.value : undefined;
+  return value && typeof value === "object" && "status" in value ? value.status : undefined;
+}
+
+function committedStatus(receipt: object): Status {
+  const status = reportedStatus(receipt);
   return status === "failed" || status === "partial" || status === "cancelled" || status === "skipped"
     ? status
     : "completed";
@@ -126,11 +131,12 @@ function committedStatus(value?: { status?: unknown }): Status {
 const stopStatus = (revoked: boolean, aborted: boolean) => (revoked ? "revoked" : aborted ? "cancelled" : undefined);
 export function statusOf(result: unknown, revoked: boolean, aborted: boolean): Status {
   const stopped = stopStatus(revoked, aborted);
-  const receipt = result as { outcome?: unknown; value?: { status?: unknown } } | null | undefined;
-  if (receipt?.outcome === "unknown") return "unknown";
+  const receipt = result !== null && typeof result === "object" ? result : {};
+  const outcome = "outcome" in receipt ? receipt.outcome : undefined;
+  if (outcome === "unknown") return "unknown";
   if (stopped) return stopped;
-  if (receipt?.outcome === "committed") return committedStatus(receipt.value);
-  return receipt?.outcome === "rolled_back" ? "failed" : "completed";
+  if (outcome === "committed") return committedStatus(receipt);
+  return outcome === "rolled_back" ? "failed" : "completed";
 }
 export function failureStatus(error: unknown, revoked: boolean, aborted: boolean): Status {
   if (revoked) return "revoked";
