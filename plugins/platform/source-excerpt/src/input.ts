@@ -4,7 +4,7 @@ export function excerptInput(input: unknown) {
   if (typeof path !== "string" || !validExcerptPath(path)) throw new Error("Invalid path");
   if (typeof commitSha !== "string" || !/^[0-9a-f]{7,40}$/i.test(commitSha)) throw new Error("Invalid commitSha");
   if (typeof statementId !== "string" || typeof sourceId !== "string") throw new Error("Invalid evidence reference");
-  const selected = excerptLines(lines, lineStart, lineEnd);
+  const selected = lines === undefined ? excerptLines(lineStart, lineEnd) : sparse(lines);
   return { path, commitSha: commitSha.toLowerCase(), statementId, sourceId, lines: selected };
 }
 function excerptRecord(input: unknown): Record<string, unknown> {
@@ -20,10 +20,12 @@ export function validExcerptPath(path: string): boolean {
 }
 const lineNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-function excerptLines(lines: unknown, start: unknown, end: unknown) {
-  if (lines !== undefined) return sparse(lines);
+function excerptLines(start: unknown, end: unknown) {
   if (start === undefined && end === undefined) return undefined;
-  const range = sourceLineRange(start ?? 1, end ?? start);
+  const first = start ?? 1;
+  const last = end ?? start;
+  if (typeof first !== "number" || typeof last !== "number") throw new Error("Invalid line range");
+  const range = sourceLineRange(first, last);
   if (!range) throw new Error("Invalid line range");
   return range;
 }
