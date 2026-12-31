@@ -229,8 +229,7 @@ test("lists tools and calls scoped operations through MCP", async () => {
   expect(listed.status).toBe(200);
   const payload = (await listed.json()) as Result;
   const tools = payload.result?.tools?.map(({ name }) => name) ?? [];
-  expect(tools).toContain("operations.list");
-  expect(tools).toContain("operations.invoke");
+  expect(tools).toEqual([]);
   const visible = await rpc("tools/call", {
     name: "operations.list",
     arguments: { prefix: "task.", mode: "read", limit: 1 },
@@ -358,8 +357,8 @@ test("MCP advertises registry parameters and paginates permitted matching operat
     invoke: () => Promise.resolve(null),
   };
   const { tools } = await listTools(ops);
-  expect(tools.find(({ name }) => name === "graph.text")).toEqual({
-    name: "graph.text",
+  expect(tools.find(({ name }) => name === "madarch_text")).toEqual({
+    name: "madarch_text",
     description: "Read indexed text",
     inputSchema: textSchema,
   });

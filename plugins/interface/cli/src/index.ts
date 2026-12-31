@@ -15,8 +15,7 @@ import { addGraphCommands, formatGraph } from "./graph.ts";
 import type { CliObservability, CliResult, CliRuntime, ParseSink } from "./types.ts";
 import { agentGuide } from "./guide.ts";
 const CLEANUP_FAILURE_METRIC = "activation.cleanup_failure";
-const HELP_FOOTER =
-  "Workflow: list -> describe -> invoke (invoke accepts JSON)\nExample: madarch invoke graph.schema '{}'";
+const HELP_FOOTER = "\nExample: madarch types --query FR --json";
 const SAFE_ERRORS = new Set([
   "Operations service unavailable",
   "Cannot reach the madarch server",
@@ -103,7 +102,7 @@ function addConnectCommands(program: Command, rt: CliRuntime, sink: ParseSink, u
 }
 function addListCommand(program: Command, ops: () => ReturnType<typeof target>, sink: ParseSink) {
   program
-    .command("list")
+    .command("list", { hidden: true })
     .description("List permitted operations (default 50, maximum 100 per page)")
     .option("--query <text>", "Search names and descriptions")
     .option("--prefix <prefix>", "Match the start of the operation name")
@@ -113,6 +112,39 @@ function addListCommand(program: Command, ops: () => ReturnType<typeof target>, 
     .option("--cursor <cursor>", "Continue with the previous page cursor and the same filters")
     .action(async (input: Record<string, unknown>) => {
       sink.result = ok(await listOperations(ops(), input));
+    });
+}
+function addOperationCommands(
+  program: Command,
+  ops: () => ReturnType<typeof target>,
+  sink: ParseSink,
+  locale: CliRuntime["locale"],
+  signal?: AbortSignal,
+) {
+  const add = actions(program, (result) => {
+    sink.result = result;
+  });
+  addListCommand(program, ops, sink);
+  add(
+    "describe <operation>",
+    "Show operation metadata",
+    async (name = "") => {
+      const info = await ops().describe(name);
+      return info ? ok(info) : fail("Operation not found");
+    },
+    true,
+  );
+  add(
+    "invoke <operation> [json]",
+    "Invoke an operation with JSON",
+    (name = "", raw = "{}") => handleInvoke(name, raw, ops(), signal, locale),
+    true,
+  );
+  program
+    .command("agent-guide", { hidden: true })
+    .description("Print the graph reading guide")
+    .action(() => {
+      sink.result = textOk(agentGuide);
     });
 }
 function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?: AbortSignal) {
@@ -126,14 +158,7 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
     const remote = rt.client?.(url());
     return remote ? ok(await remote.health()) : handleStatus(rt);
   });
-  addListCommand(program, ops, sink);
-  add("describe <operation>", "Show operation metadata", async (name = "") => {
-    const info = await ops().describe(name);
-    return info ? ok(info) : fail("Operation not found");
-  });
-  add("invoke <operation> [json]", "Invoke an operation with JSON", (name = "", raw = "{}") =>
-    handleInvoke(name, raw, ops(), signal, rt.locale),
-  );
+  addOperationCommands(program, ops, sink, rt.locale, signal);
   addConnectCommands(program, rt, sink, url);
   if (rt.mcp) {
     add("mcp", "Serve newline-delimited MCP over stdio", async () => {
@@ -145,12 +170,6 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
     const result = await ops().invoke(name, input, signal);
     sink.result = json ? ok(result) : textOk(formatGraph(result, name));
   });
-  program
-    .command("agent-guide")
-    .description("Print the graph reading guide")
-    .action(() => {
-      sink.result = textOk(agentGuide);
-    });
 }
 const commanderResult = (error: CommanderError, sink: ParseSink) =>
   error.exitCode ? fail((sink.err.trim() || error.message).replace(/^error:\s*/i, "")) : textOk(sink.out.trimEnd());
@@ -169,6 +188,7 @@ export async function runCli(args: readonly string[], runtime: CliRuntime, signa
   const program = configureIo(
     new Command()
       .name("madarch")
+      .helpCommand(false)
       .description("Call operations on a running madarch server")
       .addHelpText("after", HELP_FOOTER),
     sink,
