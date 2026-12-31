@@ -2,8 +2,14 @@
   "about": "О типе: {{name}}",
   "empty": "Нет плагинов для отображения.",
   "search": "Поиск типов",
-  "select-all": "Выбрать все",
-  "clear-selection": "Снять выбор",
+  "select-all": "Выбрать видимые",
+  "clear-selection": "Снять выбор с видимых",
   "selected-count": "Выбрано {{selected}} из {{total}}",
-  "no-match": "Подходящих типов нет."
+  "no-match": "Подходящих типов нет.",
+  "areas": "Области",
+  "all-areas": "Все области",
+  "type": "Тип",
+  "description": "Описание",
+  "records": "Записей",
+  "selection": "Выбор"
 }

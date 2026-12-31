@@ -17,6 +17,16 @@
         "name": "ui.text",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Текст",
+        "description": "Компонент интерфейса «Текст»."
+      },
+      "en": {
+        "title": "Text",
+        "description": "Interface component for text."
+      }
+    }
   }
 }

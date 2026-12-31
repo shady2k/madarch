@@ -1,25 +1,30 @@
-import { createElement, type ReactElement } from "react";
+import { createElement, type ReactElement, type ReactNode } from "react";
 import {
   type UiButtonProps,
   type UiComponentContext,
+  type UiDropdownMenuProps,
   type UiIconProps,
   type UiInputProps,
   type UiReactComponentProps,
+  type UiTabsProps,
   type UiViewToolsProps,
   type UiViewToolPanel,
+  type ViewDisplayMode,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-const buildCommands = (): readonly {
+interface ToolCommand {
   readonly id: UiViewToolPanel;
   readonly icon: string;
   readonly label: string;
-}[] => [
+}
+
+const buildCommands = (includeView: boolean, display?: ViewDisplayMode): readonly ToolCommand[] => [
   { id: "filters", icon: "filter", label: t("filters") },
   { id: "sort", icon: "arrow-up-down", label: t("sort") },
   { id: "group", icon: "layers", label: t("group") },
-  { id: "columns", icon: "columns-3", label: t("columns") },
-  { id: "view", icon: "layout-grid", label: t("view") },
+  { id: "columns", icon: "columns-3", label: t(display === "board" ? "card-fields" : "columns") },
+  ...(includeView ? [{ id: "view" as const, icon: "layout-grid", label: t("view") }] : []),
 ];
 
 const isCommandActive = (raw: UiViewToolsProps, id: UiViewToolPanel): boolean =>
@@ -28,18 +33,45 @@ const isCommandActive = (raw: UiViewToolsProps, id: UiViewToolPanel): boolean =>
   (id === "sort" && raw.hasSort === true) ||
   (id === "group" && raw.hasGroup === true);
 
-function ToolButtons({
+function DisplaySwitcher({
   context,
   raw,
 }: {
   readonly context: UiComponentContext;
   readonly raw: UiViewToolsProps;
+}): ReactElement | null {
+  const onDisplayChange = raw.onDisplayChange;
+  if (!onDisplayChange) return null;
+  const active: ViewDisplayMode = raw.display === "board" ? "board" : "table";
+  const items = [
+    { id: "board", label: t("display-board"), active: active === "board" },
+    { id: "table", label: t("display-list"), active: active === "table" },
+  ];
+  const onSelect = (id: string) => {
+    onDisplayChange(id === "board" ? "board" : "table");
+  };
+  const Tabs = context.component<UiTabsProps>("ui.tabs");
+  return (
+    <div className="shrink-0" data-testid="view-display-switcher">
+      <Tabs items={items} activeId={active} label={t("display")} className="border-b-0" onSelect={onSelect} />
+    </div>
+  );
+}
+
+function ToolButtons({
+  context,
+  raw,
+  commands,
+}: {
+  readonly context: UiComponentContext;
+  readonly raw: UiViewToolsProps;
+  readonly commands: readonly ToolCommand[];
 }): ReactElement {
   const Button = context.component<UiButtonProps>("ui.button");
   const Icon = context.component<UiIconProps>("ui.icon");
   return (
-    <div className="flex max-w-full flex-wrap items-center gap-1.5">
-      {buildCommands().map((cmd) => (
+    <div className="hidden max-w-full flex-wrap items-center gap-1.5 md:flex">
+      {commands.map((cmd) => (
         <Button
           key={cmd.id}
           type="button"
@@ -59,31 +91,99 @@ function ToolButtons({
   );
 }
 
-export default function ViewToolsComponent({ context, props }: UiReactComponentProps<UiViewToolsProps>): ReactElement {
-  const raw = (props ?? context.props) as UiViewToolsProps;
-  const Input = context.component<UiInputProps>("ui.input");
-  return createElement(
-    "div",
-    {
-      className: "ui-view-tools flex min-w-0 flex-wrap items-center justify-between gap-2",
-      "data-testid": "view-tools",
-    },
-    <div className="flex min-w-0 basis-full items-center sm:flex-1 sm:basis-[240px] gap-2">
+const configureItems = (raw: UiViewToolsProps, commands: readonly ToolCommand[]) =>
+  commands.map((cmd) => ({
+    id: cmd.id,
+    label: cmd.label,
+    icon: cmd.icon,
+    ...(isCommandActive(raw, cmd.id) ? { checked: true } : {}),
+  }));
+
+function MobileConfigureMenu(p: {
+  readonly context: UiComponentContext;
+  readonly raw: UiViewToolsProps;
+  readonly commands: readonly ToolCommand[];
+}): ReactElement {
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  const trigger = (
+    <Button
+      type="button"
+      variant={p.raw.activePanel ? "default" : "outline"}
+      size="sm"
+      className="shrink-0 whitespace-nowrap"
+      data-testid="view-tool-configure"
+    >
+      {t("configure")}
+    </Button>
+  );
+  if (!p.context.hasReactComponent?.("ui.dropdown-menu")) return <div className="shrink-0 md:hidden">{trigger}</div>;
+  const DropdownMenu = p.context.component<UiDropdownMenuProps>("ui.dropdown-menu");
+  return (
+    <div className="shrink-0 md:hidden">
+      <DropdownMenu
+        label={t("configure")}
+        align="end"
+        items={configureItems(p.raw, p.commands)}
+        trigger={trigger}
+        onSelect={(id) => {
+          p.raw.onTogglePanel(id as UiViewToolPanel);
+        }}
+      />
+    </div>
+  );
+}
+
+function SearchAndCount(p: {
+  readonly context: UiComponentContext;
+  readonly raw: UiViewToolsProps;
+  readonly commands: readonly ToolCommand[];
+}): ReactElement {
+  const Input = p.context.component<UiInputProps>("ui.input");
+  const searchPlaceholder = p.raw.searchPlaceholder ?? t("search-placeholder");
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-2">
       <Input
         type="search"
-        aria-label={t("search-placeholder")}
-        placeholder={t("search-placeholder")}
-        value={raw.search}
-        className="w-full min-w-0 max-w-[320px]"
+        aria-label={searchPlaceholder}
+        placeholder={searchPlaceholder}
+        value={p.raw.search}
+        className="w-full min-w-0 flex-1"
         data-testid="view-search-input"
         onChange={(e) => {
-          raw.onSearch(e.target.value);
+          p.raw.onSearch(e.target.value);
         }}
       />
       <span className="shrink-0 whitespace-nowrap text-meta text-muted" data-testid="view-count">
-        {t("count", { shown: raw.shownCount, total: raw.totalCount })}
+        {p.raw.shownCount === p.raw.totalCount
+          ? t("total", { count: p.raw.totalCount })
+          : t("count", { shown: p.raw.shownCount, total: p.raw.totalCount })}
       </span>
-    </div>,
-    <ToolButtons context={context} raw={raw} />,
+      <MobileConfigureMenu context={p.context} raw={p.raw} commands={p.commands} />
+    </div>
+  );
+}
+
+export default function ViewToolsComponent({ context, props }: UiReactComponentProps<UiViewToolsProps>): ReactElement {
+  const raw = (props ?? context.props) as UiViewToolsProps;
+  const commands = buildCommands(!raw.onDisplayChange, raw.display);
+  const actions = raw.actions ? (
+    <div className="flex shrink-0 items-center gap-1.5 [&_button]:whitespace-nowrap">{raw.actions as ReactNode}</div>
+  ) : null;
+  const leading = raw.onDisplayChange || actions;
+  return createElement(
+    "div",
+    {
+      className: "ui-view-tools flex min-w-0 flex-wrap items-center justify-between gap-2 md:flex-nowrap",
+      "data-testid": "view-tools",
+    },
+    leading ? (
+      <div className="flex w-full min-w-0 items-center justify-between gap-2 md:w-auto md:justify-start">
+        <DisplaySwitcher context={context} raw={raw} />
+        {actions ? <div className="md:hidden">{actions}</div> : null}
+      </div>
+    ) : null,
+    <SearchAndCount context={context} raw={raw} commands={commands} />,
+    <ToolButtons context={context} raw={raw} commands={commands} />,
+    actions ? <div className="hidden shrink-0 md:block">{actions}</div> : null,
   );
 }

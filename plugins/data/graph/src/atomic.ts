@@ -1,0 +1,211 @@
+import { universalReceiptPrefix } from "./receipt-keys.ts";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { Graph, GraphStorage, GraphTransaction, Scope, WriteGap } from "@madarch/contract-graph";
+import { validateEvidence, validateReferences, type NodeWritePolicy } from "./evidence.ts";
+
+type Unit = {
+  scope: Scope;
+  tx: GraphTransaction;
+  statements: Map<string, Scope>;
+  groundable: Map<string, Scope>;
+  active: boolean;
+};
+type CurrentUnit = (scope: Scope) => Unit | undefined;
+
+class DryRun extends Error {}
+class UnconfirmedStatement extends Error {
+  constructor(readonly gaps: readonly WriteGap[]) {
+    super("Statement has no verified source");
+  }
+}
+const rejected = (cause: unknown) =>
+  Object.assign(new Error("Atomic graph operation rejected", { cause }), {
+    outcome: "rolled_back",
+  });
+
+function currentUnit(current: AsyncLocalStorage<Unit>, scope: Scope) {
+  const unit = current.getStore();
+  if (!unit) return undefined;
+  const owner = unit.scope;
+  if (
+    !unit.active ||
+    owner.graphId !== scope.graphId ||
+    owner.subject !== scope.subject ||
+    owner.revision !== scope.revision
+  )
+    throw new Error("Invalid atomic graph scope");
+  return unit;
+}
+
+async function checkStatements(unit: Unit, policy?: NodeWritePolicy) {
+  for (const [id, writer] of unit.statements) {
+    const rows = await unit.tx.getByIds([id]);
+    const gaps = await validateEvidence(unit.tx, writer, rows, false, policy);
+    if (gaps.length) throw new UnconfirmedStatement(gaps);
+  }
+  for (const [id, writer] of unit.groundable) {
+    const rows = await unit.tx.getByIds([id]);
+    const gaps = await validateReferences(unit.tx, rows, policy, writer, false);
+    if (gaps.length) throw new UnconfirmedStatement(gaps);
+  }
+}
+
+type AtomicOptions = NonNullable<Parameters<NonNullable<Graph["atomic"]>>[3]>;
+function batchReceipt(scope: Scope, options: AtomicOptions | undefined) {
+  if (!options || options.dryRun) return;
+  const key = `${universalReceiptPrefix}${JSON.stringify([scope.subject, scope.audit?.actor.id ?? scope.subject, options.key])}`;
+  return { key, intent: options.intent };
+}
+function atomicRejection(error: Error) {
+  const evidence: unknown = error.cause;
+  if (evidence instanceof DryRun) return { outcome: "rolled_back", preview: true } as const;
+  if (evidence instanceof UnconfirmedStatement)
+    return { outcome: "rolled_back", reason: "unconfirmed_statement", gaps: evidence.gaps } as const;
+  return { outcome: "rolled_back" } as const;
+}
+async function processUnit(
+  unit: Unit,
+  current: AsyncLocalStorage<Unit>,
+  work: () => Promise<void>,
+  signal: AbortSignal,
+  policy?: NodeWritePolicy,
+) {
+  try {
+    await current.run(unit, work);
+    await checkStatements(unit, policy);
+    signal.throwIfAborted();
+  } finally {
+    unit.active = false;
+  }
+}
+const validScope = (scope: Scope) => [scope.graphId, scope.subject, scope.revision].every(Boolean);
+async function existingReceipt(tx: GraphTransaction, receipt: ReturnType<typeof batchReceipt>) {
+  if (!receipt) return;
+  const previous = await tx.receipt(receipt.key);
+  return previous === undefined ? undefined : previous === receipt.intent ? ("replay" as const) : ("conflict" as const);
+}
+function settleAtomic(outcome: Awaited<ReturnType<NonNullable<Graph["atomic"]>>>, existing?: "replay" | "conflict") {
+  if (outcome.outcome !== "committed") return outcome;
+  if (existing === "conflict") return { outcome: "rolled_back", idempotencyConflict: true } as const;
+  return existing === "replay" ? ({ outcome: "committed", replayed: true } as const) : outcome;
+}
+function createAtomic(
+  storage: GraphStorage,
+  current: AsyncLocalStorage<Unit>,
+  policy?: NodeWritePolicy,
+): NonNullable<Graph["atomic"]> {
+  return async (scope, signal, work, options) => {
+    if (!validScope(scope) || current.getStore()) throw new Error("Invalid atomic graph operation");
+    const receipt = batchReceipt(scope, options);
+    const execution: { existing?: "replay" | "conflict"; rejection?: Error } = {};
+    try {
+      const outcome = await storage.transaction(scope, signal, async (tx) => {
+        const existing = await existingReceipt(tx, receipt);
+        if (existing) {
+          execution.existing = existing;
+          return;
+        }
+        try {
+          const unit: Unit = { scope, tx, statements: new Map(), groundable: new Map(), active: true };
+          await processUnit(unit, current, work, signal, policy);
+          if (options?.dryRun) throw new DryRun();
+          if (receipt) await tx.record(receipt.key, receipt.intent);
+        } catch (cause) {
+          execution.rejection = rejected(cause);
+          throw execution.rejection;
+        }
+      });
+      return settleAtomic(outcome, execution.existing);
+    } catch (error) {
+      if (error instanceof Error && error === execution.rejection) return atomicRejection(error);
+      throw error;
+    }
+  };
+}
+
+const isGroundable = (value: Record<string, unknown>, policy?: NodeWritePolicy) =>
+  Boolean(policy?.(value)?.groundingBlocks?.length);
+
+function trackWrittenRow(unit: Unit, scope: Scope, row: { id: string; fact: unknown }, policy?: NodeWritePolicy) {
+  const fact = row.fact as { kind?: unknown; value?: Record<string, unknown> } | null;
+  if (fact?.kind !== "node" || !fact.value) return;
+  if (fact.value.entityType === "statement") unit.statements.set(row.id, scope);
+  else if (isGroundable(fact.value, policy)) unit.groundable.set(row.id, scope);
+}
+
+function transaction(
+  storage: GraphStorage,
+  getUnit: CurrentUnit,
+  policy?: NodeWritePolicy,
+): GraphStorage["transaction"] {
+  return async (scope, signal, work) => {
+    const unit = getUnit(scope);
+    if (!unit) return storage.transaction(scope, signal, work);
+    signal.throwIfAborted();
+    await work({
+      ...unit.tx,
+      async upsert(rows) {
+        await unit.tx.upsert(rows);
+        for (const row of rows) trackWrittenRow(unit, scope, row, policy);
+      },
+    });
+    return { outcome: "committed" };
+  };
+}
+
+function read(storage: GraphStorage, getUnit: CurrentUnit): GraphStorage["read"] {
+  return (scope, signal) => {
+    const unit = getUnit(scope);
+    if (!unit) return storage.read(scope, signal);
+    if (!unit.tx.read) throw new Error("Graph storage does not provide transactional reads");
+    signal.throwIfAborted();
+    return unit.tx.read();
+  };
+}
+
+function bindIndexedReads(storage: GraphStorage, wrapped: GraphStorage, getUnit: CurrentUnit) {
+  // Indexed reads use the transaction snapshot while a unit is open.
+  const nodes = storage.readNodes?.bind(storage);
+  if (nodes) {
+    wrapped.readNodes = (scope, type, signal, fields) => {
+      const unit = getUnit(scope);
+      if (!unit) return nodes(scope, type, signal, fields);
+      signal.throwIfAborted();
+      return (type === undefined ? undefined : unit.tx.readNodes?.(type, fields)) ?? wrapped.read(scope, signal);
+    };
+  }
+  const edges = storage.readEdges?.bind(storage);
+  if (edges) {
+    wrapped.readEdges = (scope, id, signal) => {
+      const unit = getUnit(scope);
+      if (!unit) return edges(scope, id, signal);
+      signal.throwIfAborted();
+      return unit.tx.readEdges?.(id) ?? wrapped.read(scope, signal);
+    };
+  }
+}
+
+export function atomicGraphStorage(storage: GraphStorage, policy?: NodeWritePolicy) {
+  const current = new AsyncLocalStorage<Unit>();
+  const getUnit = (scope: Scope) => currentUnit(current, scope);
+  const readRows = read(storage, getUnit);
+  const wrapped: GraphStorage = {
+    ...storage,
+    transaction: transaction(storage, getUnit, policy),
+    read: readRows,
+    getByIds(scope, ids, signal) {
+      const unit = getUnit(scope);
+      if (unit) return unit.tx.getByIds(ids);
+      return (
+        storage.getByIds?.(scope, ids, signal) ??
+        storage.read(scope, signal).then((rows) => rows.filter((r) => ids.includes(r.id)))
+      );
+    },
+  };
+  bindIndexedReads(storage, wrapped, getUnit);
+  return {
+    atomic: createAtomic(storage, current, policy),
+    storage: wrapped,
+    inAtomic: () => current.getStore()?.active === true,
+  };
+}

@@ -5,6 +5,7 @@ import type {
   UiFormActionsProps,
   UiFormProps,
   UiInputProps,
+  UiPageLoadingProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
@@ -70,6 +71,30 @@ function RightsList({ label, values }: { readonly label: string; readonly values
   );
 }
 
+function LoginSubmitActions({
+  context,
+  busy,
+  empty,
+}: {
+  readonly context: UiComponentContext;
+  readonly busy: boolean;
+  readonly empty: boolean;
+}): ReactElement {
+  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
+  const Button = context.component<UiButtonProps>("ui.button");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
+  return (
+    <>
+      {busy ? <PageLoading label={t("loading")} variant="strip" /> : null}
+      <Actions>
+        <Button type="submit" disabled={busy || empty}>
+          {t("oauth-login-submit")}
+        </Button>
+      </Actions>
+    </>
+  );
+}
+
 export function LoginForm({
   context,
   busy,
@@ -82,31 +107,27 @@ export function LoginForm({
   readonly onLogin?: ((code: string) => void) | undefined;
 }): ReactElement {
   const Form = context.component<UiFormProps>("ui.form");
-  const Actions = context.component<UiFormActionsProps>("ui.form-actions");
   const Input = context.component<UiInputProps>("ui.input");
-  const Button = context.component<UiButtonProps>("ui.button");
   const [code, setCode] = useState("");
-  const submit = (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    if (!busy && code.trim()) onLogin?.(code.trim());
-  };
+  const label = t(owner ? "owner-login-secret" : "oauth-login-code");
   return (
-    <Form onSubmit={submit}>
+    <Form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy && code.trim()) onLogin?.(code.trim());
+      }}
+    >
       <Input
         type={owner ? "password" : "text"}
         value={code}
         onChange={(event) => {
           setCode(event.target.value);
         }}
-        aria-label={t(owner ? "owner-login-secret" : "oauth-login-code")}
-        placeholder={t(owner ? "owner-login-secret" : "oauth-login-code")}
+        aria-label={label}
+        placeholder={label}
         autoComplete="off"
       />
-      <Actions>
-        <Button type="submit" disabled={busy || !code.trim()}>
-          {busy ? t("loading") : t("oauth-login-submit")}
-        </Button>
-      </Actions>
+      <LoginSubmitActions context={context} busy={busy} empty={!code.trim()} />
     </Form>
   );
 }

@@ -17,6 +17,16 @@
         "name": "ui.alert",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Предупреждение",
+        "description": "Компонент интерфейса «Предупреждение»."
+      },
+      "en": {
+        "title": "Alert",
+        "description": "Interface component for alert."
+      }
+    }
   }
 }

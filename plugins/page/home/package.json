@@ -21,6 +21,16 @@
         "slot": "page",
         "id": "home"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Главная страница",
+        "description": "Страница приложения «Главная страница»."
+      },
+      "en": {
+        "title": "Home",
+        "description": "Application page for home."
+      }
+    }
   }
 }

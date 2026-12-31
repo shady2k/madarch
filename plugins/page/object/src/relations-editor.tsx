@@ -124,6 +124,7 @@ export function RelationsEditor(p: {
           loaded={loaded}
           types={allowedOutTypes}
           endpoints={schema.relationsEndpoints}
+          ordered={schema.orderedRelations}
           onChanged={onChanged}
         />
       ) : null}
