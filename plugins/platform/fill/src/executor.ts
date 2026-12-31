@@ -2,13 +2,20 @@ import { requiresAiProducer } from "@madarch/contract-fill";
 import type * as F from "@madarch/contract-fill";
 import type { EntityDependencies, Operations, RunPrincipal } from "@madarch/contract-operations";
 import { fillRefKey, noteProblem as note, recordWriteOutcome, type WriteTracker } from "@madarch/fill-plan";
+import { findFillEntity } from "./find-entity.ts";
 import type { KindCatalog } from "./plan.ts";
 export { makeTracker, noteProblem as note, type WriteTracker } from "@madarch/fill-plan";
 type Meta = {
   key?: readonly string[];
   dag?: EntityDependencies;
   unscopedKey?: boolean;
-  keyEdge?: { relationType: string; target?: string; optional?: boolean; requiredForFill?: boolean };
+  keyEdge?: {
+    side?: "from" | "to";
+    relationType: string;
+    target?: string;
+    optional?: boolean;
+    requiredForFill?: boolean;
+  };
   relations?: { out?: readonly string[]; in?: readonly string[] };
   grounding?: { blocks?: readonly { field: string; kind: string; required?: boolean }[] };
 };
@@ -97,6 +104,7 @@ const ownerOf = (s: RunState, o?: F.FillOwnerRef) =>
 const cacheRefKey = (ref: string, kind?: string) => (kind ? fillRefKey(kind, ref) : ref);
 const cachedRef = (s: RunState, ref: string, key: string, kind?: string) =>
   (kind ? s.committedByKind.get(kind)?.get(ref) : undefined) ?? s.refToId.get(key);
+const ownerKeyEdge = (schema?: Meta) => (schema?.unscopedKey ? undefined : schema?.keyEdge);
 const needsOwnerToResolve = (sc: Meta, oid?: string) => !sc.unscopedKey && needsOwner(sc, oid);
 async function resolveRef(s: RunState, ref: string, k?: string, w?: Row, o?: F.FillOwnerRef) {
   const cacheKey = cacheRefKey(ref, k);
@@ -104,10 +112,10 @@ async function resolveRef(s: RunState, ref: string, k?: string, w?: Row, o?: F.F
   if (cached) return cached;
   const pfx = readPfx(s, k, w);
   const sc = pfx ? await loadSchema(s, pfx) : undefined;
-  if (!pfx || !sc) return undefined;
+  if (!pfx || !sc || !w) return undefined;
   const oid = await ownerOf(s, o);
   if (needsOwnerToResolve(sc, oid)) return undefined;
-  const id = idOf(await invOpt(s, `${pfx}.resolve`, oid ? { ...w, ownerId: oid } : { ...w }));
+  const id = await findFillEntity(s, pfx, w, ownerKeyEdge(sc), oid);
   return (id && s.refToId.set(cacheKey, id), id);
 }
 const changedOf = (rc: Row, v?: Row) =>
@@ -346,14 +354,24 @@ async function flushGroup(
     await write(s, t, op, items, { ...progress }, links);
   }
 }
-const entityOf = (result: unknown) => (isRec(result) && isRec(result.entity) ? result.entity : undefined);
-async function existingEntity(s: RunState, type: string, body: Row, keys: readonly string[]) {
-  const ownerId = typeof body.ownerId === "string" ? body.ownerId : undefined;
+async function existingEntity(
+  s: RunState,
+  type: string,
+  body: Row,
+  keys: readonly string[],
+  edge: Meta["keyEdge"],
+): Promise<Row | undefined> {
   if (!keys.length || !keys.every((key) => body[key] !== undefined)) return;
-  if (ownerId?.startsWith("@local:")) return;
+  const ownerId = typeof body.ownerId === "string" ? body.ownerId : undefined;
   const lookup = Object.fromEntries(keys.map((key) => [key, body[key]]));
-  const result = await invOpt(s, `${type}.resolve`, { ...lookup, ...(ownerId && { ownerId }) });
-  return entityOf(result);
+  const id = await findFillEntity(s, type, lookup, edge, ownerId);
+  if (!id) return;
+  const result = await s.ops.invoke("graph.show", { id, include: ["fields"] }, s.signal);
+  const fields = isRec(result) && result.status === "found" ? result.fields : undefined;
+  if (!isRec(fields)) {
+    throw new Error(`Fill record disappeared during lookup for ${type}`);
+  }
+  return { ...fields, id };
 }
 async function fieldFragments(s: RunState, id: string, field: string) {
   const result = await s.ops.invoke("graph.text", { id, field }, s.signal);
@@ -365,16 +383,28 @@ const CREATE_ONLY_FIELDS = new Set(["ownerId", "ownerEvidence", "requiredRelatio
 async function planEntity(s: RunState, type: string, row: Pending, label: string): Promise<Action> {
   const sc = await loadSchema(s, type);
   const keys = sc?.key ?? [];
-  const entity = await existingEntity(s, type, row.body, keys);
+  const entity = await existingEntity(s, type, row.body, keys, ownerKeyEdge(sc));
   if (typeof entity?.id !== "string") return { type, action: "create", label, input: row.body };
+  return planUpdate(s, type, row, label, sc, keys, entity.id, entity.version);
+}
+async function planUpdate(
+  s: RunState,
+  type: string,
+  row: Pending,
+  label: string,
+  sc: Meta | undefined,
+  keys: readonly string[],
+  id: string,
+  version: unknown,
+): Promise<Action> {
   const patch = Object.fromEntries(
     Object.entries(row.body).filter(([key]) => !keys.includes(key) && !CREATE_ONLY_FIELDS.has(key)),
   );
   const fields = (sc?.grounding?.blocks ?? []).filter(
     ({ kind, field }) => kind === "field" && Object.hasOwn(patch, field),
   );
-  const fragments = (await Promise.all(fields.map(({ field }) => fieldFragments(s, String(entity.id), field)))).flat();
-  return { type, action: "update", label, input: { id: entity.id, expectedVersion: entity.version, patch }, fragments };
+  const fragments = (await Promise.all(fields.map(({ field }) => fieldFragments(s, id, field)))).flat();
+  return { type, action: "update", label, input: { id, expectedVersion: version, patch }, fragments };
 }
 async function planRows(s: RunState, rows: Pending[], planned: Planned[]) {
   for (const row of rows) {
