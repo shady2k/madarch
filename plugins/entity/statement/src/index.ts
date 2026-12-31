@@ -62,18 +62,21 @@ const custom = (
     handler: query(ctx, o, fn),
   };
 };
-const project = (v: unknown) => publicNode(record(v));
 const simpleRead =
   (op: OperationSpec): Handler =>
   async (a, raw) => {
     const result = await op.handler(raw, { ...a.context, signal: a.signal });
     if (result === null) return null;
     const r = record(result);
-    if (Array.isArray(r["items"])) {
-      const items = await redactFragmentRefsOnNodes(a, (r["items"] as unknown[]).map(project));
+    const rows = r["items"];
+    if (Array.isArray(rows)) {
+      const items = await redactFragmentRefsOnNodes(
+        a,
+        rows.map((row) => publicNode(record(row))),
+      );
       return { items, total: r["total"] };
     }
-    const [entity] = await redactFragmentRefsOnNodes(a, [project(r["entity"])]);
+    const [entity] = await redactFragmentRefsOnNodes(a, [publicNode(record(r["entity"]))]);
     return { entity };
   };
 const withExpectedApprovalSchema = (op: OperationSpec): OperationSpec => ({ ...op, inputSchema: statementUpdateInput });
