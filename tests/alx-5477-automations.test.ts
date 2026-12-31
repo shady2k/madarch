@@ -28,7 +28,7 @@ import Automations from "../plugins/page/automations/src/browser.tsx";
 import { startWorker } from "../plugins/platform/automation/src/worker.ts";
 import { RUN } from "../plugins/platform/automation/src/triggers.ts";
 import { failureOutcome, failureStatus, statusOf } from "../apps/madarch/src/automation-trigger.ts";
-import { invokeRule } from "../apps/madarch/src/automation.ts";
+import { buildRunAuthority, invokeRule } from "../apps/madarch/src/automation.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -373,6 +373,22 @@ void test("invokeRule preserves completed outcome when usage progress write fail
     () => Promise.reject(new Error("PG write failed")),
   );
   assert.equal(result, "completed");
+});
+
+void test("fill summary counts problem entries, not the length of malformed fields", async () => {
+  const authority = buildRunAuthority(WORKER_RULE, WORKER_RUN, []);
+  for (const [problems, errors] of [
+    [[{ code: "failed" }], 1],
+    ["broken", 0],
+  ] as const) {
+    const scoped: ScopedOperations = {
+      invoke: () => Promise.resolve({ outcome: "committed", value: { nodesWritten: 2, edgesWritten: 3, problems } }),
+    };
+    const result = await invokeRule(scoped, authority, WORKER_RULE, new AbortController().signal, () =>
+      Promise.resolve(),
+    );
+    assert.deepEqual(result, { status: "completed", summary: { records: 5, errors } });
+  }
 });
 
 void test("automation receipt preserves settlement and stop precedence", () => {
