@@ -1,4 +1,7 @@
 import {
+  eventsCatalogInput,
+  eventsCatalogOperation,
+  eventsCatalogResult,
   eventsListInput,
   eventsListOperation,
   eventsListResult,
@@ -123,7 +126,6 @@ export type EventCatalogItem = {
   readonly triggerable: boolean;
 };
 const EVENTS_CATALOG_META = {
-  name: "events.catalog",
   description: "List registered event definitions",
   permission: "graph.read",
   locales: { en: { title: "Event catalog" }, ru: { title: "Каталог событий" } },
@@ -144,11 +146,12 @@ function makeEventsOp(
   const ops: OperationSpec[] = [op, trace];
   if (catalog) {
     ops.push(
-      Object.freeze({
+      eventsCatalogOperation.implement({
         ...EVENTS_CATALOG_META,
         mode: "read" as const,
         inputSchema: eventsCatalogSchema,
-        handler: () => Promise.resolve({ items: [...catalog()] }),
+        parseInput: (raw) => eventsCatalogInput.parse(raw),
+        handler: () => Promise.resolve(eventsCatalogResult.parse({ items: catalog() })),
       }),
     );
   }
