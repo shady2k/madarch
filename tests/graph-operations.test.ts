@@ -930,8 +930,13 @@ async function assertHumanConfirmation(ops: Operations, cli: Operations) {
   assert.deepEqual(confirmed.results, [{ action: "confirm", id, version: 1, status: "confirmed" }]);
   assert.equal(code(await cli.invoke("graph.write", valid)), "forbidden");
 }
-async function assertVersionedUpdate(cli: Operations, ops: Operations) {
-  const found = (await ops.invoke("graph.show", { id: "FR-001" })) as { id: string };
+async function assertVersionedUpdate(cli: Operations) {
+  const matches = (await cli.invoke("graph.search", { type: "requirement" })) as { items: { id: string }[] };
+  const found = (await cli.invoke("graph.show", { id: "FR-001" })) as { id: string };
+  assert.deepEqual(
+    matches.items.map(({ id }) => id),
+    [found.id],
+  );
   const { id } = found;
   assert.ok(id);
   const writes = [
@@ -974,7 +979,7 @@ void test("universal write previews, rolls back, replays and enforces each type 
       await assertUnresolvedReference(cli, ops);
       await assertPilotCommit(cli, ops);
       await assertHumanConfirmation(ops, cli);
-      await assertVersionedUpdate(cli, ops);
+      await assertVersionedUpdate(cli);
       assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "cli"));
       assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "mcp"));
     });

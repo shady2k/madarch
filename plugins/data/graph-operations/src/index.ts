@@ -460,11 +460,17 @@ async function expandLookup(snapshot: Snapshot, lookup: Lookup, read: ReadSnapsh
     frontier = [...next].filter((id) => !visited.has(id) && snapshot.nodes.has(id));
   }
 }
+function graphReadTypes(context: OperationContext) {
+  const types = context.principal.types;
+  if (types === undefined) return;
+  // Client grants carry registered kinds, while graph facts carry entity prefixes.
+  return [...(context.visibleEntitySchemas?.().keys() ?? [])];
+}
 function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
   return async (context: OperationContext, lookup?: Lookup) => {
     const { scope, signal } = readAccess(rt, context);
     const asOf = new Date().toISOString();
-    const types = context.principal.types;
+    const types = graphReadTypes(context);
     const read: ReadSnapshot = async (query, withEdges) =>
       snapshotOf(
         await readAllItems(rt.backend, scope, { ...query, asOf, includeJustifications: true }, signal),
@@ -508,11 +514,11 @@ function setupGraphOperations(
     ...(backend.digestFragments && { digestFragments: backend.digestFragments.bind(backend) }),
     observe: async (context) => {
       const { scope, signal } = readAccess(rt, context);
-      return rt.backend.observe?.(scope, context.principal.types, signal);
+      return rt.backend.observe?.(scope, graphReadTypes(context), signal);
     },
     search: async (context, query) => {
       const { scope, signal } = readAccess(rt, context);
-      const allowed = context.principal.types;
+      const allowed = graphReadTypes(context);
       return rt.backend.search?.(scope, { ...query, ...(allowed === undefined ? {} : { allowed }) }, signal);
     },
   });
