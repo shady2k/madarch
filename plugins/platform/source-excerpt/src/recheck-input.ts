@@ -1,9 +1,5 @@
 const KEYS = new Set(["sourceId", "requestId", "commitSha", "reason"]);
 
-function record(input: unknown): Record<string, unknown> {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) throw new Error("Invalid input");
-  return input as Record<string, unknown>;
-}
 function optional(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || !value.trim()) throw new Error("Invalid input");
@@ -16,19 +12,23 @@ export type RecheckInput = {
   reason?: string;
 };
 export function recheckInput(input: unknown): RecheckInput {
-  const raw = record(input);
-  const unknown = Object.keys(raw).find((key) => !KEYS.has(key));
-  if (unknown) throw new Error(`Unknown field: ${unknown}`);
-  const sourceId = raw["sourceId"];
-  const requestId = raw["requestId"];
+  if (typeof input !== "object" || input === null || Array.isArray(input)) throw new Error("Invalid input");
+  const extra = Object.keys(input).find((key) => !KEYS.has(key));
+  if (extra) throw new Error(`Unknown field: ${extra}`);
+  return { ...recheckIds(input), ...recheckOptions(input) };
+}
+function recheckIds(input: object) {
+  const sourceId = "sourceId" in input ? input.sourceId : undefined;
+  const requestId = "requestId" in input ? input.requestId : undefined;
   if (typeof sourceId !== "string" || !sourceId.trim()) throw new Error("Invalid sourceId");
   if (typeof requestId !== "string" || !requestId.trim()) throw new Error("Invalid requestId");
-  const commitSha = optional(raw["commitSha"]);
+  return { sourceId: sourceId.trim(), requestId: requestId.trim() };
+}
+function recheckOptions(input: object) {
+  const commitSha = optional("commitSha" in input ? input.commitSha : undefined);
   if (commitSha !== undefined && !/^[0-9a-f]{7,40}$/i.test(commitSha)) throw new Error("Invalid commitSha");
-  const reason = optional(raw["reason"]);
+  const reason = optional("reason" in input ? input.reason : undefined);
   return {
-    sourceId: sourceId.trim(),
-    requestId: requestId.trim(),
     ...(commitSha === undefined ? {} : { commitSha: commitSha.toLowerCase() }),
     ...(reason === undefined ? {} : { reason }),
   };
