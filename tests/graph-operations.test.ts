@@ -882,7 +882,10 @@ async function assertPilotCommittedBatch(cli: Operations, ops: Operations) {
   assert.equal(committed.outcome, "committed");
   assert.equal(committed.written, true);
   assert.equal(committed.replayed, false);
-  assert.deepEqual(committed.results.map(({ action }) => action), batch.writes.map(({ action }) => action));
+  assert.deepEqual(
+    committed.results.map(({ action }) => action),
+    batch.writes.map(({ action }) => action),
+  );
   assert.ok(committed.results.every(({ id, version }) => id && version > 0));
   assert.equal((await rows(ops)).length, 5);
   assert.deepEqual(await cli.invoke("graph.write", batch), { ...committed, written: false, replayed: true });
@@ -927,6 +930,25 @@ async function assertHumanConfirmation(ops: Operations, cli: Operations) {
   assert.deepEqual(confirmed.results, [{ action: "confirm", id, version: 1, status: "confirmed" }]);
   assert.equal(code(await cli.invoke("graph.write", valid)), "forbidden");
 }
+async function assertVersionedUpdate(cli: Operations, ops: Operations) {
+  const found = (await ops.invoke("graph.show", { id: "FR-001" })) as { id: string };
+  const { id } = found;
+  assert.ok(id);
+  const writes = [
+    { type: "requirement", action: "update", input: { id, expectedVersion: 1, patch: { type: "functional" } } },
+  ];
+  const changed = await cli.invoke("graph.write", { key: "update-version", writes });
+  assert.deepEqual(changed, {
+    outcome: "committed",
+    written: true,
+    replayed: false,
+    results: [{ action: "update", id, version: 2, status: "updated" }],
+  });
+  const staleResult = (await cli.invoke("graph.write", { key: "new-key-stale-version", writes })) as {
+    problems: { code: string }[];
+  };
+  assert.equal(staleResult.problems[0]?.code, "version_conflict");
+}
 void test("universal write previews, rolls back, replays and enforces each type grant", async () => {
   const host = hostFixture();
   const audit: OperationReceipt[] = [];
@@ -952,6 +974,7 @@ void test("universal write previews, rolls back, replays and enforces each type 
       await assertUnresolvedReference(cli, ops);
       await assertPilotCommit(cli, ops);
       await assertHumanConfirmation(ops, cli);
+      await assertVersionedUpdate(cli, ops);
       assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "cli"));
       assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "mcp"));
     });
