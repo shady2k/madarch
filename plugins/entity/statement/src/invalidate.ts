@@ -5,18 +5,26 @@ import { availability } from "./schema.ts";
 import { dependentRows } from "./queries.ts";
 import { edgesAt, object, string, type Access, type Data } from "./sources.ts";
 
-const optional = (v: unknown) => (v === undefined ? undefined : string(v));
+function invalidationAvailability(i: Data) {
+  const value = i["availability"];
+  if (value === undefined) return undefined;
+  const status = string(value);
+  const option = availability.values.find((candidate) => candidate === status);
+  if (option === undefined) throw new PublicOperationError("statement_availability_invalid");
+  return option;
+}
 function input(i: Data) {
-  const status = optional(i["availability"]);
-  if (status !== undefined && !availability.values.some((option) => option === status))
-    throw new PublicOperationError("statement_availability_invalid");
+  const status = invalidationAvailability(i);
+  const source = string(i["sourceId"]);
+  const requestId = string(i["requestId"]);
+  const { commitSha, digest, reason } = i;
   return {
-    source: string(i["sourceId"]),
-    requestId: string(i["requestId"]),
-    commit: optional(i["commitSha"]),
-    digest: optional(i["digest"]),
+    source,
+    requestId,
+    commit: commitSha === undefined ? undefined : string(commitSha),
+    digest: digest === undefined ? undefined : string(digest),
     status,
-    reason: optional(i["reason"]),
+    reason: reason === undefined ? undefined : string(reason),
   };
 }
 type Input = ReturnType<typeof input>;
