@@ -33,10 +33,10 @@ interface Options {
 const readProp = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
 export function entityExtensions(value: unknown): readonly ExtensionDeclaration[] {
-  const raw = readProp(value, "operations");
-  if (!Array.isArray(raw)) throw new Error("Invalid entity provider: missing operations");
+  const operations = readProp(value, "operations");
+  if (!Array.isArray(operations)) throw new Error("Invalid entity provider: missing operations");
   const kinds = new Set<string>();
-  for (const op of raw as readonly unknown[]) {
+  for (const op of operations) {
     const kind = readProp(op, "entityKind");
     if (typeof kind === "string" && kind.trim()) kinds.add(kind.trim());
   }
