@@ -267,6 +267,30 @@ export const eventsListOperation = defineOperation<EventsListInput, EventsListRe
   eventsListResult.parse(raw),
 );
 
+export const EVENT_TRACE_ID_LIMIT = 128;
+export const eventsTraceInput = z.strictObject({
+  eventId: readId.refine((value) => Array.from(value).length <= EVENT_TRACE_ID_LIMIT),
+});
+const traceSpan = z.object({
+  spanId: readId,
+  parentSpanId: readId.optional(),
+  traceId: readId,
+  span: readId,
+  startOffsetMs: z.number().nonnegative(),
+  durationMs: z.number().nonnegative(),
+  status: z.enum(["ok", "error"]),
+  errorType: z.string().optional(),
+  errorCode: z.string().optional(),
+  plugin: z.string().optional(),
+});
+export type EventTraceSpan = z.infer<typeof traceSpan>;
+export const eventsTraceResult = z.object({ spans: traceSpan.array(), complete: z.boolean() });
+export type EventsTraceResult = z.infer<typeof eventsTraceResult>;
+export const eventsTraceOperation = defineOperation<z.infer<typeof eventsTraceInput>, EventsTraceResult>(
+  "events.trace",
+  (raw) => eventsTraceResult.parse(raw),
+);
+
 export const graphOperation = Object.freeze({
   schema: defineOperation<Record<string, never>, GraphObservation>("graph.schema", (raw) =>
     graphObservation.parse(raw),

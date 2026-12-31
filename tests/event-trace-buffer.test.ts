@@ -111,6 +111,27 @@ void test("rejects over-long span names and error codes while keeping the fallba
   assert.ok(!JSON.stringify(trace).includes("E".repeat(200)));
 });
 
+void test("ignores a child log from a different trace without marking the root incomplete", () => {
+  const buffer = new TraceBuffer(12);
+  const root = "00000000-0000-4000-8000-000000000001";
+  const traceId = "00000000-0000-4000-8000-000000000002";
+  const foreign = "00000000-0000-4000-8000-000000000003";
+  const rootFields = { spanId: root, traceId, span: "operations.invoke", plugin: "operations", startedAt: 1 };
+  const child = {
+    spanId: "00000000-0000-4000-8000-000000000004",
+    parentSpanId: root,
+    traceId: foreign,
+    span: "graph.read",
+    startedAt: 2,
+  };
+  buffer.observe({ message: "span.start", fields: rootFields });
+  buffer.observe({ message: "span.start", fields: child });
+  buffer.observe({ message: "span.end", fields: { ...child, status: "ok", durationMs: 1 } });
+  buffer.observe({ message: "span.end", fields: { ...rootFields, status: "ok", durationMs: 3 } });
+  assert.deepEqual(buffer.read(root, foreign), { spans: [], complete: false });
+  assert.equal(buffer.read(root, traceId).complete, true);
+});
+
 void test("counts overlapping child intervals once", () => {
   const root = { spanId: "root", span: "operation", status: "ok" as const, startOffsetMs: 0, durationMs: 100 };
   assert.equal(
