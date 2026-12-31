@@ -95,38 +95,52 @@ function sourceKind(data: object, root: string | undefined) {
     throw new Error("Invalid source: expected Git revision and optional include/exclude filters");
   return kind;
 }
-function sourceFields(raw: object) {
-  return {
-    revision: "revision" in raw ? raw.revision : undefined,
-    commitSha: "commitSha" in raw ? raw.commitSha : undefined,
-    repository: "repository" in raw ? raw.repository : undefined,
+function sourceString(raw: object, field: "revision" | "commitSha" | "repository" | "path") {
+  const fields = {
+    revision: () => ("revision" in raw ? raw.revision : undefined),
+    commitSha: () => ("commitSha" in raw ? raw.commitSha : undefined),
+    repository: () => ("repository" in raw ? raw.repository : undefined),
+    path: () => ("path" in raw ? raw.path : undefined),
   };
+  const value = fields[field]();
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !value.trim()) throw new Error(`Invalid ${field}`);
+  return value.trim();
 }
-function sourceFilters(raw: object) {
-  return {
-    include: "include" in raw ? raw.include : undefined,
-    exclude: "exclude" in raw ? raw.exclude : undefined,
-  };
+function sourceList(raw: object, field: "include" | "exclude") {
+  const value =
+    field === "include" ? ("include" in raw ? raw.include : undefined) : "exclude" in raw ? raw.exclude : undefined;
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error(`Invalid ${field}`);
+  return value.map((item) => {
+    if (typeof item !== "string" || !item.trim()) throw new Error(`Invalid ${field}`);
+    return item.trim();
+  });
 }
 export function sourceInput(
   raw: unknown,
   root: string | undefined,
-  stringValue: (value: unknown, field: string) => string,
-  listValue: (value: unknown, field: string) => string[],
 ): SourceSelection & { kind: "git-repo" | "directory"; path: string; commitSha?: string; repository?: string } {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("Invalid source");
   const kind = sourceKind(raw, root);
-  const strings = Object.fromEntries(
-    Object.entries(sourceFields(raw)).flatMap(([field, value]) =>
-      value === undefined ? [] : [[field, stringValue(value, field)]],
-    ),
-  );
-  const lists = Object.fromEntries(
-    Object.entries(sourceFilters(raw)).flatMap(([field, value]) =>
-      value === undefined ? [] : [[field, listValue(value, field)]],
-    ),
-  );
-  return { kind, path: root ?? stringValue("path" in raw ? raw.path : undefined, "path"), ...strings, ...lists };
+  return { kind, ...sourceSelection(raw, root) };
+}
+function sourceSelection(raw: object, root: string | undefined) {
+  const revision = sourceString(raw, "revision");
+  const commitSha = sourceString(raw, "commitSha");
+  const repository = sourceString(raw, "repository");
+  const include = sourceList(raw, "include");
+  const exclude = sourceList(raw, "exclude");
+  const path = root ?? sourceString(raw, "path");
+  if (path === undefined) throw new Error("Invalid path");
+  return {
+    path,
+    ...(revision === undefined ? {} : { revision }),
+    ...(commitSha === undefined ? {} : { commitSha }),
+    ...(repository === undefined ? {} : { repository }),
+    ...(include === undefined ? {} : { include }),
+    ...(exclude === undefined ? {} : { exclude }),
+  };
 }
 
 export function sourcePathForConsumer(path: string, consumer: string): boolean {
