@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fixtures from "../../design/doop-screen-fixtures.json";
+import { edgeId, entityId } from "../../packages/entity-runtime/src/identity.ts";
 import { callApp } from "../../test-support/app-server.ts";
 
 type WorkflowRule = { workspaceId: string; principalId: string; ruleId: string; revision: string };
@@ -159,19 +160,102 @@ export function substituteIds(value: string, ids: ReadonlyMap<string, string>, e
   });
 }
 
-export async function seedScreens(origin: string) {
+type SeedFact = { kind: string; type: string };
+
+// Visual fixtures deliberately include ungrounded records to render their review state.
+async function storeScreenFact(workspaceId: string, kind: string, value: { id: string } & Record<string, unknown>) {
+  const { withStorage, NO_ABORT } = await import("../../tests/pg/pg-helpers.ts");
+  const result = await withStorage("doop_screen_graph", 1, (storage) =>
+    storage.transaction(NO_ABORT(), (tx) =>
+      tx.query(
+        "INSERT INTO madarch_graph_justifications (graph_id, id, fact, valid_from) VALUES ($1, $2, $3::jsonb, $4)",
+        [
+          workspaceId,
+          `${kind}:${value.id}`,
+          JSON.stringify({ kind, value, ownerCreated: true }),
+          new Date().toISOString(),
+        ],
+      ),
+    ),
+  );
+  assert.equal(result.outcome, "committed");
+}
+
+async function seedScreenEdge(workspaceId: string, relationType: string, fromId?: string, toId?: string) {
+  assert.ok(fromId && toId);
+  const id = await edgeId(relationType, fromId, toId);
+  await storeScreenFact(workspaceId, "edge", { id, fromId, toId, relationType, active: true });
+  return id;
+}
+
+async function seedGraphFixture(workspaceId: string, { kind, type }: SeedFact, args: string): Promise<string> {
+  const { name, goal, description, identifier, ownerId, requiredRelations, fromId, toId, ...fields } = JSON.parse(
+    args,
+  ) as {
+    name?: string;
+    goal?: string;
+    description?: string;
+    identifier?: string;
+    ownerId?: string;
+    requiredRelations?: Record<string, string[]>;
+    fromId?: string;
+    toId?: string;
+  };
+  if (kind === "edge") return seedScreenEdge(workspaceId, type, fromId, toId);
+  const id = await entityId(type, [identifier ?? name, ownerId ?? null]);
+  const value = { ...fields, id, entityType: type, version: 1, name, title: name, goal, description, identifier };
+  await storeScreenFact(workspaceId, kind, value);
+  const links = Object.entries(requiredRelations ?? {}).flatMap(([relation, targets]) =>
+    targets.map((target) => [relation, target] as const),
+  );
+  if (ownerId) links.push(["doc.use-case-system", ownerId]);
+  for (const [relationType, target] of links) {
+    const edge = { id: await edgeId(relationType, id, target), fromId: id, toId: target, relationType, active: true };
+    await storeScreenFact(workspaceId, "edge", edge);
+  }
+  return id;
+}
+
+async function seedFixture(
+  origin: string,
+  cookie: string,
+  { input, operation, saveId, fact }: (typeof fixtures)[number],
+  ids: Map<string, string>,
+  workspaceId: string,
+) {
+  const args = substituteIds(JSON.stringify(input), ids, (id) => JSON.stringify(id).slice(1, -1));
+  if (fact) {
+    assert.ok(workspaceId, "Create fixture workspace before seeding graph rows");
+    const id = await seedGraphFixture(workspaceId, fact, args);
+    if (saveId) ids.set(saveId, id);
+    return workspaceId;
+  }
+  assert.ok(operation);
+  const result = await callApp(origin, ["invoke", operation, args], cookie);
+  assert.equal(result.status, 0, `${operation}: ${JSON.stringify(result.output)}`);
+  if (operation === "workspace.create") return fixtureWorkspaceId(origin, cookie);
+  if (saveId) {
+    const output = result.output as { value?: { id?: string }; id?: string };
+    const id = output.value?.id ?? output.id;
+    assert.ok(id, `${operation} did not return a record ID`);
+    ids.set(saveId, id);
+  }
+  return workspaceId;
+}
+
+async function fixtureWorkspaceId(origin: string, cookie: string): Promise<string> {
+  const current = await callApp(origin, ["invoke", "workspace.current"], cookie);
+  const workspace = current.output as { workspace?: { id?: string } };
+  assert.ok(workspace.workspace?.id, "Fixture workspace unavailable");
+  return workspace.workspace.id;
+}
+
+export async function seedScreens(origin: string, sourcePath: string) {
   const cookie = await loginCookie(origin);
-  const ids = new Map<string, string>([["repo-root", process.cwd()]]);
-  for (const { input, operation, saveId } of fixtures) {
-    const args = substituteIds(JSON.stringify(input), ids, (id) => JSON.stringify(id).slice(1, -1));
-    const result = await callApp(origin, ["invoke", operation, args], cookie);
-    assert.equal(result.status, 0, `${operation}: ${JSON.stringify(result.output)}`);
-    if (saveId) {
-      const output = result.output as { value?: { entity?: { id?: string }; id?: string } };
-      const id = output.value?.entity?.id ?? output.value?.id;
-      assert.ok(id, `${operation} did not return a record ID`);
-      ids.set(saveId, id);
-    }
+  const ids = new Map<string, string>([["repo-root", sourcePath]]);
+  let workspaceId = "";
+  for (const fixture of fixtures) {
+    workspaceId = await seedFixture(origin, cookie, fixture, ids, workspaceId);
   }
   await seedWorkflowRuns(origin, cookie, ids);
   return { cookie, ids };

@@ -1,4 +1,4 @@
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { loadCollectionCounts, record, type UiComponentContext } from "@madarch/contract-ui";
 import { readWorkspacePlugins, type PluginEntry } from "./plugin-model.ts";
 import { t } from "./messages.ts";
 
@@ -114,15 +114,6 @@ async function readOp(context: UiComponentContext, op: string, input: object): P
   return context.invoke(op, input, context.signal).catch(() => null);
 }
 
-function parseCounts(raw: unknown): ReadonlyMap<string, number> {
-  const data = record(raw);
-  const counts = new Map<string, number>();
-  for (const [name, count] of Object.entries(data ?? {})) {
-    if (typeof count === "number") counts.set(name, count);
-  }
-  return counts;
-}
-
 export async function loadSpaceData(context: UiComponentContext): Promise<SpaceData> {
   const [wsRaw, listRaw, tplRaw] = await Promise.all([
     readOp(context, "workspace.current", {}),
@@ -152,8 +143,7 @@ export async function loadNavigationCounts(context: UiComponentContext): Promise
   const collections = context.operations
     .filter((operation) => operation.collection && operation.name.endsWith(".list"))
     .map((operation) => operation.name);
-  const countsRaw = await readOp(context, "graph.counts", { collections });
-  return parseCounts(countsRaw);
+  return loadCollectionCounts(context, collections);
 }
 
 export async function loadSettingsData(context: UiComponentContext): Promise<SettingsData> {

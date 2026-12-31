@@ -1,8 +1,10 @@
+import { createFillHandoffPlugin } from "./fill-handoffs.ts";
+import { graph } from "@madarch/contract-graph";
 import { platformEvents } from "@madarch/contract-queue";
-import { operationRegistry, operationWriteTransaction, operations } from "@madarch/contract-operations";
+import { operationRegistry, operations } from "@madarch/contract-operations";
 import { aiFor, type AiTool } from "@madarch/contract-ai";
 import { gitSource, worktreeSource } from "@madarch/contract-source";
-import { groundProposedStatement } from "@madarch/plugin-statement";
+import { prepareProposedStatement } from "@madarch/plugin-statement";
 import { createFill } from "@madarch/plugin-fill";
 import { createFillAgent, fillAgent } from "@madarch/plugin-fill-agent";
 import { createFillDbSchema, fillDbSchema } from "@madarch/plugin-fill-db-schema";
@@ -12,7 +14,7 @@ import { createFileSource } from "@madarch/plugin-file-source";
 import { createSourceExcerpt } from "@madarch/plugin-source-excerpt";
 import { createGitSource, localSourceFolders, localSourcePolicy } from "@madarch/plugin-source-git";
 import { createWorktreeSource } from "@madarch/plugin-source-worktree";
-import { type FillPlanEvent, type FillProducer } from "@madarch/contract-fill";
+import { fillHandoffStore, type FillPlanEvent, type FillProducer } from "@madarch/contract-fill";
 import { join } from "node:path";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import {
@@ -79,17 +81,21 @@ function buildFillGrants(active: readonly ActiveExtractor[], useAgent: boolean, 
     [worktreeSource.name]: { read: [], provide: [worktreeSource] },
     "file-source": { read: [gitSource, operations, operationRegistry], provide: [] },
     "source-excerpt": { read: [gitSource, operations, operationRegistry], provide: [] },
-    ...(useAgent ? { "fill.agent": { read: [], provide: [fillAgent] } } : {}),
+    ...(useAgent
+      ? {
+          "fill.agent": { read: [], provide: [fillAgent] },
+          "fill-handoffs": { read: [graph], provide: [fillHandoffStore] },
+        }
+      : {}),
     "platform.fill": {
       read: [
         ...(live ? [platformEvents] : []),
         operations,
         operationRegistry,
-        ...(useAgent ? [operationWriteTransaction] : []),
         gitSource,
         worktreeSource,
         ...producers,
-        ...(useAgent ? [fillAgent, FILL_AGENT_AI] : []),
+        ...(useAgent ? [fillAgent, FILL_AGENT_AI, fillHandoffStore] : []),
       ],
       provide: fillPlugin.manifest.provides,
     },
@@ -220,6 +226,20 @@ function sourceWiring(
     ],
   };
 }
+const agentFillOptions = (enabled: boolean) =>
+  enabled ? { agentToken: fillAgent, prepareStatement: prepareProposedStatement, persistHandoffs: true } : {};
+
+function deterministicFillOptions(
+  active: readonly ActiveExtractor[],
+  run?: NonNullable<Parameters<typeof createFill>[0]>["runDeterministic"],
+) {
+  if (!run) return {};
+  return {
+    runDeterministic: <T>(producerId: string, fn: () => Promise<T>): Promise<T> =>
+      active.some((entry) => entry.id === producerId) ? run(producerId, fn) : fn(),
+  };
+}
+
 function fillPluginOptions(args: {
   active: readonly ActiveExtractor[];
   connections: ConnectionOptions;
@@ -254,14 +274,9 @@ function fillPluginOptions(args: {
     connections,
     readTools,
     ...producerGate(pluginEnabled),
-    ...(useAgent ? { agentToken: fillAgent, ground: groundProposedStatement } : {}),
+    ...agentFillOptions(useAgent),
     ...(resolveContentLanguage ? { resolveContentLanguage } : {}),
-    ...(runDeterministic
-      ? {
-          runDeterministic: <T>(producerId: string, fn: () => Promise<T>): Promise<T> =>
-            active.some((entry) => entry.id === producerId) ? runDeterministic(producerId, fn) : fn(),
-        }
-      : {}),
+    ...deterministicFillOptions(active, runDeterministic),
   };
 }
 function fillWiringResult(
@@ -274,7 +289,12 @@ function fillWiringResult(
   progressSink: Map<string, (event: FillPlanEvent) => Promise<void>> | undefined,
 ) {
   return {
-    plugins: [...active.map((entry) => entry.plugin), ...(useAgent ? [createFillAgent()] : []), ...plugins, fillPlugin],
+    plugins: [
+      ...active.map((entry) => entry.plugin),
+      ...(useAgent ? [createFillAgent(), createFillHandoffPlugin()] : []),
+      ...plugins,
+      fillPlugin,
+    ],
     producerIds: [
       ...active.map(({ plugin }) => plugin.manifest.id.slice("fill.".length)),
       ...(useAgent ? ["fill.agent"] : []),

@@ -67,6 +67,7 @@ export interface UiObjectModel {
 export interface UiObjectBinding {
   readonly owner: string;
   readonly entityKind: string;
+  readonly entityType?: string | undefined;
   readonly listOperation: string;
   readonly schemaOperation: string;
   readonly detail: NonNullable<NonNullable<OperationDescriptor["collection"]>["detail"]>;
@@ -115,6 +116,38 @@ function hasSchemaAndDetail(
   return hasOwnedOp(operations, schemaOp, owner) && hasOwnedOp(operations, detailOp, owner);
 }
 
+function registeredType(
+  operations: readonly OperationDescriptor[],
+  collection: OperationDescriptor,
+  schemaOperation: string,
+): string | undefined {
+  return (
+    collection.entityType ??
+    operations.find(({ name, owner }) => name === schemaOperation && owner === collection.owner)?.entityType
+  );
+}
+
+function canReadBinding(
+  operations: readonly OperationDescriptor[],
+  entityType: string | undefined,
+  schema: string,
+  detail: string,
+  owner: string,
+): boolean {
+  return entityType !== undefined || hasSchemaAndDetail(operations, schema, detail, owner);
+}
+
+export function supportsCollectionAction(
+  operations: readonly OperationDescriptor[],
+  listOperation: string,
+  owner: string,
+  actions: NonNullable<OperationDescriptor["collection"]>["actions"],
+  action: NonNullable<NonNullable<OperationDescriptor["collection"]>["actions"]>[number],
+): boolean {
+  if (actions) return actions.includes(action) && operations.some((op) => op.name === "graph.write");
+  return hasOwnedOp(operations, `${listOperation.replace(/\.list$/, "")}.${action}`, owner);
+}
+
 export function resolveObjectBinding(
   operations: readonly OperationDescriptor[],
   entityKind: string,
@@ -124,11 +157,19 @@ export function resolveObjectBinding(
   const detail = primary?.collection?.detail;
   if (!primary?.collection || !detail || !consistentCandidates(candidates)) return undefined;
   const schemaOperation = schemaOpName(primary);
-  if (!hasSchemaAndDetail(operations, schemaOperation, detail.operation, primary.owner)) return undefined;
-  const canUpdate = hasOwnedOp(operations, `${primary.name.replace(/\.list$/, "")}.update`, primary.owner);
+  const entityType = registeredType(operations, primary, schemaOperation);
+  if (!canReadBinding(operations, entityType, schemaOperation, detail.operation, primary.owner)) return undefined;
+  const canUpdate = supportsCollectionAction(
+    operations,
+    primary.name,
+    primary.owner,
+    primary.collection.actions,
+    "update",
+  );
   return {
     owner: primary.owner,
     entityKind,
+    entityType,
     listOperation: primary.name,
     schemaOperation,
     detail,

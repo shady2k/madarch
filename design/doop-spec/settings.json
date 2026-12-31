@@ -5,6 +5,7 @@
     {
       "id": "agent-unconfigured",
       "route": "/#settings?section=ai-agent",
+      "ready": "[data-settings-section='ai-agent']",
       "frameIds": ["I-9Mi6_o0w", "yNoFmjmEaW"]
     }
   ],

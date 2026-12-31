@@ -21,6 +21,7 @@ type Opts = {
 type ScopeCtx = { binding: O.RuleAuthority; onRevoked: () => void };
 type OpState = A.GenerationState & {
   receiptSink?: ReceiptSink | undefined;
+  entities: R.EntityRegistry;
   log: Logger;
   tracing: Pick<PluginContext, "withSpan" | "currentSpan">;
 };
@@ -60,10 +61,20 @@ function normalizeClientGrant(
   const normalized = normalizedTypes(types, table);
   return normalized ? { ...grant, types: normalized } : grant;
 }
+function hiddenFromSurface(entry: R.CompiledOperation, client: boolean | undefined, via: Via | undefined) {
+  return entry.internalToWorkspace && (client || via === "web");
+}
+function invocationHidden(ic: InvokeCtx, entry: R.CompiledOperation): boolean {
+  return (Boolean(ic.client) || ic.cause === undefined) && Boolean(hiddenFromSurface(entry, ic.client, ic.via));
+}
 const lookupOp = (ic: InvokeCtx, name: string) => {
   A.assertActive(ic.state);
   const e = ic.state.table.get(name);
-  if (!e || (ic.client && !S.clientOperation(e, A.readAuthorized(ic.opt.host, e.permission, e.scope).clientRights)))
+  if (
+    !e ||
+    invocationHidden(ic, e) ||
+    (ic.client && !S.clientOperation(e, A.readAuthorized(ic.opt.host, e.permission, e.scope).clientRights))
+  )
     throw new Error(A.ERR_NOT_FOUND);
   if (ic.scope && !allowedRun(ic.scope.binding.runPrincipal, e)) throw new Error(A.ERR_NOT_FOUND);
   requireReceipt(ic, e.mode);
@@ -91,12 +102,21 @@ function execute(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSign
   return traced(ic, (call) => dispatch(call, name, input, signal));
 }
 async function dispatch(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
+  return dispatchEntry(ic, name, input, signal, () => lookupOp(ic, name));
+}
+async function dispatchEntry(
+  ic: InvokeCtx,
+  name: string,
+  input: unknown,
+  signal: AbortSignal | undefined,
+  entry: () => R.CompiledOperation,
+): Promise<unknown> {
   const { opt, scope } = ic;
   const eventId = `op-receipt:${crypto.randomUUID()}`;
   let e: R.CompiledOperation;
   let access: A.HostAccess;
   try {
-    e = lookupOp(ic, name);
+    e = entry();
     access = A.readAuthorized(opt.host, e.permission, e.scope);
   } catch (error) {
     await noteDenied(ic, name, eventId);
@@ -146,7 +166,7 @@ function entityWriteResolver(ic: InvokeCtx, access: A.HostAccess, check: () => v
   const { opt, state, scope } = ic;
   return (type: string, action: O.EntityWriteAction): O.EntityWritePrimitive | undefined => {
     check();
-    const entry = state.table.get(`${type}.${action}`);
+    const entry = state.entities.writes.get(`${type}.${action}`);
     if (!entry || !matchesWrite(entry, type, action)) return;
     if (!access.permissions.includes(entry.permission)) return;
     if (!permitsDelegatedWrite(entry, access, scope)) return;
@@ -157,10 +177,15 @@ function entityWriteResolver(ic: InvokeCtx, access: A.HostAccess, check: () => v
     };
   };
 }
+function permitsRunEntity(run: O.RunPrincipal, entry: R.CompiledOperation, operation: string) {
+  const { entityType } = entry.descriptor;
+  if (run.entityTypes === undefined) return allowedRun(run, entry);
+  return entityType !== undefined && run.entityTypes.includes(entityType) && S.canOp(run, operation, entry.mode);
+}
 function permitsDelegatedWrite(entry: R.CompiledOperation, access: A.HostAccess, scope?: ScopeCtx) {
   return (
     (!access.clientRights || S.clientOperation(entry, access.clientRights)) &&
-    (!scope || allowedRun(scope.binding.runPrincipal, entry))
+    (!scope || permitsRunEntity(scope.binding.runPrincipal, entry, "graph.write"))
   );
 }
 function matchesWrite(entry: R.CompiledOperation, type: string, action: O.EntityWriteAction) {
@@ -172,17 +197,57 @@ function matchesWrite(entry: R.CompiledOperation, type: string, action: O.Entity
     entry.descriptor.entityType === type
   );
 }
+function entitySchemas(ic: InvokeCtx, check: () => void) {
+  check();
+  const { opt, state, client, scope } = ic;
+  const table = state.entities.schemas;
+  const names = [...table]
+    .filter(([, entry]) => !scope || permitsRunEntity(scope.binding.runPrincipal, entry, "graph.types"))
+    .map(([name]) => name);
+  const visible = discover(opt.host, opt.providerAvailability, { ...state, table }, names, true, client);
+  return new Map(
+    visible.flatMap(({ name, entityType }) => {
+      const schema = table.get(name)?.entitySchema;
+      return schema && entityType ? [[entityType, schema()] as const] : [];
+    }),
+  );
+}
+function entityListReader(
+  ic: InvokeCtx,
+  { sig, check, cause }: Pick<ReturnType<typeof checks>, "sig" | "check"> & { cause: NonNullable<Audit["causedBy"]> },
+): NonNullable<O.OperationContext["readEntityList"]> {
+  return (type, input, signal) => {
+    check();
+    const entry = ic.state.entities.lists.get(type);
+    if (!entry) throw new Error(A.ERR_NOT_FOUND);
+    const call = { ...ic, cause };
+    const invoke = A.bindInvoke(check, sig, (_name, _input, signal) =>
+      dispatchEntry(call, entry.descriptor.name, input, signal, () => {
+        A.assertActive(ic.state);
+        const access = A.readAuthorized(ic.opt.host, entry.permission, entry.scope);
+        if (ic.client && !S.clientOperation(entry, access.clientRights)) throw new Error(A.ERR_NOT_FOUND);
+        if (ic.scope && !permitsRunEntity(ic.scope.binding.runPrincipal, entry, "graph.search"))
+          throw new Error(A.ERR_NOT_FOUND);
+        return entry;
+      }),
+    );
+    return invoke(entry.descriptor.name, input, signal);
+  };
+}
 function operationContext(
   ic: InvokeCtx,
   access: A.HostAccess,
   journal: JournalContext,
-  { sig, check }: ReturnType<typeof checks>,
+  checksResult: ReturnType<typeof checks>,
   operation: string,
 ): O.OperationContext {
   const { opt, state, scope } = ic;
   const { eventId, audit } = journal;
   const { workspaceId, revision, opaque } = access;
-  const invoke = ctxInvoke(ic, check, sig, { eventId, actor: audit.actor, via: audit.via });
+  const { sig, check } = checksResult;
+  const cause = { eventId, actor: audit.actor, via: audit.via };
+  const control = { sig, check, cause };
+  const invoke = ctxInvoke(ic, check, sig, cause);
   return Object.freeze({
     principal: Object.freeze({ ...access.principal }),
     workspaceId,
@@ -193,8 +258,12 @@ function operationContext(
     eventId,
     invoke,
     can: (permission: string) => (check(), !ic.client && !scope && access.permissions.includes(permission)),
-    ...(operation === "graph.write" && { resolveEntityWrite: entityWriteResolver(ic, access, check) }),
+    ...((operation === "graph.write" || (operation === "graph.types" && ic.via === "web")) && {
+      resolveEntityWrite: entityWriteResolver(ic, access, check),
+    }),
     safeArgsFor: (name: string, value: unknown) => safeFor(state.table.get(name), value),
+    ...(operation === "graph.search" && { readEntityList: entityListReader(ic, control) }),
+    visibleEntitySchemas: () => entitySchemas(ic, check),
     describeWorkspaceReads: (ns?: readonly string[]) => (
       check(),
       discover(opt.host, opt.providerAvailability, state, ns ?? state.table.keys(), true, ic.client)
@@ -333,7 +402,13 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
 const ctxInvoke = (ic: InvokeCtx, check: () => void, sig: AbortSignal, cause: NonNullable<Audit["causedBy"]>) =>
   A.bindInvoke(check, sig, (n, i, s) => execute({ ...ic, cause }, n, i, s));
 const makeApi = (opt: Opts, state: OpState, client = false, via?: Via): O.Operations => {
-  const describe = (ns: Iterable<string>) => discover(opt.host, opt.providerAvailability, state, ns, false, client);
+  const describe = (ns: Iterable<string>) => {
+    const names = [...ns].filter((name) => {
+      const entry = state.table.get(name);
+      return entry && !hiddenFromSurface(entry, client, via);
+    });
+    return discover(opt.host, opt.providerAvailability, state, names, false, client);
+  };
   const ic: InvokeCtx = { opt, state, client, ...(via && { via }) };
   const api: O.Operations = {
     auditDenied: (name) => traced(ic, (call) => noteDenied(call, name)),
@@ -384,12 +459,13 @@ export function createOperations(options: Opts): Plugin {
   return {
     manifest: { version: "0.1.0", id: "operations", requires, provides: providedServices(options) },
     setup(ctx) {
-      const table = R.buildTable(bindings, (t) => ctx.get(t), options.validator?.compile);
+      const { table, entities } = R.buildTable(bindings, (t) => ctx.get(t), options.validator?.compile);
       const receiptSink = resolveSink(tok, options.onReceipt, (t) => ctx.get(t));
       const state: OpState = {
         abort: new AbortController(),
         pluginSignal: ctx.signal,
         table,
+        entities,
         receiptSink,
         log: ctx.log,
         tracing: ctx,
@@ -407,7 +483,7 @@ export function createOperations(options: Opts): Plugin {
       if (options.allowRegistration)
         ctx.provide(
           O.operationRegistry,
-          R.registryApi(table, A.assertActive.bind(null, state), options.validator?.compile),
+          R.registryApi(table, A.assertActive.bind(null, state), options.validator?.compile, entities),
         );
     },
   };

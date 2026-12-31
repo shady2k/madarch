@@ -30,13 +30,28 @@ const okIds = (a: RA, rp: O.RunPrincipal): boolean =>
   (["runId", "workspaceId", "principalId"] as const).every((k) => rp[k] === a[k]) &&
   rp.automationId === a.ruleId;
 const runProvenance = (a: RA) => a.audit && { audit: a.audit };
-export function bindAuthority(a: RA): RA | undefined {
-  const rp = (a as Partial<RA> | null)?.runPrincipal as O.RunPrincipal | null | undefined;
+function bindRunPrincipal(a: RA) {
+  const rp = (a as Partial<RA> | null)?.runPrincipal;
   if (!rp || typeof rp !== "object" || !okIds(a, rp) || !isLive(rp)) return;
-  const [allowedOperations, writeOperations] = [strs(rp.allowedOperations), strs(rp.writeOperations)];
-  if (!allowedOperations || !writeOperations) return;
   const { runId, workspaceId, automationId, principalId, expiresAt } = rp;
-  const p = freeze({ runId, workspaceId, automationId, principalId, expiresAt, allowedOperations, writeOperations });
+  const allowedOperations = strs(rp.allowedOperations);
+  const writeOperations = strs(rp.writeOperations);
+  return allowedOperations && writeOperations
+    ? bindRunEntityTypes(
+        { runId, workspaceId, automationId, principalId, expiresAt, allowedOperations, writeOperations },
+        rp.entityTypes,
+      )
+    : undefined;
+}
+function bindRunEntityTypes(principal: O.RunPrincipal, types: unknown) {
+  if (types === undefined) return freeze(principal);
+  const entityTypes = strs(types);
+  return entityTypes && freeze({ ...principal, entityTypes });
+}
+export function bindAuthority(a: RA): RA | undefined {
+  const p = bindRunPrincipal(a);
+  if (!p) return;
+  const { workspaceId, principalId, runId } = p;
   return freeze({ ruleId: a.ruleId, workspaceId, principalId, runId, runPrincipal: p, ...runProvenance(a) });
 }
 export const canOp = (rp: O.RunPrincipal, n: string, m: "read" | "write") =>
@@ -88,10 +103,10 @@ const opActs = (prefix: string, op: string) => {
   if (prefix === "graph" && ["neighbors", "batch_get", "types", "impact"].includes(op)) return ["read"];
   return A[op]?.split(",");
 };
-const delegatedWrites = new Set(["graph.apply-evidence", "graph.write"]);
+
 const okOp = (acts: readonly string[] | undefined, t: string, descriptor: O.OperationDescriptor, r: CR): boolean => {
   // The batch operation delegates every write to this same scoped operation facade.
-  if (delegatedWrites.has(descriptor.name)) return r.actions.some((action) => action !== "read");
+  if (descriptor.name === "graph.write") return r.actions.some((action) => action !== "read");
   const kind = descriptor.registeredEntityKind;
   return (
     acts !== undefined &&

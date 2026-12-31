@@ -7,7 +7,7 @@ import { operationsFor, type EntityQuery } from "./operations.ts";
 export { describeRelationEndpoints, readView, type ReadViewSpec } from "./operations.ts";
 import type { IdPrefixOverrides } from "./id-prefix.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
-export { rowSetHints } from "./list-rows.ts";
+export { readCollectionRows, rowSetHints } from "./list-rows.ts";
 export { entityId, keyRelation } from "./identity.ts";
 export {
   readNodePage,
@@ -51,9 +51,19 @@ function validateLabels(def: EntitySchema): void {
   }
 }
 
-function markUniversal<T extends { name: string }>(op: T, prefix: string, actions?: readonly EntityWriteAction[]) {
-  const action = actions?.find((name) => op.name === `${prefix}.${name}`);
-  return Object.freeze(action ? { ...op, universalWrite: action } : op);
+function entityOperation<T extends { name: string }>(
+  op: T,
+  prefix: string,
+  queries: Readonly<Record<string, EntityQuery>>,
+  actions: readonly EntityWriteAction[],
+) {
+  const name = op.name.slice(prefix.length + 1);
+  const action = actions.find((candidate) => candidate === name);
+  return Object.freeze({
+    ...op,
+    ...(action && { universalWrite: action }),
+    ...(!Object.hasOwn(queries, name) && { internalToWorkspace: true as const }),
+  });
 }
 
 const declaredSchemas = new WeakMap<object, EntitySchema>();
@@ -64,8 +74,9 @@ type EntityDefinition = EntitySchema & {
   readonly batching?: false;
   readonly universalWrites?: readonly EntityWriteAction[];
 };
+const defaultUniversalWrites = ["create", "update", "relation.link", "relation.unlink", "confirm"] as const;
 export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<string, EntityQuery>> = {}) {
-  const { deletable, batching, universalWrites, ...def } = structuredClone(schema);
+  const { deletable, batching, universalWrites = defaultUniversalWrites, ...def } = structuredClone(schema);
   const { prefix } = validateSchema(def);
   validateLabels(def);
   const extensions = Object.freeze([Object.freeze({ slot: "entity", id: def.kind })]);
@@ -94,7 +105,9 @@ export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<
         ...(o.idPrefixes ? { idPrefixes: o.idPrefixes } : {}),
       };
       const operations = Object.freeze(
-        operationsFor(rt, def, queries, deletable, batching).map((op) => markUniversal(op, prefix, universalWrites)),
+        operationsFor(rt, def, queries, deletable, batching).map((op) =>
+          entityOperation(op, prefix, queries, universalWrites),
+        ),
       );
       ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations }));
     },
@@ -132,7 +145,7 @@ export {
 } from "./id-prefix.ts";
 
 export { readRelatedIds, relationScopeInput, verifyParentAccess } from "./relation-scope.ts";
-export { buildNodeListQuery, closedListSchema, listQueryProps } from "./list-query.ts";
+export { buildNodeListQuery, closedListSchema, listFilterDefinitions, listQueryProps } from "./list-query.ts";
 
 export {
   catalogSources,

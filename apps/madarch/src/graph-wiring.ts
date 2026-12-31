@@ -1,7 +1,6 @@
 import { hasAutomationTopicInterest } from "@madarch/plugin-automation-storage";
 import { readOptionalWorkspaceSettings } from "@madarch/plugin-workspace-storage";
 import { storageGrant } from "@madarch/plugin-postgres";
-import { targetHref } from "@madarch/contract-ui";
 import { graph, GRAPH_EVENTS, graphStorage } from "@madarch/contract-graph";
 import { platformEvents, queue, type ManifestEvent } from "@madarch/contract-queue";
 import { eventLog } from "@madarch/contract-event-log";
@@ -31,7 +30,6 @@ import {
   allowsWorkspaceEntityRelation,
   entityAcyclicGroup,
   entityReferencePolicy,
-  registeredEntityKind,
   buildEntityWiring,
   presets,
   wireEntityPlugins,
@@ -139,10 +137,6 @@ function buildGraphOps(
       ...baseOps,
       atomicWrites: true,
       ownerPrefixes: owners,
-      evidenceEntityHref: ({ id, entityType }) => {
-        const entityKind = registeredEntityKind(entityType);
-        return entityKind ? targetHref({ kind: "object", ref: { id, entityKind } }) : undefined;
-      },
       evidenceReferenceFields: (entityType) => entityReferencePolicy({ entityType }).referenceFields,
     }),
     createGraphOperations({

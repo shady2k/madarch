@@ -1,12 +1,7 @@
-import { platformEvents } from "@madarch/contract-queue";
+import { platformEvents, type PlatformEvents } from "@madarch/contract-queue";
 import { AiError, aiFor, type Ai, type AiTool } from "@madarch/contract-ai";
-import { fill, type FillProducer, type FillSource } from "@madarch/contract-fill";
-import {
-  operationRegistry,
-  operationWriteTransaction,
-  operations,
-  type OperationRegistry,
-} from "@madarch/contract-operations";
+import { fill, fillHandoffStore, type FillProducer, type FillSource } from "@madarch/contract-fill";
+import { operationRegistry, operations, type OperationRegistry } from "@madarch/contract-operations";
 import { gitSource, worktreeSource, type SourceSnapshot } from "@madarch/contract-source";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { buildFillProvider } from "./operations.ts";
@@ -31,7 +26,7 @@ const fillChanged = {
 type Opts = {
   live?: boolean;
   onProgress?: (runId: string, event: import("@madarch/contract-fill").FillPlanEvent) => Promise<void>;
-  ground?: NonNullable<Parameters<typeof createFillService>[0]["ground"]>;
+  prepareStatement?: NonNullable<Parameters<typeof createFillService>[0]["prepareStatement"]>;
   sourceRoot?: string;
   connections?: ConnectionOptions;
   readTools?: readonly AiTool[];
@@ -43,6 +38,7 @@ type Opts = {
   now?: () => string;
   producerEnabled?: (workspaceId: string, producerId: string) => boolean;
   resolveContentLanguage?: (ws: string) => string | undefined;
+  persistHandoffs?: boolean;
   handoffStore?: import("@madarch/contract-fill").FillHandoffStore;
   runDeterministic?: <T>(producerId: string, fn: () => Promise<T>) => Promise<T>;
 };
@@ -97,15 +93,18 @@ function register(
     off();
   });
 }
+function fillRequires(o: Opts): ServiceToken<unknown>[] {
+  const tokens: ServiceToken<unknown>[] = [operations, operationRegistry, ...(o.requiredProducerTokens ?? [])];
+  if (o.sourceRoot || o.connections) tokens.push(gitSource);
+  if (o.connections) tokens.push(worktreeSource);
+  if (o.persistHandoffs) tokens.push(fillHandoffStore);
+  return tokens;
+}
 export function createFill(o: Opts = {}): Plugin {
-  const [toks, req, ag] = [o.producerTokens ?? [], o.requiredProducerTokens ?? [], o.agentToken];
-  const requires: ServiceToken<unknown>[] = [operations, operationRegistry, ...req];
-
-  if (o.sourceRoot || o.connections) requires.push(gitSource);
-  if (o.connections) requires.push(worktreeSource);
-  const optional: ServiceToken<unknown>[] = [...toks];
+  const ag = o.agentToken;
+  const requires = fillRequires(o);
+  const optional: ServiceToken<unknown>[] = [...(o.producerTokens ?? [])];
   if (ag) optional.push(ag, AGENT_AI);
-  optional.push(...writeRequirements(o.ground));
   optional.push(...liveRequirements(o.live));
   const setup: Plugin["setup"] = (ctx) => {
     setupFill(o, ctx);
@@ -128,13 +127,6 @@ export function createFill(o: Opts = {}): Plugin {
   };
 }
 
-const writeRequirements = (ground: Opts["ground"]) => (ground ? [operationWriteTransaction] : []);
-function writer(o: Opts, ctx: PluginContext) {
-  if (!o.ground) return {};
-  const transaction = ctx.get(operationWriteTransaction);
-  if (!transaction) throw new Error("Missing operation write transaction");
-  return { atomic: transaction.run.bind(transaction), ground: o.ground };
-}
 const liveRequirements = (live?: boolean) => (live ? [platformEvents] : []);
 const lazyAi = (ctx: PluginContext): Ai =>
   Object.freeze<Ai>({
@@ -149,6 +141,21 @@ const lazyAi = (ctx: PluginContext): Ai =>
       return svc.isAvailable ? svc.isAvailable(workspaceId, signal) : Promise.resolve(true);
     },
   });
+function changeNotifier(events: PlatformEvents | undefined, signal: AbortSignal) {
+  return events
+    ? (workspaceId: string) =>
+        events.emit(
+          {
+            id: crypto.randomUUID(),
+            workspaceId,
+            topic: fillChanged.id,
+            version: fillChanged.eventVersion,
+            payload: {},
+          },
+          signal,
+        )
+    : undefined;
+}
 function setupFill(o: Opts, ctx: PluginContext) {
   const [ops, reg] = [ctx.get(operations), ctx.get(operationRegistry)];
   if (!ops || !reg) throw new Error("Missing operations");
@@ -160,21 +167,9 @@ function setupFill(o: Opts, ctx: PluginContext) {
   const [lang, readTools] = [o.resolveContentLanguage, o.readTools ?? []];
   const events = o.live ? ctx.get(platformEvents) : undefined;
   const svc = createFillService({
-    changed: events
-      ? (workspaceId) =>
-          events.emit(
-            {
-              id: crypto.randomUUID(),
-              workspaceId,
-              topic: fillChanged.id,
-              version: fillChanged.eventVersion,
-              payload: {},
-            },
-            ac.signal,
-          )
-      : undefined,
+    changed: changeNotifier(events, ac.signal),
     ops,
-    ...writer(o, ctx),
+    prepareStatement: o.prepareStatement,
     producers,
     lifecycle: ac.signal,
     now,
@@ -184,9 +179,13 @@ function setupFill(o: Opts, ctx: PluginContext) {
     resolveSource,
     onProgress: o.onProgress,
     producerEnabled: o.producerEnabled,
-    handoffStore: o.handoffStore,
+    handoffStore: handoffStoreFor(o, ctx),
     runDeterministic: o.runDeterministic,
   });
   register(ctx, reg, svc, o.sourceRoot, connections, ac);
   ctx.provide(fill, svc);
+}
+
+function handoffStoreFor(options: Opts, ctx: PluginContext) {
+  return options.persistHandoffs ? ctx.get(fillHandoffStore) : options.handoffStore;
 }

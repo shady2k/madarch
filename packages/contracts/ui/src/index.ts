@@ -376,7 +376,7 @@ export {
   writeNavigationPins,
 } from "./workspace-navigation.ts";
 export type { WorkspaceNavigation, WorkspaceNavigationView } from "@madarch/contract-workspace-state";
-export { resolveObjectBinding } from "./object.ts";
+export { resolveObjectBinding, supportsCollectionAction } from "./object.ts";
 export type { UiBodyItem, UiLayout, UiObjectBinding, UiObjectModel, UiObjectSchema, UiRelation } from "./object.ts";
 export { selectLayout, validateLayout } from "./layout.ts";
 export type { LayoutAvailable } from "./layout.ts";

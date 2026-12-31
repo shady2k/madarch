@@ -135,6 +135,18 @@ describe("resolveCardReference", () => {
   });
 });
 
+test("looks up registered types without a type-specific operation and rejects ambiguous matches", async () => {
+  const signal = new AbortController().signal;
+  const key = { name: "Sample" };
+  const operations = makeOps().map((op) => ({ ...op, entityType: "milestone" }));
+  const invoke = (name: string, input: unknown) => {
+    expect(name).toBe("graph.search");
+    expect(input).toEqual({ type: "milestone", fields: key, limit: 2 });
+    return Promise.resolve({ items: [{ id: "one" }, { id: "two" }] });
+  };
+  expect(await resolveGraphReference({ operations, invoke }, "milestone", key, signal)).toBeUndefined();
+});
+
 describe("resolveGraphReference", () => {
   test("passes the exact key and owner and uses the returned card ID", async () => {
     const signal = new AbortController().signal;

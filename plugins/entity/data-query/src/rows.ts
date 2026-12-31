@@ -9,7 +9,7 @@ import {
 } from "@madarch/contract-object";
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { readSnapshot, rowSetHints, verifyParentAccess, type Node } from "@madarch/entity-runtime";
+import { readCollectionRows, readSnapshot, rowSetHints, verifyParentAccess, type Node } from "@madarch/entity-runtime";
 import {
   buildFields,
   isRec,
@@ -47,6 +47,10 @@ function buildView(
   return { ...(columns ? { columns } : {}), ...(sort ? { sort } : {}), ...settings };
 }
 
+function pageTotal(raw: unknown, rowCount: number): number {
+  return isRec(raw) && typeof raw["total"] === "number" ? raw["total"] : rowCount;
+}
+
 function assembleResult(
   node: Node,
   desc: OperationDescriptor,
@@ -58,12 +62,11 @@ function assembleResult(
   const col = desc.collection;
   const idField = col?.detail?.idField ?? "id";
   const rows = toJsonRows(rawPage);
-  const total = isRec(rawPage) && typeof rawPage["total"] === "number" ? rawPage["total"] : rows.length;
   return {
     format: "row-set",
     version: "1.0.0",
     rows,
-    total,
+    total: pageTotal(rawPage, rows.length),
     offset: input.offset,
     limit: input.limit,
     source: { entityKind: schema.kind, id: input.id },
@@ -89,6 +92,24 @@ function requireGraph(ctx: PluginContext) {
   const backend = ctx.get(graph);
   if (!backend) throw new Error("Missing graph");
   return backend;
+}
+
+function queryPageInput(
+  node: Node,
+  input: QueryRowsInput,
+  relations: readonly { originId: string; key: string; direction: "in" | "out" }[],
+) {
+  const filter = combineFilters(parseJsonField(node["filterJson"], parseQueryFilter), input.settings?.filter);
+  const sort = input.settings?.sort ?? parseJsonField(node["sortJson"], parseQuerySort);
+  const pageInput = {
+    limit: input.limit,
+    offset: input.offset,
+    ...(filter ? { filter } : {}),
+    ...(sort ? { sort } : {}),
+    ...(input.search ? { search: input.search } : {}),
+    ...(relations.length ? { relations } : {}),
+  };
+  return { pageInput, sort };
 }
 
 async function runQueryRows(
@@ -120,18 +141,9 @@ async function runQueryRows(
       direction: input.relationScope.direction,
     });
   }
-  const filter = combineFilters(parseJsonField(node["filterJson"], parseQueryFilter), input.settings?.filter);
-  const sort = input.settings?.sort ?? parseJsonField(node["sortJson"], parseQuerySort);
   const system = await isDefaultQuery(node, desc);
-  const pageInput = {
-    limit: input.limit,
-    offset: input.offset,
-    ...(filter ? { filter } : {}),
-    ...(sort ? { sort } : {}),
-    ...(input.search ? { search: input.search } : {}),
-    ...(relations.length ? { relations } : {}),
-  };
-  const rawPage = await invoke(desc.name, pageInput, signal);
+  const { pageInput, sort } = queryPageInput(node, input, relations);
+  const rawPage = await readCollectionRows(desc, reads, invoke, pageInput, signal);
   return assembleResult(node, desc, rawPage, system, sort, input);
 }
 

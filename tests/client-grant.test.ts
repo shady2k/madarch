@@ -111,20 +111,30 @@ const taskMetadata = {
   },
   dag: { dependencies: [{ relationType: "reference", targets: ["task", "adr"], requiredForFillOnly: false }] },
 };
+function taskReads() {
+  return [
+    read("task.list"),
+    read("task.get", "task.list"),
+    read("task.relation.list", "adr.list"),
+    { ...read("task.search"), internalToWorkspace: true as const },
+  ];
+}
+const describeType = (type: string) => ({
+  ...op(`${type}.schema`, "read", `${type}.read`, () => Promise.reject(new Error("Schema RPC called")), `test.${type}`),
+  entityType: type,
+  internalToWorkspace: true as const,
+  entitySchema: () => ({
+    title: `Example ${type}`,
+    idPrefix: "WK",
+    fields: ["title"],
+    ...(type === "task" ? taskMetadata : {}),
+  }),
+});
 function providerPlugins(): Plugin[] {
   const w = (x: string) => write(`task.${x}`);
-  const task = [read("task.list"), read("task.get", "task.list"), read("task.relation.list", "adr.list")];
+  const task = taskReads();
   task.push(...["create", "upsert", "update", "delete", "relation.link", "relation.unlink"].map(w));
   const graph = [...["schema", "search", "show", "text"].map((x) => read(`graph.${x}`)), typesOperation];
-  const describeType = (type: string) => ({
-    ...op(
-      `${type}.schema`,
-      "read",
-      `${type}.read`,
-      () => Promise.resolve({ title: `Example ${type}`, fields: ["title"], ...(type === "task" ? taskMetadata : {}) }),
-      `test.${type}`,
-    ),
-  });
   task.push(describeType("task"));
   return [
     providerPlugin(taskToken, "task-owner", "task", task),
@@ -171,6 +181,21 @@ function clientFor(ops: Operations, g: unknown): Operations {
   if (!c) throw new Error("missing forClient");
   return c;
 }
+void test("web sessions do not publish or invoke generated type schemas", async () => {
+  const kernel = makeKernel(makeHost().host);
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const web = ops.forWeb?.();
+      assert.ok(web);
+      assert.equal(web.describe("task.schema"), undefined);
+      assert.ok(!web.list().includes("task.schema"));
+      await assert.rejects(web.invoke("task.schema", {}), /Operation not found/);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
 void test("client grant actions and types restrict visibility and invocation", async () => {
   const kernel = makeKernel(makeHost().host);
   await kernel.start();
@@ -185,9 +210,10 @@ void test("client grant actions and types restrict visibility and invocation", a
       "task.get",
       "task.list",
       "task.relation.list",
-      "task.schema",
     ]);
     assert.equal(read.describe("task.create"), undefined);
+    assert.equal(read.describe("task.search"), undefined);
+    await assert.rejects(read.invoke("task.search", {}), /Operation not found/);
     assert.equal(read.describe("adr.list"), undefined);
     assert.equal(read.describe("software-system.list"), undefined);
     assert.equal(read.describe("repository.list"), undefined);
@@ -244,7 +270,6 @@ void test("already-issued short client types keep their original scope without w
     );
     assert.deepEqual([...legacy.list()].sort(), [
       "adr.list",
-      "adr.schema",
       "graph.schema",
       "graph.search",
       "graph.show",
@@ -255,7 +280,6 @@ void test("already-issued short client types keep their original scope without w
       "task.get",
       "task.list",
       "task.relation.list",
-      "task.schema",
     ]);
     for (const name of ["task.list", "adr.list", "software-system.list", "repository.list"])
       assert.equal(await legacy.invoke(name, {}), "ok");
@@ -332,7 +356,7 @@ void test("client grants fail closed and use subject permissions, not host", asy
   await kernel.start();
   await kernel.use(operations, async (ops) => {
     const c = clientFor(ops, grant({ types: ["test.task", "test.adr"] }));
-    assert.deepEqual([...c.list()], ["adr.list", "adr.schema"]);
+    assert.deepEqual([...c.list()], ["adr.list"]);
     assert.equal(await c.invoke("adr.list", {}), "ok");
     await assert.rejects(c.invoke("task.list", {}), /Operation not found/);
     const bad = [undefined, grant({ live: () => false }), grant({ actions: [] }), grant({ types: [] })];
@@ -416,7 +440,22 @@ function assertScopedTypeDetails(detail: { schema: unknown }) {
   assert.doesNotMatch(JSON.stringify(detail), /"adr"/);
   assert.deepEqual(detail.schema, {
     title: "Example task",
+    idPrefix: "WK",
+    relations: {
+      in: ["reference"],
+      out: ["reference"],
+      managed: [],
+      keyOnly: [],
+      exact: [],
+      endpoints: { reference: [["task"], ["task"]] },
+      required: { reference: { target: ["task"], count: 2 } },
+    },
     fields: ["title"],
+    dag: { dependencies: [{ relationType: "reference", targets: ["task"], requiredForFillOnly: false }] },
+    directedRelations: {
+      outgoing: [{ from: "task", relation: "reference", to: "task" }],
+      inverse: [{ from: "task", relation: "reference", to: "task" }],
+    },
     keyEdge: { target: "task", relationType: "parent", optional: true, requiredForFill: true },
   });
   assert.deepEqual(detail, {
@@ -440,7 +479,7 @@ void test("types discovers enabled empty kinds and shares exact examples across 
       const client = clientFor(ops, grant());
       const cli = (args: string[]) => runCli(args, { operations: client });
       assert.deepEqual((await cli(["ls", "--json"])).output, { types: [{ type: "task", title: "Example task" }] });
-      assert.deepEqual((await cli(["types", "--query", "EXAMPLE", "--json"])).output, {
+      assert.deepEqual((await cli(["types", "--query", "WK", "--json"])).output, {
         types: [{ type: "task", title: "Example task" }],
       });
       const result = await cli(["types", "task", "--json"]);
