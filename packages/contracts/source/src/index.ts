@@ -145,7 +145,11 @@ export function sourceLineRange(start: number | undefined, end: number | undefin
     return undefined;
   return Array.from({ length: end - start + 1 }, (_, i) => start + i);
 }
-export function evidenceLines(note: unknown, start: unknown, end: unknown): number[] | undefined {
+export function evidenceLines(
+  note: string | undefined,
+  start: number | undefined,
+  end: number | undefined,
+): number[] | undefined {
   if (typeof note !== "string" || !/^\d+(?:[-–]\d+)?(?:,\s*\d+(?:[-–]\d+)?)*$/.test(note))
     return sourceLineRange(typeof start === "number" ? start : undefined, typeof end === "number" ? end : undefined);
   return sparseEvidenceLines(note);
