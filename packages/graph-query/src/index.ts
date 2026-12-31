@@ -301,7 +301,7 @@ function readOp<T>(
   load: Load,
   { name, description, locales }: ReadMeta,
   inputSchema: OperationSpec["inputSchema"],
-  run: (access: Access, input: T) => object | Promise<object>,
+  run: (access: Access, input: T, context: OperationContext) => object | Promise<object>,
   opts?: {
     parse?: (input: unknown) => T;
     validate?: (input: unknown) => boolean;
@@ -321,7 +321,7 @@ function readOp<T>(
       const parsed = opts?.parse ? opts.parse(input) : (input as T);
       const access = await load(context, opts?.target?.(parsed));
       return {
-        ...(await run(access, parsed)),
+        ...(await run(access, parsed, context)),
         ...(opts?.freshness !== false && { freshness: freshness(access.snapshot) }),
       };
     },
@@ -406,14 +406,20 @@ export function progressiveReads(load: Load, cursors: CursorStore, source?: Read
       },
     },
     searchOperation(load, cursors, source),
-    readOp(load, READS.show, showSchema, ({ snapshot }, input) => showNode(snapshot, input), {
-      parse: normalizeShow,
-      target: (input) => ({
-        ids: [input.id],
-        depth: input.depth ?? Number(input.include.some((section) => section === "edges" || section === "backlinks")),
-        direction: input.include.includes("edges") || input.include.includes("backlinks") ? "both" : input.direction,
-      }),
-    }),
+    readOp(
+      load,
+      READS.show,
+      showSchema,
+      ({ snapshot }, input, context) => showNode(snapshot, input, context.audit?.via === "web"),
+      {
+        parse: normalizeShow,
+        target: (input) => ({
+          ids: [input.id],
+          depth: input.depth ?? Number(input.include.some((section) => section === "edges" || section === "backlinks")),
+          direction: input.include.includes("edges") || input.include.includes("backlinks") ? "both" : input.direction,
+        }),
+      },
+    ),
     neighborsOperation(load, cursors),
     readOp<BatchInput>(load, READS.batch, batchSchema, ({ snapshot }, input) => batchGet(snapshot, input), {
       target: (input) => ({ ids: input.ids }),

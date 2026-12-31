@@ -209,6 +209,9 @@ function resolveDisplayTitle(
   return localized ?? collection?.label ?? extractTitle(entity, titleField, fallback);
 }
 
+const modelRevision = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+const hasMissingDependencies = (value: unknown) => Array.isArray(value) && value.length > 0;
+
 function assembleModel(
   context: UiComponentContext,
   binding: UiObjectBinding,
@@ -223,8 +226,6 @@ function assembleModel(
   tr: { displayEntity: Readonly<Record<string, unknown>>; translation: ObjectTranslationState },
 ): LoadedObjectModel {
   const { schema, entity, rawSchema, dObj } = parsed;
-  const rawRev = entity["version"];
-  const revision = typeof rawRev === "number" && Number.isFinite(rawRev) ? rawRev : 0;
   const source = schema.navigationSourceField ? entity[schema.navigationSourceField] : undefined;
   return {
     ...(typeof source === "string" ? { sourceOperation: source } : {}),
@@ -234,12 +235,12 @@ function assembleModel(
     rawSchema,
     outgoing: binding.detail.outgoingField ? dObj[binding.detail.outgoingField] : undefined,
     incoming: binding.detail.incomingField ? dObj[binding.detail.incomingField] : undefined,
-    hasMissingDependencies: Array.isArray(dObj["missingDependencies"]) && dObj["missingDependencies"].length > 0,
+    hasMissingDependencies: hasMissingDependencies(dObj["missingDependencies"]),
     translation: tr.translation,
     model: {
       ref,
       owner: binding.owner,
-      revision,
+      revision: modelRevision(entity.version),
       schema,
       title: resolveDisplayTitle(context, dObj["titleSourceOperation"], tr.displayEntity, schema.titleField, ref.id),
       properties: extractProperties(tr.displayEntity, schema),
@@ -260,6 +261,86 @@ function unwrapLoaded(schemaRaw: unknown, detailRaw: unknown, binding: UiObjectB
   return { dObj, entity, rawSchema: sObj, schema };
 }
 
+function cardEdges(page: unknown) {
+  const value = record(page);
+  if (value?.status !== "found" || !Array.isArray(value.items)) throw new Error("unavailable");
+  return (value.items as unknown[]).flatMap((item) => {
+    const edge = record(item);
+    if (!edge) return [];
+    const neighbor = record(edge.neighbor);
+    return [{ ...edge, targetType: neighbor?.type, label: neighbor?.title }];
+  });
+}
+
+async function loadGraphEdges(context: UiComponentContext, id: string, signal: AbortSignal) {
+  const edges: Readonly<Record<string, unknown>>[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = record(await context.invoke("graph.neighbors", { id, ...(cursor && { cursor }) }, signal));
+    edges.push(...cardEdges(page));
+    cursor = typeof page.cursor === "string" ? page.cursor : undefined;
+  } while (cursor);
+  return edges;
+}
+
+function requiredGraphDependency(item: unknown) {
+  const value = record(item);
+  if (
+    !value ||
+    value.requiredForFillOnly === true ||
+    typeof value.relationType !== "string" ||
+    !Array.isArray(value.targets)
+  )
+    return;
+  return { relation: value.relationType, targets: value.targets as unknown[] };
+}
+
+function missingGraphDependencies(schema: unknown, edges: readonly Readonly<Record<string, unknown>>[], id: string) {
+  const raw = record(schema);
+  const dependencies = record(raw?.dag)?.dependencies;
+  if (!Array.isArray(dependencies)) return [];
+  const required = record(record(raw?.relations)?.required);
+  const keyEdge = record(raw?.keyEdge);
+  return (dependencies as unknown[]).flatMap((item) => {
+    const dependency = requiredGraphDependency(item);
+    if (!dependency) return [];
+    const { relation, targets } = dependency;
+    const inverse = keyEdge?.relationType === relation && keyEdge.side === "to";
+    const count = record(required?.[relation])?.count;
+    const matches = edges.filter(
+      (edge) =>
+        edge.relationType === relation && edge[inverse ? "toId" : "fromId"] === id && targets.includes(edge.targetType),
+    );
+    return matches.length < (typeof count === "number" ? count : 1) ? [relation] : [];
+  });
+}
+
+function graphEntity(shown: Readonly<Record<string, unknown>> | undefined, id: string) {
+  const fields = record(shown?.fields);
+  if (shown?.status !== "found" || shown.id !== id || !fields || shown.fieldsTruncated === true)
+    throw new Error("unavailable");
+  return { ...fields, ...(shown.evidence ? { evidence: shown.evidence } : {}) };
+}
+
+async function graphDetail(
+  context: UiComponentContext,
+  binding: UiObjectBinding,
+  ref: ObjectRef,
+  signal: AbortSignal,
+  schema: Promise<unknown>,
+) {
+  const shown = record(await context.invoke("graph.show", { id: ref.id, include: ["fields", "evidence"] }, signal));
+  const entity = graphEntity(shown, ref.id);
+  const [edges, rawSchema] = await Promise.all([loadGraphEdges(context, ref.id, signal), schema]);
+  const { entityField, outgoingField, incomingField } = binding.detail;
+  return {
+    ...(entityField ? { [entityField]: entity } : entity),
+    missingDependencies: missingGraphDependencies(rawSchema, edges, ref.id),
+    ...(outgoingField ? { [outgoingField]: edges.filter((edge) => edge.fromId === ref.id) } : {}),
+    ...(incomingField ? { [incomingField]: edges.filter((edge) => edge.toId === ref.id) } : {}),
+  };
+}
+
 export async function loadObjectModel(
   context: UiComponentContext,
   ref: ObjectRef,
@@ -268,9 +349,12 @@ export async function loadObjectModel(
 ): Promise<LoadedObjectModel> {
   const binding = resolveObjectBinding(context.operations, ref.entityKind);
   if (!binding) throw new Error("unavailable");
+  const schemaRequest = context.invoke(binding.schemaOperation, {}, signal);
   const [schemaRaw, detailRaw] = await Promise.all([
-    context.invoke(binding.schemaOperation, {}, signal),
-    context.invoke(binding.detail.operation, { [binding.detail.inputField]: ref.id }, signal),
+    schemaRequest,
+    context.operations.some(({ name, entityType }) => name === binding.schemaOperation && entityType)
+      ? graphDetail(context, binding, ref, signal, schemaRequest)
+      : context.invoke(binding.detail.operation, { [binding.detail.inputField]: ref.id }, signal),
   ]);
   const parsed = unwrapLoaded(schemaRaw, detailRaw, binding, ref);
   if (!parsed) throw new Error("unavailable");
