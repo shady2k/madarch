@@ -107,7 +107,7 @@ export const nodesSchema = {
     ids: {
       type: "array",
       items: nonEmpty,
-      maxItems: 200,
+      maxItems: GRAPH_READ_MAX_IDS,
     },
   },
 } as const;

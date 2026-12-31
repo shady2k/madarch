@@ -4171,7 +4171,6 @@ tests/graph-operations.test.ts	strict-typing/string-invoke	87854a22c31d30b9e7194
 tests/graph-operations.test.ts	strict-typing/string-invoke	c3ffab02c8229f842c6b6c27
 tests/graph-operations.test.ts	strict-typing/string-operation-filter	9922c431bef5ba9d28739029
 tests/graph-operations.test.ts	strict-typing/string-operation-filter	de9e794f9bd2f6b945bf7bb2
-tests/graph-operations.test.ts	strict-typing/unknown	18fd69fcc7e1757d608c75b1
 tests/graph-operations.test.ts	strict-typing/unknown	7170b983c3397e0ec6c3f6f1
 tests/graph-overlay.test.ts	strict-typing/unknown	0e4980358c045fcf3578c117
 tests/graph-overlay.test.ts	strict-typing/unknown	110734e1cb48969a93a7456f
