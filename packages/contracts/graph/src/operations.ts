@@ -78,7 +78,16 @@ export interface WriteInput {
   })[];
 }
 
+export interface CountsInput {
+  readonly collections: readonly string[];
+  readonly withRevision?: boolean;
+}
+
+const counts = z.record(z.string(), z.int().nonnegative());
+const countsOutput = z.union([counts, z.object({ revision: z.string(), counts })]);
+
 export const graphOperation = Object.freeze({
+  counts: defineOperation<CountsInput, z.infer<typeof countsOutput>>("graph.counts", (raw) => countsOutput.parse(raw)),
   types: defineOperation<TypesInput, z.infer<typeof results.types>>("graph.types", (raw) => results.types.parse(raw)),
   search: defineOperation<SearchInput, z.infer<typeof results.search>>("graph.search", (raw) =>
     results.search.parse(raw),

@@ -593,6 +593,45 @@ void test("graph.batch_get preserves order and bounds UTF-8 response bytes acros
   }
 });
 
+void test("graph.counts uses the collection type declared in operation metadata", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(graphStorage, async (storage) => {
+      const scope = { graphId: "a", subject: "alice", revision: "1" };
+      const seeded = await storage.transaction(scope, new AbortController().signal, (tx) =>
+        tx.upsert(adrNineSeed.map(({ value }) => value)),
+      );
+      assert.equal(seeded.outcome, "committed");
+    });
+    await kernel.use(graphOperations, async ({ operations: specs }) => {
+      const counts = specs.find((op) => op.name === graphOperation.counts.name);
+      assert.ok(counts);
+      const descriptor = {
+        name: "reports.list",
+        owner: "reports",
+        description: "Reports",
+        entityType: "adr",
+        collection: { space: "test", label: "Reports", columns: [] },
+      };
+      const result = await counts.handler(
+        { collections: [descriptor.name, "hidden.list", descriptor.name] },
+        {
+          principal: { id: "alice" },
+          workspaceId: "a",
+          revision: "1",
+          opaque: null,
+          signal: new AbortController().signal,
+          describeWorkspaceReads: (names) => (names?.includes(descriptor.name) ? [descriptor] : []),
+        },
+      );
+      assert.deepEqual(result, { "reports.list": 1 });
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
 void test("graph.schema paginates across GRAPH_DEFAULT_LIMIT and GRAPH_MAX_LIMIT snapshots", async () => {
   const kernel = makeStack(hostFixture());
   await kernel.start();

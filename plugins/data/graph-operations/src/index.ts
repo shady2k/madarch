@@ -1,10 +1,14 @@
+import { graphOperation, type CountsInput } from "@madarch/contract-graph/operations";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import {
+  decodeGraphReadRow,
   GRAPH_MAX_LIMIT,
   graph,
   type ApplyOutcome,
   type Change,
   type Graph,
+  type GraphRow,
+  type Page,
   type Query,
   type Scope,
 } from "@madarch/contract-graph";
@@ -63,9 +67,9 @@ function readAccess(rt: OpRuntime, context: OperationContext) {
   if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Forbidden");
   return { scope, signal };
 }
-const isNodeFact = (item: unknown) => (item as { kind?: unknown } | null)?.kind === "node";
+type GraphReadItem = Page["items"][number];
 async function readAllItems(backend: Graph, scope: Scope, query: Query, signal: AbortSignal) {
-  const items: unknown[] = [];
+  const items: GraphReadItem[] = [];
   const seen = new Set<string>();
   let cursor: string | undefined;
   do {
@@ -84,13 +88,13 @@ async function readAllItems(backend: Graph, scope: Scope, query: Query, signal: 
   } while (cursor !== undefined);
   return items;
 }
-function countVisible(items: readonly unknown[], types: readonly string[]) {
-  const ids = new Map(types.map((t) => [t, new Set<string>()]));
-  for (const item of items.filter(isNodeFact)) {
-    const f = item as { kind?: string; value?: { entityType?: string; id?: unknown } } | null;
-    if (f?.value?.entityType && typeof f.value.id === "string") ids.get(f.value.entityType)?.add(f.value.id);
+function countVisible(items: Page["items"], types: readonly string[]) {
+  const ids = new Map(types.map((type) => [type, new Set<string>()]));
+  for (const item of items) {
+    const node = nodeFields(item);
+    if (node) ids.get(node.entityType)?.add(node.id);
   }
-  return new Map([...ids].map(([t, m]) => [t, m.size]));
+  return new Map([...ids].map(([type, matches]) => [type, matches.size]));
 }
 async function countSnapshot(
   backend: Graph,
@@ -110,8 +114,13 @@ async function countSnapshot(
     countVisible(await readAllItems(backend, scope, { asOf: new Date(at).toISOString() }, signal), types);
   return { totals };
 }
+function readableCollections(context: OperationContext, names: readonly string[]) {
+  return (context.describeWorkspaceReads?.(names) ?? []).flatMap(({ name, collection, entityType }) =>
+    collection && entityType ? [{ name, entityType }] : [],
+  );
+}
 const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
-  name: "graph.counts",
+  name: graphOperation.counts.name,
   description: "Count visible graph nodes for readable collections",
   locales: { en: { title: "Count records" }, ru: { title: "Подсчёт записей" } },
   permission: "graph.read",
@@ -122,34 +131,39 @@ const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
   inputExample: { collections: ["task.list"] },
   async handler(raw, context) {
     const { scope, signal } = readAccess(rt, context);
-    const readable = (ns: readonly string[]) =>
-      (context.describeWorkspaceReads?.(ns) ?? []).filter((op) => op.collection).map((op) => op.name);
-    const { collections, withRevision } = raw as { collections: string[]; withRevision?: boolean };
-    const names = readable([...new Set(collections)]);
-    if (!names.length && !withRevision) return {};
-    const [types, at] = [names.map((n) => n.slice(0, -5)), Date.now()];
-    const { totals, revision } = await countSnapshot(rt.backend, scope, types, at, signal, withRevision);
+    const { collections, withRevision } = raw as CountsInput;
+    const readable = readableCollections(context, [...new Set(collections)]);
+    if (!readable.length && !withRevision) return {};
+    const types = [...new Set(readable.map(({ entityType }) => entityType))];
+    const { totals, revision } = await countSnapshot(rt.backend, scope, types, Date.now(), signal, withRevision);
     signal.throwIfAborted();
-    const counts = Object.fromEntries(readable(names).map((n) => [n, totals.get(n.slice(0, -5)) ?? 0]));
+    const current = readableCollections(
+      context,
+      readable.map(({ name }) => name),
+    );
+    const counts = Object.fromEntries(current.map(({ name, entityType }) => [name, totals.get(entityType) ?? 0]));
     return revision === undefined ? counts : { revision, counts };
   },
 });
-const nodeTitle = (v: Record<string, unknown>, id: string): string => {
+const nodeTitle = (v: GraphRow, id: string): string => {
   for (const key of ["title", "name", "path"]) {
     const val = v[key];
     if (typeof val === "string" && val.trim()) return val;
   }
   return id;
 };
-function nodeSummary(item: unknown) {
-  if (!isNodeFact(item)) return;
-  const value = (item as { value?: Record<string, unknown> }).value;
-  if (!value) return;
-  const { id, entityType } = value;
-  if (typeof id !== "string" || typeof entityType !== "string") return;
-  return { id, entityType, title: nodeTitle(value, id) };
+function nodeFields(item: GraphReadItem) {
+  const fact = decodeGraphReadRow(item)?.fact;
+  if (fact?.kind !== "node" || typeof fact.value.entityType !== "string") return;
+  return { fields: fact.value, id: fact.value.id, entityType: fact.value.entityType };
 }
-function nodeSummaries(items: readonly unknown[], readable: ReadonlySet<string> | undefined) {
+function nodeSummary(item: GraphReadItem) {
+  const node = nodeFields(item);
+  if (!node) return;
+  const { id, entityType, fields } = node;
+  return { id, entityType, title: nodeTitle(fields, id) };
+}
+function nodeSummaries(items: Page["items"], readable: ReadonlySet<string> | undefined) {
   const out = new Map<string, NonNullable<ReturnType<typeof nodeSummary>>>();
   for (const item of items) {
     const summary = nodeSummary(item);
@@ -274,9 +288,9 @@ async function resolveNodes(ids: readonly string[], read: ReadSnapshot) {
   }
   return snapshot;
 }
-function edgeTarget(fields: Readonly<Record<string, unknown>>, id: string, direction: Lookup["direction"]) {
-  if (id === fields.fromId && direction !== "in") return String(fields.toId);
-  if (id === fields.toId && direction !== "out") return String(fields.fromId);
+function edgeTarget(fields: GraphRow, id: string, direction: Lookup["direction"]) {
+  if (id === fields.fromId && direction !== "in" && typeof fields.toId === "string") return fields.toId;
+  if (id === fields.toId && direction !== "out" && typeof fields.fromId === "string") return fields.fromId;
   return undefined;
 }
 async function expandFrontier(
@@ -307,11 +321,27 @@ async function expandLookup(snapshot: Snapshot, lookup: Lookup, read: ReadSnapsh
   const node = findNode(snapshot, lookup.ids[0] ?? "");
   if (!node) return;
   const visited = new Set<string>();
-  let frontier = [String(node.fields.id)];
+  let frontier = [node.fields.id];
   for (let depth = 0; depth < lookup.depth && frontier.length; depth++) {
     for (const id of frontier) visited.add(id);
     const next = await expandFrontier(snapshot, frontier, lookup.direction, read);
     frontier = [...next].filter((id) => !visited.has(id) && snapshot.nodes.has(id));
+  }
+}
+function pruneInaccessibleEdges(snapshot: Snapshot) {
+  for (const [
+    id,
+    {
+      fields: { fromId, toId },
+    },
+  ] of snapshot.edges) {
+    if (
+      typeof fromId !== "string" ||
+      typeof toId !== "string" ||
+      !snapshot.nodes.has(fromId) ||
+      !snapshot.nodes.has(toId)
+    )
+      snapshot.edges.delete(id);
   }
 }
 function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
@@ -326,12 +356,7 @@ function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
       );
     const snapshot = lookup ? await resolveNodes(lookup.ids, read) : await read({});
     if (lookup) await expandLookup(snapshot, lookup, read);
-    if (types && !types.includes("*")) {
-      for (const [id, { fields }] of snapshot.edges) {
-        if (!snapshot.nodes.has(String(fields.fromId)) || !snapshot.nodes.has(String(fields.toId)))
-          snapshot.edges.delete(id);
-      }
-    }
+    if (types && !types.includes("*")) pruneInaccessibleEdges(snapshot);
     return { snapshot, scope, signal };
   };
 }
