@@ -33,15 +33,15 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
     .action((type: string | undefined, opts: { json?: boolean }) =>
       type ? invoke("graph.search", { type }, !!opts.json) : invoke("graph.types", {}, !!opts.json),
     );
-  command("search", "Search the graph for text")
+  command("search", "Search the graph by text, type, or path")
     .alias("grep")
-    .argument("<query>")
+    .argument("[query]")
     .option("--type <type>", "Only search this type")
     .option("--limit <n>", "Maximum matches", positive)
     .option("--path <prefix>", "Only search within a repository-relative path")
     .option("--cursor <token>", "Continue the previous search")
-    .action((query: string, { json, ...input }: { json?: boolean }) =>
-      invoke("graph.search", { query, ...input }, !!json),
+    .action((query: string | undefined, { json, ...input }: { json?: boolean }) =>
+      invoke("graph.search", { ...input, ...(query !== undefined && { query }) }, !!json),
     );
   command("show", "Inspect a graph node by ID or key")
     .argument("<id>")
@@ -52,7 +52,8 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
     .action((id: string, { json, ...input }: { json?: boolean }) => invoke("graph.show", { id, ...input }, !!json));
   addWriteCommand(command, invoke);
   addNavigationCommands(command, invoke);
-  addCat(program, invoke);
+  addText(command, invoke);
+  addBatchGet(program, invoke);
 }
 function addWriteCommand(command: (name: string, description: string) => Command, invoke: Invoke) {
   command("write", "Validate or atomically apply typed graph changes")
@@ -73,12 +74,9 @@ function addWriteCommand(command: (name: string, description: string) => Command
       return invoke("graph.write", { key, writes: entries, ...(dryRun && { dryRun }) }, !!json);
     });
 }
-function addCat(program: Command, invoke: Invoke) {
-  program
-    .command("text")
+function addText(command: (name: string, description: string) => Command, invoke: Invoke) {
+  command("text", "Read a graph text field")
     .alias("cat")
-    .description("Read a graph text field")
-    .option("--json", "Write JSON to stdout")
     .argument("<id>")
     .option("--field <name>", "Name of the text field")
     .option("--line-start <n>", "Resume at this line", positive)
@@ -132,7 +130,12 @@ function addNavigationCommands(command: (name: string, description: string) => C
     .action((id: string, { json, ...input }: { json?: boolean }) =>
       invoke("graph.neighbors", { id, ...input }, !!json),
     );
-  command("batch-get", "Read graph cards in request order (up to 100 IDs and 64 KiB)")
+}
+function addBatchGet(program: Command, invoke: Invoke) {
+  program
+    .command("batch-get", { hidden: true })
+    .description("Read graph cards in request order (up to 100 IDs and 64 KiB)")
+    .option("--json", "Write JSON to stdout")
     .argument("<ids...>")
     .option("--fields <names>", "Comma-separated field names to include", commaList)
     .addHelpText("after", "\nExample: madarch batch-get NODE1 NODE2 --fields name,path --json")

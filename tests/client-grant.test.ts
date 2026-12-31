@@ -469,6 +469,8 @@ void test("types discovers enabled empty kinds and shares exact examples across 
         examples: { cli: string; mcp: { name: string; arguments: { type: string } } };
       };
       assertScopedTypeDetails(detail);
+      assert.equal(detail.examples.cli, "madarch types task --json");
+      assert.deepEqual(detail.examples.mcp, { name: "madarch_types", arguments: { type: "task" } });
       assert.deepEqual((await cli(detail.examples.cli.split(" ").slice(1))).output, detail);
       const { name, arguments: args } = detail.examples.mcp;
       assert.deepEqual(await invokeTool(client, name, args, AbortSignal.timeout(1000)), detail);

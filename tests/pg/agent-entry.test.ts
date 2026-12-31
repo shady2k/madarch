@@ -15,31 +15,31 @@ const evidence = { path: PATH, source: PATH, commitSha: SHA, verifiedAt: AT };
 
 function facts(deployed: boolean) {
   const nodes = [
-    { id: "scenario", entityType: "use-case", title: "Создание задачи" },
-    { id: "requirement", entityType: "requirement", title: "Create a task in the active workspace" },
-    { id: "adr", entityType: "adr", title: "Task writes use operations" },
-    { id: "adr-0009", entityType: "adr", identifier: "ADR-0009", description: "Storage decision" },
-    { id: "owner", entityType: "person", title: "Alexander" },
-    { id: "component", entityType: "component", title: "Task" },
-    { id: "file", entityType: "file", title: PATH, key: PATH, evidence },
+    { id: "scenario", entityType: "doc.use-case", title: "Создание задачи" },
+    { id: "requirement", entityType: "doc.requirement", title: "Create a task in the active workspace" },
+    { id: "adr", entityType: "doc.adr", title: "Task writes use operations" },
+    { id: "adr-0009", entityType: "doc.adr", identifier: "ADR-0009", description: "Storage decision" },
+    { id: "owner", entityType: "org.person", title: "Alexander" },
+    { id: "component", entityType: "c4.component", title: "Task" },
+    { id: "file", entityType: "code.file", title: PATH, key: PATH, evidence },
     {
       id: "symbol",
       key: "task.create symbol",
-      entityType: "symbol",
+      entityType: "code.symbol",
       title: "task.create",
       text: code,
       evidence,
     },
-    { id: "stand", entityType: "environment", title: ":7823" },
-    ...(deployed ? [{ id: "deployment", entityType: "deployment", title: "Deployed to :7823", evidence }] : []),
+    { id: "stand", entityType: "ops.environment", title: ":7823" },
+    ...(deployed ? [{ id: "deployment", entityType: "ops.deployment", title: "Deployed to :7823", evidence }] : []),
   ];
   const links: [string, string, string][] = [
     ["scenario", "requirement", "requires"],
     ["requirement", "adr", "decided-by"],
-    ["adr", "owner", "owned-by"],
+    ["adr", "owner", "maintained-by"],
     ["adr", "component", "implemented-by"],
     ["component", "file", "implemented-in"],
-    ["file", "symbol", "contains"],
+    ["file", "symbol", "includes-symbol"],
   ];
   if (deployed) links.push(["symbol", "deployment", "deployed-by"], ["deployment", "stand", "runs-in"]);
   return [
@@ -110,7 +110,9 @@ function harness(deployed: boolean) {
           validFrom: AT,
         },
       }));
-      assert.equal((await post("graph.apply", { requestId: "fixture", changes })).status, 200);
+      const applied = await post("graph.apply", { requestId: "fixture", changes });
+      assert.equal(applied.status, 200);
+      assert.deepEqual(await applied.json(), { value: { outcome: "committed" } });
       if (deployed) {
         await pairClient(origin, owner, env, "cli");
         const run = (args: string[]) => runCli(args, env);
@@ -133,14 +135,17 @@ type Run = (args: string[]) => string;
 function cliRoute(run: Run) {
   for (const id of ["adr-0009", "ADR-0009"]) {
     const page = JSON.parse(run(["cat", id, "--json"])) as { text?: string; evidence?: { supportId: string } };
-    assert.equal(page.text, "Storage decision");
+    assert.equal(page.text, "Storage decision", JSON.stringify({ id, page }));
     assert.equal(page.evidence?.supportId, "sup-adr-9");
   }
-  assert.match(run(["ls"]), /use-case\s+1/);
-  const schema = JSON.parse(run(["ls", "--json"])) as { relations: string[]; freshness: { commitSha: string } };
-  assert.ok(schema.relations.includes("implemented-in"));
-  assert.equal(schema.freshness.commitSha, SHA);
-  const found = JSON.parse(run(["grep", "Создание задачи", "--type", "use-case", "--json"])) as {
+  assert.equal(run(["ls", "--json"]), run(["types", "--json"]));
+  assert.equal(run(["ls", "doc.use-case", "--json"]), run(["search", "--type", "doc.use-case", "--json"]));
+  assert.equal(run(["cat", "adr-0009", "--json"]), run(["text", "adr-0009", "--json"]));
+  assert.equal(
+    run(["grep", "Создание задачи", "--type", "doc.use-case", "--json"]),
+    run(["search", "Создание задачи", "--type", "doc.use-case", "--json"]),
+  );
+  const found = JSON.parse(run(["grep", "Создание задачи", "--type", "doc.use-case", "--json"])) as {
     items: { id: string }[];
   };
   const scenario = found.items[0]?.id;
@@ -171,14 +176,14 @@ async function compactCliRoute(post: (name: string, input: object) => Promise<Re
   const changes = Array.from({ length: FANOUT }, (_, index) => {
     const id = `extra-${String(index)}`;
     return [
-      { kind: "node", value: { id, entityType: "symbol", title: id } },
+      { kind: "node", value: { id, entityType: "code.symbol", title: id } },
       {
         kind: "edge",
         value: {
           id: `file-${id}`,
           fromId: "file",
           toId: id,
-          relationType: "contains",
+          relationType: "includes-symbol",
           version: 1,
           fillMode: "automatic",
           active: true,
@@ -203,9 +208,9 @@ async function compactCliRoute(post: (name: string, input: object) => Promise<Re
   assert.equal(result.edgesHasMore, true);
   const output = run(["show", "file", "--limit", "2"]);
   assert.match(output, /edges 2\/61/);
-  assert.match(output, /contains\s+→\s+symbol/);
+  assert.match(output, /includes-symbol\s+→\s+code\.symbol/);
   assert.ok(output.includes(`${PATH}:`));
-  assert.match(output, /backlinks 1\/1\nimplemented-in\s+←\s+component\s+Task/);
+  assert.match(output, /backlinks 1\/1\nimplemented-in\s+←\s+c4\.component\s+Task/);
 }
 
 type NeighborPage = {
@@ -223,7 +228,16 @@ function navigationCliRoute(run: Run) {
     ["symbol"],
   );
   assert.deepEqual(grep("plugins/entity/ta").items, []);
-  const walk = ["neighbors", "file", "--direction", "out", "--relation-types", "contains", "--node-types", "symbol"];
+  const walk = [
+    "neighbors",
+    "file",
+    "--direction",
+    "out",
+    "--relation-types",
+    "includes-symbol",
+    "--node-types",
+    "code.symbol",
+  ];
   const first = JSON.parse(run([...walk, "--limit", "1", "--json"])) as NeighborPage;
   assert.equal(first.total, FANOUT + 1);
   assert.equal(first.hasMore, true);
@@ -249,21 +263,27 @@ function navigationCliRoute(run: Run) {
 async function navigationMcpRoute(call: (method: string, params?: object) => Promise<unknown>) {
   const invoke = async (name: string, args: object) =>
     ((await call("tools/call", { name, arguments: args })) as { structuredContent: unknown }).structuredContent;
-  const previous = (await invoke("graph.neighbors", {
+  const previous = (await invoke("madarch_neighbors", {
     id: "symbol",
     direction: "in",
-    relationTypes: ["contains"],
-    nodeTypes: ["file"],
+    relationTypes: ["includes-symbol"],
+    nodeTypes: ["code.file"],
     evidence: true,
   })) as NeighborPage;
   assert.equal(previous.items[0]?.neighbor.id, "file");
   assert.equal(previous.items[0].evidence?.path, PATH);
+  const impact = (await invoke("madarch_impact", {
+    id: "component",
+    to: "symbol",
+    direction: "dependencies",
+  })) as { items: { id: string; depth: number }[] };
+  assert.ok(impact.items.some(({ id, depth }) => id === "symbol" && depth === 2));
   const batch = (await invoke("graph.batch_get", { ids: ["absent", "symbol"], fields: ["title"] })) as {
     items: { status: string; node: { fields: object } | null }[];
   };
   assert.deepEqual(batch.items[0], { id: "absent", status: "unknown", node: null });
   assert.deepEqual(batch.items[1]?.node?.fields, { title: "task.create" });
-  const search = (await invoke("graph.search", { query: "task.create", path: "plugins/entity/task" })) as {
+  const search = (await invoke("madarch_search", { query: "task.create", path: "plugins/entity/task" })) as {
     items: { id: string }[];
   };
   assert.deepEqual(
@@ -278,7 +298,7 @@ function mcpRequests(env: NodeJS.ProcessEnv, deployed: boolean) {
     {
       method: "tools/call",
       params: {
-        name: "graph.show",
+        name: "madarch_show",
         arguments: { id: "symbol", depth: 2, direction: "out" },
       },
     },
@@ -286,13 +306,16 @@ function mcpRequests(env: NodeJS.ProcessEnv, deployed: boolean) {
       method: "tools/call",
       params: { name: "operations.invoke", arguments: { name: "graph.show", input: { id: "deployment" } } },
     },
-    { method: "tools/call", params: { name: "graph.search", arguments: { type: "file", fields: { key: PATH } } } },
+    {
+      method: "tools/call",
+      params: { name: "madarch_search", arguments: { type: "code.file", fields: { key: PATH } } },
+    },
   ];
   if (deployed)
     requests.push({
       method: "tools/call",
       params: {
-        name: "graph.show",
+        name: "madarch_show",
         arguments: { id: "file", limit: 2, depth: 1, direction: "out", include: ["edges"] },
       },
     });
@@ -313,15 +336,13 @@ async function mcpRoute(env: NodeJS.ProcessEnv, deployed: boolean) {
   assert.ok(searched);
   const names = (listed.tools as { name: string }[]).map((tool) => tool.name);
   assert.deepEqual(names, [
-    "operations.list",
-    "operations.describe",
-    "operations.invoke",
-    "graph.schema",
-    "graph.search",
-    "graph.show",
-    "graph.text",
-    "graph.neighbors",
-    "graph.batch_get",
+    "madarch_types",
+    "madarch_search",
+    "madarch_show",
+    "madarch_text",
+    "madarch_neighbors",
+    "madarch_impact",
+    "madarch_write",
   ]);
   const symbol = shown.structuredContent as {
     evidence: { commitSha: string };
@@ -353,7 +374,7 @@ function checkCompactMcp(output: unknown) {
   assert.equal(file.edges.length, 2);
   assert.equal(file.edgesTotal, FANOUT + 1);
   assert.equal(file.edgesHasMore, true);
-  assert.ok(file.edges.every((edge) => edge.evidence === undefined && edge.neighbor.type === "symbol"));
+  assert.ok(file.edges.every((edge) => edge.evidence === undefined && edge.neighbor.type === "code.symbol"));
   assert.equal(file.traversal.edges.length, 2);
   assert.equal(file.traversal.nodes.length, 3);
   assert.equal(file.traversal.total, FANOUT + 1);
@@ -362,7 +383,7 @@ function checkCompactMcp(output: unknown) {
 
 void test(
   "cold agent locates task.create, its owner and deployment through the app CLI and MCP",
-  { timeout: 60_000 },
+  { timeout: 120_000 },
   async () => {
     await harness(true);
     await harness(false);

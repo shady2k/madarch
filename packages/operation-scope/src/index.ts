@@ -85,7 +85,7 @@ const A = Object.fromEntries(
     .map((x) => x.split("=") as [string, string]),
 );
 const opActs = (prefix: string, op: string) => {
-  if (prefix === "graph" && (op === "neighbors" || op === "batch_get" || op === "types")) return ["read"];
+  if (prefix === "graph" && ["neighbors", "batch_get", "types", "impact"].includes(op)) return ["read"];
   return A[op]?.split(",");
 };
 const delegatedWrites = new Set(["graph.apply-evidence", "graph.write"]);

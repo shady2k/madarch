@@ -1,7 +1,7 @@
 import { jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
 import { fromJsonSchema } from "@modelcontextprotocol/server";
 import type { OperationDescriptor, Operations } from "@madarch/contract-operations";
-import { listOperations, operationListSchema } from "@madarch/contract-operations";
+import { listOperations } from "@madarch/contract-operations";
 type McpOperations = {
   describeAll?(): readonly OperationDescriptor[] | Promise<readonly OperationDescriptor[]>;
   list(): readonly string[] | Promise<readonly string[]>;
@@ -21,47 +21,25 @@ const invokeInput = {
   definitions: jsonValueDefinitions(),
 };
 const checkInvoke = fromJsonSchema(invokeInput)["~standard"].validate;
-const discovery = [
-  { name: "operations.list", description: "List permitted operations.", inputSchema: operationListSchema },
-  {
-    name: "operations.describe",
-    description: "Describe a permitted operation using {name}.",
-    inputSchema: describeInput,
-  },
-  {
-    name: "operations.invoke",
-    description: "Call a permitted operation using {name, input}.",
-    inputSchema: invokeInput,
-  },
-];
-const toolAliases = new Map([
-  ["graph.types", "madarch_types"],
-  ["graph.search", "madarch_search"],
-  ["graph.show", "madarch_show"],
-  ["graph.text", "madarch_text"],
-  ["graph.neighbors", "madarch_neighbors"],
-  ["graph.impact", "madarch_impact"],
-  ["graph.write", "madarch_write"],
+const operationNames = new Map([
+  ["madarch_types", "graph.types"],
+  ["madarch_search", "graph.search"],
+  ["madarch_show", "graph.show"],
+  ["madarch_text", "graph.text"],
+  ["madarch_neighbors", "graph.neighbors"],
+  ["madarch_impact", "graph.impact"],
+  ["madarch_write", "graph.write"],
 ]);
 export async function listTools(ops: McpOperations) {
-  const descriptors = await Promise.all([...toolAliases.keys()].map((name) => Promise.resolve(ops.describe(name))));
-  return {
-    tools: [
-      ...discovery,
-      ...descriptors.flatMap((descriptor) => {
-        const schema = descriptor?.inputSchema;
-        return descriptor && schema && "type" in schema && schema.type === "object"
-          ? [
-              {
-                name: toolAliases.get(descriptor.name) ?? descriptor.name,
-                description: descriptor.description,
-                inputSchema: { ...schema, type: "object" as const },
-              },
-            ]
-          : [];
-      }),
-    ],
-  };
+  const tools = await Promise.all(
+    [...operationNames].map(async ([name, operation]) => {
+      const descriptor = await ops.describe(operation);
+      const schema = descriptor?.inputSchema;
+      if (!descriptor || !schema || !("type" in schema) || schema.type !== "object") return undefined;
+      return { name, description: descriptor.description, inputSchema: { ...schema, type: "object" as const } };
+    }),
+  );
+  return { tools: tools.filter((tool) => tool !== undefined) };
 }
 function validateDescribeArgs(args: unknown): string {
   if (args === null || typeof args !== "object" || Array.isArray(args)) throw new Error("Invalid input");
@@ -71,8 +49,8 @@ function validateDescribeArgs(args: unknown): string {
   if (typeof opName !== "string" || opName.length < 1) throw new Error("Expected operation name");
   return opName;
 }
-const operationNames = new Map([...toolAliases].map(([operation, tool]) => [tool, operation]));
 const operationName = (name: string) => operationNames.get(name) ?? name;
+
 export async function invokeTool(
   ops: McpOperations,
   name: string,

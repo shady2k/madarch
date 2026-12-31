@@ -45,14 +45,22 @@ test("list and call use the operations supplied for each request", async () => {
     const payload = (await res.json()) as { result: { tools: { name: string }[] } };
     return payload.result.tools.map(({ name }) => name);
   };
-  const [allowed, denied] = await Promise.all([list(["graph.show", "graph.types"]), list([])]);
-  expect(allowed).toContain("madarch_show");
-  expect(denied).not.toContain("madarch_show");
-  expect(allowed).toContain("madarch_types");
-  expect(denied).not.toContain("madarch_types");
-  const call = (ops: Operations) => handle(request("tools/call", { name: "madarch_show" }), ops);
-  expect(await (await call(operations(["graph.show"]))).json()).toMatchObject({
-    result: { structuredContent: { name: "graph.show" } },
+  const names = ["types", "search", "show", "text", "neighbors", "impact", "write"];
+  const [allowed, denied] = await Promise.all([
+    list([
+      ...names.map((name) => `graph.${name}`),
+      "graph.schema",
+      "graph.batch_get",
+      "graph.apply-evidence",
+      ...Array.from({ length: 501 }, (_, index) => `type-${String(index)}.upsert`),
+    ]),
+    list([]),
+  ]);
+  expect(allowed).toEqual(names.map((name) => `madarch_${name}`));
+  expect(denied).toEqual([]);
+  const call = (ops: Operations) => handle(request("tools/call", { name: "madarch_search" }), ops);
+  expect(await (await call(operations(["graph.search"]))).json()).toMatchObject({
+    result: { structuredContent: { name: "graph.search" } },
   });
   expect(await (await call(operations([]))).json()).toMatchObject({ result: { isError: true } });
 });
@@ -81,14 +89,9 @@ test("rejects non-POST requests with 405", async () => {
   expect(reply.headers.get("allow")).toBe("POST");
 });
 
-test("operations.invoke advertises a closed envelope and delivers arbitrary JSON input unchanged", async () => {
+test("explicit operations.invoke validates a closed envelope and delivers arbitrary JSON input unchanged", async () => {
   const names = ["example.read"];
   const ops = { ...operations(names), invoke: (_name: string, input: unknown) => Promise.resolve({ input }) };
-  const list = await handle(request("tools/list"), ops);
-  const { result } = (await list.json()) as { result: { tools: { name: string; inputSchema: unknown }[] } };
-  expect(result.tools.find(({ name }) => name === "operations.invoke")?.inputSchema).toMatchObject({
-    additionalProperties: false,
-  });
   const call = async (args: object): Promise<unknown> =>
     (
       await handle(request("tools/call", { name: "operations.invoke", arguments: args }), ops)
