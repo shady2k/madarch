@@ -15,6 +15,7 @@
   },
   "madarch": {
     "id": "data-collection",
+    "catalogService": true,
     "requires": [
       {
         "name": "graph",

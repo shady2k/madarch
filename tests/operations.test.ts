@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { defineOperation, operations } from "../packages/contracts/operations/src/index.ts";
 import type {
   OperationContext as Ctx,
   OperationProvider,
@@ -91,7 +91,15 @@ function provPlugin(token: ServiceToken<OperationProvider>, id: string, provider
 }
 function spec(name: string, handler: OperationSpec["handler"] = noop, schema: S = textSchema): OperationSpec {
   const mode = name.endsWith(".write") ? ("write" as const) : ("read" as const);
-  return { name, description: `Run ${name}`, permission: name, inputSchema: schema, mode, handler };
+  return {
+    name,
+    description: `Run ${name}`,
+    locales: { en: { title: `Run ${name}` }, ru: { title: `Запуск ${name}` } },
+    permission: name,
+    inputSchema: schema,
+    mode,
+    handler,
+  };
 }
 function echoPlugin(handler: OperationSpec["handler"], schema: S = textSchema): Plugin {
   return provPlugin(echoToken, "echo-provider", {
@@ -111,13 +119,68 @@ function makeKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"]
   });
 }
 
+const typedEcho = defineOperation<{ text: string }, { length: number }>("echo.read", (raw) => {
+  if (typeof raw !== "object" || raw === null || !("length" in raw) || typeof raw.length !== "number") {
+    throw new Error("Invalid echo result");
+  }
+  return { length: raw.length };
+});
+
+void test("typed custom operations use the registered handler and preserve permission checks", async () => {
+  const provider = provPlugin(echoToken, echoBinding.owner, {
+    owner: echoBinding.owner,
+    prefix: echoBinding.prefix,
+    operations: [
+      typedEcho.implement({
+        description: "Count characters",
+        locales: { en: { title: "Count characters" }, ru: { title: "Посчитать символы" } },
+        permission: "echo.read",
+        inputSchema: textSchema,
+        parseInput(raw) {
+          if (typeof raw !== "object" || raw === null || !("text" in raw) || typeof raw.text !== "string") {
+            throw new Error("Invalid echo input");
+          }
+          return { text: raw.text };
+        },
+        handler({ text }) {
+          return Promise.resolve({ length: text.length });
+        },
+      }),
+    ],
+  });
+  const host = makeHost();
+  const kernel = makeKernel([provider], host.host, [echoBinding]);
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      assert.deepEqual(await typedEcho.call(ops, { text: "hello" }), { length: 5 });
+      host.setPerms([]);
+      await assert.rejects(typedEcho.call(ops, { text: "hello" }));
+    });
+    await assert.rejects(
+      typedEcho.call({ invoke: () => Promise.resolve({ length: "wrong" }) }, { text: "hello" }),
+      /Invalid echo result/,
+    );
+  } finally {
+    await kernel.stop();
+  }
+});
+
 void test("empty registry is ready without graph or db and exposes only client API", async () => {
   const h = makeHost();
   const kernel = makeKernel([], h.host, []);
   await kernel.start();
   assert.deepEqual(kernel.health(), { live: true, ready: true });
   await kernel.use(operations, async (ops) => {
-    assert.deepEqual(Object.keys(ops).sort(), ["describe", "describeAll", "forClient", "invoke", "list"]);
+    assert.deepEqual(Object.keys(ops).sort(), [
+      "auditDenied",
+      "describe",
+      "describeAll",
+      "forClient",
+      "forWeb",
+      "invoke",
+      "list",
+    ]);
     const client = ops.forClient?.({
       principalId: "cli",
       grantId: "grant-1",
@@ -128,7 +191,7 @@ void test("empty registry is ready without graph or db and exposes only client A
       live: () => true,
     });
     assert.ok(client);
-    assert.deepEqual(Object.keys(client).sort(), ["describe", "describeAll", "invoke", "list"]);
+    assert.deepEqual(Object.keys(client).sort(), ["auditDenied", "describe", "describeAll", "invoke", "list"]);
     assert.throws(() => {
       (ops as { extra?: unknown }).extra = 1;
     }, TypeError);
@@ -156,7 +219,15 @@ void test("arbitrary provider uses host context, validates input, and shares vis
   await kernel.use(operations, async (ops) => {
     assert.deepEqual(ops.list(), ["echo.read", "echo.write"]);
     const desc = ops.describe("echo.read");
-    assert.deepEqual(desc, { name: "echo.read", owner: "echo-provider", description: "Run echo.read" });
+    assert.deepEqual(desc, {
+      name: "echo.read",
+      owner: "echo-provider",
+      description: "Run echo.read",
+      mode: "read",
+      inputSchema: textSchema,
+      locales: { en: { title: "Run echo.read" }, ru: { title: "Запуск echo.read" } },
+      inputFields: { required: ["text"], optional: [], allowed: ["text"] },
+    });
     assert.equal(Object.isFrozen(desc), true);
     await assert.rejects(ops.invoke("echo.read", { text: 42 }));
     assert.equal(seen.length, 0);

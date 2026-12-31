@@ -17,5 +17,8 @@
   "rel-transition-machine:forward": "State machine",
   "rel-transition-machine:inverse": "Has transition",
   "space": "Entities",
-  "title": "State machine"
+  "title": "State machine",
+  "field-description-purpose": "Lifecycle rules modeled by the state machine.",
+  "field-lifecycle_of-purpose": "Entity or concept whose lifecycle is modeled.",
+  "field-name-purpose": "Name of the state machine."
 }

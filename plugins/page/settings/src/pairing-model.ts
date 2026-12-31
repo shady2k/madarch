@@ -1,3 +1,4 @@
+import { localization } from "@madarch/contract-i18n";
 import type { UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { hasOperation, pairingOperation } from "./pairing-ops.ts";
@@ -164,7 +165,10 @@ export function formatLastUsed(value: string | null): string {
   if (!value) return t("pairing-never");
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
+  return new Intl.DateTimeFormat(localization()?.language() || undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(date);
 }
 
 export function pairingErrorMessage(error: unknown): string {

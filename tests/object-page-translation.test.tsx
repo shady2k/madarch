@@ -179,3 +179,25 @@ test("renders manual translation edit form with original hints", async () => {
   expect(html).toContain("Hello world");
   expect(html).toContain("English description");
 });
+
+test("registered object cards use graph reads and retain their edit version", async () => {
+  const operations = makeOps()
+    .filter(({ name }) => name !== "item.schema" && name !== "item.get")
+    .map((operation) => (operation.name === "item.list" ? { ...operation, entityType: "item" } : operation));
+  const fallback = mockHandler({});
+  const calls: string[] = [];
+  const context = makeCtx(operations, (name) => {
+    calls.push(name);
+    if (name === "graph.types") return Promise.resolve({ schema: RAW_SCHEMA });
+    if (name === "graph.show") return Promise.resolve({ status: "found", id: "i1", fields: RAW_ENTITY });
+    if (name === "graph.neighbors") return Promise.resolve({ status: "found", items: [] });
+    return fallback(name);
+  });
+  const loaded = await loadObjectModel(context, { entityKind: "item", id: "i1" }, context.signal);
+  expect(loaded.model.revision).toBe(RAW_ENTITY.version);
+  expect(calls).toContain("graph.show");
+  expect(calls).toContain("graph.neighbors");
+  expect(calls).toContain("graph.types");
+  expect(calls).not.toContain("item.schema");
+  expect(calls).not.toContain("item.get");
+});

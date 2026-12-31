@@ -1,0 +1,578 @@
+[
+  {
+    "screenId": "entity-page",
+    "fixtures": [
+      {
+        "id": "record",
+        "route": "/#object/doc.use-case/{use-case}",
+        "frameIds": ["kAJrdI824u", "CRAStcKCkw"],
+        "ready": "[data-groundable-field='goal'] button:has-text('Участник получает доступ к пространству.')"
+      },
+      {
+        "id": "fragment-inspector",
+        "route": "/#object/doc.use-case/{use-case}",
+        "frameIds": ["MqvouKkjak", "rP9RDkTPg1"],
+        "setup": [
+          {
+            "name": "Участник получает доступ к пространству.",
+            "role": "button",
+            "prefix": true,
+            "selector": "[data-groundable-field='goal'] button:has-text('Участник получает доступ к пространству.')",
+            "waitFor": "[data-region='fragment-inspector'] [data-verification-status]"
+          }
+        ],
+        "ready": "[data-groundable-field='goal'] button:has-text('Участник получает доступ к пространству.')"
+      },
+      {
+        "id": "ungrounded-role",
+        "route": "/#object/org.role/{ungrounded}",
+        "frameIds": ["xGC-abnSk7", "WFqgOF-4vP"],
+        "ready": "[data-groundable-field='summary'] button:has-text('Проверяет доступ.')",
+        "setup": [
+          {
+            "name": "Проверяет доступ.",
+            "role": "button",
+            "prefix": true,
+            "selector": "[data-groundable-field='summary'] button:has-text('Проверяет доступ.')",
+            "waitFor": "[data-region='fragment-inspector'] [data-verification-status]"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "screenId": "catalog",
+    "fixtures": [
+      {
+        "id": "catalog",
+        "route": "/#catalog",
+        "frameIds": ["ibQ-YzOuDi", "Zwzg5RRMo3"]
+      },
+      {
+        "id": "schema",
+        "route": "/#catalog?view=schema&area=code",
+        "frameIds": ["VE3ic1JAHY", "BpDXQkx1GB"],
+        "ready": "[data-testid='catalog-dependency-diagram'][data-state='ready'] .dg-zoom-box svg"
+      }
+    ]
+  },
+  {
+    "screenId": "events",
+    "fixtures": [
+      {
+        "id": "feed",
+        "route": "/#events",
+        "frameIds": ["EoRiJLaMc8", "42M1K16rPt"]
+      }
+    ]
+  },
+  {
+    "screenId": "settings",
+    "fixtures": [
+      {
+        "id": "agent-unconfigured",
+        "route": "/#settings?section=ai-agent",
+        "frameIds": ["I-9Mi6_o0w", "yNoFmjmEaW"]
+      }
+    ]
+  },
+  {
+    "screenId": "login",
+    "fixtures": [
+      {
+        "id": "local",
+        "route": "/",
+        "anonymous": true,
+        "frameIds": ["awIs7f-Vn3", "KLcNGzMYSq"]
+      }
+    ]
+  },
+  {
+    "screenId": "collection",
+    "fixtures": [
+      {
+        "id": "list",
+        "route": "/#catalog?type=use-case.list",
+        "frameIds": ["JXTR25Y8WN", "U_VZSDmP5r"]
+      }
+    ]
+  },
+  {
+    "screenId": "relations-diagram",
+    "fixtures": [
+      {
+        "id": "role-relations",
+        "route": "/#object/org.role/{role}",
+        "frameIds": [],
+        "actions": [
+          {
+            "name": "Движок схемы:",
+            "role": "button",
+            "prefix": true,
+            "optional": true,
+            "selector": "[data-testid='diagram-engine-menu']:visible"
+          },
+          {
+            "name": "LikeC4",
+            "waitFor": ".dg-zoom-box svg",
+            "selector": "[data-testid='diagram-engine-switch-likec4']:visible, [data-testid='diagram-engine-menu-likec4']:visible"
+          },
+          {
+            "name": "Движок схемы:",
+            "role": "button",
+            "prefix": true,
+            "optional": true,
+            "selector": "[data-testid='diagram-engine-menu']:visible"
+          },
+          {
+            "name": "Mermaid",
+            "waitFor": ".dg-zoom-box svg",
+            "selector": "[data-testid='diagram-engine-switch-mermaid']:visible, [data-testid='diagram-engine-menu-mermaid']:visible"
+          },
+          {
+            "name": "Движок схемы:",
+            "role": "button",
+            "prefix": true,
+            "optional": true,
+            "selector": "[data-testid='diagram-engine-menu']:visible"
+          },
+          {
+            "name": "Archify",
+            "waitFor": "svg:has(path, text, polygon, rect)",
+            "withinFrame": "iframe[title='Archify']",
+            "selector": "[data-testid='diagram-engine-switch-archify']:visible, [data-testid='diagram-engine-menu-archify']:visible"
+          }
+        ],
+        "ready": ".ui-object-page:has([data-around-group][data-around-count='2']) [data-around-diagram='1'] [data-testid='diagram-engine-switch']:visible, .ui-object-page:has([data-around-group][data-around-count='2']) [data-around-diagram='1'] [data-testid='diagram-engine-menu']:visible"
+      }
+    ]
+  },
+  {
+    "screenId": "home",
+    "fixtures": [
+      {
+        "id": "home",
+        "route": "/",
+        "frameIds": []
+      }
+    ]
+  },
+  {
+    "screenId": "search",
+    "fixtures": [
+      {
+        "id": "search",
+        "route": "/#catalog?q=роль",
+        "frameIds": []
+      }
+    ]
+  },
+  {
+    "screenId": "automations",
+    "fixtures": [
+      {
+        "id": "rules",
+        "route": "/#automations",
+        "frameIds": ["LgjvcEIf2f", "WBNzJCIRHs"],
+        "ready": "main :text(\"Заполнение из источников\")"
+      },
+      {
+        "id": "runs",
+        "route": "/#automations",
+        "frameIds": ["fMxgg2W22v", "CmwBEa2tNl"],
+        "ready": "main :text(\"Заполнение из источников\")",
+        "setup": [
+          {
+            "name": "Запуски",
+            "waitFor": "main :text(\"Заполнение из источников\")",
+            "role": "tab"
+          }
+        ]
+      },
+      {
+        "id": "edit-rule",
+        "route": "/#automations/fill-from-sources/settings",
+        "frameIds": ["sceaSbIGjI", "RVENBNUJ_d"],
+        "ready": "main form"
+      },
+      {
+        "id": "manual-trigger",
+        "route": "/#automations/fill-from-sources/settings",
+        "frameIds": ["mPEJzkZJK7", "Tk2FozQBVC"],
+        "ready": "main form"
+      },
+      {
+        "id": "run-parameters-empty",
+        "route": "/#automations/fill-from-sources/run",
+        "frameIds": ["kzJPsO_TEL"],
+        "ready": "main form"
+      },
+      {
+        "id": "parameters-one-source",
+        "route": "/#onboarding",
+        "frameIds": ["J96hUlcPsd"],
+        "ready": "[data-testid=\"onboarding-source-location\"]",
+        "setup": [
+          {
+            "name": "Локальная папка",
+            "role": "radio"
+          },
+          {
+            "name": "Путь к папке",
+            "selector": "[data-testid=\"onboarding-source-location\"]",
+            "fill": "{local-source-path}"
+          },
+          {
+            "name": "Подключить",
+            "role": "button",
+            "waitFor": "main :text-is(\"Источник подключён\")"
+          },
+          {
+            "name": "Заполнить сейчас",
+            "role": "button",
+            "waitFor": "main form [data-testid=\"workflow-source-block\"]"
+          }
+        ]
+      },
+      {
+        "id": "automation-event-trigger",
+        "route": "/#automations/fill-from-sources/settings",
+        "frameIds": ["LwA4bXZyUu", "-BlRp_m5kb"],
+        "ready": "main form",
+        "setup": [
+          {
+            "name": "Триггер:",
+            "role": "button",
+            "prefix": true
+          },
+          {
+            "name": "По событию",
+            "role": "menuitemradio",
+            "waitFor": "main button[aria-label=\"Триггер: По событию\"]"
+          }
+        ]
+      },
+      {
+        "id": "automation-schedule-trigger",
+        "route": "/#automations/fill-from-sources/settings",
+        "frameIds": ["Vj3e6BzEMw", "ea4WGIXDLg"],
+        "ready": "main form",
+        "setup": [
+          {
+            "name": "Триггер:",
+            "role": "button",
+            "prefix": true
+          },
+          {
+            "name": "По расписанию",
+            "role": "menuitemradio",
+            "waitFor": "main button[aria-label=\"Триггер: По расписанию\"]"
+          }
+        ]
+      },
+      {
+        "id": "parameters-all-sources",
+        "route": "/#automations/fill-from-sources/run",
+        "frameIds": ["VH8Eihvk1g"],
+        "prepare": [
+          {
+            "operation": "connections.connect",
+            "input": {
+              "type": "source.worktree",
+              "location": "{local-source-path}"
+            }
+          },
+          {
+            "operation": "connections.connect",
+            "input": {
+              "type": "source.worktree",
+              "location": "{second-source-path}"
+            }
+          }
+        ],
+        "ready": "main :text-is(\"Все источники\")"
+      }
+    ]
+  },
+  {
+    "screenId": "automation-run-details",
+    "fixtures": [
+      {
+        "id": "run-running",
+        "route": "/#automations/fill-from-sources/runs/{fill-running}",
+        "frameIds": ["UOCxNjnKvI", "LKPqPc2Ae8"],
+        "ready": "[data-testid=\"run-plan-diagram\"] .diagram-mermaid-browser > svg, [data-testid=\"dependency-list\"] > li"
+      },
+      {
+        "id": "run-partial",
+        "route": "/#automations/fill-from-sources/runs/{fill-partial}",
+        "frameIds": ["twNbANSez8"],
+        "ready": "[data-testid=\"run-plan-diagram\"] .diagram-mermaid-browser > svg, [data-testid=\"dependency-list\"] > li"
+      },
+      {
+        "id": "run-plan",
+        "route": "/#automations/fill-from-sources/runs/{fill-queued}",
+        "frameIds": ["0zeGaM-5JQ"],
+        "ready": "[aria-label=\"Копировать ID запуска\"]"
+      }
+    ]
+  },
+  {
+    "screenId": "onboarding",
+    "fixtures": [
+      {
+        "id": "connect-source",
+        "route": "/#onboarding",
+        "frameIds": ["RbKjEsn-et", "-K0bM0yglp"],
+        "ready": "[data-testid=\"onboarding-source-location\"]",
+        "setup": [
+          {
+            "name": "Локальная папка",
+            "role": "radio"
+          }
+        ]
+      },
+      {
+        "id": "onboarding-connected",
+        "route": "/#onboarding",
+        "frameIds": ["tzKhr1xwR7", "uB3MkQRKuG"],
+        "ready": "[data-testid=\"onboarding-source-location\"]",
+        "setup": [
+          {
+            "name": "Локальная папка",
+            "role": "radio"
+          },
+          {
+            "name": "Путь к папке",
+            "selector": "[data-testid=\"onboarding-source-location\"]",
+            "fill": "{local-source-path}"
+          },
+          {
+            "name": "Подключить",
+            "role": "button",
+            "waitFor": "main :text-is(\"Источник подключён\")"
+          }
+        ]
+      },
+      {
+        "id": "onboarding-select-types",
+        "route": "/#onboarding",
+        "frameIds": ["3tJc-LgMnv", "odsYDoKd_z"],
+        "ready": "[data-testid=\"onboarding-source-location\"]",
+        "setup": [
+          {
+            "name": "Локальная папка",
+            "role": "radio"
+          },
+          {
+            "name": "Путь к папке",
+            "selector": "[data-testid=\"onboarding-source-location\"]",
+            "fill": "{local-source-path}"
+          },
+          {
+            "name": "Подключить",
+            "role": "button",
+            "waitFor": "main :text-is(\"Источник подключён\")"
+          },
+          {
+            "name": "Заполнить сейчас",
+            "role": "button",
+            "waitFor": "main form [data-testid=\"workflow-source-block\"]"
+          }
+        ]
+      },
+      {
+        "id": "onboarding-remote",
+        "route": "/#onboarding",
+        "frameIds": ["NZnwlC8odV", "GmaOMzSiU_"],
+        "ready": "[data-testid=\"onboarding-source-location\"]",
+        "setup": [
+          {
+            "name": "Git-репозиторий",
+            "role": "radio"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "screenId": "sources",
+    "fixtures": [
+      {
+        "id": "sources-local",
+        "route": "/#sources/connect",
+        "frameIds": ["yprwEL9pZi", "coZJpHGujf"],
+        "ready": "[data-testid=\"source-location\"]"
+      },
+      {
+        "id": "sources-remote",
+        "route": "/#sources/connect",
+        "frameIds": ["l7BCJ4uotu", "PfsVMpio21"],
+        "ready": "[data-testid=\"source-location\"]",
+        "setup": [
+          {
+            "name": "Способ подключения:",
+            "role": "button",
+            "prefix": true
+          },
+          {
+            "name": "Удалённый Git",
+            "role": "menuitemradio",
+            "waitFor": "main button[aria-label=\"Способ подключения: Удалённый Git\"]"
+          }
+        ]
+      },
+      {
+        "id": "sources-folder-picker",
+        "route": "/#sources/connect",
+        "frameIds": ["Kg7fIYJfsm", "liskNOeKq1"],
+        "ready": "[data-testid=\"source-location\"]",
+        "setup": [
+          {
+            "name": "Выбрать папку…",
+            "waitFor": "[data-testid=\"source-folder-item\"]",
+            "role": "button",
+            "selector": "[data-testid=\"source-folder-picker-trigger\"]"
+          },
+          {
+            "name": "Открыть разрешённую папку",
+            "selector": "[data-testid=\"source-folder-item\"]",
+            "waitFor": "[data-testid=\"source-folder-item\"]:has-text(\"example\")"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "screenId": "component-inspector",
+    "fixtures": [
+      {
+        "id": "inspector-pick",
+        "route": "/#automations",
+        "frameIds": ["BPV3MSbupa", "K_oJFUGIAK"],
+        "ready": "main :text(\"Заполнение из источников\")",
+        "setup": [
+          {
+            "name": "Открыть инспектор",
+            "waitFor": "[data-testid=\"component-inspector-panel\"]",
+            "key": "Alt+Shift+KeyI"
+          },
+          {
+            "name": "Свойства",
+            "selector": "[data-testid=\"component-inspector-panel\"] :text-is(\"Свойства\"):visible",
+            "optional": true
+          },
+          {
+            "name": "Выбрать кнопку запуска",
+            "selector": "main :is(button,a):text-is(\"Запустить\")",
+            "waitFor": "[data-testid=\"component-inspector-panel\"] h3:text-is(\"ui.button\")"
+          }
+        ]
+      },
+      {
+        "id": "inspector-outlines",
+        "route": "/#automations",
+        "frameIds": ["1aJQd9rarK"],
+        "ready": "main :text(\"Заполнение из источников\")",
+        "setup": [
+          {
+            "name": "Открыть инспектор",
+            "waitFor": "[data-testid=\"component-inspector-panel\"]",
+            "key": "Alt+Shift+KeyI"
+          },
+          {
+            "name": "Все контуры",
+            "waitFor": "[data-testid=\"component-inspector-outline\"]",
+            "selector": "[data-testid=\"component-inspector-panel\"] :text-is(\"Все контуры\")"
+          }
+        ]
+      },
+      {
+        "id": "inspector-discussion",
+        "route": "/#automations",
+        "frameIds": ["wEirvfWRp5"],
+        "ready": "main :text(\"Заполнение из источников\")",
+        "setup": [
+          {
+            "name": "Открыть инспектор",
+            "waitFor": "[data-testid=\"component-inspector-panel\"]",
+            "key": "Alt+Shift+KeyI"
+          },
+          {
+            "name": "Свойства",
+            "selector": "[data-testid=\"component-inspector-panel\"] :text-is(\"Свойства\"):visible",
+            "optional": true
+          },
+          {
+            "name": "Выбрать кнопку запуска",
+            "selector": "main :is(button,a):text-is(\"Запустить\")",
+            "waitFor": "[data-testid=\"component-inspector-panel\"] h3:text-is(\"ui.button\")"
+          },
+          {
+            "name": "Описание",
+            "selector": "[data-testid=\"component-inspector-panel\"] :text-is(\"Описание\"):visible",
+            "optional": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "screenId": "onboarding-connect",
+    "fixtures": [
+      {
+        "id": "connect",
+        "route": "/#onboarding",
+        "frameIds": ["RbKjEsn-et", "-K0bM0yglp"],
+        "ready": "[data-testid=onboarding-source-location]"
+      }
+    ]
+  },
+  {
+    "screenId": "onboarding-connected",
+    "fixtures": [
+      {
+        "id": "connected",
+        "route": "/#onboarding?connected={source}",
+        "frameIds": ["tzKhr1xwR7", "uB3MkQRKuG"],
+        "ready": ".ui-onboarding-summary"
+      }
+    ]
+  },
+  {
+    "screenId": "onboarding-fill",
+    "fixtures": [
+      {
+        "id": "fill",
+        "route": "/#automations/fill-from-sources/run?onboarding=1&source={source}",
+        "frameIds": ["3tJc-LgMnv", "odsYDoKd_z"],
+        "ready": "form button[type='submit']"
+      }
+    ]
+  },
+  {
+    "screenId": "onboarding-folder-picker",
+    "fixtures": [
+      {
+        "id": "folder-picker",
+        "route": "/#onboarding",
+        "frameIds": ["Kg7fIYJfsm", "liskNOeKq1"],
+        "setup": [
+          {
+            "name": "Локальная папка",
+            "role": "radio",
+            "selector": "[data-testid='onboarding-source-type'] [role='radio']:has-text('Локальная папка')",
+            "waitFor": "[data-testid='source-folder-picker-trigger']"
+          },
+          {
+            "name": "Выбрать папку…",
+            "role": "button",
+            "selector": "[data-testid='source-folder-picker-trigger']",
+            "waitFor": "[data-testid='source-folder-picker']"
+          }
+        ],
+        "ready": "[data-testid=onboarding-source-location]"
+      }
+    ]
+  }
+]

@@ -1,13 +1,29 @@
-import type { Plugin, ServiceToken } from "@madarch/plugin-api";
-import { graph, type ApplyOutcome, type Change, type Graph, type Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
+import {
+  GRAPH_MAX_LIMIT,
+  graph,
+  type ApplyOutcome,
+  type Change,
+  type Graph,
+  type Query,
+  type Scope,
+} from "@madarch/contract-graph";
+import {
+  entityTypesForRead,
+  operationWriteTransaction,
+  type OperationContext,
+  type OperationProvider,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import { z } from "zod";
+import { writeOperation } from "./write.ts";
+import { typesOperation } from "./types.ts";
 import { CursorStore, type CursorChange } from "./cursors.ts";
-import { progressiveReads, snapshotOf } from "@madarch/graph-query";
+import { findNode, progressiveReads, snapshotOf, type Lookup } from "@madarch/graph-query";
 import { countsSchema, makeApplySchema, nodesSchema, readSchema } from "./graph-operations.operation-schemas.ts";
 import { createEventsOperationsPlugin, type EventCatalogItem, type TranslationHost } from "./events.ts";
 const isoOffset = z.iso.datetime({ offset: true });
-type ReadInput = { cursor?: string; limit?: number; asOf?: string };
+type ReadInput = { ids?: readonly string[]; idPrefix?: string; cursor?: string; limit?: number; asOf?: string };
 const validateRead = (raw: unknown): boolean => {
   const { asOf } = raw as ReadInput;
   return asOf === undefined || isoOffset.safeParse(asOf).success;
@@ -16,11 +32,13 @@ export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.o
 interface GraphOperationsOptions {
   readonly resolveScope: (c: OperationContext) => Scope;
   readonly onAccessChange: (listener: (change?: CursorChange) => void) => () => void;
+  readonly atomicWrites?: boolean;
   readonly allowedKinds?: readonly string[];
   readonly maxCursors?: number;
   readonly mode?: "graph" | "events";
   readonly translation?: ServiceToken<TranslationHost>;
   readonly ownerPrefixes?: readonly string[];
+  readonly evidenceReferenceFields?: (entityType: string) => readonly string[];
   readonly eventCatalog?: () => readonly EventCatalogItem[];
 }
 interface OpRuntime {
@@ -29,6 +47,7 @@ interface OpRuntime {
   readonly searchCursors: CursorStore;
   readonly resolveScope: (c: OperationContext) => Scope;
   readonly lifecycle: AbortSignal;
+  readonly evidenceReferenceFields?: GraphOperationsOptions["evidenceReferenceFields"];
 }
 const APPLY_OUTCOMES = new Set<string>(["rolled_back", "committed", "unknown"]);
 const extractOutcome = (value: unknown): ApplyOutcome => {
@@ -45,10 +64,29 @@ function readAccess(rt: OpRuntime, context: OperationContext) {
   return { scope, signal };
 }
 const isNodeFact = (item: unknown) => (item as { kind?: unknown } | null)?.kind === "node";
-function countVisible(page: Awaited<ReturnType<Graph["read"]>>, types: readonly string[]) {
-  if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
+async function readAllItems(backend: Graph, scope: Scope, query: Query, signal: AbortSignal) {
+  const items: unknown[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await backend.read(
+      scope,
+      { ...query, limit: GRAPH_MAX_LIMIT, ...(cursor === undefined ? {} : { cursor }) },
+      signal,
+    );
+    signal.throwIfAborted();
+    for (const item of page.items) items.push(item);
+    if (page.cursor !== undefined) {
+      if (seen.has(page.cursor)) throw new Error("Incomplete graph snapshot");
+      seen.add(page.cursor);
+    }
+    cursor = page.cursor;
+  } while (cursor !== undefined);
+  return items;
+}
+function countVisible(items: readonly unknown[], types: readonly string[]) {
   const ids = new Map(types.map((t) => [t, new Set<string>()]));
-  for (const item of page.items.filter(isNodeFact)) {
+  for (const item of items.filter(isNodeFact)) {
     const f = item as { kind?: string; value?: { entityType?: string; id?: unknown } } | null;
     if (f?.value?.entityType && typeof f.value.id === "string") ids.get(f.value.entityType)?.add(f.value.id);
   }
@@ -69,7 +107,7 @@ async function countSnapshot(
   }
   const totals =
     (await backend.countNodes?.(scope, types, at, signal)) ??
-    countVisible(await backend.read(scope, { asOf: new Date(at).toISOString() }, signal), types);
+    countVisible(await readAllItems(backend, scope, { asOf: new Date(at).toISOString() }, signal), types);
   return { totals };
 }
 const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
@@ -132,7 +170,7 @@ const buildNodesOp = (rt: OpRuntime): OperationSpec => ({
     const { scope, signal } = readAccess(rt, context);
     const ids = [...new Set((raw as { ids: string[] }).ids)];
     if (!ids.length) return {};
-    const types = context.principal.types;
+    const types = entityTypesForRead(context);
     const allowAll = !types || types.includes("*");
     const page = await rt.backend.read(scope, { ids: ids.map((id) => `node:${id}`) }, signal);
     signal.throwIfAborted();
@@ -150,8 +188,14 @@ const buildReadOp = (rt: OpRuntime): OperationSpec =>
     mode: "read" as const,
     handler: async (raw: unknown, context: OperationContext) => {
       const { scope, signal } = readAccess(rt, context);
-      const { cursor, limit, asOf } = raw as ReadInput;
-      const rawQ = { ...(cursor && { cursor }), ...(limit && { limit }), ...(asOf && { asOf }) };
+      const { ids, idPrefix, cursor, limit, asOf } = raw as ReadInput;
+      const rawQ = {
+        ...(ids && { ids }),
+        ...(idPrefix && { idPrefix }),
+        ...(cursor && { cursor }),
+        ...(limit && { limit }),
+        ...(asOf && { asOf }),
+      };
       const q = rt.cursors.resolve(rawQ, scope);
       signal.throwIfAborted();
       const page = await rt.backend.read(scope, q, signal);
@@ -184,7 +228,7 @@ const buildApplyOp = (rt: OpRuntime, applySchema: ReturnType<typeof makeApplySch
       const parsed = raw as ApplyInput;
       signal.throwIfAborted();
       const changes: readonly Change[] = parsed.changes.map(({ kind, value }) => ({ kind, value }));
-      return rt.backend.apply(scope, parsed.requestId, changes, signal).then(extractOutcome, extractOutcome);
+      return rt.backend.apply(scope, parsed.requestId, changes, signal).catch(extractOutcome);
     },
   });
 function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: number) {
@@ -200,8 +244,137 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
     cursors.stop();
     searchCursors.stop();
   };
-  const runtime = { backend, cursors, searchCursors, resolveScope: options.resolveScope, lifecycle: lifecycle.signal };
+  const runtime = {
+    backend,
+    cursors,
+    searchCursors,
+    resolveScope: options.resolveScope,
+    lifecycle: lifecycle.signal,
+    evidenceReferenceFields: options.evidenceReferenceFields,
+  };
   return { runtime, stop };
+}
+type Snapshot = ReturnType<typeof snapshotOf>;
+type ReadSnapshot = (query: Query, withEdges?: boolean) => Promise<Snapshot>;
+async function resolveNodes(ids: readonly string[], read: ReadSnapshot) {
+  if (!ids.length) return snapshotOf([]);
+  const snapshot = await read({ ids: ids.map((id) => `node:${id}`) });
+  const missing = [...new Set(ids)].filter((id) => !snapshot.nodes.has(id));
+  for (const id of missing) {
+    const direct = await read({ nodeFields: [{ field: "id", value: id }] });
+    const node = direct.nodes.get(id);
+    if (node) {
+      snapshot.nodes.set(id, node);
+      continue;
+    }
+    for (const field of ["key", "identifier"]) {
+      const aliases = await read({ nodeFields: [{ field, value: id }] });
+      for (const [key, alias] of aliases.nodes) snapshot.nodes.set(key, alias);
+    }
+  }
+  return snapshot;
+}
+function edgeTarget(fields: Readonly<Record<string, unknown>>, id: string, direction: Lookup["direction"]) {
+  if (id === fields.fromId && direction !== "in") return String(fields.toId);
+  if (id === fields.toId && direction !== "out") return String(fields.fromId);
+  return undefined;
+}
+async function expandFrontier(
+  snapshot: Snapshot,
+  frontier: readonly string[],
+  direction: Lookup["direction"],
+  read: ReadSnapshot,
+) {
+  const next = new Set<string>();
+  for (const id of frontier) {
+    const { edges } = await read({ edgeEndpointId: id }, true);
+    for (const [key, edge] of edges) {
+      const target = edgeTarget(edge.fields, id, direction);
+      if (target === undefined) continue;
+      snapshot.edges.set(key, edge);
+      next.add(target);
+    }
+  }
+  const ids = [...next].filter((id) => !snapshot.nodes.has(id));
+  const nodes = await resolveNodes(ids, read);
+  for (const [id, node] of nodes.nodes) {
+    if (next.has(id)) snapshot.nodes.set(id, node);
+  }
+  return next;
+}
+async function expandLookup(snapshot: Snapshot, lookup: Lookup, read: ReadSnapshot) {
+  if (!lookup.depth) return;
+  const node = findNode(snapshot, lookup.ids[0] ?? "");
+  if (!node) return;
+  const visited = new Set<string>();
+  let frontier = [String(node.fields.id)];
+  for (let depth = 0; depth < lookup.depth && frontier.length; depth++) {
+    for (const id of frontier) visited.add(id);
+    const next = await expandFrontier(snapshot, frontier, lookup.direction, read);
+    frontier = [...next].filter((id) => !visited.has(id) && snapshot.nodes.has(id));
+  }
+}
+function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
+  return async (context: OperationContext, lookup?: Lookup) => {
+    const { scope, signal } = readAccess(rt, context);
+    const asOf = new Date().toISOString();
+    const types = entityTypesForRead(context);
+    const read: ReadSnapshot = async (query, withEdges) =>
+      snapshotOf(
+        await readAllItems(rt.backend, scope, { ...query, asOf, includeJustifications: true }, signal),
+        withEdges ? undefined : types,
+      );
+    const snapshot = lookup ? await resolveNodes(lookup.ids, read) : await read({});
+    if (lookup) await expandLookup(snapshot, lookup, read);
+    if (types && !types.includes("*")) {
+      for (const [id, { fields }] of snapshot.edges) {
+        if (!snapshot.nodes.has(String(fields.fromId)) || !snapshot.nodes.has(String(fields.toId)))
+          snapshot.edges.delete(id);
+      }
+    }
+    return { snapshot, scope, signal };
+  };
+}
+const writeOperations = (rt: OpRuntime, atomicWrites: boolean | undefined) =>
+  atomicWrites ? [writeOperation(rt.backend, (context) => readAccess(rt, context), rt.evidenceReferenceFields)] : [];
+function setupGraphOperations(
+  ctx: PluginContext,
+  options: GraphOperationsOptions,
+  applySchema: ReturnType<typeof makeApplySchema>,
+  maxCursors: number,
+) {
+  const backend = ctx.get(graph);
+  if (!backend) throw new Error("Missing graph");
+  if (options.atomicWrites) {
+    const run = backend.atomic?.bind(backend);
+    if (!run) throw new Error("Missing graph write transaction");
+    ctx.provide(operationWriteTransaction, { run });
+  }
+  const { runtime: rt, stop } = wireRuntime(backend, options, maxCursors);
+  ctx.effect(() => stop);
+  const reads = progressiveReads(snapshotLoader(rt), rt.searchCursors, {
+    access: (context) => readAccess(rt, context),
+    ...(backend.digestFragments && { digestFragments: backend.digestFragments.bind(backend) }),
+    observe: async (context) => {
+      const { scope, signal } = readAccess(rt, context);
+      return rt.backend.observe?.(scope, entityTypesForRead(context), signal);
+    },
+    search: async (context, query) => {
+      const { scope, signal } = readAccess(rt, context);
+      const allowed = entityTypesForRead(context);
+      return rt.backend.search?.(scope, { ...query, ...(allowed === undefined ? {} : { allowed }) }, signal);
+    },
+  });
+  const ops = Object.freeze([
+    buildReadOp(rt),
+    buildCountsOp(rt),
+    buildNodesOp(rt),
+    buildApplyOp(rt, applySchema),
+    ...writeOperations(rt, options.atomicWrites),
+    ...reads,
+    typesOperation,
+  ]);
+  ctx.provide(graphOperations, Object.freeze({ owner: "graph-operations", prefix: "graph", operations: ops }));
 }
 export function createGraphOperations(options: GraphOperationsOptions): Plugin {
   if (options.mode === "events")
@@ -215,27 +388,14 @@ export function createGraphOperations(options: GraphOperationsOptions): Plugin {
   const applySchema = makeApplySchema(options.allowedKinds);
   const maxCursors = options.maxCursors ?? 1024;
   return {
-    manifest: { version: "0.1.0", id: "graph-operations", requires: [graph], provides: [graphOperations] },
-    setup(ctx) {
-      const backend = ctx.get(graph);
-      if (!backend) throw new Error("Missing graph");
-      const { runtime: rt, stop } = wireRuntime(backend, options, maxCursors);
-      ctx.effect(() => stop);
-      const reads = progressiveReads(async (context) => {
-        const { scope, signal } = readAccess(rt, context);
-        const page = await backend.read(scope, { includeJustifications: true }, signal);
-        signal.throwIfAborted();
-        if (page.cursor !== undefined) throw new Error("Incomplete graph snapshot");
-        return { snapshot: snapshotOf(page.items, context.principal.types), scope, signal };
-      }, rt.searchCursors);
-      const ops = Object.freeze([
-        buildReadOp(rt),
-        buildCountsOp(rt),
-        buildNodesOp(rt),
-        buildApplyOp(rt, applySchema),
-        ...reads,
-      ]);
-      ctx.provide(graphOperations, Object.freeze({ owner: "graph-operations", prefix: "graph", operations: ops }));
+    manifest: {
+      version: "0.1.0",
+      id: "graph-operations",
+      requires: [graph],
+      provides: options.atomicWrites ? [graphOperations, operationWriteTransaction] : [graphOperations],
+    },
+    setup: (ctx) => {
+      setupGraphOperations(ctx, options, applySchema, maxCursors);
     },
   };
 }

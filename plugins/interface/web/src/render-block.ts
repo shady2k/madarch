@@ -1,3 +1,4 @@
+import { screenInspectionEnabled } from "./screen-inspection.tsx";
 import type { Renderer, UiContribution, UiRenderOptions, UiSlots } from "@madarch/contract-ui";
 import { element } from "./dom-host.ts";
 
@@ -52,7 +53,9 @@ function renderSafely(
   options?: UiRenderOptions,
 ): HTMLElement {
   try {
-    return render(format, source, dispatch, options);
+    const result = render(format, source, dispatch, options);
+    if (screenInspectionEnabled()) result.dataset["uiRenderer"] = format;
+    return result;
   } catch {
     return element("pre", source);
   }
