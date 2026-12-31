@@ -1,16 +1,8 @@
+import type { graphImpactInput } from "@madarch/contract-graph/operations";
 import { createHash } from "node:crypto";
 import { findNode, type Entry, type Snapshot } from "./snapshot.ts";
 
-export interface ImpactInput {
-  id: string;
-  direction?: "dependents" | "dependencies" | "both";
-  depth?: number;
-  to?: string;
-  edgeTypes?: string[];
-  entityTypes?: string[];
-  limit?: number;
-  cursor?: string;
-}
+type ImpactInput = ReturnType<typeof graphImpactInput.parse>;
 
 interface Step {
   from: string;

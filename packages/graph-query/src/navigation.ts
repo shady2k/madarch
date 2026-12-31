@@ -1,16 +1,9 @@
+import type { graphNeighborsInput } from "@madarch/contract-graph/operations";
 import type { BatchInput, BatchResult } from "@madarch/contract-graph/operations";
-import { adjacent, projectEdge, type Direction } from "./inspect.ts";
+import { adjacent, projectEdge } from "./inspect.ts";
 import { findNode, record, summary, withoutEvidence, type Entry, type Snapshot } from "./snapshot.ts";
 
-export interface NeighborsInput {
-  id: string;
-  direction?: Direction;
-  relationTypes?: string[];
-  nodeTypes?: string[];
-  evidence?: boolean;
-  limit?: number;
-  cursor?: string;
-}
+type NeighborsInput = ReturnType<typeof graphNeighborsInput.parse>;
 
 function matchesFilter(selected: ReadonlySet<string>, value: Entry["fields"][string]): boolean {
   return selected.size === 0 || (typeof value === "string" && selected.has(value));

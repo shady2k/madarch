@@ -81,3 +81,28 @@ void test("text pages preserve a Unicode character at the byte boundary and repo
   assert.equal(second["text"], "😀\nnext");
   assert.equal(second["truncated"], false);
 });
+
+void test("invalid traversal inputs are rejected before graph reads", async () => {
+  const signal = new AbortController().signal;
+  const scope = { graphId: "g", subject: "s", revision: "1" };
+  const snapshot = snapshotOf([]);
+  let reads = 0;
+  const specs = progressiveReads(
+    () => {
+      reads++;
+      return Promise.resolve({ snapshot, scope, signal });
+    },
+    { resolve: (q) => q, save: (p) => p },
+  );
+  const context = { principal: { id: "s" }, workspaceId: "g", revision: "1", opaque: null, signal };
+  for (const [descriptor, input] of [
+    [graphOperation.neighbors, { id: "a", relationTypes: [""] }],
+    [graphOperation.impact, { id: "a", depth: 21 }],
+    [graphOperation.schema, { unexpected: true }],
+  ] as const) {
+    const operation = specs.find(({ name }) => name === descriptor.name);
+    assert.ok(operation);
+    await assert.rejects(operation.handler(input, context));
+  }
+  assert.equal(reads, 0);
+});

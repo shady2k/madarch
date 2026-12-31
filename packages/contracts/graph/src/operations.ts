@@ -44,6 +44,7 @@ export interface TextInput {
   readonly columnStart?: number;
 }
 const readId = z.string().min(1);
+export const graphSchemaInput = z.strictObject({});
 export const graphTypesInput = z.union([
   z.strictObject({ type: readId }),
   z.strictObject({ query: readId }),
@@ -140,6 +141,31 @@ export interface ImpactInput {
   readonly limit?: number;
   readonly cursor?: string;
 }
+
+export const GRAPH_TRAVERSAL_MAX_FILTER_ITEMS = 100;
+export const GRAPH_IMPACT_MAX_DEPTH = 20;
+export const GRAPH_TRAVERSAL_MAX_LIMIT = 100;
+const traversalTypes = readId.array().max(GRAPH_TRAVERSAL_MAX_FILTER_ITEMS);
+const traversalLimit = positiveInt.max(GRAPH_TRAVERSAL_MAX_LIMIT);
+export const graphNeighborsInput = z.strictObject({
+  id: readId,
+  direction: z.enum(["in", "out", "both"]).optional(),
+  relationTypes: traversalTypes.optional(),
+  nodeTypes: traversalTypes.optional(),
+  limit: traversalLimit.optional(),
+  cursor: readId.optional(),
+  evidence: z.boolean().optional(),
+});
+export const graphImpactInput = z.strictObject({
+  id: readId,
+  to: readId.optional(),
+  direction: z.enum(["dependents", "dependencies", "both"]).optional(),
+  depth: positiveInt.max(GRAPH_IMPACT_MAX_DEPTH).optional(),
+  edgeTypes: traversalTypes.optional(),
+  entityTypes: traversalTypes.optional(),
+  limit: traversalLimit.optional(),
+  cursor: readId.optional(),
+});
 
 type WriteTarget = { readonly id: string; readonly expectedVersion?: number };
 type JsonObject = Readonly<Record<string, z.infer<ReturnType<typeof z.json>>>>;
