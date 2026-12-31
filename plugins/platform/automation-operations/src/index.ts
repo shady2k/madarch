@@ -33,6 +33,15 @@ export function createAutomationOperations(
     },
   };
 }
+type CancelReceipt = { outcome: "committed"; value: { id: string } };
+
+export const cancelAutomationRun = O.defineOperation<{ id: string }, CancelReceipt>("automation.run.cancel", (raw) => {
+  if (!raw || typeof raw !== "object" || !("outcome" in raw) || raw.outcome !== "committed" || !("value" in raw)) {
+    throw new Error("Invalid automation cancellation receipt");
+  }
+  return { outcome: raw.outcome, value: parseId(raw.value) };
+});
+
 function runOps(store: A.AutomationStore, runtime: A.AutomationRuntime): readonly O.OperationSpec[] {
   const start = async ({ id, revision, dispatch }: ReturnType<typeof parseDispatch>, context: O.OperationContext) => {
     const rule = await ownedRule(store, id, context);
@@ -45,14 +54,23 @@ function runOps(store: A.AutomationStore, runtime: A.AutomationRuntime): readonl
     const run = await runtime.start(rule, context.signal, dispatch, initiator, safeParams);
     return { outcome: "committed", value: visibleRun(run) };
   };
-  const cancel = async ({ id }: ReturnType<typeof parseId>, context: O.OperationContext) => {
-    if (!(await runtime.cancel(context.workspaceId, id, context.principal.id, context.signal)))
-      throw new Error("Automation run cannot be cancelled");
-    return { outcome: "committed", value: { id } };
-  };
+  const cancel = cancelAutomationRun.implement({
+    description: "Cancel a run",
+    locales: AUTO_LOC.runCancel,
+    permission: "automation.write",
+    mode: "write",
+    inputSchema: idSchema,
+    parseInput: parseId,
+    async handler({ id }, context) {
+      if (context.runPrincipal) throw new Error("Automation management requires direct access");
+      if (!(await runtime.cancel(context.workspaceId, id, context.principal.id, context.signal)))
+        throw new Error("Automation run cannot be cancelled");
+      return { outcome: "committed", value: { id } };
+    },
+  });
   return [
     operation("automation.run.start", "Queue a run", AUTO_LOC.runStart, "write", dispatchSchema, parseDispatch, start),
-    operation("automation.run.cancel", "Cancel a run", AUTO_LOC.runCancel, "write", idSchema, parseId, cancel),
+    cancel,
   ];
 }
 export function createAutomationRunOperations(): Plugin {
