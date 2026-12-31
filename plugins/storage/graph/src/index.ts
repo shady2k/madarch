@@ -183,8 +183,11 @@ function makeGraphTx(
     },
   };
 }
-const isRolledBackError = (cause: unknown): cause is Error =>
-  cause instanceof Error && (cause as { outcome?: unknown }).outcome === "rolled_back";
+function rethrowGraphRollback(result: Awaited<ReturnType<Storage["transaction"]>>): void {
+  if (result.outcome !== "rolled_back") return;
+  const { cause } = result;
+  if (cause instanceof Error && "outcome" in cause && cause.outcome === "rolled_back") throw cause;
+}
 const SQL_DATE =
   "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?(Z|[+-](0[0-9]|1[0-5]):[0-5][0-9])$";
 async function query(svc: Storage, sig: AbortSignal, sql: string, params: readonly unknown[]) {
@@ -294,7 +297,7 @@ function createPgGraphStorage(
         const routing = broker && route ? routedQueue(broker, tx, route) : broker;
         await work(makeGraphTx(tx, handle, scope.graphId, svc, routing, isEventRegistered, live));
       });
-      if (res.outcome === "rolled_back" && isRolledBackError(res.cause)) throw res.cause;
+      rethrowGraphRollback(res);
       return { outcome: res.outcome };
     },
     read: createSnapshotReader(svc),
