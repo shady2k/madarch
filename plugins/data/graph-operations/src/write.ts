@@ -1,16 +1,18 @@
 import { graphOperation } from "@madarch/contract-graph/operations";
 import { createHash } from "node:crypto";
-import type { ApplyOutcome, Graph, GraphWriteResult, Scope } from "@madarch/contract-graph";
+import type { ApplyOutcome, Graph, GraphRow, GraphValue, GraphWriteResult, Scope } from "@madarch/contract-graph";
 import {
   readOperationErrorCode,
   readOperationValidationIssues,
   readRollbackValidation,
   type EntityWriteAction,
+  type EntityWritePrimitive,
   type OperationContext,
   type OperationSpec,
 } from "@madarch/contract-operations";
 import {
   EvidenceReferenceError,
+  graphObject,
   resolveEvidenceInput,
   writtenEntity,
   type LocalEntities,
@@ -25,7 +27,7 @@ type Input = {
 type Entry = {
   type: string;
   action: EntityWriteAction;
-  input: unknown;
+  input: GraphValue;
   label?: string;
   fragments?: readonly { field: string; id: string; digest: string }[];
   binding?: { target: string; field: string; id: string };
@@ -86,8 +88,7 @@ export function groundedRequirementExample(context: OperationContext, visible: R
   const allowed = writes.every(({ type, action }) => visible.has(type) && context.canPlanEntityWrite?.(type, action));
   return allowed ? { key: "receipt-requirement-example", writes: structuredClone(writes) } : undefined;
 }
-const asObject = (value: unknown): Record<string, unknown> =>
-  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+const asObject = (value: GraphValue | undefined): GraphRow => graphObject(value) ?? {};
 const problem = (code: string, path: string, reason: string, nextAction: string, expected?: string) => ({
   code,
   path,
@@ -170,14 +171,14 @@ const managedFields = [
   "fragmentStepId",
   "fragmentRefs",
 ];
-function reservedFields(data: Record<string, unknown>, path: string) {
+function reservedFields(data: GraphRow, path: string) {
   return managedFields
     .filter((key) => Object.hasOwn(data, key))
     .map((key) => problem("server_managed", `${path}/${key}`, "This field is server managed.", "Remove the field."));
 }
 const entityLabelAction = (action: EntityWriteAction) => action === "create" || action === "update";
 
-const validVersion = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
+const validVersion = (value: GraphValue | undefined) => Number.isSafeInteger(value) && Number(value) > 0;
 const versioned = (action: EntityWriteAction) => action === "update" || action === "confirm";
 const humanWeb = ({ audit, runPrincipal }: OperationContext) =>
   !runPrincipal && audit?.actor.kind === "user" && audit.via === "web" && !audit.causedBy;
@@ -194,12 +195,17 @@ function supportsRelation(entry: Entry, writes: readonly Entry[]) {
     grounded &&
     links.some(({ input }) => {
       const link = asObject(input);
-      return !["grounded-in", "has-statement"].includes(String(link["relationType"])) && link["evidence"] === reference;
+      const relationType = link["relationType"];
+      return (
+        typeof relationType === "string" &&
+        !["grounded-in", "has-statement"].includes(relationType) &&
+        link["evidence"] === reference
+      );
     })
   );
 }
 
-function preconditions(entry: Entry, input: Record<string, unknown>, path: string, writes: readonly Entry[]) {
+function preconditions(entry: Entry, input: GraphRow, path: string, writes: readonly Entry[]) {
   if (versioned(entry.action) && !validVersion(input["expectedVersion"]))
     return [
       problem(
@@ -229,7 +235,7 @@ function preconditions(entry: Entry, input: Record<string, unknown>, path: strin
     ];
   return [];
 }
-function previewPayload(input: Record<string, unknown>) {
+function previewPayload(input: GraphRow) {
   return {
     ...input,
     ...Object.fromEntries(
@@ -242,7 +248,7 @@ function previewPayload(input: Record<string, unknown>) {
 }
 type Planned = Pick<Entry, "type" | "action"> & {
   path: string;
-  payload: unknown;
+  payload: GraphRow;
   label: Entry["label"];
   fragments: Entry["fragments"];
   referenceFields?: readonly string[];
@@ -281,10 +287,10 @@ async function planEntry(
 }
 async function buildPlan(
   entry: Entry,
-  input: Record<string, unknown>,
+  input: GraphRow,
   path: string,
   writes: readonly Entry[],
-  parse: (input: unknown) => unknown,
+  parse: EntityWritePrimitive["parse"],
   backend: Graph,
 ) {
   const { type, action, label, fragments } = entry;
@@ -339,7 +345,7 @@ async function plan({ writes }: Input, context: OperationContext, backend: Graph
 
 async function checkFragments(write: Planned, input: unknown, backend: Graph, scope: Scope, signal: AbortSignal) {
   if (write.action !== "update") return [];
-  const { id, patch } = input as { id: string; patch: Record<string, unknown> };
+  const { id, patch } = input as { id: string; patch: GraphRow };
   const current =
     (await backend.fragmentDigests?.(scope, { id, type: write.type }, Object.keys(asObject(patch)), signal)) ?? [];
   const provided = write.fragments ?? [];
@@ -423,16 +429,23 @@ const actionStatus = {
   "relation.unlink": "unlinked",
 } as const;
 
-function itemResult(write: Planned, result: ApplyOutcome): GraphWriteResult {
-  const value = asObject(result.value);
-  const { id, version } = asObject(value["entity"] ?? value["relation"]);
+function resultIdentity(identity: Parameters<EntityWritePrimitive["parse"]>[0]) {
+  if (!identity || typeof identity !== "object" || !("id" in identity) || !("version" in identity))
+    throw new Error("Missing write result identity");
+  const { id, version } = identity;
   if (typeof id !== "string" || typeof version !== "number") throw new Error("Missing write result identity");
+  return { id, version };
+}
+
+function itemResult(write: Planned, result: ApplyOutcome): GraphWriteResult {
+  const value = result.value;
+  const { id, version } = resultIdentity(value?.entity ?? (value && "relation" in value ? value.relation : undefined));
   return {
     ...(write.label === undefined ? {} : { ref: write.label }),
     action: write.action,
     id,
     version,
-    status: value["unchanged"] === true ? "unchanged" : actionStatus[write.action],
+    status: value?.unchanged === true ? "unchanged" : actionStatus[write.action],
   };
 }
 
