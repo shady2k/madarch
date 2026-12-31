@@ -1,5 +1,6 @@
 import {
   eventsListOperation,
+  eventsTraceOperation,
   graphOperationsClient,
   type EventsListInput,
   type EventsListResult,
@@ -43,6 +44,7 @@ const grants = {
   "events-operations": {
     read: [graph, operationRegistry],
     provide: [],
+    observeLogs: true,
   },
   operations: {
     read: [graphOperations],
@@ -57,15 +59,17 @@ const auditGrants = {
   operations: { ...grants.operations, read: [graphOperations, operationReceipts] },
 };
 function createPgEventsKernel(workspaceId: string, auditReads = false) {
+  let canReadTrace = false;
   let ws = workspaceId;
   const signal = new AbortController().signal;
   const host = {
     setWorkspace: (next: string) => void (ws = next),
+    allowTraceRead: (allow: boolean) => void (canReadTrace = allow),
     current: () => ({
       principal: { id: "pg-alice" },
       workspaceId: ws,
       revision: "1",
-      permissions: ["graph.read", "graph.apply"],
+      permissions: ["graph.read", "graph.apply", ...(canReadTrace ? ["events.audit.read"] : [])],
       opaque: undefined,
       signal,
     }),
@@ -159,6 +163,30 @@ async function assertRejectedReadIsAudited(invoke: (name: string, input: unknown
     afterError.items.some(({ topic, summary }) => topic === "operation.receipt" && summary.startsWith("events.list (")),
   );
 }
+
+void test("typed trace reads a PostgreSQL receipt only with audit permission in its workspace", async () => {
+  const workspaceId = crypto.randomUUID();
+  const { kernel, host } = createPgEventsKernel(workspaceId, true);
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      await assert.rejects(eventsListOperation.call(ops, { limit: 0 }), /Invalid input/);
+      const page = await eventsListOperation.call(ops, { category: "errors" });
+      const receipt = page.items.find(({ topic }) => topic === "operation.receipt");
+      assert.ok(receipt);
+      const trace = () => eventsTraceOperation.call(ops, { eventId: receipt.id });
+      const empty = { complete: false, spans: [] };
+      assert.deepEqual(await trace(), empty);
+      host.allowTraceRead(true);
+      const result = await trace();
+      assert.ok(result.spans.some(({ parentSpanId, status }) => !parentSpanId && status === "error"));
+      host.setWorkspace(crypto.randomUUID());
+      assert.deepEqual(await trace(), empty);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
 
 void test("event feed reads do not append receipts or retrigger the journal listener", async () => {
   const workspaceId = crypto.randomUUID();

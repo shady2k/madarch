@@ -5,6 +5,7 @@ import {
   EVENT_LIST_OUTCOMES,
   EVENT_LIST_SNAPSHOT,
   EVENT_SEARCH_LIMIT,
+  EVENT_TRACE_ID_LIMIT,
   GRAPH_COUNTS_MAX_COLLECTIONS,
   GRAPH_READ_MAX_IDS,
   GRAPH_READ_MAX_REQUEST_LIMIT,
@@ -129,7 +130,7 @@ export const eventsTraceSchema = {
   type: "object",
   additionalProperties: false,
   required: ["eventId"],
-  properties: { eventId: { type: "string", minLength: 1, maxLength: 128 } },
+  properties: { eventId: { type: "string", minLength: 1, maxLength: EVENT_TRACE_ID_LIMIT } },
 } as const;
 
 export const evidenceBatchSchema = {

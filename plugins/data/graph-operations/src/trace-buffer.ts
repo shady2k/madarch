@@ -1,33 +1,31 @@
+import type { EventTraceSpan, EventsTraceResult } from "@madarch/contract-graph/operations";
 import type { PluginContext } from "@madarch/plugin-api";
+import { z } from "zod";
 
 type Entry = Parameters<Parameters<NonNullable<PluginContext["logs"]>["subscribe"]>[0]>[0];
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const id = (value: unknown) => (typeof value === "string" && uuid.test(value) ? value : undefined);
-const time = (value: unknown) =>
-  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 const errors = new Set(["Error", "TypeError", "RangeError", "AbortError", "ValidationError", "ZodError"]);
 const identifier = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
-const safeIdentifier = (value: unknown) => (typeof value === "string" && identifier.test(value) ? value : undefined);
-type Span = {
-  spanId: string;
-  parentSpanId?: string;
+const id = z.string().regex(uuid);
+const time = z.number().nonnegative();
+const safeIdentifier = z.string().regex(identifier);
+const statusField = z.enum(["ok", "error"]);
+const errorField = z.string().refine((value) => errors.has(value));
+type Tree = {
   traceId: string;
-  span: string;
-  startOffsetMs: number;
-  durationMs: number;
-  status: "ok" | "error";
-  errorType?: string;
-  errorCode?: string;
-  plugin?: string;
+  start: number;
+  pending: Set<string>;
+  spans: EventTraceSpan[];
+  lost: boolean;
+  ended: boolean;
 };
-type Tree = { start: number; pending: Set<string>; spans: Span[]; lost: boolean; ended: boolean };
 
 type Anchor = { key: string; parent?: string; traceId: string; at: number; root: boolean };
 function anchor(f: Entry["fields"]): Anchor | undefined {
-  const key = id(f.spanId),
-    parent = id(f.parentSpanId),
-    traceId = id(f.traceId),
-    at = time(f.startedAt);
+  const key = id.safeParse(f.spanId).data,
+    parent = id.safeParse(f.parentSpanId).data,
+    traceId = id.safeParse(f.traceId).data,
+    at = time.safeParse(f.startedAt).data;
   if (!key || !traceId || at === undefined) return;
   return {
     key,
@@ -38,24 +36,21 @@ function anchor(f: Entry["fields"]): Anchor | undefined {
   };
 }
 const visibleParent = (a: Anchor) => (a.root ? undefined : a.parent);
-const safeError = (value: unknown) => (typeof value === "string" && errors.has(value) ? value : undefined);
-const safeSpan = (a: Anchor, f: Entry["fields"]) => safeIdentifier(f.span) ?? (a.root ? "operations.invoke" : "span");
-function safeStatus(value: unknown): Span["status"] | undefined {
-  return value === "ok" || value === "error" ? value : undefined;
-}
+const safeSpan = (a: Anchor, f: Entry["fields"]) =>
+  safeIdentifier.safeParse(f.span).data ?? (a.root ? "operations.invoke" : "span");
 function optionalFields(f: Entry["fields"]) {
-  const errorType = safeError(f.errorType);
-  const errorCode = safeIdentifier(f.errorCode);
-  const plugin = safeIdentifier(f.plugin);
+  const errorType = errorField.safeParse(f.errorType).data;
+  const errorCode = safeIdentifier.safeParse(f.errorCode).data;
+  const plugin = safeIdentifier.safeParse(f.plugin).data;
   return {
     ...(errorType && { errorType }),
     ...(errorCode && { errorCode }),
     ...(plugin && { plugin }),
   };
 }
-function project(a: Anchor, tree: Tree, f: Entry["fields"]): Span | undefined {
-  const durationMs = time(f.durationMs);
-  const status = safeStatus(f.status);
+function project(a: Anchor, tree: Tree, f: Entry["fields"]): EventTraceSpan | undefined {
+  const durationMs = time.safeParse(f.durationMs).data;
+  const status = statusField.safeParse(f.status).data;
   if (durationMs === undefined || status === undefined) return;
   const parentSpanId = visibleParent(a);
   return {
@@ -69,6 +64,14 @@ function project(a: Anchor, tree: Tree, f: Entry["fields"]): Span | undefined {
     ...optionalFields(f),
   };
 }
+const newTree = ({ traceId, at }: Anchor): Tree => ({
+  traceId,
+  start: at,
+  pending: new Set(),
+  spans: [],
+  lost: false,
+  ended: false,
+});
 export const DEFAULT_TRACE_SPAN_LIMIT = 10_000;
 
 export class TraceBuffer {
@@ -92,13 +95,14 @@ export class TraceBuffer {
     if (this.count >= this.limit && oldest) this.forget(...oldest);
     return true;
   }
+  private rootFor(a: Anchor) {
+    return a.root ? a.key : this.roots.get(a.parent ?? "");
+  }
   private start(a: Anchor) {
-    const root = a.root ? a.key : this.roots.get(a.parent ?? "");
+    const root = this.rootFor(a);
     if (!root) return;
-    const tree = a.root
-      ? { start: a.at, pending: new Set<string>(), spans: [], lost: false, ended: false }
-      : this.trees.get(root);
-    if (!tree) return;
+    const tree = a.root ? newTree(a) : this.trees.get(root);
+    if (tree?.traceId !== a.traceId) return;
     if (!this.reserve(root, tree)) {
       tree.lost = true;
       return;
@@ -110,8 +114,8 @@ export class TraceBuffer {
   }
   private finish(a: Anchor, f: Entry["fields"]) {
     const root = this.roots.get(a.key);
-    const tree = root && this.trees.get(root);
-    if (!tree) return;
+    const tree = root === undefined ? undefined : this.trees.get(root);
+    if (tree?.traceId !== a.traceId) return;
     this.roots.delete(a.key);
     tree.pending.delete(a.key);
     const span = project(a, tree, f);
@@ -134,13 +138,13 @@ export class TraceBuffer {
     if (message === "span.start") this.start(a);
     else this.finish(a, fields);
   }
-  read(spanId: string, traceId: string) {
+  read(spanId: string, traceId: string): EventsTraceResult {
     const tree = this.trees.get(spanId);
-    if (!tree) return { spans: [], complete: false };
-    const spans = tree.spans.filter((span) => span.traceId === traceId);
+    if (!tree || tree.traceId !== traceId) return { spans: [], complete: false };
+    const { spans } = tree;
     const visible = new Set(spans.map((span) => span.spanId));
     return {
-      complete: tree.ended && !tree.lost && spans.length === tree.spans.length,
+      complete: tree.ended && !tree.lost,
       spans: spans.map(({ parentSpanId, ...span }) => ({
         ...span,
         ...(parentSpanId && visible.has(parentSpanId) && { parentSpanId }),

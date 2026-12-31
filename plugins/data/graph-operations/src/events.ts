@@ -2,6 +2,8 @@ import {
   eventsListInput,
   eventsListOperation,
   eventsListResult,
+  eventsTraceInput,
+  eventsTraceOperation,
   type EventsListInput,
 } from "@madarch/contract-graph/operations";
 import { snapshotOf } from "@madarch/graph-query";
@@ -185,27 +187,26 @@ function makeTraceOperation(
   ctx: PluginContext,
 ): OperationSpec {
   const traces = observeTraces(ctx);
-  return {
-    name: "events.trace",
+  return eventsTraceOperation.implement({
     description: "Read an operation receipt trace",
     locales: { en: { title: "Read operation trace" }, ru: { title: "Читать трассу операции" } },
     mode: "read",
     permission: "graph.read",
     inputSchema: eventsTraceSchema,
-    async handler(raw, context) {
+    parseInput: (raw) => eventsTraceInput.parse(raw),
+    async handler({ eventId }, context) {
       const empty = { spans: [], complete: false };
       if (!context.can?.("graph.read") || !context.can("events.audit.read")) return empty;
       const signal = AbortSignal.any([life, context.signal]);
       signal.throwIfAborted();
       const scope = inWorkspace(resolveScope(context));
-      const { eventId } = raw as { eventId: string };
       const page = await backend.listEvents?.(scope, { id: eventId, category: "all", limit: 1 }, signal);
       signal.throwIfAborted();
       if (!context.can("graph.read") || !context.can("events.audit.read")) return empty;
       const receipt = page?.items.find((item) => item.id === eventId);
       return readReceiptTrace(traces, receipt, scope.graphId);
     },
-  };
+  });
 }
 export const createEventsOperationsPlugin = (
   resolveScope: (c: OperationContext) => Scope,
