@@ -17,15 +17,15 @@ const bad = (k: string): never => {
   throw new Error(`Invalid ${k}`);
 };
 const cStr = (v: unknown, k: string) => (typeof v === "string" && v.trim() ? v.trim() : bad(k));
-const cList = (v: unknown, k: string) =>
-  Array.isArray(v) && v.every((i) => typeof i === "string" && i.trim()) ? (v as string[]).map((i) => i.trim()) : bad(k);
+const cList = (v: unknown, k: string) => (Array.isArray(v) ? v.map((item) => cStr(item, k)) : bad(k));
 const cPos = (v: unknown, k: string) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : bad(k));
 const pick = <T>(o: Rec, ks: readonly string[], fn: (v: unknown, k: string) => T) =>
   Object.fromEntries(ks.flatMap((k) => (o[k] === undefined ? [] : [[k, fn(o[k], k)]]))) as Record<string, T>;
 const cMap = (v: unknown, k: string): Readonly<Record<string, string>> => {
-  if (!Array.isArray(v)) bad(k);
+  if (!Array.isArray(v)) return bad(k);
   const out: Record<string, string> = {};
-  for (const item of v as unknown[]) {
+  const items: readonly Rec[string][] = v;
+  for (const item of items) {
     if (!isRec(item)) return bad(k);
     const entry = item;
     const kind = cStr(entry.kind, k);
@@ -45,8 +45,8 @@ const parsePlan = (
   source?: F.FillSource;
 } => {
   if (i === undefined) return {};
-  if (!isRec(i)) bad("input");
-  const r = i as Rec;
+  if (!isRec(i)) return bad("input");
+  const r = i;
   return {
     ...pick(r, ["producers", "kinds"], cList),
     ...(r.assignments !== undefined ? { assignments: cMap(r.assignments, "assignments") } : {}),

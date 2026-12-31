@@ -2264,7 +2264,6 @@ plugins/platform/fill/src/handoff.ts	strict-typing/unknown	3ee1ea26e8052eeebcab7
 plugins/platform/fill/src/handoff.ts	strict-typing/unknown	8b221a878600763a6ef317ad
 plugins/platform/fill/src/index.ts	strict-typing/unknown	5c865e5ddcf04713972afdcb
 plugins/platform/fill/src/index.ts	strict-typing/unknown	8ee83c90810d5a1a3c07b00d
-plugins/platform/fill/src/operations.ts	strict-typing/unknown	54765bfc28c57180e9ee27b8
 plugins/platform/fill/src/operations.ts	strict-typing/unknown	636be2b7fb15d3946304c452
 plugins/platform/fill/src/operations.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/platform/fill/src/operations.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
