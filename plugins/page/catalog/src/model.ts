@@ -293,21 +293,35 @@ function toEntry(
   };
 }
 
+function withCollectionPresentation(op: OpDesc, schema: Record<string, unknown> | undefined): OpDesc {
+  const presentation = record(schema?.collection);
+  if (!presentation || !op.collection) return op;
+  const { space, label, columns } = presentation;
+  const collection = {
+    ...op.collection,
+    ...(typeof space === "string" && { space }),
+    ...(typeof label === "string" && { label }),
+    ...(Array.isArray(columns) && { columns: stringItems(columns) }),
+  };
+  return { ...op, collection };
+}
+
 export async function loadCatalogEntries(
   context: UiComponentContext,
   config: CatalogBindings = {},
   extraTypeLabels?: ReadonlyMap<string, string>,
 ): Promise<readonly CatalogEntry[]> {
-  const ops = context.operations.filter((op) => op.collection && op.name.endsWith(".list"));
-  const sources = relationSources(ops);
+  const descriptors = context.operations.filter((op) => op.collection && op.name.endsWith(".list"));
   const [counts, queryHrefs, schemas] = await Promise.all([
     loadCollectionCounts(
       context,
-      ops.map((op) => op.name),
+      descriptors.map((op) => op.name),
     ),
     loadQueryHrefs(context.operations, context.invoke, context.signal),
-    Promise.all(ops.map((op) => fetchSchema(context, op))),
+    Promise.all(descriptors.map((op) => fetchSchema(context, op))),
   ]);
+  const ops = descriptors.map((op, index) => withCollectionPresentation(op, schemas[index]));
+  const sources = relationSources(ops);
   const typeLabels = new Map(extraTypeLabels);
   const schemasByPrefix = new Map(ops.map((op, index) => [op.name.slice(0, -5), schemas[index]]));
   for (const op of ops) {

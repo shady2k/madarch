@@ -72,6 +72,14 @@ const WIDGET_OPS: OperationDescriptor[] = [
   { name: "widget.describe", owner: "widget", description: "Describe widget" },
 ];
 
+const registeredWidget = {
+  schema: {
+    collection: { space: "Registered types", label: "Registered widgets", columns: ["code"] },
+    fields: ["code"],
+    fieldRules: { code: { type: "timestamp" } },
+  },
+};
+
 void test("catalog loads type metadata via graph.types and reads owner description", async () => {
   const called: string[] = [];
   const [widget] = WIDGET_OPS;
@@ -88,7 +96,7 @@ void test("catalog loads type metadata via graph.types and reads owner descripti
     invoke: (name) => {
       called.push(name);
       if (name === "graph.search") return Promise.resolve({ total: 12, items: [{}] });
-      return Promise.resolve({ schema: { fields: ["code"], fieldRules: { code: { type: "timestamp" } } } });
+      return Promise.resolve(registeredWidget);
     },
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
@@ -99,6 +107,8 @@ void test("catalog loads type metadata via graph.types and reads owner descripti
     assert.deepEqual(called.sort(), ["graph.search", "graph.types"]);
     assert.ok(entry);
     assert.equal(entry.count, 12);
+    assert.equal(entry.areaLabel, "Registered types");
+    assert.equal(entry.label, "Registered widgets");
     assert.equal(entry.about, "Описание виджета");
     assert.deepEqual(entry.fields, [{ name: "code", label: "Код виджета", kind: "Дата" }]);
   } finally {
