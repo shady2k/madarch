@@ -349,10 +349,12 @@ export async function loadObjectModel(
 ): Promise<LoadedObjectModel> {
   const binding = resolveObjectBinding(context.operations, ref.entityKind);
   if (!binding) throw new Error("unavailable");
-  const schemaRequest = context.invoke(binding.schemaOperation, {}, signal);
+  const schemaRequest = binding.entityType
+    ? context.invoke("graph.types", { type: binding.entityType }, signal).then((value) => record(value)?.schema)
+    : context.invoke(binding.schemaOperation, {}, signal);
   const [schemaRaw, detailRaw] = await Promise.all([
     schemaRequest,
-    context.operations.some(({ name, entityType }) => name === binding.schemaOperation && entityType)
+    binding.entityType
       ? graphDetail(context, binding, ref, signal, schemaRequest)
       : context.invoke(binding.detail.operation, { [binding.detail.inputField]: ref.id }, signal),
   ]);
