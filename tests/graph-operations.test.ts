@@ -35,6 +35,7 @@ import {
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
+import { resolveEvidenceInput } from "../plugins/data/graph-operations/src/evidence-references.ts";
 import { mcp } from "../packages/contracts/mcp/src/index.ts";
 import { createMcp } from "../plugins/interface/mcp/src/index.ts";
 
@@ -1154,6 +1155,21 @@ async function checkTypedTypeAndCollection(ops: Operations) {
   assert.ok("schema" in (await client.types({ type: collection.type })));
   assert.deepEqual(await client.search({ type: collection.type, offset: 0 }), { items: [], total: 0 });
 }
+
+void test("write resolves escaped local diagram targets without rewriting unrelated JSON", () => {
+  const entities = new Map([["card", { id: "adr-9", entityType: "adr" }]]);
+  const elements = String.raw`[{"targetRef":"\u0040local:card:adr","label":"Card"}]`;
+  const ordinary = '[ {"targetRef": "adr-8"} ]';
+  const unrelated = String.raw`[{"label":"\u0040local:card:adr"}]`;
+  assert.deepEqual(
+    resolveEvidenceInput({ elements, ordinary, unrelated }, entities, ["elements", "ordinary", "unrelated"]),
+    {
+      elements: '[{"targetRef":"adr-9","label":"Card"}]',
+      ordinary,
+      unrelated,
+    },
+  );
+});
 
 void test("universal write previews, rolls back, replays and enforces each type grant", async () => {
   const host = hostFixture();

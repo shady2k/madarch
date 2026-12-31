@@ -1,4 +1,4 @@
-type RecordInput = Record<string, unknown>;
+import { graphValue, type ApplyOutcome, type GraphRow, type GraphValue } from "@madarch/contract-graph";
 type LocalEntity = { id: string; entityType: string };
 export type LocalEntities = ReadonlyMap<string, LocalEntity>;
 
@@ -8,13 +8,14 @@ export class EvidenceReferenceError extends Error {
   }
 }
 
-function record(input: unknown): RecordInput | undefined {
-  return input !== null && typeof input === "object" && !Array.isArray(input) ? (input as RecordInput) : undefined;
+export function graphObject(input: GraphValue | undefined): GraphRow | undefined {
+  return input && typeof input === "object" && !Array.isArray(input) ? input : undefined;
 }
 
-export function writtenEntity(result: unknown): LocalEntity | undefined {
-  const entity = record(record(record(result)?.["value"])?.["entity"]);
-  const { id, entityType } = entity ?? {};
+export function writtenEntity(result: ApplyOutcome): LocalEntity | undefined {
+  const entity = result.value?.entity;
+  if (!entity || typeof entity !== "object" || !("id" in entity) || !("entityType" in entity)) return;
+  const { id, entityType } = entity;
   return typeof id === "string" && typeof entityType === "string" ? { id, entityType } : undefined;
 }
 
@@ -25,7 +26,11 @@ function parseReference(value: string) {
   return { label, type };
 }
 
-function resolve(value: unknown, entities: LocalEntities, requiredType?: string): unknown {
+function resolve(
+  value: GraphValue | undefined,
+  entities: LocalEntities,
+  requiredType?: string,
+): GraphValue | undefined {
   if (typeof value !== "string" || !value.startsWith("@local:")) return value;
   const { label, type } = parseReference(value);
   const entity = entities.get(label);
@@ -35,26 +40,35 @@ function resolve(value: unknown, entities: LocalEntities, requiredType?: string)
   return entity.id;
 }
 
-function diagramTargets(value: unknown, entities: LocalEntities): unknown {
-  if (typeof value !== "string" || !value.includes("@local:")) return value;
-  let parsed: unknown;
+// Validate untrusted diagram JSON but retain its original properties when replacing a target.
+function diagramElements(raw: Parameters<typeof graphValue.safeParse>[0]): GraphValue[] | undefined {
+  if (!Array.isArray(raw)) return;
+  return graphValue.array().safeParse(raw).success ? (raw as GraphValue[]) : undefined;
+}
+
+function parseDiagram(value: string) {
   try {
-    parsed = JSON.parse(value);
+    return diagramElements(JSON.parse(value));
   } catch {
-    return value; // The typed write reports malformed diagram input.
+    return undefined; // The typed write reports malformed diagram input.
   }
-  if (!Array.isArray(parsed)) return value;
-  const resolved = parsed.map((item: unknown) => {
-    const row = record(item);
-    const target = row?.["targetRef"];
+}
+
+function diagramTargets(value: GraphValue | undefined, entities: LocalEntities): GraphValue | undefined {
+  if (typeof value !== "string") return value;
+  const parsed = parseDiagram(value);
+  if (!parsed) return value;
+  const resolved = parsed.map((item) => {
+    const row = graphObject(item);
+    if (!row) return item;
+    const target = row["targetRef"];
     const id = resolve(target, entities);
-    if (id === target) return item;
-    return { ...row, targetRef: id };
+    return id === target ? item : { ...row, targetRef: id };
   });
   return resolved.some((item, index) => item !== parsed[index]) ? JSON.stringify(resolved) : value;
 }
 
-function resolveFields(input: RecordInput, entities: LocalEntities, diagramFields: readonly string[]) {
+function resolveFields(input: GraphRow, entities: LocalEntities, diagramFields: readonly string[]) {
   const out = { ...input };
   for (const field of ["evidence", "ownerEvidence"]) {
     if (Object.hasOwn(out, field)) out[field] = resolve(out[field], entities, "statement");
@@ -65,23 +79,21 @@ function resolveFields(input: RecordInput, entities: LocalEntities, diagramField
   return out;
 }
 
-export function resolveEvidenceInput(input: unknown, entities: LocalEntities, diagramFields: readonly string[]) {
-  const raw = record(input);
-  if (!raw) return input;
-  const out = resolveFields(raw, entities, diagramFields);
+export function resolveEvidenceInput(input: GraphRow, entities: LocalEntities, diagramFields: readonly string[]) {
+  const out = resolveFields(input, entities, diagramFields);
   for (const field of ["id", "fromId", "toId", "ownerId"]) {
     if (Object.hasOwn(out, field)) out[field] = resolve(out[field], entities);
   }
-  const required = record(out["requiredRelations"]);
+  const required = graphObject(out["requiredRelations"]);
   if (required) {
     out["requiredRelations"] = Object.fromEntries(
       Object.entries(required).map(([key, ids]) => [
         key,
-        Array.isArray(ids) ? ids.map((id: unknown) => resolve(id, entities)) : ids,
+        Array.isArray(ids) ? ids.map((id) => resolve(id, entities) ?? id) : ids,
       ]),
     );
   }
-  const patch = record(out["patch"]);
+  const patch = graphObject(out["patch"]);
   if (patch) out["patch"] = resolveFields(patch, entities, diagramFields);
   return out;
 }
