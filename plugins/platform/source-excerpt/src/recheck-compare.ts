@@ -17,13 +17,22 @@ type Check = {
   digest?: string;
   reason?: string;
 };
-export const object = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-function edgeOf(raw: unknown, sourceId: string): Edge | undefined {
-  if (!object(raw) || raw["redacted"]) return undefined;
-  const { id, relationType, toId, note, evidence } = raw;
-  if (relationType !== "grounded-in" || toId !== sourceId || typeof id !== "string" || !object(evidence))
-    return undefined;
+export const object = (v: unknown): v is object => typeof v === "object" && v !== null && !Array.isArray(v);
+function matchesSource(raw: object, sourceId: string): boolean {
+  return (
+    !("redacted" in raw && raw.redacted) &&
+    "relationType" in raw &&
+    raw.relationType === "grounded-in" &&
+    "toId" in raw &&
+    raw.toId === sourceId
+  );
+}
+function edgeOf(raw: object, sourceId: string): Edge | undefined {
+  if (!matchesSource(raw, sourceId)) return undefined;
+  const id = "id" in raw ? raw.id : undefined;
+  const evidence = "evidence" in raw ? raw.evidence : undefined;
+  if (typeof id !== "string" || !object(evidence)) return undefined;
+  const note = "note" in raw ? raw.note : undefined;
   return { id, note: typeof note === "string" ? note : undefined, evidence: evidenceOf(evidence) };
 }
 function evidenceOf(raw: object): Evidence {
@@ -45,27 +54,32 @@ function evidenceBounds(raw: object) {
     lineEnd: typeof lineEnd === "number" ? lineEnd : undefined,
   };
 }
+function collectOutgoing(item: object, sourceId: string, out: Edge[]): void {
+  if (!("outgoing" in item) || !Array.isArray(item.outgoing)) return;
+  for (const raw of item.outgoing) {
+    if (!object(raw)) continue;
+    const edge = edgeOf(raw, sourceId);
+    if (edge) out.push(edge);
+  }
+}
 function edgesOf(result: unknown, sourceId: string): Edge[] {
-  const items = object(result) && Array.isArray(result["items"]) ? result["items"] : [];
+  const items = object(result) && "items" in result ? result.items : undefined;
+  if (!Array.isArray(items)) return [];
   const out: Edge[] = [];
   for (const item of items) {
-    if (!object(item) || !Array.isArray(item["outgoing"])) continue;
-    for (const raw of item["outgoing"]) {
-      const edge = edgeOf(raw, sourceId);
-      if (edge) out.push(edge);
-    }
+    if (object(item)) collectOutgoing(item, sourceId, out);
   }
   return out;
 }
 function entityPath(file: unknown): string {
-  const entity = object(file) && object(file["entity"]) ? file["entity"] : undefined;
-  const path = entity?.["path"];
+  const entity = object(file) && "entity" in file ? file.entity : undefined;
+  const path = object(entity) && "path" in entity ? entity.path : undefined;
   if (typeof path !== "string" || !validExcerptPath(path)) throw new Error("Forbidden");
   return path;
 }
 function sourceRestricted(deps: unknown): boolean {
-  const source = object(deps) ? deps["source"] : undefined;
-  return object(source) && Boolean(source["restricted"]);
+  const source = object(deps) && "source" in deps ? deps.source : undefined;
+  return object(source) && "restricted" in source && Boolean(source.restricted);
 }
 export async function authorized(ops: Operations, r: RecheckInput, context: OperationContext) {
   const names = ["file.get", "statement.dependents"];
