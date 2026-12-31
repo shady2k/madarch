@@ -7,7 +7,7 @@ import { operationsFor, type EntityQuery } from "./operations.ts";
 export { describeRelationEndpoints, readView, type ReadViewSpec } from "./operations.ts";
 import type { IdPrefixOverrides } from "./id-prefix.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
-export { rowSetHints } from "./list-rows.ts";
+export { readCollectionRows, rowSetHints } from "./list-rows.ts";
 export { entityId, keyRelation } from "./identity.ts";
 export {
   readNodePage,

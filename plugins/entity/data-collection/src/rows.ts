@@ -9,7 +9,7 @@ import {
 } from "@madarch/contract-object";
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { readSnapshot, rowSetHints, verifyParentAccess, type Node } from "@madarch/entity-runtime";
+import { readCollectionRows, readSnapshot, rowSetHints, verifyParentAccess, type Node } from "@madarch/entity-runtime";
 import { toJsonRows } from "./filter.ts";
 import { rowsInput } from "./rows.operation-schemas.ts";
 import { schema } from "./schema.ts";
@@ -145,18 +145,6 @@ function collectionPageInput(
   return { pageInput, sort };
 }
 
-function readRows(
-  desc: ReturnType<typeof resolveSourceDesc>["desc"],
-  reads: ReturnType<typeof resolveSourceDesc>["reads"],
-  invoke: ReturnType<typeof resolveSourceDesc>["invoke"],
-  input: ReturnType<typeof collectionPageInput>["pageInput"],
-  signal: AbortSignal,
-) {
-  if (!desc.entityType || !reads.some(({ name }) => name === "graph.search")) return invoke(desc.name, input, signal);
-  const { search, ...pagination } = input;
-  return invoke("graph.search", { ...pagination, type: desc.entityType, ...(search && { query: search }) }, signal);
-}
-
 async function runCollectionRows(
   ctx: PluginContext,
   resolveScope: ResolveScope,
@@ -182,7 +170,7 @@ async function runCollectionRows(
     });
   }
   const { pageInput, sort } = collectionPageInput(input, node, relations);
-  const response = await readRows(desc, reads, invoke, pageInput, signal);
+  const response = await readCollectionRows(desc, reads, invoke, pageInput, signal);
   return buildRowsResult(node, desc, response, input, sort);
 }
 
