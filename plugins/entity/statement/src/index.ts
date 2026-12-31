@@ -89,7 +89,7 @@ function decorate(ctx: PluginContext, o: Options, op: OperationSpec): OperationS
     return { ...op, handler: query(ctx, o, guardStatementRelation(op, op.universalWrite)) };
   if (!WRITES.has(op.name)) return op;
   const guarded = { ...op, handler: query(ctx, o, guardStatementWrite(op)) };
-  return op.name === "statement.update" ? withExpectedApprovalSchema(guarded) : guarded;
+  return op.universalWrite === "update" ? withExpectedApprovalSchema(guarded) : guarded;
 }
 export function createEntityStatement(o: Options): Plugin {
   const extra = (ctx: PluginContext) => [
