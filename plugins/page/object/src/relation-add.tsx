@@ -165,7 +165,12 @@ export function useTargetOptions(
   offset: number,
 ): TargetOptionsResult {
   const listable = targetPrefixes.filter((prefix) => hasOp(context, `${prefix}.list`));
-  const searchable = listable.some((prefix) => hasOp(context, `${prefix}.search`));
+  const searchable = listable.some(
+    (prefix) =>
+      (hasOp(context, "graph.search") &&
+        context.operations.some((op) => op.name === `${prefix}.list` && op.entityType !== undefined)) ||
+      hasOp(context, `${prefix}.search`),
+  );
   const key = listable.join(",");
   const trimmedQuery = query.trim();
   const [state, setState] = useState<TargetState>({

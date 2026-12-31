@@ -62,7 +62,10 @@ function normalizeClientGrant(
   return normalized ? { ...grant, types: normalized } : grant;
 }
 function hiddenFromSurface(entry: R.CompiledOperation, client: boolean | undefined, via: Via | undefined) {
-  return entry.internalToWorkspace && (client || (via === "web" && entry.entitySchema !== undefined));
+  const internalLookup =
+    entry.entitySchema !== undefined ||
+    (entry.descriptor.entityType !== undefined && entry.descriptor.name.endsWith(".resolve"));
+  return entry.internalToWorkspace && (client || (via === "web" && internalLookup));
 }
 function invocationHidden(ic: InvokeCtx, entry: R.CompiledOperation): boolean {
   return (Boolean(ic.client) || ic.cause === undefined) && Boolean(hiddenFromSurface(entry, ic.client, ic.via));

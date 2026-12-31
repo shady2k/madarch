@@ -155,8 +155,9 @@ function readStr(sources: readonly (Record<string, unknown> | undefined)[], keys
 export function readProvenance(sources: readonly (Record<string, unknown> | undefined)[]) {
   const { source, commit, commitSha, verifiedAt, legacyVerifiedAt } = PROVENANCE_FIELDS;
   const expanded = expandProvenanceSources(sources);
+  const sourceName = readStr(expanded, [source]);
   return {
-    source: readStr(expanded, [source]),
+    source: sourceName === "unknown" ? "" : sourceName,
     commit: readStr(expanded, [commit, commitSha]),
     verifiedAt: readStr(expanded, [verifiedAt, legacyVerifiedAt]),
     freshness: readStr(expanded, ["freshness"]),
