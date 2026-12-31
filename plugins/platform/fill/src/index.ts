@@ -93,8 +93,10 @@ function register(
     off();
   });
 }
-function fillRequires(o: Opts): ServiceToken<unknown>[] {
-  const tokens: ServiceToken<unknown>[] = [operations, operationRegistry, ...(o.requiredProducerTokens ?? [])];
+type ManifestCapability = Plugin["manifest"]["requires"][number];
+
+function fillRequires(o: Opts): ManifestCapability[] {
+  const tokens: ManifestCapability[] = [operations, operationRegistry, ...(o.requiredProducerTokens ?? [])];
   if (o.sourceRoot || o.connections) tokens.push(gitSource);
   if (o.connections) tokens.push(worktreeSource);
   if (o.persistHandoffs) tokens.push(fillHandoffStore);
@@ -103,7 +105,7 @@ function fillRequires(o: Opts): ServiceToken<unknown>[] {
 export function createFill(o: Opts = {}): Plugin {
   const ag = o.agentToken;
   const requires = fillRequires(o);
-  const optional: ServiceToken<unknown>[] = [...(o.producerTokens ?? [])];
+  const optional: ManifestCapability[] = [...(o.producerTokens ?? [])];
   if (ag) optional.push(ag, AGENT_AI);
   optional.push(...liveRequirements(o.live));
   const setup: Plugin["setup"] = (ctx) => {
