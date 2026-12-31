@@ -25,6 +25,13 @@ function resolveBaseRef(root: string, explicit?: string): string | undefined {
   return undefined;
 }
 
+function strictTypingBase(root: string, explicit?: string): string | undefined {
+  const base = explicit ?? process.env.MADARCH_BASE_SHA;
+  if (base && !/^0+$/.test(base)) return base;
+  const mergeBase = spawnSync("git", ["-C", root, "merge-base", "HEAD", "origin/main"], { encoding: "utf8" });
+  return mergeBase.status === 0 ? mergeBase.stdout.trim() : undefined;
+}
+
 const GATES: Record<string, GateFn> = {
   runG1G2: async (root) => (await import("./g1-g2.ts")).runG1G2(root, true),
   checkFileIo: async (root) => (await import("./file-io-gate.ts")).checkFileIo(root, walkFiles(root, TS_EXTS)),
@@ -56,6 +63,8 @@ const GATES: Record<string, GateFn> = {
   checkWorkspacePolicy: async (root) => (await import("./workspace-policy.ts")).checkWorkspacePolicy(root),
   checkOperationSchemaPolicy: async (root) =>
     (await import("./operation-schema-policy.ts")).checkOperationSchemaPolicy(root),
+  checkStrictTyping: async (root, base) =>
+    (await import("./strict-typing.ts")).checkStrictTyping(root, strictTypingBase(root, base)),
 };
 
 function readFlag(args: string[], flag: string): string | undefined {
