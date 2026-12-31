@@ -63,21 +63,24 @@ function selected(rows: readonly Row[], check: Check): Row[] {
 }
 function nextEvidence(edge: Edge, check: Check, commit: string | undefined) {
   const previous = object(edge["evidence"]) ? edge["evidence"] : {};
-  const commitSha = commit ?? previous["commitSha"];
-  const digest = check.digest === undefined ? previous["digest"] : check.digest;
-  return { previous, commitSha, digest };
+  const oldCommit = previous["commitSha"];
+  const commitSha = commit ?? oldCommit;
+  const { digest: oldDigest, ...metadata } = previous;
+  const digest = check.digest === undefined ? oldDigest : check.digest;
+  return { metadata, commitSha, oldCommit, oldDigest, digest };
 }
 function refreshed(edge: Edge, check: Check, commit: string | undefined, at: string, actor: string) {
-  const { previous, commitSha, digest } = nextEvidence(edge, check, commit);
+  const { metadata, commitSha, oldCommit, oldDigest, digest } = nextEvidence(edge, check, commit);
   const nextDigest = digest ?? null;
-  if (commitSha === previous["commitSha"] && nextDigest === (previous["digest"] ?? null)) return undefined;
-  const evidence: Record<string, unknown> = { ...previous, verifiedAt: at };
-  if (nextDigest === null) delete evidence["digest"];
-  else evidence["digest"] = nextDigest;
-  if (commitSha !== undefined) evidence.commitSha = commitSha;
+  if (commitSha === oldCommit && nextDigest === (oldDigest ?? null)) return undefined;
   return {
     ...edge,
-    evidence,
+    evidence: {
+      ...metadata,
+      verifiedAt: at,
+      ...(nextDigest === null ? {} : { digest: nextDigest }),
+      ...(commitSha === undefined ? {} : { commitSha }),
+    },
     version: Number(edge["version"] ?? 0) + 1,
     updatedAt: at,
     updatedBy: actor,
