@@ -3,6 +3,7 @@ import * as O from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { dispatchSchema, idSchema } from "./automation.operation-schemas.ts";
 import { AUTO_LOC, binding, operation } from "./operations-factory.ts";
+import { committedId, committedValue, type Committed } from "./receipts.ts";
 import { parseDispatch, parseId } from "./rule-input.ts";
 import { reads, type ResolveEventCatalog, visibleRun } from "./rule-operations.ts";
 import { ownedRule, type ResolvePermissions, type ResolveWorkflows, writes } from "./write-operations.ts";
@@ -33,16 +34,8 @@ export function createAutomationOperations(
     },
   };
 }
-type Committed<T> = { outcome: "committed"; value: T };
 type RunDispatch = { id: string; revision: string; input?: Exclude<A.AutomationRun["safeParams"], undefined> };
 type StartedRun = Pick<A.AutomationRun, "runId" | "workspaceId"> & { status: string };
-
-function committedValue(raw: Awaited<ReturnType<O.Operations["invoke"]>>) {
-  if (!raw || typeof raw !== "object" || !("outcome" in raw) || raw.outcome !== "committed" || !("value" in raw)) {
-    throw new Error("Invalid automation operation receipt");
-  }
-  return raw.value;
-}
 
 function hasRunFields(value: object): value is StartedRun {
   return (
@@ -71,10 +64,7 @@ export const startAutomationRun = O.defineOperation<RunDispatch, Committed<Start
 );
 export const cancelAutomationRun = O.defineOperation<{ id: string }, Committed<{ id: string }>>(
   "automation.run.cancel",
-  (raw) => ({
-    outcome: "committed",
-    value: parseId(committedValue(raw)),
-  }),
+  committedId,
 );
 
 function runOps(store: A.AutomationStore, runtime: A.AutomationRuntime): readonly O.OperationSpec[] {
