@@ -52,20 +52,27 @@ function addProvider(table: OperationTable, b: OperationBase, p: Prov, compile: 
   for (const c of added) table.set(c.descriptor.name, c);
   return added;
 }
-export type EntityRegistry = { writes: OperationTable; schemas: OperationTable };
+export type EntityRegistry = { writes: OperationTable; schemas: OperationTable; lists: OperationTable };
+
+const entityRegistry = (): EntityRegistry => ({ writes: new Map(), schemas: new Map(), lists: new Map() });
+
+const listType = (entry: CompiledOperation) =>
+  entry.internalToWorkspace && entry.descriptor.collection ? entry.descriptor.entityType : undefined;
 
 function indexEntityEntries(added: readonly CompiledOperation[], entities: EntityRegistry) {
   for (const entry of added) {
     const name = entry.descriptor.name;
     if (entry.universalWrite) entities.writes.set(name, entry);
     if (entry.entitySchema) entities.schemas.set(name, entry);
+    const type = listType(entry);
+    if (type) entities.lists.set(type, entry);
   }
 }
 export function registryApi(
   table: OperationTable,
   check: () => void,
   compile: Compile,
-  entities: EntityRegistry = { writes: new Map(), schemas: new Map() },
+  entities: EntityRegistry = entityRegistry(),
 ): OperationRegistry {
   return Object.freeze({
     register(provider: Prov, binding: OperationBase) {
@@ -79,6 +86,8 @@ export function registryApi(
           if (table.get(name) === entry) table.delete(name);
           if (entities.writes.get(name) === entry) entities.writes.delete(name);
           if (entities.schemas.get(name) === entry) entities.schemas.delete(name);
+          const type = listType(entry);
+          if (type && entities.lists.get(type) === entry) entities.lists.delete(type);
         }
       };
     },
@@ -90,7 +99,7 @@ export function buildTable(
   compile: Compile,
 ) {
   const table: OperationTable = new Map();
-  const entities: EntityRegistry = { writes: new Map(), schemas: new Map() };
+  const entities = entityRegistry();
   for (const b of bs) {
     const p = resolve(b.token);
     if (!p) throw new Error(`Missing operation provider: ${b.owner}`);

@@ -16,14 +16,13 @@ import { t } from "./messages.ts";
 
 async function loadCollectionLabels(context: UiComponentContext): Promise<ReadonlyMap<string, string>> {
   const result = record(await context.invoke("graph.types", {}, context.signal));
-  const entries: [string, string][] = [];
-  for (const raw of Array.isArray(result?.types) ? result.types : []) {
-    const item = record(raw);
-    if (typeof item?.type === "string" && typeof item.title === "string") {
-      entries.push([`${item.type}.list`, item.title]);
-    }
-  }
-  return new Map(entries);
+  return new Map(Array.isArray(result?.types) ? result.types.flatMap(collectionLabel) : []);
+}
+
+function collectionLabel(raw: unknown): [string, string][] {
+  const item = record(raw);
+  const label = record(item?.collection)?.label ?? item?.title;
+  return typeof item?.type === "string" && typeof label === "string" ? [[`${item.type}.list`, label]] : [];
 }
 
 export function useCollectionLabels(context: UiComponentContext) {

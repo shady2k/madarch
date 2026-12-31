@@ -296,6 +296,7 @@ export interface RunPrincipal {
   readonly expiresAt: string;
   readonly allowedOperations: readonly string[];
   readonly writeOperations: readonly string[];
+  readonly entityTypes?: readonly string[];
 }
 export interface RuleAuthority extends Pick<RunPrincipal, "workspaceId" | "principalId" | "runId"> {
   readonly ruleId: string;

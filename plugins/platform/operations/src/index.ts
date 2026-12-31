@@ -30,7 +30,6 @@ type InvokeCtx = {
   state: OpState;
   scope?: ScopeCtx;
   client?: boolean;
-  internalCollection?: string;
   via?: Via;
   cause?: Audit["causedBy"];
   startedAt?: number;
@@ -68,7 +67,7 @@ const lookupOp = (ic: InvokeCtx, name: string) => {
   if (
     !e ||
     (ic.client &&
-      ((e.internalToWorkspace && ic.internalCollection !== name) ||
+      (e.internalToWorkspace ||
         !S.clientOperation(e, A.readAuthorized(ic.opt.host, e.permission, e.scope).clientRights)))
   )
     throw new Error(A.ERR_NOT_FOUND);
@@ -98,12 +97,21 @@ function execute(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSign
   return traced(ic, (call) => dispatch(call, name, input, signal));
 }
 async function dispatch(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
+  return dispatchEntry(ic, name, input, signal, () => lookupOp(ic, name));
+}
+async function dispatchEntry(
+  ic: InvokeCtx,
+  name: string,
+  input: unknown,
+  signal: AbortSignal | undefined,
+  entry: () => R.CompiledOperation,
+): Promise<unknown> {
   const { opt, scope } = ic;
   const eventId = `op-receipt:${crypto.randomUUID()}`;
   let e: R.CompiledOperation;
   let access: A.HostAccess;
   try {
-    e = lookupOp(ic, name);
+    e = entry();
     access = A.readAuthorized(opt.host, e.permission, e.scope);
   } catch (error) {
     await noteDenied(ic, name, eventId);
@@ -164,10 +172,15 @@ function entityWriteResolver(ic: InvokeCtx, access: A.HostAccess, check: () => v
     };
   };
 }
+function permitsRunEntity(run: O.RunPrincipal, entry: R.CompiledOperation, operation: string) {
+  const { entityType } = entry.descriptor;
+  if (run.entityTypes === undefined) return allowedRun(run, entry);
+  return entityType !== undefined && run.entityTypes.includes(entityType) && S.canOp(run, operation, entry.mode);
+}
 function permitsDelegatedWrite(entry: R.CompiledOperation, access: A.HostAccess, scope?: ScopeCtx) {
   return (
     (!access.clientRights || S.clientOperation(entry, access.clientRights)) &&
-    (!scope || allowedRun(scope.binding.runPrincipal, entry))
+    (!scope || permitsRunEntity(scope.binding.runPrincipal, entry, "graph.write"))
   );
 }
 function matchesWrite(entry: R.CompiledOperation, type: string, action: O.EntityWriteAction) {
@@ -184,7 +197,7 @@ function entitySchemas(ic: InvokeCtx, check: () => void) {
   const { opt, state, client, scope } = ic;
   const table = state.entities.schemas;
   const names = [...table]
-    .filter(([, entry]) => !scope || allowedRun(scope.binding.runPrincipal, entry))
+    .filter(([, entry]) => !scope || permitsRunEntity(scope.binding.runPrincipal, entry, "graph.types"))
     .map(([name]) => name);
   const visible = discover(opt.host, opt.providerAvailability, { ...state, table }, names, true, client);
   return new Map(
@@ -200,11 +213,20 @@ function entityListReader(
 ): NonNullable<O.OperationContext["readEntityList"]> {
   return (type, input, signal) => {
     check();
-    const name = `${type}.list`;
-    const entry = ic.state.table.get(name);
-    if (!entry?.internalToWorkspace || entry.descriptor.entityType !== type || !entry.descriptor.collection)
-      throw new Error(A.ERR_NOT_FOUND);
-    return ctxInvoke({ ...ic, internalCollection: name }, check, sig, cause)(name, input, signal);
+    const entry = ic.state.entities.lists.get(type);
+    if (!entry) throw new Error(A.ERR_NOT_FOUND);
+    const call = { ...ic, cause };
+    const invoke = A.bindInvoke(check, sig, (_name, _input, signal) =>
+      dispatchEntry(call, entry.descriptor.name, input, signal, () => {
+        A.assertActive(ic.state);
+        const access = A.readAuthorized(ic.opt.host, entry.permission, entry.scope);
+        if (ic.client && !S.clientOperation(entry, access.clientRights)) throw new Error(A.ERR_NOT_FOUND);
+        if (ic.scope && !permitsRunEntity(ic.scope.binding.runPrincipal, entry, "graph.search"))
+          throw new Error(A.ERR_NOT_FOUND);
+        return entry;
+      }),
+    );
+    return invoke(entry.descriptor.name, input, signal);
   };
 }
 function operationContext(
