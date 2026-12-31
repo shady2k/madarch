@@ -1,3 +1,4 @@
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
 import { progressiveReads, snapshotOf } from "../packages/graph-query/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -68,6 +69,10 @@ void test("text pages preserve a Unicode character at the byte boundary and repo
     const result = await invoke(name, name === "graph.show" || name === "graph.text" ? { id: "a" } : {});
     assert.deepEqual(result["freshness"], evidence);
   }
+  await assert.rejects(
+    invoke(graphOperation.text.name, { id: "a", lineStart: 2, lineEnd: 1 }),
+    /End must not precede start/,
+  );
   const first = await invoke("graph.text", { id: "a" });
   assert.equal(first["truncated"], true);
   assert.equal(Buffer.byteLength(String(first["text"])), 256 * 1024 - 1);
