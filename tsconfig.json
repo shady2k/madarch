@@ -17,5 +17,13 @@
     "skipLibCheck": true,
     "types": ["node", "bun"]
   },
-  "include": ["packages", "plugins", "apps", "gates", "tests"]
+  "include": [
+    "packages",
+    "plugins",
+    "apps",
+    "gates",
+    "tests",
+    "tools/doop-sync/verify-screens.ts",
+    "scripts/install-cli.ts"
+  ]
 }

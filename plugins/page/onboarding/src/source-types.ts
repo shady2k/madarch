@@ -7,6 +7,7 @@ export interface SourceTypeOption {
   readonly id: string;
   readonly displayNames: unknown;
   readonly locationLabels: unknown;
+  readonly supportsRemote?: boolean;
 }
 
 export interface SourceTypesState {
@@ -25,7 +26,12 @@ export function localized(value: unknown): string {
 function parseType(raw: Record<string, unknown>): SourceTypeOption | undefined {
   const id = text(raw.id);
   if (!id) return undefined;
-  return { id, displayNames: record(raw.displayNames), locationLabels: record(raw.locationLabels) };
+  return {
+    id,
+    displayNames: record(raw.displayNames),
+    locationLabels: record(raw.locationLabels),
+    ...(typeof raw.supportsRemote === "boolean" ? { supportsRemote: raw.supportsRemote } : {}),
+  };
 }
 
 function parseTypes(value: unknown): readonly SourceTypeOption[] {

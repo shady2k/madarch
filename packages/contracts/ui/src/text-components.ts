@@ -1,3 +1,4 @@
+import type { UiRenderOptions } from "./runtime.ts";
 import type { UiHtmlProps } from "./components.ts";
 
 export type UiSpace = 0 | 0.5 | 1 | 1.5 | 2 | 3 | 4 | 5 | 6;
@@ -21,6 +22,8 @@ export interface UiStackProps extends UiHtmlProps {
     | "text"
     | "contents"
     | "navigation"
+    | "steps"
+    | "stepCards"
     | "shell";
   readonly unstyled?: boolean;
   readonly row?: boolean;
@@ -84,12 +87,25 @@ export interface UiTypographyProps extends UiHtmlProps {
   readonly children?: unknown;
 }
 
+export interface UiInlineMention {
+  readonly id: string;
+  readonly entityKind: string;
+  readonly href: string;
+  readonly label: string;
+  readonly surface: string;
+  readonly occurrence?: number;
+}
+
 export interface UiInlineContentProps extends UiHtmlProps {
   readonly source?: string;
   readonly text?: string;
   readonly inline?: boolean;
   readonly as?: "span" | "p" | "div";
-  readonly size?: "body" | "small" | "meta";
+  readonly size?: "body" | "small" | "meta" | "inherit";
+  readonly mentions?: readonly UiInlineMention[];
+  readonly onMentionClick?: (mention: UiInlineMention) => void;
+  readonly onActivate?: UiRenderOptions["onActivate"];
+  readonly activeFragmentId?: string;
   readonly children?: unknown;
 }
 
@@ -137,5 +153,7 @@ export interface UiCodeFrameProps extends UiHtmlProps {
   readonly actions?: unknown;
   readonly lineNumbers?: boolean;
   readonly startLine?: number;
+  readonly copy?: string | boolean;
+  readonly wrap?: boolean;
   readonly children?: unknown;
 }

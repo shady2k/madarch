@@ -1,0 +1,410 @@
+{
+  "screenId": "ylkUzJYHVp",
+  "canvasId": "2Mw4H2grE_",
+  "frames": [
+    {
+      "frameId": "ylkUzJYHVp",
+      "revision": "2026-12-27T13:21:14.554Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c3bzlyr5bn",
+          "slot": "root",
+          "props": {
+            "app-build": "[Сборка]",
+            "label-3": "Всё",
+            "label-4": "Главная",
+            "shell-action-label": "Заполнить…",
+            "shell-product-name": "Пример",
+            "shell-product-revision": ""
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": [
+            {
+              "componentId": "cz9hcoj2e0",
+              "slot": "page",
+              "props": {},
+              "bbox": {
+                "x": 319,
+                "y": 111,
+                "w": 1062,
+                "h": 886
+              },
+              "children": [
+                {
+                  "componentId": "c3ja6cjxel",
+                  "slot": "content",
+                  "props": {
+                    "screen": "type"
+                  },
+                  "bbox": {
+                    "x": 319,
+                    "y": 111,
+                    "w": 1062,
+                    "h": 886
+                  },
+                  "children": [
+                    {
+                      "componentId": "cfs3czuu7e",
+                      "slot": "definition",
+                      "props": {
+                        "description": "Сценарий описывает цель, действия участников и ожидаемый результат.",
+                        "layout": "guide"
+                      },
+                      "bbox": {
+                        "x": 319,
+                        "y": 157,
+                        "w": 1062,
+                        "h": 840
+                      },
+                      "children": [
+                        {
+                          "componentId": "cxjkhwh6ck",
+                          "slot": "action",
+                          "props": {
+                            "target": "navigate:JXTR25Y8WN"
+                          },
+                          "bbox": {
+                            "x": 1263,
+                            "y": 188,
+                            "w": 118,
+                            "h": 28
+                          },
+                          "children": [
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "content",
+                              "props": {
+                                "children": "Открыть записи",
+                                "size": "sm",
+                                "variant": "outline"
+                              },
+                              "bbox": {
+                                "x": 1263,
+                                "y": 188,
+                                "w": 118,
+                                "h": 28
+                              },
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cjafcb7flm",
+                          "slot": "relations",
+                          "props": {
+                            "children": "Допустимые связи"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "c3ibi645ik",
+                          "slot": "relations",
+                          "props": {
+                            "children": "Входит в"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "cjafcb7flm",
+                          "slot": "properties",
+                          "props": {
+                            "children": "Свойства"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "cfmu9rp1v1",
+                          "slot": "properties",
+                          "props": {
+                            "kind": "spec",
+                            "open": "false"
+                          },
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "content",
+                              "props": {
+                                "children": "Обязательное поле"
+                              },
+                              "bbox": null,
+                              "children": []
+                            },
+                            {
+                              "componentId": "c9qxsl3at8",
+                              "slot": "header",
+                              "props": {},
+                              "bbox": null,
+                              "children": []
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "ca8aahwcz5",
+                      "slot": "tabs",
+                      "props": {},
+                      "bbox": {
+                        "x": 1243,
+                        "y": 111,
+                        "w": 138,
+                        "h": 35
+                      },
+                      "children": [
+                        {
+                          "componentId": "c0wdziv8tm",
+                          "slot": "content",
+                          "props": {
+                            "children": "Записи",
+                            "state": "inactive"
+                          },
+                          "bbox": {
+                            "x": 1243,
+                            "y": 111,
+                            "w": 68,
+                            "h": 36
+                          },
+                          "children": []
+                        },
+                        {
+                          "componentId": "c0wdziv8tm",
+                          "slot": "content",
+                          "props": {
+                            "children": "О типе",
+                            "state": "active"
+                          },
+                          "bbox": {
+                            "x": 1315,
+                            "y": 111,
+                            "w": 66,
+                            "h": 36
+                          },
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "czr74zo9u3",
+                      "slot": "trail",
+                      "props": {
+                        "align": "center",
+                        "gap": "2",
+                        "justify": "start",
+                        "row": "true"
+                      },
+                      "bbox": {
+                        "x": 319,
+                        "y": 113,
+                        "w": 340,
+                        "h": 31
+                      },
+                      "children": [
+                        {
+                          "componentId": "cr9dmm0wgd",
+                          "slot": "content",
+                          "props": {
+                            "children": "Сценарии использования"
+                          },
+                          "bbox": {
+                            "x": 319,
+                            "y": 113,
+                            "w": 312,
+                            "h": 31
+                          },
+                          "children": []
+                        },
+                        {
+                          "componentId": "caeldyv5ct",
+                          "slot": "content",
+                          "props": {
+                            "children": "7",
+                            "variant": "neutral"
+                          },
+                          "bbox": {
+                            "x": 639,
+                            "y": 119,
+                            "w": 21,
+                            "h": 20
+                          },
+                          "children": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "componentId": "cjzby88vii",
+              "slot": "page-tabs",
+              "props": {},
+              "bbox": {
+                "x": 260,
+                "y": 56,
+                "w": 1180,
+                "h": 38
+              },
+              "children": [
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "children": "Сценарии использования"
+                  },
+                  "bbox": {
+                    "x": 287,
+                    "y": 62,
+                    "w": 183,
+                    "h": 31
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "c7of08xccl",
+              "slot": "nav-footer",
+              "props": {
+                "active": "false",
+                "children": "Настройки",
+                "icon": "settings"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 855,
+                "w": 224,
+                "h": 36
+              },
+              "children": []
+            },
+            {
+              "componentId": "c7of08xccl",
+              "slot": "navigation",
+              "props": {
+                "active": "false",
+                "children": "Главная",
+                "depth": "0",
+                "icon": "house"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 57,
+                "w": 201,
+                "h": 36
+              },
+              "children": []
+            },
+            {
+              "componentId": "c7of08xccl",
+              "slot": "navigation",
+              "props": {
+                "active": "false",
+                "children": "Каталог сущностей",
+                "depth": "0",
+                "icon": "layout-grid"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 94,
+                "w": 201,
+                "h": 36
+              },
+              "children": []
+            },
+            {
+              "componentId": "c7of08xccl",
+              "slot": "navigation",
+              "props": {
+                "active": "false",
+                "children": "Требования",
+                "depth": "0",
+                "icon": "folder"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 131,
+                "w": 201,
+                "h": 36
+              },
+              "children": []
+            },
+            {
+              "componentId": "c7of08xccl",
+              "slot": "navigation",
+              "props": {
+                "active": "true",
+                "children": "Сценарии использования",
+                "count": "7",
+                "depth": "1",
+                "icon": "file-text"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 168,
+                "w": 201,
+                "h": 34
+              },
+              "children": []
+            },
+            {
+              "componentId": "c7of08xccl",
+              "slot": "navigation",
+              "props": {
+                "active": "false",
+                "children": "Требования",
+                "count": "3",
+                "depth": "1",
+                "icon": "file-text"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 204,
+                "w": 201,
+                "h": 34
+              },
+              "children": []
+            },
+            {
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": {
+                "x": 470,
+                "y": 11,
+                "w": 500,
+                "h": 34
+              },
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
+              "props": {},
+              "bbox": null,
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fixtures": []
+}

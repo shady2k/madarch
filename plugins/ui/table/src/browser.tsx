@@ -1,8 +1,24 @@
 import { recordTitle } from "@madarch/contract-i18n";
+import { LayoutTable } from "./layout.tsx";
 import { t } from "./messages.ts";
 import { CopyableKeyCell, TableHeaderRow } from "./table-cells.tsx";
-import { cellVisibility, readConfig, recordId, type TablePresentation, type TableRowActions } from "./table-config.ts";
-import { MobileRecordList, RecordOpenButton, renderBadgeOrText, RowActions, RowSwitch } from "./table-views.tsx";
+import {
+  cellVisibility,
+  formatCellValue,
+  isLabelListColumn,
+  readConfig,
+  recordId,
+  type TablePresentation,
+  type TableRowActions,
+} from "./table-config.ts";
+import {
+  MobileRecordList,
+  RecordOpenButton,
+  renderBadgeOrText,
+  renderInlineText,
+  RowActions,
+  RowSwitch,
+} from "./table-views.tsx";
 import { Fragment, useMemo, useSyncExternalStore, type ReactElement } from "react";
 import {
   cn,
@@ -13,6 +29,7 @@ import {
   type UiCollectionRowControls,
   type UiComponentContext,
   type UiReactComponentProps,
+  type UiTableLayoutProps,
 } from "@madarch/contract-ui";
 
 const DESKTOP_MEDIA = "(min-width: 700px)";
@@ -61,12 +78,13 @@ function PrimaryCell(
   p: CellProps & { readonly id: string; readonly op: string; readonly label: string },
 ): ReactElement {
   const href = objectHrefForOperation(p.context.operations, p.op, p.id);
+  const label = renderInlineText(p.context, p.label);
   const link = href ? (
     <a href={href} className="break-words text-ink underline-offset-2 hover:underline">
-      {p.label}
+      {label}
     </a>
   ) : (
-    <span className="break-words text-ink">{p.label}</span>
+    <span className="break-words text-ink">{label}</span>
   );
   if (!p.onInspect || !p.singleColumn) return link;
   const Button = p.context.component<UiButtonProps>("ui.button");
@@ -109,6 +127,7 @@ function renderControlTitleEl(
   label: string,
   controls: UiCollectionRowControls,
 ): ReactElement {
+  const content = renderInlineText(context, label);
   if (controls.onOpen) {
     const Button = context.component<UiButtonProps>("ui.button");
     return (
@@ -116,10 +135,10 @@ function renderControlTitleEl(
         type="button"
         variant="ghost"
         size="content"
-        className="justify-start text-left font-semibold text-ink hover:underline"
+        className="justify-start text-left !font-semibold !text-ink hover:underline"
         onClick={controls.onOpen}
       >
-        {label}
+        {content}
       </Button>
     );
   }
@@ -130,13 +149,13 @@ function renderControlTitleEl(
         href={controls.href}
         variant="ghost"
         size="content"
-        className="justify-start text-left font-semibold text-ink hover:underline"
+        className="justify-start text-left !font-semibold !text-ink hover:underline"
       >
-        {label}
+        {content}
       </Button>
     );
   }
-  return <span className="break-words font-medium text-ink">{label}</span>;
+  return <span className="break-words font-semibold text-ink">{content}</span>;
 }
 
 function ControlTitle(p: {
@@ -150,7 +169,9 @@ function ControlTitle(p: {
       {controls.toggle ? <RowSwitch context={context} toggle={controls.toggle} /> : null}
       <div className="min-w-0 flex-1">
         {renderControlTitleEl(context, label, controls)}
-        {controls.subtitle ? <div className="break-words text-meta text-secondary">{controls.subtitle}</div> : null}
+        {controls.subtitle ? (
+          <div className="break-words text-meta text-secondary">{renderInlineText(context, controls.subtitle)}</div>
+        ) : null}
       </div>
     </div>
   );
@@ -180,8 +201,21 @@ function InspectCellValue(p: CellProps & { readonly label: string }): ReactEleme
 }
 
 function tableCellLabel(p: CellProps): string {
-  const label = text(p.value);
+  const label = formatCellValue(
+    p.value,
+    isLabelListColumn(p.context, p.operation, p.column, p.presentation.labelListFields),
+  );
   return p.column === p.presentation.titleField ? recordTitle("ui.table", label, recordId(p.row, p.idField)) : label;
+}
+
+function renderKeyCell(p: CellProps, label: string): ReactElement | undefined {
+  if (!p.keyColumn || p.column !== p.keyColumn || !label) return undefined;
+  const rawKey = text(p.value);
+  return (
+    <CopyableKeyCell context={p.context} value={rawKey || label} label={label}>
+      {p.onOpen ? renderPrimary(p, label) : undefined}
+    </CopyableKeyCell>
+  );
 }
 
 function TableCellValue(
@@ -191,13 +225,8 @@ function TableCellValue(
   if (p.isPrimary && hasTitleControls(p.controls)) {
     return <ControlTitle context={p.context} label={label} controls={p.controls} />;
   }
-  if (p.keyColumn && p.column === p.keyColumn && label) {
-    return (
-      <CopyableKeyCell context={p.context} value={label}>
-        {p.onOpen ? renderPrimary(p, label) : undefined}
-      </CopyableKeyCell>
-    );
-  }
+  const keyCell = renderKeyCell(p, label);
+  if (keyCell) return keyCell;
   const primary = renderPrimary(p, label);
   if (primary) return primary;
   return <InspectCellValue {...p} label={label} />;
@@ -230,10 +259,20 @@ function TableActionCell({
   );
 }
 
+function columnSizingClass(column: string, colIdx: number, primary: string | undefined, opt: RowOpts): string {
+  if (opt.keyColumn && column === opt.keyColumn) return "whitespace-nowrap";
+  if (opt.presentation.badgeColumns.has(column.toLowerCase())) return "whitespace-normal";
+  if (opt.presentation.columnWidths?.[column]) return "whitespace-normal break-words";
+  if (column === primary || colIdx === 0) return "min-w-[14rem] max-w-[28rem] whitespace-normal break-words";
+  return "min-w-[8rem] max-w-[24rem] whitespace-normal break-words";
+}
+
 function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: TableRowProps): ReactElement {
   const primary = primaryColumn(columns, opt);
   const pad =
-    opt.density === "compact" ? "px-2 py-1 align-middle text-ink md:px-3" : "px-2 py-2 align-middle text-ink md:px-3";
+    opt.density === "compact"
+      ? "px-2 py-1 align-middle text-secondary md:px-3"
+      : "px-2 py-2 align-middle text-secondary md:px-3";
   return (
     <tr
       data-testid={controls?.testId}
@@ -244,9 +283,7 @@ function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: T
           key={column}
           className={cn(
             pad,
-            column === primary || colIdx === 0
-              ? "min-w-0 break-words [overflow-wrap:anywhere]"
-              : "whitespace-normal md:whitespace-nowrap",
+            columnSizingClass(column, colIdx, primary, opt),
             cellVisibility(column, colIdx, opt.presentation.mobileColumns),
           )}
         >
@@ -330,15 +367,25 @@ function DesktopRows({
   );
 }
 
-export default function TableComponent({ context }: UiReactComponentProps): ReactElement {
+export default function TableComponent({ context, props }: UiReactComponentProps<UiTableLayoutProps>): ReactElement {
+  return props?.layout ? <LayoutTable {...props.layout} /> : <RecordTable context={context} />;
+}
+
+const mobileListProps = (context: UiComponentContext, cfg: ReturnType<typeof readConfig>) => ({
+  context,
+  columns: cfg.columns,
+  rows: cfg.rows,
+  separators: cfg.separators,
+  ...(cfg.columnLabels ? { columnLabels: cfg.columnLabels } : {}),
+});
+
+function RecordTable({ context }: Pick<UiReactComponentProps, "context">): ReactElement {
   const cfg = useMemo(() => readConfig(context), [context]);
   const isDesktop = useIsDesktop();
   if (!cfg.rows.length) return <p className="m-0 text-small text-muted">{cfg.emptyMessage}</p>;
   const opt = tableOpt(cfg);
-  if (!isDesktop)
-    return (
-      <MobileRecordList context={context} columns={cfg.columns} rows={cfg.rows} separators={cfg.separators} {...opt} />
-    );
+  if (cfg.summaryList || !isDesktop)
+    return <MobileRecordList {...mobileListProps(context, cfg)} {...opt} summary={cfg.summaryList} />;
   const rowControlsList = cfg.rows.map((row) => cfg.rowControls?.(row as Readonly<Record<string, JsonValue>>));
   const hasActions = rowControlsList.some((c) => Boolean(c?.actions?.length));
   return (
@@ -347,6 +394,17 @@ export default function TableComponent({ context }: UiReactComponentProps): Reac
     >
       <div className={cn(TABLE_SCROLL, cfg.stickyHeader && "max-h-[65dvh] overflow-y-auto")}>
         <table className="ui-table w-full border-collapse text-left text-small" data-density={cfg.density}>
+          <colgroup>
+            {cfg.columns.map((column) => (
+              <col
+                key={column}
+                style={
+                  cfg.presentation.columnWidths?.[column] ? { width: cfg.presentation.columnWidths[column] } : undefined
+                }
+              />
+            ))}
+            {hasActions ? <col className="w-px" /> : null}
+          </colgroup>
           <TableHeaderRow context={context} {...headerPropsOf(cfg, hasActions)} />
           <DesktopRows context={context} cfg={cfg} opt={opt} hasActions={hasActions} controls={rowControlsList} />
         </table>

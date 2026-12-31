@@ -6,6 +6,7 @@ export interface SourceFile {
   readonly digest: string;
   readonly bytes: number;
   readonly binary: boolean;
+  readonly tooLarge?: boolean;
 }
 export interface SourceCommit {
   readonly sha: string;
@@ -31,6 +32,8 @@ export interface SourceSelection {
   readonly revision?: string;
   readonly include?: readonly string[];
   readonly exclude?: readonly string[];
+  readonly cachedOnly?: boolean;
+  readonly includeTooLarge?: boolean;
 }
 export interface SourceProvider {
   snapshot(selection: SourceSelection, signal: AbortSignal): Promise<SourceSnapshot>;
@@ -41,6 +44,7 @@ export interface SourceType {
   readonly help?: Readonly<Record<string, string>>;
 }
 export interface SourceInspection {
+  readonly repositoryName?: string;
   readonly title: string;
   readonly branch?: string | null;
   readonly commit?: string;
@@ -53,11 +57,14 @@ export interface SourceConnection {
   readonly type: string;
   readonly location: string;
   readonly inspection: SourceInspection;
+  readonly branch?: string;
 }
 export interface SourceConnector extends SourceProvider {
   readonly type: SourceType;
   readonly supportsRevision?: boolean;
-  inspect(location: string, cache: string, signal: AbortSignal): Promise<SourceInspection>;
+  readonly supportsRemote?: boolean;
+  previewLocal?(location: string, signal: AbortSignal): Promise<SourceInspection>;
+  inspect(location: string, cache: string, signal: AbortSignal, branch?: string): Promise<SourceInspection>;
   snapshotAt(location: string, cache: string, selection: SourceSelection, signal: AbortSignal): Promise<SourceSnapshot>;
   remove(cache: string): Promise<void>;
 }

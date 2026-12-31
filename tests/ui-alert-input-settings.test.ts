@@ -1,3 +1,4 @@
+import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -19,9 +20,9 @@ import CardPlugin from "../plugins/ui/card/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
-import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import WorkspaceSettingsPlugin from "../plugins/ui/workspace-settings/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -62,9 +63,10 @@ function makeContext(overrides?: Readonly<Record<string, UiReactComponent>>): Ui
     "ui.icon": IconPlugin as UiReactComponent,
     "ui.input": InputPlugin as UiReactComponent,
     "ui.textarea": TextareaPlugin as UiReactComponent,
+    "ui.workspace-settings": WorkspaceSettingsPlugin as UiReactComponent,
     "ui.page-header": PageHeaderPlugin as UiReactComponent,
     "ui.tabs": TabsPlugin as UiReactComponent,
-    "ui.skeleton": SkeletonPlugin as UiReactComponent,
+    "ui.page-loading": PageLoadingPlugin as UiReactComponent,
   };
   const map = new Map<string, { render: UiReactComponent; framework: "react" }>(
     Object.entries({ ...base, ...overrides }).map(([id, render]) => [id, { render, framework: "react" as const }]),

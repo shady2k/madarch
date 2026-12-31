@@ -8,6 +8,7 @@ export interface CliObservability {
 }
 export type CliResult = Readonly<{ exitCode: number; format?: "text"; output: unknown }>;
 export interface CliRuntime {
+  readonly locale?: "en" | "ru";
   readonly health?: () => CliHealth;
   readonly observability?: CliObservability;
   readonly operations?: Operations;
@@ -16,6 +17,7 @@ export interface CliRuntime {
   readonly mcp?: (url?: string) => Promise<void>;
 }
 export type Remote = {
+  describeAll?(): Promise<readonly OperationDescriptor[]>;
   list(): Promise<readonly string[]>;
   describe(name: string): Promise<OperationDescriptor | undefined>;
   invoke: Operations["invoke"];

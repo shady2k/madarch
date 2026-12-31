@@ -30,6 +30,7 @@ function provider(handler: OperationProvider["operations"][number]["handler"], s
           {
             name: "sample.read",
             description: "Read sample",
+            locales: { en: { title: "Read sample" }, ru: { title: "Чтение примера" } },
             permission: "read",
             inputSchema: { type: "string" },
             handler,

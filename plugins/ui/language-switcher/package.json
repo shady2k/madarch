@@ -11,6 +11,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui.language-switcher"
+    "id": "ui.language-switcher",
+    "locales": {
+      "ru": {
+        "title": "Переключатель языка",
+        "description": "Компонент интерфейса «Переключатель языка»."
+      },
+      "en": {
+        "title": "Language switcher",
+        "description": "Interface component for language switcher."
+      }
+    }
   }
 }

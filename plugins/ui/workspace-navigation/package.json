@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui.workspace-navigation"
+    "id": "ui.workspace-navigation",
+    "locales": {
+      "ru": {
+        "title": "Навигация пространства",
+        "description": "Компонент интерфейса «Навигация пространства»."
+      },
+      "en": {
+        "title": "Workspace navigation",
+        "description": "Interface component for workspace navigation."
+      }
+    }
   }
 }
