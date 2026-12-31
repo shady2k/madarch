@@ -2245,13 +2245,6 @@ plugins/platform/fill/src/connections.ts	strict-typing/unknown	edced0edd8f32cb34
 plugins/platform/fill/src/executor.ts	strict-typing/string-invoke	876adcedaaff3bef11f3609b
 plugins/platform/fill/src/executor.ts	strict-typing/unknown	336ebe878e0a20f51b447811
 plugins/platform/fill/src/executor.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/platform/fill/src/handoff.ts	strict-typing/string-invoke	9464d607649ad3edf6862681
-plugins/platform/fill/src/handoff.ts	strict-typing/string-invoke	9464d607649ad3edf6862681
-plugins/platform/fill/src/handoff.ts	strict-typing/string-invoke	c4129c8536da5c3991d12c57
-plugins/platform/fill/src/handoff.ts	strict-typing/unknown	2e6a3df53f0df52781a9f1c6
-plugins/platform/fill/src/handoff.ts	strict-typing/unknown	3ee1ea26e8052eeebcab73f8
-plugins/platform/fill/src/handoff.ts	strict-typing/unknown	3ee1ea26e8052eeebcab73f8
-plugins/platform/fill/src/handoff.ts	strict-typing/unknown	8b221a878600763a6ef317ad
 plugins/platform/fill/src/operations.ts	strict-typing/unknown	636be2b7fb15d3946304c452
 plugins/platform/fill/src/operations.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/platform/fill/src/operations.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
