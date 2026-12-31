@@ -1,7 +1,6 @@
-import { relationInputs } from "@madarch/entity-runtime";
+import { closedListSchema, relationInputs } from "@madarch/entity-runtime";
 import {
   choices,
-  closed,
   createInput,
   emptyInput,
   entityProperties,
@@ -17,7 +16,7 @@ const fields = { ...entityProperties, format: choices(DIAGRAM_FORMATS), content:
 export { emptyInput as emptySchema, idInput as idSchema, searchInput as searchSchema };
 export const createSchema = createInput(fields, ["title", "format", "content"]);
 export const updateSchema = updateInput(fields);
-export const listDiagramsSchema = closed({ ...pageInput, format: fields.format, tag: nonBlank });
+export const listDiagramsSchema = closedListSchema({ ...pageInput, format: fields.format, tag: nonBlank });
 
 export const operationSchemas = [
   ...Object.values(relationInputs(DIAGRAM_TYPE_RULE)),

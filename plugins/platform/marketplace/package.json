@@ -23,6 +23,16 @@
         "name": "operations.provider.marketplace",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Каталог расширений",
+        "description": "Модуль приложения «Каталог расширений»."
+      },
+      "en": {
+        "title": "Marketplace",
+        "description": "Application plugin for marketplace."
+      }
+    }
   }
 }

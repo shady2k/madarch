@@ -1,17 +1,29 @@
 import { entityLabelKeys, missingEntityLabels } from "@madarch/contract-i18n";
 import { relationTypes } from "./relation-inputs.ts";
 import { graph, type Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
+import type { EntityWriteAction, OperationContext, OperationProvider } from "@madarch/contract-operations";
 import type { ExtensionDeclaration, Plugin, ServiceToken } from "@madarch/plugin-api";
 import { operationsFor, type EntityQuery } from "./operations.ts";
+export { describeRelationEndpoints, readView, type ReadViewSpec } from "./operations.ts";
+import type { IdPrefixOverrides } from "./id-prefix.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
-export { readListRows, rowSetHints } from "./list-rows.ts";
+export { rowSetHints } from "./list-rows.ts";
 export { entityId, keyRelation } from "./identity.ts";
-export { readSnapshot, safeApply, type Edge, type Node, type Snapshot } from "./graph.ts";
+export {
+  readNodePage,
+  readOrderedList,
+  readSnapshot,
+  safeApply,
+  type Edge,
+  type Node,
+  type Snapshot,
+} from "./graph.ts";
 export { countActiveRelations, createRelationOps, filterRelations } from "./relation-ops.ts";
+export { enrichEdgeLabel } from "./relations.ts";
 interface Options {
   readonly resolveScope: (c: OperationContext) => Scope;
   readonly now?: () => string;
+  readonly idPrefixes?: IdPrefixOverrides;
 }
 const readProp = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
@@ -39,11 +51,21 @@ function validateLabels(def: EntitySchema): void {
   }
 }
 
-export function defineEntity(
-  schema: EntitySchema & { readonly deletable?: true; readonly batching?: false },
-  queries: Readonly<Record<string, EntityQuery>> = {},
-) {
-  const { deletable, batching, ...def } = structuredClone(schema);
+function markUniversal<T extends { name: string }>(op: T, prefix: string, actions?: readonly EntityWriteAction[]) {
+  const action = actions?.find((name) => op.name === `${prefix}.${name}`);
+  return Object.freeze(action ? { ...op, universalWrite: action } : op);
+}
+
+const declaredSchemas = new WeakMap<object, EntitySchema>();
+export const declaredEntitySchema = (token: object) => declaredSchemas.get(token);
+
+type EntityDefinition = EntitySchema & {
+  readonly deletable?: true;
+  readonly batching?: false;
+  readonly universalWrites?: readonly EntityWriteAction[];
+};
+export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<string, EntityQuery>> = {}) {
+  const { deletable, batching, universalWrites, ...def } = structuredClone(schema);
   const { prefix } = validateSchema(def);
   validateLabels(def);
   const extensions = Object.freeze([Object.freeze({ slot: "entity", id: def.kind })]);
@@ -51,6 +73,7 @@ export function defineEntity(
     name: `entity.${prefix}`,
     version: "1.0.0",
   };
+  declaredSchemas.set(token, def);
   const create = (o: Options): Plugin => ({
     manifest: {
       version: "0.1.0",
@@ -68,8 +91,11 @@ export function defineEntity(
         scope: o.resolveScope,
         signal: life.signal,
         now: o.now ?? (() => new Date().toISOString()),
+        ...(o.idPrefixes ? { idPrefixes: o.idPrefixes } : {}),
       };
-      const operations = Object.freeze(operationsFor(rt, def, queries, deletable, batching).map(Object.freeze));
+      const operations = Object.freeze(
+        operationsFor(rt, def, queries, deletable, batching).map((op) => markUniversal(op, prefix, universalWrites)),
+      );
       ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations }));
     },
   });
@@ -95,6 +121,62 @@ export {
   updateInput,
   withPage,
 } from "./input-schema.ts";
+export { entityInputs } from "./entity-inputs.ts";
 export { relationInputs } from "./relation-inputs.ts";
+export {
+  assertIdPrefix,
+  effectiveIdPrefix,
+  nextIdentifier,
+  withIdentifierLock,
+  type IdPrefixOverrides,
+} from "./id-prefix.ts";
 
-export { readRelatedIds, relationScopeInput } from "./relation-scope.ts";
+export { readRelatedIds, relationScopeInput, verifyParentAccess } from "./relation-scope.ts";
+export { buildNodeListQuery, closedListSchema, listQueryProps } from "./list-query.ts";
+
+export {
+  catalogSources,
+  describeCatalogSources,
+  internalEntityCatalogSource,
+  type CatalogSource,
+  type CatalogSourceId,
+} from "./catalog-sources.ts";
+import {
+  compileDomainPack,
+  DOMAIN_PACK_FORMAT,
+  loadDomainPackWith,
+  parseDomainPackYaml,
+  verifyDomainPackArtifact,
+  type CompiledDomainPackArtifact,
+  type DomainPackEntityDef,
+  type DomainPackRuntimeOptions,
+  type DomainPackSpec,
+  type LoadedDomainPack,
+} from "./domain-pack.ts";
+export {
+  compileDomainPack,
+  DOMAIN_PACK_FORMAT,
+  parseDomainPackYaml,
+  verifyDomainPackArtifact,
+  type CompiledDomainPackArtifact,
+  type DomainPackEntityDef,
+  type DomainPackRuntimeOptions,
+  type DomainPackSpec,
+  type LoadedDomainPack,
+};
+export function loadDomainPack(artifact: CompiledDomainPackArtifact): LoadedDomainPack {
+  return loadDomainPackWith(artifact, defineEntity);
+}
+
+export { describeDependencies, describeRelationIndex, describeSchemaRelations } from "./schema.ts";
+export {
+  isEntityPublished,
+  resolveGroundingPolicy,
+  type GroundableBlockKind,
+  type GroundableBlockRule,
+  type GroundedRelationRule,
+  type GroundingPolicy,
+  type PublicationPolicy,
+} from "./grounding.ts";
+
+export type { ExactRelation } from "./entity-relations.ts";

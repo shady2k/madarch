@@ -18,6 +18,16 @@
         "name": "ui.plugin-directory",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Каталог плагинов",
+        "description": "Компонент интерфейса «Каталог плагинов»."
+      },
+      "en": {
+        "title": "Plugin directory",
+        "description": "Interface component for plugin directory."
+      }
+    }
   }
 }

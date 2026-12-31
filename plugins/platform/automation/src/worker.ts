@@ -18,7 +18,11 @@ import {
   type Broker,
 } from "./triggers.ts";
 
-type Result = Pick<AutomationRun, "error" | "summary"> & { readonly status: AutomationOutcome };
+type Result = {
+  readonly error?: string;
+  readonly summary?: { readonly records: number; readonly errors: number };
+  readonly status: AutomationOutcome;
+};
 export type ExecutionOutcome = AutomationOutcome | Result;
 export type Execute = (
   rule: AutomationRule,
@@ -136,7 +140,10 @@ async function consumeTranslation(w: Worker, job: Delivery, signal: AbortSignal)
   if (!w.translate) return;
   const sourceTopic = job.event.sourceTopic;
   if (w.broker.eventAvailable && (!sourceTopic || !w.broker.eventAvailable(sourceTopic, job.event.workspaceId))) return;
-  await w.translate(job.event, AbortSignal.any([signal, w.context.signal]), w.scoped);
+  const result = await w.translate(job.event, AbortSignal.any([signal, w.context.signal]), w.scoped);
+  if (sourceTopic === "graph.batch.committed" && ["failed", "partial", "unknown"].includes(result)) {
+    throw new Error(`Batch translation must retry: ${result}`);
+  }
 }
 
 async function consumeRun(w: Worker, job: Delivery, signal: AbortSignal, attempt: number): Promise<void> {

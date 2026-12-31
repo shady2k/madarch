@@ -35,7 +35,7 @@ export const provenanceInput = {
   fillMode: choices(["deterministic", "agent"]),
 };
 export const expectedVersion = integerInput(1, Number.MAX_SAFE_INTEGER);
-export const pageInput = { limit: integerInput(1, 500), offset: integerInput(0, 100000) };
+export const pageInput = { limit: integerInput(1, 500), offset: integerInput(0, Number.MAX_SAFE_INTEGER) };
 export const emptyInput = closed({});
 export const idInput = closed({ id: entityIdInput }, ["id"]);
 export const searchInput = closed({ query: nonBlank, limit: integerInput(1, 200) }, ["query"]);

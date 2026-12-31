@@ -26,27 +26,9 @@ beside the faces they cover; they are not modified.
 > was removed when `--font-sans` switched to the system UI stack. No SF Pro font
 > files are shipped.
 
-## Source Serif 4 Variable (upright and italic)
-
-- Upstream: [adobe-fonts/source-serif](https://github.com/adobe-fonts/source-serif),
-  release [4.005R](https://github.com/adobe-fonts/source-serif/releases/tag/4.005R),
-  asset `source-serif-4.005_WOFF2.zip`, files
-  `source-serif-4.005_WOFF2/VAR/SourceSerif4Variable-Roman.otf.woff2` and
-  `source-serif-4.005_WOFF2/VAR/SourceSerif4Variable-Italic.otf.woff2` inside
-  that asset.
-- Shipped as: `public/fonts/SourceSerif4Variable-Roman.woff2` (sha-256 starts
-  `f146ee102dddcc5b`) and `public/fonts/SourceSerif4Variable-Italic.woff2`
-  (sha-256 starts `da0aa4649d3a48d1`).
-- Format: WOFF2 variable font, axes `wght` 200-900 and `opsz` 8-60. Covers
-  latin, latin-ext and cyrillic, checked the same way (U+0410, U+0430, U+0401
-  and U+0462 present).
-- Licence: SIL Open Font License 1.1, upstream
-  [`LICENSE.md`](https://github.com/adobe-fonts/source-serif/blob/4.005R/LICENSE.md),
-  shipped verbatim as `public/fonts/SourceSerif-OFL.txt`.
-
 ## What madarch does not ship
 
 - The static weights, display/subhead/caption variants and the TTF-based
-  WOFF2 files from the two releases.
+  WOFF2 files from the release.
 - No other face is modified: the files are byte-identical copies of the
   release artefacts.

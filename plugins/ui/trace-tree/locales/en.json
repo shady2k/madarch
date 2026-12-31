@@ -1,0 +1,20 @@
+{
+  "spans": "Spans",
+  "root-span": "Root span",
+  "start": "Start",
+  "tree": "Span tree",
+  "collapse-all": "Collapse all",
+  "time": "Time",
+  "span": "Span",
+  "status": "Status",
+  "receipt": "Event receipt",
+  "span-id": "spanId",
+  "parent-span-id": "parentSpanId",
+  "plugin": "Plugin",
+  "service-method": "Service / method",
+  "offset": "Offset",
+  "unavailable": "No data",
+  "expand": "Expand",
+  "collapse": "Collapse",
+  "span-json": "json · span.end"
+}

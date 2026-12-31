@@ -10,6 +10,16 @@
     "ajv": "8.17.1"
   },
   "madarch": {
-    "id": "contract-validator"
+    "id": "contract-validator",
+    "locales": {
+      "ru": {
+        "title": "Проверка контрактов",
+        "description": "Модуль приложения «Проверка контрактов»."
+      },
+      "en": {
+        "title": "Contract validator",
+        "description": "Application plugin for contract validator."
+      }
+    }
   }
 }
