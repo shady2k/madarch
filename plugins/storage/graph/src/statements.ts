@@ -235,9 +235,12 @@ export const UPDATE_RECEIPT = "UPDATE madarch_graph_receipts SET payload = $3 WH
 
 const MAX_FILTER_DEPTH = 12;
 
+// This adapter sends scalar values and homogeneous arrays; JSON payloads are serialized before binding.
+export type GraphSqlParameter = string | number | boolean | null | undefined | readonly string[] | readonly boolean[];
+
 class Params {
-  readonly values: unknown[] = [];
-  add(value: unknown): string {
+  readonly values: GraphSqlParameter[] = [];
+  add(value: GraphSqlParameter): string {
     this.values.push(value);
     return `$${String(this.values.length)}`;
   }
@@ -366,7 +369,7 @@ export function buildNodePageSql(
   q: NodeListQuery,
   atIso: string,
   sqlDateRegex: string,
-): { sql: string; params: unknown[] } {
+): { sql: string; params: GraphSqlParameter[] } {
   const params = new Params();
   const graphRef = params.add(graphId);
   const typeRef = params.add(q.nodeType);

@@ -190,7 +190,7 @@ function rethrowGraphRollback(result: Awaited<ReturnType<Storage["transaction"]>
 }
 const SQL_DATE =
   "^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]{1,3})?(Z|[+-](0[0-9]|1[0-5]):[0-5][0-9])$";
-async function query(svc: Storage, sig: AbortSignal, sql: string, params: readonly unknown[]) {
+async function query(svc: Storage, sig: AbortSignal, sql: string, params: readonly SQL.GraphSqlParameter[]) {
   const res = await svc.transaction(sig, async (tx) => (await tx.query(sql, params)).rows);
   if (res.outcome !== "committed") throw new Error("Graph read failed");
   return res.value;
@@ -211,7 +211,11 @@ function countMethods(svc: Storage): Pick<GraphStorage, "countNodes" | "countNod
   const count = createCounter(svc);
   return { countNodesWithRevision: count, countNodes: async (...args) => (await count(...args))?.counts };
 }
-type ReadRows = (signal: AbortSignal, sql: string, params: readonly unknown[]) => Promise<Justification[]>;
+type ReadRows = (
+  signal: AbortSignal,
+  sql: string,
+  params: readonly SQL.GraphSqlParameter[],
+) => Promise<Justification[]>;
 function nodeReader(svc: Storage, read: ReadRows): NonNullable<GraphStorage["readNodes"]> {
   return (scope, nodeType, signal, fields, page) => {
     const { graphId } = scope;
@@ -288,7 +292,7 @@ function createPgGraphStorage(
   live?: PlatformEvents,
   route?: Route,
 ): GraphStorage {
-  const readTx = async (sig: AbortSignal, sql: string, params: readonly unknown[]) =>
+  const readTx = async (sig: AbortSignal, sql: string, params: readonly SQL.GraphSqlParameter[]) =>
     (await query(svc, sig, sql, params)).map(toJustification);
   return {
     async transaction(scope, signal, work) {
@@ -323,7 +327,7 @@ function createPgGraphStorage(
       const limit = page?.limit ?? null;
       const afterId = page?.afterId;
       const at = page?.at;
-      const params: unknown[] = [scope.graphId, prefix];
+      const params: SQL.GraphSqlParameter[] = [scope.graphId, prefix];
       if (afterId !== undefined) params.push(afterId);
       if (upper !== null) params.push(upper);
       params.push(limit);
