@@ -1,7 +1,7 @@
 import { graph } from "@madarch/contract-graph";
 import type { OperationSpec } from "@madarch/contract-operations";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
-import { defineEntity, idInput } from "@madarch/entity-runtime";
+import { defineEntity, idInput, type EntityOperationSpec } from "@madarch/entity-runtime";
 import {
   dependentsInput,
   invalidateInput,
@@ -80,16 +80,16 @@ const simpleRead =
     return { entity };
   };
 const withExpectedApprovalSchema = (op: OperationSpec): OperationSpec => ({ ...op, inputSchema: statementUpdateInput });
-const WRITES = new Set(["statement.update", "statement.create", "statement.upsert"]);
-function decorate(ctx: PluginContext, o: Options, op: OperationSpec): OperationSpec {
-  if (op.name === "statement.get") return { ...op, handler: query(ctx, o, get) };
+function decorate(ctx: PluginContext, o: Options, op: EntityOperationSpec): OperationSpec {
+  if (op.recordAction === "get") return { ...op, handler: query(ctx, o, get) };
   if (op.entitySchema) return op;
   if (op.mode === "read") return { ...op, handler: query(ctx, o, simpleRead(op)) };
   if (op.universalWrite === "relation.link" || op.universalWrite === "relation.unlink")
     return { ...op, handler: query(ctx, o, guardStatementRelation(op, op.universalWrite)) };
-  if (!WRITES.has(op.name)) return op;
-  const guarded = { ...op, handler: query(ctx, o, guardStatementWrite(op)) };
-  return op.universalWrite === "update" ? withExpectedApprovalSchema(guarded) : guarded;
+  if (!op.recordAction) return op;
+  const update = op.recordAction === "update";
+  const guarded = { ...op, handler: query(ctx, o, guardStatementWrite(op, update)) };
+  return update ? withExpectedApprovalSchema(guarded) : guarded;
 }
 export function createEntityStatement(o: Options): Plugin {
   const extra = (ctx: PluginContext) => [

@@ -8,8 +8,8 @@ import type {
   OperationSpec,
 } from "@madarch/contract-operations";
 import type { ExtensionDeclaration, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
-import { operationsFor, type EntityQuery } from "./operations.ts";
-export { describeRelationEndpoints, readView, type ReadViewSpec } from "./operations.ts";
+import { operationsFor, type EntityOperationSpec, type EntityQuery } from "./operations.ts";
+export { describeRelationEndpoints, readView, type EntityOperationSpec, type ReadViewSpec } from "./operations.ts";
 import type { IdPrefixOverrides } from "./id-prefix.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
 export { readCollectionRows, rowSetHints } from "./list-rows.ts";
@@ -80,7 +80,7 @@ type EntityDefinition = EntitySchema & {
   readonly universalWrites?: readonly EntityWriteAction[];
 };
 const defaultUniversalWrites = ["create", "update", "relation.link", "relation.unlink", "confirm"] as const;
-type ExtendOperations = (ctx: PluginContext, operations: readonly OperationSpec[]) => readonly OperationSpec[];
+type ExtendOperations = (ctx: PluginContext, operations: readonly EntityOperationSpec[]) => readonly OperationSpec[];
 export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<string, EntityQuery>> = {}) {
   const { deletable, batching, universalWrites = defaultUniversalWrites, ...def } = structuredClone(schema);
   const { prefix } = validateSchema(def);
