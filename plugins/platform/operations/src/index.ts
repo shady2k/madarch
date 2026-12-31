@@ -30,6 +30,7 @@ type InvokeCtx = {
   state: OpState;
   scope?: ScopeCtx;
   client?: boolean;
+  internalCollection?: string;
   via?: Via;
   cause?: Audit["causedBy"];
   startedAt?: number;
@@ -67,7 +68,7 @@ const lookupOp = (ic: InvokeCtx, name: string) => {
   if (
     !e ||
     (ic.client &&
-      (e.internalToWorkspace ||
+      ((e.internalToWorkspace && ic.internalCollection !== name) ||
         !S.clientOperation(e, A.readAuthorized(ic.opt.host, e.permission, e.scope).clientRights)))
   )
     throw new Error(A.ERR_NOT_FOUND);
@@ -193,17 +194,33 @@ function entitySchemas(ic: InvokeCtx, check: () => void) {
     }),
   );
 }
+function entityListReader(
+  ic: InvokeCtx,
+  { sig, check, cause }: Pick<ReturnType<typeof checks>, "sig" | "check"> & { cause: NonNullable<Audit["causedBy"]> },
+): NonNullable<O.OperationContext["readEntityList"]> {
+  return (type, input, signal) => {
+    check();
+    const name = `${type}.list`;
+    const entry = ic.state.table.get(name);
+    if (!entry?.internalToWorkspace || entry.descriptor.entityType !== type || !entry.descriptor.collection)
+      throw new Error(A.ERR_NOT_FOUND);
+    return ctxInvoke({ ...ic, internalCollection: name }, check, sig, cause)(name, input, signal);
+  };
+}
 function operationContext(
   ic: InvokeCtx,
   access: A.HostAccess,
   journal: JournalContext,
-  { sig, check }: ReturnType<typeof checks>,
+  checksResult: ReturnType<typeof checks>,
   operation: string,
 ): O.OperationContext {
   const { opt, state, scope } = ic;
   const { eventId, audit } = journal;
   const { workspaceId, revision, opaque } = access;
-  const invoke = ctxInvoke(ic, check, sig, { eventId, actor: audit.actor, via: audit.via });
+  const { sig, check } = checksResult;
+  const cause = { eventId, actor: audit.actor, via: audit.via };
+  const control = { sig, check, cause };
+  const invoke = ctxInvoke(ic, check, sig, cause);
   return Object.freeze({
     principal: Object.freeze({ ...access.principal }),
     workspaceId,
@@ -216,6 +233,7 @@ function operationContext(
     can: (permission: string) => (check(), !ic.client && !scope && access.permissions.includes(permission)),
     ...(operation === "graph.write" && { resolveEntityWrite: entityWriteResolver(ic, access, check) }),
     safeArgsFor: (name: string, value: unknown) => safeFor(state.table.get(name), value),
+    ...(operation === "graph.search" && { readEntityList: entityListReader(ic, control) }),
     visibleEntitySchemas: () => entitySchemas(ic, check),
     describeWorkspaceReads: (ns?: readonly string[]) => (
       check(),

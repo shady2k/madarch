@@ -1,3 +1,5 @@
+import type { OperationSchema } from "@madarch/contract-operations";
+import { listFilterDefinitions, listQueryProps } from "@madarch/entity-runtime";
 import { jsonDictionary } from "@madarch/plugin-api";
 import { MAX_SHOW_LIMIT } from "./inspect.ts";
 
@@ -40,7 +42,12 @@ export const textSchema = {
 
 export const searchSchema = {
   ...emptySchema,
+  definitions: listFilterDefinitions,
   properties: {
+    sort: listQueryProps["sort"] as OperationSchema,
+    filter: listQueryProps["filter"] as OperationSchema,
+    relations: listQueryProps["relations"] as OperationSchema,
+    offset: { ...positiveInt, minimum: 0 },
     query: nonEmpty,
     path: nonEmpty,
     type: nonEmpty,

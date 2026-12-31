@@ -145,7 +145,7 @@ export {
 } from "./id-prefix.ts";
 
 export { readRelatedIds, relationScopeInput, verifyParentAccess } from "./relation-scope.ts";
-export { buildNodeListQuery, closedListSchema, listQueryProps } from "./list-query.ts";
+export { buildNodeListQuery, closedListSchema, listFilterDefinitions, listQueryProps } from "./list-query.ts";
 
 export {
   catalogSources,

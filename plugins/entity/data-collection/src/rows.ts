@@ -121,6 +121,42 @@ function resolveSourceDesc(node: Node, context: OperationContext) {
   return { desc, invoke, reads };
 }
 
+function collectionDefaults(input: ReturnType<typeof normalizeRowsInput>, node: Node) {
+  return {
+    filter: input.settings?.filter ?? parseJsonField(node["defaultFilterJson"], parseQueryFilter),
+    sort: input.settings?.sort ?? parseJsonField(node["defaultSortJson"], parseQuerySort),
+  };
+}
+
+function collectionPageInput(
+  input: ReturnType<typeof normalizeRowsInput>,
+  node: Node,
+  relations: readonly { originId: string; key: string; direction: "in" | "out" }[],
+) {
+  const { filter, sort } = collectionDefaults(input, node);
+  const pageInput = {
+    limit: input.limit,
+    offset: input.offset,
+    ...(filter ? { filter } : {}),
+    ...(sort ? { sort } : {}),
+    ...(input.search ? { search: input.search } : {}),
+    ...(relations.length ? { relations } : {}),
+  };
+  return { pageInput, sort };
+}
+
+function readRows(
+  desc: ReturnType<typeof resolveSourceDesc>["desc"],
+  reads: ReturnType<typeof resolveSourceDesc>["reads"],
+  invoke: ReturnType<typeof resolveSourceDesc>["invoke"],
+  input: ReturnType<typeof collectionPageInput>["pageInput"],
+  signal: AbortSignal,
+) {
+  if (!desc.entityType || !reads.some(({ name }) => name === "graph.search")) return invoke(desc.name, input, signal);
+  const { search, ...pagination } = input;
+  return invoke("graph.search", { ...pagination, type: desc.entityType, ...(search && { query: search }) }, signal);
+}
+
 async function runCollectionRows(
   ctx: PluginContext,
   resolveScope: ResolveScope,
@@ -145,17 +181,9 @@ async function runCollectionRows(
       direction: input.relationScope.direction,
     });
   }
-  const filter = input.settings?.filter ?? parseJsonField(node["defaultFilterJson"], parseQueryFilter);
-  const sort = input.settings?.sort ?? parseJsonField(node["defaultSortJson"], parseQuerySort);
-  const pageInput = {
-    limit: input.limit,
-    offset: input.offset,
-    ...(filter ? { filter } : {}),
-    ...(sort ? { sort } : {}),
-    ...(input.search ? { search: input.search } : {}),
-    ...(relations.length ? { relations } : {}),
-  };
-  return buildRowsResult(node, desc, await invoke(desc.name, pageInput, signal), input, sort);
+  const { pageInput, sort } = collectionPageInput(input, node, relations);
+  const response = await readRows(desc, reads, invoke, pageInput, signal);
+  return buildRowsResult(node, desc, response, input, sort);
 }
 
 export function createCollectionRowsOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {

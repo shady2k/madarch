@@ -30,6 +30,7 @@ export function operationActor({ principal, audit }: ActorContext): string {
   return name && name !== actor.kind ? name : actor.id || principal.id;
 }
 export interface OperationContext {
+  readonly readEntityList?: (type: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
   readonly visibleEntitySchemas?: () => ReadonlyMap<string, Readonly<Record<string, unknown>>>;
   readonly principal: Principal;
   readonly workspaceId: string;

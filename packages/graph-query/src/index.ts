@@ -29,6 +29,10 @@ export type Lookup = {
 };
 type Load = (context: OperationContext, lookup?: Lookup) => Promise<Access>;
 type SearchInput = {
+  offset?: number;
+  sort?: { field: string; direction: "asc" | "desc" };
+  relations?: readonly unknown[];
+  filter?: unknown;
   query?: string;
   path?: string;
   type?: string;
@@ -195,12 +199,48 @@ function saveSearch(
   );
   return { ...searchResult(saved, result.total, more), freshness: freshness(result.snapshot) };
 }
+function collectionInput({ query, fields, offset = 0, limit = 20, sort, relations, filter }: SearchInput) {
+  return {
+    offset,
+    limit,
+    ...(query && { search: query }),
+    ...(fields && { where: fields }),
+    ...(sort && { sort }),
+    ...(relations && { relations }),
+    ...(filter === undefined ? {} : { filter }),
+  };
+}
+
+function validateCollectionType(type: string, sort: SearchInput["sort"], context: OperationContext) {
+  const schema = context.visibleEntitySchemas?.().get(type);
+  if (!schema) throw new Error("Collection type unavailable");
+  if (!sort) return;
+  const fields = record(schema.collection)["fieldKeys"];
+  if (!["id", "shortId", "summary"].includes(sort.field) && !(Array.isArray(fields) && fields.includes(sort.field)))
+    throw new Error("Unknown collection sort field");
+}
+
+function searchCollection(input: SearchInput, context: OperationContext) {
+  const { type, cursor, path, relations, sort } = input;
+  if (!type || cursor !== undefined || path !== undefined || !context.readEntityList)
+    throw new Error("Collection search requires a type and accepts offset pagination");
+  if (relations?.length && context.principal.types !== undefined)
+    throw new Error("Relation filters require workspace access");
+  validateCollectionType(type, sort, context);
+  return context.readEntityList(type, collectionInput(input), context.signal);
+}
+
+function isCollectionSearch(input: SearchInput): boolean {
+  return input.offset !== undefined || Boolean(input.sort || input.relations || input.filter);
+}
+
 function searchOperation(load: Load, cursors: CursorStore, source?: ReadSource): OperationSpec {
   const op = readOp<SearchInput>(load, READS.search, searchSchema, () => ({}));
   return {
     ...op,
     async handler(raw, context) {
       const { cursor, ...input } = raw as SearchInput;
+      if (isCollectionSearch(input)) return searchCollection(raw as SearchInput, context);
       const limit = input.limit ?? 20;
       const access = source?.access(context) ?? (await load(context));
       const { prefix, after } = continuation(access, cursor, searchFilter(input), cursors);
