@@ -844,6 +844,17 @@ async function assertPilotPreview(cli: Operations, mcp: Operations, limited: Ope
   assert.equal((rolledBack as { outcome: string }).outcome, "rolled_back");
   assert.deepEqual(await rows(ops), []);
 }
+async function assertUnboundStatementRejected(cli: Operations, ops: Operations) {
+  const statement = { type: proof.type, action: proof.action, label: proof.label, input: proof.input };
+  const result = (await cli.invoke("graph.write", { key: "dangling-proof", writes: [quote, statement, ground] })) as {
+    outcome: string;
+    problems: { code: string }[];
+  };
+  assert.equal(result.outcome, "rolled_back");
+  assert.equal(result.problems[0]?.code, "binding_required");
+  assert.deepEqual(await rows(ops), []);
+}
+
 async function assertUnresolvedReference(cli: Operations, ops: Operations) {
   const writes = [quote, { ...ground, input: { ...ground.input, fromId: "@local:absent:statement" } }];
   const result = (await cli.invoke("graph.write", { key: "unresolved", writes })) as {
@@ -963,6 +974,7 @@ void test("universal write previews, rolls back, replays and enforces each type 
       const limited = ops.forClient?.(grant(["doc.requirement"], "cli"));
       assert.ok(cli && mcp && limited);
       await assertPilotPreview(cli, mcp, limited, ops);
+      await assertUnboundStatementRejected(cli, ops);
       await assertUnresolvedReference(cli, ops);
       await assertPilotCommit(cli, ops);
       await assertHumanConfirmation(ops, cli);

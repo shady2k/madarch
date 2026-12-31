@@ -125,7 +125,24 @@ const versioned = (action: EntityWriteAction) => action === "update" || action =
 const humanWeb = ({ audit, runPrincipal }: OperationContext) =>
   !runPrincipal && audit?.actor.kind === "user" && audit.via === "web" && !audit.causedBy;
 
-function preconditions(entry: Entry, input: Record<string, unknown>, path: string) {
+function supportsRelation(entry: Entry, writes: readonly Entry[]) {
+  if (!entry.label) return false;
+  const reference = `@local:${entry.label}:statement`;
+  const links = writes.filter(({ action }) => action === "relation.link");
+  const grounded = links.some(({ type, input }) => {
+    const link = asObject(input);
+    return type === "statement" && link["relationType"] === "grounded-in" && link["fromId"] === reference;
+  });
+  return (
+    grounded &&
+    links.some(({ input }) => {
+      const link = asObject(input);
+      return !["grounded-in", "has-statement"].includes(String(link["relationType"])) && link["evidence"] === reference;
+    })
+  );
+}
+
+function preconditions(entry: Entry, input: Record<string, unknown>, path: string, writes: readonly Entry[]) {
   if (versioned(entry.action) && !validVersion(input["expectedVersion"]))
     return [
       problem(
@@ -144,7 +161,7 @@ function preconditions(entry: Entry, input: Record<string, unknown>, path: strin
         "Remove fragments from this entry.",
       ),
     ];
-  if (isProposedStatement(entry) && !entry.binding)
+  if (isProposedStatement(entry) && !entry.binding && !supportsRelation(entry, writes))
     return [
       problem(
         "binding_required",
@@ -217,7 +234,7 @@ async function buildPlan(
   const problems = [
     ...reservedFields(input, `${path}/input`),
     ...reservedFields(asObject(input["patch"]), `${path}/input/patch`),
-    ...preconditions(entry, input, path),
+    ...preconditions(entry, input, path, writes),
   ];
   const anchor = await bindingInput(entry, writes, backend);
   if (!anchor)
