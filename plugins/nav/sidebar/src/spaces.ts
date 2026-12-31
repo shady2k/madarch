@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   graphCountTopic,
   graphCountVersion,
+  loadCollectionCounts,
   loadQueryHrefs,
   orderByRole,
   record,
@@ -95,7 +96,10 @@ function getSharedCounts(
   let pending = byInvoke.get(invoke);
   if (!pending) {
     const cache = byInvoke;
-    pending = fetchSectionCounts(collections, invoke, signal).catch(() => {
+    const counts = operations.some(({ name }) => name === "graph.search")
+      ? loadCollectionCounts({ operations, invoke, signal }, collections)
+      : fetchSectionCounts(collections, invoke, signal);
+    pending = counts.catch(() => {
       cache.delete(invoke);
       return new Map<string, number>();
     });
@@ -150,7 +154,8 @@ export function useSectionCounts(
 
   useEffect(() => {
     const collections = collectCountTargets(groups, operations, config);
-    if (!collections.length || !operations.some(({ name }) => name === "graph.counts")) return;
+    const canCount = operations.some(({ name }) => name === "graph.search" || name === "graph.counts");
+    if (!collections.length || !canCount) return;
     let active = true;
     let receivedLive = false;
     const off = subscribeEvent?.(graphCountTopic, graphCountVersion, (payload) => {
