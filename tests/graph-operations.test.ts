@@ -873,17 +873,19 @@ async function assertPilotCommit(cli: Operations, ops: Operations) {
   await assertFragmentConflict(cli, ops);
 }
 async function assertPilotCommittedBatch(cli: Operations, ops: Operations) {
-  assert.deepEqual(await cli.invoke("graph.write", batch), {
-    outcome: "committed",
-    written: true,
-    replayed: false,
-  });
+  const committed = (await cli.invoke("graph.write", batch)) as {
+    outcome: string;
+    written: boolean;
+    replayed: boolean;
+    results: { action: string; id: string; version: number }[];
+  };
+  assert.equal(committed.outcome, "committed");
+  assert.equal(committed.written, true);
+  assert.equal(committed.replayed, false);
+  assert.deepEqual(committed.results.map(({ action }) => action), batch.writes.map(({ action }) => action));
+  assert.ok(committed.results.every(({ id, version }) => id && version > 0));
   assert.equal((await rows(ops)).length, 5);
-  assert.deepEqual(await cli.invoke("graph.write", batch), {
-    outcome: "committed",
-    written: false,
-    replayed: true,
-  });
+  assert.deepEqual(await cli.invoke("graph.write", batch), { ...committed, written: false, replayed: true });
   const conflict = (await cli.invoke("graph.write", { ...batch, writes: [quote] })) as {
     problems: { code: string }[];
   };
@@ -920,7 +922,9 @@ async function assertHumanConfirmation(ops: Operations, cli: Operations) {
   const valid = input(1, "confirm-version");
   assert.equal(code(await cli.invoke("graph.write", valid)), "forbidden");
   assert.equal(code(await web.invoke("graph.write", input(8, "stale-confirm"))), "version_conflict");
-  assert.deepEqual(await web.invoke("graph.write", valid), { outcome: "committed", written: true, replayed: false });
+  const confirmed = (await web.invoke("graph.write", valid)) as { outcome: string; results: unknown[] };
+  assert.equal(confirmed.outcome, "committed");
+  assert.deepEqual(confirmed.results, [{ action: "confirm", id, version: 1, status: "confirmed" }]);
   assert.equal(code(await cli.invoke("graph.write", valid)), "forbidden");
 }
 void test("universal write previews, rolls back, replays and enforces each type grant", async () => {

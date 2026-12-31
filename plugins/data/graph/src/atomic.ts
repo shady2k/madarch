@@ -1,6 +1,6 @@
 import { universalReceiptPrefix } from "./receipt-keys.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Graph, GraphStorage, GraphTransaction, Scope, WriteGap } from "@madarch/contract-graph";
+import type { ApplyOutcome, Graph, GraphStorage, GraphTransaction, Scope, WriteGap } from "@madarch/contract-graph";
 import { validateEvidence, validateReferences, type NodeWritePolicy } from "./evidence.ts";
 
 type Unit = {
@@ -66,14 +66,15 @@ function atomicRejection(error: Error) {
 async function processUnit(
   unit: Unit,
   current: AsyncLocalStorage<Unit>,
-  work: () => Promise<void>,
+  work: Parameters<NonNullable<Graph["atomic"]>>[2],
   signal: AbortSignal,
   policy?: NodeWritePolicy,
 ) {
   try {
-    await current.run(unit, work);
+    const results = await current.run(unit, work);
     await checkStatements(unit, policy);
     signal.throwIfAborted();
+    return results;
   } finally {
     unit.active = false;
   }
@@ -82,12 +83,24 @@ const validScope = (scope: Scope) => [scope.graphId, scope.subject, scope.revisi
 async function existingReceipt(tx: GraphTransaction, receipt: ReturnType<typeof batchReceipt>) {
   if (!receipt) return;
   const previous = await tx.receipt(receipt.key);
-  return previous === undefined ? undefined : previous === receipt.intent ? ("replay" as const) : ("conflict" as const);
+  if (previous === undefined) return;
+  if (previous === receipt.intent) return { matches: true };
+  if (!previous.startsWith("{")) return { matches: false };
+  const saved = JSON.parse(previous) as Pick<ApplyOutcome, "results"> & { intent: string };
+  return { matches: saved.intent === receipt.intent, results: saved.results };
 }
-function settleAtomic(outcome: Awaited<ReturnType<NonNullable<Graph["atomic"]>>>, existing?: "replay" | "conflict") {
+function settleAtomic(
+  outcome: ApplyOutcome,
+  execution: {
+    existing?: NonNullable<Awaited<ReturnType<typeof existingReceipt>>>;
+    results?: ApplyOutcome["results"];
+  },
+): ApplyOutcome {
   if (outcome.outcome !== "committed") return outcome;
-  if (existing === "conflict") return { outcome: "rolled_back", idempotencyConflict: true } as const;
-  return existing === "replay" ? ({ outcome: "committed", replayed: true } as const) : outcome;
+  const { existing } = execution;
+  if (existing && !existing.matches) return { outcome: "rolled_back", idempotencyConflict: true };
+  const results = existing ? existing.results : execution.results;
+  return { ...outcome, ...(existing && { replayed: true }), ...(results && { results }) };
 }
 function createAtomic(
   storage: GraphStorage,
@@ -97,7 +110,11 @@ function createAtomic(
   return async (scope, signal, work, options) => {
     if (!validScope(scope) || current.getStore()) throw new Error("Invalid atomic graph operation");
     const receipt = batchReceipt(scope, options);
-    const execution: { existing?: "replay" | "conflict"; rejection?: Error } = {};
+    const execution: {
+      existing?: NonNullable<Awaited<ReturnType<typeof existingReceipt>>>;
+      results?: ApplyOutcome["results"];
+      rejection?: Error;
+    } = {};
     try {
       const outcome = await storage.transaction(scope, signal, async (tx) => {
         const existing = await existingReceipt(tx, receipt);
@@ -107,15 +124,16 @@ function createAtomic(
         }
         try {
           const unit: Unit = { scope, tx, statements: new Map(), groundable: new Map(), active: true };
-          await processUnit(unit, current, work, signal, policy);
+          execution.results = await processUnit(unit, current, work, signal, policy);
           if (options?.dryRun) throw new DryRun();
-          if (receipt) await tx.record(receipt.key, receipt.intent);
+          if (receipt)
+            await tx.record(receipt.key, JSON.stringify({ intent: receipt.intent, results: execution.results }));
         } catch (cause) {
           execution.rejection = rejected(cause);
           throw execution.rejection;
         }
       });
-      return settleAtomic(outcome, execution.existing);
+      return settleAtomic(outcome, execution);
     } catch (error) {
       if (error instanceof Error && error === execution.rejection) return atomicRejection(error);
       throw error;

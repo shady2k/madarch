@@ -168,7 +168,15 @@ export interface WriteGap {
   readonly field?: string;
   readonly fix: string;
 }
+export interface GraphWriteResult {
+  readonly ref?: string;
+  readonly action: string;
+  readonly id: string;
+  readonly version: number;
+  readonly status: "created" | "updated" | "unchanged" | "deleted" | "confirmed" | "linked" | "unlinked";
+}
 export interface ApplyOutcome {
+  readonly results?: readonly GraphWriteResult[];
   readonly gaps?: readonly WriteGap[];
   readonly preview?: true;
   readonly replayed?: true;
@@ -307,7 +315,7 @@ export interface Graph {
   atomic?(
     scope: Scope,
     signal: AbortSignal,
-    work: () => Promise<void>,
+    work: () => Promise<readonly GraphWriteResult[]>,
     options?: Readonly<{ key: string; intent: string; dryRun: boolean }>,
   ): Promise<ApplyOutcome>;
   /** Before COMMIT is passed to the driver, cancellation rolls back and returns { outcome: "rolled_back" }.
