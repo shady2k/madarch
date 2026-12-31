@@ -1,0 +1,389 @@
+import { createHash } from "node:crypto";
+import type { ApplyOutcome, Graph, Scope } from "@madarch/contract-graph";
+import {
+  readOperationErrorCode,
+  readOperationValidationIssues,
+  readRollbackValidation,
+  type EntityWriteAction,
+  type OperationContext,
+  type OperationSpec,
+} from "@madarch/contract-operations";
+import { resolveEvidenceInput, writtenEntity, type LocalEntities } from "./evidence-references.ts";
+import { writeSchema } from "./graph-operations.operation-schemas.ts";
+
+type Input = {
+  key: string;
+  dryRun?: boolean;
+  writes: readonly Entry[];
+};
+type Entry = {
+  type: string;
+  action: EntityWriteAction;
+  input: unknown;
+  label?: string;
+  fragments?: readonly { field: string; id: string; digest: string }[];
+  binding?: { target: string; field: string; id: string };
+};
+const asObject = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+const problem = (code: string, path: string, reason: string, nextAction: string, expected?: string) => ({
+  code,
+  path,
+  reason,
+  nextAction,
+  ...(expected !== undefined && { expected }),
+});
+type Problem = ReturnType<typeof problem>;
+const refused = (problems: readonly Problem[]) => ({ outcome: "rolled_back", written: false, problems });
+
+function canonical(input: unknown): string {
+  if (Array.isArray(input)) return `[${input.map(canonical).join(",")}]`;
+  if (!input || typeof input !== "object") return JSON.stringify(input);
+  const values = input as Record<string, unknown>;
+  return `{${Object.keys(values)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonical(values[key])}`)
+    .join(",")}}`;
+}
+
+const proposedFields = ({ input, action }: Entry) => {
+  const value = asObject(input);
+  return action === "update" ? asObject(value["patch"]) : value;
+};
+const isProposedStatement = (entry: Entry) =>
+  entry.type === "statement" && entry.action === "create" && asObject(entry.input)["acceptance"] === "proposed";
+
+async function bindingInput(entry: Entry, writes: readonly Entry[], backend: Graph) {
+  const { binding, label } = entry;
+  if (!binding) return {};
+  const target = writes.find((write) => write.label === binding.target && write.action !== "relation.link");
+  if (!label || !target || !isProposedStatement(entry)) return;
+  const linked = writes.some(({ action, input }) => {
+    const link = asObject(input);
+    return (
+      action === "relation.link" &&
+      link["relationType"] === "has-statement" &&
+      link["fromId"] === `@local:${binding.target}:${target.type}` &&
+      link["toId"] === `@local:${label}:statement`
+    );
+  });
+  if (!linked) return;
+  const fields = proposedFields(target);
+  const digest = await backend.digestNewBinding?.({ ...fields, entityType: target.type }, binding.field, binding.id);
+  if (!digest) return;
+  return { fragmentField: binding.field, fragmentId: binding.id, fragmentDigest: digest };
+}
+
+function issuesFor(error: unknown, path: string): Problem[] {
+  const issues = readOperationValidationIssues(error);
+  return (
+    issues?.map((issue) =>
+      problem(issue.code, `${path}${issue.path === "/" ? "" : issue.path}`, issue.message, issue.fix, issue.expected),
+    ) ?? [
+      problem(
+        readOperationErrorCode(error) ?? "invalid_input",
+        path,
+        "Input does not match the registered schema or write policy.",
+        "Inspect the type schema and correct the input.",
+      ),
+    ]
+  );
+}
+
+const managedFields = [
+  "requestId",
+  "approval",
+  "fragmentDigest",
+  "fragmentField",
+  "fragmentId",
+  "fragmentStepId",
+  "fragmentRefs",
+];
+function reservedFields(data: Record<string, unknown>, path: string) {
+  return managedFields
+    .filter((key) => Object.hasOwn(data, key))
+    .map((key) => problem("server_managed", `${path}/${key}`, "This field is server managed.", "Remove the field."));
+}
+function preconditions(entry: Entry, input: Record<string, unknown>, path: string) {
+  if (
+    entry.action === "update" &&
+    !(Number.isSafeInteger(input["expectedVersion"]) && Number(input["expectedVersion"]) > 0)
+  )
+    return [
+      problem(
+        "expected_version_required",
+        `${path}/input/expectedVersion`,
+        "Updates require a version precondition.",
+        "Read the entity and supply its version.",
+      ),
+    ];
+  if (entry.action !== "update" && entry.fragments !== undefined)
+    return [
+      problem(
+        "unexpected_precondition",
+        `${path}/fragments`,
+        "Only updates accept fragment preconditions.",
+        "Remove fragments from this entry.",
+      ),
+    ];
+  if (isProposedStatement(entry) && !entry.binding)
+    return [
+      problem(
+        "binding_required",
+        `${path}/binding`,
+        "Creating a statement requires a new binding.",
+        "Specify the labeled target, field and fragment ID.",
+      ),
+    ];
+  return [];
+}
+function previewPayload(input: Record<string, unknown>) {
+  return {
+    ...input,
+    ...Object.fromEntries(
+      ["id", "fromId", "toId", "ownerId"].flatMap((key) => {
+        const value = input[key];
+        return typeof value === "string" && value.startsWith("@local:") ? [[key, "local-placeholder"]] : [];
+      }),
+    ),
+  };
+}
+type Planned = Pick<Entry, "type" | "action"> & {
+  path: string;
+  payload: unknown;
+  label: Entry["label"];
+  fragments: Entry["fragments"];
+};
+async function planEntry(
+  entry: Entry,
+  path: string,
+  writes: readonly Entry[],
+  context: OperationContext,
+  backend: Graph,
+) {
+  const { type, action, input: raw } = entry;
+  const primitive = context.resolveEntityWrite?.(type, action);
+  if (!primitive)
+    return {
+      problems: [
+        problem(
+          "write_unavailable",
+          path,
+          "The type or action is unavailable to this caller.",
+          "Check enabled types and write permissions.",
+        ),
+      ],
+    };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    return {
+      problems: [problem("invalid_input", `${path}/input`, "Expected an object.", "Supply an entity payload object.")],
+    };
+  return buildPlan(entry, asObject(raw), path, writes, primitive.parse, backend);
+}
+async function buildPlan(
+  entry: Entry,
+  input: Record<string, unknown>,
+  path: string,
+  writes: readonly Entry[],
+  parse: (input: unknown) => unknown,
+  backend: Graph,
+) {
+  const { type, action, label, fragments } = entry;
+  const problems = [
+    ...reservedFields(input, `${path}/input`),
+    ...reservedFields(asObject(input["patch"]), `${path}/input/patch`),
+    ...preconditions(entry, input, path),
+  ];
+  const anchor = await bindingInput(entry, writes, backend);
+  if (!anchor)
+    problems.push(
+      problem(
+        "invalid_binding",
+        `${path}/binding`,
+        "The binding does not name a declared fragment and its link.",
+        "Add the labeled fragment write and a has-statement link.",
+      ),
+    );
+  const payload = { ...input, ...anchor, requestId: crypto.randomUUID() };
+  try {
+    parse(previewPayload(payload));
+  } catch (error) {
+    problems.push(...issuesFor(error, `${path}/input`));
+  }
+  const planned: Planned = { type, action, path, payload, label, fragments };
+  return problems.length ? { problems } : { planned };
+}
+async function plan({ writes }: Input, context: OperationContext, backend: Graph, problems: Problem[]) {
+  const planned: Planned[] = [];
+  const labels = new Set<string>();
+  for (const [index, entry] of writes.entries()) {
+    const { label, action } = entry;
+    const path = `/writes/${String(index)}`;
+    if (label !== undefined && (labels.has(label) || action === "relation.link")) {
+      problems.push(
+        problem(
+          "invalid_label",
+          `${path}/label`,
+          "Only entity writes can declare a unique label.",
+          "Choose a unique entity label.",
+        ),
+      );
+      continue;
+    }
+    if (label !== undefined) labels.add(label);
+    const result = await planEntry(entry, path, writes, context, backend);
+    if (result.problems) problems.push(...result.problems);
+    else planned.push(result.planned);
+  }
+  return planned;
+}
+
+async function checkFragments(write: Planned, input: unknown, backend: Graph, scope: Scope, signal: AbortSignal) {
+  if (write.action !== "update") return [];
+  const { id, patch } = input as { id: string; patch: Record<string, unknown> };
+  const current =
+    (await backend.fragmentDigests?.(scope, { id, type: write.type }, Object.keys(asObject(patch)), signal)) ?? [];
+  const provided = write.fragments ?? [];
+  const byFragment = new Map(provided.map((entry) => [JSON.stringify([entry.field, entry.id]), entry.digest]));
+  const stale = current.some(({ field, id, digest }) => byFragment.get(JSON.stringify([field, id])) !== digest);
+  const correctCount = current.length === provided.length && byFragment.size === provided.length;
+  if (correctCount && !stale) return [];
+  return [
+    problem(
+      "fragment_conflict",
+      `${write.path}/fragments`,
+      "A fragment precondition is missing, stale, or does not match the target.",
+      "Read the current field with madarch cat <id> --field <field> --json and retry with its fragments.",
+    ),
+  ];
+}
+
+async function executeWrite(
+  write: Planned,
+  context: OperationContext,
+  entities: LocalEntities,
+  backend: Graph,
+  scope: Scope,
+  signal: AbortSignal,
+) {
+  const { type, action, path, payload } = write;
+  const primitive = context.resolveEntityWrite?.(type, action);
+  if (!primitive) throw new Error("Write permission changed");
+  let input: unknown;
+  try {
+    input = primitive.parse(resolveEvidenceInput(payload, entities, []));
+  } catch (error) {
+    return { problems: issuesFor(error, `${path}/input`) };
+  }
+  try {
+    const conflicts = await checkFragments(write, input, backend, scope, signal);
+    if (conflicts.length) return { problems: conflicts };
+    const result = (await primitive.write(input, context)) as ApplyOutcome;
+    return result.outcome === "committed"
+      ? { entity: writtenEntity(result) }
+      : { problems: refusalFor(result, `${path}/input`) };
+  } catch (error) {
+    return { problems: issuesFor(error, `${path}/input`) };
+  }
+}
+
+function refusalFor(result: ApplyOutcome, path: string): Problem[] {
+  const validation = readRollbackValidation(result);
+  if (validation)
+    return [
+      problem(validation.code, `${path}${validation.path}`, validation.message, validation.fix, validation.expected),
+    ];
+  if (result.gaps?.length)
+    return result.gaps.map((gap) =>
+      problem(gap.code, path, "Evidence or graph constraints are not satisfied.", gap.fix),
+    );
+  if (result.conflict)
+    return [
+      problem(
+        `${result.conflict}_conflict`,
+        path,
+        "The write precondition did not match.",
+        "Read current state, reconcile, and retry.",
+      ),
+    ];
+  return [
+    problem(
+      "write_rejected",
+      path,
+      "The write could not be applied.",
+      "Check current state and the type's prerequisites.",
+    ),
+  ];
+}
+
+async function executeBatch(
+  writes: readonly Planned[],
+  context: OperationContext,
+  backend: Graph,
+  scope: Scope,
+  signal: AbortSignal,
+  problems: Problem[],
+) {
+  const entities = new Map<string, NonNullable<ReturnType<typeof writtenEntity>>>();
+  for (const write of writes) {
+    signal.throwIfAborted();
+    const result = await executeWrite(write, context, entities, backend, scope, signal);
+    if (result.problems) {
+      problems.push(...result.problems);
+      throw new Error("Atomic write rejected");
+    }
+    if (write.label === undefined) continue;
+    if (result.entity?.entityType !== write.type) throw new Error("Missing entity for local label");
+    entities.set(write.label, result.entity);
+  }
+}
+function finish(outcome: ApplyOutcome, problems: readonly Problem[]) {
+  if (outcome.outcome === "unknown") return outcome;
+  if (outcome.preview) return { outcome: "rolled_back", written: false, dryRun: true, valid: true };
+  if (outcome.idempotencyConflict)
+    return refused([
+      problem(
+        "idempotency_conflict",
+        "/key",
+        "The key was already committed for different input.",
+        "Use the original batch or a new key.",
+      ),
+    ]);
+  if (outcome.outcome === "committed")
+    return { outcome: "committed", written: !outcome.replayed, replayed: !!outcome.replayed };
+  return refused(problems.length ? problems : refusalFor(outcome, "/writes"));
+}
+
+export function writeOperation(
+  backend: Graph,
+  access: (context: OperationContext) => { scope: Scope; signal: AbortSignal },
+): OperationSpec {
+  return {
+    name: "graph.write",
+    description: "Validate and atomically apply a batch of registered entity writes",
+    permission: "graph.write",
+    mode: "write",
+    locales: { en: { title: "Write graph entities" }, ru: { title: "Записать сущности графа" } },
+    inputSchema: writeSchema,
+    async handler(raw, context) {
+      const input = raw as Input;
+      const problems: Problem[] = [];
+      const writes = await plan(input, context, backend, problems);
+      if (problems.length) return refused(problems);
+      if (!backend.atomic) throw new Error("Missing graph transaction");
+      const { scope, signal } = access(context);
+      const intent = createHash("sha256")
+        .update(canonical([context.audit?.actor.id ?? context.principal.id, input.writes]))
+        .digest("hex");
+      const outcome = await backend.atomic(
+        scope,
+        signal,
+        async () => {
+          await executeBatch(writes, context, backend, scope, signal, problems);
+        },
+        { key: input.key, intent, dryRun: input.dryRun === true },
+      );
+      return finish(outcome, problems);
+    },
+  };
+}

@@ -58,7 +58,7 @@ void test("CLI reports readiness from the remote endpoint and keeps JSON results
   });
   const run = (args: string[]) => runCli(args, { client });
   assert.deepEqual((await run(["status"])).output, { live: true, ready: false });
-  assert.deepEqual((await run(["list"])).output, [descriptor.name]);
+  assert.deepEqual((await run(["list"])).output, { operations: [descriptor.name] });
   assert.deepEqual((await run(["describe", descriptor.name])).output, descriptor);
   assert.equal((await run(["invoke", descriptor.name, '{"text":"hello"}'])).output, "hello");
 });

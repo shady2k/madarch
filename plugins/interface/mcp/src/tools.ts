@@ -1,13 +1,13 @@
 import { jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
 import { fromJsonSchema } from "@modelcontextprotocol/server";
 import type { OperationDescriptor, Operations } from "@madarch/contract-operations";
+import { listOperations, operationListSchema } from "@madarch/contract-operations";
 type McpOperations = {
+  describeAll?(): readonly OperationDescriptor[] | Promise<readonly OperationDescriptor[]>;
   list(): readonly string[] | Promise<readonly string[]>;
   describe(name: string): OperationDescriptor | undefined | Promise<OperationDescriptor | undefined>;
   invoke: Operations["invoke"];
 };
-const generic = { type: "object" as const, additionalProperties: true };
-const noInput = { type: "object" as const, additionalProperties: false };
 const describeInput = {
   type: "object" as const,
   additionalProperties: false,
@@ -22,7 +22,7 @@ const invokeInput = {
 };
 const checkInvoke = fromJsonSchema(invokeInput)["~standard"].validate;
 const discovery = [
-  { name: "operations.list", description: "List permitted operations.", inputSchema: noInput },
+  { name: "operations.list", description: "List permitted operations.", inputSchema: operationListSchema },
   {
     name: "operations.describe",
     description: "Describe a permitted operation using {name}.",
@@ -34,15 +34,37 @@ const discovery = [
     inputSchema: invokeInput,
   },
 ];
-const graphNames = ["graph.schema", "graph.search", "graph.show", "graph.text"];
+const toolAliases = new Map([
+  ["graph.types", "madarch_types"],
+  ["graph.impact", "madarch_impact"],
+  ["graph.write", "madarch_write"],
+]);
+const graphNames = [
+  "graph.schema",
+  "graph.search",
+  "graph.show",
+  "graph.text",
+  "graph.neighbors",
+  "graph.batch_get",
+  ...toolAliases.keys(),
+];
 export async function listTools(ops: McpOperations) {
-  const names = new Set(await ops.list());
+  const descriptors = await Promise.all(graphNames.map((name) => Promise.resolve(ops.describe(name))));
   return {
     tools: [
       ...discovery,
-      ...graphNames
-        .filter((name) => names.has(name))
-        .map((name) => ({ name, description: name, inputSchema: name === "graph.schema" ? noInput : generic })),
+      ...descriptors.flatMap((descriptor) => {
+        const schema = descriptor?.inputSchema;
+        return descriptor && schema && "type" in schema && schema.type === "object"
+          ? [
+              {
+                name: toolAliases.get(descriptor.name) ?? descriptor.name,
+                description: descriptor.description,
+                inputSchema: { ...schema, type: "object" as const },
+              },
+            ]
+          : [];
+      }),
     ],
   };
 }
@@ -54,14 +76,17 @@ function validateDescribeArgs(args: unknown): string {
   if (typeof opName !== "string" || opName.length < 1) throw new Error("Expected operation name");
   return opName;
 }
+const operationNames = new Map([...toolAliases].map(([operation, tool]) => [tool, operation]));
+const operationName = (name: string) => operationNames.get(name) ?? name;
 export async function invokeTool(
   ops: McpOperations,
   name: string,
   args: Readonly<Record<string, unknown>> & { readonly name?: unknown; readonly input?: unknown },
   signal: AbortSignal,
 ): Promise<unknown> {
-  if (name === "operations.list") return { operations: await ops.list() };
-  if (name !== "operations.describe" && name !== "operations.invoke") return ops.invoke(name, args, signal);
+  if (name === "operations.list") return listOperations(ops, args);
+  if (name !== "operations.describe" && name !== "operations.invoke")
+    return ops.invoke(operationName(name), args, signal);
   if (name === "operations.invoke") {
     const checked = await checkInvoke(args);
     if (checked.issues) throw new Error("Invalid input");

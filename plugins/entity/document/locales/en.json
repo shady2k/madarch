@@ -37,5 +37,14 @@
   "value-guide": "Guide",
   "value-note": "Note",
   "value-overview": "Overview",
-  "value-runbook": "Runbook"
+  "value-runbook": "Runbook",
+  "field-commands-purpose": "CLI commands or snippets referenced in the document.",
+  "field-content-purpose": "Full body text of the document.",
+  "field-identifier-purpose": "Unique code of the document.",
+  "field-kind-purpose": "Document category such as guide, spec, or policy.",
+  "field-path-purpose": "File path where the document is stored.",
+  "field-sourceLineStart-purpose": "Starting line number in the linked source file.",
+  "field-sourceRef-purpose": "Reference to the source file or revision.",
+  "field-title-purpose": "Display title of the document.",
+  "field-verifiedAt-purpose": "Timestamp when the document accuracy was last verified."
 }

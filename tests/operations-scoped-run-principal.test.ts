@@ -102,6 +102,7 @@ const makeFillOps = (onAi: (i: AiOpenInput) => void) =>
 const mkRead = (onRead: (c: OperationContext) => void) => ({
   name: "fixture.read",
   description: "Inspect",
+  locales: { en: { title: "Inspect fixture" }, ru: { title: "Проверка фикстуры" } },
   permission: "fixture.read",
   mode: "read" as const,
   inputSchema: emptySchema,

@@ -11,6 +11,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-criteria-list"
+    "id": "ui-criteria-list",
+    "locales": {
+      "ru": {
+        "title": "Список критериев",
+        "description": "Компонент интерфейса «Список критериев»."
+      },
+      "en": {
+        "title": "Criteria list",
+        "description": "Interface component for criteria list."
+      }
+    }
   }
 }
