@@ -1,12 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { test } from "node:test";
+import { withApp } from "./app-server.ts";
 
 const db = process.env.MADARCH_TEST_PG_URL;
-const binary = ".tmp/madarch";
 
 type RpcResult = {
   result?: { tools?: { name: string }[]; isError?: boolean };
@@ -19,30 +15,6 @@ const postJson = (origin: string, path: string, body: object, headers?: Record<s
     headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((ok) => {
-    server.listen(0, "127.0.0.1", ok);
-  });
-  const addr = server.address();
-  assert.ok(addr && typeof addr === "object");
-  await new Promise<void>((ok) => {
-    server.close(() => {
-      ok();
-    });
-  });
-  return addr.port;
-}
-
-async function waitForHealth(origin: string) {
-  const stop = Date.now() + 15_000;
-  while (Date.now() < stop) {
-    if ((await fetch(`${origin}/health`).catch(() => undefined))?.ok) return;
-    await Bun.sleep(150);
-  }
-  throw new Error("Test server unavailable");
-}
 
 function mcpCall(origin: string, token: string, method: string, params?: object) {
   return fetch(`${origin}/mcp`, {
@@ -98,7 +70,10 @@ async function verifyMcpHttp(origin: string) {
   ]);
   const typesRes = await mcpCall(origin, token, "tools/call", { name: "madarch_types", arguments: {} });
   assert.equal(typesRes.status, 200);
-  assert.equal(((await typesRes.json()) as RpcResult).result?.isError, undefined);
+  const typesBody = (await typesRes.json()) as RpcResult;
+  assert.equal(typesBody.error, undefined);
+  assert.ok(typesBody.result);
+  assert.equal(typesBody.result.isError, undefined);
 
   assert.equal((await postJson(origin, "/api/pairing/revoke", { actorId }, { origin, cookie })).status, 200);
   assert.equal((await mcpCall(origin, token, "tools/list")).status, 401);
@@ -107,32 +82,5 @@ async function verifyMcpHttp(origin: string) {
 void test(
   "POST /mcp with paired Bearer token lists the 7 tools and rejects revoked token with 401",
   { skip: !db, timeout: 60_000 },
-  async () => {
-    const port = await freePort();
-    const origin = `http://127.0.0.1:${String(port)}`;
-    const root = mkdtempSync(join(tmpdir(), "madarch-mcp-http-"));
-    const server = Bun.spawn([binary, "serve", "--no-open"], {
-      env: {
-        ...process.env,
-        MADARCH_PG_URL: db,
-        MADARCH_HOME: root,
-        XDG_CONFIG_HOME: root,
-        MADARCH_WEB_PORT: String(port),
-        MADARCH_WEB_HOST: "127.0.0.1",
-        MADARCH_WEB_ORIGIN: origin,
-        MADARCH_PAIRING_APPROVAL: undefined,
-        MADARCH_ALLOW_INSECURE_HTTP: undefined,
-      },
-      stdout: "ignore",
-      stderr: "inherit",
-    });
-    try {
-      await waitForHealth(origin);
-      await verifyMcpHttp(origin);
-    } finally {
-      server.kill();
-      await server.exited;
-      rmSync(root, { recursive: true, force: true });
-    }
-  },
+  () => withApp(({ origin }) => verifyMcpHttp(origin), { MADARCH_PG_URL: db }),
 );

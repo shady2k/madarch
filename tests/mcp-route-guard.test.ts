@@ -76,9 +76,9 @@ test("builds a live client grant and passes scoped operations to MCP", async () 
   expect((state.captured?.live as () => boolean)()).toBe(true);
 });
 
-test("uses scope.ownerId as principalId and keeps grant.principalId as issuedBy", async () => {
+test("uses scope.ownerId as principalId, agentId as grantId, and keeps grant.principalId as issuedBy", async () => {
   const { ops, mcp, scoped, state } = setup();
-  const grant: AuthGrant = { ...baseGrant, principalId: "owner-uuid-123" };
+  const grant: AuthGrant = { ...baseGrant, principalId: "owner-uuid-123", agentId: "agent-stable-1" };
   const route: McpRoute = {
     ops,
     services: { auth: () => auth(grant), mcp: () => mcp },
@@ -90,7 +90,7 @@ test("uses scope.ownerId as principalId and keeps grant.principalId as issuedBy"
   expect(res?.status).toBe(200);
   expect(state.seen).toBe(scoped);
   expect(state.captured).toMatchObject({
-    grantId: "grant-1",
+    grantId: "agent-stable-1",
     via: "mcp",
     principalId: "local",
     issuedBy: "owner-uuid-123",

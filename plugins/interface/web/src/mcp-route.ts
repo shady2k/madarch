@@ -63,7 +63,7 @@ function mcpTarget(route: McpRoute): McpTarget | undefined {
 const clientGrant = (grant: AuthGrant & { readonly workspaceId: string }, scope: Scope, signal: AbortSignal) => {
   const expiry = Date.parse(grant.expiresAt);
   return {
-    grantId: grant.grantId,
+    grantId: text(grant.agentId) ? grant.agentId : grant.grantId,
     via: "mcp",
     principalId: text(scope.ownerId) ? scope.ownerId : grant.principalId,
     issuedBy: grant.principalId,
