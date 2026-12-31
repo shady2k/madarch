@@ -1,3 +1,5 @@
+import { graphCountsInput, graphCountsResult } from "../../packages/contracts/graph/src/operations.ts";
+import { graphRow, graphValue, type GraphValue } from "../../packages/contracts/graph/src/graph-values.ts";
 import assert from "node:assert/strict";
 import { serveTest } from "../cli-timeout.ts";
 import { startBrowserServer } from "../ui-browser-cdp.test.ts";
@@ -16,18 +18,20 @@ async function login(url: string): Promise<string> {
 }
 
 async function names(url: string, cookie: string): Promise<string[]> {
-  return (await (await fetch(`${url}/api/operations`, { headers: { cookie } })).json()) as string[];
+  const result = graphValue.parse(await (await fetch(`${url}/api/operations`, { headers: { cookie } })).json());
+  assert.ok(Array.isArray(result) && result.every((name) => typeof name === "string"));
+  return result;
 }
 
-async function counts(url: string, cookie: string, input: unknown, expected = 200): Promise<unknown> {
+async function counts(url: string, cookie: string, input: GraphValue, expected = 200) {
   const response = await fetch(`${url}/api/operations/invoke?name=graph.counts`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-madarch-request": "invoke", origin: url, cookie },
     body: JSON.stringify(input),
   });
-  const body = (await response.json()) as { value?: unknown };
+  const body = graphValue.parse(await response.json());
   assert.equal(response.status, expected, JSON.stringify(body));
-  return body.value;
+  return expected === 200 ? graphCountsResult.parse(graphRow.parse(body).value) : undefined;
 }
 
 async function createTaskWithCause(server: Awaited<ReturnType<typeof startBrowserServer>>) {
@@ -60,17 +64,17 @@ serveTest("HTTP graph.counts describes executable input without enumerating coll
     assert.ok((await names(url, cookie)).includes("graph.counts"));
     const response = await fetch(`${url}/api/operations/describe?name=graph.counts`, { headers: { cookie } });
     assert.equal(response.status, 200);
-    const { inputDescription, inputExample } = (await response.json()) as {
-      inputDescription: string;
-      inputExample: unknown;
-    };
-    assert.match(inputDescription, /collections/);
+    const described = graphRow.parse(await response.json());
+    assert.ok(typeof described.inputDescription === "string");
+    assert.match(described.inputDescription, /collections/);
+    const inputExample = graphCountsInput.parse(described.inputExample);
     assert.deepEqual(inputExample, { collections: ["task.list"] });
-    assert.deepEqual(await counts(url, cookie, inputExample), { "task.list": 0 });
     assert.deepEqual(await counts(url, cookie, { collections: [] }), {});
     await counts(url, cookie, {}, 422);
-    await counts(url, cookie, { collections: ["task.get"] }, 422);
+    assert.deepEqual(await counts(url, cookie, { collections: ["task.get"] }), {});
+    await counts(url, cookie, { collections: [""] }, 422);
     await counts(url, cookie, { collections: Array<string>(257).fill("task.list") }, 422);
+    assert.deepEqual(await counts(url, cookie, inputExample), { "task.list": 0 });
     await createTaskWithCause(server);
     const input = { collections: ["task.list", "unknown.list", "task.list"] };
     assert.deepEqual(await counts(url, cookie, input), { "task.list": 1 });

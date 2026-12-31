@@ -1,12 +1,13 @@
 import {
   graphApplyInput,
   graphApplyResult,
+  graphCountsInput,
+  GRAPH_COUNTS_MAX_COLLECTIONS,
   graphNodesInput,
   graphOperation,
   graphReadInput,
   graphReadResult,
   type ApplyInput,
-  type CountsInput,
 } from "@madarch/contract-graph/operations";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import {
@@ -112,32 +113,31 @@ function readableCollections(context: OperationContext, names: readonly string[]
     collection && entityType ? [{ name, entityType }] : [],
   );
 }
-const buildCountsOp = (rt: OpRuntime): OperationSpec => ({
-  name: graphOperation.counts.name,
-  description: "Count visible graph nodes for readable collections",
-  locales: { en: { title: "Count records" }, ru: { title: "Подсчёт записей" } },
-  permission: "graph.read",
-  mode: "read",
-  inputSchema: countsSchema,
-  inputDescription:
-    "Object with a required collections array of up to 256 operation names ending in .list; [] returns {}",
-  inputExample: { collections: ["task.list"] },
-  async handler(raw, context) {
-    const { scope, signal } = readAccess(rt, context);
-    const { collections, withRevision } = raw as CountsInput;
-    const readable = readableCollections(context, [...new Set(collections)]);
-    if (!readable.length && !withRevision) return {};
-    const types = [...new Set(readable.map(({ entityType }) => entityType))];
-    const { totals, revision } = await countSnapshot(rt.backend, scope, types, Date.now(), signal, withRevision);
-    signal.throwIfAborted();
-    const current = readableCollections(
-      context,
-      readable.map(({ name }) => name),
-    );
-    const counts = Object.fromEntries(current.map(({ name, entityType }) => [name, totals.get(entityType) ?? 0]));
-    return revision === undefined ? counts : { revision, counts };
-  },
-});
+const buildCountsOp = (rt: OpRuntime): OperationSpec =>
+  graphOperation.counts.implement({
+    description: "Count visible graph nodes for readable collections",
+    locales: { en: { title: "Count records" }, ru: { title: "Подсчёт записей" } },
+    permission: "graph.read",
+    mode: "read",
+    inputSchema: countsSchema,
+    inputDescription: `Object with a required collections array of up to ${String(GRAPH_COUNTS_MAX_COLLECTIONS)} operation names. Only readable collections are counted; [] returns {} unless withRevision is true.`,
+    inputExample: { collections: ["task.list"] },
+    parseInput: (raw) => graphCountsInput.parse(raw),
+    async handler({ collections, withRevision }, context) {
+      const { scope, signal } = readAccess(rt, context);
+      const readable = readableCollections(context, [...new Set(collections)]);
+      if (!readable.length && !withRevision) return {};
+      const types = [...new Set(readable.map(({ entityType }) => entityType))];
+      const { totals, revision } = await countSnapshot(rt.backend, scope, types, Date.now(), signal, withRevision);
+      signal.throwIfAborted();
+      const current = readableCollections(
+        context,
+        readable.map(({ name }) => name),
+      );
+      const counts = Object.fromEntries(current.map(({ name, entityType }) => [name, totals.get(entityType) ?? 0]));
+      return revision === undefined ? counts : { revision, counts };
+    },
+  });
 const nodeTitle = (v: GraphRow, id: string): string => {
   for (const key of ["title", "name", "path"]) {
     const val = v[key];

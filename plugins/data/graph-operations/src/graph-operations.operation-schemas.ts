@@ -1,4 +1,8 @@
-import { GRAPH_READ_MAX_IDS, GRAPH_READ_MAX_REQUEST_LIMIT } from "@madarch/contract-graph/operations";
+import {
+  GRAPH_COUNTS_MAX_COLLECTIONS,
+  GRAPH_READ_MAX_IDS,
+  GRAPH_READ_MAX_REQUEST_LIMIT,
+} from "@madarch/contract-graph/operations";
 import { MAX_JSON_DEPTH, jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
 
 const payloadDepth = MAX_JSON_DEPTH - 4;
@@ -41,8 +45,8 @@ export const countsSchema = {
     withRevision: { type: "boolean" },
     collections: {
       type: "array",
-      items: { type: "string", pattern: "^[a-z][a-z0-9-]*\\.list$" },
-      maxItems: 256,
+      items: nonEmpty,
+      maxItems: GRAPH_COUNTS_MAX_COLLECTIONS,
     },
   },
 } as const;
