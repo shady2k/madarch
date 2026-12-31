@@ -21,7 +21,14 @@ export const DISPATCH = "automation.dispatch";
 export const CRON = "automation.schedule";
 const TRANSLATION_EVENT = "translation.event";
 export const TRANSLATION_RUN = "translation.run";
-const identity = (rule: AutomationRule) => [rule.ruleId, rule.revision];
+type CronIdentity = readonly [ruleId: string, revision: string];
+const identity = (rule: AutomationRule): CronIdentity => [rule.ruleId, rule.revision];
+
+function isCronIdentity(payload: JsonValue): payload is CronIdentity {
+  return (
+    Array.isArray(payload) && payload.length === 2 && typeof payload[0] === "string" && typeof payload[1] === "string"
+  );
+}
 
 export function nextOccurrence(rule: AutomationRule, after: string): Delivery | undefined {
   if (!("cron" in rule.trigger)) return;
@@ -118,9 +125,8 @@ export async function enqueueRun(
   return undefined;
 }
 
-async function dispatchCron(b: Broker, d: Delivery, at: string, payload: readonly unknown[], signal: AbortSignal) {
+async function dispatchCron(b: Broker, d: Delivery, at: string, payload: CronIdentity, signal: AbortSignal) {
   const [id, revision] = payload;
-  if (typeof id !== "string") return;
   const rule = await b.store.getRule(d.event.workspaceId, id, signal);
   if (!rule?.enabled || rule.revision !== revision) return;
   await enqueueRun(b, rule, signal, { ...d, event: { ...d.event, payload: null } });
@@ -178,7 +184,7 @@ async function dispatchTranslation(b: Broker, d: Delivery, signal: AbortSignal):
 }
 async function dispatchIfCron(b: Broker, d: Delivery, signal: AbortSignal): Promise<boolean> {
   if (d.subscriptionId !== CRON || !d.notBefore || !Array.isArray(d.event.payload)) return false;
-  await dispatchCron(b, d, d.notBefore, d.event.payload, signal);
+  if (isCronIdentity(d.event.payload)) await dispatchCron(b, d, d.notBefore, d.event.payload, signal);
   return true;
 }
 async function dispatchRules(b: Broker, d: Delivery, signal: AbortSignal): Promise<void> {
