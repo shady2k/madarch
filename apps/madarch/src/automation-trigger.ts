@@ -1,3 +1,4 @@
+import type { JsonValue } from "@madarch/contract-queue";
 import { createQueuedAutomation } from "@madarch/plugin-automation-runtime";
 import type { Host } from "./host.ts";
 
@@ -140,24 +141,28 @@ export type FillSourceContract = {
   readonly connected?: boolean;
   readonly sourceRootConfigured?: boolean;
 };
-const nonBlank = (value: unknown): boolean => typeof value === "string" && value.trim().length > 0;
-const asRecord = (value: unknown): Record<string, unknown> | undefined =>
-  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
-const hasSourceRef = (source: Record<string, unknown>, contract?: FillSourceContract): boolean => {
+type JsonFields = Readonly<Record<string, JsonValue>>;
+const nonBlank = (value: JsonValue | undefined): boolean => typeof value === "string" && value.trim().length > 0;
+const isJsonFields = (value: JsonValue | undefined): value is JsonFields =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const asRecord = (value: JsonValue | undefined): JsonFields | undefined => (isJsonFields(value) ? value : undefined);
+const hasSourceRef = (source: JsonFields, contract?: FillSourceContract): boolean => {
   if (contract?.connected) {
     return nonBlank(source.id) || Boolean(contract.sourceRootConfigured && nonBlank(source.revision));
   }
   if (contract?.sourceRootConfigured) return nonBlank(source.revision);
   return nonBlank(source.id) || nonBlank(source.path);
 };
-function missingFillSourceReason(input: unknown, contract?: FillSourceContract): string | undefined {
+function missingFillSourceReason(input: JsonValue | undefined, contract?: FillSourceContract): string | undefined {
   const source = asRecord(asRecord(input)?.source);
   return source && hasSourceRef(source, contract) ? undefined : "Invalid input: missing source";
 }
-function describeFailure(
-  message: string,
-  context?: { readonly operation?: string; readonly input?: unknown; readonly fillSource?: FillSourceContract },
-): string | undefined {
+type FailureContext = {
+  readonly operation?: string;
+  readonly input?: JsonValue | undefined;
+  readonly fillSource?: FillSourceContract;
+};
+function describeFailure(message: string, context?: FailureContext): string | undefined {
   if (message === "Invalid input" && context?.operation === "fill.run")
     return missingFillSourceReason(context.input, context.fillSource) ?? message;
   return message || undefined;
@@ -166,7 +171,7 @@ export function failureOutcome(
   error: unknown,
   revoked: boolean,
   aborted: boolean,
-  context?: { readonly operation?: string; readonly input?: unknown; readonly fillSource?: FillSourceContract },
+  context?: FailureContext,
 ): { readonly status: Status; readonly error?: string } {
   const status = failureStatus(error, revoked, aborted);
   const raw = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
