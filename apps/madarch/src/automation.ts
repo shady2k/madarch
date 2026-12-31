@@ -100,9 +100,26 @@ function executeWith(
   };
 }
 
-async function recordUsage(result: unknown, report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>) {
-  const usage = (result as { value?: { usage?: unknown } } | null)?.value?.usage;
+async function recordUsage(
+  fill: object | undefined,
+  report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
+) {
+  const usage = fill && "usage" in fill ? fill.usage : undefined;
   if (usage) await report({ at: new Date().toISOString(), kind: "usage", value: usage });
+}
+
+function fillValue(result: unknown): object | undefined {
+  if (!result || typeof result !== "object" || !("value" in result)) return undefined;
+  const { value } = result;
+  return value && typeof value === "object" ? value : undefined;
+}
+
+function fillCounts(fill: object | undefined) {
+  if (!fill || !("nodesWritten" in fill) || !("edgesWritten" in fill)) return undefined;
+  const { nodesWritten, edgesWritten } = fill;
+  if (typeof nodesWritten !== "number" || typeof edgesWritten !== "number") return undefined;
+  const problems = "problems" in fill ? fill.problems : undefined;
+  return { records: nodesWritten + edgesWritten, errors: Array.isArray(problems) ? problems.length : 0 };
 }
 
 async function summarizeFill(
@@ -110,17 +127,14 @@ async function summarizeFill(
   result: unknown,
   report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
 ) {
+  const fill = fillValue(result);
   try {
-    await recordUsage(result, report);
+    await recordUsage(fill, report);
   } catch {
     // Preserve the confirmed operation outcome when usage persistence fails.
   }
-  const fill = (
-    result as { value?: { nodesWritten?: number; edgesWritten?: number; problems?: readonly unknown[] } } | null
-  )?.value;
-  return typeof fill?.nodesWritten === "number" && typeof fill.edgesWritten === "number"
-    ? { status, summary: { records: fill.nodesWritten + fill.edgesWritten, errors: fill.problems?.length ?? 0 } }
-    : status;
+  const summary = fillCounts(fill);
+  return summary ? { status, summary } : status;
 }
 
 export async function invokeRule(
