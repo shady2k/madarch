@@ -461,6 +461,41 @@ void test("graph write handler rejects an empty batch instead of settling it", a
   }
 });
 
+void test("graph write rejects malformed resolved update targets before invoking the primitive", async () => {
+  const kernel = makeStack(hostFixture(), undefined, []);
+  let writes = 0;
+  await kernel.start();
+  try {
+    await kernel.use(graphOperations, async ({ operations: specs }) => {
+      const write = specs.find(({ name }) => name === graphOperation.write.name);
+      assert.ok(write);
+      const context: OperationContext = {
+        principal: { id: "alice" },
+        workspaceId: "a",
+        revision: "1",
+        opaque: null,
+        signal: new AbortController().signal,
+        resolveEntityWrite: () => ({
+          parse: () => ({ id: 42, patch: {} }),
+          write: () => {
+            writes += 1;
+            return Promise.resolve({ outcome: "committed", value: { entity: { id: "adr-1", version: 2 } } });
+          },
+        }),
+      };
+      const client = graphOperationsClient({ invoke: (_name, input) => write.handler(input, context) });
+      const result = await client.write({
+        key: "malformed-update-target",
+        writes: [{ type: "adr", action: "update", input: { id: "adr-1", expectedVersion: 1, patch: {} } }],
+      });
+      assert.equal(problemCode(result), "invalid_input");
+      assert.equal(writes, 0);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
 void test("graph.apply accepts a fact at its operation-root JSON depth limit", async () => {
   const kernel = makeStack(hostFixture());
   await kernel.start();

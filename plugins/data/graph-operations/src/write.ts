@@ -5,6 +5,7 @@ import {
   type GraphWriteReceipt,
 } from "@madarch/contract-graph/operations";
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import type { ApplyOutcome, Graph, GraphRow, GraphValue, GraphWriteResult, Scope } from "@madarch/contract-graph";
 import {
   readOperationErrorCode,
@@ -336,11 +337,17 @@ async function plan({ writes }: Input, context: OperationContext, backend: Graph
   return planned;
 }
 
-async function checkFragments(write: Planned, input: unknown, backend: Graph, scope: Scope, signal: AbortSignal) {
-  if (write.action !== "update") return [];
-  const { id, patch } = input as { id: string; patch: GraphRow };
-  const current =
-    (await backend.fragmentDigests?.(scope, { id, type: write.type }, Object.keys(asObject(patch)), signal)) ?? [];
+const updateTarget = z.object({ id: z.string().min(1), patch: z.looseObject({}) });
+
+type UpdateTarget = z.infer<typeof updateTarget>;
+async function checkFragments(
+  write: Planned,
+  { id, patch }: UpdateTarget,
+  backend: Graph,
+  scope: Scope,
+  signal: AbortSignal,
+) {
+  const current = (await backend.fragmentDigests?.(scope, { id, type: write.type }, Object.keys(patch), signal)) ?? [];
   const provided = write.fragments ?? [];
   const byFragment = new Map(provided.map((entry) => [JSON.stringify([entry.field, entry.id]), entry.digest]));
   const stale = current.some(({ field, id, digest }) => byFragment.get(JSON.stringify([field, id])) !== digest);
@@ -367,15 +374,13 @@ async function executeWrite(
   const { type, action, path, payload } = write;
   const primitive = context.resolveEntityWrite?.(type, action);
   if (!primitive) throw new Error("Write permission changed");
-  let input: unknown;
   try {
-    input = primitive.parse(resolveEvidenceInput(payload, entities, write.referenceFields ?? []));
-  } catch (error) {
-    return { problems: issuesFor(error, `${path}/input`) };
-  }
-  try {
-    const conflicts = await checkFragments(write, input, backend, scope, signal);
-    if (conflicts.length) return { problems: conflicts };
+    const input = primitive.parse(resolveEvidenceInput(payload, entities, write.referenceFields ?? []));
+    if (action === "update") {
+      const target = updateTarget.parse(input);
+      const conflicts = await checkFragments(write, target, backend, scope, signal);
+      if (conflicts.length) return { problems: conflicts };
+    }
     const result = (await primitive.write(input, context)) as ApplyOutcome;
     return result.outcome === "committed"
       ? { entity: writtenEntity(result), result: itemResult(write, result) }
