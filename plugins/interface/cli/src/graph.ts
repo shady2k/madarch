@@ -49,8 +49,28 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
     .option("--depth <n>", "Traverse 1 to 3 steps", positive)
     .option("--direction <direction>", "Traversal direction (in, out, both)")
     .action((id: string, { json, ...input }: { json?: boolean }) => invoke("graph.show", { id, ...input }, !!json));
+  addWriteCommand(command, invoke);
   addNavigationCommands(command, invoke);
   addCat(program, invoke);
+}
+function addWriteCommand(command: (name: string, description: string) => Command, invoke: Invoke) {
+  command("write", "Validate or atomically apply typed graph changes")
+    .requiredOption("--key <key>", "Idempotency key for the entire batch")
+    .requiredOption("--writes <json>", "JSON array of {type, action, input} entries")
+    .option("--dry-run", "Check the complete batch and roll it back")
+    .addHelpText(
+      "after",
+      '\nExample: madarch write --key capture-1 --dry-run --writes \'[{"type":"quote","action":"create","input":{"text":"Example","author":"Reporter","context":"Interview"}}]\' --json',
+    )
+    .action(({ key, writes, dryRun, json }: { key: string; writes: string; dryRun?: boolean; json?: boolean }) => {
+      let entries: unknown;
+      try {
+        entries = JSON.parse(writes);
+      } catch {
+        throw new InvalidArgumentError("--writes must be valid JSON");
+      }
+      return invoke("graph.write", { key, writes: entries, ...(dryRun && { dryRun }) }, !!json);
+    });
 }
 function addCat(program: Command, invoke: Invoke) {
   program

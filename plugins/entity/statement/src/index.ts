@@ -16,7 +16,7 @@ import { guardStatementRelation, guardStatementWrite } from "./write-policy.ts";
 import { invalidate } from "./invalidate.ts";
 import { recheck } from "./recheck.ts";
 import { publicNode, record, redactFragmentRefsOnNodes, type Access, type Data } from "./sources.ts";
-const base = defineEntity({ ...schema, batching: false });
+const base = defineEntity({ ...schema, batching: false, universalWrites: ["create", "relation.link"] });
 export const entityStatement = base.token;
 type Options = Parameters<typeof base.create>[0];
 type Handler = (a: Access, i: Data) => Promise<unknown>;
@@ -58,17 +58,19 @@ const custom = (
   };
 };
 const project = (v: unknown) => publicNode(record(v));
-const simpleRead = (op: OperationSpec): Handler => async (a, raw) => {
-  const result = await op.handler(raw, { ...a.context, signal: a.signal });
-  if (result === null) return null;
-  const r = record(result);
-  if (Array.isArray(r["items"])) {
-    const items = await redactFragmentRefsOnNodes(a, (r["items"] as unknown[]).map(project));
-    return { items, total: r["total"] };
-  }
-  const [entity] = await redactFragmentRefsOnNodes(a, [project(r["entity"])]);
-  return { entity };
-};
+const simpleRead =
+  (op: OperationSpec): Handler =>
+  async (a, raw) => {
+    const result = await op.handler(raw, { ...a.context, signal: a.signal });
+    if (result === null) return null;
+    const r = record(result);
+    if (Array.isArray(r["items"])) {
+      const items = await redactFragmentRefsOnNodes(a, (r["items"] as unknown[]).map(project));
+      return { items, total: r["total"] };
+    }
+    const [entity] = await redactFragmentRefsOnNodes(a, [project(r["entity"])]);
+    return { entity };
+  };
 const withExpectedApprovalSchema = (op: OperationSpec): OperationSpec => ({ ...op, inputSchema: statementUpdateInput });
 const WRITES = new Set(["statement.update", "statement.create", "statement.upsert"]);
 function decorate(ctx: PluginContext, o: Options, op: OperationSpec): OperationSpec {

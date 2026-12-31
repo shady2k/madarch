@@ -6,6 +6,7 @@ import type {
 } from "@madarch/contract-operations";
 export type OperationBase = { readonly owner: string; readonly prefix: string };
 export type CompiledOperation = Pick<OperationSpec, "permission" | "handler"> & {
+  universalWrite: OperationSpec["universalWrite"];
   scope: OperationScope;
   mode: "read" | "write";
   parse: (i: unknown) => unknown;
@@ -204,6 +205,7 @@ export function compileSpec(b: OperationBase, s: OperationSpec, compile?: Compil
   const descriptor = buildDescriptor(b, s);
   return Object.freeze({
     permission: s.permission,
+    universalWrite: s.universalWrite,
     scope,
     mode,
     parse,

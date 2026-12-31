@@ -12,6 +12,7 @@ import type { Justification as J, Query, Scope } from "@madarch/contract-graph";
 import { batchTranslationProgress, checkScope, listBatchTranslationTargets, write, type Fact } from "./write.ts";
 import { atomicGraphStorage } from "./atomic.ts";
 import { queryNodePage } from "./node-page.ts";
+import { bodyOf, extractDeclaredFragments, fragmentDigestWithRefs, isLive } from "./grounding.ts";
 import { isVisible } from "./placement.ts";
 type CursorEntry = {
   readonly scopeKey: string;
@@ -222,6 +223,37 @@ async function readPage(st: GraphStorage, cs: Cursors, sc: Scope, q: Query, sig:
   return finishPage(cs, q, rows, { scopeKey: key, at, offset: start + limit }, limit, keyset !== undefined);
 }
 
+function fragmentMethods(
+  st: GraphStorage,
+  policy: Parameters<typeof write>[3],
+): Pick<Graph, "fragmentDigests" | "digestFragments" | "digestNewBinding"> {
+  const digestFragments: NonNullable<Graph["digestFragments"]> = async (value, fields) => {
+    const blocks = (policy?.(value)?.groundingBlocks ?? []).filter(({ field }) => fields.includes(field));
+    return Promise.all(
+      extractDeclaredFragments(value, blocks).map(async ({ field, id, text }) => ({
+        field,
+        id,
+        digest: await fragmentDigestWithRefs(text),
+      })),
+    );
+  };
+  return {
+    async fragmentDigests(scope, entity, fields, signal) {
+      const [row] = await readByIds(st, scope, [`node:${entity.id}`], signal);
+      if (!row || !isLive(row, Date.now())) return [];
+      const value = bodyOf(row);
+      if (value["id"] !== entity.id || (entity.type !== undefined && value["entityType"] !== entity.type)) return [];
+      return digestFragments(value, fields);
+    },
+    digestFragments,
+    async digestNewBinding(value, field, id) {
+      const blocks = policy?.(value)?.groundingBlocks ?? [];
+      const fragment = extractDeclaredFragments(value, blocks).find((item) => item.field === field && item.id === id);
+      return fragment?.text.trim() ? fragmentDigestWithRefs(fragment.text) : undefined;
+    },
+  };
+}
+
 function createBackend(
   storage: GraphStorage,
   allows: Parameters<typeof write>[1],
@@ -231,6 +263,7 @@ function createBackend(
   const { atomic, storage: st, inAtomic } = atomicGraphStorage(storage, policy);
   return {
     atomic,
+    ...fragmentMethods(st, policy),
     read: (sc, q, sig) => readPage(st, cs, sc, q, sig),
     queryNodes: (sc, q, sig) => queryNodePage(st, sc, q, sig),
     countNodes: (sc, types, at, sig) => runScoped(sc, sig, () => Promise.resolve(st.countNodes?.(sc, types, at, sig))),

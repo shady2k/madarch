@@ -1,3 +1,4 @@
+import { universalReceiptPrefix } from "./receipt-keys.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { Graph, GraphStorage, GraphTransaction, Scope, WriteGap } from "@madarch/contract-graph";
 import { validateEvidence, validateReferences, type NodeWritePolicy } from "./evidence.ts";
@@ -10,6 +11,8 @@ type Unit = {
   active: boolean;
 };
 type CurrentUnit = (scope: Scope) => Unit | undefined;
+
+class DryRun extends Error {}
 class UnconfirmedStatement extends Error {
   constructor(readonly gaps: readonly WriteGap[]) {
     super("Statement has no verified source");
@@ -47,36 +50,74 @@ async function checkStatements(unit: Unit, policy?: NodeWritePolicy) {
   }
 }
 
+type AtomicOptions = NonNullable<Parameters<NonNullable<Graph["atomic"]>>[3]>;
+function batchReceipt(scope: Scope, options: AtomicOptions | undefined) {
+  if (!options || options.dryRun) return;
+  const key = `${universalReceiptPrefix}${JSON.stringify([scope.subject, scope.audit?.actor.id ?? scope.subject, options.key])}`;
+  return { key, intent: options.intent };
+}
+function atomicRejection(error: Error) {
+  const evidence: unknown = error.cause;
+  if (evidence instanceof DryRun) return { outcome: "rolled_back", preview: true } as const;
+  if (evidence instanceof UnconfirmedStatement)
+    return { outcome: "rolled_back", reason: "unconfirmed_statement", gaps: evidence.gaps } as const;
+  return { outcome: "rolled_back" } as const;
+}
+async function processUnit(
+  unit: Unit,
+  current: AsyncLocalStorage<Unit>,
+  work: () => Promise<void>,
+  signal: AbortSignal,
+  policy?: NodeWritePolicy,
+) {
+  try {
+    await current.run(unit, work);
+    await checkStatements(unit, policy);
+    signal.throwIfAborted();
+  } finally {
+    unit.active = false;
+  }
+}
+const validScope = (scope: Scope) => [scope.graphId, scope.subject, scope.revision].every(Boolean);
+async function existingReceipt(tx: GraphTransaction, receipt: ReturnType<typeof batchReceipt>) {
+  if (!receipt) return;
+  const previous = await tx.receipt(receipt.key);
+  return previous === undefined ? undefined : previous === receipt.intent ? ("replay" as const) : ("conflict" as const);
+}
+function settleAtomic(outcome: Awaited<ReturnType<NonNullable<Graph["atomic"]>>>, existing?: "replay" | "conflict") {
+  if (outcome.outcome !== "committed") return outcome;
+  if (existing === "conflict") return { outcome: "rolled_back", idempotencyConflict: true } as const;
+  return existing === "replay" ? ({ outcome: "committed", replayed: true } as const) : outcome;
+}
 function createAtomic(
   storage: GraphStorage,
   current: AsyncLocalStorage<Unit>,
   policy?: NodeWritePolicy,
 ): NonNullable<Graph["atomic"]> {
-  return async (scope, signal, work) => {
-    if (![scope.graphId, scope.subject, scope.revision].every(Boolean) || current.getStore())
-      throw new Error("Invalid atomic graph operation");
-    let rejection: Error | undefined;
+  return async (scope, signal, work, options) => {
+    if (!validScope(scope) || current.getStore()) throw new Error("Invalid atomic graph operation");
+    const receipt = batchReceipt(scope, options);
+    const execution: { existing?: "replay" | "conflict"; rejection?: Error } = {};
     try {
-      return await storage.transaction(scope, signal, async (tx) => {
-        const unit: Unit = { scope, tx, statements: new Map(), groundable: new Map(), active: true };
+      const outcome = await storage.transaction(scope, signal, async (tx) => {
+        const existing = await existingReceipt(tx, receipt);
+        if (existing) {
+          execution.existing = existing;
+          return;
+        }
         try {
-          await current.run(unit, work);
-          await checkStatements(unit, policy);
-          signal.throwIfAborted();
+          const unit: Unit = { scope, tx, statements: new Map(), groundable: new Map(), active: true };
+          await processUnit(unit, current, work, signal, policy);
+          if (options?.dryRun) throw new DryRun();
+          if (receipt) await tx.record(receipt.key, receipt.intent);
         } catch (cause) {
-          rejection = rejected(cause);
-          throw rejection;
-        } finally {
-          unit.active = false;
+          execution.rejection = rejected(cause);
+          throw execution.rejection;
         }
       });
+      return settleAtomic(outcome, execution.existing);
     } catch (error) {
-      if (rejection && error === rejection) {
-        const evidence = rejection.cause;
-        return evidence instanceof UnconfirmedStatement
-          ? { outcome: "rolled_back", reason: "unconfirmed_statement", gaps: evidence.gaps }
-          : { outcome: "rolled_back" };
-      }
+      if (error instanceof Error && error === execution.rejection) return atomicRejection(error);
       throw error;
     }
   };

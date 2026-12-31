@@ -13,12 +13,26 @@ import {
   type Scope,
   GRAPH_EVENTS,
 } from "../packages/contracts/graph/src/index.ts";
-import { operations, type Operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import {
+  operations,
+  operationWriteTransaction,
+  type Operations,
+  type OperationContext,
+} from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import { mcp } from "../packages/contracts/mcp/src/index.ts";
 import { createMcp } from "../plugins/interface/mcp/src/index.ts";
+
+import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
+import { createEntityQuote, entityQuote } from "../plugins/entity/quote/src/index.ts";
+import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
+import { entityReferencePolicy } from "../apps/madarch/src/entities.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import { runCli } from "../plugins/interface/cli/src/index.ts";
+import { invokeTool } from "../plugins/interface/mcp/src/tools.ts";
+import type { OperationReceipt } from "../packages/contracts/operation-receipt/src/index.ts";
 
 interface Hooks {
   loseNextConfirmation?: boolean;
@@ -47,6 +61,14 @@ function makeTx(
   pRecs: Map<string, string>,
 ): GraphTransaction {
   return {
+    read: () => Promise.resolve([...new Map([...(cRows ?? []), ...pRows]).values()]),
+    liveEdges: (id) =>
+      Promise.resolve(
+        [...new Map([...(cRows ?? []), ...pRows]).values()].filter(({ fact, revokedAt }) => {
+          const row = fact as { kind?: string; value?: { fromId?: string; toId?: string } };
+          return !revokedAt && row.kind === "edge" && (row.value?.fromId === id || row.value?.toId === id);
+        }),
+      ),
     getByIds: (ids) =>
       Promise.resolve(
         ids.flatMap((i) => {
@@ -97,6 +119,9 @@ function hostFixture() {
   return {
     host: { current, subscribe },
     onAccessChange: subscribe,
+    setPermissions: (perms: string[]) => {
+      update({ perms });
+    },
     setGraph: (id: string) => {
       update({ graphId: id });
     },
@@ -174,33 +199,69 @@ function createMemoryStorage(hooks: Hooks = {}): GraphStorage {
     },
   };
 }
-function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks) {
-  const store: Plugin = {
+const pilotEntities = [
+  ["requirement", entityRequirement, createEntityRequirement],
+  ["quote", entityQuote, createEntityQuote],
+  ["statement", entityStatement, createEntityStatement],
+] as const;
+function writeFixture(resolveScope: (context: OperationContext) => Scope, audit?: OperationReceipt[]) {
+  const entries = audit ? pilotEntities : [];
+  const plugins = entries.map(([, , create]) => create({ resolveScope }));
+  return {
+    plugins,
+    tokens: entries.map(([, token]) => token),
+    providers: entries.map(([prefix, token]) => ({ token, owner: prefix, prefix })),
+    grants: Object.fromEntries(
+      plugins.map(({ manifest }) => [manifest.id, { read: [graph], provide: manifest.provides }]),
+    ),
+    ...(audit && {
+      onReceipt: {
+        append(receipt: OperationReceipt) {
+          audit.push(receipt);
+        },
+      },
+    }),
+  };
+}
+function testStorage(hooks?: Hooks): Plugin {
+  return {
     manifest: { version: "0.1.0", id: "graph-storage-test", requires: [], provides: [graphStorage] },
-    setup: (ctx) => {
+    setup(ctx) {
       ctx.provide(graphStorage, {
         ...createMemoryStorage(hooks),
         ...(hooks?.observe ? { observe: hooks.observe } : {}),
       });
     },
   };
+}
+function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks, pilot?: OperationReceipt[]) {
+  const scopeFor = (context: OperationContext) => ({
+    ...resolveScope(context),
+    ...(pilot && context.audit && { audit: context.audit }),
+  });
+  const write = writeFixture(scopeFor, pilot);
+  const ops = createOperations({
+    validator: createContractValidator(),
+    host: f.host,
+    providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...write.providers],
+    ...(write.onReceipt && { onReceipt: write.onReceipt }),
+  });
   return createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     plugins: [
-      store,
-      createGraph(),
+      testStorage(hooks),
+      createGraph(undefined, pilot ? entityReferencePolicy : undefined),
       createMcp(),
-      createGraphOperations({ resolveScope, onAccessChange: f.onAccessChange }),
-      createOperations({
-        validator: createContractValidator(),
-        host: f.host,
-        providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
-      }),
+      createGraphOperations({ resolveScope: scopeFor, onAccessChange: f.onAccessChange, atomicWrites: !!pilot }),
+      ...write.plugins,
+      ops,
     ],
     grants: {
       "graph-storage-test": { read: [], provide: [graphStorage] },
       "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-      "graph-operations": { read: [graph], provide: [graphOperations] },
-      operations: { read: [graphOperations], provide: [operations] },
+      "graph-operations": { read: [graph], provide: [graphOperations, ...(pilot ? [operationWriteTransaction] : [])] },
+      ...write.grants,
+      operations: { read: [graphOperations, ...write.tokens], provide: [operations] },
       mcp: { read: [], provide: [mcp] },
     },
   });
@@ -707,3 +768,161 @@ async function checkImpactSize(ops: Operations, seed: SeedImpact) {
   assert.ok(page.cursor);
   assert.ok(Buffer.byteLength(JSON.stringify(page)) <= 32_768);
 }
+
+const text = "Keep a receipt";
+const create = {
+  type: "requirement",
+  action: "create",
+  label: "card",
+  input: { identifier: "FR-001", statement: text, status: "draft", evidence: "@local:proof:statement" },
+};
+const quote = {
+  type: "quote",
+  action: "create",
+  label: "quote",
+  input: { text: "I saw it", author: "Reporter", context: "Interview" },
+};
+const proof = {
+  type: "statement",
+  action: "create",
+  label: "proof",
+  binding: { target: "card", field: "statement", id: "statement" },
+  input: {
+    name: "pilot-proof",
+    page: "requirements",
+    order: 0,
+    text,
+    language: "en",
+    author: "agent",
+    authorKind: "agent",
+    availability: "available",
+    support: "unverified",
+    acceptance: "proposed",
+    freshness: "fresh",
+  },
+};
+const ground = {
+  type: "statement",
+  action: "relation.link",
+  input: {
+    fromId: "@local:proof:statement",
+    toId: "@local:quote:quote",
+    relationType: "grounded-in",
+    evidence: "quote",
+  },
+};
+const link = {
+  type: "requirement",
+  action: "relation.link",
+  input: {
+    fromId: "@local:card:requirement",
+    toId: "@local:proof:statement",
+    relationType: "has-statement",
+    evidence: "@local:proof:statement",
+  },
+};
+const grant = (types: string[], via: string) => ({
+  principalId: "alice",
+  grantId: "pilot",
+  workspaceId: "a",
+  revision: "1",
+  types,
+  actions: ["create", "update", "read"],
+  via,
+  live: () => true,
+});
+
+const batch = { key: "pilot", writes: [quote, proof, ground, create, link] };
+const rows = async (ops: Operations) => ((await ops.invoke("graph.read", {})) as { items: unknown[] }).items;
+const stale = {
+  type: "requirement",
+  action: "update",
+  input: { id: "missing", expectedVersion: 8, patch: { statement: "Out of date" } },
+};
+async function assertPilotPreview(cli: Operations, mcp: Operations, limited: Operations, ops: Operations) {
+  const signal = new AbortController().signal;
+  const cliResult = await runCli(
+    ["write", "--key", batch.key, "--writes", JSON.stringify(batch.writes), "--dry-run", "--json"],
+    { operations: cli },
+  );
+  assert.equal(cliResult.exitCode, 0);
+  const preview = cliResult.output;
+  assert.deepEqual(preview, { outcome: "rolled_back", written: false, dryRun: true, valid: true });
+  assert.deepEqual(preview, await invokeTool(mcp, "madarch_write", { ...batch, dryRun: true }, signal));
+  assert.deepEqual(await rows(ops), []);
+  const invalid = await limited.invoke("graph.write", { ...batch, writes: [{ ...create, input: {} }, quote] });
+  assert.equal((invalid as { problems: unknown[] }).problems.length, 2);
+  const rolledBack = await cli.invoke("graph.write", { key: "rollback", writes: [quote, stale] });
+  assert.equal((rolledBack as { outcome: string }).outcome, "rolled_back");
+  assert.deepEqual(await rows(ops), []);
+}
+async function assertPilotCommit(cli: Operations, ops: Operations) {
+  await assertPilotCommittedBatch(cli, ops);
+  await assertFragmentConflict(cli, ops);
+}
+async function assertPilotCommittedBatch(cli: Operations, ops: Operations) {
+  assert.deepEqual(await cli.invoke("graph.write", batch), {
+    outcome: "committed",
+    written: true,
+    replayed: false,
+  });
+  assert.equal((await rows(ops)).length, 5);
+  assert.deepEqual(await cli.invoke("graph.write", batch), {
+    outcome: "committed",
+    written: false,
+    replayed: true,
+  });
+  const conflict = (await cli.invoke("graph.write", { ...batch, writes: [quote] })) as {
+    problems: { code: string }[];
+  };
+  assert.equal(conflict.problems[0]?.code, "idempotency_conflict");
+}
+async function assertFragmentConflict(cli: Operations, ops: Operations) {
+  const output = (await ops.invoke("graph.text", { id: "FR-001", field: "statement" })) as {
+    id: string;
+    fragments: { field: string; id: string; digest: string }[];
+  };
+  assert.equal(output.fragments[0]?.field, "statement");
+  const fragmentMismatch = (await cli.invoke("graph.write", {
+    key: "stale-fragment",
+    writes: [
+      {
+        ...stale,
+        input: { ...stale.input, id: output.id, expectedVersion: 1 },
+        fragments: output.fragments.map((fragment) => ({ ...fragment, digest: "0".repeat(64) })),
+      },
+    ],
+  })) as { problems: { code: string }[] };
+  assert.equal(fragmentMismatch.problems[0]?.code, "fragment_conflict");
+  assert.equal((await rows(ops)).length, 5);
+}
+void test("universal write previews, rolls back, replays and enforces each type grant", async () => {
+  const host = hostFixture();
+  const audit: OperationReceipt[] = [];
+  host.setPermissions([
+    "graph.write",
+    "graph.read",
+    "requirement.write",
+    "quote.write",
+    "statement.write",
+    "quote.read",
+    "statement.read",
+    "requirement.read",
+  ]);
+  const kernel = makeStack(host, undefined, audit);
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const cli = ops.forClient?.(grant(["doc.requirement", "doc.quote", "doc.statement"], "cli"));
+      const mcp = ops.forClient?.(grant(["doc.requirement", "doc.quote", "doc.statement"], "mcp"));
+      const limited = ops.forClient?.(grant(["doc.requirement"], "cli"));
+      assert.ok(cli && mcp && limited);
+      await assertPilotPreview(cli, mcp, limited, ops);
+      await assertPilotCommit(cli, ops);
+      assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "cli"));
+      assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "mcp"));
+    });
+  } finally {
+    await kernel.stop();
+  }
+});

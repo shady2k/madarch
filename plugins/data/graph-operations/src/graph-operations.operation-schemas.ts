@@ -140,6 +140,45 @@ export const evidenceBatchSchema = {
   },
 } as const;
 
+export const writeSchema = {
+  ...closed,
+  required: ["key", "writes"],
+  definitions: jsonValueDefinitions(payloadDepth),
+  properties: {
+    key: { type: "string", minLength: 1, maxLength: 128, pattern: "\\S" },
+    dryRun: { type: "boolean" },
+    writes: {
+      type: "array",
+      minItems: 1,
+      maxItems: 100,
+      items: {
+        ...closed,
+        required: ["type", "action", "input"],
+        properties: {
+          type: { type: "string", pattern: "^[a-z][a-z0-9-]*$" },
+          action: { type: "string", enum: ["create", "update", "relation.link"] },
+          label: { type: "string", pattern: "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$" },
+          fragments: {
+            type: "array",
+            maxItems: 100,
+            items: {
+              ...closed,
+              required: ["field", "id", "digest"],
+              properties: { field: nonEmpty, id: nonEmpty, digest: { type: "string", pattern: "^[a-f0-9]{64}$" } },
+            },
+          },
+          binding: {
+            ...closed,
+            required: ["target", "field", "id"],
+            properties: { target: nonEmpty, field: nonEmpty, id: nonEmpty },
+          },
+          input: jsonValueRef(payloadDepth),
+        },
+      },
+    },
+  },
+} as const;
+
 export const typesSchema = {
   type: "object",
   additionalProperties: false,
@@ -155,6 +194,7 @@ export const operationSchemas = [
   nodesSchema,
   readSchema,
   evidenceBatchSchema,
+  writeSchema,
   supportOnly,
   revokeOnly,
   both,

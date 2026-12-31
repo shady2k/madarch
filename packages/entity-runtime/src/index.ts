@@ -1,7 +1,7 @@
 import { entityLabelKeys, missingEntityLabels } from "@madarch/contract-i18n";
 import { relationTypes } from "./relation-inputs.ts";
 import { graph, type Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
+import type { EntityWriteAction, OperationContext, OperationProvider } from "@madarch/contract-operations";
 import type { ExtensionDeclaration, Plugin, ServiceToken } from "@madarch/plugin-api";
 import { operationsFor, type EntityQuery } from "./operations.ts";
 export { describeRelationEndpoints, readView, type ReadViewSpec } from "./operations.ts";
@@ -51,14 +51,21 @@ function validateLabels(def: EntitySchema): void {
   }
 }
 
+function markUniversal<T extends { name: string }>(op: T, prefix: string, actions?: readonly EntityWriteAction[]) {
+  const action = actions?.find((name) => op.name === `${prefix}.${name}`);
+  return Object.freeze(action ? { ...op, universalWrite: action } : op);
+}
+
 const declaredSchemas = new WeakMap<object, EntitySchema>();
 export const declaredEntitySchema = (token: object) => declaredSchemas.get(token);
 
-export function defineEntity(
-  schema: EntitySchema & { readonly deletable?: true; readonly batching?: false },
-  queries: Readonly<Record<string, EntityQuery>> = {},
-) {
-  const { deletable, batching, ...def } = structuredClone(schema);
+type EntityDefinition = EntitySchema & {
+  readonly deletable?: true;
+  readonly batching?: false;
+  readonly universalWrites?: readonly EntityWriteAction[];
+};
+export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<string, EntityQuery>> = {}) {
+  const { deletable, batching, universalWrites, ...def } = structuredClone(schema);
   const { prefix } = validateSchema(def);
   validateLabels(def);
   const extensions = Object.freeze([Object.freeze({ slot: "entity", id: def.kind })]);
@@ -86,7 +93,9 @@ export function defineEntity(
         now: o.now ?? (() => new Date().toISOString()),
         ...(o.idPrefixes ? { idPrefixes: o.idPrefixes } : {}),
       };
-      const operations = Object.freeze(operationsFor(rt, def, queries, deletable, batching).map(Object.freeze));
+      const operations = Object.freeze(
+        operationsFor(rt, def, queries, deletable, batching).map((op) => markUniversal(op, prefix, universalWrites)),
+      );
       ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations }));
     },
   });

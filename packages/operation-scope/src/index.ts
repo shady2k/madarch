@@ -88,9 +88,10 @@ const opActs = (prefix: string, op: string) => {
   if (prefix === "graph" && (op === "neighbors" || op === "batch_get" || op === "types")) return ["read"];
   return A[op]?.split(",");
 };
+const delegatedWrites = new Set(["graph.apply-evidence", "graph.write"]);
 const okOp = (acts: readonly string[] | undefined, t: string, descriptor: O.OperationDescriptor, r: CR): boolean => {
   // The batch operation delegates every write to this same scoped operation facade.
-  if (descriptor.name === "graph.apply-evidence") return r.actions.some((action) => action !== "read");
+  if (delegatedWrites.has(descriptor.name)) return r.actions.some((action) => action !== "read");
   const kind = descriptor.registeredEntityKind;
   return (
     acts !== undefined &&

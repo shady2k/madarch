@@ -12,7 +12,7 @@ import {
 } from "./graph-query.operation-schemas.ts";
 import { DEFAULT_SHOW_LIMIT, MAX_SHOW_LIMIT, readText, schemaFor, showNode } from "./inspect.ts";
 import { batchGet, neighborEdges, pathMatches, type BatchInput, type NeighborsInput } from "./navigation.ts";
-import { record, snapshotOf, summary, type Entry, type Snapshot } from "./snapshot.ts";
+import { findNode, record, snapshotOf, summary, type Entry, type Snapshot } from "./snapshot.ts";
 interface CursorStore {
   resolve(query: Query, scope: Scope): Query;
   save(page: Page, scope: Scope, signal: AbortSignal): Page;
@@ -158,6 +158,10 @@ interface ReadSource {
   access(context: OperationContext): Omit<Access, "snapshot">;
   observe(context: OperationContext): Promise<GraphObservation | undefined>;
   search(context: OperationContext, query: GraphSearch): Promise<GraphSearchPage | undefined>;
+  digestFragments?(
+    value: Readonly<Record<string, unknown>>,
+    fields: readonly string[],
+  ): Promise<readonly { field: string; id: string; digest: string }[]>;
 }
 function renderSearchPage(page: GraphSearchPage, input: SearchInput) {
   const snapshot = snapshotOf(page.items);
@@ -297,7 +301,7 @@ function readOp<T>(
   load: Load,
   { name, description, locales }: ReadMeta,
   inputSchema: OperationSpec["inputSchema"],
-  run: (access: Access, input: T) => object,
+  run: (access: Access, input: T) => object | Promise<object>,
   opts?: {
     parse?: (input: unknown) => T;
     validate?: (input: unknown) => boolean;
@@ -316,7 +320,10 @@ function readOp<T>(
     handler: async (input: unknown, context: OperationContext) => {
       const parsed = opts?.parse ? opts.parse(input) : (input as T);
       const access = await load(context, opts?.target?.(parsed));
-      return { ...run(access, parsed), ...(opts?.freshness !== false && { freshness: freshness(access.snapshot) }) };
+      return {
+        ...(await run(access, parsed)),
+        ...(opts?.freshness !== false && { freshness: freshness(access.snapshot) }),
+      };
     },
   });
 }
@@ -373,6 +380,22 @@ function neighborsOperation(load: Load, cursors: CursorStore) {
     { target: (input) => ({ ids: [input.id], depth: 1, direction: input.direction ?? "both" }) },
   );
 }
+function textOperation(load: Load, source?: ReadSource) {
+  return readOp(
+    load,
+    READS.text,
+    textSchema,
+    async ({ snapshot }, input) => {
+      const value = readText(snapshot, input);
+      if (value.status !== "found" || typeof value.field !== "string") return value;
+      const node = findNode(snapshot, input.id);
+      const fragments = node && (await source?.digestFragments?.(node.fields, [value.field]));
+      return fragments?.length ? { ...value, fragments } : value;
+    },
+    { parse: normalizeText, validate: validTextLines, target: (input) => ({ ids: [input.id] }) },
+  );
+}
+
 export function progressiveReads(load: Load, cursors: CursorStore, source?: ReadSource): OperationSpec[] {
   const schema = readOp(load, READS.schema, emptySchema, ({ snapshot }) => schemaFor(snapshot));
   return [
@@ -398,11 +421,7 @@ export function progressiveReads(load: Load, cursors: CursorStore, source?: Read
     readOp<ImpactInput>(load, READS.impact, impactSchema, (access, input) => impact(access, input, cursors), {
       freshness: false,
     }),
-    readOp(load, READS.text, textSchema, ({ snapshot }, input) => readText(snapshot, input), {
-      parse: normalizeText,
-      validate: validTextLines,
-      target: (input) => ({ ids: [input.id] }),
-    }),
+    textOperation(load, source),
   ];
 }
 

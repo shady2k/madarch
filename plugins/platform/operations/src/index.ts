@@ -142,11 +142,42 @@ function checks(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAccess, cal
     },
   };
 }
+function entityWriteResolver(ic: InvokeCtx, access: A.HostAccess, check: () => void) {
+  const { opt, state, scope } = ic;
+  return (type: string, action: O.EntityWriteAction): O.EntityWritePrimitive | undefined => {
+    check();
+    const entry = state.table.get(`${type}.${action}`);
+    if (!entry || !matchesWrite(entry, type, action)) return;
+    if (!access.permissions.includes(entry.permission)) return;
+    if (!permitsDelegatedWrite(entry, access, scope)) return;
+    if (opt.providerAvailability?.(access.workspaceId)(entry.descriptor.owner, entry.descriptor.name) === false) return;
+    return {
+      parse: entry.parse,
+      write: (input, context) => entry.handler(input, { ...context, inEntityWriteTransaction: true }),
+    };
+  };
+}
+function permitsDelegatedWrite(entry: R.CompiledOperation, access: A.HostAccess, scope?: ScopeCtx) {
+  return (
+    (!access.clientRights || S.clientOperation(entry, access.clientRights)) &&
+    (!scope || allowedRun(scope.binding.runPrincipal, entry))
+  );
+}
+function matchesWrite(entry: R.CompiledOperation, type: string, action: O.EntityWriteAction) {
+  return (
+    entry.universalWrite === action &&
+    entry.mode === "write" &&
+    entry.scope === "workspace" &&
+    entry.permission === `${type}.write` &&
+    entry.descriptor.entityType === type
+  );
+}
 function operationContext(
   ic: InvokeCtx,
   access: A.HostAccess,
   journal: JournalContext,
   { sig, check }: ReturnType<typeof checks>,
+  operation: string,
 ): O.OperationContext {
   const { opt, state, scope } = ic;
   const { eventId, audit } = journal;
@@ -162,6 +193,7 @@ function operationContext(
     eventId,
     invoke,
     can: (permission: string) => (check(), !ic.client && !scope && access.permissions.includes(permission)),
+    ...(operation === "graph.write" && { resolveEntityWrite: entityWriteResolver(ic, access, check) }),
     safeArgsFor: (name: string, value: unknown) => safeFor(state.table.get(name), value),
     describeWorkspaceReads: (ns?: readonly string[]) => (
       check(),
@@ -275,7 +307,7 @@ async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAcce
   try {
     check();
     parsed = await parseOperationInput(ic, e, input, sig, check);
-    const ctx = operationContext(ic, access, journal, control);
+    const ctx = operationContext(ic, access, journal, control, name);
     check();
     began = true;
     let raw: unknown;

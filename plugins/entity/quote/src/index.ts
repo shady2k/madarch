@@ -3,7 +3,7 @@ import type { Plugin } from "@madarch/plugin-api";
 import { quoteCreateInput } from "./quote.operation-schemas.ts";
 import { schema } from "./schema.ts";
 
-const base = defineEntity({ ...schema, batching: false });
+const base = defineEntity({ ...schema, batching: false, universalWrites: ["create"] });
 export const entityQuote = base.token;
 type QuoteOperation = NonNullable<typeof entityQuote.type>["operations"][number];
 function quoteOperations(op: QuoteOperation): QuoteOperation[] {

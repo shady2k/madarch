@@ -29,6 +29,15 @@ Arguments and result schemas outside discovery are defined by the stages impleme
 
 `fragmentDigest` is an opaque, server-issued precondition tied to the fragment as read. A client must pass it back unchanged to replace that fragment. The server compares it to the current fragment in the same atomic operation that applies the write; a missing or stale precondition does not modify state. On conflict, re-read the text and reconcile the proposed change before retrying. A matching digest is not authentication, authorization, or a substitute for matching the entity and fragment selectors.
 
+## Write pilot
+
+`madarch write --key <key> --writes '<JSON array>' [--dry-run] --json` and `madarch_write({key, writes, dryRun?})` use one server transaction. Each entry has `type`, `action`, and `input`. Use `create` or `update` for requirements; quotes are create-only. Statement creation and the corresponding relation links support grounding a requirement on a quote. The caller needs each participating type's write permission and its delegated action grant; reading a grounding source also requires its read grant.
+
+- `label` names an entity created or updated earlier in the batch. Supported ID and evidence fields can refer to it as `@local:<label>:<type>`. Use `binding: {target, field, id}` on a new proposed statement to derive its digest from a labeled entity write in the same batch. Include the corresponding `has-statement` link. This does not transfer an approval or promote a quote.
+- Updates require `input.expectedVersion`. When they change declared fragment fields, also pass `fragments`, the `{field, id, digest}` entries from `madarch cat <id> --field <field> --json` or `graph.text`. Read all fields you intend to replace. The server checks the version and digests inside the transaction.
+- A valid dry run rolls back graph data and the idempotency receipt and returns `dryRun: true, valid: true, written: false`. Retrying a committed key with the same input returns `replayed: true`; reusing it for different input is a conflict. After an unknown commit result, retry with the same key and batch.
+- Schema and permission problems from independent entries are collected before applying anything. A failed state-dependent write aborts the batch; its `problems` contain a code, path, reason, and next action. Failure does not promote a quote or write a partial batch.
+
 ## Compatibility and ownership
 
 `status`, `connect`, `connect-mcp`, and `mcp` remain lifecycle commands. The CLI may retain `ls`, `grep`, and `cat` as shortcuts into the same server operations; bare `ls` uses `types`. Generic `list` / `describe` / `invoke` are tooling for allowed operations, not another implementation of entity workflows.
