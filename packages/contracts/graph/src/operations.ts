@@ -210,6 +210,63 @@ export interface CountsInput {
 const counts = z.record(z.string(), z.int().nonnegative());
 export const graphCountsResult = z.union([counts, z.object({ revision: z.string(), counts })]);
 
+export const EVENT_LIST_CATEGORIES = ["changes", "runs", "errors", "technical", "all"] as const;
+export const EVENT_LIST_OUTCOMES = ["success", "error", "in-progress"] as const;
+export const EVENT_LIST_LIMIT = 200;
+export const EVENT_SEARCH_LIMIT = 200;
+export const EVENT_LIST_CURSOR = /^[0-9]{1,19}$/;
+export const EVENT_LIST_SNAPSHOT = /^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$/;
+const eventDate = z.iso.datetime({ offset: true }).refine((value) => Number.isFinite(Date.parse(value)));
+export const eventsListInput = z
+  .strictObject({
+    id: readId.optional(),
+    technical: z.boolean().optional(),
+    category: z.enum(EVENT_LIST_CATEGORIES).optional(),
+    outcome: z.enum(EVENT_LIST_OUTCOMES).optional(),
+    actor: readId.optional(),
+    runId: readId.optional(),
+    via: readId.optional(),
+    until: eventDate.optional(),
+    topic: readId.optional(),
+    entityType: readId.optional(),
+    entityId: readId.optional(),
+    search: z
+      .string()
+      .refine((value) => Array.from(value).length <= EVENT_SEARCH_LIMIT)
+      .optional(),
+    since: eventDate.optional(),
+    cursor: z
+      .string()
+      .refine((value) => EVENT_LIST_CURSOR.test(value) && BigInt(value) <= 9223372036854775807n)
+      .optional(),
+    afterSnapshot: z.string().regex(EVENT_LIST_SNAPSHOT).optional(),
+    limit: z.int().min(1).max(EVENT_LIST_LIMIT).optional(),
+  })
+  .refine(({ since, until }) => !since || !until || Date.parse(since) <= Date.parse(until), { path: ["until"] });
+export type EventsListInput = z.infer<typeof eventsListInput>;
+export const eventsListResult = z
+  .object({
+    items: z
+      .object({
+        id: readId,
+        topic: readId,
+        progress: z
+          .object({ runId: z.string(), processed: z.number(), total: z.number() })
+          .catchall(graphValue.optional())
+          .optional(),
+      })
+      .catchall(graphValue.optional())
+      .array(),
+    cursor: z.string().optional(),
+    snapshot: z.string().optional(),
+    total: z.int().nonnegative().optional(),
+  })
+  .catchall(graphValue.optional());
+export type EventsListResult = z.infer<typeof eventsListResult>;
+export const eventsListOperation = defineOperation<EventsListInput, EventsListResult>("events.list", (raw) =>
+  eventsListResult.parse(raw),
+);
+
 export const graphOperation = Object.freeze({
   schema: defineOperation<Record<string, never>, GraphObservation>("graph.schema", (raw) =>
     graphObservation.parse(raw),

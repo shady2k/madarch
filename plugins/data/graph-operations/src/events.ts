@@ -1,3 +1,9 @@
+import {
+  eventsListInput,
+  eventsListOperation,
+  eventsListResult,
+  type EventsListInput,
+} from "@madarch/contract-graph/operations";
 import { snapshotOf } from "@madarch/graph-query";
 import { DEFAULT_TRACE_SPAN_LIMIT, TraceBuffer } from "./trace-buffer.ts";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
@@ -10,25 +16,7 @@ import {
 } from "@madarch/contract-operations";
 import { z } from "zod";
 import { eventsCatalogSchema, eventsListSchema, eventsTraceSchema } from "./graph-operations.operation-schemas.ts";
-const isoOffset = z.iso.datetime({ offset: true });
-const okCur = (v: string) => /^\d{1,19}$/.test(v) && BigInt(v) <= 9223372036854775807n;
-const okSnapshot = (v: string) => /^\d+:\d+:(?:\d+(?:,\d+)*)?$/.test(v);
-const okSince = (v: string) => isoOffset.safeParse(v).success && Number.isFinite(Date.parse(v));
 type Load = NonNullable<Graph["listEvents"]>;
-type EventsListInput = Parameters<Load>[1] & { technical?: boolean };
-function validPeriod(since?: string, until?: string): boolean {
-  if (since !== undefined && !okSince(since)) return false;
-  if (until !== undefined && !okSince(until)) return false;
-  return !since || !until || Date.parse(since) <= Date.parse(until);
-}
-function validateEventsList(raw: unknown): boolean {
-  const { since, until, cursor, afterSnapshot } = raw as EventsListInput;
-  return (
-    validPeriod(since, until) &&
-    (cursor === undefined || okCur(cursor)) &&
-    (afterSnapshot === undefined || okSnapshot(afterSnapshot))
-  );
-}
 function inWorkspace(scope: Scope) {
   if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Forbidden");
   return scope;
@@ -95,11 +83,10 @@ function withLabels<T>(event: T, names: Record<string, string> | undefined) {
   return names && Object.keys(names).length ? { ...event, labels: names } : event;
 }
 function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, life: AbortSignal) {
-  return async (raw: unknown, context: OperationContext) => {
+  return async ({ technical, ...query }: EventsListInput, context: OperationContext) => {
     const sig = AbortSignal.any([life, context.signal]);
     sig.throwIfAborted();
     const sc = inWorkspace(resolve(context));
-    const { technical, ...query } = raw as EventsListInput;
     const load = backend.listEvents?.bind(backend);
     if (!load) return { items: [] };
     const page = await load(sc, { category: query.id ? "all" : "changes", ...query }, sig);
@@ -109,7 +96,7 @@ function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, l
       Promise.all(page.items.map((event) => projectEvent(event, visible, detail))),
       eventLabels(backend, sc, page, context, sig),
     ]);
-    return { ...page, items: items.map((event, index) => withLabels(event, labels[index])) };
+    return eventsListResult.parse({ ...page, items: items.map((event, index) => withLabels(event, labels[index])) });
   };
 }
 type Group = { readonly owner: string; readonly operations: readonly OperationSpec[] };
@@ -122,7 +109,6 @@ const eventsManifest = (optional: Plugin["manifest"]["requires"]): Plugin["manif
   provides: [],
 });
 const EVENTS_META = {
-  name: "events.list",
   description: "List workspace events",
   permission: "graph.read",
   locales: { en: { title: "List events" }, ru: { title: "Список событий" } },
@@ -141,15 +127,16 @@ const EVENTS_CATALOG_META = {
   locales: { en: { title: "Event catalog" }, ru: { title: "Каталог событий" } },
 };
 function makeEventsOp(
-  handler: OperationSpec["handler"],
+  handler: ReturnType<typeof eventHandler>,
   trace: OperationSpec,
   catalog?: () => readonly EventCatalogItem[],
 ) {
-  const op = Object.freeze({
+  const op = eventsListOperation.implement({
     ...EVENTS_META,
     mode: "read" as const,
     inputSchema: eventsListSchema,
-    validate: validateEventsList,
+    validate: (raw) => eventsListInput.safeParse(raw).success,
+    parseInput: (raw) => eventsListInput.parse(raw),
     handler,
   });
   const ops: OperationSpec[] = [op, trace];
@@ -165,6 +152,8 @@ function makeEventsOp(
   }
   return Object.freeze({ owner: "events-operations", prefix: "events", operations: Object.freeze(ops) });
 }
+const receiptTraceIds = z.object({ spanId: z.string(), traceId: z.string() });
+
 function readReceiptTrace(
   traces: TraceBuffer,
   receipt: EventPage["items"][number] | undefined,
@@ -172,9 +161,8 @@ function readReceiptTrace(
 ) {
   const empty = { spans: [], complete: false };
   if (!receipt || receipt.workspaceId !== workspace || receipt.topic !== "operation.receipt") return empty;
-  const payload = receipt.payload as Record<string, unknown> | undefined;
-  if (typeof payload?.spanId !== "string" || typeof payload.traceId !== "string") return empty;
-  return traces.read(payload.spanId, payload.traceId);
+  const payload = receiptTraceIds.safeParse(receipt.payload);
+  return payload.success ? traces.read(payload.data.spanId, payload.data.traceId) : empty;
 }
 function observeTraces(ctx: PluginContext) {
   const configured = Number(process.env.MADARCH_EVENT_TRACE_SPANS);
