@@ -12,7 +12,10 @@ import { operations, operationRegistry, scopedOperations } from "../../packages/
 import { queue, type Delivery, type JsonValue } from "../../packages/contracts/queue/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { createAutomationRunOperations } from "../../plugins/platform/automation-operations/src/index.ts";
+import {
+  cancelAutomationRun,
+  createAutomationRunOperations,
+} from "../../plugins/platform/automation-operations/src/index.ts";
 import { createQueuedAutomation } from "../../plugins/platform/automation/src/index.ts";
 import { createOperations } from "../../plugins/platform/operations/src/index.ts";
 import { createPgBossQueue } from "../../plugins/queue/pg-boss/src/index.ts";
@@ -111,6 +114,11 @@ async function verifyDefaults(kernel: ReturnType<typeof createKernel>, rule: Aut
   const saved = await kernel.use(automationStore, (store) => store.getRule(rule.workspaceId, rule.ruleId, signal));
   assert.deepEqual(saved?.input, { source: "saved-default" });
 }
+async function cancelRun(kernel: ReturnType<typeof createKernel>, run: AutomationRun) {
+  const result = await kernel.use(operations, (ops) => cancelAutomationRun.call(ops, { id: run.runId }));
+  assert.deepEqual(result, { outcome: "committed", value: { id: run.runId } });
+}
+
 void test(
   "PostgreSQL queue dispatches a persisted automation run and records cancellation",
   { timeout: 15000 },
@@ -143,7 +151,7 @@ void test(
       await kernel.use(automationRuntime, async (runtime) => {
         assert.equal(await runtime.cancel(rule.workspaceId, run.runId, "bob", signal), false);
       });
-      await client.use(operations, (ops) => ops.invoke("automation.run.cancel", { id: run.runId }));
+      await cancelRun(client, run);
       await kernel.use(automationStore, async (store) => {
         await verifyCancelled(store, rule.workspaceId, run.runId);
         assert.equal((await store.listProgress(rule.workspaceId, run.runId, signal)).length, 1);

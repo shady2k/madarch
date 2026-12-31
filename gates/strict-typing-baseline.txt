@@ -4568,7 +4568,6 @@ tests/pg/automation-run-details-sse-browser.test.ts	strict-typing/unknown	3bcf50
 tests/pg/automation-run-details-sse-browser.test.ts	strict-typing/unknown	572c2b1b1d5dc7dcee6ba84b
 tests/pg/automation-run-details-sse-browser.test.ts	strict-typing/unknown	e5ae65b13e51ed963cbb49b6
 tests/pg/automation-runtime-postgres.test.ts	strict-typing/string-invoke	1943b95e50b501da601d03b2
-tests/pg/automation-runtime-postgres.test.ts	strict-typing/string-invoke	75eb928ce70014acc95d0541
 tests/pg/automation-workflow-browser.test.ts	strict-typing/string-invoke	4634998df76eb1d69cb2e53b
 tests/pg/automation-workflow-browser.test.ts	strict-typing/string-invoke	a3580fb1fc19d0cb59ec408f
 tests/pg/automation-workflow-browser.test.ts	strict-typing/string-invoke	c9ed09db68d1ddfec4eea704
