@@ -240,46 +240,88 @@ for (const adapter of ["cli", "mcp"] as const) {
   );
 }
 
-async function seedGroundedEndpoints(app: App): Promise<{ frId: string; quoteId: string }> {
-  const detail = (await execCli(app, ["types", "requirement", "--json"])).json as TypeDetail;
-  assert.ok(detail.writeExample);
-  const created = await execCli(app, [
-    "write",
-    "--key",
-    detail.writeExample.key,
-    "--writes",
-    JSON.stringify(detail.writeExample.writes),
-    "--json",
-  ]);
-  assert.equal(created.exitCode, 0, created.stdout || created.stderr);
-  const found = (await execCli(app, ["search", "--type", "requirement", "--json"])).json as { items: { id: string }[] };
-  const quotes = (await execCli(app, ["search", "--type", "quote", "--json"])).json as { items: { id: string }[] };
-  const frId = found.items[0]?.id;
-  const quoteId = quotes.items[0]?.id;
-  assert.ok(frId && quoteId);
-  return { frId, quoteId };
+const IMPACT_EVIDENCE = {
+  path: "tests/pg/cli-mcp-agent-eval.test.ts",
+  source: "tests/pg/cli-mcp-agent-eval.test.ts",
+  commitSha: "d8bcbd48bfee58ef40271a9bbe1e852e9ac85e7f",
+  verifiedAt: "2026-01-01T00:00:00.000Z",
+};
+
+function contractTestGraphChanges() {
+  const evidence = IMPACT_EVIDENCE;
+  const nodes = [
+    { id: "contract.write", entityType: "contract", title: "Write contract", evidence },
+    { id: "impl.graph-ops", entityType: "requirement", title: "Graph operations", evidence },
+    { id: "test.write-eval", entityType: "file", title: "Write eval test", evidence },
+  ];
+  const edges = [
+    {
+      id: "e-impl",
+      fromId: "contract.write",
+      toId: "impl.graph-ops",
+      relationType: "implemented-by",
+      active: true,
+      evidence,
+    },
+    {
+      id: "e-verify",
+      fromId: "impl.graph-ops",
+      toId: "test.write-eval",
+      relationType: "verified-by",
+      active: true,
+      evidence,
+    },
+  ];
+  return [
+    ...nodes.map((value) => ({
+      kind: "support",
+      value: { id: `n:${value.id}`, fact: { kind: "node", value }, validFrom: "2026-01-01T00:00:00Z" },
+    })),
+    ...edges.map((value) => ({
+      kind: "support",
+      value: { id: `e:${value.id}`, fact: { kind: "edge", value }, validFrom: "2026-01-01T00:00:00Z" },
+    })),
+  ];
 }
 
-void test("eval(pg): impact returns explaining path through both compiled CLI and MCP", { timeout: 60_000 }, () =>
-  withApp(async (app) => {
-    const post = await setupWorkspace(app);
-    await pairClient(app, post, "cli", PARTICIPANT_TYPES, ["read", "create"]);
-    await pairClient(app, post, "mcp", PARTICIPANT_TYPES, ["read", "create"]);
-    const { frId, quoteId } = await seedGroundedEndpoints(app);
-    const cliRes = await execCli(app, ["impact", frId, "--to", quoteId, "--json"]);
-    assert.equal(cliRes.exitCode, 0, cliRes.stdout || cliRes.stderr);
-    const cliImpact = cliRes.json as ImpactResult;
-    const hit = cliImpact.items[0];
-    assert.ok(hit && hit.id === quoteId && hit.depth === 2);
-    assert.equal(hit.path[0]?.relation, "has-statement");
-    assert.equal(hit.path[1]?.relation, "grounded-in");
-    await withMcpCaller(app, { count: 0 }, async (call) => {
-      assert.deepEqual(await call("impact", { id: frId, to: quoteId }, []), cliImpact);
-    });
-    const shallow = await execCli(app, ["impact", frId, "--to", quoteId, "--depth", "1", "--json"]);
-    assert.equal(shallow.exitCode, 0);
-    assert.deepEqual((shallow.json as ImpactResult).items, []);
-  }),
+void test(
+  "eval(pg): impact returns explaining path from contract through implementation to test on CLI and MCP",
+  { timeout: 60_000 },
+  () =>
+    withApp(async (app) => {
+      const post = await setupWorkspace(app);
+      const applied = await post("/api/operations/invoke?name=graph.apply", {
+        requestId: "eval-contract-impact",
+        changes: contractTestGraphChanges(),
+      });
+      assert.equal(applied.status, 200);
+      assert.deepEqual(await applied.json(), { value: { outcome: "committed" } });
+      await pairClient(app, post, "cli", undefined, ["read"]);
+      await pairClient(app, post, "mcp", undefined, ["read"]);
+      const cliRes = await execCli(app, ["impact", "contract.write", "--to", "test.write-eval", "--json"]);
+      assert.equal(cliRes.exitCode, 0, cliRes.stdout || cliRes.stderr);
+      const cliImpact = cliRes.json as ImpactResult;
+      const hit = cliImpact.items[0];
+      assert.ok(hit && hit.id === "test.write-eval" && hit.depth === 2);
+      assert.deepEqual(hit.path, [
+        { from: "contract.write", relation: "implemented-by", to: "impl.graph-ops", reversed: false },
+        { from: "impl.graph-ops", relation: "verified-by", to: "test.write-eval", reversed: false },
+      ]);
+      await withMcpCaller(app, { count: 0 }, async (call) => {
+        assert.deepEqual(await call("impact", { id: "contract.write", to: "test.write-eval" }, []), cliImpact);
+      });
+      const shallow = await execCli(app, [
+        "impact",
+        "contract.write",
+        "--to",
+        "test.write-eval",
+        "--depth",
+        "1",
+        "--json",
+      ]);
+      assert.equal(shallow.exitCode, 0);
+      assert.deepEqual((shallow.json as ImpactResult).items, []);
+    }),
 );
 
 void test(
@@ -313,6 +355,9 @@ void test("eval(pg): working token transitions to stale check_grant and real rev
     const before = await execCli(app, ["types", "quote", "--json"]);
     assert.equal(before.exitCode, 0);
     assert.equal((before.json as TypeDetail).type, "quote");
+    await withMcpCaller(app, { count: 0 }, async (call) => {
+      assert.equal(((await call("types", { type: "quote" }, [])) as TypeDetail).type, "quote");
+    });
     await updateTokenScope(cliToken.actorId, ["doc.requirement"], ["read"]);
     await updateTokenScope(mcpToken.actorId, ["doc.requirement"], ["read"]);
     const expected = {
@@ -333,6 +378,7 @@ void test("eval(pg): working token transitions to stale check_grant and real rev
     assert.notEqual(revokedCli.exitCode, 0);
     assert.match(revokedCli.stdout + revokedCli.stderr, /madarch connect/);
     // Production handleMcpRequest rejects revoked tokens with HTTP 401.
+    // Note: positive control on direct POST /mcp is blocked by a separate runtime bug (mcp-route.ts:69).
     assert.equal(await mcpHttpStatus(app.origin, mcpToken.token, "tools/list"), 401);
   }),
 );
