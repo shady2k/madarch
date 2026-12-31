@@ -170,6 +170,8 @@ const summaryOp = (rt: EntityRuntime): OperationSpec => ({
 function createOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "adr.create",
+    entityType: "adr",
+    universalWrite: "create",
     description: "Create adr",
     locales: { en: { title: "Create ADR" }, ru: { title: "Создание ADR" } },
     permission: "adr.write",
@@ -205,6 +207,8 @@ function createOp(rt: EntityRuntime): OperationSpec {
 function updateOp(rt: EntityRuntime): OperationSpec {
   return {
     name: "adr.update",
+    entityType: "adr",
+    universalWrite: "update",
     description: "Update adr",
     locales: { en: { title: "Update ADR" }, ru: { title: "Изменение ADR" } },
     permission: "adr.write",

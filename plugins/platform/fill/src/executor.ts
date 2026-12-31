@@ -377,9 +377,10 @@ async function planRows(s: RunState, rows: Pending[], planned: Planned[]) {
   for (const row of rows) {
     const [type, ...suffix] = row.op.split(".");
     if (!type) throw new Error("Missing entity write type");
-    const action = row.label
-      ? await planEntity(s, type, row, row.label)
-      : { type, action: suffix.join("."), input: row.body };
+    const action =
+      row.ref !== undefined
+        ? await planEntity(s, type, row, row.label ?? `entity-${String(planned.length)}`)
+        : { type, action: suffix.join("."), input: row.body };
     planned.push({ action, row });
     if (!row.label) continue;
     const ref = `@local:${row.label}:${type}`;
@@ -416,23 +417,23 @@ export async function commitPlans(s: RunState, t: WriteTracker, planned: Planned
 // graph.write accepts at most 100 entries. Keep deterministic progress and
 // cancellation boundaries while sharing the same scoped writer as AI fill.
 const GRAPH_WRITE_LIMIT = 100;
-async function flushGraphRelations(s: RunState, t: WriteTracker, rows: Pending[], progress: Progress) {
+async function flushGraphRows(s: RunState, t: WriteTracker, rows: Pending[], progress: Progress) {
   for (let offset = 0; offset < rows.length; offset += GRAPH_WRITE_LIMIT) {
     if (s.signal.aborted || t.stopped) return;
     const chunk = rows.slice(offset, offset + GRAPH_WRITE_LIMIT);
     const planned: Planned[] = [];
     await planRows(s, chunk, planned);
-    const key = `${t.reqPrefix}:relations:${String(t.seq++)}`;
+    const key = `${t.reqPrefix}:writes:${String(t.seq++)}`;
     await commitPlans(s, t, planned, key);
     progress.processed += chunk.length;
   }
 }
-const usesGraphRelations = (s: RunState, t: WriteTracker, rows: Pending[]) =>
-  !requiresAiProducer(t.producer) && s.catalog.names.has("graph.write") && rows.every((row) => !row.ref);
+const usesGraphWrite = (s: RunState, t: WriteTracker) =>
+  !requiresAiProducer(t.producer) && s.catalog.names.has("graph.write");
 async function flush(s: RunState, t: WriteTracker, rows: Pending[], progress: Progress) {
   if (s.planned) return planRows(s, rows, s.planned);
-  if (usesGraphRelations(s, t, rows)) {
-    return flushGraphRelations(s, t, rows, progress);
+  if (usesGraphWrite(s, t)) {
+    return flushGraphRows(s, t, rows, progress);
   }
   const statementLinks: Pending[] = [];
   for (const [op, group] of groupByOp(rows)) await flushGroup(s, t, op, group, progress, statementLinks);
