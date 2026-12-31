@@ -1,6 +1,8 @@
+import type { GraphObservation } from "./graph-observation.ts";
 import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 export { eventRelation, isRelation } from "./event-relation.ts";
+export { graphObservation, type GraphObservation } from "./graph-observation.ts";
 export { GRAPH_EVENTS } from "./events.ts";
 export { decodeGraphReadRow, type GraphRow, type GraphValue } from "./graph-values.ts";
 
@@ -84,16 +86,6 @@ export interface NodeListQuery {
 export interface NodeListPage {
   readonly items: readonly unknown[];
   readonly total: number;
-}
-export interface GraphObservation {
-  readonly types: readonly {
-    readonly type: unknown;
-    readonly count: number;
-    readonly fields: readonly string[];
-    readonly kinds: readonly unknown[];
-  }[];
-  readonly relations: readonly unknown[];
-  readonly freshness: { readonly verifiedAt: string | null; readonly commitSha: string | null };
 }
 export interface GraphSearch {
   readonly query?: string;

@@ -650,7 +650,7 @@ void test("graph.schema paginates across GRAPH_DEFAULT_LIMIT and GRAPH_MAX_LIMIT
         },
       }));
       assert.deepEqual(await ops.invoke("graph.apply", { requestId: "seed-many", changes }), { outcome: "committed" });
-      const schema = (await ops.invoke("graph.schema", {})) as { types: { type: string; count: number }[] };
+      const schema = await graphOperationsClient(ops).schema();
       assert.deepEqual(
         schema.types.map(({ type, count }) => ({ type, count })),
         [{ type: "adr", count: total }],
@@ -684,7 +684,7 @@ void test("graph.schema and default graph.show do not request a full storage sna
   try {
     await kernel.use(operations, async (ops) => {
       await ops.invoke("graph.apply", { requestId: "seed-target", changes: adrNineSeed });
-      assert.deepEqual(await ops.invoke("graph.schema", {}), observation);
+      assert.deepEqual(await graphOperationsClient(ops).schema(), observation);
       assert.equal((await graphOperationsClient(ops).show({ id: "adr-0009" })).status, "found");
       assert.deepEqual(endpoints, ["adr-0009"]);
     });

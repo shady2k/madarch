@@ -1,6 +1,7 @@
 import { defineOperation, type Operations } from "@madarch/contract-operations";
 import { z } from "zod";
 import type { NodeListRelation, NodeListSort } from "./index.ts";
+import { graphObservation, type GraphObservation } from "./graph-observation.ts";
 import { results } from "./operation-results.ts";
 
 type Scalar = string | number | boolean | null;
@@ -109,6 +110,9 @@ const counts = z.record(z.string(), z.int().nonnegative());
 const countsOutput = z.union([counts, z.object({ revision: z.string(), counts })]);
 
 export const graphOperation = Object.freeze({
+  schema: defineOperation<Record<string, never>, GraphObservation>("graph.schema", (raw) =>
+    graphObservation.parse(raw),
+  ),
   counts: defineOperation<CountsInput, z.infer<typeof countsOutput>>("graph.counts", (raw) => countsOutput.parse(raw)),
   types: defineOperation<TypesInput, z.infer<typeof results.types>>("graph.types", (raw) => results.types.parse(raw)),
   search: defineOperation<SearchInput, z.infer<typeof results.search>>("graph.search", (raw) =>
@@ -128,6 +132,7 @@ export const graphOperation = Object.freeze({
 /** Bind to the caller's existing scoped operations capability; do not grant new permissions. */
 export function graphOperationsClient(operations: Pick<Operations, "invoke">) {
   return Object.freeze({
+    schema: (signal?: AbortSignal) => graphOperation.schema.call(operations, {}, signal),
     types: (input: TypesInput = {}, signal?: AbortSignal) => graphOperation.types.call(operations, input, signal),
     search: (input: SearchInput = {}, signal?: AbortSignal) => graphOperation.search.call(operations, input, signal),
     show: (input: ShowInput, signal?: AbortSignal) => graphOperation.show.call(operations, input, signal),

@@ -57,7 +57,7 @@ const define = (
 ): ReadMeta => Object.freeze({ name, description, locales, parameters });
 const READS = Object.freeze({
   schema: define(
-    "graph.schema",
+    graphOperation.schema.name,
     "List observed graph types and relations, not the creation schema; use <type>.schema for creation fields.",
     { en: { title: "Graph schema" }, ru: { title: "Схема графа" } },
     emptySchema,

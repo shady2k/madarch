@@ -1,6 +1,6 @@
 import {
   graphStorage,
-  type GraphObservation,
+  graphObservation,
   type GraphStorage,
   type GraphTransaction,
   type Justification,
@@ -262,16 +262,15 @@ function progressiveQueries(svc: Storage): Pick<GraphStorage, "observe" | "searc
         new Date().toISOString(),
         permittedTypes(allowed),
       ]);
-      if (!row || !Array.isArray(row.types) || !Array.isArray(row.relations))
-        throw new Error("Invalid graph observation");
-      return {
-        types: row.types as GraphObservation["types"],
+      if (!row) throw new Error("Invalid graph observation");
+      return graphObservation.parse({
+        types: row.types,
         relations: row.relations,
         freshness: {
           verifiedAt: typeof row.verified_at === "string" ? row.verified_at : null,
           commitSha: typeof row.commit_sha === "string" ? row.commit_sha : null,
         },
-      };
+      });
     },
     search: async ({ graphId }, input, signal) => {
       const rows = await query(svc, signal, SQL.SEARCH_GRAPH, searchParams(graphId, input));
