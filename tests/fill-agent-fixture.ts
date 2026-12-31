@@ -1,3 +1,4 @@
+import { resolveScope as resolveGraphScope, runDeterministic } from "../apps/madarch/src/graph-wiring.ts";
 import {
   aiFor,
   aiProvider,
@@ -232,7 +233,7 @@ const fillPlugins = (
     readTools: progressiveReadToolSchemas(),
     now: NOW,
     ...(lang ? { resolveContentLanguage: lang } : {}),
-    ...(ground ? { ground } : {}),
+    ...(ground ? { ground, runDeterministic } : {}),
   }),
 ];
 const wrapSvc = (p: string, pl: Plugin, fn?: (plugin: Plugin) => Plugin) => (p === "service" && fn ? fn(pl) : pl);
@@ -246,8 +247,9 @@ export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
     makeHost({ ...(opts?.permissions ? { permissions: opts.permissions } : {}), hasGround: Boolean(opts?.ground) }),
   ];
   const ws = makeWs(settings.workspaceStateFile);
+  const resolveScope = settings.ground ? resolveGraphScope : scopeOf;
   const gOps = createGraphOperations({
-    resolveScope: scopeOf,
+    resolveScope,
     onAccessChange: () => () => {},
     ...(settings.ground ? { atomicWrites: true } : {}),
   });
@@ -260,8 +262,8 @@ export function makeKWithHost(runFn: MockRunFn, opts?: KOpts) {
     ...stP,
   ];
   const entityPlugins = [
-    ...act.map(([p, , cr]) => wrapSvc(p, cr({ resolveScope: scopeOf, now: NOW }), settings.wrapService)),
-    ...(settings.ground ? [createEntityStatement({ resolveScope: scopeOf, now: NOW })] : []),
+    ...act.map(([p, , cr]) => wrapSvc(p, cr({ resolveScope, now: NOW }), settings.wrapService)),
+    ...(settings.ground ? [createEntityStatement({ resolveScope, now: NOW })] : []),
   ];
   const kernel = createKernel({
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
