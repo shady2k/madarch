@@ -45,7 +45,7 @@ export function listOp<Item extends object>(
   description: string,
   locales: O.OperationLocales,
   run: (ctx: O.OperationContext) => Promise<{ items: readonly Item[] }>,
-) {
+): AutomationOperation<{ items: readonly Item[] }> {
   return operation(name, description, locales, "read", emptySchema, parseEmpty, (_, ctx) => run(ctx), {
     optionalInput: true,
   });
