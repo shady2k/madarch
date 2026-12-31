@@ -1,3 +1,4 @@
+import { graphOperationsClient } from "../packages/contracts/graph/src/operations.ts";
 import { buildRunAuthority } from "../apps/madarch/src/automation.ts";
 import { prepareProposedStatement } from "../plugins/entity/statement/src/intake.ts";
 import { test } from "node:test";
@@ -447,6 +448,15 @@ const adrNineSeed = [
   },
 ];
 
+async function checkTypedAdr(ops: Operations) {
+  const client = graphOperationsClient(ops);
+  assert.equal((await client.search({ type: "adr" })).items[0]?.id, "adr-0009");
+  assert.equal((await client.show({ id: "ADR-0009" })).status, "found");
+  const text = await client.text({ id: "ADR-0009" });
+  assert.equal(text.status, "found");
+  assert.equal(text.text, "Storage decision");
+}
+
 void test("graph.search returns identifier as key and graph.show/text resolve it (adr)", async () => {
   const kernel = makeStack(hostFixture());
   await kernel.start();
@@ -455,6 +465,7 @@ void test("graph.search returns identifier as key and graph.show/text resolve it
       assert.deepEqual(await ops.invoke("graph.apply", { requestId: "seed-adr-9", changes: adrNineSeed }), {
         outcome: "committed",
       });
+      await checkTypedAdr(ops);
       const res = (await ops.invoke("graph.search", { type: "adr" })) as {
         items: Array<{ id: string; key: string | null }>;
       };
@@ -749,6 +760,17 @@ void test("impact traverses visible dependencies and pages a consistent revision
         });
       };
       await seedImpact(seed);
+      const client = graphOperationsClient(ops);
+      const neighbors = await client.neighbors({ id: "a", direction: "out", evidence: true });
+      assert.equal(neighbors.status, "found");
+      assert.deepEqual(
+        neighbors.items.map(({ toId }) => toId),
+        ["b"],
+      );
+      assert.deepEqual(
+        (await client.impact({ id: "a", to: "c" })).items.map(({ id }) => id),
+        ["c"],
+      );
       await checkImpactTraversal(ops);
       await checkImpactPages(ops, seed);
     });
@@ -779,13 +801,13 @@ async function checkImpactSize(ops: Operations, seed: SeedImpact) {
 const text = "Keep a receipt";
 const create = {
   type: "requirement",
-  action: "create",
+  action: "create" as const,
   label: "card",
   input: { identifier: "FR-001", statement: text, status: "draft", evidence: "@local:proof:statement" },
 };
 const quote = {
   type: "quote",
-  action: "create",
+  action: "create" as const,
   label: "quote",
   input: { text: "I saw it", author: "Reporter", context: "Interview" },
 };
@@ -806,7 +828,7 @@ const [proof, groundSource] = grounding.writes;
 const ground = { ...groundSource, input: { ...groundSource.input, evidence: "quote" } };
 const link = {
   type: "requirement",
-  action: "relation.link",
+  action: "relation.link" as const,
   input: {
     fromId: "@local:card:requirement",
     toId: "@local:proof:statement",
@@ -840,6 +862,7 @@ async function assertPilotPreview(cli: Operations, mcp: Operations, limited: Ope
   );
   assert.equal(cliResult.exitCode, 0);
   const preview = cliResult.output;
+  assert.deepEqual(await graphOperationsClient(cli).write({ ...batch, dryRun: true }, signal), preview);
   assert.deepEqual(preview, { outcome: "rolled_back", written: false, dryRun: true, valid: true });
   assert.deepEqual(preview, await invokeTool(mcp, "madarch_write", { ...batch, dryRun: true }, signal));
   assert.deepEqual(await rows(ops), []);
@@ -976,6 +999,16 @@ async function assertRepeatUpdate(cli: Operations, ops: Operations) {
   assert.deepEqual(result.results, [{ action: "update", id, version: 3, status: "updated" }]);
   await assertConfirmationVersion(ops, 3, false);
 }
+async function checkTypedTypeAndCollection(ops: Operations) {
+  const client = graphOperationsClient(ops);
+  const listed = await client.types();
+  assert.ok("types" in listed);
+  const collection = listed.types.find((entry) => entry.collection);
+  assert.ok(collection);
+  assert.ok("schema" in (await client.types({ type: collection.type })));
+  assert.deepEqual(await client.search({ type: collection.type, offset: 0 }), { items: [], total: 0 });
+}
+
 void test("universal write previews, rolls back, replays and enforces each type grant", async () => {
   const host = hostFixture();
   const audit: OperationReceipt[] = [];
@@ -997,6 +1030,7 @@ void test("universal write previews, rolls back, replays and enforces each type 
       const mcp = ops.forClient?.(grant(["doc.requirement", "doc.quote", "doc.statement"], "mcp"));
       const limited = ops.forClient?.(grant(["doc.requirement"], "cli"));
       assert.ok(cli && mcp && limited);
+      await checkTypedTypeAndCollection(cli);
       await assertPilotPreview(cli, mcp, limited, ops);
       await assertUnboundStatementRejected(cli, ops);
       await assertUnresolvedReference(cli, ops);

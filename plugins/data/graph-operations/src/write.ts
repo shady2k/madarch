@@ -1,3 +1,4 @@
+import { graphOperation } from "@madarch/contract-graph/operations";
 import { createHash } from "node:crypto";
 import type { ApplyOutcome, Graph, GraphWriteResult, Scope } from "@madarch/contract-graph";
 import {
@@ -487,7 +488,7 @@ export function writeOperation(
   referenceFields?: (type: string) => readonly string[],
 ): OperationSpec {
   return {
-    name: "graph.write",
+    name: graphOperation.write.name,
     description: "Validate and atomically apply a batch of registered entity writes",
     permission: "graph.write",
     mode: "write",

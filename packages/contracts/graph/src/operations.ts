@@ -1,0 +1,109 @@
+import { defineOperation, type Operations } from "@madarch/contract-operations";
+import { z } from "zod";
+import type { NodeListRelation, NodeListSort } from "./index.ts";
+import { results } from "./operation-results.ts";
+
+type Scalar = string | number | boolean | null;
+type Direction = "in" | "out" | "both";
+export type TypesInput =
+  | { readonly type?: string; readonly query?: never }
+  | { readonly query?: string; readonly type?: never };
+type SearchFilter =
+  | { readonly op: "and" | "or"; readonly items: readonly SearchFilter[] }
+  | {
+      readonly op: "eq" | "neq" | "in" | "contains" | "is-empty" | "not-empty";
+      readonly field: string;
+      readonly value?: Scalar | readonly Scalar[];
+    };
+export interface SearchInput {
+  readonly query?: string;
+  readonly type?: string;
+  readonly path?: string;
+  readonly fields?: Readonly<Record<string, Scalar>>;
+  readonly limit?: number;
+  readonly cursor?: string;
+  readonly offset?: number;
+  readonly sort?: NodeListSort;
+  readonly relations?: readonly NodeListRelation[];
+  readonly filter?: SearchFilter;
+}
+export interface ShowInput {
+  readonly id: string;
+  readonly include?: readonly ("fields" | "edges" | "backlinks" | "evidence")[];
+  readonly direction?: Direction;
+  readonly depth?: number;
+  readonly limit?: number;
+}
+export interface TextInput {
+  readonly id: string;
+  readonly field?: string;
+  readonly lineStart?: number;
+  readonly lineEnd?: number;
+  readonly columnStart?: number;
+}
+export interface NeighborsInput {
+  readonly id: string;
+  readonly direction?: Direction;
+  readonly relationTypes?: readonly string[];
+  readonly nodeTypes?: readonly string[];
+  readonly limit?: number;
+  readonly cursor?: string;
+  readonly evidence?: boolean;
+}
+export interface ImpactInput {
+  readonly id: string;
+  readonly to?: string;
+  readonly direction?: "dependents" | "dependencies" | "both";
+  readonly depth?: number;
+  readonly edgeTypes?: readonly string[];
+  readonly entityTypes?: readonly string[];
+  readonly limit?: number;
+  readonly cursor?: string;
+}
+
+type WriteTarget = { readonly id: string; readonly expectedVersion?: number };
+type JsonObject = Readonly<Record<string, z.infer<ReturnType<typeof z.json>>>>;
+type WriteAction =
+  | { readonly action: "create"; readonly input: JsonObject }
+  | { readonly action: "update"; readonly input: WriteTarget & { readonly patch: JsonObject } }
+  | { readonly action: "relation.link" | "relation.unlink" | "confirm"; readonly input: JsonObject };
+export interface WriteInput {
+  readonly key: string;
+  readonly dryRun?: boolean;
+  readonly writes: readonly (WriteAction & {
+    readonly type: string;
+    readonly label?: string;
+    readonly fragments?: readonly { readonly field: string; readonly id: string; readonly digest: string }[];
+    readonly binding?: { readonly target: string; readonly field: string; readonly id: string };
+  })[];
+}
+
+export const graphOperation = Object.freeze({
+  types: defineOperation<TypesInput, z.infer<typeof results.types>>("graph.types", (raw) => results.types.parse(raw)),
+  search: defineOperation<SearchInput, z.infer<typeof results.search>>("graph.search", (raw) =>
+    results.search.parse(raw),
+  ),
+  show: defineOperation<ShowInput, z.infer<typeof results.show>>("graph.show", (raw) => results.show.parse(raw)),
+  text: defineOperation<TextInput, z.infer<typeof results.text>>("graph.text", (raw) => results.text.parse(raw)),
+  neighbors: defineOperation<NeighborsInput, z.infer<typeof results.neighbors>>("graph.neighbors", (raw) =>
+    results.neighbors.parse(raw),
+  ),
+  impact: defineOperation<ImpactInput, z.infer<typeof results.impact>>("graph.impact", (raw) =>
+    results.impact.parse(raw),
+  ),
+  write: defineOperation<WriteInput, z.infer<typeof results.write>>("graph.write", (raw) => results.write.parse(raw)),
+});
+
+/** Bind to the caller's existing scoped operations capability; do not grant new permissions. */
+export function graphOperationsClient(operations: Pick<Operations, "invoke">) {
+  return Object.freeze({
+    types: (input: TypesInput = {}, signal?: AbortSignal) => graphOperation.types.call(operations, input, signal),
+    search: (input: SearchInput = {}, signal?: AbortSignal) => graphOperation.search.call(operations, input, signal),
+    show: (input: ShowInput, signal?: AbortSignal) => graphOperation.show.call(operations, input, signal),
+    text: (input: TextInput, signal?: AbortSignal) => graphOperation.text.call(operations, input, signal),
+    neighbors: (input: NeighborsInput, signal?: AbortSignal) =>
+      graphOperation.neighbors.call(operations, input, signal),
+    impact: (input: ImpactInput, signal?: AbortSignal) => graphOperation.impact.call(operations, input, signal),
+    write: (input: WriteInput, signal?: AbortSignal) => graphOperation.write.call(operations, input, signal),
+  });
+}

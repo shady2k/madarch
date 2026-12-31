@@ -1,3 +1,4 @@
+import { graphOperation } from "@madarch/contract-graph/operations";
 import { analyzeImpact, type ImpactInput } from "./impact.ts";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import type { GraphObservation, GraphSearch, GraphSearchPage, Page, Query, Scope } from "@madarch/contract-graph";
@@ -66,19 +67,19 @@ const READS = Object.freeze({
     emptySchema,
   ),
   search: define(
-    "graph.search",
+    graphOperation.search.name,
     "Search nodes with query, type, fields, path, limit and cursor (all optional).",
     { en: { title: "Search graph" }, ru: { title: "Поиск по графу" } },
     searchSchema,
   ),
   show: define(
-    "graph.show",
+    graphOperation.show.name,
     `Read id or key. Optional include (fields, edges, backlinks, evidence), depth (1–3), direction and limit (1–${String(MAX_SHOW_LIMIT)}, default ${String(DEFAULT_SHOW_LIMIT)} per edge section). Fields are previews. Use graph.text for full text.`,
     { en: { title: "Show record" }, ru: { title: "Просмотр записи" } },
     showSchema,
   ),
   neighbors: define(
-    "graph.neighbors",
+    graphOperation.neighbors.name,
     "List direct neighbors by id or key. Filter by direction, relationTypes and nodeTypes. Defaults to both directions and 25 items; pass cursor for the next page and evidence: true for provenance.",
     { en: { title: "Graph neighbors" }, ru: { title: "Соседи узла графа" } },
     neighborsSchema,
@@ -90,13 +91,13 @@ const READS = Object.freeze({
     batchSchema,
   ),
   impact: define(
-    "graph.impact",
+    graphOperation.impact.name,
     "Analyze dependencies (outgoing), dependents (incoming), or both. Supply to for a shortest path.",
     { en: { title: "Analyze impact" }, ru: { title: "Анализ влияния" } },
     impactSchema,
   ),
   text: define(
-    "graph.text",
+    graphOperation.text.name,
     "Read text by id or key. Optional field, lineStart and lineEnd (inclusive, 1-based). Defaults to 100 lines; resume using continuation.lineStart and columnStart (UTF-16 units).",
     { en: { title: "Read record text" }, ru: { title: "Чтение текста записи" } },
     textSchema,

@@ -347,7 +347,9 @@
       "name": "@madarch/contract-graph",
       "dependencies": {
         "@madarch/contract-audit": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+        "zod": "4.6.7",
       },
     },
     "packages/contracts/i18n": {
