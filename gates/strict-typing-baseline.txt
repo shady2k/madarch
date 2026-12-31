@@ -2629,10 +2629,6 @@ plugins/storage/auth/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/storage/auth/src/index.ts	strict-typing/unknown	f2a92ae76f16afd09f060607
 plugins/storage/auth/src/oauth.ts	strict-typing/unknown	336ebe878e0a20f51b447811
 plugins/storage/auth/src/oauth.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/storage/automation/src/index.ts	strict-typing/unknown	025d89628fecd8b69aaae0e9
-plugins/storage/automation/src/index.ts	strict-typing/unknown	025d89628fecd8b69aaae0e9
-plugins/storage/automation/src/index.ts	strict-typing/unknown	e217ff8dcacbb1fbe71b9895
-plugins/storage/automation/src/run-events.ts	strict-typing/unknown	025d89628fecd8b69aaae0e9
 plugins/storage/graph-memory/src/index.ts	strict-typing/string-operation-filter	e02509f4b28bcd33d2faf364
 plugins/storage/graph-memory/src/index.ts	strict-typing/unknown	110734e1cb48969a93a7456f
 plugins/storage/graph-memory/src/index.ts	strict-typing/unknown	110734e1cb48969a93a7456f

@@ -2,6 +2,7 @@ import type { AutomationProgress, AutomationRun } from "@madarch/contract-automa
 import type { PlatformEvents } from "@madarch/contract-queue";
 import type { Storage } from "@madarch/contract-storage";
 import { progressEventPayload, runEventPayload } from "./run-events.operation-schemas.ts";
+import type { AutomationSqlParameter } from "./statements.ts";
 
 const version = "1.0.0";
 const topics = {
@@ -42,7 +43,7 @@ export const runEvents = [
 ];
 
 export function persistedTransition(storage: Storage, events?: PlatformEvents) {
-  return async (signal: AbortSignal, sql: string, ...params: readonly unknown[]) => {
+  return async (signal: AbortSignal, sql: string, ...params: readonly AutomationSqlParameter[]) => {
     const result = await storage.transaction(signal, async (tx, handle) => {
       const run = (await tx.query(sql, params)).rows[0]?.record as AutomationRun | undefined;
       if (run && events) {

@@ -66,15 +66,15 @@ function finishParams(run: Parameters<AutomationStore["finishRun"]>[0]) {
   ];
 }
 function storeQueries(svc: Storage) {
-  const query = async (signal: AbortSignal, statement: string, params: readonly unknown[]) => {
+  const query = async (signal: AbortSignal, statement: string, params: readonly SQL.AutomationSqlParameter[]) => {
     const result = await svc.transaction(signal, (tx) => tx.query(statement, params));
     if (result.outcome !== "committed")
       throw new Error(`Automation storage: ${result.outcome}`, { cause: result.cause });
     return result.value.rows;
   };
-  const records = async <T>(signal: AbortSignal, statement: string, ...params: readonly unknown[]) =>
+  const records = async <T>(signal: AbortSignal, statement: string, ...params: readonly SQL.AutomationSqlParameter[]) =>
     (await query(signal, statement, params)).map((row) => row.record as T);
-  const changed = async (signal: AbortSignal, statement: string, ...params: readonly unknown[]) =>
+  const changed = async (signal: AbortSignal, statement: string, ...params: readonly SQL.AutomationSqlParameter[]) =>
     (await query(signal, statement, params)).length > 0;
   return { records, changed };
 }
