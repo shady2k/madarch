@@ -24,7 +24,7 @@ export function effectiveIdPrefix(
   return assertIdPrefix(override);
 }
 
-export function nextIdentifier(prefix: string, existing: Iterable<unknown>): string {
+export function nextIdentifier(prefix: string, existing: Iterable<string | undefined>): string {
   assertIdPrefix(prefix);
   const pattern = new RegExp(`^${prefix}-(\\d+)$`);
   let max = 0;

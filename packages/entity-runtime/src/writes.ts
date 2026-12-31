@@ -188,21 +188,16 @@ const missingIdentifier = (row: RecordData): boolean => {
   if (value === undefined || value === null) return true;
   return typeof value === "string" && !value.trim();
 };
-async function existingIdentifiers(rt: Runtime, a: Access, s: S.EntitySchema): Promise<unknown[]> {
+const identifierCandidates = (rows: Iterable<RecordData>): string[] =>
+  Array.from(rows, (row) => row["identifier"]).filter((value) => typeof value === "string");
+async function existingIdentifiers(rt: Runtime, a: Access, s: S.EntitySchema): Promise<string[]> {
   const pages = rt.maxPages ?? 200;
   const size = rt.pageSize ?? 200;
   const snap = await readSnapshot(rt.graph, a.scope, a.signal, pages, { nodeType: s.prefix, limit: size });
-  return [...snap.nodes.values()].filter((n) => n.entityType === s.prefix).map((n) => n["identifier"]);
+  return identifierCandidates([...snap.nodes.values()].filter((n) => n.entityType === s.prefix));
 }
-async function nextIdentifierFor(
-  rt: Runtime,
-  a: Access,
-  s: S.EntitySchema,
-  prefix: string,
-  existing?: readonly unknown[],
-): Promise<string> {
-  const values = existing ?? (await existingIdentifiers(rt, a, s));
-  return nextIdentifier(prefix, values);
+async function nextIdentifierFor(rt: Runtime, a: Access, s: S.EntitySchema, prefix: string): Promise<string> {
+  return nextIdentifier(prefix, await existingIdentifiers(rt, a, s));
 }
 async function autoIdentifier(
   rt: Runtime,
@@ -291,7 +286,7 @@ export const writeHandler =
       ? withIdentifierLock(rt.graph, c, s.prefix, run)
       : run();
   };
-type BatchIds = { readonly prefix: string | undefined; readonly known: unknown[]; readonly generated: string[] };
+type BatchIds = { readonly prefix: string | undefined; readonly known: string[]; readonly generated: string[] };
 type BatchRow = { readonly p: PW; readonly plan: Awaited<ReturnType<typeof relationPlan>>; readonly missing: boolean };
 async function batchIds(
   rt: Runtime,
@@ -303,7 +298,7 @@ async function batchIds(
   if (prefix === undefined) return { prefix, known: [], generated: [] };
   const needs = entries.some(missingIdentifier);
   const existing = needs ? await existingIdentifiers(rt, a, s) : [];
-  const explicit = entries.flatMap((row) => (missingIdentifier(row) ? [] : [row["identifier"]]));
+  const explicit = identifierCandidates(entries);
   return { prefix, known: [...existing, ...explicit], generated: [] };
 }
 function withAutoId(rawRow: RecordData, ids: BatchIds): RecordData {
@@ -328,7 +323,7 @@ async function prepareBatchRow(
 function withBatchIdentifier(p: PW, snap: Snapshot, prefix: string, ids: BatchIds): PW {
   const kept = identifierText(snap.nodes.get(p.id)?.["identifier"]);
   if (kept !== undefined) return { ...p, fields: { ...p.fields, identifier: kept } };
-  const known = [...snap.nodes.values()].map((n) => n["identifier"]);
+  const known = identifierCandidates(snap.nodes.values());
   const identifier = nextIdentifier(prefix, [...ids.known, ...ids.generated, ...known]);
   ids.generated.push(identifier);
   return { ...p, fields: { ...p.fields, identifier } };
