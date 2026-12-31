@@ -66,6 +66,31 @@ void test("PostgreSQL graph transactions propagate only tagged rollback errors",
   }
 });
 
+void test("PostgreSQL node paging binds filters and retains the total on an empty page", async () => {
+  const kernel = createKernel({
+    plugins: [createPostgres({ connectionString: PG_URL, max: 1 }), createPostgresGraphStorage()],
+    grants: GRANTS,
+  });
+  await kernel.start();
+  try {
+    await kernel.use(graphStorage, async (svc) => {
+      const sc = scope(crypto.randomUUID());
+      const signal = NO_ABORT();
+      const row = (id: string, label: string) =>
+        support(`node:${id}`, { kind: "node", value: { id, entityType: "item", label, enabled: true } }).value;
+      const seeded = await svc.transaction(sc, signal, (tx) => tx.upsert([row("a", "O'Reilly"), row("b", "other")]));
+      assert.equal(seeded.outcome, "committed");
+      if (!svc.readNodePage) throw new Error("Expected PostgreSQL node paging");
+      const at = Date.parse("2026-02-01T00:00:00Z");
+      const query = { nodeType: "item", where: { enabled: true, label: "O'Reilly" }, offset: 0, limit: 1 };
+      assert.deepEqual(await svc.readNodePage(sc, query, at, signal), { total: 1, items: [row("a", "O'Reilly")] });
+      assert.deepEqual(await svc.readNodePage(sc, { ...query, offset: 1 }, at, signal), { total: 1, items: [] });
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
 void test("Postgres node pages advance through 30,000 rows in under 150 ms per page", async () => {
   const sc = scope(`paging_${crypto.randomUUID()}`);
   await withGraph("graph_page", 2, async (g) => {

@@ -1,14 +1,13 @@
 import type { GraphStorage, Justification, NodeListPage, NodeListQuery } from "@madarch/contract-graph";
-import { buildNodePageSql } from "./statements.ts";
+import type { StorageTransaction } from "@madarch/contract-storage";
+import { buildNodePageSql, type GraphSqlParameter } from "./statements.ts";
 export { buildNodePageSql };
 
+type QueryRow = Awaited<ReturnType<StorageTransaction["query"]>>["rows"][number];
+
 export async function runNodePageQuery(
-  queryFn: (
-    sig: AbortSignal,
-    sql: string,
-    params: readonly unknown[],
-  ) => Promise<readonly Readonly<Record<string, unknown>>[]>,
-  toJustification: (row: Readonly<Record<string, unknown>>) => Justification,
+  queryFn: (sig: AbortSignal, sql: string, params: readonly GraphSqlParameter[]) => Promise<readonly QueryRow[]>,
+  toJustification: (row: QueryRow) => Justification,
   graphId: string,
   q: NodeListQuery,
   at: number,
