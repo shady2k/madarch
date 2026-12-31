@@ -1,4 +1,9 @@
-import { graphOperationsClient } from "../../packages/contracts/graph/src/operations.ts";
+import {
+  eventsListOperation,
+  graphOperationsClient,
+  type EventsListInput,
+  type EventsListResult,
+} from "../../packages/contracts/graph/src/operations.ts";
 import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -439,8 +444,8 @@ async function seedFilterHistory(kernel: ReturnType<typeof createPgEventsKernel>
   return occurredAt;
 }
 
-type ListedEvents = { items: Array<{ id: string; progress?: unknown }>; cursor?: string };
-async function checkFieldFilters(list: (input: object) => Promise<ListedEvents>, occurredAt: string) {
+type ListedEvents = EventsListResult;
+async function checkFieldFilters(list: (input: EventsListInput) => Promise<ListedEvents>, occurredAt: string) {
   assert.deepEqual(
     (
       await list({
@@ -470,8 +475,7 @@ void test("events.list filters the full history and pages one fill progress row 
   await kernel.start();
   try {
     const occurredAt = await seedFilterHistory(kernel, workspaceId);
-    const list = (input: object) =>
-      kernel.use(operations, (ops) => ops.invoke("events.list", input) as Promise<ListedEvents>);
+    const list = (input: EventsListInput) => kernel.use(operations, (ops) => eventsListOperation.call(ops, input));
     const p1 = await list({ limit: 1 });
     assert.deepEqual(
       p1.items.map(({ id }) => id),
@@ -544,15 +548,14 @@ void test("a completed fill receipt carries progress and replaces its chunk row 
   await kernel.start();
   try {
     await seedCompletedFill(kernel, workspaceId);
-    const page = await kernel.use(
-      operations,
-      (ops) => ops.invoke("events.list", { runId: "fill-two", outcome: "success" }) as Promise<ListedEvents>,
+    const page = await kernel.use(operations, (ops) =>
+      eventsListOperation.call(ops, { runId: "fill-two", outcome: "success" }),
     );
     assert.deepEqual(
       page.items.map(({ id, progress }) => ({ id, progress })),
       [{ id: "receipt", progress: { runId: "fill-two", processed: 90, total: 130 } }],
     );
-    const current = await kernel.use(operations, (ops) => ops.invoke("events.list", {}) as Promise<ListedEvents>);
+    const current = await kernel.use(operations, (ops) => eventsListOperation.call(ops, {}));
     assert.deepEqual(
       current.items.map(({ id }) => id),
       ["receipt"],
@@ -732,8 +735,7 @@ void test("events.list responds under 150ms on 12k events with exact total and c
   await kernel.start();
   try {
     await seedPerfEvents(kernel, workspaceId);
-    const invoke = (input: object) =>
-      kernel.use(operations, (ops) => ops.invoke("events.list", input) as Promise<ListedEvents & { total?: number }>);
+    const invoke = (input: EventsListInput) => kernel.use(operations, (ops) => eventsListOperation.call(ops, input));
     // Warm up query plan cache once.
     const warmup = await invoke({ limit: 50 });
     assert.equal(warmup.items.length, 50);

@@ -962,9 +962,6 @@ plugins/auth/local/src/index.ts	strict-typing/unknown	e2ac9d2bdaf22f04fd034ffa
 plugins/auth/local/src/oauth.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/auth/local/src/oauth.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/auth/local/src/oauth.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/data/graph-operations/src/events.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/data/graph-operations/src/events.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/data/graph-operations/src/events.ts	strict-typing/unknown	e88804718e08f0ad30bdfbfb
 plugins/data/graph-operations/src/index.ts	strict-typing/unknown	a9168972526280ccbd6593e9
 plugins/data/graph-operations/src/index.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/data/graph-operations/src/index.ts	strict-typing/unknown	e9ee59236e84f581afe53795
@@ -4638,7 +4635,6 @@ tests/pg/cli-pairing.test.ts	strict-typing/unknown	a9168972526280ccbd6593e9
 tests/pg/cli-pairing.test.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 tests/pg/event-log.test.ts	strict-typing/string-invoke	01d3c1692e10402e30798b15
 tests/pg/event-log.test.ts	strict-typing/string-invoke	13c2b474994de594a8d62aba
-tests/pg/event-log.test.ts	strict-typing/string-invoke	19ee8500ba880d927109fcd3
 tests/pg/event-log.test.ts	strict-typing/string-invoke	1b9634ac0c2dc1e85cd82e24
 tests/pg/event-log.test.ts	strict-typing/string-invoke	3159ab13c7f79c155cbc501d
 tests/pg/event-log.test.ts	strict-typing/string-invoke	3159ab13c7f79c155cbc501d
@@ -4654,16 +4650,12 @@ tests/pg/event-log.test.ts	strict-typing/string-invoke	818e1213c1ecd9f3c0fcabe1
 tests/pg/event-log.test.ts	strict-typing/string-invoke	89f85182d79be42c3bdd184d
 tests/pg/event-log.test.ts	strict-typing/string-invoke	8ff8243fdc8da3036ff11e73
 tests/pg/event-log.test.ts	strict-typing/string-invoke	97993a42f0425b9a88ad6815
-tests/pg/event-log.test.ts	strict-typing/string-invoke	98e2ff3230812d103fb8d92f
-tests/pg/event-log.test.ts	strict-typing/string-invoke	9c7afaafbf4237b8cf365cce
 tests/pg/event-log.test.ts	strict-typing/string-invoke	b8f9719f82f555047ea71d57
 tests/pg/event-log.test.ts	strict-typing/string-invoke	c35c1416d155494c3cad8638
-tests/pg/event-log.test.ts	strict-typing/string-invoke	c878b594b75e6741717646f3
 tests/pg/event-log.test.ts	strict-typing/string-invoke	d35208f834d978aa00ce110b
 tests/pg/event-log.test.ts	strict-typing/string-invoke	d5d9f9a363e69ff04e0125b2
 tests/pg/event-log.test.ts	strict-typing/string-invoke	d5d9f9a363e69ff04e0125b2
 tests/pg/event-log.test.ts	strict-typing/string-invoke	f40b58cf56474b191b8fe2e8
-tests/pg/event-log.test.ts	strict-typing/unknown	2464ca20c2c8f400df8efe95
 tests/pg/event-log.test.ts	strict-typing/unknown	7b47361dd11e2203673c1bb4
 tests/pg/event-log.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 tests/pg/event-log.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce

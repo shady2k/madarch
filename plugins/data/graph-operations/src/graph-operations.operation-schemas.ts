@@ -1,4 +1,10 @@
 import {
+  EVENT_LIST_CATEGORIES,
+  EVENT_LIST_CURSOR,
+  EVENT_LIST_LIMIT,
+  EVENT_LIST_OUTCOMES,
+  EVENT_LIST_SNAPSHOT,
+  EVENT_SEARCH_LIMIT,
   GRAPH_COUNTS_MAX_COLLECTIONS,
   GRAPH_READ_MAX_IDS,
   GRAPH_READ_MAX_REQUEST_LIMIT,
@@ -17,8 +23,8 @@ export const eventsListSchema = {
   properties: {
     id: nonEmpty,
     technical: { type: "boolean" },
-    category: { type: "string", enum: ["changes", "runs", "errors", "technical", "all"] },
-    outcome: { type: "string", enum: ["success", "error", "in-progress"] },
+    category: { type: "string", enum: EVENT_LIST_CATEGORIES },
+    outcome: { type: "string", enum: EVENT_LIST_OUTCOMES },
     actor: nonEmpty,
     runId: nonEmpty,
     via: nonEmpty,
@@ -26,11 +32,11 @@ export const eventsListSchema = {
     topic: nonEmpty,
     entityType: nonEmpty,
     entityId: nonEmpty,
-    search: { type: "string", maxLength: 200 },
+    search: { type: "string", maxLength: EVENT_SEARCH_LIMIT },
     since: { type: "string", minLength: 1 },
-    cursor: { type: "string", pattern: "^[0-9]{1,19}$" },
-    afterSnapshot: { type: "string", pattern: "^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$" },
-    limit: { type: "integer", minimum: 1, maximum: 200 },
+    cursor: { type: "string", pattern: EVENT_LIST_CURSOR.source },
+    afterSnapshot: { type: "string", pattern: EVENT_LIST_SNAPSHOT.source },
+    limit: { type: "integer", minimum: 1, maximum: EVENT_LIST_LIMIT },
   },
 } as const;
 
