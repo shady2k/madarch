@@ -46,7 +46,7 @@ const canBatch = (s: RunState, op: string) => {
   );
 };
 const isRec = (v: unknown): v is Row => typeof v === "object" && v !== null && !Array.isArray(v);
-const idOf = (r: unknown) => (isRec(r) && isRec(r.entity) && typeof r.entity.id === "string" ? r.entity.id : undefined);
+const idOf = (r: Row) => (isRec(r.entity) && typeof r.entity.id === "string" ? r.entity.id : undefined);
 const needsOwner = (sc: Meta, oid?: string) =>
   Boolean(sc.keyEdge && (!sc.keyEdge.optional || sc.keyEdge.requiredForFill) && !oid);
 const okRel = (sc: Meta | undefined, rel: string, side: "out" | "in") =>
@@ -120,11 +120,13 @@ async function resolveRef(s: RunState, ref: string, k?: string, w?: Row, o?: F.F
 }
 const changedOf = (rc: Row, v?: Row) =>
   v ? v.unchanged !== true : typeof rc.unchanged === "boolean" ? !rc.unchanged : undefined;
-const parseRes = (raw: unknown) => {
-  const [rc, val] = [isRec(raw) ? raw : {}, isRec(raw) && isRec(raw.value) ? raw.value : undefined];
+type WriteResult = { outcome: F.FillOutcome; writtenId: string | undefined; changed: boolean | undefined };
+const parseRes = (raw: Row | undefined): WriteResult => {
+  const rc = raw ?? {};
+  const val = isRec(rc.value) ? rc.value : undefined;
   const o = rc["outcome"];
   return {
-    outcome: (o === "committed" || o === "rolled_back" ? o : "unknown") as F.FillOutcome,
+    outcome: o === "committed" || o === "rolled_back" ? o : "unknown",
     writtenId: val ? idOf(val) : undefined,
     changed: changedOf(rc, val),
   };
@@ -276,8 +278,8 @@ function recordCommittedEntity(s: RunState, row: Pending, writtenId: string, lin
   const link = links ? makeStatementLink(row, writtenId) : undefined;
   if (link) links?.push(link);
 }
-function count(s: RunState, t: WriteTracker, row: Pending, raw: unknown, links?: Pending[]) {
-  const { writtenId, outcome, changed } = parseRes(raw);
+function count(s: RunState, t: WriteTracker, row: Pending, result: WriteResult, links?: Pending[]) {
+  const { writtenId, outcome, changed } = result;
   if (outcome === "committed" && writtenId) recordCommittedEntity(s, row, writtenId, links);
   if (recordWriteOutcome(t, outcome, changed)) {
     if (row.ref !== undefined) t.nodesWritten++;
@@ -288,7 +290,10 @@ async function write(s: RunState, t: WriteTracker, op: string, rows: Pending[], 
   const requestId = `${t.reqPrefix}:chunk:${String(t.seq++)}:${op}`;
   if (!canBatch(s, op)) {
     const row = rows[0];
-    if (row) count(s, t, row, await s.ops.invoke(op, { ...row.body, requestId }, s.signal), links);
+    if (row) {
+      const raw = await s.ops.invoke(op, { ...row.body, requestId }, s.signal);
+      count(s, t, row, parseRes(isRec(raw) ? raw : undefined), links);
+    }
     return;
   }
   const raw = await s.ops.invoke(`${op}-batch`, { requestId, items: rows.map((r) => r.body), progress }, s.signal);
@@ -319,7 +324,7 @@ function acceptChunk(s: RunState, t: WriteTracker, rows: Pending[], raw: Row | u
   if (outcome === "committed" && value) {
     value.forEach(({ id, changed }, idx) => {
       const row = rows[idx];
-      if (row) count(s, t, row, { outcome, value: { entity: { id }, unchanged: !changed } }, links);
+      if (row) count(s, t, row, { outcome, writtenId: id, changed }, links);
     });
     return;
   }
@@ -446,7 +451,8 @@ export async function commitPlans(s: RunState, t: WriteTracker, planned: Planned
     if (!isRec(result) || typeof result.id !== "string") throw new Error("Missing fill write result identity");
     count(s, t, row, {
       outcome: "committed",
-      value: { entity: { id: result.id }, unchanged: result.status === "unchanged" },
+      writtenId: result.id,
+      changed: result.status !== "unchanged",
     });
   }
 }
