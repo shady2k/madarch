@@ -67,11 +67,11 @@ function parseSource(source: unknown, root?: string): F.FillSource {
     ...pick(source, ["include", "exclude"], cList),
   };
 }
-const parseRun = (r: unknown, sourceRoot?: string): Omit<F.FillRunInput, "scope"> => {
-  if (!isRec(r) || (r.budget !== undefined && !isRec(r.budget))) return bad("input");
-  const b: F.FillBudget | undefined = isRec(r.budget)
-    ? pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos)
-    : undefined;
+const parseRun = (r: Rec, sourceRoot?: string): Omit<F.FillRunInput, "scope"> => {
+  const { budget } = r;
+  if (budget !== undefined && !isRec(budget)) return bad("input");
+  const b: F.FillBudget | undefined =
+    budget === undefined ? undefined : pick(budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos);
   return {
     source: parseSource(r.source, sourceRoot),
     ...pick(r, ["producers", "kinds"], cList),
@@ -222,12 +222,14 @@ function buildRunOp(
         : runSchema,
     ...(connected ? { dispatch } : {}),
     validate: (input) => {
+      if (!isRec(input)) return bad("input");
       parseRun(input, sourceRoot);
       return true;
     },
     inputDescription: "{ source: { revision?, include?, exclude? }, producers?, kinds?, budget? }",
     inputExample: connected ? { source: { id: "connected-source-id" } } : { source: { path: "/path/to/source" } },
     async handler(r, c) {
+      if (!isRec(r)) return bad("input");
       const inp = { ...parseRun(r, sourceRoot), scope: scopeOf(c) };
       const rep = await svc.runWithPrincipal(inp, c.signal, c.runPrincipal, c.scopedInvoke ?? c.invoke);
       return Object.freeze({ outcome: rep.outcome, value: rep });
