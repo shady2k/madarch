@@ -6,7 +6,10 @@ import { eventsListOperation } from "../../packages/contracts/graph/src/operatio
 import { operations, type Operations } from "../../packages/contracts/operations/src/index.ts";
 import { queue, type Queue } from "../../packages/contracts/queue/src/index.ts";
 import { startAutomationRun } from "../../plugins/platform/automation-operations/src/index.ts";
-import { deleteAutomationRule } from "../../plugins/platform/automation-operations/src/write-operations.ts";
+import {
+  createAutomationRule,
+  deleteAutomationRule,
+} from "../../plugins/platform/automation-operations/src/write-operations.ts";
 import { seedDoc, withRoot } from "../ai-acp-accept-fx.ts";
 import { prodKernel } from "./operation-receipts-fx.ts";
 
@@ -24,14 +27,14 @@ async function waitForRun(ops: Operations, runId: string) {
 }
 
 async function queueFill(ops: Operations) {
-  const rule = (await ops.invoke("automation.rule.create", {
+  const { value: rule } = await createAutomationRule.call(ops, {
     name: "Fill",
     trigger: { manual: true },
     enabled: true,
     operation: "fill.run",
     input: { source: { kind: "git-repo", revision: "HEAD" }, producers: ["agent"] },
-  })) as { value: { ruleId: string; revision: string } };
-  const input = { id: rule.value.ruleId, revision: rule.value.revision };
+  });
+  const input = { id: rule.ruleId, revision: rule.revision };
   await assert.rejects(() => ops.invoke(startAutomationRun.name, { ...input, actor: { id: "forged" }, via: "mcp" }));
   const { value } = await startAutomationRun.call(ops, input);
   assert.equal(value.status, "queued");
@@ -137,13 +140,13 @@ void test("PostgreSQL rules react to committed graph events and cron without a m
         await ops.invoke("workspace.create", { name: `Auto Fill ${ws.slice(0, 8)}`, plugins: ["graph", "service"] });
         const ids: string[] = [];
         for (const trigger of [{ topic: "entity.created" }, { cron: "*/2 * * * * *", timeZone: "UTC" }]) {
-          const result = (await ops.invoke("automation.rule.create", {
+          const result = await createAutomationRule.call(ops, {
             name: "Check fill status",
             trigger,
             enabled: true,
             operation: "fill.status",
             input: {},
-          })) as { value: { ruleId: string } };
+          });
           ids.push(result.value.ruleId);
         }
         await ops.invoke("service.upsert", { name: "Trigger fixture", requestId: "trigger-fixture" });

@@ -4454,10 +4454,8 @@ tests/pg/archify-preview-browser.test.ts	strict-typing/string-invoke	0634e9cae42
 tests/pg/archify-preview-browser.test.ts	strict-typing/string-invoke	124c9a812cefb2aeccefa242
 tests/pg/archify-preview-browser.test.ts	strict-typing/string-invoke	8f0cb29b42fc7e7fd85efe64
 tests/pg/auth-oauth.test.ts	strict-typing/unknown	e217ff8dcacbb1fbe71b9895
-tests/pg/automation-fill.test.ts	strict-typing/string-invoke	101d119d71f01628bd36a676
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	10df105bcd7c1843e36dc493
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	201d3b09119449c27eac6831
-tests/pg/automation-fill.test.ts	strict-typing/string-invoke	84f49126477763f0cea5e2ea
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	94be6a4ccd4bc85794d2dfba
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	b63c90ad1b027c42fb9628e8
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	c8079330aeb711999fc89e53
