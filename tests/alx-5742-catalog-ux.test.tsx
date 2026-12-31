@@ -316,12 +316,17 @@ test("loadCatalogEntries populates authoringGuideLabels and CatalogTypePage rend
           },
         },
         {
-          name: "requirement.schema",
-          owner: "requirement",
+          name: "graph.types",
+          owner: "graph",
         },
       ],
       pages: [],
-      invoke: async (op: string) => (op === "requirement.schema" ? schemaView(reqMod.schema as unknown as EntitySchema) : { items: [], total: 0 }),
+      invoke: (op: string) =>
+        Promise.resolve(
+          op === "graph.types"
+            ? { schema: schemaView(reqMod.schema as unknown as EntitySchema) }
+            : { items: [], total: 0 },
+        ),
       signal: new AbortController().signal,
     } as unknown as UiComponentContext;
 

@@ -6,10 +6,17 @@ type Requirement = { target: string | readonly string[]; count: number; targetOw
 type Schema = {
   title?: string;
   menu?: string;
+  idPrefix?: string;
   keyEdge?: { target: string; relationType: string; optional?: boolean; requiredForFill?: boolean };
   dag?: unknown;
-  directedRelations?: unknown;
+  directedRelations?: {
+    outgoing: readonly { from: string; to: string }[];
+    inverse: readonly { from: string; to: string }[];
+  };
   relations?: {
+    exact?: readonly { relation: string; to: string }[];
+    managed?: readonly string[];
+    keyOnly?: readonly string[];
     in?: readonly string[];
     out?: readonly string[];
     required?: Readonly<Record<string, Requirement>>;
@@ -76,11 +83,36 @@ function unavailable(context: OperationContext) {
   };
 }
 
+function scopedRelations(rules: NonNullable<Schema["relations"]>, allowed: ReadonlySet<string>) {
+  const targets = (types: readonly string[]) => types.filter((type) => allowed.has(type));
+  const endpoints = Object.entries(rules.endpoints ?? {}).flatMap(([id, [from, to]]) => {
+    const left = targets(from);
+    const right = targets(to);
+    return left.length && right.length ? [[id, [left, right]] as const] : [];
+  });
+  const required = Object.entries(rules.required ?? {}).flatMap(([id, rule]) => {
+    const visible = targets(typeof rule.target === "string" ? [rule.target] : rule.target);
+    return visible.length ? [[id, { ...rule, target: visible }] as const] : [];
+  });
+  return {
+    managed: rules.managed ?? [],
+    keyOnly: rules.keyOnly ?? [],
+    exact: rules.exact?.filter(({ to }) => allowed.has(to)) ?? [],
+    endpoints: Object.fromEntries(endpoints),
+    required: Object.fromEntries(required),
+  };
+}
+
 function detail(type: string, schema: Schema, allowed: ReadonlySet<string>) {
   const fields = { ...schema };
-  // Publish related types only through the scoped projections below.
-  delete fields.relations;
-  delete fields.directedRelations;
+  if (schema.relations) fields.relations = scopedRelations(schema.relations, allowed);
+  if (schema.directedRelations) {
+    const visibleEdge = ({ from, to }: { from: string; to: string }) => allowed.has(from) && allowed.has(to);
+    fields.directedRelations = {
+      outgoing: schema.directedRelations.outgoing.filter(visibleEdge),
+      inverse: schema.directedRelations.inverse.filter(visibleEdge),
+    };
+  }
   delete fields.dag;
   if (fields.keyEdge && !allowed.has(fields.keyEdge.target)) delete fields.keyEdge;
   return {
@@ -101,11 +133,13 @@ function discover({ type, query }: Input, context: OperationContext) {
   const needle = query?.toLowerCase() ?? "";
   const types = [...visible]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([id, raw]) => {
+    .flatMap(([id, raw]) => {
       const schema = raw as Schema;
-      return { type: id, title: schema.title ?? schema.menu ?? id };
+      const title = schema.title ?? schema.menu ?? id;
+      const matches = [id, title, schema.idPrefix].some((value) => value?.toLowerCase().includes(needle));
+      return matches ? [{ type: id, title }] : [];
     });
-  return { types: types.filter((item) => item.type.includes(needle) || item.title.toLowerCase().includes(needle)) };
+  return { types };
 }
 
 export const typesOperation: OperationSpec = {

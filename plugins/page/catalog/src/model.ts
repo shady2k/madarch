@@ -175,9 +175,9 @@ function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEn
 }
 
 async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<Record<string, unknown> | undefined> {
-  const opName = op.collection?.schemaOperation;
-  if (!opName || !context.operations.some(({ name }) => name === opName)) return undefined;
-  return record(await context.invoke(opName, {}, context.signal).catch(() => null));
+  const type = op.name.slice(0, -5);
+  const result = record(await context.invoke("graph.types", { type }, context.signal).catch(() => null));
+  return record(result?.schema);
 }
 
 function authoringGuideMeta(schema: Record<string, unknown>, op: OpDesc) {
