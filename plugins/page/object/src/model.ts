@@ -278,7 +278,7 @@ async function loadGraphEdges(context: UiComponentContext, id: string, signal: A
   do {
     const page = record(await context.invoke("graph.neighbors", { id, ...(cursor && { cursor }) }, signal));
     edges.push(...cardEdges(page));
-    cursor = typeof page.cursor === "string" ? page.cursor : undefined;
+    cursor = typeof page?.cursor === "string" ? page.cursor : undefined;
   } while (cursor);
   return edges;
 }
