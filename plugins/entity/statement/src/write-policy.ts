@@ -155,9 +155,10 @@ function prepLink(i: Data, now: () => string) {
     throw new PublicOperationError("statement_evidence_required");
   return object(i["evidence"]) ? { ...i, evidence: { verifiedAt: now(), ...i["evidence"] } } : i;
 }
-async function checkGrounding(a: Access, i: Data, name: string) {
+type RelationAction = "relation.link" | "relation.unlink";
+async function checkGrounding(a: Access, i: Data, action: RelationAction) {
   if (i["relationType"] !== "grounded-in" || !isAgent(a, i)) return;
-  if (name !== "statement.relation.link") throw new PublicOperationError("statement_evidence_retraction_denied");
+  if (action !== "relation.link") throw new PublicOperationError("statement_evidence_retraction_denied");
   const sourceId = string(i["toId"]);
   const source = (await sourceNodes(a, [sourceId])).get(sourceId);
   if (!source || !canRead(visibleTypes(a, [source]), source))
@@ -165,11 +166,11 @@ async function checkGrounding(a: Access, i: Data, name: string) {
   if (source.entityType === "quote" && i["evidence"] !== "quote")
     throw new PublicOperationError("statement_evidence_required");
 }
-export const guardStatementRelation = (op: OperationSpec) => async (a: Access, i: Data) => {
+export const guardStatementRelation = (op: OperationSpec, action: RelationAction) => async (a: Access, i: Data) => {
   const id = i["relationType"] === "has-statement" && typeof i["fromId"] === "string" ? i["fromId"].trim() : "";
   if (id && (await sourceNodes(a, [id])).get(id)?.entityType === "block")
     throw new PublicOperationError("block_statement_relation_requires_provider");
-  await checkGrounding(a, i, op.name);
+  await checkGrounding(a, i, action);
   a.signal.throwIfAborted();
-  return op.handler(op.name === "statement.relation.link" ? prepLink(i, a.now) : i, { ...a.context, signal: a.signal });
+  return op.handler(action === "relation.link" ? prepLink(i, a.now) : i, { ...a.context, signal: a.signal });
 };
