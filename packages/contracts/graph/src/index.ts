@@ -315,7 +315,7 @@ export interface Graph {
   atomic?(
     scope: Scope,
     signal: AbortSignal,
-    work: () => Promise<readonly GraphWriteResult[]>,
+    work: () => Promise<void> | Promise<readonly GraphWriteResult[]>,
     options?: Readonly<{ key: string; intent: string; dryRun: boolean }>,
   ): Promise<ApplyOutcome>;
   /** Before COMMIT is passed to the driver, cancellation rolls back and returns { outcome: "rolled_back" }.

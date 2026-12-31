@@ -74,7 +74,7 @@ async function processUnit(
     const results = await current.run(unit, work);
     await checkStatements(unit, policy);
     signal.throwIfAborted();
-    return results;
+    return typeof results === "undefined" ? undefined : results;
   } finally {
     unit.active = false;
   }
