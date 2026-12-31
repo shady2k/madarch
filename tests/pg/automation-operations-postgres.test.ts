@@ -69,10 +69,11 @@ void test("automation registry persists rules and rejects unauthorized writes an
     }),
     subscribe: () => () => undefined,
   };
+  const pgStorage = createPostgresAutomationStorage();
   const kernel = createKernel({
     plugins: [
       createPostgres({ connectionString: PG_URL }),
-      createPostgresAutomationStorage(),
+      pgStorage,
       createAutomationOperations(() => permissions),
       createOperations({
         validator: createContractValidator(),
@@ -82,7 +83,7 @@ void test("automation registry persists rules and rejects unauthorized writes an
     ],
     grants: {
       ...PG_GRANTS,
-      "automation-storage-postgres": { read: [storage], provide: [automationStore] },
+      "automation-storage-postgres": { read: [storage], provide: pgStorage.manifest.provides },
       "automation-operations": { read: [automationStore], provide: [automationOperations] },
       operations: { read: [automationOperations], provide: [operations] },
     },
