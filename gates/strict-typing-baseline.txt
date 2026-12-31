@@ -2340,11 +2340,8 @@ plugins/platform/source-excerpt/src/index.ts	strict-typing/string-invoke	0103eb3
 plugins/platform/source-excerpt/src/index.ts	strict-typing/string-invoke	5beb1c590b25f692752bd126
 plugins/platform/source-excerpt/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/platform/source-excerpt/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-plugins/platform/source-excerpt/src/input.ts	strict-typing/unknown	074348195b5f4aefb44ad07a
 plugins/platform/source-excerpt/src/input.ts	strict-typing/unknown	27e4d5c953ce4c24eb65832f
 plugins/platform/source-excerpt/src/input.ts	strict-typing/unknown	44d17f905f45ae946aa85a5d
-plugins/platform/source-excerpt/src/input.ts	strict-typing/unknown	6b53e6456a53c85369e0eb9e
-plugins/platform/source-excerpt/src/input.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/platform/source-excerpt/src/input.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/platform/source-excerpt/src/input.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/source-excerpt/src/input.ts	strict-typing/unknown	f9b68629c85be8906b757efe
