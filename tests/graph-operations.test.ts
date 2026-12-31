@@ -282,25 +282,28 @@ function makeStack(f: ReturnType<typeof hostFixture>, hooks?: Hooks, pilot?: Ope
     },
   });
 }
-const sup = (id: string, fact: GraphValue, validFrom: string) => ({ kind: "support", value: { id, fact, validFrom } });
-const rev = (id: string, revokedAt: string) => ({ kind: "revoke", value: { id, revokedAt } });
+const sup = (id: string, fact: GraphValue, validFrom: string) => ({
+  kind: "support" as const,
+  value: { id, fact, validFrom },
+});
+const rev = (id: string, revokedAt: string) => ({ kind: "revoke" as const, value: { id, revokedAt } });
 const T0 = "2026-01-01T00:00:00Z";
 const BAD_CALLS: Array<[string, GraphRow]> = [
   [graphOperation.read.name, { cursor: "" }],
   [graphOperation.read.name, { limit: 0 }],
   [graphOperation.read.name, { graphId: "b" }],
   [graphOperation.read.name, { asOf: "not-a-date" }],
-  ["graph.apply", { requestId: "", changes: [] }],
-  ["graph.apply", { requestId: "1", changes: [{ kind: "node", value: { id: "1" } }] }],
-  ["graph.apply", { requestId: "1", changes: [{ kind: "edge", value: { id: "1" } }] }],
-  ["graph.apply", { requestId: "1", changes: [{ kind: "support", value: { id: "j1", fact: "f1" } }] }],
-  ["graph.apply", { requestId: "1", changes: [{ kind: "support", value: { id: "j1", validFrom: T0 } }] }],
-  ["graph.apply", { requestId: "1", changes: [sup("j1", null, "not-a-date")] }],
+  [graphOperation.apply.name, { requestId: "", changes: [] }],
+  [graphOperation.apply.name, { requestId: "1", changes: [{ kind: "node", value: { id: "1" } }] }],
+  [graphOperation.apply.name, { requestId: "1", changes: [{ kind: "edge", value: { id: "1" } }] }],
+  [graphOperation.apply.name, { requestId: "1", changes: [{ kind: "support", value: { id: "j1", fact: "f1" } }] }],
+  [graphOperation.apply.name, { requestId: "1", changes: [{ kind: "support", value: { id: "j1", validFrom: T0 } }] }],
+  [graphOperation.apply.name, { requestId: "1", changes: [sup("j1", null, "not-a-date")] }],
   [
-    "graph.apply",
+    graphOperation.apply.name,
     { requestId: "1", changes: [{ kind: "support", value: { id: "j1", fact: "f1", validFrom: T0, revokedAt: T0 } }] },
   ],
-  ["graph.apply", { requestId: "1", changes: [{ kind: "revoke", value: { id: "j1", validFrom: T0 } }] }],
+  [graphOperation.apply.name, { requestId: "1", changes: [{ kind: "revoke", value: { id: "j1", validFrom: T0 } }] }],
 ];
 void test("graph operations enforce strict input, graph isolation, asOf history, and targeted revoke", async () => {
   const f = hostFixture();
@@ -309,13 +312,13 @@ void test("graph operations enforce strict input, graph isolation, asOf history,
   await kernel.use(operations, async (ops) => {
     for (const [name, body] of BAD_CALLS) await assert.rejects(ops.invoke(name, body));
     assert.deepEqual(
-      await ops.invoke("graph.apply", { requestId: "seed", changes: [sup("j1", "f1", T0), sup("j2", "f2", T0)] }),
+      await graphOperation.apply.call(ops, { requestId: "seed", changes: [sup("j1", "f1", T0), sup("j2", "f2", T0)] }),
       { outcome: "committed" },
     );
-    assert.deepEqual(await ops.invoke("graph.apply", { requestId: "dup", changes: [sup("j1", "d", T0)] }), {
+    assert.deepEqual(await graphOperation.apply.call(ops, { requestId: "dup", changes: [sup("j1", "d", T0)] }), {
       outcome: "rolled_back",
     });
-    await ops.invoke("graph.apply", { requestId: "rev", changes: [rev("j1", "2026-02-01T00:00:00Z")] });
+    await graphOperation.apply.call(ops, { requestId: "rev", changes: [rev("j1", "2026-02-01T00:00:00Z")] });
     const client = graphOperationsClient(ops);
     const asOf = "2026-01-15T00:00:00Z";
     const before = await client.read({ asOf });
@@ -377,20 +380,20 @@ void test("graph operations handle canonical retry after unknown and in-flight a
     const first = [sup("j1", { z: 1, nested: { b: [null, false, { "custom:key": 2 }], a: 3 } }, T0)];
     const reordered = [
       {
-        kind: "support",
+        kind: "support" as const,
         value: { validFrom: T0, fact: { nested: { a: 3, b: [null, false, { "custom:key": 2 }] }, z: 1 }, id: "j1" },
       },
     ];
-    assert.deepEqual(await ops.invoke("graph.apply", { requestId: "r1", changes: first }), { outcome: "unknown" });
-    assert.deepEqual(await ops.invoke("graph.apply", { requestId: "r1", changes: reordered }), {
+    assert.deepEqual(await graphOperation.apply.call(ops, { requestId: "r1", changes: first }), { outcome: "unknown" });
+    assert.deepEqual(await graphOperation.apply.call(ops, { requestId: "r1", changes: reordered }), {
       outcome: "committed",
     });
-    assert.deepEqual(await ops.invoke("graph.apply", { requestId: "r1", changes: [sup("j2", "x", T0)] }), {
+    assert.deepEqual(await graphOperation.apply.call(ops, { requestId: "r1", changes: [sup("j2", "x", T0)] }), {
       outcome: "rolled_back",
     });
     blockCommit = true;
     const ctrl = new AbortController();
-    const pending = ops.invoke("graph.apply", { requestId: "ab", changes: [sup("j2", "f2", T0)] }, ctrl.signal);
+    const pending = graphOperation.apply.call(ops, { requestId: "ab", changes: [sup("j2", "f2", T0)] }, ctrl.signal);
     await entered.promise;
     ctrl.abort();
     resume.release();
@@ -412,12 +415,34 @@ const deepApplyInput = (depth: number, path: string) => ({
   ],
 });
 
+void test("graph apply handler rejects missing facts instead of returning a settlement", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(graphOperations, async ({ operations: specs }) => {
+      const apply = specs.find((op) => op.name === graphOperation.apply.name);
+      assert.ok(apply);
+      const context = {
+        principal: { id: "alice" },
+        workspaceId: "a",
+        revision: "1",
+        opaque: null,
+        signal: new AbortController().signal,
+      };
+      const input = { requestId: "missing-fact", changes: [{ kind: "support", value: { id: "j1", validFrom: T0 } }] };
+      await assert.rejects(apply.handler(input, context), /fact/);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
 void test("graph.apply accepts a fact at its operation-root JSON depth limit", async () => {
   const kernel = makeStack(hostFixture());
   await kernel.start();
   try {
     await kernel.use(operations, async (ops) => {
-      const apply = (depth: number) => ops.invoke("graph.apply", deepApplyInput(depth, "direct"));
+      const apply = (depth: number) => graphOperationsClient(ops).apply(deepApplyInput(depth, "direct"));
       await assert.rejects(() => apply(61), /Invalid input/);
       assert.deepEqual(await apply(60), { outcome: "committed" });
     });
@@ -462,7 +487,7 @@ void test("operations.invoke preserves the graph.apply depth limit over MCP HTTP
 
 const adrNineSeed = [
   {
-    kind: "support",
+    kind: "support" as const,
     value: {
       id: "sup-adr-9",
       validFrom: T0,
@@ -486,7 +511,7 @@ void test("graph.search returns identifier as key and graph.show/text resolve it
   await kernel.start();
   try {
     await kernel.use(operations, async (ops) => {
-      assert.deepEqual(await ops.invoke("graph.apply", { requestId: "seed-adr-9", changes: adrNineSeed }), {
+      assert.deepEqual(await graphOperation.apply.call(ops, { requestId: "seed-adr-9", changes: adrNineSeed }), {
         outcome: "committed",
       });
       const client = graphOperationsClient(ops);
@@ -520,7 +545,7 @@ void test("graph.text resolves ID and identifier without reading the full graph"
   await kernel.start();
   try {
     await kernel.use(operations, async (ops) => {
-      await ops.invoke("graph.apply", {
+      await graphOperation.apply.call(ops, {
         requestId: "seed-text-target",
         changes: adrNineSeed,
       });
@@ -547,7 +572,7 @@ void test("summary-only graph.show reads the canonical node without a graph snap
   await kernel.start();
   try {
     await kernel.use(operations, async (ops) => {
-      await ops.invoke("graph.apply", {
+      await graphOperation.apply.call(ops, {
         requestId: "seed-target",
         changes: adrNineSeed.map((change) => ({ ...change, value: { ...change.value, id: "node:adr-0009" } })),
       });
@@ -573,7 +598,7 @@ void test("summary-only graph.show reads the canonical node without a graph snap
 
 const batchSeedIds = ["first", "second", "oversized"];
 const batchSeedChanges = batchSeedIds.map((id, index) => ({
-  kind: "support",
+  kind: "support" as const,
   value: {
     id: `node:${id}`,
     validFrom: T0,
@@ -587,7 +612,9 @@ void test("graph.batch_get preserves order and bounds UTF-8 response bytes acros
   try {
     await kernel.use(operations, async (ops) => {
       const changes = batchSeedChanges;
-      assert.deepEqual(await ops.invoke("graph.apply", { requestId: "batch-seed", changes }), { outcome: "committed" });
+      assert.deepEqual(await graphOperation.apply.call(ops, { requestId: "batch-seed", changes }), {
+        outcome: "committed",
+      });
       const input = { ids: ["missing", ...batchSeedIds], fields: ["text"] };
       const client = graphOperationsClient(ops);
       const result = await client.batch(input);
@@ -693,7 +720,9 @@ void test("graph.schema paginates across GRAPH_DEFAULT_LIMIT and GRAPH_MAX_LIMIT
           fact: { kind: "node", value: { id: `adr-${String(i)}`, entityType: "adr", title: `ADR ${String(i)}` } },
         },
       }));
-      assert.deepEqual(await ops.invoke("graph.apply", { requestId: "seed-many", changes }), { outcome: "committed" });
+      assert.deepEqual(await graphOperation.apply.call(ops, { requestId: "seed-many", changes }), {
+        outcome: "committed",
+      });
       const schema = await graphOperationsClient(ops).schema();
       assert.deepEqual(
         schema.types.map(({ type, count }) => ({ type, count })),
@@ -727,7 +756,7 @@ void test("graph.schema and default graph.show do not request a full storage sna
   await kernel.start();
   try {
     await kernel.use(operations, async (ops) => {
-      await ops.invoke("graph.apply", { requestId: "seed-target", changes: adrNineSeed });
+      await graphOperation.apply.call(ops, { requestId: "seed-target", changes: adrNineSeed });
       assert.deepEqual(await graphOperationsClient(ops).schema(), observation);
       assert.equal((await graphOperationsClient(ops).show({ id: "adr-0009" })).status, "found");
       assert.deepEqual(endpoints, ["adr-0009"]);

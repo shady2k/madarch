@@ -1,11 +1,17 @@
-import { graphOperation, graphReadInput, graphReadResult, type CountsInput } from "@madarch/contract-graph/operations";
+import {
+  graphApplyInput,
+  graphApplyResult,
+  graphOperation,
+  graphReadInput,
+  graphReadResult,
+  type ApplyInput,
+  type CountsInput,
+} from "@madarch/contract-graph/operations";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import {
   decodeGraphReadRow,
   GRAPH_MAX_LIMIT,
   graph,
-  type ApplyOutcome,
-  type Change,
   type Graph,
   type GraphRow,
   type Page,
@@ -19,14 +25,12 @@ import {
   type OperationProvider,
   type OperationSpec,
 } from "@madarch/contract-operations";
-import { z } from "zod";
 import { writeOperation } from "./write.ts";
 import { typesOperation } from "./types.ts";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { findNode, progressiveReads, snapshotOf, type Lookup } from "@madarch/graph-query";
 import { countsSchema, makeApplySchema, nodesSchema, readSchema } from "./graph-operations.operation-schemas.ts";
 import { createEventsOperationsPlugin, type EventCatalogItem, type TranslationHost } from "./events.ts";
-const isoOffset = z.iso.datetime({ offset: true });
 export const graphOperations: ServiceToken<OperationProvider> = { name: "graph.operations", version: "1.0.0" };
 interface GraphOperationsOptions {
   readonly resolveScope: (c: OperationContext) => Scope;
@@ -48,13 +52,6 @@ interface OpRuntime {
   readonly lifecycle: AbortSignal;
   readonly evidenceReferenceFields?: GraphOperationsOptions["evidenceReferenceFields"];
 }
-const APPLY_OUTCOMES = new Set<string>(["rolled_back", "committed", "unknown"]);
-const extractOutcome = (value: unknown): ApplyOutcome => {
-  const o = value as Partial<ApplyOutcome> | null;
-  return o?.outcome && Object.hasOwn(o, "outcome") && APPLY_OUTCOMES.has(o.outcome)
-    ? Object.freeze({ outcome: o.outcome })
-    : Object.freeze({ outcome: "unknown" });
-};
 function readAccess(rt: OpRuntime, context: OperationContext) {
   const signal = AbortSignal.any([rt.lifecycle, context.signal]);
   signal.throwIfAborted();
@@ -212,34 +209,46 @@ const buildReadOp = (rt: OpRuntime): OperationSpec =>
       return { ...rt.cursors.save(page, scope, signal), items };
     },
   });
-type ApplyInput = {
-  requestId: string;
-  changes: readonly (
-    | { kind: "support"; value: { id: string; fact: unknown; validFrom: string } }
-    | { kind: "revoke"; value: { id: string; revokedAt: string } }
-  )[];
-};
-const buildApplyOp = (rt: OpRuntime, applySchema: ReturnType<typeof makeApplySchema>): OperationSpec =>
-  Object.freeze({
-    name: "graph.apply",
+async function applyGraphChanges(rt: OpRuntime, { requestId, changes }: ApplyInput, context: OperationContext) {
+  const { scope, signal } = readAccess(rt, context);
+  let result: Awaited<ReturnType<Graph["apply"]>>;
+  try {
+    result = await rt.backend.apply(scope, requestId, changes, signal);
+  } catch (error) {
+    const raw =
+      error && typeof error === "object" && "outcome" in error && Object.hasOwn(error, "outcome")
+        ? error.outcome
+        : undefined;
+    const parsed = graphApplyResult.shape.outcome.safeParse(raw);
+    return { outcome: parsed.success ? parsed.data : ("unknown" as const) };
+  }
+  return graphApplyResult.parse(result);
+}
+function buildApplyOp(
+  rt: OpRuntime,
+  inputSchema: ReturnType<typeof makeApplySchema>,
+  allowedKinds?: readonly string[],
+) {
+  const allowed = allowedKinds && new Set(allowedKinds);
+  const allowedChanges = ({ changes }: ApplyInput) => !allowed || changes.every(({ kind }) => allowed.has(kind));
+  return graphOperation.apply.implement({
     description: "Apply an idempotent batch of changes to the bound graph",
     locales: { en: { title: "Apply graph changes" }, ru: { title: "Применение изменений графа" } },
     permission: "graph.apply",
-    inputSchema: applySchema,
-    validate: (raw: unknown) =>
-      (raw as ApplyInput).changes.every(
-        (change) =>
-          isoOffset.safeParse(change.kind === "support" ? change.value.validFrom : change.value.revokedAt).success,
-      ),
-    mode: "write" as const,
-    handler: async (raw: unknown, context: OperationContext): Promise<ApplyOutcome> => {
-      const { scope, signal } = readAccess(rt, context);
-      const parsed = raw as ApplyInput;
-      signal.throwIfAborted();
-      const changes: readonly Change[] = parsed.changes.map(({ kind, value }) => ({ kind, value }));
-      return rt.backend.apply(scope, parsed.requestId, changes, signal).catch(extractOutcome);
+    inputSchema,
+    validate(raw) {
+      const parsed = graphApplyInput.safeParse(raw);
+      return parsed.success && allowedChanges(parsed.data);
     },
+    parseInput(raw) {
+      const parsed = graphApplyInput.parse(raw);
+      if (!allowedChanges(parsed)) throw new Error("Invalid graph change kind");
+      return parsed;
+    },
+    mode: "write",
+    handler: (input, context) => applyGraphChanges(rt, input, context),
   });
+}
 function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: number) {
   const [lifecycle, cursors, searchCursors] = [new AbortController(), new CursorStore(max), new CursorStore(max)];
   const unlisten = options.onAccessChange((c) => {
@@ -389,7 +398,7 @@ function setupGraphOperations(
     buildReadOp(rt),
     buildCountsOp(rt),
     buildNodesOp(rt),
-    buildApplyOp(rt, applySchema),
+    buildApplyOp(rt, applySchema, options.allowedKinds),
     ...writeOperations(rt, options.atomicWrites),
     ...reads,
     typesOperation,

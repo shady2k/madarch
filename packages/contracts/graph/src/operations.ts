@@ -2,7 +2,7 @@ import { defineOperation, type Operations } from "@madarch/contract-operations";
 import { z } from "zod";
 import type { NodeListRelation, NodeListSort } from "./index.ts";
 import { graphObservation, type GraphObservation } from "./graph-observation.ts";
-import { graphValue } from "./graph-values.ts";
+import { graphValue, type GraphValue } from "./graph-values.ts";
 import { results } from "./operation-results.ts";
 
 type Scalar = string | number | boolean | null;
@@ -56,6 +56,31 @@ export const graphReadInput = z.strictObject({
 export type ReadInput = z.infer<typeof graphReadInput>;
 export const graphReadResult = z.object({ items: graphValue.array(), cursor: readId.optional() });
 type ReadResult = z.infer<typeof graphReadResult>;
+
+const timestamp = z.iso.datetime({ offset: true });
+const support = z.strictObject({
+  kind: z.literal("support"),
+  value: z.strictObject({ id: readId, fact: z.json(), validFrom: timestamp }),
+});
+const revoke = z.strictObject({
+  kind: z.literal("revoke"),
+  value: z.strictObject({ id: readId, revokedAt: timestamp }),
+});
+export const graphApplyInput = z.strictObject({
+  requestId: readId,
+  changes: z.discriminatedUnion("kind", [support, revoke]).array(),
+});
+export interface ApplyInput {
+  readonly requestId: string;
+  readonly changes: readonly (
+    | { readonly kind: "support"; readonly value: { id: string; fact: GraphValue; validFrom: string } }
+    | z.infer<typeof revoke>
+  )[];
+}
+export const graphApplyResult = z
+  .object({ outcome: z.enum(["rolled_back", "committed", "unknown"]) })
+  .catchall(graphValue.optional());
+type ApplyResult = z.infer<typeof graphApplyResult>;
 
 export interface BatchInput {
   readonly ids: readonly string[];
@@ -140,6 +165,7 @@ export const graphOperation = Object.freeze({
     graphObservation.parse(raw),
   ),
   read: defineOperation<ReadInput, ReadResult>("graph.read", (raw) => graphReadResult.parse(raw)),
+  apply: defineOperation<ApplyInput, ApplyResult>("graph.apply", (raw) => graphApplyResult.parse(raw)),
   counts: defineOperation<CountsInput, z.infer<typeof countsOutput>>("graph.counts", (raw) => countsOutput.parse(raw)),
   types: defineOperation<TypesInput, z.infer<typeof results.types>>("graph.types", (raw) => results.types.parse(raw)),
   search: defineOperation<SearchInput, z.infer<typeof results.search>>("graph.search", (raw) =>
@@ -162,6 +188,7 @@ export function graphOperationsClient(operations: Pick<Operations, "invoke">) {
   return Object.freeze({
     schema: (signal?: AbortSignal) => graphOperation.schema.call(operations, {}, signal),
     read: (input: ReadInput = {}, signal?: AbortSignal) => graphOperation.read.call(operations, input, signal),
+    apply: (input: ApplyInput, signal?: AbortSignal) => graphOperation.apply.call(operations, input, signal),
     types: (input: TypesInput = {}, signal?: AbortSignal) => graphOperation.types.call(operations, input, signal),
     search: (input: SearchInput = {}, signal?: AbortSignal) => graphOperation.search.call(operations, input, signal),
     show: (input: ShowInput, signal?: AbortSignal) => graphOperation.show.call(operations, input, signal),
