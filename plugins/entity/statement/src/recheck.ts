@@ -21,11 +21,11 @@ function assertKeys(v: Data, allowed: ReadonlySet<string>) {
   const unknown = Object.keys(v).find((key) => !allowed.has(key));
   if (unknown) throw new PublicOperationError("statement_recheck_invalid");
 }
-function parseCheck(raw: unknown): Check {
-  const v = record(raw);
+function parseCheck(v: Data): Check {
   assertKeys(v, CHECK_KEYS);
-  const outcome = string(v["outcome"]) as Outcome;
-  if (!OUTCOMES.includes(outcome)) throw new PublicOperationError("statement_recheck_invalid");
+  const value = string(v["outcome"]);
+  const outcome = OUTCOMES.find((candidate) => candidate === value);
+  if (outcome === undefined) throw new PublicOperationError("statement_recheck_invalid");
   const [edgeId, statementId, reason] = [optional(v["edgeId"]), optional(v["statementId"]), optional(v["reason"])];
   const digest = v["digest"] === null ? null : optional(v["digest"]);
   return {
@@ -48,7 +48,7 @@ export function recheckInput(input: unknown) {
     requestId: string(v["requestId"]),
     ...(commit === undefined ? {} : { commitSha: commit }),
     ...(reason === undefined ? {} : { reason }),
-    checks: checks.map(parseCheck),
+    checks: checks.map((check) => parseCheck(record(check))),
   };
 }
 function selected(rows: readonly Row[], check: Check): Row[] {
