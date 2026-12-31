@@ -196,7 +196,7 @@ void test("help works before touching kernel or operations in ready and unready 
   const boom = { health: no, observability: { logger: no, logs: { subscribe: no }, metric: no } };
   const top = await runCli(["--help"], boom);
   assert.equal(top.exitCode, 0);
-  assert.match(String(top.output), /list -> describe -> invoke[\s\S]*JSON/);
+  assert.match(String(top.output), /madarch types --query FR/);
   const sub = await runCli(["invoke", "--help"], boom);
   assert.equal(sub.exitCode, 0);
   assert.match(String(sub.output), /json/i);
@@ -208,8 +208,30 @@ cliTest("entrypoint explains how to connect without starting a second kernel", (
     spawnSync("bun", ["apps/madarch/src/main.ts", ...args], { encoding: "utf8", env, timeout: CLI_PROCESS_TIMEOUT_MS });
   const help = run(["--help"]);
   assert.equal(help.status, 0, help.stderr);
-  assert.match(help.stdout, /list -> describe -> invoke/);
-  assert.match(help.stdout, /connect/);
+  const commands = help.stdout.split("Commands:\n")[1]?.split("\n\n")[0];
+  assert.deepEqual(
+    commands
+      ?.split("\n")
+      .flatMap((line) => /^ {2}(\S+)/.exec(line)?.[1]?.split("|")[0] ?? [])
+      .sort(),
+    [
+      "connect",
+      "connect-mcp",
+      "impact",
+      "ls",
+      "mcp",
+      "neighbors",
+      "search",
+      "show",
+      "status",
+      "text",
+      "types",
+      "write",
+    ],
+  );
+  assert.match(help.stdout, /search\|grep/);
+  assert.match(help.stdout, /text\|cat/);
+  assert.doesNotMatch(help.stdout, /graph\.|apply-evidence/);
   const status = run(["status", "--api-url", "http://127.0.0.1:1"]);
   assert.equal(status.status, 1);
   assert.deepEqual(JSON.parse(status.stdout), { error: "Cannot reach the madarch server" });
