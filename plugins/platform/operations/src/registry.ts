@@ -52,28 +52,33 @@ function addProvider(table: OperationTable, b: OperationBase, p: Prov, compile: 
   for (const c of added) table.set(c.descriptor.name, c);
   return added;
 }
-function indexEntityWrites(added: readonly CompiledOperation[], entityWrites: OperationTable) {
+export type EntityRegistry = { writes: OperationTable; schemas: OperationTable };
+
+function indexEntityEntries(added: readonly CompiledOperation[], entities: EntityRegistry) {
   for (const entry of added) {
-    if (entry.universalWrite) entityWrites.set(entry.descriptor.name, entry);
+    const name = entry.descriptor.name;
+    if (entry.universalWrite) entities.writes.set(name, entry);
+    if (entry.entitySchema) entities.schemas.set(name, entry);
   }
 }
 export function registryApi(
   table: OperationTable,
   check: () => void,
   compile: Compile,
-  entityWrites: OperationTable = new Map(),
+  entities: EntityRegistry = { writes: new Map(), schemas: new Map() },
 ): OperationRegistry {
   return Object.freeze({
     register(provider: Prov, binding: OperationBase) {
       check();
       assertBindingId(binding);
       const added = addProvider(table, binding, provider, compile);
-      indexEntityWrites(added, entityWrites);
+      indexEntityEntries(added, entities);
       return () => {
         for (const entry of added) {
           const name = entry.descriptor.name;
           if (table.get(name) === entry) table.delete(name);
-          if (entityWrites.get(name) === entry) entityWrites.delete(name);
+          if (entities.writes.get(name) === entry) entities.writes.delete(name);
+          if (entities.schemas.get(name) === entry) entities.schemas.delete(name);
         }
       };
     },
@@ -85,13 +90,13 @@ export function buildTable(
   compile: Compile,
 ) {
   const table: OperationTable = new Map();
-  const entityWrites: OperationTable = new Map();
+  const entities: EntityRegistry = { writes: new Map(), schemas: new Map() };
   for (const b of bs) {
     const p = resolve(b.token);
     if (!p) throw new Error(`Missing operation provider: ${b.owner}`);
-    indexEntityWrites(addProvider(table, b, p, compile), entityWrites);
+    indexEntityEntries(addProvider(table, b, p, compile), entities);
   }
-  return { table, entityWrites };
+  return { table, entities };
 }
 export const readOutcome = (r: unknown) => {
   const o = r && typeof r === "object" && Object.hasOwn(r, "outcome") ? (r as { outcome: unknown }).outcome : undefined;

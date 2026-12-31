@@ -21,7 +21,7 @@ type Opts = {
 type ScopeCtx = { binding: O.RuleAuthority; onRevoked: () => void };
 type OpState = A.GenerationState & {
   receiptSink?: ReceiptSink | undefined;
-  entityWrites: R.OperationTable;
+  entities: R.EntityRegistry;
   log: Logger;
   tracing: Pick<PluginContext, "withSpan" | "currentSpan">;
 };
@@ -147,7 +147,7 @@ function entityWriteResolver(ic: InvokeCtx, access: A.HostAccess, check: () => v
   const { opt, state, scope } = ic;
   return (type: string, action: O.EntityWriteAction): O.EntityWritePrimitive | undefined => {
     check();
-    const entry = state.entityWrites.get(`${type}.${action}`);
+    const entry = state.entities.writes.get(`${type}.${action}`);
     if (!entry || !matchesWrite(entry, type, action)) return;
     if (!access.permissions.includes(entry.permission)) return;
     if (!permitsDelegatedWrite(entry, access, scope)) return;
@@ -176,13 +176,14 @@ function matchesWrite(entry: R.CompiledOperation, type: string, action: O.Entity
 function entitySchemas(ic: InvokeCtx, check: () => void) {
   check();
   const { opt, state, client, scope } = ic;
-  const names = [...state.table]
-    .filter(([, entry]) => entry.entitySchema && (!scope || allowedRun(scope.binding.runPrincipal, entry)))
+  const table = state.entities.schemas;
+  const names = [...table]
+    .filter(([, entry]) => !scope || allowedRun(scope.binding.runPrincipal, entry))
     .map(([name]) => name);
-  const visible = discover(opt.host, opt.providerAvailability, state, names, true, client);
+  const visible = discover(opt.host, opt.providerAvailability, { ...state, table }, names, true, client);
   return new Map(
     visible.flatMap(({ name, entityType }) => {
-      const schema = state.table.get(name)?.entitySchema;
+      const schema = table.get(name)?.entitySchema;
       return schema && entityType ? [[entityType, schema()] as const] : [];
     }),
   );
@@ -400,13 +401,13 @@ export function createOperations(options: Opts): Plugin {
   return {
     manifest: { version: "0.1.0", id: "operations", requires, provides: providedServices(options) },
     setup(ctx) {
-      const { table, entityWrites } = R.buildTable(bindings, (t) => ctx.get(t), options.validator?.compile);
+      const { table, entities } = R.buildTable(bindings, (t) => ctx.get(t), options.validator?.compile);
       const receiptSink = resolveSink(tok, options.onReceipt, (t) => ctx.get(t));
       const state: OpState = {
         abort: new AbortController(),
         pluginSignal: ctx.signal,
         table,
-        entityWrites,
+        entities,
         receiptSink,
         log: ctx.log,
         tracing: ctx,
@@ -424,7 +425,7 @@ export function createOperations(options: Opts): Plugin {
       if (options.allowRegistration)
         ctx.provide(
           O.operationRegistry,
-          R.registryApi(table, A.assertActive.bind(null, state), options.validator?.compile, entityWrites),
+          R.registryApi(table, A.assertActive.bind(null, state), options.validator?.compile, entities),
         );
     },
   };
