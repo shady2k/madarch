@@ -16,7 +16,15 @@ function excerptReference(input: object) {
   return { statementId: input.statementId, sourceId: input.sourceId };
 }
 function selectedLines(input: object) {
-  if ("lines" in input && input.lines !== undefined) return sparse(input.lines);
+  const lines = "lines" in input ? input.lines : undefined;
+  if (lines !== undefined) {
+    if (!Array.isArray(lines) || !lines.length || lines.length > 200 || !lines.every(lineNumber))
+      throw new Error("Invalid lines");
+    return [...new Set(lines)].sort((a, b) => a - b);
+  }
+  return excerptRange(input);
+}
+function excerptRange(input: object) {
   return excerptLines(
     "lineStart" in input ? input.lineStart : undefined,
     "lineEnd" in input ? input.lineEnd : undefined,
@@ -39,9 +47,4 @@ function excerptLines(start: unknown, end: unknown) {
   const range = sourceLineRange(first, last);
   if (!range) throw new Error("Invalid line range");
   return range;
-}
-function sparse(lines: unknown): number[] {
-  if (!Array.isArray(lines) || !lines.length || lines.length > 200 || !lines.every(lineNumber))
-    throw new Error("Invalid lines");
-  return [...new Set(lines)].sort((a, b) => a - b);
 }
