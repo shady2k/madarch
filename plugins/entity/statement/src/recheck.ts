@@ -16,7 +16,6 @@ type Check = {
   reason?: string;
 };
 type Row = { node: Node; edge: Edge };
-const optional = (v: unknown) => (v === undefined ? undefined : string(v));
 function assertKeys(v: Data, allowed: ReadonlySet<string>) {
   const unknown = Object.keys(v).find((key) => !allowed.has(key));
   if (unknown) throw new PublicOperationError("statement_recheck_invalid");
@@ -26,23 +25,27 @@ function parseCheck(v: Data): Check {
   const value = string(v["outcome"]);
   const outcome = OUTCOMES.find((candidate) => candidate === value);
   if (outcome === undefined) throw new PublicOperationError("statement_recheck_invalid");
-  const [edgeId, statementId, reason] = [optional(v["edgeId"]), optional(v["statementId"]), optional(v["reason"])];
-  const digest = v["digest"] === null ? null : optional(v["digest"]);
-  return {
-    ...(edgeId === undefined ? {} : { edgeId }),
-    ...(statementId === undefined ? {} : { statementId }),
-    outcome,
-    ...(digest === undefined ? {} : { digest }),
-    ...(reason === undefined ? {} : { reason }),
+  return { outcome, ...checkFields(v) };
+}
+function checkFields(v: Data): Omit<Check, "outcome"> {
+  const { edgeId, statementId, reason } = v;
+  const fields = {
+    ...(edgeId === undefined ? {} : { edgeId: string(edgeId) }),
+    ...(statementId === undefined ? {} : { statementId: string(statementId) }),
+    ...(reason === undefined ? {} : { reason: string(reason) }),
   };
+  const digest = v["digest"];
+  return { ...fields, ...(digest === undefined ? {} : { digest: digest === null ? null : string(digest) }) };
 }
 export function recheckInput(input: unknown) {
   const v = record(input ?? {});
   assertKeys(v, INPUT_KEYS);
   const checks = v["checks"];
   if (!Array.isArray(checks) || !checks.length) throw new PublicOperationError("statement_recheck_invalid");
-  const commit = optional(v["commitSha"]);
-  const reason = optional(v["reason"]);
+  const rawCommit = v["commitSha"];
+  const commit = rawCommit === undefined ? undefined : string(rawCommit);
+  const rawReason = v["reason"];
+  const reason = rawReason === undefined ? undefined : string(rawReason);
   return {
     sourceId: string(v["sourceId"]),
     requestId: string(v["requestId"]),
