@@ -57,7 +57,7 @@ const parsePlan = (
   };
 };
 function parseSource(source: unknown, root?: string): F.FillSource {
-  if (!isRec(source) || source.id === undefined) return sourceInput(source, root, cStr, cList);
+  if (!isRec(source) || source.id === undefined) return sourceInput(source, root);
   return {
     kind: "git-repo",
     path: "",
