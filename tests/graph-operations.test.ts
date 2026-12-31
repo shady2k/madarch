@@ -933,6 +933,13 @@ async function assertHumanConfirmation(ops: Operations, cli: Operations) {
   assert.deepEqual(confirmed.results, [{ action: "confirm", id, version: 1, status: "confirmed" }]);
   assert.equal(code(await cli.invoke("graph.write", valid)), "forbidden");
 }
+async function assertConfirmationVersion(ops: Operations, version: number, confirmed: boolean) {
+  const result = (await ops.invoke("graph.show", { id: "FR-001", include: ["fields"] })) as {
+    fields: { version: number; confirmation?: { version: number } };
+  };
+  assert.equal(result.fields.version, version);
+  assert.equal(result.fields.confirmation?.version === version, confirmed);
+}
 async function assertVersionedUpdate(cli: Operations) {
   const matches = (await cli.invoke("graph.search", { type: "requirement" })) as { items: { id: string }[] };
   const found = (await cli.invoke("graph.show", { id: "FR-001" })) as { id: string };
@@ -956,6 +963,18 @@ async function assertVersionedUpdate(cli: Operations) {
     problems: { code: string }[];
   };
   assert.equal(staleResult.problems[0]?.code, "version_conflict");
+}
+async function assertRepeatUpdate(cli: Operations, ops: Operations) {
+  const { id } = (await cli.invoke("graph.show", { id: "FR-001" })) as { id: string };
+  const patch = { type: "functional" };
+  const write = (key: string, input: unknown) =>
+    cli.invoke("graph.write", { key, writes: [{ type: "requirement", action: "update", input }] });
+  const missing = (await write("no-version", { id, patch })) as { outcome: string };
+  assert.equal(missing.outcome, "rolled_back");
+  await assertConfirmationVersion(ops, 2, false);
+  const result = (await write("repeat-update", { id, expectedVersion: 2, patch })) as { results: unknown[] };
+  assert.deepEqual(result.results, [{ action: "update", id, version: 3, status: "updated" }]);
+  await assertConfirmationVersion(ops, 3, false);
 }
 void test("universal write previews, rolls back, replays and enforces each type grant", async () => {
   const host = hostFixture();
@@ -983,7 +1002,9 @@ void test("universal write previews, rolls back, replays and enforces each type 
       await assertUnresolvedReference(cli, ops);
       await assertPilotCommit(cli, ops);
       await assertHumanConfirmation(ops, cli);
+      await assertConfirmationVersion(ops, 1, true);
       await assertVersionedUpdate(cli);
+      await assertRepeatUpdate(cli, ops);
       assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "cli"));
       assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "mcp"));
     });
