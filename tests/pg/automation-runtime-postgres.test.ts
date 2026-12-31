@@ -5,7 +5,6 @@ import {
   automationRuntime,
   automationStore,
   type AutomationRule,
-  type AutomationRun,
   type AutomationStore,
 } from "../../packages/contracts/automation/src/index.ts";
 import { operations, operationRegistry, scopedOperations } from "../../packages/contracts/operations/src/index.ts";
@@ -15,6 +14,7 @@ import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import {
   cancelAutomationRun,
   createAutomationRunOperations,
+  startAutomationRun,
 } from "../../plugins/platform/automation-operations/src/index.ts";
 import { createQueuedAutomation } from "../../plugins/platform/automation/src/index.ts";
 import { createOperations } from "../../plugins/platform/operations/src/index.ts";
@@ -36,7 +36,11 @@ async function verifyCancelled(store: AutomationStore, workspaceId: string, runI
   assert.fail("Cancellation was not persisted");
 }
 
-async function verifyProgress(store: AutomationStore, run: AutomationRun, signal: AbortSignal) {
+async function verifyProgress(
+  store: AutomationStore,
+  run: { workspaceId: string; runId: string },
+  signal: AbortSignal,
+) {
   assert.equal((await store.listProgress(run.workspaceId, run.runId, signal)).length, 1);
 }
 
@@ -100,21 +104,21 @@ function fixture(rule: AutomationRule, entered?: (rule: AutomationRule) => void)
 
 const dispatchInput = (depth: number): JsonValue =>
   Array.from({ length: depth }).reduce<JsonValue>((value) => [value], { source: "one-time" });
-async function startRun(kernel: ReturnType<typeof createKernel>, rule: AutomationRule): Promise<AutomationRun> {
+async function startRun(kernel: ReturnType<typeof createKernel>, rule: AutomationRule) {
   const receipt = await kernel.use(operations, async (ops) => {
     const start = (depth: number) =>
-      ops.invoke("automation.run.start", { id: rule.ruleId, revision: rule.revision, input: dispatchInput(depth) });
+      startAutomationRun.call(ops, { id: rule.ruleId, revision: rule.revision, input: dispatchInput(depth) });
     await assert.rejects(() => start(63), /Invalid input/);
     return start(62);
   });
-  return (receipt as { value: AutomationRun }).value;
+  return receipt.value;
 }
 
 async function verifyDefaults(kernel: ReturnType<typeof createKernel>, rule: AutomationRule, signal: AbortSignal) {
   const saved = await kernel.use(automationStore, (store) => store.getRule(rule.workspaceId, rule.ruleId, signal));
   assert.deepEqual(saved?.input, { source: "saved-default" });
 }
-async function cancelRun(kernel: ReturnType<typeof createKernel>, run: AutomationRun) {
+async function cancelRun(kernel: ReturnType<typeof createKernel>, run: { runId: string }) {
   const result = await kernel.use(operations, (ops) => cancelAutomationRun.call(ops, { id: run.runId }));
   assert.deepEqual(result, { outcome: "committed", value: { id: run.runId } });
 }
