@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import {
+  decodeGraphReadRow,
   graph,
   graphStorage,
   type ApplyOutcome,
@@ -152,11 +153,11 @@ function fixtureNodeReader(
     hooks.onFields?.(fields?.map(({ field }) => field) ?? []);
     return Promise.resolve(
       [...(rows.get(scope.graphId)?.values() ?? [])].filter(({ fact }) => {
-        const { kind, value } = fact as { kind: string; value: Record<string, unknown> };
+        const node = decodeGraphReadRow(fact)?.fact;
         return (
-          kind === "node" &&
-          (type === undefined || type === value.entityType) &&
-          (fields ?? []).every(({ field, value: expected }) => value[field] === expected)
+          node?.kind === "node" &&
+          (type === undefined || type === node.value.entityType) &&
+          (fields ?? []).every(({ field, value: expected }) => node.value[field] === expected)
         );
       }),
     );
@@ -661,6 +662,33 @@ void test("graph batch cards budget includes freshness metadata", async () => {
       const raw = await ops.invoke(graphOperation.batch.name, { ids: [id], fields: ["text"] });
       assert.ok(Buffer.byteLength(JSON.stringify(raw)) <= 64 * 1024);
       assert.deepEqual(graphBatchResult.parse(raw).items, [{ status: "too_large", node: null }]);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("graph.nodes returns every requested node beyond the default storage page", async () => {
+  const kernel = makeStack(hostFixture());
+  const ids = Array.from({ length: 101 }, (_, index) => `summary-${String(index).padStart(3, "0")}`);
+  await kernel.start();
+  try {
+    await kernel.use(graphStorage, async (storage) => {
+      const scope = { graphId: "a", subject: "alice", revision: "1" };
+      const rows = ids.map((id) => sup(`node:${id}`, { kind: "node", value: { id, entityType: "adr" } }, T0).value);
+      const seeded = await storage.transaction(scope, new AbortController().signal, (tx) => tx.upsert(rows));
+      assert.equal(seeded.outcome, "committed");
+    });
+    await kernel.use(operations, async (ops) => {
+      const client = graphOperationsClient(ops);
+      const result = await client.nodes({ ids });
+      assert.deepEqual(Object.keys(result).sort(), ids);
+      const last = ids.at(-1);
+      assert.ok(last);
+      assert.deepEqual(result[last], { id: last, entityType: "adr", title: last });
+      assert.deepEqual(await client.nodes({ ids: [last, "missing", last] }), { [last]: result[last] });
+      assert.deepEqual(await client.nodes({ ids: [] }), {});
+      await assert.rejects(client.nodes({ ids: Array<string>(201).fill(last) }), /Invalid input/);
     });
   } finally {
     await kernel.stop();

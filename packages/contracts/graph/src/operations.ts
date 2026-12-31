@@ -152,6 +152,12 @@ export interface WriteInput {
   })[];
 }
 
+export const graphNodesInput = z.strictObject({ ids: readId.array().max(GRAPH_READ_MAX_IDS) });
+interface NodesInput {
+  readonly ids: readonly string[];
+}
+const nodesOutput = z.record(readId, z.object({ id: readId, entityType: z.string(), title: z.string() }));
+
 export interface CountsInput {
   readonly collections: readonly string[];
   readonly withRevision?: boolean;
@@ -166,6 +172,7 @@ export const graphOperation = Object.freeze({
   ),
   read: defineOperation<ReadInput, ReadResult>("graph.read", (raw) => graphReadResult.parse(raw)),
   apply: defineOperation<ApplyInput, ApplyResult>("graph.apply", (raw) => graphApplyResult.parse(raw)),
+  nodes: defineOperation<NodesInput, z.infer<typeof nodesOutput>>("graph.nodes", (raw) => nodesOutput.parse(raw)),
   counts: defineOperation<CountsInput, z.infer<typeof countsOutput>>("graph.counts", (raw) => countsOutput.parse(raw)),
   types: defineOperation<TypesInput, z.infer<typeof results.types>>("graph.types", (raw) => results.types.parse(raw)),
   search: defineOperation<SearchInput, z.infer<typeof results.search>>("graph.search", (raw) =>
@@ -189,6 +196,7 @@ export function graphOperationsClient(operations: Pick<Operations, "invoke">) {
     schema: (signal?: AbortSignal) => graphOperation.schema.call(operations, {}, signal),
     read: (input: ReadInput = {}, signal?: AbortSignal) => graphOperation.read.call(operations, input, signal),
     apply: (input: ApplyInput, signal?: AbortSignal) => graphOperation.apply.call(operations, input, signal),
+    nodes: (input: NodesInput, signal?: AbortSignal) => graphOperation.nodes.call(operations, input, signal),
     types: (input: TypesInput = {}, signal?: AbortSignal) => graphOperation.types.call(operations, input, signal),
     search: (input: SearchInput = {}, signal?: AbortSignal) => graphOperation.search.call(operations, input, signal),
     show: (input: ShowInput, signal?: AbortSignal) => graphOperation.show.call(operations, input, signal),

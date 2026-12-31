@@ -1,6 +1,7 @@
 import {
   graphApplyInput,
   graphApplyResult,
+  graphNodesInput,
   graphOperation,
   graphReadInput,
   graphReadResult,
@@ -163,26 +164,27 @@ function nodeSummaries(items: Page["items"], readable: ReadonlySet<string> | und
   }
   return Object.fromEntries(out);
 }
-const buildNodesOp = (rt: OpRuntime): OperationSpec => ({
-  name: "graph.nodes",
-  description: "Read metadata (id, entityType, title) for up to 200 visible graph nodes by id",
-  locales: { en: { title: "Read node summaries" }, ru: { title: "Чтение сводок узлов" } },
-  permission: "graph.read",
-  mode: "read",
-  inputSchema: nodesSchema,
-  inputDescription: "Object with a required ids array of up to 200 node ids; [] returns {}",
-  inputExample: { ids: [] },
-  async handler(raw, context) {
-    const { scope, signal } = readAccess(rt, context);
-    const ids = [...new Set((raw as { ids: string[] }).ids)];
-    if (!ids.length) return {};
-    const types = entityTypesForRead(context);
-    const allowAll = !types || types.includes("*");
-    const page = await rt.backend.read(scope, { ids: ids.map((id) => `node:${id}`) }, signal);
-    signal.throwIfAborted();
-    return nodeSummaries(page.items, allowAll ? undefined : new Set(types));
-  },
-});
+const buildNodesOp = (rt: OpRuntime): OperationSpec =>
+  graphOperation.nodes.implement({
+    description: "Read metadata (id, entityType, title) for up to 200 visible graph nodes by id",
+    locales: { en: { title: "Read node summaries" }, ru: { title: "Чтение сводок узлов" } },
+    permission: "graph.read",
+    mode: "read",
+    inputSchema: nodesSchema,
+    inputDescription: "Object with a required ids array of up to 200 node ids; [] returns {}",
+    inputExample: { ids: [] },
+    parseInput: (raw) => graphNodesInput.parse(raw),
+    async handler(input, context) {
+      const { scope, signal } = readAccess(rt, context);
+      const ids = [...new Set(input.ids)];
+      if (!ids.length) return {};
+      const types = entityTypesForRead(context);
+      const allowAll = !types || types.includes("*");
+      const page = await rt.backend.read(scope, { ids: ids.map((id) => `node:${id}`), limit: ids.length }, signal);
+      signal.throwIfAborted();
+      return nodeSummaries(page.items, allowAll ? undefined : new Set(types));
+    },
+  });
 const buildReadOp = (rt: OpRuntime): OperationSpec =>
   graphOperation.read.implement({
     description: "Read a scoped page from the bound graph",
