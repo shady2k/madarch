@@ -37,6 +37,9 @@ export interface OperationContext {
   readonly audit?: Audit;
   readonly eventId?: string;
   readonly can?: (permission: string) => boolean;
+  /** Type scope in both registered kind and stored entity type form. */
+  readonly entityReadTypes?: readonly string[] | undefined;
+  readonly canPlanEntityWrite?: (type: string, action: EntityWriteAction) => boolean;
   /** Resolve a registered write primitive without dispatching a nested operation. */
   readonly inEntityWriteTransaction?: true;
   readonly resolveEntityWrite?: (type: string, action: EntityWriteAction) => EntityWritePrimitive | undefined;
@@ -46,6 +49,9 @@ export interface OperationContext {
   readonly scopedInvoke?: Operations["invoke"];
   readonly safeArgsFor?: (name: string, input: unknown) => SafeJson;
   readonly describeWorkspaceReads?: (names?: readonly string[]) => readonly OperationDescriptor[];
+}
+export function entityTypesForRead(context: OperationContext): readonly string[] | undefined {
+  return context.entityReadTypes ?? context.principal.types;
 }
 type DispatchChoice = { readonly value: string; readonly label: string };
 type DispatchCondition = { readonly path: readonly [string, ...string[]]; readonly contains: string };

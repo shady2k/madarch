@@ -2,7 +2,12 @@ import { snapshotOf } from "@madarch/graph-query";
 import { DEFAULT_TRACE_SPAN_LIMIT, TraceBuffer } from "./trace-buffer.ts";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { eventRelation, graph, type Graph, type Scope } from "@madarch/contract-graph";
-import { operationRegistry, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
+import {
+  entityTypesForRead,
+  operationRegistry,
+  type OperationContext,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import { z } from "zod";
 import { eventsCatalogSchema, eventsListSchema, eventsTraceSchema } from "./graph-operations.operation-schemas.ts";
 const isoOffset = z.iso.datetime({ offset: true });
@@ -73,7 +78,7 @@ async function eventLabels(
   const ids = [...new Set(targets.flat())];
   if (!ids.length) return targets.map(() => ({}));
   const nodes = await backend.read(scope, { ids: ids.map((id) => `node:${id}`) }, signal);
-  const { nodes: visible } = snapshotOf(nodes.items, context.principal.types);
+  const { nodes: visible } = snapshotOf(nodes.items, entityTypesForRead(context));
   return targets.map((row) =>
     Object.fromEntries(
       row.flatMap((id) => {

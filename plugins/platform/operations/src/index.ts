@@ -142,15 +142,20 @@ function checks(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAccess, cal
     },
   };
 }
-function entityWriteResolver(ic: InvokeCtx, access: A.HostAccess, check: () => void) {
+function availableEntityWrite(ic: InvokeCtx, access: A.HostAccess, type: string, action: O.EntityWriteAction) {
   const { opt, state, scope } = ic;
+  const entry = state.table.get(`${type}.${action}`);
+  if (!entry || !matchesWrite(entry, type, action)) return;
+  if (!access.permissions.includes(entry.permission)) return;
+  if (!permitsDelegatedWrite(entry, access, scope)) return;
+  if (opt.providerAvailability?.(access.workspaceId)(entry.descriptor.owner, entry.descriptor.name) === false) return;
+  return entry;
+}
+function entityWriteResolver(ic: InvokeCtx, access: A.HostAccess, check: () => void) {
   return (type: string, action: O.EntityWriteAction): O.EntityWritePrimitive | undefined => {
     check();
-    const entry = state.table.get(`${type}.${action}`);
-    if (!entry || !matchesWrite(entry, type, action)) return;
-    if (!access.permissions.includes(entry.permission)) return;
-    if (!permitsDelegatedWrite(entry, access, scope)) return;
-    if (opt.providerAvailability?.(access.workspaceId)(entry.descriptor.owner, entry.descriptor.name) === false) return;
+    const entry = availableEntityWrite(ic, access, type, action);
+    if (!entry) return;
     return {
       parse: entry.parse,
       write: (input, context) => entry.handler(input, { ...context, inEntityWriteTransaction: true }),
@@ -172,6 +177,39 @@ function matchesWrite(entry: R.CompiledOperation, type: string, action: O.Entity
     entry.descriptor.entityType === type
   );
 }
+function entityReadTypes(types: readonly string[], table: OpState["table"]) {
+  if (types.includes("*")) return types;
+  const granted = new Set(types);
+  const readable = new Set(types);
+  for (const { descriptor } of table.values()) {
+    const { entityType, registeredEntityKind } = descriptor;
+    if (entityType && registeredEntityKind && granted.has(registeredEntityKind)) readable.add(entityType);
+  }
+  return Object.freeze([...readable]);
+}
+function planEntityWrite(ic: InvokeCtx, access: A.HostAccess, check: () => void) {
+  const { opt, state, scope } = ic;
+  return (type: string, action: O.EntityWriteAction) => {
+    check();
+    const batch = state.table.get("graph.write");
+    return Boolean(
+      batch &&
+      (!scope || (state.receiptSink && allowedRun(scope.binding.runPrincipal, batch))) &&
+      discover(opt.host, opt.providerAvailability, state, [batch.descriptor.name], false, ic.client).length &&
+      availableEntityWrite(ic, access, type, action),
+    );
+  };
+}
+function workspaceReads(ic: InvokeCtx, names: Iterable<string>) {
+  const { opt, state, scope } = ic;
+  const readable = scope
+    ? [...names].filter((name) => {
+        const entry = state.table.get(name);
+        return entry && allowedRun(scope.binding.runPrincipal, entry);
+      })
+    : names;
+  return discover(opt.host, opt.providerAvailability, state, readable, true, ic.client);
+}
 function operationContext(
   ic: InvokeCtx,
   access: A.HostAccess,
@@ -179,7 +217,7 @@ function operationContext(
   { sig, check }: ReturnType<typeof checks>,
   operation: string,
 ): O.OperationContext {
-  const { opt, state, scope } = ic;
+  const { state, scope } = ic;
   const { eventId, audit } = journal;
   const { workspaceId, revision, opaque } = access;
   const invoke = ctxInvoke(ic, check, sig, { eventId, actor: audit.actor, via: audit.via });
@@ -193,12 +231,14 @@ function operationContext(
     eventId,
     invoke,
     can: (permission: string) => (check(), !ic.client && !scope && access.permissions.includes(permission)),
+    get entityReadTypes() {
+      const types = access.principal.types;
+      return types && entityReadTypes(types, state.table);
+    },
+    ...(operation === "graph.types" && { canPlanEntityWrite: planEntityWrite(ic, access, check) }),
     ...(operation === "graph.write" && { resolveEntityWrite: entityWriteResolver(ic, access, check) }),
     safeArgsFor: (name: string, value: unknown) => safeFor(state.table.get(name), value),
-    describeWorkspaceReads: (ns?: readonly string[]) => (
-      check(),
-      discover(opt.host, opt.providerAvailability, state, ns ?? state.table.keys(), true, ic.client)
-    ),
+    describeWorkspaceReads: (ns?: readonly string[]) => (check(), workspaceReads(ic, ns ?? state.table.keys())),
     ...(scope && { runPrincipal: scope.binding.runPrincipal, scopedInvoke: invoke }),
   });
 }
