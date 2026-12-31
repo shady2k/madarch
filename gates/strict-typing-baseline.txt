@@ -3433,7 +3433,6 @@ tests/auth-rejection-audit.test.ts	strict-typing/unknown	2135cea7c708283381250db
 tests/auth-rejection-audit.test.ts	strict-typing/unknown	b8a6b9b0645538cfab6b5917
 tests/auth-rejection-audit.test.ts	strict-typing/unknown	f2b51222c8292675b4ce02df
 tests/automation-rule-toggle.test.ts	strict-typing/string-invoke	2085d179ea2961d751bc48bd
-tests/automation-rule-toggle.test.ts	strict-typing/string-invoke	7039ad5b67fefef5c1dd21e5
 tests/automation-rule-toggle.test.ts	strict-typing/string-invoke	b25259a0eee7cf255949907e
 tests/automation-rule-toggle.test.ts	strict-typing/string-invoke	ef79266f6a84d97eec9456cf
 tests/automation-rule-toggle.test.ts	strict-typing/string-invoke	f94649f0191b568a39464263
@@ -4441,7 +4440,6 @@ tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/string-invoke	0f59366
 tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/string-invoke	19e110926010c36357efa604
 tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/string-invoke	1d9cde9eaa0337faacd03fb5
 tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/string-invoke	adbe32b0dc41e5021119d8c2
-tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/string-invoke	bef7cf6927cd9be595adfd4b
 tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/unknown	3322cb56887302f1e6a8a6ee
 tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/unknown	3322cb56887302f1e6a8a6ee
 tests/pg/alx-5722-adr-sentence-click-browser.test.ts	strict-typing/string-invoke	644e68bbf8c00d1fffb28c79
@@ -4464,8 +4462,6 @@ tests/pg/automation-fill.test.ts	strict-typing/string-invoke	f4494491b7270f61807
 tests/pg/automation-fill.test.ts	strict-typing/string-operation-filter	3623c66b0444d508596f9514
 tests/pg/automation-fill.test.ts	strict-typing/string-operation-filter	ff4d942fecdcbbc56a396f4d
 tests/pg/automation-fill.test.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	1d37d5c9a5f8cf6788a73c60
-tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	38b618918310e708cb5d169d
 tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	5280621e09485283dc6d3529
 tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	9bb40cbfc7e9215307f6899a
 tests/pg/automation-operations-postgres.test.ts	strict-typing/string-invoke	a91528440068c78b429b2d8f

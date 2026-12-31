@@ -16,6 +16,7 @@ import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { entityExtensions } from "../../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { startAutomationRun } from "../../plugins/platform/automation-operations/src/index.ts";
+import { createAutomationRule } from "../../plugins/platform/automation-operations/src/write-operations.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { buildRuntimeWiring } from "../../apps/madarch/src/graph-wiring.ts";
 import { readHost } from "../../apps/madarch/src/host.ts";
@@ -107,13 +108,13 @@ async function assertForgedExternalWriteRejected(opsSvc: Operations) {
 
 async function verifyDeterministicAutomationRun(opsSvc: Operations) {
   const webOps = opsSvc.forWeb?.() ?? opsSvc;
-  const rule = (await webOps.invoke("automation.rule.create", {
+  const rule = await createAutomationRule.call(webOps, {
     name: "Deterministic Fill",
     trigger: { manual: true },
     enabled: true,
     operation: "fill.run",
     input: { source: { kind: "git-repo", revision: "HEAD" }, producers: ["repo"] },
-  })) as { value: { ruleId: string; revision: string } };
+  });
   const queued = await startAutomationRun.call(webOps, { id: rule.value.ruleId, revision: rule.value.revision });
   assert.equal(queued.value.status, "queued");
   const detail = await waitForRun(opsSvc, queued.value.runId);
