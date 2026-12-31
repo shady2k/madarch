@@ -992,7 +992,7 @@ void test("universal write previews, rolls back, replays and enforces each type 
   }
 });
 
-function quoteFillAuthority(permissions: string[]) {
+function fillAuthority(permissions: string[], prefixes: readonly string[]) {
   const rule = {
     ruleId: "fill-rule",
     revision: "1",
@@ -1017,14 +1017,14 @@ function quoteFillAuthority(permissions: string[]) {
       status: "running",
       startedAt: T0,
     },
-    ["quote"],
+    prefixes,
   );
 }
 void test("fill automation can dispatch graph.write but cannot write an unlisted type", async () => {
   const host = hostFixture();
   const permissions = ["graph.write", "quote.write", "requirement.write"];
   host.setPermissions(permissions);
-  const authority = quoteFillAuthority(permissions);
+  const authority = fillAuthority(permissions, ["quote"]);
   const kernel = makeStack(host, undefined, []);
   await kernel.start();
   try {
@@ -1041,6 +1041,55 @@ void test("fill automation can dispatch graph.write but cannot write an unlisted
       const denied = (await write("denied", [create])) as { outcome: string; problems: { code: string }[] };
       assert.equal(denied.outcome, "rolled_back");
       assert.equal(denied.problems[0]?.code, "write_unavailable");
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+async function seedFillSource(ops: Operations) {
+  const cli = ops.forClient?.(grant(["doc.quote"], "cli"));
+  assert.ok(cli);
+  const seeded = (await cli.invoke("graph.write", { key: "fill-source", writes: [quote] })) as {
+    outcome: string;
+    results: { id: string }[];
+  };
+  assert.equal(seeded.outcome, "committed");
+  const sourceId = seeded.results[0]?.id;
+  assert.ok(sourceId);
+  return sourceId;
+}
+
+void test("a scoped fill.run authority can commit a grounded graph.write package", async () => {
+  const host = hostFixture();
+  const permissions = [
+    "graph.write",
+    "graph.read",
+    "quote.write",
+    "quote.read",
+    "requirement.write",
+    "statement.write",
+  ];
+  host.setPermissions(permissions);
+  const authority = fillAuthority(permissions, ["requirement", "statement"]);
+  const kernel = makeStack(host, undefined, []);
+  await kernel.start();
+  try {
+    const sourceId = await kernel.use(operations, seedFillSource);
+    await kernel.use(scopedOperations, async (ops) => {
+      const writes = [proof, { ...ground, input: { ...ground.input, toId: sourceId } }, create, link];
+      const value = await ops.invoke(
+        authority,
+        permissions,
+        "graph.write",
+        { key: "fill-proposal", writes },
+        AbortSignal.timeout(2000),
+        () => undefined,
+      );
+      assert.equal((value as { outcome: string }).outcome, "committed", JSON.stringify(value));
+    });
+    await kernel.use(operations, async (ops) => {
+      assert.equal((await rows(ops)).length, 5);
     });
   } finally {
     await kernel.stop();
