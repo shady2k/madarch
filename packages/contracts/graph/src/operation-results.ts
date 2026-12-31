@@ -1,0 +1,158 @@
+import { z } from "zod";
+
+const string = z.string();
+const count = z.int().nonnegative();
+const json = z.json();
+// In-process operation results can contain explicit undefined optional properties
+// which the HTTP/CLI serializer omits. Preserve them without accepting opaque values.
+type ResultValue = z.infer<typeof json> | ResultValue[] | { [key: string]: ResultValue | undefined };
+const resultValue: z.ZodType<ResultValue> = z.lazy(() =>
+  z.union([z.null(), z.boolean(), z.number(), string, z.array(resultValue), jsonObject]),
+);
+const jsonObject: z.ZodType<Record<string, ResultValue | undefined>> = z.record(string, resultValue.optional());
+const freshness = z.object({ verifiedAt: string.nullable(), commitSha: string.nullable() });
+const page = { total: count, cursor: string.optional() };
+const evidence = z.object({ path: string.optional(), lineStart: count.optional() }).catchall(resultValue.optional());
+const node = z.object({ id: string, type: string, key: json, title: string });
+const edge = z.object({
+  id: string,
+  fromId: string,
+  toId: string,
+  relationType: string,
+  neighbor: node.pick({ type: true, title: true }).optional(),
+  note: string.optional(),
+  evidence: evidence.optional(),
+});
+const typeEntry = z.object({
+  type: string,
+  title: string,
+  entityKind: string.optional(),
+  collection: jsonObject.optional(),
+});
+const relation = z.object({
+  relation: string,
+  direction: z.enum(["in", "out"]),
+  targetTypes: string.array().optional(),
+});
+const prerequisite = z.object({
+  relation: string,
+  targetTypes: string.array(),
+  minCount: count,
+  requiredWhen: z.enum(["always", "fill"]),
+  dependsOn: string.optional(),
+});
+const types = z.union([
+  z.object({ types: typeEntry.array() }),
+  z.object({
+    type: string,
+    schema: jsonObject,
+    prerequisites: prerequisite.array(),
+    relations: relation.array(),
+    examples: z.object({ cli: string, mcp: z.object({ name: string, arguments: z.object({ type: string }) }) }),
+  }),
+  z.object({
+    status: z.literal("unavailable"),
+    hint: z.object({ code: z.literal("check_grant"), commands: string.array() }).optional(),
+  }),
+]);
+const search = z.union([
+  z.object({
+    ...page,
+    items: node.extend({ snippet: string.optional(), query: string.optional() }).array(),
+    count,
+    coverage: z.enum(["partial", "complete"]),
+    freshness,
+  }),
+  z.object({ total: count, items: jsonObject.array(), count: z.never().optional(), coverage: z.never().optional() }),
+]);
+const show = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("unknown"), freshness }),
+  node.extend({
+    status: z.literal("found"),
+    freshness,
+    fields: jsonObject.optional(),
+    fieldsTruncated: z.boolean().optional(),
+    edges: edge.array().optional(),
+    edgesTotal: count.optional(),
+    edgesHasMore: z.boolean().optional(),
+    backlinks: edge.array().optional(),
+    backlinksTotal: count.optional(),
+    backlinksHasMore: z.boolean().optional(),
+    evidence: evidence.optional(),
+    traversal: z.object({ total: count, hasMore: z.boolean(), nodes: node.array(), edges: edge.array() }).optional(),
+  }),
+]);
+const text = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("unknown"), evidence: evidence.optional(), freshness }),
+  z.object({
+    status: z.literal("found"),
+    freshness,
+    id: string,
+    field: string,
+    lineStart: count,
+    lineEnd: count.nullable(),
+    totalLines: count,
+    text: string,
+    truncated: z.boolean(),
+    evidence,
+    fragments: z.object({ field: string, id: string, digest: string }).array().optional(),
+    continuation: z.object({ lineStart: count, columnStart: count.optional() }).optional(),
+  }),
+]);
+const neighbors = z.object({
+  ...page,
+  status: z.enum(["found", "unknown"]),
+  items: edge.array(),
+  hasMore: z.boolean(),
+  freshness,
+});
+const impact = z.object({
+  revision: string,
+  countsByDepth: z.record(string, count).optional(),
+  countsByType: z.record(string, count).optional(),
+  items: z
+    .object({
+      id: string,
+      type: string,
+      depth: count,
+      path: z.object({ from: string, relation: string, to: string, reversed: z.boolean() }).array(),
+    })
+    .array(),
+  truncated: z.boolean(),
+  cursor: string.optional(),
+});
+const writeProblem = z.object({
+  code: string,
+  path: string,
+  reason: string,
+  nextAction: string,
+  expected: string.optional(),
+});
+const writeItem = z.object({
+  ref: string.optional(),
+  action: string,
+  id: string,
+  version: count,
+  status: z.enum(["created", "updated", "unchanged", "deleted", "confirmed", "linked", "unlinked"]),
+});
+// Access revocation or cancellation can reduce a write result to its settlement receipt.
+const write = z.discriminatedUnion("outcome", [
+  z.object({
+    outcome: z.literal("committed"),
+    written: z.boolean().optional(),
+    replayed: z.boolean().optional(),
+    results: writeItem.array().optional(),
+    changedCount: count.optional(),
+    unchanged: z.boolean().optional(),
+  }),
+  z.object({
+    outcome: z.literal("rolled_back"),
+    written: z.literal(false).optional(),
+    problems: writeProblem.array().optional(),
+    dryRun: z.literal(true).optional(),
+    valid: z.literal(true).optional(),
+  }),
+  z.object({ outcome: z.literal("unknown") }),
+]);
+
+export const results = { types, search, show, text, neighbors, impact, write };
