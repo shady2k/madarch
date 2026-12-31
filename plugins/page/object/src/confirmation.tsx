@@ -10,7 +10,7 @@ import {
 import type { ObjectEditActions } from "./edit-actions.tsx";
 import { t } from "./messages.ts";
 
-function useConfirmation(context: UiComponentContext, actions: ObjectEditActions, operation: string) {
+function useConfirmation(context: UiComponentContext, actions: ObjectEditActions) {
   const { ref, revision } = actions.loaded.model;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<"confirmation-conflict" | "confirmation-failed">();
@@ -20,11 +20,12 @@ function useConfirmation(context: UiComponentContext, actions: ObjectEditActions
     const result = record(
       await context
         .invoke(
-          operation,
+          "graph.write",
           {
-            id: ref.id,
-            expectedVersion: revision,
-            requestId: createRequestId(),
+            key: createRequestId(),
+            writes: [
+              { type: actions.loaded.prefix, action: "confirm", input: { id: ref.id, expectedVersion: revision } },
+            ],
           },
           context.signal,
         )
@@ -32,7 +33,12 @@ function useConfirmation(context: UiComponentContext, actions: ObjectEditActions
     );
     setBusy(false);
     if (result?.outcome === "committed") actions.onChanged();
-    else setError(result?.conflict === "version" ? "confirmation-conflict" : "confirmation-failed");
+    else {
+      const problems = result?.problems;
+      const stale =
+        Array.isArray(problems) && problems.some((item: unknown) => record(item)?.code === "version_conflict");
+      setError(stale ? "confirmation-conflict" : "confirmation-failed");
+    }
   };
   return { busy, error, confirm };
 }
@@ -65,14 +71,13 @@ function hasCardGrounding(model: UiObjectModel): boolean {
 export function Confirmation({ context, actions }: { context: UiComponentContext; actions: ObjectEditActions }) {
   const { loaded } = actions;
   const { revision } = loaded.model;
-  const operation = `${loaded.prefix}.confirm`;
   const value = readConfirmation(loaded.rawEntity.confirmation, revision);
-  const { busy, error, confirm } = useConfirmation(context, actions, operation);
+  const { busy, error, confirm } = useConfirmation(context, actions);
 
   if (value) {
     return <span title={value.by}>{t("confirmation-done", { date: value.date })}</span>;
   }
-  if (!revision || !hasCardGrounding(loaded.model) || !context.operations.some((item) => item.name === operation)) {
+  if (!revision || !hasCardGrounding(loaded.model) || !context.operations.some((item) => item.name === "graph.write")) {
     return null;
   }
 

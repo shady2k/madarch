@@ -146,7 +146,7 @@ interface CollectionPresentation {
     Partial<Record<"entityField" | "titleField" | "outgoingField" | "incomingField", string>>;
   readonly fields?: Readonly<Record<string, string>>;
 }
-export type EntityWriteAction = "create" | "update" | "relation.link";
+export type EntityWriteAction = "create" | "update" | "relation.link" | "relation.unlink" | "confirm";
 export type EntityWritePrimitive = Readonly<{
   parse: (input: unknown) => unknown;
   write: OperationSpec["handler"];

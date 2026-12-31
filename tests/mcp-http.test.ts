@@ -45,14 +45,14 @@ test("list and call use the operations supplied for each request", async () => {
     const payload = (await res.json()) as { result: { tools: { name: string }[] } };
     return payload.result.tools.map(({ name }) => name);
   };
-  const [allowed, denied] = await Promise.all([list(["graph.schema", "graph.types"]), list([])]);
-  expect(allowed).toContain("graph.schema");
-  expect(denied).not.toContain("graph.schema");
+  const [allowed, denied] = await Promise.all([list(["graph.show", "graph.types"]), list([])]);
+  expect(allowed).toContain("madarch_show");
+  expect(denied).not.toContain("madarch_show");
   expect(allowed).toContain("madarch_types");
   expect(denied).not.toContain("madarch_types");
-  const call = (ops: Operations) => handle(request("tools/call", { name: "graph.schema" }), ops);
-  expect(await (await call(operations(["graph.schema"]))).json()).toMatchObject({
-    result: { structuredContent: { name: "graph.schema" } },
+  const call = (ops: Operations) => handle(request("tools/call", { name: "madarch_show" }), ops);
+  expect(await (await call(operations(["graph.show"]))).json()).toMatchObject({
+    result: { structuredContent: { name: "graph.show" } },
   });
   expect(await (await call(operations([]))).json()).toMatchObject({ result: { isError: true } });
 });

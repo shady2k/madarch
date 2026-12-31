@@ -156,7 +156,7 @@ export const writeSchema = {
         required: ["type", "action", "input"],
         properties: {
           type: { type: "string", pattern: "^[a-z][a-z0-9-]*$" },
-          action: { type: "string", enum: ["create", "update", "relation.link"] },
+          action: { type: "string", enum: ["create", "update", "relation.link", "relation.unlink", "confirm"] },
           label: { type: "string", pattern: "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$" },
           fragments: {
             type: "array",
