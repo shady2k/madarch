@@ -1,3 +1,4 @@
+import { graphHandoffStore } from "../apps/madarch/src/fill-handoffs.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Ai } from "../packages/contracts/ai/src/index.ts";
@@ -36,7 +37,6 @@ function makeOps(
     "graph.search",
     "graph.show",
     "graph.text",
-    "graph.apply",
     "graph.read",
     ...kinds.flatMap((k) => [`${k}.schema`, `${k}.resolve`, `${k}.upsert`, `${k}.relation.link`]),
   ];
@@ -46,7 +46,7 @@ function makeOps(
       const k = kinds.find((kind) => name === `${kind}.upsert`);
       return k ? ({ name, entityKind: k } as ReturnType<Operations["describe"]>) : undefined;
     },
-    invoke: (name, input) => {
+    invoke: (name) => {
       if (name.endsWith(".schema")) {
         const k = name.slice(0, -7);
         const sc = schemas[k] ?? {};
@@ -66,18 +66,20 @@ function makeOps(
         const hit = upserted.find((u) => u.kind === k);
         return Promise.resolve(hit ? { entity: { id: hit.id } } : {});
       }
-      if (name === "graph.apply") {
-        const inp = input as { changes: Array<{ kind: string; value: { id: string; fact: unknown } }> };
-        for (const ch of inp.changes) appliedFacts.push({ id: ch.value.id, fact: ch.value.fact });
-        return Promise.resolve({ outcome: "committed" });
-      }
-      if (name === "graph.read") {
-        return Promise.resolve({ items: appliedFacts.map((f) => ({ id: f.id, fact: f.fact })) });
-      }
       return Promise.resolve({ items: [], types: [] });
     },
   };
-  return { ops, upserted, appliedFacts, opsList };
+  const handoffStore = graphHandoffStore({
+    apply: (_scope, _key, changes) => {
+      for (const { value } of changes) appliedFacts.push(value as { id: string; fact: unknown });
+      return Promise.resolve({ outcome: "committed" });
+    },
+    read: (_scope, { ids, idPrefix }) =>
+      Promise.resolve({
+        items: appliedFacts.filter(({ id }) => ids?.includes(id) || (idPrefix && id.startsWith(idPrefix))),
+      }),
+  });
+  return { ops, upserted, appliedFacts, opsList, handoffStore };
 }
 
 const makeRunPrincipal = (opsList: readonly string[]) => ({
@@ -87,7 +89,7 @@ const makeRunPrincipal = (opsList: readonly string[]) => ({
   automationId: "auto-fill",
   expiresAt: "2099-01-01T00:00:00.000Z",
   allowedOperations: opsList,
-  writeOperations: opsList.filter((o) => o.endsWith(".upsert") || o.endsWith(".relation.link") || o === "graph.apply"),
+  writeOperations: opsList.filter((o) => o.endsWith(".upsert") || o.endsWith(".relation.link")),
 });
 
 void test("evaluateSessionRotation warns at 70% without rotating, stops at 80%, and respects 15m/100 defaults", () => {
@@ -260,7 +262,7 @@ void test("single continuous ACP session covers dependent DAG AI kinds in one ai
 });
 
 void test("fill budget at 80% does not trigger context_limit_80 when ACP contextWindow is low", async () => {
-  const { ops, appliedFacts, opsList } = makeOps({
+  const { ops, appliedFacts, opsList, handoffStore } = makeOps({
     "kind.owner": {},
     "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
   });
@@ -320,6 +322,7 @@ void test("fill budget at 80% does not trigger context_limit_80 when ACP context
     },
   };
   const svc = createFillService({
+    handoffStore,
     ai,
     ops,
     producers: [producer],
@@ -345,7 +348,7 @@ void test("fill budget at 80% does not trigger context_limit_80 when ACP context
 });
 
 void test("session rotates at 80% context, saves handoff to graph, and resumes remaining kinds in session 2", async () => {
-  const { ops, upserted, appliedFacts, opsList } = makeOps({
+  const { ops, upserted, appliedFacts, opsList, handoffStore } = makeOps({
     "kind.owner": {},
     "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
     "kind.grandchild": { keyEdge: { target: "kind.child", relationType: "ownedBy", optional: false } },
@@ -427,6 +430,7 @@ void test("session rotates at 80% context, saves handoff to graph, and resumes r
   };
 
   const svc = createFillService({
+    handoffStore,
     ai,
     ops,
     producers: [producer],
@@ -450,7 +454,7 @@ void test("session rotates at 80% context, saves handoff to graph, and resumes r
 
   assert.equal(rep.status, "completed");
   assert.equal(opened.length, 2, "Must rotate into session 2 after 80% context");
-  assert.equal(appliedFacts.length, 1, "Handoff must be persisted directly in the graph via graph.apply");
+  assert.equal(appliedFacts.length, 1, "Handoff must be persisted through its dedicated store");
   const persisted = appliedFacts[0]?.fact as FillFrontierHandoff & { type?: string };
   assert.equal(persisted.type, "fill.handoff");
   assert.equal(persisted.reason, "context_limit_80");
@@ -466,7 +470,7 @@ void test("session rotates at 80% context, saves handoff to graph, and resumes r
 });
 
 void test("fill budget at 80% does not trigger context_limit_80 when ACP contextWindow is low", async () => {
-  const { ops, appliedFacts, opsList } = makeOps({
+  const { ops, appliedFacts, opsList, handoffStore } = makeOps({
     "kind.owner": {},
     "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
   });
@@ -526,6 +530,7 @@ void test("fill budget at 80% does not trigger context_limit_80 when ACP context
     },
   };
   const svc = createFillService({
+    handoffStore,
     ai,
     ops,
     producers: [producer],
@@ -551,7 +556,7 @@ void test("fill budget at 80% does not trigger context_limit_80 when ACP context
 });
 
 void test("full-wave batch at >=80% context preserves all valid intents and saves handoff", async () => {
-  const { ops, upserted, appliedFacts, opsList } = makeOps({
+  const { ops, upserted, appliedFacts, opsList, handoffStore } = makeOps({
     "kind.owner": {},
     "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
     "kind.grandchild": { keyEdge: { target: "kind.child", relationType: "ownedBy", optional: false } },
@@ -622,6 +627,7 @@ void test("full-wave batch at >=80% context preserves all valid intents and save
   };
 
   const svc = createFillService({
+    handoffStore,
     ai,
     ops,
     producers: [producer],
@@ -755,7 +761,7 @@ void test("AI wave submits one graph.write batch when configured", async () => {
 });
 
 void test("live usage event at >=70% warns and >=80% aborts session cleanly, saves handoff, and resumes in session 2", async () => {
-  const { ops, appliedFacts, upserted, opsList } = makeOps({
+  const { ops, appliedFacts, upserted, opsList, handoffStore } = makeOps({
     "kind.owner": {},
   });
   const events: string[] = [];
@@ -854,6 +860,7 @@ void test("live usage event at >=70% warns and >=80% aborts session cleanly, sav
     },
   };
   const svc = createFillService({
+    handoffStore,
     ai,
     ops,
     producers: [producer],
@@ -959,7 +966,7 @@ void test("handoff with zero closed kinds marks unprocessed kinds failed instead
   assert.equal(rep.status, "failed", "Unprocessed kinds with handoff and no progress must NOT be marked completed");
 });
 
-void test("loadFrontierHandoff uses keyed graph.read lookup and keeps newer sessionNumber", async () => {
+void test("loadFrontierHandoff uses scoped checkpoint lookups and keeps newer sessionNumber", async () => {
   const handoffV2: FillFrontierHandoff = {
     runId: "run-p",
     producerId: "agent",
@@ -975,50 +982,25 @@ void test("loadFrontierHandoff uses keyed graph.read lookup and keeps newer sess
     turnsUsed: 2,
   };
   const handoffV1: FillFrontierHandoff = { ...handoffV2, sessionNumber: 1, notes: "v1" };
-  const queries: unknown[] = [];
-  const ops: Operations = {
-    list: () => ["graph.read", "graph.apply"],
-    describe: () => undefined,
-    invoke: (name, input) => {
-      if (name === "graph.read") {
-        queries.push(input);
-        return Promise.resolve({
-          items: [{ id: "fill-handoff:run-p:agent", fact: { type: "fill.handoff", ...handoffV1 } }],
-        });
-      }
-      if (name === "graph.apply") {
-        return Promise.resolve({ outcome: "rolled_back" });
-      }
-      return Promise.resolve({});
+  const queried: unknown[] = [];
+  const store = graphHandoffStore({
+    apply: () => Promise.resolve({ outcome: "rolled_back" }),
+    read: (_scope, query) => {
+      queried.push(query);
+      return Promise.resolve({
+        items: query.ids ? [{ id: "fill-handoff:run-p:agent", fact: { type: "fill.handoff", ...handoffV1 } }] : [],
+      });
     },
-  };
-  const runState = {
-    ops,
-    catalog: {
-      names: new Set<string>(["graph.read", "graph.apply"]),
-      writable: new Map<string, string>(),
-      readable: new Set<string>(),
-      linkable: new Map<string, string>(),
-    },
-    refToId: new Map<string, string>(),
-    committedByKind: new Map<string, Map<string, string>>(),
-    schemas: new Map(),
-    signal: new AbortController().signal,
-  };
-  const ctx = { cache: new Map<string, FillFrontierHandoff>() };
+  });
+  const runState = { signal: new AbortController().signal };
+  const ctx = { store, cache: new Map<string, FillFrontierHandoff>() };
   const scope = { graphId: "ws-1", subject: "u-1", revision: "1" };
-
-  // Rolled-back graph.apply must return false.
-  const saved = await saveFrontierHandoff(ctx, runState, scope, handoffV2);
-  assert.equal(saved, false);
-
-  // Loading performs one keyed lookup by ids and must NOT downgrade v2 in cache to stale v1 from graph.
+  assert.equal(await saveFrontierHandoff(ctx, runState, scope, handoffV2), false);
   const loaded = await loadFrontierHandoff(ctx, runState, scope, "run-p", "agent");
-  assert.equal(queries.length, 1);
-  const queriedIds = (queries[0] as { ids: string[] }).ids;
-  assert.equal(queriedIds.length, 200);
-  assert.equal(queriedIds[0], "fill-handoff:run-p:agent");
-  assert.equal(queriedIds[1], "fill-handoff:run-p:agent:s1");
+  assert.deepEqual(queried, [
+    { ids: ["fill-handoff:run-p:agent"], limit: 1, includeJustifications: true },
+    { idPrefix: "fill-handoff:run-p:agent:s", limit: 200, includeJustifications: true },
+  ]);
   assert.equal(loaded?.sessionNumber, 2);
   assert.equal(loaded?.notes, "v2");
 });
@@ -1361,7 +1343,6 @@ void test("repeated partial batch with unchanged writes stops instead of rotatin
     "graph.search",
     "graph.show",
     "graph.text",
-    "graph.apply",
     "graph.read",
     ...kinds.flatMap((k) => [`${k}.schema`, `${k}.resolve`, `${k}.upsert`, `${k}.relation.link`]),
   ];
@@ -1468,39 +1449,33 @@ void test("repeated partial batch with unchanged writes stops instead of rotatin
   assert.equal(rep.status, "failed");
 });
 
-void test("saveFrontierHandoff writes unique support IDs and loadFrontierHandoff reads latest with empty cache", async () => {
-  const rows = new Map<string, unknown>();
-  const ops: Operations = {
-    list: () => ["graph.apply", "graph.read"],
-    describe: () => undefined,
-    invoke: (name, input) => {
-      if (name === "graph.apply") {
-        const inp = input as { changes: Array<{ kind: string; value: { id: string; fact: unknown } }> };
-        for (const ch of inp.changes) {
-          if (ch.kind === "support" && rows.has(ch.value.id)) {
-            throw new Error("Support already exists");
-          }
-          rows.set(ch.value.id, ch.value.fact);
-        }
-        return Promise.resolve({ outcome: "committed" });
+function checkpointFixture(rows: Map<string, { id: string; fact: unknown }>) {
+  const queries: import("../packages/contracts/graph/src/index.ts").Query[] = [];
+  const store = graphHandoffStore({
+    apply: (_scope, _key, changes) => {
+      for (const { value } of changes) {
+        const row = value as { id: string; fact: unknown };
+        assert.ok(!rows.has(row.id), `Duplicate support ID: ${row.id}`);
+        rows.set(row.id, row);
       }
-      if (name === "graph.read") {
-        const inp = input as { ids?: readonly string[] };
-        const idSet = new Set(inp.ids ?? []);
-        const items = [...rows.entries()]
-          .filter(([id]) => idSet.size === 0 || idSet.has(id))
-          .map(([id, fact]) => ({ id, fact }));
-        return Promise.resolve({ items });
-      }
-      return Promise.resolve({ items: [] });
+      return Promise.resolve({ outcome: "committed" });
     },
-  };
-  const makeState = () =>
-    ({
-      ops,
-      signal: new AbortController().signal,
-      catalog: { names: new Set(["graph.apply", "graph.read"]), writable: new Map() },
-    }) as unknown as Parameters<typeof saveFrontierHandoff>[1];
+    read: (_scope, query) => {
+      queries.push(query);
+      const { ids, idPrefix, limit = 100, cursor } = query;
+      const matching = [...rows.values()].filter(({ id }) => (ids ? ids.includes(id) : id.startsWith(idPrefix ?? "")));
+      const offset = Number(cursor ?? 0);
+      const items = matching.slice(offset, offset + Math.min(limit, 100));
+      const next = offset + items.length;
+      return Promise.resolve({ items, ...(next < matching.length && { cursor: String(next) }) });
+    },
+  });
+  return { store, queries, makeState: () => ({ signal: new AbortController().signal }) };
+}
+
+void test("saveFrontierHandoff writes unique support IDs and loadFrontierHandoff reads latest with empty cache", async () => {
+  const rows = new Map<string, { id: string; fact: unknown }>();
+  const { store, makeState } = checkpointFixture(rows);
   const scope = { graphId: "ws-1", subject: "u-1", revision: "1" };
   const h1: FillFrontierHandoff = {
     runId: "run-2",
@@ -1526,12 +1501,12 @@ void test("saveFrontierHandoff writes unique support IDs and loadFrontierHandoff
     totalTokens: 75,
     turnsUsed: 9,
   };
-  const writerCtx = { cache: new Map<string, FillFrontierHandoff>() };
+  const writerCtx = { cache: new Map<string, FillFrontierHandoff>(), store };
   assert.equal(await saveFrontierHandoff(writerCtx, makeState(), scope, h1), true);
   assert.equal(await saveFrontierHandoff(writerCtx, makeState(), scope, h2), true);
   assert.equal(rows.size, 2, "Both handoffs must be stored as distinct support facts");
 
-  const emptyReaderCtx = { cache: new Map<string, FillFrontierHandoff>() };
+  const emptyReaderCtx = { cache: new Map<string, FillFrontierHandoff>(), store };
   const loaded = await loadFrontierHandoff(emptyReaderCtx, makeState(), scope, "run-2", "agent");
   assert.equal(loaded?.sessionNumber, 2, "Empty-cache reader must load the newest handoff from graph");
   assert.deepEqual(loaded?.remainingKinds, ["kind.c"]);
@@ -1686,44 +1661,9 @@ void test("partial streaming usage on boundary abort keeps full reservation char
 
 void test("loadFrontierHandoff passes explicit limit and follows cursor past 100 records", async () => {
   const rows = new Map<string, { id: string; fact: unknown }>();
-  const seenLimits: (number | undefined)[] = [];
-  const makeState = () =>
-    ({
-      ops: {
-        invoke: (name: string, input: unknown) => {
-          if (name === "graph.apply") {
-            const { changes } = input as { changes: { kind: string; value: { id: string; fact: unknown } }[] };
-            for (const c of changes) {
-              if (rows.has(c.value.id)) throw new Error(`Duplicate support ID: ${c.value.id}`);
-              rows.set(c.value.id, { id: c.value.id, fact: c.value.fact });
-            }
-            return Promise.resolve({ outcome: "committed" });
-          }
-          if (name === "graph.read") {
-            const { ids, limit, cursor } = input as { ids?: string[]; limit?: number; cursor?: string };
-            seenLimits.push(limit);
-            const matched = (ids ?? []).flatMap((id) => {
-              const row = rows.get(id);
-              return row ? [row] : [];
-            });
-            const pageSize = Math.min(limit ?? 100, 100);
-            const offset = cursor ? Number(cursor) : 0;
-            const slice = matched.slice(offset, offset + pageSize);
-            const nextOffset = offset + slice.length;
-            return Promise.resolve({
-              items: slice,
-              ...(nextOffset < matched.length ? { cursor: String(nextOffset) } : {}),
-            });
-          }
-          return Promise.reject(new Error(`Unexpected op: ${name}`));
-        },
-      },
-      signal: new AbortController().signal,
-      catalog: { names: new Set(["graph.apply", "graph.read"]), writable: new Map() },
-    }) as unknown as Parameters<typeof saveFrontierHandoff>[1];
-
+  const { store, makeState, queries } = checkpointFixture(rows);
   const scope = { graphId: "ws-1", subject: "u-1", revision: "1" };
-  const writerCtx = { cache: new Map<string, FillFrontierHandoff>() };
+  const writerCtx = { cache: new Map<string, FillFrontierHandoff>(), store };
   for (let sn = 1; sn <= 101; sn++) {
     const h: FillFrontierHandoff = {
       runId: "run-paginated",
@@ -1743,10 +1683,10 @@ void test("loadFrontierHandoff passes explicit limit and follows cursor past 100
   }
   assert.equal(rows.size, 101);
 
-  const emptyReaderCtx = { cache: new Map<string, FillFrontierHandoff>() };
+  const emptyReaderCtx = { cache: new Map<string, FillFrontierHandoff>(), store };
   const loaded = await loadFrontierHandoff(emptyReaderCtx, makeState(), scope, "run-paginated", "agent");
   assert.ok(
-    seenLimits.every((l) => typeof l === "number" && l >= 200),
+    queries.filter(({ idPrefix }) => idPrefix).every(({ limit }) => typeof limit === "number" && limit >= 200),
     "graph.read must receive explicit limit >= 200",
   );
   assert.equal(loaded?.sessionNumber, 101, "Cursor pagination must reach record 101");
@@ -1758,53 +1698,9 @@ void test("loadFrontierHandoff uses targeted idPrefix lookup without full-graph 
   for (let i = 0; i < 50; i++) {
     rows.set(`node:unrelated:${String(i)}`, { id: `node:unrelated:${String(i)}`, fact: { kind: "node" } });
   }
-  const unfilteredCalls: unknown[] = [];
-  const makeState = () =>
-    ({
-      ops: {
-        invoke: (name: string, input: unknown) => {
-          if (name === "graph.apply") {
-            const { changes } = input as { changes: { kind: string; value: { id: string; fact: unknown } }[] };
-            for (const c of changes) {
-              if (rows.has(c.value.id)) throw new Error(`Duplicate support ID: ${c.value.id}`);
-              rows.set(c.value.id, { id: c.value.id, fact: c.value.fact });
-            }
-            return Promise.resolve({ outcome: "committed" });
-          }
-          if (name === "graph.read") {
-            const { ids, idPrefix, limit, cursor } = input as {
-              ids?: string[];
-              idPrefix?: string;
-              limit?: number;
-              cursor?: string;
-            };
-            if (!ids && !idPrefix) unfilteredCalls.push(input);
-            const matched = ids
-              ? ids.flatMap((id) => {
-                  const row = rows.get(id);
-                  return row ? [row] : [];
-                })
-              : idPrefix
-                ? [...rows.values()].filter((row) => row.id.startsWith(idPrefix))
-                : [...rows.values()];
-            const pageSize = Math.min(limit ?? 100, 100);
-            const offset = cursor ? Number(cursor) : 0;
-            const slice = matched.slice(offset, offset + pageSize);
-            const nextOffset = offset + slice.length;
-            return Promise.resolve({
-              items: slice,
-              ...(nextOffset < matched.length ? { cursor: String(nextOffset) } : {}),
-            });
-          }
-          return Promise.reject(new Error(`Unexpected op: ${name}`));
-        },
-      },
-      signal: new AbortController().signal,
-      catalog: { names: new Set(["graph.apply", "graph.read"]), writable: new Map() },
-    }) as unknown as Parameters<typeof saveFrontierHandoff>[1];
-
+  const { store, makeState, queries } = checkpointFixture(rows);
   const scope = { graphId: "ws-1", subject: "u-1", revision: "1" };
-  const writerCtx = { cache: new Map<string, FillFrontierHandoff>() };
+  const writerCtx = { cache: new Map<string, FillFrontierHandoff>(), store };
   for (const sn of [1, 198, 200]) {
     const h: FillFrontierHandoff = {
       runId: "run-gap",
@@ -1822,9 +1718,13 @@ void test("loadFrontierHandoff uses targeted idPrefix lookup without full-graph 
     };
     assert.equal(await saveFrontierHandoff(writerCtx, makeState(), scope, h), true);
   }
-  const emptyReaderCtx = { cache: new Map<string, FillFrontierHandoff>() };
+  const emptyReaderCtx = { cache: new Map<string, FillFrontierHandoff>(), store };
   const loaded = await loadFrontierHandoff(emptyReaderCtx, makeState(), scope, "run-gap", "agent");
-  assert.equal(unfilteredCalls.length, 0, "loadFrontierHandoff must never issue an unfiltered graph.read");
+  assert.equal(
+    queries.filter(({ ids, idPrefix }) => !ids && !idPrefix).length,
+    0,
+    "loadFrontierHandoff must never issue an unfiltered graph.read",
+  );
   assert.equal(loaded?.sessionNumber, 200, "Targeted idPrefix lookup must find s200 despite missing s199");
   assert.equal(loaded?.notes, "gap-200");
 });

@@ -78,16 +78,28 @@ function totalOf(res: Readonly<Record<string, unknown>> | undefined, fallback: n
   return Number.isFinite(rawTotal) ? rawTotal : fallback;
 }
 
+function queryTargets(context: UiComponentContext, prefix: string, q: TargetQuery, signal: AbortSignal) {
+  const page = { offset: q.offset, limit: PAGE_SIZE };
+  const source = context.operations.find(({ name }) => name === `${prefix}.list`);
+  if (source?.entityType && hasOp(context, "graph.search")) {
+    return context.invoke(
+      "graph.search",
+      { ...page, type: source.entityType, ...(q.query && { query: q.query }) },
+      signal,
+    );
+  }
+  return q.query && hasOp(context, `${prefix}.search`)
+    ? context.invoke(`${prefix}.search`, { ...page, query: q.query }, signal)
+    : context.invoke(`${prefix}.list`, page, signal);
+}
+
 async function fetchPrefixOptions(
   context: UiComponentContext,
   prefix: string,
   q: TargetQuery,
   signal: AbortSignal,
 ): Promise<TargetGroup> {
-  const useSearch = q.query.length > 0 && hasOp(context, `${prefix}.search`);
-  const rawRes = useSearch
-    ? await context.invoke(`${prefix}.search`, { query: q.query, offset: q.offset, limit: PAGE_SIZE }, signal)
-    : await context.invoke(`${prefix}.list`, { offset: q.offset, limit: PAGE_SIZE }, signal);
+  const rawRes = await queryTargets(context, prefix, q, signal);
   const res = record(rawRes);
   const rawItems: readonly unknown[] = Array.isArray(res?.items) ? res.items : [];
   return {

@@ -44,8 +44,7 @@ export function resolveAutomationHost(host: Host, authority: RuleAuthority): Hos
 }
 
 const FILL_READS = ["graph.types", ...progressiveReadToolSchemas().map((tool) => tool.name), "graph.read"];
-// The raw graph write supports persisted handoffs when a store is unavailable.
-const FILL_WRITES = ["graph.apply", "graph.write"];
+const FILL_WRITES = ["graph.write"];
 export function buildRunAuthority(
   rule: AutomationRule,
   run: Parameters<NonNullable<Parameters<typeof createQueuedAutomation>[0]>>[1],
