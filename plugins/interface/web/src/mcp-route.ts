@@ -10,7 +10,7 @@ type McpServices = Readonly<{
   readonly auth: () => AuthLike | undefined;
   readonly mcp: () => McpService | undefined;
 }>;
-type Scope = Readonly<{ workspaceId: string; revision: string }>;
+type Scope = Readonly<{ workspaceId: string; revision: string; ownerId?: string }>;
 export type McpRoute = Readonly<{
   readonly ops: Operations;
   readonly services: McpServices;
@@ -65,7 +65,8 @@ const clientGrant = (grant: AuthGrant & { readonly workspaceId: string }, scope:
   return {
     grantId: grant.grantId,
     via: "mcp",
-    principalId: grant.principalId,
+    principalId: text(scope.ownerId) ? scope.ownerId : grant.principalId,
+    issuedBy: grant.principalId,
     workspaceId: grant.workspaceId,
     revision: scope.revision,
     actions: grant.actions,

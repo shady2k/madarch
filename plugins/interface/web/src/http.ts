@@ -46,7 +46,7 @@ export interface WebHost extends DomainHost {
   readonly uiInputStamp?: InputStamp;
   readonly buildSha?: string;
   readonly isMcpEnabled?: () => boolean;
-  readonly mcpScope?: () => Readonly<{ workspaceId: string; revision: string }> | undefined;
+  readonly mcpScope?: () => Readonly<{ workspaceId: string; revision: string; ownerId?: string }> | undefined;
   readonly auditAuthLog?: boolean;
   readonly sandboxScriptHashes?: readonly string[];
 }
