@@ -17,7 +17,7 @@ import { createPostgresOperationReceipts } from "../plugins/storage/operation-re
 import { stageAutomationEvents } from "../plugins/storage/graph/src/automation-events.ts";
 import { createWebhooks } from "../plugins/interface/webhooks/src/index.ts";
 import { withAutostartStatus } from "../plugins/platform/automation-operations/src/rule-operations.ts";
-import { dispatchTrigger } from "../plugins/platform/automation/src/triggers.ts";
+import { dispatchTrigger, nextOccurrence } from "../plugins/platform/automation/src/triggers.ts";
 import { startWorker } from "../plugins/platform/automation/src/worker.ts";
 import type { AutomationRule, AutomationRun, AutomationStore } from "../packages/contracts/automation/src/index.ts";
 
@@ -336,6 +336,32 @@ function makeWorkerFixtures() {
   };
   return { rule, queuedRun, enqueued, broker, getConsumer: () => consumer };
 }
+
+void test("scheduled delivery dispatch requires exactly the rule id and revision", async () => {
+  const { rule, queuedRun, enqueued, broker } = makeWorkerFixtures();
+  const scheduled = { ...rule, trigger: { cron: "0 9 * * *", timeZone: "UTC" } };
+  const due = nextOccurrence(scheduled, "2026-12-24T00:00:00Z");
+  assert.ok(due);
+  const store = makeMockStore(scheduled, queuedRun, () => undefined);
+  const runs: AutomationRun[] = [];
+  store.queueRun = (run) => {
+    runs.push(run);
+    return Promise.resolve(true);
+  };
+  const dispatcher = { store, queue: broker };
+  const signal = new AbortController().signal;
+  await dispatchTrigger(
+    dispatcher,
+    { ...due, event: { ...due.event, payload: [rule.ruleId, rule.revision, "unexpected"] } },
+    signal,
+  );
+  assert.equal(runs.length, 0);
+  assert.equal(enqueued.length, 0);
+  await dispatchTrigger(dispatcher, due, signal);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0]?.trigger?.kind, "schedule");
+  assert.equal(enqueued.length, 1);
+});
 
 const makeWorkerCtx = (signal: AbortSignal) => ({
   get: () => undefined,
