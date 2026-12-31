@@ -91,7 +91,6 @@ function decorate(ctx: PluginContext, o: Options, op: OperationSpec): OperationS
   return op.name === "statement.update" ? withExpectedApprovalSchema(guarded) : guarded;
 }
 export function createEntityStatement(o: Options): Plugin {
-  const plugin = base.create(o);
   const extra = (ctx: PluginContext) => [
     custom(ctx, o, "details", get, idInput),
     custom(ctx, o, "page", page, pageInput),
@@ -100,13 +99,6 @@ export function createEntityStatement(o: Options): Plugin {
     custom(ctx, o, "invalidate-source", invalidate, invalidateInput, "write"),
     custom(ctx, o, "recheck-source", recheck, recheckSourceInput, "write"),
   ];
-  const wrap = (ctx: PluginContext, v: unknown) => {
-    const p = v as NonNullable<typeof entityStatement.type>;
-    return ctx.provide(entityStatement, {
-      ...p,
-      operations: [...p.operations.map((op) => decorate(ctx, o, op)), ...extra(ctx)],
-    });
-  };
-  return { ...plugin, setup: (ctx) => plugin.setup({ ...ctx, provide: (_t, v) => wrap(ctx, v) }) };
+  return base.create(o, (ctx, operations) => [...operations.map((op) => decorate(ctx, o, op)), ...extra(ctx)]);
 }
 export { prepareProposedStatement } from "./intake.ts";

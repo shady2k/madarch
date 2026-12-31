@@ -428,14 +428,14 @@ function keyFieldOf(s: S.EntitySchema): { readonly keyField?: string } {
 const collectionPresentation = (s: S.EntitySchema) => ({
   space: s.locales?.en?.space ?? "Entities",
   label: s.menu,
-  idPrefix: s.idPrefix,
+  ...(s.idPrefix === undefined ? {} : { idPrefix: s.idPrefix }),
   columns: defaultListColumns(s),
   fieldKeys: [...Object.keys(entityBaseAttributes), ...individualColumns(s)],
   ...(s.labelListFields ? { labelListFields: s.labelListFields } : {}),
   enumFields: Object.keys(s.fields).filter((name) => s.fields[name]?.values !== undefined),
   ...keyFieldOf(s),
   titleField: s.titleField,
-  summaryField: s.summaryField,
+  ...(s.summaryField === undefined ? {} : { summaryField: s.summaryField }),
   locales: collectionLocales(s),
 });
 const collection = (s: S.EntitySchema) => ({

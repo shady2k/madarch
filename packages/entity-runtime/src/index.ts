@@ -1,8 +1,13 @@
 import { entityLabelKeys, missingEntityLabels } from "@madarch/contract-i18n";
 import { relationTypes } from "./relation-inputs.ts";
 import { graph, type Scope } from "@madarch/contract-graph";
-import type { EntityWriteAction, OperationContext, OperationProvider } from "@madarch/contract-operations";
-import type { ExtensionDeclaration, Plugin, ServiceToken } from "@madarch/plugin-api";
+import type {
+  EntityWriteAction,
+  OperationContext,
+  OperationProvider,
+  OperationSpec,
+} from "@madarch/contract-operations";
+import type { ExtensionDeclaration, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { operationsFor, type EntityQuery } from "./operations.ts";
 export { describeRelationEndpoints, readView, type ReadViewSpec } from "./operations.ts";
 import type { IdPrefixOverrides } from "./id-prefix.ts";
@@ -75,6 +80,7 @@ type EntityDefinition = EntitySchema & {
   readonly universalWrites?: readonly EntityWriteAction[];
 };
 const defaultUniversalWrites = ["create", "update", "relation.link", "relation.unlink", "confirm"] as const;
+type ExtendOperations = (ctx: PluginContext, operations: readonly OperationSpec[]) => readonly OperationSpec[];
 export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<string, EntityQuery>> = {}) {
   const { deletable, batching, universalWrites = defaultUniversalWrites, ...def } = structuredClone(schema);
   const { prefix } = validateSchema(def);
@@ -85,7 +91,7 @@ export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<
     version: "1.0.0",
   };
   declaredSchemas.set(token, def);
-  const create = (o: Options): Plugin => ({
+  const create = (o: Options, extendOperations?: ExtendOperations): Plugin => ({
     manifest: {
       version: "0.1.0",
       id: `system.entity.${prefix}`,
@@ -109,7 +115,8 @@ export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<
           entityOperation(op, prefix, queries, universalWrites),
         ),
       );
-      ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations }));
+      const finalOperations = extendOperations ? Object.freeze(extendOperations(ctx, operations)) : operations;
+      ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations: finalOperations }));
     },
   });
   return { token, kind: def.kind, create };

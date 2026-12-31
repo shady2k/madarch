@@ -1189,7 +1189,6 @@ plugins/entity/statement/src/index.ts	strict-typing/string-operation-filter	331b
 plugins/entity/statement/src/index.ts	strict-typing/string-operation-filter	763b1cecfb3184a91da919e2
 plugins/entity/statement/src/index.ts	strict-typing/string-operation-filter	e3de7f8b0ea25d5d8b06b0ec
 plugins/entity/statement/src/index.ts	strict-typing/string-operation-filter	f8e8e75b1680977ce1d7fb83
-plugins/entity/statement/src/index.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/statement/src/index.ts	strict-typing/unknown	958b61a7043786bac7273f61
 plugins/entity/statement/src/intake.ts	strict-typing/string-invoke	53c223fb9272c2e96155568f
 plugins/entity/statement/src/intake.ts	strict-typing/string-invoke	d83ae980e9a046b41e4a57e4
