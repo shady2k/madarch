@@ -41,6 +41,28 @@ export interface TextInput {
   readonly lineEnd?: number;
   readonly columnStart?: number;
 }
+const readId = z.string().min(1);
+const positiveInt = z.int().positive();
+export const graphShowInput = z.strictObject({
+  id: readId,
+  include: z.enum(["fields", "edges", "backlinks", "evidence"]).array().optional(),
+  direction: z.enum(["in", "out", "both"]).optional(),
+  depth: positiveInt.max(3).optional(),
+  limit: positiveInt.max(100).optional(),
+});
+export const graphTextInput = z
+  .strictObject({
+    id: readId,
+    field: readId.optional(),
+    lineStart: positiveInt.optional(),
+    lineEnd: positiveInt.optional(),
+    columnStart: positiveInt.optional(),
+  })
+  .refine(({ lineStart, lineEnd }) => lineEnd === undefined || lineEnd >= (lineStart ?? 1), {
+    path: ["lineEnd"],
+    message: "End must not precede start",
+  });
+
 export interface NeighborsInput {
   readonly id: string;
   readonly direction?: Direction;

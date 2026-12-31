@@ -497,8 +497,11 @@ void test("graph.text resolves ID and identifier without reading the full graph"
         changes: adrNineSeed,
       });
       reads.length = 0;
+      const client = graphOperationsClient(ops);
+      await assert.rejects(client.text({ id: "ADR-0009", lineStart: 2, lineEnd: 1 }), /Invalid input/i);
+      assert.deepEqual(reads, []);
       for (const id of ["adr-0009", "ADR-0009"]) {
-        const result = await graphOperationsClient(ops).text({ id });
+        const result = await client.text({ id });
         assert.equal(result.status, "found");
         assert.equal(result.text, "Storage decision");
       }

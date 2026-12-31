@@ -1,4 +1,4 @@
-import { graphOperation, type SearchInput } from "@madarch/contract-graph/operations";
+import { graphOperation, graphShowInput, graphTextInput, type SearchInput } from "@madarch/contract-graph/operations";
 import { analyzeImpact, type ImpactInput } from "./impact.ts";
 import type { OperationContext, OperationSpec } from "@madarch/contract-operations";
 import type {
@@ -370,29 +370,23 @@ function readOp<T>(
     },
   });
 }
-function normalizeShow(raw: unknown): ShowInput {
-  const value = raw as Partial<ShowInput>;
+function normalizeShow(value: ReturnType<typeof graphShowInput.parse>): ShowInput {
   return {
-    id: value.id as string,
+    id: value.id,
     include: value.include ?? ["fields", "edges", "backlinks", "evidence"],
     ...(value.depth === undefined ? {} : { depth: value.depth }),
     direction: value.direction ?? "both",
     ...(value.limit === undefined ? {} : { limit: value.limit }),
   };
 }
-function normalizeText(raw: unknown): TextInput {
-  const value = raw as Partial<TextInput>;
+function normalizeText(value: ReturnType<typeof graphTextInput.parse>): TextInput {
   return {
-    id: value.id as string,
+    id: value.id,
     ...(value.field === undefined ? {} : { field: value.field }),
     lineStart: value.lineStart ?? 1,
     ...(value.columnStart === undefined ? {} : { columnStart: value.columnStart }),
     ...(value.lineEnd === undefined ? {} : { lineEnd: value.lineEnd }),
   };
-}
-function validTextLines(raw: unknown): boolean {
-  const value = raw as { lineStart?: number; lineEnd?: number; columnStart?: number };
-  return value.lineEnd === undefined || value.lineEnd >= (value.lineStart ?? 1);
 }
 function neighborsOperation(load: Load, cursors: CursorStore) {
   return readOp<NeighborsInput>(
@@ -424,7 +418,7 @@ function neighborsOperation(load: Load, cursors: CursorStore) {
   );
 }
 function textOperation(load: Load, source?: ReadSource) {
-  return readOp(
+  return readOp<TextInput>(
     load,
     READS.text,
     textSchema,
@@ -435,7 +429,11 @@ function textOperation(load: Load, source?: ReadSource) {
       const fragments = node && (await source?.digestFragments?.(node.fields, [value.field]));
       return fragments?.length ? { ...value, fragments } : value;
     },
-    { parse: normalizeText, validate: validTextLines, target: (input) => ({ ids: [input.id] }) },
+    {
+      parse: (raw) => normalizeText(graphTextInput.parse(raw)),
+      validate: (raw) => graphTextInput.safeParse(raw).success,
+      target: (input) => ({ ids: [input.id] }),
+    },
   );
 }
 
@@ -449,13 +447,13 @@ export function progressiveReads(load: Load, cursors: CursorStore, source?: Read
       },
     },
     searchOperation(load, cursors, source),
-    readOp(
+    readOp<ShowInput>(
       load,
       READS.show,
       showSchema,
       ({ snapshot }, input, context) => showNode(snapshot, input, context.audit?.via === "web"),
       {
-        parse: normalizeShow,
+        parse: (raw) => normalizeShow(graphShowInput.parse(raw)),
         target: (input) => ({
           ids: [input.id],
           depth: input.depth ?? Number(input.include.some((section) => section === "edges" || section === "backlinks")),
