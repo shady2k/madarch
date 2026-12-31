@@ -124,8 +124,16 @@ void test("defineEntity declares entity slot and entityExtensions inspects actua
   const provided = plugin.manifest.provides[0];
   assert.ok(provided && typeof provided !== "string");
   assert.deepEqual(provided.extensions, [{ slot: "entity", id: "Widget" }]);
-  assert.deepEqual(entityExtensions({ operations: [{ entityKind: "Other" }] }), [{ slot: "entity", id: "Other" }]);
   assert.throws(() => entityExtensions({ operations: null }), /Invalid entity provider/);
+});
+
+void test("entityExtensions extracts sorted, unique nonblank kinds from provider operations", () => {
+  const operations = [null, 0, {}, { entityKind: 1 }, { entityKind: " " }, { entityKind: "Z" }, { entityKind: " A " }];
+  operations.push({ entityKind: "A" });
+  assert.deepEqual(entityExtensions({ operations }), [
+    { slot: "entity", id: "A" },
+    { slot: "entity", id: "Z" },
+  ]);
 });
 
 void test("host inspector ignores forged token descriptor and rejects undeclared slot", async () => {
