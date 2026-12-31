@@ -158,6 +158,38 @@ export interface WriteInput {
   })[];
 }
 
+export const GRAPH_WRITE_LIMITS = Object.freeze({ key: 128, writes: 100, fragments: 100 });
+export const GRAPH_WRITE_PATTERNS = Object.freeze({
+  key: /\S/,
+  type: /^[a-z][a-z0-9-]*$/,
+  label: /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/,
+  digest: /^[a-f0-9]{64}$/,
+});
+export const GRAPH_WRITE_ACTIONS = ["create", "update", "relation.link", "relation.unlink", "confirm"] as const;
+const graphWriteEntry = z.strictObject({
+  type: z.string().regex(GRAPH_WRITE_PATTERNS.type),
+  action: z.enum(GRAPH_WRITE_ACTIONS),
+  input: z.json(),
+  label: z.string().regex(GRAPH_WRITE_PATTERNS.label).optional(),
+  fragments: z
+    .strictObject({ field: readId, id: readId, digest: z.string().regex(GRAPH_WRITE_PATTERNS.digest) })
+    .array()
+    .max(GRAPH_WRITE_LIMITS.fragments)
+    .readonly()
+    .optional(),
+  binding: z.strictObject({ target: readId, field: readId, id: readId }).optional(),
+});
+export const graphWriteInput = z.strictObject({
+  key: readId
+    .regex(GRAPH_WRITE_PATTERNS.key)
+    // JSON Schema maxLength counts Unicode code points, not UTF-16 code units.
+    .refine((key) => Array.from(key).length <= GRAPH_WRITE_LIMITS.key, "Write key is too long"),
+  dryRun: z.boolean().optional(),
+  writes: graphWriteEntry.array().min(1).max(GRAPH_WRITE_LIMITS.writes).readonly(),
+});
+export type GraphWriteEnvelope = z.infer<typeof graphWriteInput>;
+export type GraphWriteReceipt = z.infer<typeof results.write>;
+
 export const graphNodesInput = z.strictObject({ ids: readId.array().max(GRAPH_READ_MAX_IDS) });
 interface NodesInput {
   readonly ids: readonly string[];
@@ -203,7 +235,7 @@ export const graphOperation = Object.freeze({
   impact: defineOperation<ImpactInput, z.infer<typeof results.impact>>("graph.impact", (raw) =>
     results.impact.parse(raw),
   ),
-  write: defineOperation<WriteInput, z.infer<typeof results.write>>("graph.write", (raw) => results.write.parse(raw)),
+  write: defineOperation<GraphWriteEnvelope, GraphWriteReceipt>("graph.write", (raw) => results.write.parse(raw)),
 });
 
 /** Bind to the caller's existing scoped operations capability; do not grant new permissions. */

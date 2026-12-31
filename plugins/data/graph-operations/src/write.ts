@@ -1,4 +1,9 @@
-import { graphOperation } from "@madarch/contract-graph/operations";
+import {
+  graphOperation,
+  graphWriteInput,
+  type GraphWriteEnvelope,
+  type GraphWriteReceipt,
+} from "@madarch/contract-graph/operations";
 import { createHash } from "node:crypto";
 import type { ApplyOutcome, Graph, GraphRow, GraphValue, GraphWriteResult, Scope } from "@madarch/contract-graph";
 import {
@@ -19,19 +24,8 @@ import {
 } from "./evidence-references.ts";
 import { writeSchema } from "./graph-operations.operation-schemas.ts";
 
-type Input = {
-  key: string;
-  dryRun?: boolean;
-  writes: readonly Entry[];
-};
-type Entry = {
-  type: string;
-  action: EntityWriteAction;
-  input: GraphValue;
-  label?: string;
-  fragments?: readonly { field: string; id: string; digest: string }[];
-  binding?: { target: string; field: string; id: string };
-};
+type Input = GraphWriteEnvelope;
+type Entry = Input["writes"][number];
 
 const exampleStatement = "After saving a change, show its receipt.";
 const exampleQuote = "@local:source:quote";
@@ -97,15 +91,14 @@ const problem = (code: string, path: string, reason: string, nextAction: string,
   ...(expected !== undefined && { expected }),
 });
 type Problem = ReturnType<typeof problem>;
-const refused = (problems: readonly Problem[]) => ({ outcome: "rolled_back", written: false, problems });
+const refused = (problems: Problem[]) => ({ outcome: "rolled_back", written: false, problems }) as const;
 
-function canonical(input: unknown): string {
+function canonical(input: GraphValue | undefined): string {
   if (Array.isArray(input)) return `[${input.map(canonical).join(",")}]`;
   if (!input || typeof input !== "object") return JSON.stringify(input);
-  const values = input as Record<string, unknown>;
-  return `{${Object.keys(values)
+  return `{${Object.keys(input)
     .sort()
-    .map((key) => `${JSON.stringify(key)}:${canonical(values[key])}`)
+    .map((key) => `${JSON.stringify(key)}:${canonical(input[key])}`)
     .join(",")}}`;
 }
 
@@ -473,8 +466,8 @@ async function executeBatch(
   }
   return results;
 }
-function finish(outcome: ApplyOutcome, problems: readonly Problem[]) {
-  if (outcome.outcome === "unknown") return outcome;
+function finish(outcome: ApplyOutcome, problems: Problem[]): GraphWriteReceipt {
+  if (outcome.outcome === "unknown") return { ...outcome, outcome: "unknown" };
   if (outcome.preview) return { outcome: "rolled_back", written: false, dryRun: true, valid: true };
   if (outcome.idempotencyConflict)
     return refused([
@@ -490,7 +483,7 @@ function finish(outcome: ApplyOutcome, problems: readonly Problem[]) {
       outcome: "committed",
       written: !outcome.replayed,
       replayed: !!outcome.replayed,
-      results: outcome.results ?? [],
+      results: [...(outcome.results ?? [])],
     };
   return refused(problems.length ? problems : refusalFor(outcome, "/writes"));
 }
@@ -500,15 +493,14 @@ export function writeOperation(
   access: (context: OperationContext) => { scope: Scope; signal: AbortSignal },
   referenceFields?: (type: string) => readonly string[],
 ): OperationSpec {
-  return {
-    name: graphOperation.write.name,
+  return graphOperation.write.implement({
     description: "Validate and atomically apply a batch of registered entity writes",
     permission: "graph.write",
     mode: "write",
     locales: { en: { title: "Write graph entities" }, ru: { title: "Записать сущности графа" } },
     inputSchema: writeSchema,
-    async handler(raw, context) {
-      const input = raw as Input;
+    parseInput: (raw) => graphWriteInput.parse(raw),
+    async handler(input, context) {
       const problems: Problem[] = [];
       const writes = (await plan(input, context, backend, problems)).map((write) =>
         referenceFields ? { ...write, referenceFields: referenceFields(write.type) } : write,
@@ -517,7 +509,14 @@ export function writeOperation(
       if (!backend.atomic) throw new Error("Missing graph transaction");
       const { scope, signal } = access(context);
       const intent = createHash("sha256")
-        .update(canonical([context.audit?.actor.id ?? context.principal.id, input.writes]))
+        .update(
+          canonical([
+            context.audit?.actor.id ?? context.principal.id,
+            [...input.writes].map(({ fragments, ...entry }) =>
+              fragments === undefined ? entry : { ...entry, fragments: [...fragments] },
+            ),
+          ]),
+        )
         .digest("hex");
       const outcome = await backend.atomic(
         scope,
@@ -527,5 +526,5 @@ export function writeOperation(
       );
       return finish(outcome, problems);
     },
-  };
+  });
 }

@@ -2,6 +2,9 @@ import {
   GRAPH_COUNTS_MAX_COLLECTIONS,
   GRAPH_READ_MAX_IDS,
   GRAPH_READ_MAX_REQUEST_LIMIT,
+  GRAPH_WRITE_ACTIONS,
+  GRAPH_WRITE_LIMITS,
+  GRAPH_WRITE_PATTERNS,
 } from "@madarch/contract-graph/operations";
 import { MAX_JSON_DEPTH, jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
 
@@ -150,26 +153,30 @@ export const writeSchema = {
   required: ["key", "writes"],
   definitions: jsonValueDefinitions(payloadDepth),
   properties: {
-    key: { type: "string", minLength: 1, maxLength: 128, pattern: "\\S" },
+    key: { type: "string", minLength: 1, maxLength: GRAPH_WRITE_LIMITS.key, pattern: GRAPH_WRITE_PATTERNS.key.source },
     dryRun: { type: "boolean" },
     writes: {
       type: "array",
       minItems: 1,
-      maxItems: 100,
+      maxItems: GRAPH_WRITE_LIMITS.writes,
       items: {
         ...closed,
         required: ["type", "action", "input"],
         properties: {
-          type: { type: "string", pattern: "^[a-z][a-z0-9-]*$" },
-          action: { type: "string", enum: ["create", "update", "relation.link", "relation.unlink", "confirm"] },
-          label: { type: "string", pattern: "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$" },
+          type: { type: "string", pattern: GRAPH_WRITE_PATTERNS.type.source },
+          action: { type: "string", enum: GRAPH_WRITE_ACTIONS },
+          label: { type: "string", pattern: GRAPH_WRITE_PATTERNS.label.source },
           fragments: {
             type: "array",
-            maxItems: 100,
+            maxItems: GRAPH_WRITE_LIMITS.fragments,
             items: {
               ...closed,
               required: ["field", "id", "digest"],
-              properties: { field: nonEmpty, id: nonEmpty, digest: { type: "string", pattern: "^[a-f0-9]{64}$" } },
+              properties: {
+                field: nonEmpty,
+                id: nonEmpty,
+                digest: { type: "string", pattern: GRAPH_WRITE_PATTERNS.digest.source },
+              },
             },
           },
           binding: {

@@ -31,6 +31,7 @@ import {
   scopedOperations,
   type Operations,
   type OperationContext,
+  type ScopedOperations,
 } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -433,6 +434,27 @@ void test("graph apply handler rejects missing facts instead of returning a sett
       };
       const input = { requestId: "missing-fact", changes: [{ kind: "support", value: { id: "j1", validFrom: T0 } }] };
       await assert.rejects(apply.handler(input, context), /fact/);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("graph write handler rejects an empty batch instead of settling it", async () => {
+  const kernel = makeStack(hostFixture(), undefined, []);
+  await kernel.start();
+  try {
+    await kernel.use(graphOperations, async ({ operations: specs }) => {
+      const write = specs.find(({ name }) => name === graphOperation.write.name);
+      assert.ok(write);
+      const context: OperationContext = {
+        principal: { id: "alice" },
+        workspaceId: "a",
+        revision: "1",
+        opaque: null,
+        signal: new AbortController().signal,
+      };
+      await assert.rejects(write.handler({ key: "empty", dryRun: true, writes: [] }, context), /writes/);
     });
   } finally {
     await kernel.stop();
@@ -1003,6 +1025,8 @@ async function assertPilotPreview(cli: Operations, mcp: Operations, limited: Ope
   const preview = cliResult.output;
   assert.deepEqual(await graphOperationsClient(cli).write({ ...batch, dryRun: true }, signal), preview);
   assert.deepEqual(preview, { outcome: "rolled_back", written: false, dryRun: true, valid: true });
+  const unicodeKey = "\u{10400}".repeat(128);
+  assert.deepEqual(await graphOperationsClient(cli).write({ ...batch, key: unicodeKey, dryRun: true }), preview);
   assert.deepEqual(preview, await invokeTool(mcp, "madarch_write", { ...batch, dryRun: true }, signal));
   assert.deepEqual(await rows(ops), []);
   const invalid = await graphOperationsClient(limited).write({ ...batch, writes: [{ ...create, input: {} }, quote] });
@@ -1237,6 +1261,13 @@ function fillAuthority(permissions: string[], prefixes: readonly string[]) {
     prefixes,
   );
 }
+function scopedGraphClient(ops: ScopedOperations, authority: ReturnType<typeof fillAuthority>, permissions: string[]) {
+  return graphOperationsClient({
+    invoke: (name, input, signal) =>
+      ops.invoke(authority, permissions, name, input, signal ?? AbortSignal.timeout(2000), () => undefined),
+  });
+}
+
 void test("fill automation can dispatch graph.write but cannot write an unlisted type", async () => {
   const host = hostFixture();
   const permissions = ["graph.write", "quote.write", "requirement.write"];
@@ -1246,18 +1277,14 @@ void test("fill automation can dispatch graph.write but cannot write an unlisted
   await kernel.start();
   try {
     await kernel.use(scopedOperations, async (ops) => {
-      const write = (key: string, writes: unknown[]) =>
-        ops.invoke(authority, permissions, "graph.write", { key, writes }, AbortSignal.timeout(2000), () => undefined);
-      const allowed = (await write("allowed", [{ ...quote, input: {} }])) as {
-        outcome: string;
-        problems: { code: string; path: string }[];
-      };
+      const client = scopedGraphClient(ops, authority, permissions);
+      const allowed = await client.write({ key: "allowed", writes: [{ ...quote, input: {} }] });
       assert.equal(allowed.outcome, "rolled_back");
-      assert.match(allowed.problems[0]?.path ?? "", /^\/writes\/0\/input/);
-      assert.notEqual(allowed.problems[0]?.code, "write_unavailable");
-      const denied = (await write("denied", [create])) as { outcome: string; problems: { code: string }[] };
+      assert.match(allowed.problems?.[0]?.path ?? "", /^\/writes\/0\/input/);
+      assert.notEqual(allowed.problems?.[0]?.code, "write_unavailable");
+      const denied = await client.write({ key: "denied", writes: [create] });
       assert.equal(denied.outcome, "rolled_back");
-      assert.equal(denied.problems[0]?.code, "write_unavailable");
+      assert.equal(denied.problems?.[0]?.code, "write_unavailable");
     });
   } finally {
     await kernel.stop();
@@ -1292,15 +1319,8 @@ void test("a scoped fill.run authority can commit a grounded graph.write package
     const sourceId = await kernel.use(operations, seedFillSource);
     await kernel.use(scopedOperations, async (ops) => {
       const writes = [proof, { ...ground, input: { ...ground.input, toId: sourceId } }, create, link];
-      const value = await ops.invoke(
-        authority,
-        permissions,
-        "graph.write",
-        { key: "fill-proposal", writes },
-        AbortSignal.timeout(2000),
-        () => undefined,
-      );
-      assert.equal((value as { outcome: string }).outcome, "committed", JSON.stringify(value));
+      const value = await scopedGraphClient(ops, authority, permissions).write({ key: "fill-proposal", writes });
+      assert.equal(value.outcome, "committed", JSON.stringify(value));
     });
     await kernel.use(operations, async (ops) => {
       assert.equal((await rows(ops)).length, 5);
