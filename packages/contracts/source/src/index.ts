@@ -88,12 +88,25 @@ export function includesSourcePath(path: string, selection: SourceSelection): bo
   return !selection.include?.length || selection.include.some((pattern) => matches(path, pattern));
 }
 
-function sourceKind(data: Record<string, unknown>, root: string | undefined) {
-  const kind = data.kind ?? "git-repo";
+function sourceKind(data: object, root: string | undefined) {
+  const kind = ("kind" in data ? data.kind : undefined) ?? "git-repo";
   if (kind !== "git-repo" && kind !== "directory") throw new Error("Invalid source.kind");
   if (root && (kind !== "git-repo" || ["path", "commitSha", "repository"].some((key) => key in data)))
     throw new Error("Invalid source: expected Git revision and optional include/exclude filters");
   return kind;
+}
+function sourceFields(raw: object) {
+  return {
+    revision: "revision" in raw ? raw.revision : undefined,
+    commitSha: "commitSha" in raw ? raw.commitSha : undefined,
+    repository: "repository" in raw ? raw.repository : undefined,
+  };
+}
+function sourceFilters(raw: object) {
+  return {
+    include: "include" in raw ? raw.include : undefined,
+    exclude: "exclude" in raw ? raw.exclude : undefined,
+  };
 }
 export function sourceInput(
   raw: unknown,
@@ -102,19 +115,18 @@ export function sourceInput(
   listValue: (value: unknown, field: string) => string[],
 ): SourceSelection & { kind: "git-repo" | "directory"; path: string; commitSha?: string; repository?: string } {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("Invalid source");
-  const data = raw as Record<string, unknown>;
-  const kind = sourceKind(data, root);
+  const kind = sourceKind(raw, root);
   const strings = Object.fromEntries(
-    ["revision", "commitSha", "repository"].flatMap((field) =>
-      data[field] === undefined ? [] : [[field, stringValue(data[field], field)]],
+    Object.entries(sourceFields(raw)).flatMap(([field, value]) =>
+      value === undefined ? [] : [[field, stringValue(value, field)]],
     ),
   );
   const lists = Object.fromEntries(
-    ["include", "exclude"].flatMap((field) =>
-      data[field] === undefined ? [] : [[field, listValue(data[field], field)]],
+    Object.entries(sourceFilters(raw)).flatMap(([field, value]) =>
+      value === undefined ? [] : [[field, listValue(value, field)]],
     ),
   );
-  return { kind, path: root ?? stringValue(data.path, "path"), ...strings, ...lists };
+  return { kind, path: root ?? stringValue("path" in raw ? raw.path : undefined, "path"), ...strings, ...lists };
 }
 
 export function sourcePathForConsumer(path: string, consumer: string): boolean {
