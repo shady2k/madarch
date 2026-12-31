@@ -26,6 +26,7 @@ import {
   type OperationSpec,
 } from "@madarch/contract-operations";
 import { z } from "zod";
+import { writeOperation } from "./write.ts";
 import { typesOperation } from "./types.ts";
 import { CursorStore, type CursorChange } from "./cursors.ts";
 import { findNode, progressiveReads, snapshotOf, type Lookup } from "@madarch/graph-query";
@@ -480,6 +481,8 @@ function snapshotLoader(rt: ReturnType<typeof wireRuntime>["runtime"]) {
     return { snapshot, scope, signal };
   };
 }
+const writeOperations = (rt: OpRuntime, atomicWrites: boolean | undefined) =>
+  atomicWrites ? [buildEvidenceBatchOp(rt), writeOperation(rt.backend, (context) => readAccess(rt, context))] : [];
 function setupGraphOperations(
   ctx: PluginContext,
   options: GraphOperationsOptions,
@@ -497,6 +500,7 @@ function setupGraphOperations(
   ctx.effect(() => stop);
   const reads = progressiveReads(snapshotLoader(rt), rt.searchCursors, {
     access: (context) => readAccess(rt, context),
+    ...(backend.digestFragments && { digestFragments: backend.digestFragments.bind(backend) }),
     observe: async (context) => {
       const { scope, signal } = readAccess(rt, context);
       return rt.backend.observe?.(scope, context.principal.types, signal);
@@ -512,7 +516,7 @@ function setupGraphOperations(
     buildCountsOp(rt),
     buildNodesOp(rt),
     buildApplyOp(rt, applySchema),
-    ...(options.atomicWrites ? [buildEvidenceBatchOp(rt)] : []),
+    ...writeOperations(rt, options.atomicWrites),
     ...reads,
     typesOperation,
   ]);

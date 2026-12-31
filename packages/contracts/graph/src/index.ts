@@ -170,6 +170,9 @@ export interface WriteGap {
 }
 export interface ApplyOutcome {
   readonly gaps?: readonly WriteGap[];
+  readonly preview?: true;
+  readonly replayed?: true;
+  readonly idempotencyConflict?: true;
   readonly outcome: "rolled_back" | "committed" | "unknown";
   readonly reason?: "unconfirmed_statement" | "revoked_node" | "edge_blocked";
   readonly conflict?: "version" | "relations" | "placement" | "source" | "overlay";
@@ -288,8 +291,25 @@ interface ExpectedApproval {
   readonly statementVersion: number;
 }
 export interface Graph {
+  /** Derive an anchor for an explicitly declared new binding from its proposed entity fields. */
+  fragmentDigests?(
+    scope: Scope,
+    entity: { id: string; type?: string },
+    fields: readonly string[],
+    signal: AbortSignal,
+  ): Promise<readonly { field: string; id: string; digest: string }[]>;
+  digestFragments?(
+    value: Readonly<Record<string, unknown>>,
+    fields: readonly string[],
+  ): Promise<readonly { field: string; id: string; digest: string }[]>;
+  digestNewBinding?(value: Readonly<Record<string, unknown>>, field: string, id: string): Promise<string | undefined>;
   /** Execute graph operations as one unit. A rejected callback rolls back all enclosed writes. */
-  atomic?(scope: Scope, signal: AbortSignal, work: () => Promise<void>): Promise<ApplyOutcome>;
+  atomic?(
+    scope: Scope,
+    signal: AbortSignal,
+    work: () => Promise<void>,
+    options?: Readonly<{ key: string; intent: string; dryRun: boolean }>,
+  ): Promise<ApplyOutcome>;
   /** Before COMMIT is passed to the driver, cancellation rolls back and returns { outcome: "rolled_back" }.
    * Confirmed commit returns { outcome: "committed" }. If confirmation is lost after COMMIT is sent,
    * return { outcome: "unknown" } (not cancelled). */
@@ -375,6 +395,7 @@ export const graph: ServiceToken<Graph> = {
     requiredMethods: ["apply", "read"],
     controls: {
       atomic: { 1: "signal", 2: "callback" },
+      fragmentDigests: { 3: "signal" },
       apply: { 3: "signal", 5: ["prepare"] },
       read: { 2: "signal" },
       queryNodes: { 2: "signal" },

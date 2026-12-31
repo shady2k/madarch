@@ -287,7 +287,9 @@ export const writeHandler =
         prepare(s, p, snap, writeMeta(rt, c), upsert, hit?.id, hit?.cur, plan),
       );
     };
-    return prefix !== undefined && missingIdentifier(rawRow) ? withIdentifierLock(rt.graph, c, s.prefix, run) : run();
+    return !c.inEntityWriteTransaction && prefix !== undefined && missingIdentifier(rawRow)
+      ? withIdentifierLock(rt.graph, c, s.prefix, run)
+      : run();
   };
 type BatchIds = { readonly prefix: string | undefined; readonly known: unknown[]; readonly generated: string[] };
 type BatchRow = { readonly p: PW; readonly plan: Awaited<ReturnType<typeof relationPlan>>; readonly missing: boolean };

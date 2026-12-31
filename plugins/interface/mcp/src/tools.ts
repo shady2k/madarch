@@ -37,6 +37,7 @@ const discovery = [
 const toolAliases = new Map([
   ["graph.types", "madarch_types"],
   ["graph.impact", "madarch_impact"],
+  ["graph.write", "madarch_write"],
 ]);
 const graphNames = [
   "graph.schema",

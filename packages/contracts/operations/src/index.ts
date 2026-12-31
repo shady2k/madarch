@@ -37,6 +37,9 @@ export interface OperationContext {
   readonly audit?: Audit;
   readonly eventId?: string;
   readonly can?: (permission: string) => boolean;
+  /** Resolve a registered write primitive without dispatching a nested operation. */
+  readonly inEntityWriteTransaction?: true;
+  readonly resolveEntityWrite?: (type: string, action: EntityWriteAction) => EntityWritePrimitive | undefined;
   readonly signal: AbortSignal;
   readonly runPrincipal?: RunPrincipal;
   readonly invoke?: Operations["invoke"];
@@ -143,7 +146,14 @@ interface CollectionPresentation {
     Partial<Record<"entityField" | "titleField" | "outgoingField" | "incomingField", string>>;
   readonly fields?: Readonly<Record<string, string>>;
 }
+export type EntityWriteAction = "create" | "update" | "relation.link";
+export type EntityWritePrimitive = Readonly<{
+  parse: (input: unknown) => unknown;
+  write: OperationSpec["handler"];
+}>;
 export interface OperationSpec extends OperationMetadata {
+  /** Opt-in to the universal write engine; both surfaces share this primitive. */
+  readonly universalWrite?: EntityWriteAction;
   readonly name: string;
   readonly description: string;
   readonly permission: string;

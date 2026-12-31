@@ -10,6 +10,7 @@ export const PLATFORM_PERMISSIONS = [
   "graph.read",
   "events.audit.read",
   "graph.apply",
+  "graph.write",
   "block.read",
   "block.write",
   "automation.read",

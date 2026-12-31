@@ -1,3 +1,4 @@
+import { universalReceiptPrefix } from "./receipt-keys.ts";
 import type * as G from "@madarch/contract-graph";
 import type { GraphTransaction as Tx, Justification as J } from "@madarch/contract-graph";
 import {
@@ -924,7 +925,7 @@ export const write =
   ): G.Graph["apply"] =>
   async (sc, id, raw, sig, condition, chunk) => {
     checkScope(sc);
-    if (!id) throw bad("Invalid graph request");
+    if (!id || id.startsWith(universalReceiptPrefix)) throw bad("Invalid graph request");
     if (sig.aborted) return { outcome: "rolled_back" as const };
     if (chunk) {
       if (condition || raw.length) throw bad("Batch cannot mix with other graph changes");
