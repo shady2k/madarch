@@ -9,7 +9,7 @@ import {
   type AutomationStore,
 } from "../../packages/contracts/automation/src/index.ts";
 import { operations, operationRegistry, scopedOperations } from "../../packages/contracts/operations/src/index.ts";
-import { queue, type Delivery } from "../../packages/contracts/queue/src/index.ts";
+import { queue, type Delivery, type JsonValue } from "../../packages/contracts/queue/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { createAutomationRunOperations } from "../../plugins/platform/automation-operations/src/index.ts";
@@ -37,10 +37,10 @@ async function verifyProgress(store: AutomationStore, run: AutomationRun, signal
   assert.equal((await store.listProgress(run.workspaceId, run.runId, signal)).length, 1);
 }
 
-function worker(entered: (input: unknown) => void) {
+function worker(entered: (rule: AutomationRule) => void) {
   return createQueuedAutomation(async (rule, run, signal, report) => {
     await report({ at: run.startedAt, kind: "progress", value: "working" });
-    entered(rule.input);
+    entered(rule);
     if (!signal.aborted) {
       await new Promise<void>((resolve) => {
         signal.addEventListener(
@@ -56,7 +56,7 @@ function worker(entered: (input: unknown) => void) {
   });
 }
 
-function fixture(rule: AutomationRule, entered?: (input: unknown) => void) {
+function fixture(rule: AutomationRule, entered?: (rule: AutomationRule) => void) {
   const host = {
     current: () => ({
       workspaceId: rule.workspaceId,
@@ -95,8 +95,8 @@ function fixture(rule: AutomationRule, entered?: (input: unknown) => void) {
   });
 }
 
-const dispatchInput = (depth: number): unknown =>
-  Array.from({ length: depth }).reduce<unknown>((value) => [value], { source: "one-time" });
+const dispatchInput = (depth: number): JsonValue =>
+  Array.from({ length: depth }).reduce<JsonValue>((value) => [value], { source: "one-time" });
 async function startRun(kernel: ReturnType<typeof createKernel>, rule: AutomationRule): Promise<AutomationRun> {
   const receipt = await kernel.use(operations, async (ops) => {
     const start = (depth: number) =>
@@ -115,7 +115,7 @@ void test(
   "PostgreSQL queue dispatches a persisted automation run and records cancellation",
   { timeout: 15000 },
   async () => {
-    const started = Promise.withResolvers<unknown>();
+    const started = Promise.withResolvers<AutomationRule>();
     const signal = NO_ABORT();
     const rule: AutomationRule = {
       workspaceId: crypto.randomUUID(),
@@ -137,7 +137,7 @@ void test(
       await kernel.use(automationStore, (store) => store.saveRule(rule, null, signal));
       const run = await startRun(client, rule);
       assert.equal(run.status, "queued");
-      assert.deepEqual(await started.promise, dispatchInput(62));
+      assert.deepEqual((await started.promise).input, dispatchInput(62));
       await verifyDefaults(kernel, rule, signal);
       await kernel.use(automationStore, (store) => verifyProgress(store, run, signal));
       await kernel.use(automationRuntime, async (runtime) => {
