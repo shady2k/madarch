@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eventLog } from "../../packages/contracts/event-log/src/index.ts";
 import { graph, GRAPH_EVENTS, graphStorage, type Graph } from "../../packages/contracts/graph/src/index.ts";
+import { graphRow } from "../../packages/contracts/graph/src/graph-values.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
@@ -71,7 +72,10 @@ async function readLoggedEvents(
       tx.query("SELECT topic, payload FROM madarch_events WHERE workspace_id = $1 ORDER BY seq", [workspaceId]),
     );
     assert.equal(res.outcome, "committed");
-    return res.value.rows as { topic: string; payload: Record<string, unknown> }[];
+    return res.value.rows.map(({ topic, payload }) => {
+      assert.equal(typeof topic, "string");
+      return { topic, payload: graphRow.parse(payload) };
+    });
   });
 }
 
@@ -103,7 +107,7 @@ void test(
 );
 
 void test("PostgreSQL rejects a cycle within an import batch and across committed links", async () => {
-  const policy = Object.assign(() => true, { acyclicGroup: (type: unknown) => (type === "partOf" ? type : undefined) });
+  const policy = Object.assign(() => true, { acyclicGroup: (type: string) => (type === "partOf" ? type : undefined) });
   const kernel = createGraphKernel(policy);
   const scope = userScope(`cycle-${crypto.randomUUID()}`);
   const signal = NO_ABORT();
