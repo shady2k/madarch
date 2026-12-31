@@ -5,6 +5,8 @@ import { graphRow } from "../../packages/contracts/graph/src/graph-values.ts";
 import { eventsListOperation } from "../../packages/contracts/graph/src/operations.ts";
 import { operations, type Operations } from "../../packages/contracts/operations/src/index.ts";
 import { queue, type Queue } from "../../packages/contracts/queue/src/index.ts";
+import { startAutomationRun } from "../../plugins/platform/automation-operations/src/index.ts";
+import { deleteAutomationRule } from "../../plugins/platform/automation-operations/src/write-operations.ts";
 import { seedDoc, withRoot } from "../ai-acp-accept-fx.ts";
 import { prodKernel } from "./operation-receipts-fx.ts";
 
@@ -30,13 +32,13 @@ async function queueFill(ops: Operations) {
     input: { source: { kind: "git-repo", revision: "HEAD" }, producers: ["agent"] },
   })) as { value: { ruleId: string; revision: string } };
   const input = { id: rule.value.ruleId, revision: rule.value.revision };
-  await assert.rejects(() => ops.invoke("automation.run.start", { ...input, actor: { id: "forged" }, via: "mcp" }));
-  const queued = (await ops.invoke("automation.run.start", input)) as { value: AutomationRun };
-  assert.equal(queued.value.status, "queued");
-  return queued.value;
+  await assert.rejects(() => ops.invoke(startAutomationRun.name, { ...input, actor: { id: "forged" }, via: "mcp" }));
+  const { value } = await startAutomationRun.call(ops, input);
+  assert.equal(value.status, "queued");
+  return { ...value, ruleId: input.id };
 }
 
-async function verifyManualAudit(ops: Operations, run: AutomationRun) {
+async function verifyManualAudit(ops: Operations, run: Pick<AutomationRun, "runId">) {
   const {
     items: [queued],
   } = await eventsListOperation.call(ops, { topic: "automation.queued", entityId: run.runId });
@@ -153,7 +155,7 @@ void test("PostgreSQL rules react to committed graph events and cron without a m
         assert.ok(Date.parse(scheduled.startedAt) >= Date.parse(scheduled.trigger.scheduledAt));
         for (const id of ids) {
           const { rule } = (await ops.invoke("automation.rule.get", { id })) as { rule: { revision: string } };
-          await ops.invoke("automation.rule.delete", { id, revision: rule.revision });
+          await deleteAutomationRule.call(ops, { id, revision: rule.revision });
         }
       });
     } finally {

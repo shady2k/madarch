@@ -4477,7 +4477,6 @@ tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/string-invoke	19e1109
 tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/string-invoke	1d9cde9eaa0337faacd03fb5
 tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/string-invoke	adbe32b0dc41e5021119d8c2
 tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/string-invoke	bef7cf6927cd9be595adfd4b
-tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/string-invoke	c8343c1de74068f02f2fe859
 tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/unknown	3322cb56887302f1e6a8a6ee
 tests/pg/alx-5703-deterministic-fill.test.ts	strict-typing/unknown	3322cb56887302f1e6a8a6ee
 tests/pg/alx-5722-adr-sentence-click-browser.test.ts	strict-typing/string-invoke	644e68bbf8c00d1fffb28c79
@@ -4493,15 +4492,12 @@ tests/pg/auth-oauth.test.ts	strict-typing/unknown	e217ff8dcacbb1fbe71b9895
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	101d119d71f01628bd36a676
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	10df105bcd7c1843e36dc493
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	201d3b09119449c27eac6831
-tests/pg/automation-fill.test.ts	strict-typing/string-invoke	5a351586c3e451baad0482a6
-tests/pg/automation-fill.test.ts	strict-typing/string-invoke	8223aaad542259e706020977
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	84f49126477763f0cea5e2ea
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	94be6a4ccd4bc85794d2dfba
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	b63c90ad1b027c42fb9628e8
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	c8079330aeb711999fc89e53
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	cca19aaed8c0ea75efcafbb5
 tests/pg/automation-fill.test.ts	strict-typing/string-invoke	f4494491b7270f61807fbe31
-tests/pg/automation-fill.test.ts	strict-typing/string-invoke	fbeb6ca9528012b16e117160
 tests/pg/automation-fill.test.ts	strict-typing/string-operation-filter	3623c66b0444d508596f9514
 tests/pg/automation-fill.test.ts	strict-typing/string-operation-filter	ff4d942fecdcbbc56a396f4d
 tests/pg/automation-fill.test.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
