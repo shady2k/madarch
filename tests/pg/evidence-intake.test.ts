@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { GraphTransaction, Justification, Scope } from "../../packages/contracts/graph/src/index.ts";
+import {
+  decodeGraphReadRow,
+  type GraphRow,
+  type GraphValue,
+  type GraphTransaction,
+  type Justification,
+  type Scope,
+} from "../../packages/contracts/graph/src/index.ts";
+import { eventsListOperation, graphOperationsClient } from "../../packages/contracts/graph/src/operations.ts";
 import { operations, type Operations } from "../../packages/contracts/operations/src/index.ts";
 import { entityId } from "../../packages/entity-runtime/src/identity.ts";
 import { validateEvidence } from "../../plugins/data/graph/src/evidence.ts";
@@ -73,11 +81,8 @@ void test("fill.agent persists a verified proposal with its statement on Postgre
 );
 
 async function sourceEvidence(ops: Operations, sourceId: string) {
-  const found = (await ops.invoke("graph.text", { id: sourceId, lineStart: 1, lineEnd: 1 })) as {
-    field: string;
-    text: string;
-    evidence: Record<string, unknown>;
-  };
+  const found = await graphOperationsClient(ops).text({ id: sourceId, lineStart: 1, lineEnd: 1 });
+  assert.equal(found.status, "found");
   return {
     source: found.evidence["source"],
     path: found.evidence["path"],
@@ -206,19 +211,20 @@ async function scenarioWrites(name: string, ownerId: string) {
     },
   ];
 }
+function asRow(value: GraphValue | undefined): GraphRow | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value : undefined;
+}
+
 async function assertBatchReceipt(ops: Operations, name: string) {
-  const receipts = (await ops.invoke("events.list", { topic: "operation.receipt" })) as {
-    items: Array<{ payload: Record<string, unknown> }>;
-  };
-  assert.ok(
-    receipts.items.some(
-      ({ payload }) =>
-        payload.operation === "graph.apply-evidence" &&
-        payload.outcome === "committed" &&
-        JSON.stringify(payload.args).includes(name),
-    ),
-    "expected the committed graph.apply-evidence receipt to retain its write inputs",
-  );
+  const receipts = await eventsListOperation.call(ops, { topic: "operation.receipt" });
+  const payload = receipts.items
+    .map(({ payload }) => asRow(payload))
+    .find((row) => {
+      const writes = asRow(row?.args)?.writes;
+      return row?.outcome === "committed" && Array.isArray(writes) && JSON.stringify(writes).includes(name);
+    });
+  assert.ok(payload, "expected a committed batch receipt");
+  assert.equal(payload.operation, "graph.apply-evidence");
 }
 
 async function assertClientBatch(
@@ -317,14 +323,14 @@ async function assertCommittedWrites(ops: Operations, client: BatchClient, write
   assert.equal(proof.entityType, "statement");
   assert.equal(actor.entityType, "role");
   assert.equal(scenario.entityType, "use-case");
-  const graph = (await ops.invoke("graph.read", {})) as {
-    items: {
-      kind: string;
-      value: { id: string; relationType?: string; fromId?: string; toId?: string; participants?: string };
-    }[];
-  };
+  const graph = await graphOperationsClient(ops).read({});
+  const facts = graph.items.map((item) => {
+    const row = decodeGraphReadRow(item);
+    assert.ok(row, "expected a graph fact in the read result");
+    return row.fact;
+  });
   assert.ok(
-    graph.items.some(
+    facts.some(
       ({ kind, value }) =>
         kind === "edge" &&
         value.relationType === "primaryActor" &&
@@ -332,7 +338,7 @@ async function assertCommittedWrites(ops: Operations, client: BatchClient, write
         value.toId === actor.id,
     ),
   );
-  const useCase = graph.items.find(({ kind, value }) => kind === "node" && value.id === scenario.id);
+  const useCase = facts.find(({ kind, value }) => kind === "node" && value.id === scenario.id);
   assert.equal(useCase?.value.participants, JSON.stringify([{ id: "actor", label: "Actor", targetRef: actor.id }]));
   assert.deepEqual(await client.invoke("graph.apply-evidence", { writes }), applied);
 }
@@ -454,16 +460,16 @@ void test(
 );
 
 function evidenceFixture(ops: Operations) {
-  const node = (id: string, entityType: string, fields: Record<string, unknown> = {}) => ({
+  const node = (id: string, entityType: string, fields: GraphRow = {}) => ({
     kind: "node",
     value: { id, entityType, ...fields },
   });
-  const edge = (fromId: string, relationType: string, toId: string, fields: Record<string, unknown> = {}) => ({
+  const edge = (fromId: string, relationType: string, toId: string, fields: GraphRow = {}) => ({
     kind: "edge",
     value: { id: `${fromId}:${relationType}:${toId}`, fromId, toId, relationType, active: true, ...fields },
   });
   const write = (...facts: (ReturnType<typeof node> | ReturnType<typeof edge>)[]) =>
-    ops.invoke("graph.apply", {
+    graphOperationsClient(ops).apply({
       requestId: crypto.randomUUID(),
       changes: facts.map((fact) => ({
         kind: "support",
@@ -492,6 +498,32 @@ function evidenceFixture(ops: Operations) {
     );
   return { node, edge, write, activate };
 }
+void test("typed graph operations read the evidence of a persisted source", { timeout: 20000 }, () =>
+  withRoot(async () => {
+    const { k } = prodKernel(crypto.randomUUID(), () => "", false, ["graph.apply", "workspace.owner"]);
+    await k.start();
+    try {
+      await k.use(operations, async (ops) => {
+        const { node, write } = evidenceFixture(ops);
+        const text = "Reviewed source excerpt";
+        const evidence = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+        assert.deepEqual(
+          await write(node("doc-typed", "file", { fillMode: "deterministic", content: text, evidence })),
+          { outcome: "committed" },
+        );
+        const { items } = await graphOperationsClient(ops).read({ ids: ["node:doc-typed"] });
+        assert.equal(items.length, 1);
+        assert.equal(decodeGraphReadRow(items[0])?.fact.value.content, text);
+        const provenance = await sourceEvidence(ops, "doc-typed");
+        assert.equal(provenance.path, evidence.path);
+        assert.equal(provenance.digest, await sha256Hex(text));
+      });
+    } finally {
+      await k.stop();
+    }
+  }),
+);
+
 async function seedGroundedProof(
   node: ReturnType<typeof evidenceFixture>["node"],
   edge: ReturnType<typeof evidenceFixture>["edge"],
@@ -639,7 +671,7 @@ async function verifyVersionedApproval(ops: Operations) {
   const ev2 = { source: "repo", path: "docs/b.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
   const d2 = await sha256Hex(src2);
   assert.deepEqual(
-    await ops.invoke("graph.apply", {
+    await graphOperationsClient(ops).apply({
       requestId: crypto.randomUUID(),
       changes: [
         { kind: "revoke", value: { id: "edge:proof-1:grounded-in:doc-1", revokedAt: new Date().toISOString() } },
@@ -816,8 +848,8 @@ void test("confirmed() accepts owner/human nodes and keeps agent/statement check
 });
 
 async function verifyWriteFactOwnerCreated(ops: Operations) {
-  const apply = (id: string, value: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
-    ops.invoke("graph.apply", {
+  const apply = (id: string, value: GraphRow, extra: GraphRow = {}) =>
+    graphOperationsClient(ops).apply({
       requestId: crypto.randomUUID(),
       changes: [
         {
