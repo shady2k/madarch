@@ -3,8 +3,14 @@ import type { OperationContext, Operations } from "@madarch/contract-operations"
 import type { RecheckInput } from "./recheck-input.ts";
 import { validExcerptPath } from "./input.ts";
 
-type Evidence = Record<string, unknown>;
-type Edge = { id: string; note?: unknown; evidence: Evidence };
+type Evidence = {
+  path: string | undefined;
+  lineStart: number | undefined;
+  lineEnd: number | undefined;
+  commitSha: string | undefined;
+  digest: string | undefined;
+};
+type Edge = { id: string; note: string | undefined; evidence: Evidence };
 type Check = {
   edgeId: string;
   outcome: "unchanged" | "changed" | "missing" | "unavailable";
@@ -18,7 +24,26 @@ function edgeOf(raw: unknown, sourceId: string): Edge | undefined {
   const { id, relationType, toId, note, evidence } = raw;
   if (relationType !== "grounded-in" || toId !== sourceId || typeof id !== "string" || !object(evidence))
     return undefined;
-  return { id, note, evidence };
+  return { id, note: typeof note === "string" ? note : undefined, evidence: evidenceOf(evidence) };
+}
+function evidenceOf(raw: object): Evidence {
+  const path = "path" in raw ? raw.path : undefined;
+  const commitSha = "commitSha" in raw ? raw.commitSha : undefined;
+  const digest = "digest" in raw ? raw.digest : undefined;
+  return {
+    path: typeof path === "string" ? path : undefined,
+    ...evidenceBounds(raw),
+    commitSha: typeof commitSha === "string" ? commitSha : undefined,
+    digest: typeof digest === "string" ? digest : undefined,
+  };
+}
+function evidenceBounds(raw: object) {
+  const lineStart = "lineStart" in raw ? raw.lineStart : undefined;
+  const lineEnd = "lineEnd" in raw ? raw.lineEnd : undefined;
+  return {
+    lineStart: typeof lineStart === "number" ? lineStart : undefined,
+    lineEnd: typeof lineEnd === "number" ? lineEnd : undefined,
+  };
 }
 function edgesOf(result: unknown, sourceId: string): Edge[] {
   const items = object(result) && Array.isArray(result["items"]) ? result["items"] : [];
