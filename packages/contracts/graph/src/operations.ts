@@ -164,13 +164,19 @@ interface NodesInput {
 }
 const nodesOutput = z.record(readId, z.object({ id: readId, entityType: z.string(), title: z.string() }));
 
+export const GRAPH_COUNTS_MAX_COLLECTIONS = 256;
+export const graphCountsInput = z.strictObject({
+  collections: readId.array().max(GRAPH_COUNTS_MAX_COLLECTIONS),
+  withRevision: z.boolean().optional(),
+});
+
 export interface CountsInput {
   readonly collections: readonly string[];
-  readonly withRevision?: boolean;
+  readonly withRevision?: boolean | undefined;
 }
 
 const counts = z.record(z.string(), z.int().nonnegative());
-const countsOutput = z.union([counts, z.object({ revision: z.string(), counts })]);
+export const graphCountsResult = z.union([counts, z.object({ revision: z.string(), counts })]);
 
 export const graphOperation = Object.freeze({
   schema: defineOperation<Record<string, never>, GraphObservation>("graph.schema", (raw) =>
@@ -179,7 +185,9 @@ export const graphOperation = Object.freeze({
   read: defineOperation<ReadInput, ReadResult>("graph.read", (raw) => graphReadResult.parse(raw)),
   apply: defineOperation<ApplyInput, ApplyResult>("graph.apply", (raw) => graphApplyResult.parse(raw)),
   nodes: defineOperation<NodesInput, z.infer<typeof nodesOutput>>("graph.nodes", (raw) => nodesOutput.parse(raw)),
-  counts: defineOperation<CountsInput, z.infer<typeof countsOutput>>("graph.counts", (raw) => countsOutput.parse(raw)),
+  counts: defineOperation<CountsInput, z.infer<typeof graphCountsResult>>("graph.counts", (raw) =>
+    graphCountsResult.parse(raw),
+  ),
   types: defineOperation<TypesInput, z.infer<typeof graphTypesResult>>("graph.types", (raw) =>
     graphTypesResult.parse(raw),
   ),
@@ -205,6 +213,7 @@ export function graphOperationsClient(operations: Pick<Operations, "invoke">) {
     read: (input: ReadInput = {}, signal?: AbortSignal) => graphOperation.read.call(operations, input, signal),
     apply: (input: ApplyInput, signal?: AbortSignal) => graphOperation.apply.call(operations, input, signal),
     nodes: (input: NodesInput, signal?: AbortSignal) => graphOperation.nodes.call(operations, input, signal),
+    counts: (input: CountsInput, signal?: AbortSignal) => graphOperation.counts.call(operations, input, signal),
     types: (input: TypesInput = {}, signal?: AbortSignal) => graphOperation.types.call(operations, input, signal),
     search: (input: SearchInput = {}, signal?: AbortSignal) => graphOperation.search.call(operations, input, signal),
     show: (input: ShowInput, signal?: AbortSignal) => graphOperation.show.call(operations, input, signal),

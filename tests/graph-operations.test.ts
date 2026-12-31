@@ -695,6 +695,26 @@ void test("graph.nodes returns every requested node beyond the default storage p
   }
 });
 
+void test("graph.counts registry accepts names without a .list suffix", async () => {
+  const kernel = makeStack(hostFixture());
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      assert.deepEqual(await graphOperationsClient(ops).counts({ collections: ["reports.browse"] }), {});
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+const reportsCollection = {
+  name: "reports.browse",
+  owner: "reports",
+  description: "Reports",
+  entityType: "adr",
+  collection: { space: "test", label: "Reports", columns: [] },
+};
+
 void test("graph.counts uses the collection type declared in operation metadata", async () => {
   const kernel = makeStack(hostFixture());
   await kernel.start();
@@ -709,25 +729,20 @@ void test("graph.counts uses the collection type declared in operation metadata"
     await kernel.use(graphOperations, async ({ operations: specs }) => {
       const counts = specs.find((op) => op.name === graphOperation.counts.name);
       assert.ok(counts);
-      const descriptor = {
-        name: "reports.list",
-        owner: "reports",
-        description: "Reports",
-        entityType: "adr",
-        collection: { space: "test", label: "Reports", columns: [] },
+      const context: OperationContext = {
+        principal: { id: "alice" },
+        workspaceId: "a",
+        revision: "1",
+        opaque: null,
+        signal: new AbortController().signal,
+        describeWorkspaceReads: (names) => (names?.includes(reportsCollection.name) ? [reportsCollection] : []),
       };
-      const result = await counts.handler(
-        { collections: [descriptor.name, "hidden.list", descriptor.name] },
-        {
-          principal: { id: "alice" },
-          workspaceId: "a",
-          revision: "1",
-          opaque: null,
-          signal: new AbortController().signal,
-          describeWorkspaceReads: (names) => (names?.includes(descriptor.name) ? [descriptor] : []),
-        },
-      );
-      assert.deepEqual(result, { "reports.list": 1 });
+      const client = graphOperationsClient({ invoke: (_name, input) => counts.handler(input, context) });
+      await assert.rejects(client.counts({ collections: [""] }), /collections/);
+      const result = await client.counts({
+        collections: [reportsCollection.name, "hidden.list", reportsCollection.name],
+      });
+      assert.deepEqual(result, { [reportsCollection.name]: 1 });
     });
   } finally {
     await kernel.stop();

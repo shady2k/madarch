@@ -4767,10 +4767,6 @@ tests/pg/graph-counts-http.test.ts	strict-typing/string-invoke	c036e021300b14dbf
 tests/pg/graph-counts-http.test.ts	strict-typing/string-invoke	f8889b1540c87465def3ae88
 tests/pg/graph-counts-http.test.ts	strict-typing/string-operation-filter	6fe763e1d86c2745ffbd22db
 tests/pg/graph-counts-http.test.ts	strict-typing/string-operation-filter	f7c5d22aa01e10d6def54161
-tests/pg/graph-counts-http.test.ts	strict-typing/unknown	4e1a375342bd15798d0e3e1f
-tests/pg/graph-counts-http.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-tests/pg/graph-counts-http.test.ts	strict-typing/unknown	e4cf2637f4aaabd43fb2f707
-tests/pg/graph-counts-http.test.ts	strict-typing/unknown	ee42d743d5144f949a3ae5ef
 tests/pg/graph-overlay.test.ts	strict-typing/unknown	110734e1cb48969a93a7456f
 tests/pg/graph-overlay.test.ts	strict-typing/unknown	4c4dd019b883fcedeab3294a
 tests/pg/graph-overlay.test.ts	strict-typing/unknown	845407483162e3909a8becdb
