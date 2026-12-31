@@ -19,8 +19,14 @@ const bad = (k: string): never => {
 const cStr = (v: unknown, k: string) => (typeof v === "string" && v.trim() ? v.trim() : bad(k));
 const cList = (v: unknown, k: string) => (Array.isArray(v) ? v.map((item) => cStr(item, k)) : bad(k));
 const cPos = (v: unknown, k: string) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : bad(k));
-const pick = <T>(o: Rec, ks: readonly string[], fn: (v: unknown, k: string) => T) =>
-  Object.fromEntries(ks.flatMap((k) => (o[k] === undefined ? [] : [[k, fn(o[k], k)]]))) as Record<string, T>;
+function pick<K extends string, T>(o: Rec, keys: readonly K[], parse: (v: Rec[K], k: K) => T) {
+  const picked: Partial<Record<K, T>> = {};
+  for (const key of keys) {
+    const value = o[key];
+    if (value !== undefined) picked[key] = parse(value, key);
+  }
+  return picked;
+}
 const cMap = (v: unknown, k: string): Readonly<Record<string, string>> => {
   if (!Array.isArray(v)) return bad(k);
   const out: Record<string, string> = {};
@@ -36,7 +42,7 @@ const cMap = (v: unknown, k: string): Readonly<Record<string, string>> => {
   return out;
 };
 const parsePlan = (
-  i: unknown,
+  r: Rec | undefined,
   sourceRoot?: string,
 ): {
   producers?: readonly string[];
@@ -44,9 +50,7 @@ const parsePlan = (
   assignments?: Readonly<Record<string, string>>;
   source?: F.FillSource;
 } => {
-  if (i === undefined) return {};
-  if (!isRec(i)) return bad("input");
-  const r = i;
+  if (r === undefined) return {};
   return {
     ...pick(r, ["producers", "kinds"], cList),
     ...(r.assignments !== undefined ? { assignments: cMap(r.assignments, "assignments") } : {}),
@@ -237,6 +241,7 @@ function buildPlanOp(svc: ReturnType<typeof createFillService>, sourceRoot?: str
     FILL_LOC.plan,
     planSchema,
     (r, c) => {
+      if (r !== undefined && !isRec(r)) return bad("input");
       const p = parsePlan(r, sourceRoot);
       return svc.planAsync(
         p.producers,
