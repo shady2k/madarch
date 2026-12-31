@@ -1,3 +1,4 @@
+import type { FillPlanEvent } from "@madarch/contract-fill";
 import { hasAutomationTopicInterest } from "@madarch/plugin-automation-storage";
 import { readOptionalWorkspaceSettings } from "@madarch/plugin-workspace-storage";
 import { storageGrant } from "@madarch/plugin-postgres";
@@ -245,11 +246,11 @@ const EMPTY_WIRING = {
   plugins: [],
   providers: [],
   grants: {},
-  opReads: [] as ServiceToken<unknown>[],
+  opReads: [],
   legacyOwners: new Set<string>(),
   producerIds: [] as string[],
   fillSource: { connected: true, sourceRootConfigured: false },
-  fillProgress: undefined as Map<string, (event: unknown) => Promise<void>> | undefined,
+  fillProgress: undefined as Map<string, (event: FillPlanEvent) => Promise<void>> | undefined,
 };
 export function restoreWorkspace(host: Host, workspace: ReturnType<typeof buildStartWiring>["workspace"]): void {
   if (!host.current().workspaceId && !process.env.MADARCH_HOST_ACCESS?.trim())
@@ -446,7 +447,7 @@ function composeAutomation(
     options.eventRegistry
       ? { eventRegistry: options.eventRegistry, compile: createContractValidator().compile }
       : undefined,
-    graph.fillProgress as Map<string, (event: unknown) => Promise<void>> | undefined,
+    graph.fillProgress,
     (id) => Promise.resolve(composed.start.workspace.translationLanguages(id)),
   );
 }
