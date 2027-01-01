@@ -163,10 +163,10 @@ async function mountReactDemoPage(): Promise<HTMLElement> {
 void test("two React component plugins share one React instance with working hooks and Radix portals", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   document.body.replaceChildren();
-  const errors: unknown[] = [];
+  const errors: string[] = [];
   const origError = console.error;
-  console.error = (...args: unknown[]) => {
-    errors.push(args);
+  console.error = (...args) => {
+    errors.push(JSON.stringify(args));
   };
   try {
     const pageEl = await mountReactDemoPage();
@@ -187,7 +187,7 @@ void test("two React component plugins share one React instance with working hoo
     assert.equal(betaBtn.textContent, "Beta 1");
     assert.match(document.body.textContent, /Shared React portal body/);
     assert.match(document.body.textContent, /Beta option B/);
-    assert.equal(errors.length, 0, `Unexpected console.error: ${JSON.stringify(errors)}`);
+    assert.equal(errors.length, 0, `Unexpected console.error: ${errors.join("\n")}`);
     document.body.replaceChildren();
   } finally {
     console.error = origError;

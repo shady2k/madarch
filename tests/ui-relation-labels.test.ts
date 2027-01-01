@@ -1,3 +1,4 @@
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -172,10 +173,10 @@ const operations = [
 const context = { operations };
 
 void test("missing UI translations render a localized placeholder and report the lookup context", async () => {
-  const errors: unknown[][] = [];
+  const errors: (GraphRow | undefined)[] = [];
   const original = console.error;
-  console.error = (...args: unknown[]) => {
-    errors.push(args);
+  console.error = (_message, detail) => {
+    errors.push(graphRow.safeParse(detail).data);
   };
   try {
     await withLocale("ru", () => {
@@ -190,12 +191,9 @@ void test("missing UI translations render a localized placeholder and report the
   } finally {
     console.error = original;
   }
-  assert.deepEqual(
-    errors.map(([, detail]) => detail),
-    [
-      { plugin: "entity.demo", key: "value-proposed", direction: "value", language: "ru" },
-      { plugin: "entity.demo", key: "field-authoredBy", direction: "field", language: "ru" },
-      { plugin: "entity.demo", key: "rel-authoredBy:inverse", direction: "inverse", language: "ru" },
-    ],
-  );
+  assert.deepEqual(errors, [
+    { plugin: "entity.demo", key: "value-proposed", direction: "value", language: "ru" },
+    { plugin: "entity.demo", key: "field-authoredBy", direction: "field", language: "ru" },
+    { plugin: "entity.demo", key: "rel-authoredBy:inverse", direction: "inverse", language: "ru" },
+  ]);
 });

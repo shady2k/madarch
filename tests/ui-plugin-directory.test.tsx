@@ -81,8 +81,8 @@ function dependencyContext(seen: UiDependencyNode[][]): UiComponentContext {
     hasReactComponent: (id) => id === "ui.dependency-view",
     component: ((id: string) => {
       if (id === "ui.dependency-view") {
-        return (props: Record<string, unknown>) => {
-          seen.push(props.nodes as UiDependencyNode[]);
+        return (props: { nodes: UiDependencyNode[] }) => {
+          seen.push(props.nodes);
           return null;
         };
       }

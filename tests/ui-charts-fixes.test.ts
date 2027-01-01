@@ -1,3 +1,4 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -46,7 +47,7 @@ const FAR_DAYS = [
   { date: "2026-01-01", count: 1 },
 ];
 
-async function renderChartNode(props: Readonly<Record<string, unknown>>): Promise<HTMLElement> {
+async function renderChartNode(props: GraphRow): Promise<HTMLElement> {
   const slots = loadSlots([CHARTS, TABLE, BUTTON, RENDERER]);
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {

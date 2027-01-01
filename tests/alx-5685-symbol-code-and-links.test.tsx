@@ -31,7 +31,16 @@ function assertCleanLink(html: string): void {
   assert.match(cls, /\[overflow-wrap:anywhere\]/);
 }
 
-const codeFrameComponents = new Map<string, (props: Record<string, unknown>) => ReactNode>([
+type CodeStubs = Partial<{
+  title: string;
+  code: string;
+  copy: string;
+  copyValue: string;
+  lineNumbers: boolean;
+  children: ReactNode;
+  content: ReactNode;
+}>;
+const codeFrameComponents = new Map<string, (props: CodeStubs) => ReactNode>([
   [
     "ui.code-frame",
     (p) =>
@@ -52,13 +61,13 @@ const codeFrameComponents = new Map<string, (props: Record<string, unknown>) => 
           type: "button",
           "data-copy-value": typeof p.copyValue === "string" ? p.copyValue : "",
         },
-        p.children as ReactNode,
+        p.children,
       ),
   ],
-  ["ui.badge", (p) => createElement("span", { "data-badge": "1" }, p.children as ReactNode)],
-  ["ui.card", (p) => createElement("div", { "data-card": "1" }, p.content as ReactNode)],
+  ["ui.badge", (p) => createElement("span", { "data-badge": "1" }, p.children)],
+  ["ui.card", (p) => createElement("div", { "data-card": "1" }, p.content)],
   ["ui.page-header", (p) => createElement("h2", null, typeof p.title === "string" ? p.title : "")],
-  ["ui.disclosure", (p) => createElement("div", null, p.children as ReactNode)],
+  ["ui.disclosure", (p) => createElement("div", null, p.children)],
 ]);
 
 const fileOperations: UiComponentContext["operations"] = [
@@ -111,7 +120,7 @@ test("parseObjectPresentation rejects empty languageField", () => {
 
 test("FormatValue renders format=code via real ui.code-frame with syntax highlighting, copy and lineNumbers", () => {
   const source = "export function hello() {\n  return 1;\n}";
-  const registry = new Map<string, (props: Record<string, unknown>) => ReactNode>(codeFrameComponents);
+  const registry = new Map<string, (props: CodeStubs) => ReactNode>(codeFrameComponents);
   const ctx = makeContext(registry);
   registry.set("ui.syntax-token", (p) => createElement(SyntaxTokenComponent, { context: ctx, props: p }));
   registry.set("ui.code-frame", (p) => createElement(CodeFrameComponent, { context: ctx, props: p }));
