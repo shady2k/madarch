@@ -56,6 +56,51 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
   addText(command, invoke);
   addBatchGet(program, invoke);
 }
+function parseShowOptions(raw: Parameters<typeof graphShowInput.parse>[0]) {
+  const { id, include, direction, depth, limit } = graphShowInput.parse(raw);
+  return {
+    id,
+    ...(include !== undefined ? { include } : {}),
+    ...(direction !== undefined ? { direction } : {}),
+    ...(depth !== undefined ? { depth } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+  };
+}
+function parseTextOptions(raw: Parameters<typeof graphTextInput.parse>[0]) {
+  const { id, field, lineStart, lineEnd, columnStart } = graphTextInput.parse(raw);
+  return {
+    id,
+    ...(field !== undefined ? { field } : {}),
+    ...(lineStart !== undefined ? { lineStart } : {}),
+    ...(lineEnd !== undefined ? { lineEnd } : {}),
+    ...(columnStart !== undefined ? { columnStart } : {}),
+  };
+}
+function parseImpactOptions(raw: Parameters<typeof graphImpactInput.parse>[0]) {
+  const { id, to, direction, depth, edgeTypes, entityTypes, limit, cursor } = graphImpactInput.parse(raw);
+  return {
+    id,
+    ...(to !== undefined ? { to } : {}),
+    ...(direction !== undefined ? { direction } : {}),
+    ...(depth !== undefined ? { depth } : {}),
+    ...(edgeTypes !== undefined ? { edgeTypes } : {}),
+    ...(entityTypes !== undefined ? { entityTypes } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+    ...(cursor !== undefined ? { cursor } : {}),
+  };
+}
+function parseNeighborsOptions(raw: Parameters<typeof graphNeighborsInput.parse>[0]) {
+  const { id, direction, relationTypes, nodeTypes, limit, cursor, evidence } = graphNeighborsInput.parse(raw);
+  return {
+    id,
+    ...(direction !== undefined ? { direction } : {}),
+    ...(relationTypes !== undefined ? { relationTypes } : {}),
+    ...(nodeTypes !== undefined ? { nodeTypes } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+    ...(cursor !== undefined ? { cursor } : {}),
+    ...(evidence !== undefined ? { evidence } : {}),
+  };
+}
 function addSearchCommands(command: (name: string, description: string) => Command, invoke: Invoke) {
   command("search", "Search the graph by text, type, or path")
     .alias("grep")
@@ -74,7 +119,7 @@ function addSearchCommands(command: (name: string, description: string) => Comma
     .option("--depth <n>", "Traverse 1 to 3 steps", positive)
     .option("--direction <direction>", "Traversal direction (in, out, both)")
     .action((id: string, { json, ...input }: { json?: boolean }) =>
-      invoke(graphOperation.show, graphShowInput.parse({ id, ...input }), !!json),
+      invoke(graphOperation.show, parseShowOptions({ id, ...input }), !!json),
     );
 }
 type WriteOptions = { key?: string; writes?: string; stdin?: boolean; dryRun?: boolean; json?: boolean };
@@ -139,7 +184,7 @@ function addText(command: (name: string, description: string) => Command, invoke
       ) =>
         invoke(
           graphOperation.text,
-          graphTextInput.parse({
+          parseTextOptions({
             id,
             ...(opts.field && { field: opts.field }),
             ...(opts.lineStart && { lineStart: opts.lineStart }),
@@ -162,7 +207,7 @@ function addNavigationCommands(command: (name: string, description: string) => C
     .option("--cursor <cursor>", "Continue with the same query and graph revision")
     .addHelpText("after", "\nExample: madarch impact api --direction dependents --depth 2 --json")
     .action((id: string, { json, ...input }: { json?: boolean }) =>
-      invoke(graphOperation.impact, graphImpactInput.parse({ id, ...input }), !!json),
+      invoke(graphOperation.impact, parseImpactOptions({ id, ...input }), !!json),
     );
   command("neighbors", "List direct graph neighbors by ID or key")
     .argument("<id>")
@@ -174,7 +219,7 @@ function addNavigationCommands(command: (name: string, description: string) => C
     .option("--evidence", "Include edge provenance")
     .addHelpText("after", "\nExample: madarch neighbors NODE --direction out --limit 10 --json")
     .action((id: string, { json, ...input }: { json?: boolean }) =>
-      invoke(graphOperation.neighbors, graphNeighborsInput.parse({ id, ...input }), !!json),
+      invoke(graphOperation.neighbors, parseNeighborsOptions({ id, ...input }), !!json),
     );
 }
 function addBatchGet(program: Command, invoke: Invoke) {

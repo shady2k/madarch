@@ -58,7 +58,7 @@ export type OwnerOpSpec = {
   readonly entityKind: string;
   readonly mode: "read" | "write";
   readonly inputSchema: (typeof operationSchemas)[number];
-  readonly validate?: OperationSpec["validate"];
+  readonly validate?: NonNullable<OperationSpec["validate"]>;
   readonly inputDescription: string;
   readonly inputExample: object;
   readonly handler: (raw: unknown, context: Ctx) => Promise<unknown>;
