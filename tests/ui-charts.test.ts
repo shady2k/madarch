@@ -1,3 +1,4 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -34,9 +35,9 @@ const RENDERER: BrowserContribution = {
   handler: { render: renderChart },
 };
 const text = (el: Element): string => el.textContent;
-const spec = (value: unknown) => parseSpec(JSON.stringify(value));
+const spec = (value: GraphRow) => parseSpec(JSON.stringify(value));
 
-async function renderChartNode(props: Readonly<Record<string, unknown>>, withRenderer = false): Promise<HTMLElement> {
+async function renderChartNode(props: GraphRow, withRenderer = false): Promise<HTMLElement> {
   const slots = loadSlots(withRenderer ? [CHARTS, TABLE, RENDERER] : [CHARTS, TABLE]);
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {

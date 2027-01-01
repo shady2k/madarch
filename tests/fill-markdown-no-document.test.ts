@@ -1,3 +1,7 @@
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { z } from "zod";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { fillRun } from "../test-support/fill-test-operations.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
@@ -32,9 +36,17 @@ import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/in
 import { makeMdFixture } from "./fill-md-fixture.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 
-type Row = { kind: string; value: Record<string, unknown> };
-type Problem = { producerId: string; path?: string; line?: number; message: string };
-type FillEnv = { outcome: string; value: { status: string; skippedKinds: string[]; problems: Problem[] } };
+type Row = { kind: string; value: GraphRow };
+const problem = graphRow.and(
+  z.object({ path: z.string().optional(), line: z.number().optional(), message: z.string() }),
+);
+const markdownFill = defineEntityTestOperation(
+  fillRun.name,
+  z.object({
+    outcome: z.string(),
+    value: z.object({ status: z.string(), skippedKinds: z.array(z.string()), problems: z.array(problem) }),
+  }),
+);
 const RK = {
   repository: repositoryKind,
   directory: directoryKind,
@@ -131,15 +143,15 @@ function makeKernel(only: readonly string[], extra: FillProducer[] = []) {
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
 }
-const evOf = (row?: Row) => row?.value.evidence as Record<string, unknown> | undefined;
+const evOf = (row?: Row) => graphRow.optional().parse(row?.value.evidence);
 async function runCase(only: readonly string[], producers: string[], req: string, extra: FillProducer[] = []) {
   const [fx, k] = [makeMdFixture(), makeKernel(only, extra)];
   const sha = execFileSync("git", ["-C", fx.dir, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   await k.start();
   try {
-    const res = (await k.use(operations, (o) =>
-      o.invoke("fill.run", { source: { kind: "git-repo", path: fx.dir }, producers, requestId: req }),
-    )) as FillEnv;
+    const res = await k.use(operations, (o) =>
+      markdownFill.call(o, { source: { kind: "git-repo", path: fx.dir }, producers, requestId: req }),
+    );
     const items = await k.use(
       graph,
       async (s) =>
