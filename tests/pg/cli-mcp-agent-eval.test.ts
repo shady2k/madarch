@@ -96,6 +96,20 @@ async function pairClient(
   return result;
 }
 
+type CliEnvelope = {
+  ok: boolean;
+  data?: unknown;
+  error?: { code: string; details?: unknown; problems?: Array<{ path: string; nextAction: string }> };
+};
+
+function unwrapData(value: unknown): unknown {
+  if (value && typeof value === "object" && "ok" in value) {
+    const env = value as CliEnvelope;
+    return env.ok ? env.data : (env.error?.details ?? env.error);
+  }
+  return value;
+}
+
 async function execCli(app: App, args: readonly string[], input?: string): Promise<CliResult> {
   const proc = Bun.spawn([...bin, ...args], {
     env: app.env,
@@ -109,8 +123,8 @@ async function execCli(app: App, args: readonly string[], input?: string): Promi
     new Response(proc.stderr).text(),
   ]);
   const trimmed = stdout.trim();
-  const json: unknown = trimmed.startsWith("{") || trimmed.startsWith("[") ? JSON.parse(trimmed) : undefined;
-  return { exitCode, stdout: trimmed, stderr: stderr.trim(), json };
+  const parsed: unknown = trimmed.startsWith("{") || trimmed.startsWith("[") ? JSON.parse(trimmed) : undefined;
+  return { exitCode, stdout: trimmed, stderr: stderr.trim(), json: unwrapData(parsed) };
 }
 
 function makeCliCaller(app: App, counter: { count: number }): AgentCall {
@@ -648,10 +662,15 @@ void test("eval(pg): working token transitions to unavailable type and real revo
 
 async function checkCliStatus(app: App) {
   const post = await setupWorkspace(app);
-  const args = ["--api-url", app.origin, "status"];
+  const args = ["--api-url", app.origin, "status", "--json"];
   const version = await execCli(app, ["--version"]);
   assert.equal(version.exitCode, 0);
   assert.match(version.stdout, /^[a-f0-9]{7,40}$/);
+  const textStatus = await execCli(app, ["--api-url", app.origin, "status"]);
+  assert.equal(textStatus.exitCode, 0);
+  assert.equal(textStatus.stderr, "");
+  assert.match(textStatus.stdout, /live\ttrue/);
+  assert.doesNotMatch(textStatus.stdout, /[{}]/);
   const disconnected = await execCli(app, args);
   assert.equal(disconnected.exitCode, 0);
   assert.deepEqual(disconnected.json, {

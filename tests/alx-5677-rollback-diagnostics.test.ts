@@ -81,16 +81,23 @@ function makeClient(ops: Operations, revision: string, via: "cli" | "mcp") {
   return client;
 }
 
+function unwrapCli(output: unknown): unknown {
+  const envelope = output as { ok: boolean; data?: unknown; error?: { details?: unknown } };
+  return envelope.ok ? envelope.data : (envelope.error?.details ?? output);
+}
+
 async function writeVia(client: Operations, via: "cli" | "mcp", key: string, writes: WriteInput["writes"]) {
   const result =
     via === "cli"
-      ? (
-          await runCli(
-            ["write", "--key", key, "--writes", JSON.stringify(writes), "--json"],
-            { operations: client },
-            signal(),
-          )
-        ).output
+      ? unwrapCli(
+          (
+            await runCli(
+              ["write", "--key", key, "--writes", JSON.stringify(writes), "--json"],
+              { operations: client },
+              signal(),
+            )
+          ).output,
+        )
       : await invokeTool(client, "madarch_write", { key, writes }, signal());
   return results.write.parse(result);
 }
@@ -99,7 +106,9 @@ async function readCard(client: Operations, via: "cli" | "mcp", id: string) {
   const input = { id, include: ["fields"] };
   const result =
     via === "cli"
-      ? (await runCli(["show", id, "--include", "fields", "--json"], { operations: client }, signal())).output
+      ? unwrapCli(
+          (await runCli(["show", id, "--include", "fields", "--json"], { operations: client }, signal())).output,
+        )
       : await invokeTool(client, "madarch_show", input, signal());
   const shown = results.show.parse(result);
   assert.equal(shown.status, "found");
