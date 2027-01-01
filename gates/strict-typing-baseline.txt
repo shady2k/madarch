@@ -767,8 +767,6 @@ plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	d2fa66795
 plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	d4253d7607a1b77859f18ac8
-plugins/platform/events/src/index.ts	strict-typing/unknown	d2fa6679552f6d12307299ea
-plugins/platform/events/src/index.ts	strict-typing/unknown	f87979d2df34e7d894c18d4c
 plugins/platform/fill/src/connections.ts	strict-typing/unknown	1c44421906200895161096a6
 plugins/platform/fill/src/connections.ts	strict-typing/unknown	54d5b6ddd1072eefe3d3977b
 plugins/platform/fill/src/connections.ts	strict-typing/unknown	e9315cee58a0f5f537f3d589
