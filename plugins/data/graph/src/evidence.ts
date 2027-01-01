@@ -674,13 +674,19 @@ async function verifyGroundEdge(
   if (sourceId === undefined) return undefined;
   const sourceRow = await nodeRow(state, sourceId);
   if (!sourceRow) return undefined;
-  const verified = await verifyGroundSource(sourceRow, edge["evidence"], allowHumanExternal, allowQuote);
+  const evidence = readGroundEvidence(edge, allowQuote);
+  const verified = await verifyGroundSource(sourceRow, evidence, allowHumanExternal);
   return verified ? { sourceId, ...verified } : undefined;
 }
 
-async function verifyGroundSource(sourceRow: Justification, raw: unknown, approval: boolean, quote: boolean) {
-  if (quote && raw === "quote") return quoteBinding(sourceRow, raw);
-  return approval ? verifySourceForApproval(sourceRow, object(raw)) : verifySourceRow(sourceRow, object(raw));
+function readGroundEvidence(edge: Row, allowQuote: boolean): Row | "quote" {
+  const raw = edge["evidence"];
+  return allowQuote && raw === "quote" ? raw : object(raw);
+}
+
+async function verifyGroundSource(sourceRow: Justification, evidence: Row | "quote", approval: boolean) {
+  if (evidence === "quote") return quoteBinding(sourceRow);
+  return approval ? verifySourceForApproval(sourceRow, evidence) : verifySourceRow(sourceRow, evidence);
 }
 
 export type ExpectedSourceBinding = Readonly<{

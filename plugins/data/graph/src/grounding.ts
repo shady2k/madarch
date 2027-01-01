@@ -332,24 +332,32 @@ export async function verifyDecisionSource(
   return { kind: "decision", sourceLocator: decisionSourceLocator(value), sourceDigest: currentDigest };
 }
 
-const hasExternalPayload = (evidence: Row): boolean =>
-  isHttpUrl(evidence["url"]) && nonBlank(evidence["quote"]) && isHex64(evidence["digest"]);
+function readExternalPayload(evidence: Row) {
+  const { url, quote, digest } = evidence;
+  return isHttpUrl(url) && nonBlank(quote) && isHex64(digest) ? { url, quote, digest } : undefined;
+}
 
 /** Self-signed external URL+quote is never auto-trusted for AI writes; only explicit human review may accept it. */
 export async function verifyHumanExternalSource(source: Row, evidence: Row): Promise<VerifiedSource | undefined> {
   if (!externalTypes.has(str(source["entityType"])) || !matchesEvidenceVariant(evidence, "external")) return undefined;
-  if (hasAnyKey(evidence, fileEvidenceKeys) || !hasExternalPayload(evidence)) return undefined;
-  const digest = await fragmentTextDigest(evidence["quote"] as string);
-  if (digest !== (evidence["digest"] as string).toLowerCase()) return undefined;
-  return { kind: "external", sourceLocator: externalSourceLocator(evidence["url"] as string), sourceDigest: digest };
+  if (hasAnyKey(evidence, fileEvidenceKeys)) return undefined;
+  const payload = readExternalPayload(evidence);
+  if (!payload) return undefined;
+  const digest = await fragmentTextDigest(payload.quote);
+  if (digest !== payload.digest.toLowerCase()) return undefined;
+  return { kind: "external", sourceLocator: externalSourceLocator(payload.url), sourceDigest: digest };
 }
 
-const isPureFileEvidence = (evidence: Row): boolean =>
-  matchesEvidenceVariant(evidence, "file") && !hasAnyKey(evidence, externalEvidenceKeys) && isHex64(evidence["digest"]);
+function fileEvidenceDigest(evidence: Row): string | undefined {
+  const digest = evidence["digest"];
+  if (!matchesEvidenceVariant(evidence, "file") || hasAnyKey(evidence, externalEvidenceKeys) || !isHex64(digest))
+    return undefined;
+  return digest.toLowerCase();
+}
 
 async function verifyFileSource(sourceRow: Justification, evidence: Row): Promise<VerifiedSource | undefined> {
-  if (!isPureFileEvidence(evidence)) return undefined;
-  const target = (evidence["digest"] as string).toLowerCase();
+  const target = fileEvidenceDigest(evidence);
+  if (target === undefined) return undefined;
   for (const fragment of await sourceFragments(sourceRow, evidence)) {
     if (!fragment?.trim()) continue;
     const rawHex = await sha256Hex(fragment);
@@ -362,10 +370,9 @@ async function verifyFileSource(sourceRow: Justification, evidence: Row): Promis
 }
 
 /** A quote is an immutable report, not verified provenance until an owner approves its use. */
-export async function quoteBinding(sourceRow: Justification, marker: unknown): Promise<VerifiedSource | undefined> {
+export async function quoteBinding(sourceRow: Justification): Promise<VerifiedSource | undefined> {
   const quote = bodyOf(sourceRow);
-  if (marker !== "quote" || quote["entityType"] !== "quote" || !nonBlank(quote["id"]) || !nonBlank(quote["text"]))
-    return undefined;
+  if (quote["entityType"] !== "quote" || !nonBlank(quote["id"]) || !nonBlank(quote["text"])) return undefined;
   return { kind: "quote", sourceLocator: `quote:${quote["id"]}`, sourceDigest: await sha256Hex(quote["text"]) };
 }
 
