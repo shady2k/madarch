@@ -1,3 +1,6 @@
+import { applyEvidence } from "../../test-support/evidence-test-operations.ts";
+import { eventsListOperation } from "../../packages/contracts/graph/src/operations.ts";
+import { graphRow } from "../../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { operations, type Operations } from "../../packages/contracts/operations/src/index.ts";
@@ -5,11 +8,11 @@ import { withRoot } from "../ai-acp-accept-fx.ts";
 import { prodKernel } from "./operation-receipts-fx.ts";
 
 async function assertReceipt(ops: Operations) {
-  const journal = (await ops.invoke("events.list", { topic: "operation.receipt", technical: true })) as {
-    items: { payload?: { operation?: string; response?: unknown } }[];
-  };
-  const receipt = journal.items.find(({ payload }) => payload?.operation === "graph.apply-evidence");
-  assert.deepEqual(receipt?.payload?.response, {
+  const journal = await eventsListOperation.call(ops, { topic: "operation.receipt", technical: true });
+  const payload = journal.items
+    .map((item) => graphRow.safeParse(item.payload).data)
+    .find((item) => item?.operation === applyEvidence.name);
+  assert.deepEqual(payload?.response, {
     kind: "validation",
     code: "outside_batch",
     issues: [
@@ -47,7 +50,7 @@ void test("the evidence batch receipt records a safe rollback issue", { timeout:
         });
         assert.ok(client);
         assert.deepEqual(
-          await client.invoke("graph.apply-evidence", {
+          await applyEvidence.call(client, {
             writes: [{ operation: "unavailable.upsert", input: { name: "private-input" } }],
           }),
           { outcome: "rolled_back", failure: { index: 0, operation: "unavailable.upsert", code: "outside_batch" } },
