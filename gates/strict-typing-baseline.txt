@@ -843,13 +843,7 @@ plugins/renderer/archify/src/browser.ts	strict-typing/unknown	bc9985f1c260740381
 plugins/renderer/archify/src/browser.ts	strict-typing/unknown	bc9985f1c260740381dcdc90
 plugins/renderer/archify/src/browser.ts	strict-typing/unknown	bc9985f1c260740381dcdc90
 plugins/renderer/archify/src/browser.ts	strict-typing/unknown	fdd191857a6dddd082c2a59a
-plugins/renderer/archify/src/document.ts	strict-typing/unknown	970df5aee09d7caf11d5a049
-plugins/renderer/archify/src/document.ts	strict-typing/unknown	de2e849949591cdc3d640299
-plugins/renderer/archify/src/engine.ts	strict-typing/unknown	e61b2aa8e18173531be09405
 plugins/renderer/archify/src/index.ts	strict-typing/unknown	62475b815eeb7c179e526899
-plugins/renderer/archify/src/index.ts	strict-typing/unknown	b9b1798285b0e92857d48d2d
-plugins/renderer/archify/src/index.ts	strict-typing/unknown	d669a90cd84d06d3b47faa71
-plugins/renderer/archify/src/index.ts	strict-typing/unknown	e9602b3b37e268aa7ba1dbb1
 plugins/renderer/likec4/src/browser.ts	strict-typing/string-invoke	7ddb33aa3ea44fb802736225
 plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	7b8cf4d8fb179461ac603656
 plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	a9168972526280ccbd6593e9
