@@ -1,3 +1,4 @@
+import { eventsCatalogOperation } from "@madarch/contract-graph/operations";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   hashHref,
@@ -47,14 +48,18 @@ function EventHeader({ embedded }: { embedded: boolean }) {
 }
 function useEventCatalog(ctx: UiComponentContext): EventCatalog | undefined {
   const { invoke, signal: lifetime } = ctx;
-  const enabled = ctx.operations.some(({ name }) => name === "events.catalog");
+  const enabled = ctx.operations.some(({ name }) => name === eventsCatalogOperation.name);
   const [catalog, setCatalog] = useState<{ signal: AbortSignal; catalog: EventCatalog }>();
   useEffect(() => {
     if (!enabled) return;
     const ctrl = new AbortController();
     const signal = AbortSignal.any([lifetime, ctrl.signal]);
     void Promise.resolve()
-      .then(() => (signal.aborted ? undefined : invoke("events.catalog", {}, signal)))
+      .then(() =>
+        signal.aborted
+          ? undefined
+          : eventsCatalogOperation.call({ invoke: (name, input) => invoke(name, input, signal) }, {}),
+      )
       .then(
         (raw) => {
           if (!signal.aborted) setCatalog({ signal: lifetime, catalog: parseEventCatalog(raw) });
