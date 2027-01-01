@@ -6,6 +6,7 @@ import {
   lookupMetadataTitle,
   lookupRecordTitle,
   missingLabel,
+  type Dictionaries,
 } from "@madarch/contract-i18n";
 import {
   hashHref,
@@ -52,8 +53,7 @@ export type EventCatalog = Readonly<Record<string, string>>;
 export type AutomationTitleEntry = { readonly name?: string; readonly titles?: Readonly<Record<string, string>> };
 export type AutomationTitles = Readonly<Record<string, AutomationTitleEntry>>;
 const nonEmpty = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
-function parseRuleTitles(raw: unknown): Readonly<Record<string, string>> | undefined {
-  const rawTitles = record(raw);
+function parseRuleTitles(rawTitles: object | undefined): Readonly<Record<string, string>> | undefined {
   if (!rawTitles) return undefined;
   return Object.fromEntries(
     Object.entries(rawTitles).flatMap(([k, v]) => {
@@ -69,7 +69,7 @@ export function parseAutomationTitles(raw: unknown): AutomationTitles {
     const id = nonEmpty(row?.ruleId);
     if (!id) return [];
     const name = nonEmpty(row?.name);
-    const titles = parseRuleTitles(row?.titles);
+    const titles = parseRuleTitles(record(row?.titles));
     return [[id, { ...(name && { name }), ...(titles && { titles }) }]] as const;
   });
   return Object.fromEntries(entries);
@@ -123,12 +123,13 @@ function operationTitle(ctx: UiComponentContext, opName: string): string {
   missingLabel(namespace, opName, "title");
   return t("operation-historical");
 }
-function localizedEntityLabel(owner: string, entityType: string, locales: unknown): string | undefined {
+function localizedEntityLabel(
+  owner: string,
+  entityType: string,
+  locales: Dictionaries | undefined,
+): string | undefined {
   if (!locales) return undefined;
-  return (
-    lookupMetadataTitle(owner, entityType, locales) ??
-    lookupLabel(`${owner}:${entityType}`, locales as Parameters<typeof lookupLabel>[1], "label")
-  );
+  return lookupMetadataTitle(owner, entityType, locales) ?? lookupLabel(`${owner}:${entityType}`, locales, "label");
 }
 function entityTypeLabel(ctx: UiComponentContext, entityType: string): string | undefined {
   if (entityType === "automation.run") return t("entity-automation-run");
