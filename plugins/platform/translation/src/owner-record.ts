@@ -1,4 +1,4 @@
-import { graphRow, type GraphRow } from "@madarch/contract-graph";
+import { graphRow, type GraphRow, type Page } from "@madarch/contract-graph";
 import type { Operations, OperationSpec } from "@madarch/contract-operations";
 import type { RunPrincipal } from "@madarch/contract-ai";
 import { isInt, isObj, isStr, storedFields } from "./owner-codec.ts";
@@ -41,7 +41,7 @@ export type OwnerBackend = {
     readonly items: readonly { id: string; entityType: string; version: number }[];
     readonly nextOffset?: number;
   }>;
-  read(scope: Scope, query: Query, signal: AbortSignal): Promise<{ readonly items: readonly unknown[] }>;
+  read(scope: Scope, query: Query, signal: AbortSignal): Promise<Pick<Page, "items">>;
   apply(
     scope: Scope,
     requestId: string,
@@ -61,7 +61,10 @@ export type OwnerOpSpec = {
   readonly validate?: NonNullable<OperationSpec["validate"]>;
   readonly inputDescription: string;
   readonly inputExample: object;
-  readonly handler: (raw: unknown, context: Ctx) => Promise<unknown>;
+  readonly handler: (
+    raw: Parameters<OperationSpec["handler"]>[0],
+    context: Ctx,
+  ) => ReturnType<OperationSpec["handler"]>;
 };
 export const scopeOf = (context: Ctx): Scope => {
   const scope = { graphId: context.workspaceId, subject: context.principal.id, revision: context.revision };
