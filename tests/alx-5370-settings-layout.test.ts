@@ -1,3 +1,5 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { reactInputProps } from "../test-support/react-input-props.ts";
 import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
@@ -34,23 +36,25 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { createRoot } = __modules["react-dom/client"] as {
-  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
-};
+const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
 
 const op = (name: string, owner: string): OperationDescriptor => ({ name, owner, description: name });
+const workspaceCurrent = op("workspace.current", "workspace");
+const workspacePlugins = op("workspace.plugins", "workspace");
+const updatePlugins = op("workspace.update-plugins", "workspace");
+const marketplaceList = op("marketplace.list", "marketplace");
 const ADMIN_OPS: readonly OperationDescriptor[] = [
-  op("workspace.current", "workspace"),
+  workspaceCurrent,
   op("workspace.update-settings", "workspace"),
   op("workspace.navigation", "workspace"),
   op("template.state", "product-management"),
-  op("marketplace.list", "marketplace"),
+  marketplaceList,
   op("pairing.approve", "auth"),
   op("graph.counts", "graph"),
 ];
-const NON_ADMIN_OPS: readonly OperationDescriptor[] = [op("workspace.current", "workspace")];
+const NON_ADMIN_OPS: readonly OperationDescriptor[] = [workspaceCurrent];
 
-const DATA: Readonly<Record<string, unknown>> = {
+const DATA: Readonly<Record<string, GraphRow>> = {
   "workspace.current": {
     workspace: {
       id: "madarch",
@@ -123,7 +127,7 @@ async function flush() {
 function buildMountedContext(
   componentId: string,
   ops: readonly OperationDescriptor[],
-  invoke?: (name: string, input: unknown) => Promise<unknown>,
+  invoke?: (name: string) => Promise<GraphRow>,
 ) {
   installLocalization(makeI18n());
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
@@ -145,7 +149,7 @@ function buildMountedContext(
 async function mountComponent(
   componentId: string,
   ops: readonly OperationDescriptor[],
-  invoke?: (name: string, input: unknown) => Promise<unknown>,
+  invoke?: (name: string) => Promise<GraphRow>,
 ) {
   const { slots, ctx } = buildMountedContext(componentId, ops, invoke);
   const host = document.body.appendChild(document.createElement("div"));
@@ -192,7 +196,7 @@ void test("settings sidebar replaces left menu with back link, personal and admi
       el.textContent.trim(),
     );
     assert.deepEqual(personal, ["Интерфейс"]);
-    assert.deepEqual(admin, ["Пространство", "Навигация", "Подключение", "Плагины", "Каталоги плагинов"]);
+    assert.deepEqual(admin, ["ИИ-агент", "Пространство", "Навигация", "Подключение", "Плагины", "Каталоги плагинов"]);
     const active = view.host.querySelector(`[data-settings-nav="plugins"]`);
     assert.equal(active?.getAttribute("aria-current"), "page");
   } finally {
@@ -236,7 +240,12 @@ void test("mobile index renders ui.card map links with UI Kit focus ring", async
     const mobile = view.host.querySelector(`[data-testid="settings-mobile-index"]`);
     assert.ok(mobile);
     const links = [...mobile.querySelectorAll("a[href^='#settings?section=']")];
-    assert.equal(links.length, 6);
+    assert.deepEqual(
+      links.map((link) => link.getAttribute("href")),
+      ["interface", "ai-agent", "space", "navigation", "pairing", "plugins", "catalogs"].map(
+        (section) => `#settings?section=${section}`,
+      ),
+    );
     for (const link of links) {
       assert.ok(link.className.includes("focus-visible:ring-2"), `missing focus ring: ${link.className}`);
     }
@@ -247,13 +256,13 @@ void test("mobile index renders ui.card map links with UI Kit focus ring", async
 
 void test("catalogs section deduplicates in-flight marketplace.list requests across switches", async () => {
   let calls = 0;
-  let resolve!: (value: unknown) => void;
-  const pending = new Promise<unknown>((r) => {
+  let resolve!: (value: GraphRow) => void;
+  const pending = new Promise<GraphRow>((r) => {
     resolve = r;
   });
   location.hash = "#settings?section=catalogs";
   const view = await mountComponent("page.settings", ADMIN_OPS, async (name) => {
-    if (name === "marketplace.list") {
+    if (name === marketplaceList.name) {
       calls += 1;
       return pending;
     }
@@ -284,7 +293,7 @@ void test("catalogs section distinguishes errors from empty results and allows r
   let attempt = 0;
   location.hash = "#settings?section=catalogs";
   const view = await mountComponent("page.settings", ADMIN_OPS, (name) => {
-    if (name === "marketplace.list") {
+    if (name === marketplaceList.name) {
       attempt += 1;
       if (attempt === 1) return Promise.reject(new Error("network down"));
       return Promise.resolve({
@@ -312,13 +321,13 @@ void test("catalogs section distinguishes errors from empty results and allows r
 void test("plugins section re-reads plugins when context changes (e.g. locale switch)", async () => {
   let pluginReads = 0;
   const invoke = (name: string) => {
-    if (name === "workspace.plugins") {
+    if (name === workspacePlugins.name) {
       pluginReads += 1;
       return Promise.resolve({ plugins: [] });
     }
     return Promise.resolve(DATA[name] ?? {});
   };
-  const ops = [...ADMIN_OPS, op("workspace.plugins", "workspace")];
+  const ops = [...ADMIN_OPS, workspacePlugins];
   location.hash = "#settings?section=plugins";
   const view = await mountComponent("page.settings", ops, invoke);
   try {
@@ -356,7 +365,7 @@ function makeContext(
   view: Awaited<ReturnType<typeof mountComponent>>,
   ops: readonly OperationDescriptor[],
   signal: AbortSignal,
-  invoke: (name: string, input: unknown) => Promise<unknown>,
+  invoke: (name: string) => Promise<GraphRow>,
 ) {
   return buildRootContext(view.slots, "page.settings", { operations: ops, signal }, invoke, {
     route: ["settings"],
@@ -367,15 +376,15 @@ function makeContext(
 
 void test("aborted space request is neither cached nor reused after returning", async () => {
   let spaceCalls = 0;
-  let rejectFirst!: (err: unknown) => void;
+  let rejectFirst!: (err: DOMException) => void;
   const invoke = (name: string) => {
-    if (name !== "workspace.current") return Promise.resolve(DATA[name] ?? {});
+    if (name !== workspaceCurrent.name) return Promise.resolve(DATA[name] ?? {});
     spaceCalls += 1;
     return spaceCalls === 1
-      ? new Promise((_, reject) => {
+      ? new Promise<GraphRow>((_, reject) => {
           rejectFirst = reject;
         })
-      : Promise.resolve(DATA["workspace.current"]);
+      : Promise.resolve(DATA[workspaceCurrent.name] ?? {});
   };
   location.hash = "#settings?section=interface";
   const firstController = new AbortController();
@@ -420,11 +429,7 @@ void test("mobile settings index shows descriptions and uses shell md breakpoint
 async function typeSearch(input: HTMLInputElement, value: string) {
   await SharedReact.act(() => {
     input.value = value;
-    const propsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-    const props = propsKey ? (Reflect.get(input, propsKey) as Record<string, unknown> | undefined) : undefined;
-    const onChange = props?.onChange as
-      | ((event: { target: HTMLInputElement; currentTarget: HTMLInputElement }) => void)
-      | undefined;
+    const onChange = reactInputProps(input)?.onChange;
     if (onChange) onChange({ target: input, currentTarget: input });
     else input.dispatchEvent(new window.Event("input", { bubbles: true }));
   });
@@ -478,15 +483,13 @@ async function clickPluginDisable(host: HTMLElement) {
 
 void test("plugin toggle failure preserves search filter, error alert, and avoids duplicate read", async () => {
   let pluginReads = 0;
-  const ops = [...ADMIN_OPS, op("workspace.plugins", "workspace"), op("workspace.update-plugins", "workspace")];
+  const ops = [...ADMIN_OPS, workspacePlugins, updatePlugins];
   const invoke = (name: string) => {
-    if (name === "workspace.plugins") {
+    if (name === workspacePlugins.name) {
       pluginReads += 1;
       return Promise.resolve(PLUGIN_FIXTURE);
     }
-    return name === "workspace.update-plugins"
-      ? Promise.reject(new Error("write failed"))
-      : Promise.resolve(DATA[name] ?? {});
+    return name === updatePlugins.name ? Promise.reject(new Error("write failed")) : Promise.resolve(DATA[name] ?? {});
   };
   location.hash = "#settings?section=plugins";
   const view = await mountComponent("page.settings", ops, invoke);
@@ -506,10 +509,10 @@ void test("plugin toggle failure preserves search filter, error alert, and avoid
 
 void test("plugins slice keeps list when workspaceId resolves undefined to actual and reloads on switch", async () => {
   let pluginReads = 0;
-  const ops = [...ADMIN_OPS, op("workspace.plugins", "workspace")];
+  const ops = [...ADMIN_OPS, workspacePlugins];
   const invoke = (name: string) => {
-    if (name === "workspace.plugins") pluginReads += 1;
-    return Promise.resolve(name === "workspace.plugins" ? PLUGIN_FIXTURE : (DATA[name] ?? {}));
+    if (name === workspacePlugins.name) pluginReads += 1;
+    return Promise.resolve(name === workspacePlugins.name ? PLUGIN_FIXTURE : (DATA[name] ?? {}));
   };
   location.hash = "#settings?section=plugins";
   const view = await mountComponent("page.settings", ops, invoke);
