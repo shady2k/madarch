@@ -38,6 +38,7 @@ const problem = (code: string, path: string, reason: string, nextAction: string,
   ...(expected !== undefined && { expected }),
 });
 type Problem = ReturnType<typeof problem>;
+const typeGuide = (type?: string) => `Run madarch types ${type ?? "<type>"} --json.`;
 const refused = (problems: Problem[]) => ({ outcome: "rolled_back", written: false, problems }) as const;
 
 function canonical(input: GraphValue | undefined): string {
@@ -77,26 +78,32 @@ async function bindingInput(entry: Entry, writes: readonly Entry[], backend: Gra
   return { fragmentField: binding.field, fragmentId: binding.id, fragmentDigest: digest };
 }
 
-function issuesFor(error: object | null, path: string): Problem[] {
+function issuesFor(error: object | null, path: string, type: string): Problem[] {
   if (error instanceof EvidenceReferenceError)
     return [
       problem(
         error.code,
         path,
         "The batch reference could not be resolved.",
-        "Use a matching label from an earlier write.",
+        "Use @local:<label>:<type> with a matching label from an earlier entity write.",
       ),
     ];
   const issues = readOperationValidationIssues(error);
   return (
     issues?.map((issue) =>
-      problem(issue.code, `${path}${issue.path === "/" ? "" : issue.path}`, issue.message, issue.fix, issue.expected),
+      problem(
+        issue.code,
+        `${path}${issue.path === "/" ? "" : issue.path}`,
+        issue.message,
+        `${issue.fix} ${typeGuide(type)}`,
+        issue.expected,
+      ),
     ) ?? [
       problem(
         readOperationErrorCode(error) ?? "invalid_input",
         path,
         "Input does not match the registered schema or write policy.",
-        "Inspect the type schema and correct the input.",
+        `Correct the input for ${type}. ${typeGuide(type)}`,
       ),
     ]
   );
@@ -215,7 +222,7 @@ async function planEntry(
           "write_unavailable",
           path,
           "The type or action is unavailable to this caller.",
-          "Check enabled types and write permissions.",
+          `Check enabled types and write permissions. ${typeGuide(type)}`,
         ),
       ],
     };
@@ -253,7 +260,7 @@ async function buildPlan(
   try {
     parse(previewPayload(payload));
   } catch (error) {
-    problems.push(...issuesFor(typeof error === "object" ? error : null, `${path}/input`));
+    problems.push(...issuesFor(typeof error === "object" ? error : null, `${path}/input`, type));
   }
   const planned: Planned = { type, action, path, payload, label, fragments };
   return problems.length ? { problems } : { planned };
@@ -312,7 +319,7 @@ async function checkFragments(
 function resolveWriteOutcome(write: Planned, result: ApplyOutcome) {
   return result.outcome === "committed"
     ? { entity: writtenEntity(result), result: itemResult(write, result) }
-    : { problems: refusalFor(result, `${write.path}/input`) };
+    : { problems: refusalFor(result, `${write.path}/input`, write.type, write.action) };
 }
 
 async function executeWrite(
@@ -336,20 +343,53 @@ async function executeWrite(
     const result = (await primitive.write(input, context)) as ApplyOutcome;
     return resolveWriteOutcome(write, result);
   } catch (error) {
-    return { problems: issuesFor(typeof error === "object" ? error : null, `${path}/input`) };
+    return { problems: issuesFor(typeof error === "object" ? error : null, `${path}/input`, type) };
   }
 }
 
-function refusalFor(result: ApplyOutcome, path: string): Problem[] {
+function gapProblem(
+  gap: NonNullable<ApplyOutcome["gaps"]>[number],
+  path: string,
+  type?: string,
+  action?: Entry["action"],
+): Problem {
+  if (gap.code === "unverified_evidence") {
+    const subject = gap.field ? ` for ${gap.field}` : "";
+    const repair =
+      action === "create"
+        ? "Provide create.grounding for a new entity, or supply source-backed evidence in the batch."
+        : "Supply a source-backed statement for the affected field or link. For a fragment update, read its current digest with madarch text <id> --field <field> --json.";
+    return problem(
+      gap.code,
+      path,
+      `Source-backed evidence is missing or unverified${subject}.`,
+      `${repair} ${typeGuide(type)}`,
+    );
+  }
+  if (gap.code === "stale_fragment_digest") {
+    return problem(
+      gap.code,
+      path,
+      "The statement does not match the current fragment.",
+      "Read the current fragment with madarch text <id> --field <field> --json, then update the binding and retry.",
+    );
+  }
+  return problem(gap.code, path, "A graph prerequisite is not satisfied.", `${gap.fix} ${typeGuide(type)}`);
+}
+
+function refusalFor(result: ApplyOutcome, path: string, type?: string, action?: Entry["action"]): Problem[] {
   const validation = readRollbackValidation(result);
   if (validation)
     return [
-      problem(validation.code, `${path}${validation.path}`, validation.message, validation.fix, validation.expected),
+      problem(
+        validation.code,
+        `${path}${validation.path}`,
+        validation.message,
+        `${validation.fix} ${typeGuide(type)}`,
+        validation.expected,
+      ),
     ];
-  if (result.gaps?.length)
-    return result.gaps.map((gap) =>
-      problem(gap.code, path, "Evidence or graph constraints are not satisfied.", gap.fix),
-    );
+  if (result.gaps?.length) return result.gaps.map((gap) => gapProblem(gap, path, type, action));
   if (result.conflict)
     return [
       problem(
@@ -364,7 +404,7 @@ function refusalFor(result: ApplyOutcome, path: string): Problem[] {
       "write_rejected",
       path,
       "The write could not be applied.",
-      "Check current state and the type's prerequisites.",
+      `Check the current state and the type's prerequisites. ${typeGuide(type)}`,
     ),
   ];
 }

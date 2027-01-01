@@ -12,6 +12,9 @@ import { readProfile, saveProfile, serverOrigin } from "./cli-profile.ts";
 import { runMcpApp } from "./mcp.ts";
 import { resolveServerUrl } from "./start-flow.ts";
 
+import { buildShaOption } from "./build-info-macro.ts" with { type: "macro" };
+
+const CLI_VERSION = buildShaOption().buildSha ?? "unknown";
 type Adapter = "cli" | "mcp";
 const originFor = (explicit?: string, saved?: string) =>
   serverOrigin(explicit ?? process.env.MADARCH_API_URL ?? saved ?? resolveServerUrl(process.env));
@@ -101,9 +104,63 @@ function parsePairingFrame(frame: string) {
 const cliLocale = () => operationLocale(process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "");
 
 async function readHealth(response: Response) {
-  const { live, ready, reason } = record(await response.json().catch(() => undefined)) ?? {};
+  const { live, ready, reason, authenticated, workspaceId, buildSha } =
+    record(await response.json().catch(() => undefined)) ?? {};
   if (typeof live !== "boolean" || typeof ready !== "boolean") throw new Error("Invalid health response");
-  return { live, ready, ...(typeof reason === "string" ? { reason } : {}) };
+  return { live, ready, reason, authenticated, workspaceId, buildSha };
+}
+
+type StatusHealth = Awaited<ReturnType<typeof readHealth>>;
+type Connection = Awaited<ReturnType<typeof target>>;
+
+async function probeStatus({ origin, token }: Connection): Promise<StatusHealth | undefined> {
+  const headers = new Headers();
+  if (token) headers.set("authorization", `Bearer ${token}`);
+  try {
+    const response = await fetchApi(origin, "/health?details=cli", { headers, signal: AbortSignal.timeout(5_000) });
+    if (response.ok || response.status === 503) return await readHealth(response);
+  } catch {
+    // The status command should still report its local target and build when offline.
+  }
+  return undefined;
+}
+
+function authorizationState({ token, previousToken }: Connection, health?: StatusHealth) {
+  if (!token) return previousToken ? "expired" : "not_connected";
+  if (health?.authenticated === true) return "authenticated";
+  if (health?.authenticated === false) return "rejected";
+  return "unknown";
+}
+
+function statusAdvice(authorization: ReturnType<typeof authorizationState>, health?: StatusHealth) {
+  if (!health) return { nextAction: "Check the server URL or start a local server with madarch serve." };
+  if (["not_connected", "expired", "rejected"].includes(authorization)) return { nextAction: "Run madarch connect." };
+  return {};
+}
+
+const stringOrNull = (value: unknown) => (typeof value === "string" ? value : null);
+
+function serverStatus(health?: StatusHealth) {
+  return {
+    serverBuildSha: stringOrNull(health?.buildSha),
+    live: health?.live ?? false,
+    ready: health?.ready ?? false,
+    ...(typeof health?.reason === "string" && { reason: health.reason }),
+  };
+}
+
+async function cliStatus(explicit?: string) {
+  const connection = await target(explicit, "cli", true);
+  const health = await probeStatus(connection);
+  const authorization = authorizationState(connection, health);
+  return {
+    origin: connection.origin,
+    version: CLI_VERSION,
+    ...serverStatus(health),
+    workspaceId: stringOrNull(authorization === "authenticated" ? health?.workspaceId : null),
+    authorization,
+    ...statusAdvice(authorization, health),
+  };
 }
 
 function client(explicit?: string, adapter: Adapter = "cli") {
@@ -112,7 +169,7 @@ function client(explicit?: string, adapter: Adapter = "cli") {
     const { origin, token } = await (connection ??= target(explicit, adapter));
     const headers = new Headers(init?.headers);
     headers.set("accept-language", cliLocale());
-    if (path !== "/health" && !token)
+    if (!token)
       throw new Error(
         adapter === "mcp"
           ? "Connection required. Run madarch connect-mcp."
@@ -140,7 +197,6 @@ function client(explicit?: string, adapter: Adapter = "cli") {
     list: async () => (await (await request("/api/operations")).json()) as string[],
     describe: async (name: string) => (await list()).find((entry) => entry.name === name),
     invoke,
-    health: async () => readHealth(await request("/health")),
   };
 }
 
@@ -148,6 +204,8 @@ export async function runClient(args: readonly string[]) {
   const result = await runCli(args, {
     locale: cliLocale(),
     client,
+    status: cliStatus,
+    version: CLI_VERSION,
     connect,
     mcp: (url) => runMcpApp(client(url, "mcp")),
   });

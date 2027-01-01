@@ -15,7 +15,7 @@ import { addGraphCommands, formatGraph } from "./graph.ts";
 import type { CliObservability, CliResult, CliRuntime, ParseSink } from "./types.ts";
 import { agentGuide } from "./guide.ts";
 const CLEANUP_FAILURE_METRIC = "activation.cleanup_failure";
-const HELP_FOOTER = "\nExample: madarch types --query FR --json";
+const HELP_FOOTER = "\nStart a local server: madarch serve --no-open\nExample: madarch types --query FR --json";
 const SAFE_ERRORS = new Set([
   "Operations service unavailable",
   "Cannot reach the madarch server",
@@ -154,9 +154,10 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
   const add = actions(program, (result) => {
     sink.result = result;
   });
-  add("status", "Show liveness and readiness", async () => {
-    const remote = rt.client?.(url());
-    return remote ? ok(await remote.health()) : handleStatus(rt);
+  add("status", "Show server URL, readiness, workspace, authorization and build", async () => {
+    if (!rt.status) return handleStatus(rt);
+    const state = await rt.status(url());
+    return { exitCode: state.live ? 0 : 1, output: state };
   });
   addOperationCommands(program, ops, sink, rt.locale, signal);
   addConnectCommands(program, rt, sink, url);
@@ -193,6 +194,7 @@ export async function runCli(args: readonly string[], runtime: CliRuntime, signa
       .addHelpText("after", HELP_FOOTER),
     sink,
   );
+  program.version(runtime.version ?? "unknown", "--version", "Show the CLI build version");
   addCommands(program, runtime, sink, signal);
   if (!args.length) args = ["status"];
   try {

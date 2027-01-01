@@ -64,7 +64,7 @@ function writeEnvelope(value: unknown, { key, stdin, dryRun }: WriteOptions) {
     return { key, writes: value as unknown[], ...preview };
   }
   if (!stdin || value === null || typeof value !== "object")
-    throw new InvalidArgumentError("--writes requires a JSON array; --stdin accepts a graph.write object or an array");
+    throw new InvalidArgumentError("--writes requires a JSON array; --stdin accepts a write object or an array");
   if (key !== undefined) throw new InvalidArgumentError("Supply key in the JSON object, not as --key");
   return { ...value, ...preview };
 }
@@ -86,11 +86,11 @@ function addWriteCommand(command: (name: string, description: string) => Command
   command("write", "Create one grounded entity or atomically apply a batch")
     .option("--key <key>", "Idempotency key for a JSON array of writes")
     .option("--writes <json>", "JSON array of {type, action, input} entries")
-    .option("--stdin", "Read a graph.write JSON object or array from standard input")
+    .option("--stdin", "Read {key, create} or {key, writes} JSON from stdin (use --key for a bare array)")
     .option("--dry-run", "Validate and plan without committing")
     .addHelpText(
       "after",
-      `\nExamples:\n  madarch write --stdin --json < change.json\n  madarch write --key capture-1 --dry-run --writes '[{"type":"quote","action":"create","input":{"text":"Example","author":"Reporter","context":"Interview"}}]' --json`,
+      `\nUse madarch types <type> --json for input fields and a grounded write example.\n\nBatch references:\n  label: unique name on an entity create or update in this batch.\n  @local:<label>:<type>: refers to an earlier labeled entity in supported ID/evidence fields.\n  binding: {target, field, id} on a proposed statement derives its fragment digest from a labeled entity write. Include the has-statement link.\n\nExamples:\n  madarch write --stdin --json < change.json\n  madarch write --key capture-1 --dry-run --writes '[{"type":"quote","action":"create","input":{"text":"Example","author":"Reporter","context":"Interview"}}]' --json`,
     )
     .action(async (options: WriteOptions) => invoke("graph.write", await readWriteInput(options), !!options.json));
 }
