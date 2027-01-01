@@ -7,6 +7,8 @@ export interface AuthAudit {
   readonly log?: { append(entries: readonly EventLogEntry[], signal?: AbortSignal): Promise<void> };
   /** Current workspace used for anonymous rejection aggregates. */
   readonly workspace?: () => string | undefined;
+  /** Trust proxy forwarding headers (x-forwarded-for / x-real-ip) when running behind a trusted reverse proxy. */
+  readonly trustedProxy?: boolean;
   /** Test seam for the anonymous-request aggregation window. */
   readonly now?: () => number;
 }
@@ -51,15 +53,30 @@ function rejectedAudit(path: string, reason: "anonymous" | "invalid"): Audit {
   };
 }
 
-function requestDetails(request: Request, url: URL): Record<string, unknown> {
-  const operation = url.searchParams.get("name")?.trim();
-  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
-  const realIp = request.headers.get("x-real-ip")?.trim();
-  const ip = forwarded || realIp;
-  const userAgent = request.headers.get("user-agent")?.trim();
+function sanitizeText(value: string | null | undefined): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const cleaned = value.replaceAll("\0", "\\u0000").trim();
+  return cleaned || undefined;
+}
+
+function resolveClientIp(request: Request, audit: AuthAudit, remoteAddress?: string): string | undefined {
+  if (audit.trustedProxy) {
+    const forwarded = sanitizeText(request.headers.get("x-forwarded-for")?.split(",")[0]);
+    if (forwarded) return forwarded;
+    const realIp = sanitizeText(request.headers.get("x-real-ip"));
+    if (realIp) return realIp;
+  }
+  return sanitizeText(remoteAddress);
+}
+
+function requestDetails(request: Request, url: URL, audit: AuthAudit, remoteAddress?: string): Record<string, unknown> {
+  const path = sanitizeText(url.pathname) ?? "/";
+  const operation = sanitizeText(url.searchParams.get("name"));
+  const ip = resolveClientIp(request, audit, remoteAddress);
+  const userAgent = sanitizeText(request.headers.get("user-agent"));
   return {
     method: request.method,
-    path: url.pathname,
+    path,
     ...(operation ? { operation } : {}),
     ...(ip ? { ip } : {}),
     ...(userAgent ? { userAgent } : {}),
@@ -67,13 +84,14 @@ function requestDetails(request: Request, url: URL): Record<string, unknown> {
 }
 
 function baseEntry(url: URL, workspaceId: string, reason: "anonymous" | "invalid", payload: Record<string, unknown>) {
+  const path = sanitizeText(url.pathname) ?? "/";
   return {
     id: crypto.randomUUID(),
     workspaceId,
     topic: "auth.request.rejected",
     entityType: "auth.request",
-    entityId: url.pathname,
-    audit: rejectedAudit(url.pathname, reason),
+    entityId: path,
+    audit: rejectedAudit(path, reason),
     payload,
     occurredAt: new Date().toISOString(),
   } satisfies EventLogEntry;
@@ -84,14 +102,15 @@ async function auditAnonymous(
   url: URL,
   audit: AuthAudit,
   reason: "anonymous" | "invalid",
+  remoteAddress?: string,
 ): Promise<void> {
   const workspaceId = audit.workspace?.();
   if (!workspaceId) return;
-  const path = url.pathname;
+  const path = sanitizeText(url.pathname) ?? "/";
   const now = audit.now?.() ?? Date.now();
   const { allowed, count } = rateLimit(audit, `${workspaceId}:${reason}:${path}`, now);
   if (!allowed) return;
-  const details = requestDetails(request, url);
+  const details = requestDetails(request, url, audit, remoteAddress);
   const source =
     typeof details.operation === "string"
       ? `${request.method} ${path}?name=${details.operation}`
@@ -141,12 +160,13 @@ export async function auditUnauthorized(
   request: Request,
   credential: string | undefined,
   audit: AuthAudit | undefined,
+  remoteAddress?: string,
 ): Promise<void> {
   if (!audit?.log) return;
   const url = new URL(request.url);
-  if (!credential) return auditAnonymous(request, url, audit, "anonymous");
+  if (!credential) return auditAnonymous(request, url, audit, "anonymous", remoteAddress);
   const found = await lookupRejection(audit, credential, request.signal);
   if (!found.ok) return;
-  if (!found.rejection) return auditAnonymous(request, url, audit, "invalid");
-  await auditKnownRejection(request, url.pathname, audit, found.rejection);
+  if (!found.rejection) return auditAnonymous(request, url, audit, "invalid", remoteAddress);
+  await auditKnownRejection(request, sanitizeText(url.pathname) ?? "/", audit, found.rejection);
 }

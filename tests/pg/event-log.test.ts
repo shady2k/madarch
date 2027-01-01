@@ -1144,7 +1144,7 @@ void test("PostgreSQL event log search matches Russian and domain text inside pa
           operation: "graph.apply",
           mode: "write",
           outcome: "committed",
-          safeArgs: { title: "Согласование платежей поставщикам" },
+          safeArgs: { title: 'Согласование платежей поставщикам: Проект "Север"' },
         },
       },
       {
@@ -1164,6 +1164,11 @@ void test("PostgreSQL event log search matches Russian and domain text inside pa
     const byArgs = await log.list({ workspaceId, search: "платежей поставщикам" });
     assert.deepEqual(
       byArgs.items.map((item) => item.id),
+      ["cli-req"],
+    );
+    const byQuotes = await log.list({ workspaceId, search: 'Проект "Север"' });
+    assert.deepEqual(
+      byQuotes.items.map((item) => item.id),
       ["cli-req"],
     );
     const byResponse = await log.list({ workspaceId, search: "домена биллинг" });

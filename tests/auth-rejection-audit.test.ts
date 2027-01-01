@@ -124,6 +124,7 @@ test("rejected token and event log append contracts declare English and Russian 
 
 test("auth.request.rejected records audit block and HTTP request metadata", async () => {
   const { audit, entries } = fakeAudit(() => Promise.resolve(undefined));
+  const trustedAudit: AuthAudit = { ...audit, trustedProxy: true };
   const anonReq = new Request("https://madarch.example/api/operations/invoke?name=graph.apply", {
     method: "POST",
     headers: {
@@ -131,7 +132,8 @@ test("auth.request.rejected records audit block and HTTP request metadata", asyn
       "user-agent": "madarch-cli/1.0",
     },
   });
-  await auditUnauthorized(anonReq, undefined, audit);
+  // Direct connection ignores spoofed proxy headers and uses socket remoteAddress.
+  await auditUnauthorized(anonReq, undefined, audit, "192.0.2.5");
   const anon = entries[0];
   assert.ok(anon);
   assert.equal(anon.topic, requestRejected.id);
@@ -146,12 +148,13 @@ test("auth.request.rejected records audit block and HTTP request metadata", asyn
     method: "POST",
     path: "/api/operations/invoke",
     operation: "graph.apply",
-    ip: "203.0.113.10",
+    ip: "192.0.2.5",
     userAgent: "madarch-cli/1.0",
     count: 1,
   });
 
-  const mcpReq = new Request("https://madarch.example/mcp", {
+  // Trusted proxy honors forwarding headers and sanitizes NUL bytes in ?name=.
+  const mcpReq = new Request("https://madarch.example/mcp?name=foo%00bar", {
     method: "POST",
     headers: {
       authorization: "Bearer unknown-secret-token",
@@ -159,7 +162,7 @@ test("auth.request.rejected records audit block and HTTP request metadata", asyn
       "user-agent": "mcp-client/2.1",
     },
   });
-  await auditUnauthorized(mcpReq, "unknown-secret-token", audit);
+  await auditUnauthorized(mcpReq, "unknown-secret-token", trustedAudit, "10.0.0.1");
   const unknown = entries[1];
   assert.ok(unknown);
   assert.deepEqual(unknown.audit, {
@@ -169,12 +172,14 @@ test("auth.request.rejected records audit block and HTTP request metadata", asyn
   });
   assert.deepEqual(graphRow.parse(unknown.payload), {
     reason: "invalid",
-    source: "POST /mcp",
+    source: "POST /mcp?name=foo\\u0000bar",
     method: "POST",
     path: "/mcp",
+    operation: "foo\\u0000bar",
     ip: "198.51.100.42",
     userAgent: "mcp-client/2.1",
     count: 1,
   });
+  assert.ok(!JSON.stringify(unknown).includes("\0"));
   assert.doesNotMatch(JSON.stringify(unknown), /unknown-secret-token/);
 });

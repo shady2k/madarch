@@ -118,6 +118,7 @@ function webGateway(
   mcpRoute: McpRoute | undefined,
   oauthRoute: OAuthRoute | undefined,
   hasLocalization: () => boolean,
+  remoteAddress?: string,
 ) {
   const enabled = host.isMcpEnabled?.() ?? true;
   return routeGateway(
@@ -127,6 +128,7 @@ function webGateway(
     enabled ? mcpRoute : undefined,
     headers,
     hasLocalization,
+    remoteAddress,
   );
 }
 const isUiEvents = (url: URL) => url.pathname === "/api/ui/events";
@@ -149,24 +151,33 @@ export function handler(
     path === "/" && hasLocalization() ? (assets.localizedHtml ?? assets.html) : files.get(path);
   const dispatch = async (
     request: Request,
-    server?: { timeout(request: Request, seconds: number): void },
+    server?: {
+      timeout(request: Request, seconds: number): void;
+      requestIP?(request: Request): { address: string } | null;
+    },
   ): Promise<Response> => {
     const url = new URL(request.url);
+    const remoteAddress = server?.requestIP?.(request)?.address;
     if (!matchesOrigin(request, origin, expectedHost)) return error("Unexpected origin", 403);
-    const routed = await webGateway(host, request, url, mcpRoute, oauthRoute, hasLocalization);
+    const routed = await webGateway(host, request, url, mcpRoute, oauthRoute, hasLocalization, remoteAddress);
     if (routed) return routed;
     if (url.pathname === "/api/auth/local") return localLogin(request, origin, host, authService());
     pairStreamTimeout(url, request, server);
     const auth = authService();
-    const api = await routeOperations(request, url, ops, host, origin, auth, withSpan, audit);
+    const api = await routeOperations(request, url, ops, host, origin, auth, withSpan, audit, remoteAddress);
     if (api instanceof Response) return api;
     if (request.method !== "GET") return error("Method not allowed", 405);
     return isUiEvents(url)
       ? streamEvents(request, ui, host, api, server, auth)
       : read(url, host, api ?? ops, file, ui, hasLocalization);
   };
-  return async (request: Request, server?: { timeout(request: Request, seconds: number): void }) =>
-    finalizeHttpResponse(request, await dispatch(request, server));
+  return async (
+    request: Request,
+    server?: {
+      timeout(request: Request, seconds: number): void;
+      requestIP?(request: Request): { address: string } | null;
+    },
+  ) => finalizeHttpResponse(request, await dispatch(request, server));
 }
 async function cliHealth(request: Request, host: WebHost, auth: Auth | undefined) {
   const grant = await clientGrant(request, pairingRoute(request, host, auth));
@@ -283,6 +294,7 @@ function routeOperations(
   auth?: Auth,
   withSpan?: PluginContext["withSpan"],
   audit?: AuthAudit,
+  remoteAddress?: string,
 ) {
   if (isCliHealth(request, url)) return cliHealth(request, host, auth);
   const events = url.pathname === "/api/pairing/wait" ? host.eventSource?.() : undefined;
@@ -291,6 +303,7 @@ function routeOperations(
     ...(events && { events }),
     origin,
     ...(audit && { audit }),
+    ...(remoteAddress && { remoteAddress }),
     pairing,
     ops,
     invoke: requestInvoker(withSpan),

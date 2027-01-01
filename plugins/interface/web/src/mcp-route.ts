@@ -75,12 +75,12 @@ const clientGrant = (grant: AuthGrant & { readonly workspaceId: string }, scope:
     live: () => !signal.aborted && expiry > Date.now(),
   };
 };
-async function postMcp(request: Request, route: McpRoute): Promise<Response> {
+async function postMcp(request: Request, route: McpRoute, remoteAddress?: string): Promise<Response> {
   const auth = route.services.auth();
   if (!auth) return unauthorized(route.metadataUrl);
   const grant = await verifiedGrant(request, auth);
   if (!grant) {
-    await auditUnauthorized(request, bearer(request), route.audit);
+    await auditUnauthorized(request, bearer(request), route.audit, remoteAddress);
     return unauthorized(route.metadataUrl);
   }
   if (!resourceAllowed(grant, route.resource)) return unauthorized(route.metadataUrl);
@@ -98,9 +98,10 @@ export async function handleMcpRequest(
   request: Request,
   url: URL,
   route: McpRoute | undefined,
+  remoteAddress?: string,
 ): Promise<Response | undefined> {
   if (url.pathname !== "/mcp") return undefined;
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
   if (!route) return json("Not found", 404);
-  return postMcp(request, route);
+  return postMcp(request, route, remoteAddress);
 }

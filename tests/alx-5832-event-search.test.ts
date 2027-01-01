@@ -25,7 +25,7 @@ test("graph-memory event search matches Russian and domain text inside payload s
               operation: "graph.apply",
               mode: "write",
               outcome: "committed",
-              safeArgs: { title: "Согласование платежей поставщикам" },
+              safeArgs: { title: 'Согласование платежей поставщикам: Проект "Север"' },
             },
           },
           {
@@ -50,6 +50,11 @@ test("graph-memory event search matches Russian and domain text inside payload s
       const byArgs = await listEvents(scope, { search: "платежей поставщикам" }, signal);
       assert.deepEqual(
         byArgs.items.map((item) => item.id),
+        ["cli-req"],
+      );
+      const byQuotes = await listEvents(scope, { search: 'Проект "Север"' }, signal);
+      assert.deepEqual(
+        byQuotes.items.map((item) => item.id),
         ["cli-req"],
       );
       const byResponse = await listEvents(scope, { search: "домена биллинг" }, signal);

@@ -173,8 +173,9 @@ export async function routeGateway(
   mcpRoute: McpRoute | undefined,
   headers: Readonly<Record<string, string>>,
   hasLocalization: () => boolean,
+  remoteAddress?: string,
 ): Promise<Response | undefined> {
   const oauth = await handleOAuthRequest(request, url, oauthRoute, headers, hasLocalization);
   if (oauth) return oauth;
-  return handleMcpRequest(request, url, mcpRoute);
+  return handleMcpRequest(request, url, mcpRoute, remoteAddress);
 }

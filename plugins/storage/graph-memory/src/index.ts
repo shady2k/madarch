@@ -75,14 +75,28 @@ function okMeta(e: EventRecord, q: EventQuery) {
 const okRunAndOutcome = (e: EventRecord, q: EventQuery) =>
   (!q.runId || [e.entityId, e.audit?.runId, eventPayload(e)?.runId, e.progress?.runId].includes(q.runId)) &&
   (!q.outcome || outcome(e) === q.outcome);
-function payloadText(payload: unknown): string {
-  if (payload === undefined || payload === null) return "";
-  if (typeof payload === "string") return payload;
-  try {
-    return JSON.stringify(payload) ?? "";
-  } catch {
-    return "";
+function collectPayloadText(value: unknown, out: string[]): void {
+  if (value === undefined || value === null) return;
+  if (typeof value === "string") {
+    if (value) out.push(value);
+    return;
   }
+  if (typeof value === "number" || typeof value === "boolean") {
+    out.push(String(value));
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectPayloadText(item, out);
+    return;
+  }
+  if (typeof value === "object") {
+    for (const item of Object.values(value)) collectPayloadText(item, out);
+  }
+}
+function payloadText(payload: unknown): string {
+  const out: string[] = [];
+  collectPayloadText(payload, out);
+  return out.join(" ");
 }
 const okText = (e: EventRecord, needle?: string) =>
   !needle ||
