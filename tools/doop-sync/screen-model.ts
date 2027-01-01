@@ -1,6 +1,8 @@
+import type { JsonValue } from "./security.ts";
+
 export type Viewport = { width: number; height: number };
 export type Box = { x: number; y: number; w: number; h: number };
-export type Props = Readonly<Record<string, unknown>>;
+export type Props = Readonly<Record<string, JsonValue | undefined>>;
 export interface Instance {
   componentId: string;
   slot: string;
@@ -48,6 +50,6 @@ export type ScreenIndex = Record<string, { fixtures: Fixture[]; frames: Omit<Ref
 export interface Violation {
   check: string;
   path: string;
-  expected: unknown;
-  actual: unknown;
+  expected: JsonValue | undefined;
+  actual: JsonValue | undefined;
 }

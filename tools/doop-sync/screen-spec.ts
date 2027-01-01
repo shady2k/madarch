@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { Writer } from "./cli-commands.ts";
 import type { Box, Instance, Reference, Route, ScreenContract, ScreenIndex } from "./screen-model.ts";
+import type { JsonArray, JsonObject, JsonValue } from "./security.ts";
 
 const help = `Usage: bun tools/doop-sync/run.ts screen-spec --snapshot FILE [--snapshot FILE ...] [--routes FILE] [--out DIR] [--include-draft] [--write]
 
@@ -11,32 +12,30 @@ groups reference frame IDs into a screen and defines its live fixtures.
 Routed drafts are always included. Use --include-draft to import unbound
 drafts as standalone contracts. Use --write to save contracts
 and index.json. By default the generated index is printed to stdout.`;
-type JsonObject = Record<string, unknown>;
-
-function record(value: unknown): JsonObject {
+function record(value: JsonValue | undefined): JsonObject {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected a Doop JSON object");
   return value as JsonObject;
 }
-function id(value: unknown): string {
+function id(value: JsonValue | undefined): string {
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(value) || value === "index") {
-    throw new Error(`Invalid Doop or screen ID: ${String(value)}`);
+    throw new Error(`Invalid Doop or screen ID: ${JSON.stringify(value)}`);
   }
   return value;
 }
-function number(value: unknown): number {
+function number(value: JsonValue | undefined): number {
   if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("Expected a finite geometry value");
   return value;
 }
-function bbox(value: unknown): Box | null {
+function bbox(value: JsonValue | undefined): Box | null {
   if (value == null) return null;
   const { x, y, w, h } = record(value);
   return { x: number(x), y: number(y), w: number(w), h: number(h) };
 }
-function array(value: unknown): readonly unknown[] {
+function array(value: JsonValue | undefined): JsonArray {
   if (!Array.isArray(value)) throw new Error("Expected a Doop array");
-  return value;
+  return value as JsonArray;
 }
-function instance(value: unknown, slot: string): Instance {
+function instance(value: JsonValue | undefined, slot: string): Instance {
   const item = record(value);
   const children = Object.entries(record(item.slots ?? {})).flatMap(([name, nodes]) =>
     array(nodes).map((child) => instance(child, name)),
@@ -49,7 +48,7 @@ function instance(value: unknown, slot: string): Instance {
     children,
   };
 }
-function reference(value: unknown): Reference {
+function reference(value: JsonValue | undefined): Reference {
   const raw = record(value);
   const frameId = id(raw.frameId ?? raw.id);
   const viewport = record(raw.viewport ?? raw.document ?? raw);
@@ -63,10 +62,14 @@ function reference(value: unknown): Reference {
   };
 }
 function readExport(path: string) {
-  const data = record(JSON.parse(readFileSync(path, "utf8")));
+  const data = record(JSON.parse(readFileSync(path, "utf8")) as JsonValue);
   const components = array(data.components ?? []).map((value) => {
     const raw = record(value);
-    return { componentId: id(raw.componentId), frameId: id(raw.frameId), revision: String(raw.revision) };
+    return {
+      componentId: id(raw.componentId),
+      frameId: id(raw.frameId),
+      revision: typeof raw.revision === "string" ? raw.revision : JSON.stringify(raw.revision),
+    };
   });
   const frames = array(data.frames ?? [data]).map((value) => ({
     frame: reference(value),
@@ -122,11 +125,17 @@ function buildContracts(paths: readonly string[], routes: readonly Route[], incl
 }
 function save(dir: string, contracts: ScreenContract[], index: ScreenIndex) {
   mkdirSync(dir, { recursive: true });
-  const write = (name: string, value: unknown) => {
+  const write = (name: string, value: ScreenContract | ScreenIndex) => {
     writeFileSync(join(dir, `${name}.json`), `${JSON.stringify(value, null, 2)}\n`);
   };
   for (const contract of contracts) write(contract.screenId, contract);
   write("index", index);
+}
+
+function readRoutes(path: string): readonly Route[] {
+  const parsed = JSON.parse(readFileSync(path, "utf8")) as JsonValue;
+  if (!Array.isArray(parsed)) throw new Error("Expected a Doop array");
+  return parsed as readonly Route[];
 }
 
 export function runScreenSpec(args: readonly string[], out: Writer): number {
@@ -146,7 +155,7 @@ export function runScreenSpec(args: readonly string[], out: Writer): number {
     return 0;
   }
   if (!values.snapshot?.length) throw new Error(help);
-  const routes = values.routes ? (array(JSON.parse(readFileSync(values.routes, "utf8"))) as readonly Route[]) : [];
+  const routes = values.routes ? readRoutes(values.routes) : [];
   const contracts = buildContracts(values.snapshot, routes, values["include-draft"] ?? false);
   const index = Object.fromEntries(
     contracts.map(({ screenId, fixtures, frames }) => [
