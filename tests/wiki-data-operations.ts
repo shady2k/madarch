@@ -22,18 +22,6 @@ export const resolveScope = (context: OperationContext): Scope => ({
 
 type EntityFixtures = readonly (readonly [string, ServiceToken<OperationProvider>, Plugin])[];
 
-export function withOperations(
-  entities: EntityFixtures,
-  run: (invoke: <T = unknown>(name: string, input: unknown) => Promise<T>) => Promise<void>,
-  items?: readonly Justification[],
-): Promise<void> {
-  return withOperationsApi(
-    entities,
-    (api) => run(<T>(name: string, input: unknown) => api.invoke(name, input) as Promise<T>),
-    items,
-  );
-}
-
 export async function withOperationsApi(
   entities: EntityFixtures,
   run: (api: Operations) => Promise<void>,

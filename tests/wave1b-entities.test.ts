@@ -1,3 +1,6 @@
+import { entityTestOperations } from "../test-support/entity-test-operations.ts";
+import { type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -19,12 +22,8 @@ import { createContractValidator } from "../plugins/platform/contract-validator/
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
-type Rec = Readonly<Record<string, unknown>>;
+type Rec = GraphRow;
 type Entry = readonly [string, typeof screen.entityScreen, typeof screen.createEntityScreen, Rec, boolean?];
-type Call = <T>(name: string, input: unknown) => Promise<T>;
-type SchemaInfo = { entityType: string; idPrefix?: string; locales: { en: Rec; ru: Rec } };
-type CreateResult = { outcome: string; value: { entity: { id: string; identifier?: string | null } } };
-type EdgeList = { outgoing: Array<{ relationType: string; toId: string }> };
 
 const WAVE1B: readonly Entry[] = [
   ["screen", screen.entityScreen, screen.createEntityScreen, { name: "Settings", route: "/settings" }],
@@ -105,7 +104,7 @@ async function bootSubset(entries: readonly Entry[]) {
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
   await kernel.start();
-  const call: Call = (name, input) => kernel.use(operations, (api) => api.invoke(name, input)) as Promise<never>;
+  const call = entityRegressionCalls(kernel);
   return { kernel, call };
 }
 
@@ -114,7 +113,7 @@ it("starts each wave 1B entity plugin standalone with clean RU/EN locales", asyn
     const [prefix] = entry;
     const { kernel, call } = await bootSubset([entry]);
     try {
-      const info = await call<SchemaInfo>(`${prefix}.schema`, {});
+      const info = await call(entityTestOperations(prefix).schema, {});
       assert.equal(info.entityType, prefix);
       assert.deepEqual(Object.keys(info.locales.en).sort(), Object.keys(info.locales.ru).sort());
       assert.ok(info.locales.en["title"]);
@@ -122,13 +121,13 @@ it("starts each wave 1B entity plugin standalone with clean RU/EN locales", asyn
       for (const lang of ["en", "ru"] as const) {
         for (const [k, v] of Object.entries(info.locales[lang])) {
           assert.equal(typeof v, "string", `${prefix}.${lang}.${k}`);
-          assert.ok(!String(v).includes("(JSON)"), `${prefix}.${lang}.${k} contains (JSON)`);
+          assert.ok(!v.includes("(JSON)"), `${prefix}.${lang}.${k} contains (JSON)`);
         }
       }
       if (prefix === "screen") assert.equal(info.idPrefix, "SCR");
       else if (prefix === "pull-request") assert.equal(info.idPrefix, "PR");
       else assert.equal(info.idPrefix, undefined);
-      assert.equal((await call<{ total: number }>(`${prefix}.list`, {})).total, 0);
+      assert.equal((await call(entityRegressionOps.list(`${prefix}.list`), {})).total, 0);
     } finally {
       await kernel.stop();
     }
@@ -140,7 +139,7 @@ it("enforces required DAG owners and supports shortId + wave 1B traceability lin
   try {
     let seq = 0;
     const mk = async (prefix: string, input: Rec, ownerId?: string) => {
-      const res = await call<CreateResult>(`${prefix}.create`, {
+      const res = await call(entityRegressionOps.create(`${prefix}.create`), {
         requestId: `wave1b-${++seq}`,
         ...input,
         ...(ownerId ? { ownerId } : {}),
@@ -165,13 +164,17 @@ it("enforces required DAG owners and supports shortId + wave 1B traceability lin
     const commitNode = await mk("commit", { hash: "deadbeef1234", commitSubject: "wave 1b" });
 
     // Required DAG owners must be enforced.
-    await assert.rejects(() => call("design-frame.create", { requestId: `wave1b-${++seq}`, name: "Orphan frame" }));
-    await assert.rejects(() => call("pull-request.create", { requestId: `wave1b-${++seq}`, title: "Orphan PR" }));
+    await assert.rejects(() =>
+      call(entityRegressionOps.discard("design-frame.create"), { requestId: `wave1b-${++seq}`, name: "Orphan frame" }),
+    );
+    await assert.rejects(() =>
+      call(entityRegressionOps.discard("pull-request.create"), { requestId: `wave1b-${++seq}`, title: "Orphan PR" }),
+    );
 
     const screenNode = await mk("screen", { name: "Settings", route: "/settings" });
     // Only the two Doop breakpoints (1440×900 / 390×844) are allowed for viewport.
     await assert.rejects(() =>
-      call("design-frame.create", {
+      call(entityRegressionOps.discard("design-frame.create"), {
         requestId: `wave1b-${++seq}`,
         name: "Invalid viewport frame",
         ownerId: screenNode.id,
@@ -179,7 +182,7 @@ it("enforces required DAG owners and supports shortId + wave 1B traceability lin
       }),
     );
     await assert.rejects(() =>
-      call("design-frame.create", {
+      call(entityRegressionOps.discard("design-frame.create"), {
         requestId: `wave1b-${++seq}`,
         name: "Null viewport frame",
         ownerId: screenNode.id,
@@ -208,7 +211,7 @@ it("enforces required DAG owners and supports shortId + wave 1B traceability lin
     assert.equal(findingNode.identifier, undefined);
 
     const ln = (prefix: string, relationType: string, fromId: string, toId: string) =>
-      call(`${prefix}.relation.link`, {
+      call(entityRegressionOps.discard(`${prefix}.relation.link`), {
         requestId: `wave1b-${++seq}`,
         relationType,
         fromId,
@@ -225,16 +228,16 @@ it("enforces required DAG owners and supports shortId + wave 1B traceability lin
     await ln("review-finding", "targets", findingNode.id, prNode.id);
     await ln("review-finding", "targets", findingNode.id, frameNode.id);
 
-    const prEdges = await call<EdgeList>("pull-request.get", { id: prNode.id });
+    const prEdges = await call(entityRegressionOps.detail("pull-request.get"), { id: prNode.id });
     assert.ok(prEdges.outgoing.some((e) => e.relationType === "pr-repository" && e.toId === repoNode.id));
     assert.ok(prEdges.outgoing.some((e) => e.relationType === "implements" && e.toId === taskNode.id));
     assert.ok(prEdges.outgoing.some((e) => e.relationType === "contains" && e.toId === commitNode.id));
 
-    const frameEdges = await call<EdgeList>("design-frame.get", { id: frameNode.id });
+    const frameEdges = await call(entityRegressionOps.detail("design-frame.get"), { id: frameNode.id });
     assert.ok(frameEdges.outgoing.some((e) => e.relationType === "design.frame-screen" && e.toId === screenNode.id));
     assert.ok(frameEdges.outgoing.some((e) => e.relationType === "usesComponent" && e.toId === componentNode.id));
 
-    const findingEdges = await call<EdgeList>("review-finding.get", { id: findingNode.id });
+    const findingEdges = await call(entityRegressionOps.detail("review-finding.get"), { id: findingNode.id });
     assert.ok(findingEdges.outgoing.some((e) => e.relationType === "targets" && e.toId === prNode.id));
     assert.ok(findingEdges.outgoing.some((e) => e.relationType === "targets" && e.toId === frameNode.id));
   } finally {

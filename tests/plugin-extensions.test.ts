@@ -1,3 +1,5 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -10,7 +12,7 @@ import { readBuiltinCatalog } from "../plugins/platform/marketplace/src/catalog.
 import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
 import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
 import type { MarketplaceFiles } from "../packages/contracts/marketplace-files/src/index.ts";
-import type { Operations } from "../packages/contracts/operations/src/index.ts";
+import type { Operations, OperationProvider } from "../packages/contracts/operations/src/index.ts";
 import type { ExtensionResolver, Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 
 const uiInspector: ExtensionResolver = ({ name }) =>
@@ -19,7 +21,7 @@ const uiInspector: ExtensionResolver = ({ name }) =>
     : undefined;
 const cardMod: UiModule = { slot: "component", version: "1.0.0", componentId: "ui.card", entry: "./card.tsx" };
 const fakeFiles = (
-  packages: readonly { category: string; dirName: string; manifest: unknown }[],
+  packages: readonly { category: string; dirName: string; manifest: GraphRow }[],
 ): MarketplaceFiles => ({
   readPackages: () => packages,
   readLocalIndex: () => ({}),
@@ -208,7 +210,7 @@ void test("bidirectional check rejects missing declared extension before readine
 });
 
 void test("UI component plugin cannot register an entity type", async () => {
-  const entityToken: ServiceToken<unknown> = { name: "entity.rogue", version: "1.0.0" };
+  const entityToken: ServiceToken<OperationProvider> = { name: "entity.rogue", version: "1.0.0" };
   const roguePlugin: Plugin = {
     manifest: {
       version: "0.1.0",
@@ -240,7 +242,8 @@ void test("UI component plugin may invoke an allowed operation on an existing ty
     },
     async setup(ctx) {
       ctx.provide(uiToken, cardMod);
-      await ctx.get(opsToken)?.invoke("widget.list", {});
+      const ops = ctx.get(opsToken);
+      if (ops) await entityRegressionOps.discard("widget.list").call(ops, {});
     },
   };
   const okKernel = createKernel({
@@ -280,7 +283,10 @@ void test("grants without extensions fail closed and default webGrants restrict 
 });
 
 void test("declared extensions without host inspector fail closed", async () => {
-  const bare: ServiceToken<unknown> = { name: "ui.strict", version: "1.0.0" };
+  const bare: ServiceToken<Pick<Extract<UiModule, { slot: "component" }>, "slot" | "componentId">> = {
+    name: "ui.strict",
+    version: "1.0.0",
+  };
   const plugin: Plugin = {
     manifest: {
       version: "0.1.0",

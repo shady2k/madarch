@@ -1,3 +1,4 @@
+import { entityTestOperations } from "../test-support/entity-test-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
@@ -113,17 +114,14 @@ test("existing system queries use current entity columns with saved view overrid
     assert.deepEqual(await readColumns(id, saved.settings), ["url", "name"]);
 
     const descriptors = await env.kernel.use(operations, (api) => api.describeAll?.() ?? []);
-    assert.deepEqual(descriptors.find((op) => op.name === "milestone.list")?.collection?.columns, [
-      "shortId",
-      "title",
-      "summary",
-      "updatedAt",
-    ]);
-    assert.deepEqual(descriptors.find((op) => op.name === "data-query.list")?.collection?.columns, [
-      "title",
-      "summary",
-      "updatedAt",
-    ]);
+    assert.deepEqual(
+      descriptors.find((op) => op.name === entityTestOperations("milestone").list.name)?.collection?.columns,
+      ["shortId", "title", "summary", "updatedAt"],
+    );
+    assert.deepEqual(
+      descriptors.find((op) => op.name === entityTestOperations("data-query").list.name)?.collection?.columns,
+      ["title", "summary", "updatedAt"],
+    );
   } finally {
     await env.stop();
   }

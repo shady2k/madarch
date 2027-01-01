@@ -1,10 +1,13 @@
+import type { EntityCall } from "../test-support/entity-test-operations.ts";
+import { type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import { createEntityRequirement, entityRequirement } from "../plugins/entity/requirement/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { graph, graphStorage, type GraphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import type { Justification, Query, Scope } from "../packages/contracts/graph/src/index.ts";
-import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
+import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
@@ -17,9 +20,8 @@ import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
 
 type Stats = { byIds: number; byType: number; byFields: number; byEdge: number; fullScans: number; rowsRead: number };
-type Fact = { readonly kind: string; readonly value: Record<string, unknown> };
-type View = { entity: { id: string }; outgoing: { id: string }[]; incoming: { id: string }[] };
-type Call = <T>(name: string, input: unknown) => Promise<T>;
+type Fact = { readonly kind: string; readonly value: GraphRow };
+
 const T0 = "2026-01-01T00:00:00.000Z";
 const norm = (s: string, ic?: boolean) => (ic ? s.trim().toLowerCase() : s.trim());
 const zero = (): Stats => ({ byIds: 0, byType: 0, byFields: 0, byEdge: 0, fullScans: 0, rowsRead: 0 });
@@ -129,34 +131,72 @@ async function boot() {
     },
   });
   await kernel.start();
-  const call: Call = <T>(n: string, i: unknown) =>
-    kernel.use(operations, (o: Operations) => o.invoke(n, i)) as Promise<T>;
+  const call = entityRegressionCalls(kernel);
   return { kernel, call, st };
 }
 
-async function seedGraph(call: Call) {
-  const idOf = (r: { value: { entity: { id: string } } }) => r.value.entity.id;
-  const svc = idOf(await call("service.create", { requestId: "sv", name: "core" }));
-  const cmp = idOf(
-    await call("component.create", { requestId: "cm", title: "C", name: "c", componentKind: "plugin", ownerId: svc }),
-  );
-  const ms = idOf(await call("milestone.create", { requestId: "ms", identifier: "MS-1", name: "M1" }));
+const createTask = entityRegressionOps.create("task.create");
+const createRequirement = entityRegressionOps.create("requirement.create");
+const updateTask = entityRegressionOps.discard("task.update");
+
+async function seedCause(call: EntityCall) {
+  const { value } = await call(createRequirement, {
+    requestId: "task-cause",
+    identifier: "FR-TASK-CAUSE",
+    statement: "Task fixture requirement",
+  });
+  return value.entity.id;
+}
+
+async function seedLinks(call: EntityCall, cmp: string, ms: string): Promise<void> {
   const ln = (p: string, r: string, f: string, t: string, u = false) =>
-    call(`${p}.relation.${u ? "unlink" : "link"}`, {
+    call(entityRegressionOps.discard(`${p}.relation.${u ? "unlink" : "link"}`), {
       requestId: `${r}-${f}-${t}-${u ? "u" : "l"}`,
       relationType: r,
       fromId: f,
       toId: t,
     });
-  await call("adr.create", { requestId: "a1", id: "adr-1", title: "A", context: "C", decision: "D" });
-  const causeId = (
-    await call<{ value: { entity: { id: string } } }>("requirement.create", {
-      requestId: "task-cause",
-      identifier: "FR-TASK-CAUSE",
-      statement: "Task fixture requirement",
-    })
-  ).value.entity.id;
-  await call("task.create", {
+  await ln("adr", "decides", "adr-1", "tsk-1");
+  await ln("task", "implements", "tsk-1", cmp);
+  await ln("diagram", "describes", "dgm-1", "adr-1");
+  await ln("milestone", "blocks", ms, "tsk-1");
+  await ln("adr", "blocks", "adr-1", "dgm-1");
+  await ln("adr", "blocks", "adr-1", "dgm-1", true);
+}
+
+const seededAdr = {
+  requestId: "a1",
+  id: "adr-1",
+  title: "A",
+  context: "C",
+  decision: "D",
+};
+const seededDiagram = {
+  requestId: "d1",
+  id: "dgm-1",
+  title: "D",
+  format: "mermaid",
+  content: "graph TD;A",
+};
+
+async function seedGraph(call: EntityCall) {
+  const idOf = (r: { value: { entity: { id: string } } }) => r.value.entity.id;
+  const svc = idOf(await call(entityRegressionOps.create("service.create"), { requestId: "sv", name: "core" }));
+  const cmp = idOf(
+    await call(entityRegressionOps.create("component.create"), {
+      requestId: "cm",
+      title: "C",
+      name: "c",
+      componentKind: "plugin",
+      ownerId: svc,
+    }),
+  );
+  const ms = idOf(
+    await call(entityRegressionOps.create("milestone.create"), { requestId: "ms", identifier: "MS-1", name: "M1" }),
+  );
+  await call(entityRegressionOps.create("adr.create"), seededAdr);
+  const causeId = await seedCause(call);
+  await call(createTask, {
     causeId,
     requestId: "t1",
     id: "tsk-1",
@@ -164,13 +204,8 @@ async function seedGraph(call: Call) {
     tracker: "GitHub",
     externalKey: "100",
   });
-  await call("diagram.create", { requestId: "d1", id: "dgm-1", title: "D", format: "mermaid", content: "graph TD;A" });
-  await ln("adr", "decides", "adr-1", "tsk-1");
-  await ln("task", "implements", "tsk-1", cmp);
-  await ln("diagram", "describes", "dgm-1", "adr-1");
-  await ln("milestone", "blocks", ms, "tsk-1");
-  await ln("adr", "blocks", "adr-1", "dgm-1");
-  await ln("adr", "blocks", "adr-1", "dgm-1", true);
+  await call(entityRegressionOps.create("diagram.create"), seededDiagram);
+  await seedLinks(call, cmp, ms);
   return { cmp, ms };
 }
 
@@ -201,18 +236,18 @@ async function testExistingGet(): Promise<void> {
   const env = await boot();
   try {
     const { cmp, ms } = await seedGraph(env.call);
-    const checks: Array<[string, string, number, number]> = [
-      ["adr.get", "adr-1", 1, 1],
-      ["task.get", "tsk-1", 1, 2],
-      ["diagram.get", "dgm-1", 1, 0],
-      ["component.get", cmp, 0, 2],
-      ["milestone.get", ms, 1, 0],
-    ];
+    const checks = [
+      [entityRegressionOps.detail("adr.get"), "adr-1", 1, 1],
+      [entityRegressionOps.detail("task.get"), "tsk-1", 1, 2],
+      [entityRegressionOps.detail("diagram.get"), "dgm-1", 1, 0],
+      [entityRegressionOps.detail("component.get"), cmp, 0, 2],
+      [entityRegressionOps.detail("milestone.get"), ms, 1, 0],
+    ] as const;
     for (const [op, id, o, i] of checks) {
       env.st.reset();
-      const r = await env.call<View>(op, { id });
-      assert.deepEqual([r.entity.id, r.outgoing.length, r.incoming.length], [id, o, i], op);
-      assert.deepEqual([env.st.stats.fullScans, env.st.stats.byEdge], [0, 1], op);
+      const r = await env.call(op, { id });
+      assert.deepEqual([r.entity.id, r.outgoing.length, r.incoming.length], [id, o, i], op.name);
+      assert.deepEqual([env.st.stats.fullScans, env.st.stats.byEdge], [0, 1], op.name);
     }
   } finally {
     await env.kernel.stop();
@@ -224,21 +259,15 @@ async function testDuplicateAndImport(): Promise<void> {
   try {
     seedDups(env.st.rows);
     env.st.reset();
-    await assert.rejects(() => env.call("task.update", { requestId: "du", id: "dup-a", patch: { title: "New" } }));
+    await assert.rejects(() => env.call(updateTask, { requestId: "du", id: "dup-a", patch: { title: "New" } }));
     assert.deepEqual([env.st.stats.fullScans, env.st.stats.byFields], [0, 1]);
-    const causeId = (
-      await env.call<{ value: { entity: { id: string } } }>("requirement.create", {
-        requestId: "task-cause",
-        identifier: "FR-TASK-CAUSE",
-        statement: "Task fixture requirement",
-      })
-    ).value.entity.id;
-    await env.call("task.create", { causeId, requestId: "tu", id: "u1", title: "U", tracker: "gh", externalKey: "u1" });
-    await env.call("task.update", { requestId: "tu2", id: "u1", patch: { title: "U2" } });
+    const causeId = await seedCause(env.call);
+    await env.call(createTask, { causeId, requestId: "tu", id: "u1", title: "U", tracker: "gh", externalKey: "u1" });
+    await env.call(updateTask, { requestId: "tu2", id: "u1", patch: { title: "U2" } });
     env.st.reset();
     for (let i = 0; i < 30; i++) {
       const k = String(i);
-      await env.call("task.create", {
+      await env.call(createTask, {
         causeId,
         requestId: `imp-${k}`,
         title: `T${k}`,
@@ -248,7 +277,7 @@ async function testDuplicateAndImport(): Promise<void> {
     }
     assert.deepEqual([env.st.stats.fullScans, env.st.stats.byFields, env.st.stats.rowsRead], [0, 30, 0]);
     await assert.rejects(() =>
-      env.call("task.create", { causeId, requestId: "d", title: "D", tracker: " GH ", externalKey: " k-10 " }),
+      env.call(createTask, { causeId, requestId: "d", title: "D", tracker: " GH ", externalKey: " k-10 " }),
     );
   } finally {
     await env.kernel.stop();

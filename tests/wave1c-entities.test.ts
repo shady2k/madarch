@@ -1,3 +1,8 @@
+import { z } from "zod";
+import { graphValue } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -17,19 +22,20 @@ import { createContractValidator } from "../plugins/platform/contract-validator/
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
-type Rec = Readonly<Record<string, unknown>>;
-type Call = <T>(name: string, input: unknown) => Promise<T>;
-type SchemaInfo = {
-  entityType: string;
-  idPrefix?: string;
-  dag: { root: boolean; dependencies: readonly unknown[] };
-  fields: readonly string[];
-  relations: { out: readonly string[]; in: readonly string[] };
-  locales: { en: Readonly<Record<string, string>>; ru: Readonly<Record<string, string>> };
-  baseAttributes: readonly string[];
-  titleField: string;
-  summaryField?: string;
-};
+type Rec = GraphRow;
+const schemaInfo = z.object({
+  entityType: z.string(),
+  idPrefix: z.string().optional(),
+  dag: z.object({ root: z.boolean(), dependencies: graphValue.array() }),
+  fields: z.string().array(),
+  relations: z.object({ out: z.string().array(), in: z.string().array() }),
+  locales: z.object({ en: z.record(z.string(), z.string()), ru: z.record(z.string(), z.string()) }),
+  baseAttributes: z.string().array(),
+  titleField: z.string(),
+  summaryField: z.string().optional(),
+});
+type SchemaInfo = z.infer<typeof schemaInfo>;
+const waveSchema = (name: string) => defineEntityTestOperation(name, schemaInfo);
 
 type Entry = readonly [
   string,
@@ -121,7 +127,7 @@ async function bootSingle(entry: Entry) {
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
   await kernel.start();
-  const call: Call = (name, input) => kernel.use(operations, (api) => api.invoke(name, input)) as Promise<never>;
+  const call = entityRegressionCalls(kernel);
   return { kernel, call };
 }
 
@@ -158,7 +164,7 @@ async function verifySinglePlugin(entry: Entry, seenPrefixes: Set<string>): Prom
 
   const env = await bootSingle(entry);
   try {
-    const schema = await env.call<SchemaInfo>(`${prefix}.schema`, {});
+    const schema = await env.call(waveSchema(`${prefix}.schema`), {});
     assert.equal(schema.entityType, prefix);
     assert.equal(schema.idPrefix, expectedPrefix);
     assert.equal(schema.dag.root, true);
@@ -172,15 +178,15 @@ async function verifySinglePlugin(entry: Entry, seenPrefixes: Set<string>): Prom
       seenPrefixes.add(expectedPrefix);
     }
 
-    const created = await env.call<{ outcome: string; value: { entity: { id: string; identifier?: string } } }>(
-      `${prefix}.create`,
-      { requestId: `create-${prefix}`, ...sample },
-    );
+    const created = await env.call(entityRegressionOps.create(`${prefix}.create`), {
+      requestId: `create-${prefix}`,
+      ...sample,
+    });
     assert.equal(created.outcome, "committed");
     assert.ok(created.value.entity.id.startsWith(`${prefix}-`));
     if (expectedPrefix) assert.equal(created.value.entity.identifier, `${expectedPrefix}-001`);
 
-    const listed = await env.call<{ total: number }>(`${prefix}.list`, {});
+    const listed = await env.call(entityRegressionOps.list(`${prefix}.list`), {});
     assert.equal(listed.total, 1);
   } finally {
     await env.kernel.stop();
