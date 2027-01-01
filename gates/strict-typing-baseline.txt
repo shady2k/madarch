@@ -361,12 +361,9 @@ plugins/interface/web/src/screen-inspection.tsx	strict-typing/unknown	600d0115b2
 plugins/interface/web/src/screen-inspection.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/screen-inspection.tsx	strict-typing/unknown	c7864ae5b477a938743b1cea
 plugins/interface/web/src/screen-inspection.tsx	strict-typing/unknown	e643fa05ed29a975fc3228aa
-plugins/interface/web/src/slot-update.ts	strict-typing/unknown	37e2e5c96529d65b00adf93b
-plugins/interface/web/src/slot-update.ts	strict-typing/unknown	600dba89c224edbb1eafbdae
 plugins/interface/web/src/slot-update.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/slot-update.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/slot-update.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/interface/web/src/slot-update.ts	strict-typing/unknown	da083bc136aa5760e9a499f3
 plugins/interface/web/src/ui-assets.ts	strict-typing/unknown	70c4f9ea34ccae5148cedfbd
 plugins/interface/web/src/ui-sse.ts	strict-typing/unknown	fea575c40194cc89eed34ca7
 plugins/interface/web/src/workspace-loader.ts	strict-typing/unknown	e9315cee58a0f5f537f3d589
