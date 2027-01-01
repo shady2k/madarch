@@ -1,3 +1,8 @@
+import { z } from "zod";
+import { graphValue } from "../../packages/contracts/graph/src/index.ts";
+import { startOperations } from "../../test-support/start-flow-operations.ts";
+import { defineEntityTestOperation } from "../../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../../test-support/browser-workspace-operations.ts";
 import { UI_HOST_PROTOCOL } from "../../plugins/interface/web/src/live-reload-script.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -116,18 +121,26 @@ async function observePages(page: CdpPage): Promise<void> {
   await page.waitFor(`window.__workspacePages.home?.some((props) => props?.template?.operation === "template.state")`);
 }
 
+const workspaceCurrent = defineEntityTestOperation(
+  "workspace.current",
+  z.object({ workspace: z.object({ id: z.string() }) }),
+);
+
 async function verifySwitch(page: CdpPage, server: Awaited<ReturnType<typeof startBrowserServer>>): Promise<void> {
   await observePages(page);
-  const workspace = (await server.invoke("workspace.current", {})).workspace as { id: string };
+  const call = browserWorkspaceCalls(server);
+  const { workspace } = await call(workspaceCurrent, {});
   const readProps = () =>
-    page.evalJs<unknown[]>(`["home", "catalog", "object", "automations"].map((id) => window.__workspacePages[id])`);
+    page
+      .evalJs(`["home", "catalog", "object", "automations"].map((id) => window.__workspacePages[id])`)
+      .then((raw) => graphValue.array().parse(raw));
   const original = await readProps();
   for (const [index, slot] of ["home", "catalog", "object", "automations"].entries()) {
     const props = original[index];
     if (slot === "catalog" && props === null) continue; // Older compositions lack the catalog slot (ALX-5724).
     assert.ok(Array.isArray(props) && props.some(Boolean), `${slot} has template props`);
   }
-  await server.invoke("workspace.create", {
+  await call(browserWorkspaceOps.create, {
     name: "Development",
     template: "dev-workspace",
   });
@@ -139,7 +152,7 @@ async function verifySwitch(page: CdpPage, server: Awaited<ReturnType<typeof sta
   }
   assert.deepEqual(next[3], original[3], "both built-in templates share the same automations declaration");
   assert.deepEqual(next[2], original[2], "both templates use the same graph relation binding");
-  await server.invoke("workspace.open", { workspaceId: workspace.id });
+  await call(startOperations.open, { workspaceId: workspace.id });
   await page.waitFor(`window.__workspacePages.home?.some((props) => props?.template?.operation === "template.state")`);
   assert.deepEqual(await readProps(), original);
   assert.equal(await page.evalJs("window.__onboardingDocument"), true);

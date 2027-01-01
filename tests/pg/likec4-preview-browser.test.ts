@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { defineEntityTestOperation } from "../../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer } from "../ui-browser-cdp.test.ts";
@@ -90,15 +93,17 @@ async function checkSchema(
   }
 }
 
+const likec4Preview = defineEntityTestOperation("likec4.preview", z.object({ status: z.string() }));
+
 void test("LikeC4 preview renders an ADR diagram on the Schema tab", { timeout: 110_000 }, async () => {
   const server = await startBrowserServer(PG_URL);
   try {
-    await server.invoke("workspace.create", {
+    await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
       name: "LikeC4 Preview",
       template: "product-management",
       contentLanguage: "ru",
     });
-    const invalid = await server.invoke("likec4.preview", { source: "" });
+    const invalid = await browserWorkspaceCalls(server)(likec4Preview, { source: "" });
     assert.equal(invalid.status, "error");
     const page = await launchCdpPage();
     try {

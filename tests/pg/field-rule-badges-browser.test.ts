@@ -1,3 +1,4 @@
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer, type CdpPage } from "../ui-browser-cdp.test.ts";
@@ -33,7 +34,7 @@ void test(
     const server = await startBrowserServer(PG_URL, undefined, process.env.MADARCH_BROWSER_BINARY);
     const page = await launchCdpPage();
     try {
-      await server.invoke("workspace.create", {
+      await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
         name: "Field rules",
         template: "product-management",
         contentLanguage: "ru",
