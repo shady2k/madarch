@@ -37,9 +37,15 @@ const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "re
 const isSystemReceipt = (e: Parameters<typeof isRead>[0]) =>
   e.topic === "operation.receipt" && e.audit?.via === "system";
 const isRunEvent = (e: EventRecord) => Boolean(e.audit?.runId ?? eventPayload(e)?.runId);
-const isTechnical = (e: EventRecord) => isRead(e) || isSystemReceipt(e);
+const isGraphWriteReceipt = (e: EventRecord) =>
+  isReceipt(e) &&
+  (eventPayload(e)?.operation || e.summary?.match(/^([a-z][a-z0-9_.-]*)\s*\([a-z_]+\)$/i)?.[1]) === "graph.write";
+const isTechnical = (e: EventRecord) => isRead(e) || isGraphWriteReceipt(e) || isSystemReceipt(e);
 const matchesChanges = (e: EventRecord, latest: ReadonlySet<number>) =>
-  !isRead(e) && (!isSystemReceipt(e) || outcome(e) === "error") && latestOrRegular(e, latest);
+  !isRead(e) &&
+  !isGraphWriteReceipt(e) &&
+  (!isSystemReceipt(e) || outcome(e) === "error") &&
+  latestOrRegular(e, latest);
 function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
   if (category === "errors") return outcome(e) === "error";
   if (category === "technical") return isTechnical(e) || e.topic === CHUNK;

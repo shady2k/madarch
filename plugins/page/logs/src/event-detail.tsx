@@ -2,7 +2,6 @@ import { localization, lookupRecordTitle } from "@madarch/contract-i18n";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import {
   hashHref,
-  objectHrefForOperation,
   record,
   route as currentRoute,
   type UiAlertProps,
@@ -19,7 +18,15 @@ import {
   type UiTypographyProps,
   type TraceTreeProps,
 } from "@madarch/contract-ui";
-import { toFeedItem, type AutomationTitles, type EventItem, type FeedItem, type EventCatalog } from "./event-row.tsx";
+import {
+  eventHeading,
+  recordHref,
+  toFeedItem,
+  type AutomationTitles,
+  type EventItem,
+  type FeedItem,
+  type EventCatalog,
+} from "./event-row.tsx";
 import { formatEventJson } from "./json-format.ts";
 import { asRows } from "./feed-types.ts";
 import { parseReceipt } from "./receipt.ts";
@@ -58,15 +65,14 @@ function RelatedRecord({ context, id, label }: { context: UiComponentContext; id
   const [href, setHref] = useState<string>();
   const Button = context.component<UiButtonProps>("ui.button");
   useEffect(() => {
-    if (!context.objectRouteAvailable || !context.operations.some((op) => op.name === "graph.show")) return;
+    if (context.objectRouteAvailable === false || !context.operations.some((op) => op.name === "graph.show")) return;
     const abort = new AbortController();
     const signal = AbortSignal.any([context.signal, abort.signal]);
     void context.invoke("graph.show", { id, include: [] }, signal).then(
       (raw) => {
         const type = record(raw)?.type;
         if (!signal.aborted && typeof type === "string") {
-          const op = context.operations.find((o) => o.entityType === type && o.collection)?.name ?? `${type}.list`;
-          setHref(objectHrefForOperation(context.operations, op, id));
+          setHref(recordHref(context, type, id));
         }
       },
       () => undefined,
@@ -1056,14 +1062,12 @@ function EventCardHeader({
   event,
   item,
   operationId,
-  duration,
   back,
 }: {
   context: UiComponentContext;
   event: EventItem;
   item: FeedItem;
   operationId: string | undefined;
-  duration: string;
   back: ReactElement;
 }) {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
@@ -1071,14 +1075,15 @@ function EventCardHeader({
   const CopyKey = context.component<UiCopyKeyProps>("ui.copy-key");
   return (
     <PageHeader
-      title={item.title}
+      title={eventHeading(item)}
+      {...(item.code && item.title !== item.code ? { description: item.title } : {})}
       badgePosition="above"
       badge={
         <>
           <Badge variant={item.badge.variant}>{item.badge.label}</Badge>
           <Badge variant={item.result === t("result-error") ? "attention" : "code"}>{item.result}</Badge>
           {operationId ? <Badge variant="neutral">{operationId}</Badge> : null}
-          <Badge variant="neutral">{duration}</Badge>
+          <Badge variant="neutral">{item.duration ?? t("not-measured")}</Badge>
         </>
       }
       metadata={
@@ -1123,17 +1128,9 @@ function EventCard({
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   const item = toFeedItem(context, event, names, catalog, automations);
   const operationId = operationIdOf(event);
-  const duration = item.duration ?? t("not-measured");
   return (
     <section className="flex min-w-0 flex-col gap-4">
-      <EventCardHeader
-        context={context}
-        event={event}
-        item={item}
-        operationId={operationId}
-        duration={duration}
-        back={back}
-      />
+      <EventCardHeader context={context} event={event} item={item} operationId={operationId} back={back} />
       <KpiCards context={context} item={item} event={event} />
       <EventContextSections context={context} event={event} item={item} />
       <EventLinks context={context} event={event} item={item} names={names} />
@@ -1156,7 +1153,7 @@ export function EventDetail({ context, id, operation, catalog, automations }: Ev
   const names = useMemo(() => entityNames(items ?? EMPTY), [items]);
   const event = items?.[0];
   const item = event ? toFeedItem(context, event, names, catalog, automations) : undefined;
-  const title = item?.title ?? t("details");
+  const title = item ? eventHeading(item) : t("details");
   const tabKey = tabKeyOf(context);
   useEffect(() => {
     if (tabKey) context.setPageTitle?.(tabKey, title);
