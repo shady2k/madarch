@@ -1,10 +1,11 @@
+import { PublicOperationError } from "@madarch/contract-operations";
 import type { EntitySchema } from "./schema.ts";
 
 const EXEMPT_KINDS = new Set(["ops.host", "ops.environment", "ops.deployment", "ops.release"]);
 const SLUG_RES = [
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
   /^[a-z]{2,10}-\d{2,}(?:-[a-z0-9]+)*$/i,
-  /^[a-z0-9]+(?:_[a-z0-9]+)+$/i,
+  /^[\p{L}\p{N}]+(?:_[\p{L}\p{N}]+)+$/u,
   /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/,
 ];
 const ID_TAIL_RE = /^[a-z0-9-]+$/i;
@@ -29,8 +30,9 @@ export function isTechnicalSlugTitle(value: string, idPrefix?: string): boolean 
 export function assertHumanTitle(s: TitleSchema, value: unknown): void {
   if (!isHumanTitleValidated(s) || typeof value !== "string") return;
   if (isTechnicalSlugTitle(value, s.idPrefix)) {
-    throw new Error(
-      `Invalid ${s.titleField}: "${value}" looks like a technical slug or ID. Provide a short human-readable title instead (for example, words separated by spaces).`,
+    throw new PublicOperationError(
+      "validation",
+      `Invalid ${s.titleField}: technical slug or ID is not allowed. Provide a short human-readable title.`,
     );
   }
 }

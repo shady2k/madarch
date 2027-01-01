@@ -1,5 +1,13 @@
+import { assertHumanTitle } from "@madarch/entity-runtime";
 import type { EntityBase } from "./store.ts";
 import { asRecord, optString, optStringArray, reqString, type JsonRecord } from "./validators.ts";
+
+const TITLE_SCHEMA = {
+  kind: "doc.adr",
+  titleField: "title",
+  idPrefix: "adr-",
+  fields: { title: { type: "text" } },
+} as const;
 const PROV_KEYS = ["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"] as const;
 const isEv = (v: JsonRecord) =>
   ["source", "path", "commitSha", "digest", "verifiedAt"].every((k) => typeof v[k] === "string" && v[k].trim()) &&
@@ -47,11 +55,13 @@ export async function derivedId(prefix: string, parts: readonly unknown[]): Prom
   return `${prefix}-${Array.from(new Uint8Array(h), (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 export function makeMeta(id: string, entityType: string, data: JsonRecord, actor: string, now: string): EntityBase {
+  const title = reqString(data, "title");
+  assertHumanTitle(TITLE_SCHEMA, title);
   const [summary, body] = [optString(data, "summary", true), optString(data, "body", true)];
   return {
     id,
     entityType,
-    title: reqString(data, "title"),
+    title,
     ...(summary !== undefined ? { summary } : {}),
     ...(body !== undefined ? { body } : {}),
     ...pickProv(data),
@@ -63,11 +73,13 @@ export function makeMeta(id: string, entityType: string, data: JsonRecord, actor
   };
 }
 export function patchMeta(ex: EntityBase, patch: JsonRecord, actor: string, now: string): EntityBase {
+  const nextTitle = optString(patch, "title");
+  if (nextTitle !== undefined) assertHumanTitle(TITLE_SCHEMA, nextTitle);
   const [summary, body] = [optString(patch, "summary", true) ?? ex.summary, optString(patch, "body", true) ?? ex.body];
   return {
     id: ex.id,
     entityType: ex.entityType,
-    title: optString(patch, "title") ?? ex.title,
+    title: nextTitle ?? ex.title,
     ...(summary !== undefined ? { summary } : {}),
     ...(body !== undefined ? { body } : {}),
     ...pickProv({ ...ex }),

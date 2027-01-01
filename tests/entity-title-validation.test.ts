@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { PublicOperationError, operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
 import {
   assertHumanTitle,
   entityExtensions,
@@ -11,10 +10,13 @@ import {
 } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
+import { createEntityDiagram, entityDiagram } from "../plugins/entity/diagram/src/index.ts";
 import { createEntityDocument, entityDocument } from "../plugins/entity/document/src/index.ts";
 import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
 import { createEntitySymbol, entitySymbol } from "../plugins/entity/symbol/src/index.ts";
+import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
@@ -25,6 +27,7 @@ const REJECTED_SLUGS: readonly (readonly [string, string?])[] = [
   ["kernel-cordis-registration", "statement-"],
   ["agent-accept", "statement-"],
   ["autostart_service_evidence"],
+  ["сервис_автозапуска"],
   ["user_login"],
   ["SCREAMING_SNAKE_CASE"],
   ["statement-b3f8c2a1", "statement-"],
@@ -66,7 +69,20 @@ const EXEMPT_SCHEMAS = [
   { kind: "istqb.test-result", titleField: "executedAt", fields: { executedAt: { type: "timestamp" } } },
 ] as const;
 
-void it("rejects machine slugs, snake_case, UUIDs, and prefixed/code IDs", () => {
+const SLUG_ERROR_RE = (field: string) =>
+  new RegExp(`^Invalid ${field}: technical slug or ID is not allowed\\. Provide a short human-readable title\\.$`);
+
+async function assertSlugValidationError(promise: Promise<unknown>, field: string, rawValue: string) {
+  await assert.rejects(promise, (err: unknown) => {
+    assert.ok(err instanceof PublicOperationError, `expected PublicOperationError, got ${String(err)}`);
+    assert.equal(err.code, "validation");
+    assert.match(err.message, SLUG_ERROR_RE(field));
+    assert.equal(err.message.includes(rawValue), false, "public error message must not echo raw input value");
+    return true;
+  });
+}
+
+void it("rejects machine slugs, Unicode snake_case, UUIDs, and prefixed/code IDs", () => {
   for (const [value, idPrefix] of REJECTED_SLUGS) {
     assert.equal(isTechnicalSlugTitle(value, idPrefix), true, `expected slug rejection for "${value}"`);
   }
@@ -103,16 +119,21 @@ void it("validates human-facing text title schemas and exempts technical schemas
   }
 });
 
-void it("throws a helpful fail-fast error message for invalid human titles", () => {
+void it("throws a safe PublicOperationError without echoing the raw value", async () => {
   const schema = {
     kind: "doc.statement",
     titleField: "name",
     idPrefix: "statement-",
     fields: { name: { type: "text" } },
   } as const;
-  assert.throws(() => {
-    assertHumanTitle(schema, "fr-001-autostart-service-evidence");
-  }, /human-readable title/i);
+  const bad = "fr-001-autostart-service-evidence";
+  await assertSlugValidationError(
+    Promise.resolve().then(() => {
+      assertHumanTitle(schema, bad);
+    }),
+    "name",
+    bad,
+  );
 });
 
 const opts = {
@@ -136,7 +157,15 @@ const statementBase = {
   freshness: "fresh",
 };
 
-const TEST_TOKENS = [entityStatement, entityDocument, entityFile, entitySymbol] as const;
+const TEST_TOKENS = [
+  entityStatement,
+  entityDocument,
+  entityTask,
+  entityAdr,
+  entityDiagram,
+  entityFile,
+  entitySymbol,
+] as const;
 const TEST_PERMISSIONS = TEST_TOKENS.flatMap((t) => {
   const prefix = t.name.slice(7);
   return [`${prefix}.read`, `${prefix}.write`];
@@ -149,6 +178,9 @@ async function bootTestKernel() {
   const entities = [
     createEntityStatement(opts),
     createEntityDocument(opts),
+    createEntityTask(opts),
+    createEntityAdr(opts),
+    createEntityDiagram(opts),
     createEntityFile(opts),
     createEntitySymbol(opts),
   ];
@@ -181,14 +213,21 @@ async function bootTestKernel() {
 }
 
 type Created = { value: { entity: { id: string; version: number; title?: string; name?: string } } };
-
 type Invoke = (name: string, input: unknown) => Promise<unknown>;
 
-async function assertHumanEntities(invoke: Invoke) {
-  for (const bad of ["fr-001-autostart-service-evidence", "autostart_service", "statement-b3f8c2a1", "FR-001"]) {
-    await assert.rejects(
+async function assertDeclarativeEntities(invoke: Invoke) {
+  const badNames = [
+    "fr-001-autostart-service-evidence",
+    "autostart_service",
+    "сервис_автозапуска",
+    "statement-b3f8c2a1",
+    "FR-001",
+  ];
+  for (const bad of badNames) {
+    await assertSlugValidationError(
       invoke("statement.upsert", { ...statementBase, name: bad, requestId: `bad:${bad}` }),
-      /human-readable title|operation failed/i,
+      "name",
+      bad,
     );
   }
   const stmt = (await invoke("statement.upsert", {
@@ -204,15 +243,45 @@ async function assertHumanEntities(invoke: Invoke) {
     content: "Описание запуска",
     requestId: "good:doc",
   })) as Created;
-  assert.equal(doc.value.entity.title, "Руководство по автозапуску");
-  await assert.rejects(
+  await assertSlugValidationError(
     invoke("document.update", {
       id: doc.value.entity.id,
       expectedVersion: doc.value.entity.version,
       patch: { title: "fr-001-autostart-service-evidence" },
       requestId: "bad:doc-update",
     }),
-    /human-readable title|operation failed/i,
+    "title",
+    "fr-001-autostart-service-evidence",
+  );
+}
+
+async function assertCustomEntity(
+  invoke: Invoke,
+  prefix: string,
+  createExtra: Readonly<Record<string, unknown>>,
+  badCreate: string,
+  badUpdate: string,
+) {
+  await assertSlugValidationError(
+    invoke(`${prefix}.create`, { ...createExtra, title: badCreate, requestId: `${prefix}:bad-create` }),
+    "title",
+    badCreate,
+  );
+  const created = (await invoke(`${prefix}.create`, {
+    ...createExtra,
+    title: "Человеческий заголовок",
+    requestId: `${prefix}:good-create`,
+  })) as Created;
+  assert.equal(created.value.entity.title, "Человеческий заголовок");
+  await assertSlugValidationError(
+    invoke(`${prefix}.update`, {
+      id: created.value.entity.id,
+      expectedVersion: created.value.entity.version,
+      patch: { title: badUpdate },
+      requestId: `${prefix}:bad-update`,
+    }),
+    "title",
+    badUpdate,
   );
 }
 
@@ -230,11 +299,14 @@ async function assertCodeEntities(invoke: Invoke) {
   });
 }
 
-void it("rejects slug titles on write/update while allowing human titles and code.* names", async () => {
+void it("rejects slug titles with a safe validation error across declarative and custom entities", async () => {
   const kernel = await bootTestKernel();
   try {
     const invoke: Invoke = (name, input) => kernel.use(operations, (o) => o.invoke(name, input));
-    await assertHumanEntities(invoke);
+    await assertDeclarativeEntities(invoke);
+    await assertCustomEntity(invoke, "task", {}, "FR-001", "autostart_service");
+    await assertCustomEntity(invoke, "adr", { context: "Ctx", decision: "Dec" }, "ADR-0003", "сервис_автозапуска");
+    await assertCustomEntity(invoke, "diagram", { format: "mermaid", content: "graph TD;A-->B" }, "diag-10", "a_b");
     await assertCodeEntities(invoke);
   } finally {
     await kernel.stop();
