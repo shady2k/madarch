@@ -78,7 +78,8 @@ function validateLink(r: RelationRule, sn: Snapshot, { relationType, fromId, toI
     checkEndpointValues(r.relations.endpointValues, relationType, fromNode, toNode);
   }
 }
-const parseNote = (v: unknown): string | undefined => {
+const parseNote = (fields: RecordData): string | undefined => {
+  const v = fields["note"];
   if (v === undefined || typeof v === "string") return v;
   throw new Error("note must be a string");
 };
@@ -94,7 +95,8 @@ function checkMutable(r: RelationRule, relationType: string) {
   if (managedRelation(r.relations, relationType))
     throw new PublicOperationError("validation", `Required relation ${relationType} must be set through create/upsert`);
 }
-function parseOrder(order: unknown, ordered: boolean | undefined, active: boolean): number | undefined {
+function parseOrder(fields: RecordData, ordered: boolean | undefined, active: boolean): number | undefined {
+  const order = fields["order"];
   if (order === undefined) {
     if (ordered && active) throw new PublicOperationError("validation", "Relation order is required");
     return undefined;
@@ -107,8 +109,8 @@ async function relTarget(r: RelationRule, input: RecordData, active: boolean, ma
   const { fields, prov } = splitProvenance(input, "fields" in r ? (r as EntitySchema) : undefined);
   const relationType = string(fields["relationType"]);
   checkMutable(r, relationType);
-  const [fromId, toId, note] = [checkId(fields["fromId"]), checkId(fields["toId"]), parseNote(fields["note"])];
-  const order = parseOrder(fields["order"], r.relations.ordered?.includes(relationType), active);
+  const [fromId, toId, note] = [checkId(fields["fromId"]), checkId(fields["toId"]), parseNote(fields)];
+  const order = parseOrder(fields, r.relations.ordered?.includes(relationType), active);
   const id = await idFor(r.relations, relationType, fromId, toId, makeId);
   const hash = id === `${relationType}:${fromId}:${toId}` ? await hashId(relationType, fromId, toId) : undefined;
   return {
