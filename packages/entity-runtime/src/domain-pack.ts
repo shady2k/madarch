@@ -217,7 +217,7 @@ function validateSchemaStructure(raw: Record<string, unknown>, id: string): void
   }
 }
 
-const entityEntry = z.custom<object>(isObj);
+const packObject = z.custom<object>(isObj);
 const entityEntryFields = z.object({
   id: z.unknown().optional(),
   legacyId: z.unknown().optional(),
@@ -226,8 +226,8 @@ const entityEntryFields = z.object({
 const entityEntries = z.array(z.unknown()).min(1);
 const legacyEntityId = nonBlankText.optional();
 
-function parseEntityEntry(raw: Parameters<typeof entityEntry.safeParse>[0], index: number): DomainPackEntityDef {
-  const entry = entityEntry.safeParse(raw);
+function parseEntityEntry(raw: Parameters<typeof packObject.safeParse>[0], index: number): DomainPackEntityDef {
+  const entry = packObject.safeParse(raw);
   if (!entry.success) throw new Error(`Invalid domain pack entity at index ${String(index)}: expected object`);
   assertAllowedKeys(entry.data, ENTRY_KEYS, `entity[${String(index)}]`);
   const fields = entityEntryFields.parse(entry.data);
@@ -292,25 +292,39 @@ function computeDigest(payload: {
   return new Bun.CryptoHasher("sha256").update(canonical).digest("hex");
 }
 
-function validateSpecObject(raw: unknown, allowedKeys: ReadonlySet<string>): DomainPackSpec {
-  if (!isObj(raw)) throw new Error("Invalid domain pack: expected object");
-  assertAllowedKeys(raw, allowedKeys, "root");
-  if (raw["format"] !== DOMAIN_PACK_FORMAT) {
+const packRootFields = z.object({
+  format: z.unknown().optional(),
+  id: z.unknown().optional(),
+  version: z.unknown().optional(),
+  description: z.unknown().optional(),
+  requiresPacks: z.unknown().optional(),
+  entities: z.unknown().optional(),
+});
+const packDescription = z.string().optional();
+const artifactDigest = z.object({ digest: z.string().regex(DIGEST_RE) });
+
+function validateSpecObject(
+  raw: Parameters<typeof packObject.safeParse>[0],
+  allowedKeys: ReadonlySet<string>,
+): DomainPackSpec {
+  const root = packObject.safeParse(raw);
+  if (!root.success) throw new Error("Invalid domain pack: expected object");
+  assertAllowedKeys(root.data, allowedKeys, "root");
+  const fields = packRootFields.parse(root.data);
+  if (fields.format !== DOMAIN_PACK_FORMAT) {
     throw new Error(`Invalid domain pack format: expected "${DOMAIN_PACK_FORMAT}"`);
   }
-  const id = readPackId(raw["id"], "id");
-  const version = readVersion(raw["version"]);
-  const descriptionRaw = raw["description"];
-  if (descriptionRaw !== undefined && typeof descriptionRaw !== "string") {
-    throw new Error("Invalid domain pack description: expected string");
-  }
-  const requiresPacks = readRequiresPacks(raw["requiresPacks"]);
-  const entities = validateEntities(raw["entities"]);
+  const id = readPackId(fields.id, "id");
+  const version = readVersion(fields.version);
+  const description = packDescription.safeParse(fields.description);
+  if (!description.success) throw new Error("Invalid domain pack description: expected string");
+  const requiresPacks = readRequiresPacks(fields.requiresPacks);
+  const entities = validateEntities(fields.entities);
   return {
     format: DOMAIN_PACK_FORMAT,
     id,
     version,
-    ...(descriptionRaw !== undefined ? { description: descriptionRaw } : {}),
+    ...(description.data !== undefined ? { description: description.data } : {}),
     requiresPacks,
     entities,
   };
@@ -344,13 +358,15 @@ export function compileDomainPack(spec: DomainPackSpec): CompiledDomainPackArtif
   });
 }
 
-export function verifyDomainPackArtifact(artifact: unknown): CompiledDomainPackArtifact {
-  if (!isObj(artifact)) throw new Error("Invalid domain pack artifact: expected object");
-  const digestRaw = artifact["digest"];
-  if (typeof digestRaw !== "string" || !DIGEST_RE.test(digestRaw)) {
-    throw new Error("Invalid domain pack artifact: missing or malformed sha256 digest");
-  }
-  const normalized = validateSpecObject(artifact, ARTIFACT_KEYS);
+export function verifyDomainPackArtifact(
+  artifact: Parameters<typeof packObject.safeParse>[0],
+): CompiledDomainPackArtifact {
+  const root = packObject.safeParse(artifact);
+  if (!root.success) throw new Error("Invalid domain pack artifact: expected object");
+  const parsed = artifactDigest.safeParse(root.data);
+  if (!parsed.success) throw new Error("Invalid domain pack artifact: missing or malformed sha256 digest");
+  const { digest } = parsed.data;
+  const normalized = validateSpecObject(root.data, ARTIFACT_KEYS);
   const payload = {
     format: normalized.format,
     id: normalized.id,
@@ -360,14 +376,14 @@ export function verifyDomainPackArtifact(artifact: unknown): CompiledDomainPackA
     entities: normalized.entities,
   };
   const expected = computeDigest(payload);
-  if (digestRaw !== expected) {
+  if (digest !== expected) {
     throw new Error(
-      `Domain pack artifact "${normalized.id}" digest mismatch: expected ${expected}, received ${digestRaw}`,
+      `Domain pack artifact "${normalized.id}" digest mismatch: expected ${expected}, received ${digest}`,
     );
   }
   return Object.freeze({
     ...payload,
-    digest: digestRaw,
+    digest,
   });
 }
 

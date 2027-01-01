@@ -122,6 +122,20 @@ describe("declarative domain pack runtime", () => {
   });
 });
 
+it("preserves validation order for pack roots and artifacts", () => {
+  const yaml = fs.readFileSync(PILOT_YAML, "utf8");
+  const spec = parseDomainPackYaml(yaml);
+  const artifact = compileDomainPack(spec);
+  expect(() => parseDomainPackYaml(yaml, () => [])).toThrow("Invalid domain pack: expected object");
+  expect(() => parseDomainPackYaml(yaml, () => ({ format: false, extra: true }))).toThrow('unexpected key "extra"');
+  expect(() => parseDomainPackYaml(yaml, () => ({ ...spec, description: 42, requiresPacks: false }))).toThrow(
+    "Invalid domain pack description: expected string",
+  );
+  expect(() => verifyDomainPackArtifact([])).toThrow("Invalid domain pack artifact: expected object");
+  expect(() => verifyDomainPackArtifact({ extra: true })).toThrow("missing or malformed sha256 digest");
+  expect(() => verifyDomainPackArtifact({ ...artifact, format: false, extra: true })).toThrow('unexpected key "extra"');
+});
+
 it("normalizes dependency IDs and rejects missing or repeated entries", () => {
   const yaml = fs.readFileSync(PILOT_YAML, "utf8");
   const input = parseDomainPackYaml(yaml);
