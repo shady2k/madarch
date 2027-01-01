@@ -1,6 +1,7 @@
 import { t } from "./messages.ts";
 import { useState, type ReactElement } from "react";
 import type {
+  JsonObject,
   UiAlertProps,
   UiComponentContext,
   UiPageHeaderProps,
@@ -37,7 +38,7 @@ function useRunAction() {
 }
 
 function createdHandler(context: UiComponentContext, data: OnboardingData) {
-  return (workspace: Record<string, unknown>) => {
+  return (workspace: JsonObject) => {
     const template = typeof workspace.template === "string" ? workspace.template : undefined;
     if (hasTemplateSources(data, template)) goHash("#onboarding");
     context.reload?.();
@@ -49,7 +50,7 @@ type CreationProps = {
   readonly busy: boolean;
   readonly error: string | null;
   readonly runAction: (fn: () => Promise<void>) => void;
-  readonly created: (workspace: Record<string, unknown>) => void;
+  readonly created: (workspace: JsonObject) => void;
   readonly templates: readonly TemplateSummary[];
   readonly workspaces: readonly WorkspaceSummary[];
 };

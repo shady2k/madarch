@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactElement } from "react";
 import {
   hashHref,
-  record,
   showToast,
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiPageLoadingProps,
+  jsonObject,
+  type JsonValue,
 } from "@madarch/contract-ui";
 import { readOperationErrorCode } from "@madarch/contract-operations";
 import { ConnectForm, type ConnectSourceInput } from "./connect-form.tsx";
@@ -14,6 +15,8 @@ import { goHash } from "./hash.ts";
 import { t } from "./messages.ts";
 import { OnboardingCard } from "./shell.tsx";
 import { localized, useSourceTypes, type SourceTypeOption, type SourceTypesState } from "./source-types.ts";
+
+type Json = JsonValue | undefined;
 
 interface ConnectedSource {
   readonly id: string;
@@ -31,7 +34,7 @@ interface Connection {
   readonly connect: (input: ConnectSourceInput) => void;
 }
 
-const str = (value: unknown) => (typeof value === "string" ? value : "");
+const str = (value: Json) => (typeof value === "string" ? value : "");
 
 function connectedQueryId(): string | undefined {
   const query = location.hash.split("?")[1];
@@ -41,8 +44,8 @@ function connectedQueryId(): string | undefined {
 }
 
 function sourceOf(raw: unknown, submitted: ConnectSourceInput): ConnectedSource {
-  const reply = record(raw);
-  const value = reply?.outcome === "committed" ? record(reply.value) : undefined;
+  const reply = jsonObject(raw as Json);
+  const value = reply?.outcome === "committed" ? jsonObject(reply.value) : undefined;
   const id = str(value?.id);
   if (!id) throw new Error("Connect failed");
   return {
@@ -58,7 +61,7 @@ function resolveTypeLabel(types: readonly SourceTypeOption[] | undefined, typeId
   return matched ? localized(matched.displayNames) || matched.id : typeId;
 }
 
-function firstText(...values: readonly unknown[]): string {
+function firstText(...values: readonly Json[]): string {
   for (const value of values) {
     const text = str(value);
     if (text) return text;
@@ -71,9 +74,9 @@ function findConnectedSource(
   id: string,
   types: readonly SourceTypeOption[] | undefined,
 ): ConnectedSource | undefined {
-  const items = record(raw)?.items;
+  const items = jsonObject(raw as Json)?.items;
   if (!Array.isArray(items)) return undefined;
-  const match = items.map(record).find((item) => item && str(item.id) === id);
+  const match = items.map(jsonObject).find((item) => item && str(item.id) === id);
   if (!match) return undefined;
   const typeId = firstText(match.connectorId, match.type);
   return {
