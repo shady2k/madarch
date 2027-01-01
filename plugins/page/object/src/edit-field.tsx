@@ -15,7 +15,10 @@ function choiceOptions(
   binding: UiObjectBinding,
 ): readonly { readonly value: string; readonly label: string }[] | undefined {
   if (field.kind === "enum" && field.values?.length) {
-    return field.values.map((v) => ({ value: v, label: declaredValueLabel(binding.owner, binding.collection.locales, v) }));
+    return field.values.map((v) => ({
+      value: v,
+      label: declaredValueLabel(binding.owner, binding.collection.locales, v),
+    }));
   }
   if (field.kind === "boolean") {
     return [

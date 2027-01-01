@@ -43,7 +43,14 @@ function EditDialogBody({
   return (
     <div className="flex flex-col gap-4">
       {actions.canEditObject ? (
-        <ObjectEditForm context={context} loaded={loaded} onCancel={onCloseEdit} onSaved={finish} plain />
+        <ObjectEditForm
+          context={context}
+          loaded={loaded}
+          onCancel={onCloseEdit}
+          onSaved={finish}
+          onNewIntent={onChanged}
+          plain
+        />
       ) : null}
       {actions.canWriteTranslation ? (
         <>
@@ -156,7 +163,13 @@ export function ObjectEditPanel({
   return (
     <div className="flex flex-col gap-3">
       {actions.canEditObject ? (
-        <ObjectEditForm context={context} loaded={loaded} onCancel={onCloseEdit} onSaved={finish} />
+        <ObjectEditForm
+          context={context}
+          loaded={loaded}
+          onCancel={onCloseEdit}
+          onSaved={finish}
+          onNewIntent={onChanged}
+        />
       ) : null}
       {actions.canWriteTranslation ? <TranslationEditForm context={context} loaded={loaded} onSaved={finish} /> : null}
     </div>

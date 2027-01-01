@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
   createRequestId,
   invokeFormWrite,
@@ -68,14 +68,44 @@ function nextPendingEnvelope(
   return createEditEnvelope(loaded, patch);
 }
 
-function usePendingEnvelope() {
-  const pendingRef = useRef<PendingEditEnvelope | null>(null);
-  const [pending, setPending] = useState<PendingEditEnvelope | null>(null);
-  const set = (next: PendingEditEnvelope | null) => {
+interface StoredUnknownEdit {
+  readonly envelope: PendingEditEnvelope;
+  readonly draft: Readonly<Record<string, string>>;
+}
+
+const pendingUnknownStore = new Map<string, StoredUnknownEdit>();
+
+function editStoreKey(loaded: LoadedObjectModel): string {
+  return `${loaded.prefix}:${loaded.model.ref.id}`;
+}
+
+function editFailureMessage(outcome: string): string {
+  return outcome === "rolled_back" ? t("update-conflict") : t("update-failed");
+}
+
+function usePendingEnvelope(loaded: LoadedObjectModel, schema: ParsedEditSchema) {
+  const storeKey = editStoreKey(loaded);
+  const stored = pendingUnknownStore.get(storeKey);
+  const originalRef = useRef(loaded.rawEntity);
+  const pendingRef = useRef<PendingEditEnvelope | null>(stored?.envelope ?? null);
+  const [draft, setDraft] = useState<Record<string, string>>(() =>
+    stored ? { ...stored.draft } : buildInitialDraft(schema, originalRef.current),
+  );
+  const [pending, setPending] = useState<PendingEditEnvelope | null>(stored?.envelope ?? null);
+  const [unknown, setUnknown] = useState(Boolean(stored));
+  const set = (next: PendingEditEnvelope | null, isUnknown = false, nextDraft?: Readonly<Record<string, string>>) => {
     pendingRef.current = next;
     setPending(next);
+    setUnknown(isUnknown);
+    if (next && isUnknown) pendingUnknownStore.set(storeKey, { envelope: next, draft: { ...(nextDraft ?? draft) } });
+    else pendingUnknownStore.delete(storeKey);
   };
-  return { ref: pendingRef, value: pending, set };
+  useEffect(() => {
+    if (pendingRef.current || loaded.rawEntity === originalRef.current) return;
+    originalRef.current = loaded.rawEntity;
+    setDraft(buildInitialDraft(schema, loaded.rawEntity));
+  }, [loaded.rawEntity, loaded.model.revision]);
+  return { originalRef, ref: pendingRef, value: pending, unknown, draft, setDraft, set };
 }
 
 function useEditState(
@@ -83,37 +113,38 @@ function useEditState(
   loaded: LoadedObjectModel,
   schema: ParsedEditSchema,
   onSaved: () => void,
+  onNewIntent?: () => void,
 ) {
-  const original = useRef(loaded.rawEntity).current;
   const busyRef = useRef(false);
-  const pending = usePendingEnvelope();
-  const [draft, setDraft] = useState(() => buildInitialDraft(schema, original));
+  const p = usePendingEnvelope(loaded, schema);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const resetPending = () => {
     if (busyRef.current) return;
-    pending.set(null);
+    p.set(null, false);
     setError(null);
+    onNewIntent?.();
   };
   const submit = async () => {
     if (busyRef.current) return;
-    const envelope = pending.ref.current ?? nextPendingEnvelope(loaded, schema, original, draft);
+    const envelope = p.ref.current ?? nextPendingEnvelope(loaded, schema, p.originalRef.current, p.draft);
     if (!envelope) {
       setError(t("no-changes"));
       return;
     }
-    pending.set(envelope);
+    p.set(envelope, p.unknown, p.draft);
     busyRef.current = true;
     setBusy(true);
     setError(null);
     const outcome = await sendEditEnvelope(ctx, envelope);
     busyRef.current = false;
     setBusy(false);
-    if (outcome !== "unknown") pending.set(null);
+    if (outcome === "unknown") p.set(envelope, true, p.draft);
+    else p.set(null, false);
     if (outcome === "committed") onSaved();
-    else if (outcome !== "unknown") setError(t("update-conflict"));
+    else if (outcome !== "unknown") setError(editFailureMessage(outcome));
   };
-  return { draft, setDraft, busy, pending: pending.value, error, submit, resetPending };
+  return { draft: p.draft, setDraft: p.setDraft, busy, unknown: p.unknown, error, submit, resetPending };
 }
 
 interface EditFieldsProps {
@@ -192,18 +223,18 @@ function EditFormInner(p: {
   readonly loaded: LoadedObjectModel;
   readonly onCancel: () => void;
   readonly onSaved: () => void;
+  readonly onNewIntent?: (() => void) | undefined;
 }): ReactElement {
   const schema = parseEditSchema(p.loaded.rawSchema, p.loaded.binding.collection.fields);
   const editable = schema.fields.filter((f) => !f.immutable);
-  const s = useEditState(p.context, p.loaded, schema, p.onSaved);
+  const s = useEditState(p.context, p.loaded, schema, p.onSaved, p.onNewIntent);
   const [Form, Alert] = [p.context.component<UiFormProps>("ui.form"), p.context.component<UiAlertProps>("ui.alert")];
-  const hasUnknown = s.pending !== null;
   const onField = (name: string, next: string) => {
-    if (!s.busy && !s.pending) s.setDraft((prev) => ({ ...prev, [name]: next }));
+    if (!s.busy && !s.unknown) s.setDraft((prev) => ({ ...prev, [name]: next }));
   };
   return (
     <div className="flex flex-col gap-3">
-      {hasUnknown ? <Alert variant="warning">{t("update-unknown")}</Alert> : null}
+      {s.unknown ? <Alert variant="warning">{t("update-unknown")}</Alert> : null}
       {s.error ? <Alert variant="problem">{s.error}</Alert> : null}
       <Form
         onSubmit={(e) => {
@@ -217,8 +248,8 @@ function EditFormInner(p: {
           fields={editable}
           draft={s.draft}
           busy={s.busy}
-          locked={hasUnknown}
-          {...(hasUnknown ? { submitLabel: t("retry-save"), onNewIntent: s.resetPending } : {})}
+          locked={s.unknown}
+          {...(s.unknown ? { submitLabel: t("retry-save"), onNewIntent: s.resetPending } : {})}
           onField={onField}
           onCancel={p.onCancel}
         />
@@ -232,9 +263,18 @@ export function ObjectEditForm(p: {
   readonly loaded: LoadedObjectModel;
   readonly onCancel: () => void;
   readonly onSaved: () => void;
+  readonly onNewIntent?: () => void;
   readonly plain?: boolean;
 }): ReactElement {
-  const inner = <EditFormInner context={p.context} loaded={p.loaded} onCancel={p.onCancel} onSaved={p.onSaved} />;
+  const inner = (
+    <EditFormInner
+      context={p.context}
+      loaded={p.loaded}
+      onCancel={p.onCancel}
+      onSaved={p.onSaved}
+      onNewIntent={p.onNewIntent}
+    />
+  );
   if (p.plain) return inner;
   const Card = p.context.component("ui.card");
   return <Card title={t("edit-object")} content={inner} />;

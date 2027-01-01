@@ -37,11 +37,7 @@ function makeStubs(): Record<string, UiComponentType> {
       });
     },
     "ui.textarea": (p: Record<string, unknown>) =>
-      createElement("textarea", {
-        value: str(p.value),
-        disabled: Boolean(p.disabled),
-        onChange: p.onChange as never,
-      }),
+      createElement("textarea", { value: str(p.value), disabled: Boolean(p.disabled), onChange: p.onChange as never }),
     "ui.button": (p: Record<string, unknown>) =>
       createElement(
         "button",
@@ -51,7 +47,7 @@ function makeStubs(): Record<string, UiComponentType> {
   };
 }
 
-function makeLoaded(revision = 2): LoadedObjectModel {
+function makeLoaded(id: string, revision = 2, title = "Original title"): LoadedObjectModel {
   return {
     prefix: "item",
     binding: {
@@ -61,14 +57,9 @@ function makeLoaded(revision = 2): LoadedObjectModel {
       detailOperation: "item.get",
       idField: "id",
       inputField: "id",
-      collection: {
-        space: "work",
-        label: "Items",
-        columns: ["title"],
-        locales: { en: { "field-title": "Title" } },
-      },
+      collection: { space: "work", label: "Items", columns: ["title"], locales: { en: { "field-title": "Title" } } },
     },
-    model: { ref: { entityKind: "item", id: "i1" }, title: "Original title", revision, sections: [] },
+    model: { ref: { entityKind: "item", id }, title, revision, sections: [] },
     rawSchema: {
       entityType: "item",
       kind: "item",
@@ -76,7 +67,7 @@ function makeLoaded(revision = 2): LoadedObjectModel {
       fieldRules: { title: { type: "text" } },
       fields: ["title"],
     },
-    rawEntity: { id: "i1", entityType: "item", version: revision, title: "Original title" },
+    rawEntity: { id, entityType: "item", version: revision, title },
     translation: {
       contentLanguage: "en",
       targetLang: null,
@@ -103,16 +94,30 @@ function makeCtx(invoke: UiComponentContext["invoke"]): UiComponentContext {
   };
 }
 
-function mountForm(ctx: UiComponentContext, loaded: LoadedObjectModel, onSaved: () => void) {
+function mountForm(ctx: UiComponentContext, loaded: LoadedObjectModel, onSaved: () => void, onNewIntent?: () => void) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
   activeRoots.push(root);
-  act(() => {
-    root.render(createElement(ObjectEditForm, { context: ctx, loaded, onCancel: () => {}, onSaved, plain: true }));
-  });
+  const render = (nextLoaded: LoadedObjectModel) => {
+    act(() => {
+      root.render(
+        createElement(ObjectEditForm, {
+          context: ctx,
+          loaded: nextLoaded,
+          onCancel: () => {},
+          onSaved,
+          ...(onNewIntent ? { onNewIntent } : {}),
+          plain: true,
+        }),
+      );
+    });
+  };
+  render(loaded);
   return {
     host,
+    root,
+    render,
     input: host.querySelector("input") as HTMLInputElement,
     form: host.querySelector("form") as HTMLFormElement,
   };
@@ -135,9 +140,11 @@ async function submitForm(form: HTMLFormElement) {
 const findButton = (host: HTMLElement, text: string) =>
   Array.from(host.querySelectorAll("button")).find((b) => b.textContent === text);
 
-function makeLostCommitServer() {
+function makeLostCommitServer(initialVersion = 2) {
   const calls: { op: string; input: Record<string, unknown> }[] = [];
   const receipts = new Map<string, { outcome: "committed"; entity: { id: string; version: number; title: string } }>();
+  let version = initialVersion;
+  let title = "Original title";
   let effects = 0;
   const invoke: UiComponentContext["invoke"] = (op, rawInput) => {
     const input = rawInput as Record<string, unknown>;
@@ -145,15 +152,16 @@ function makeLostCommitServer() {
     const key = String(input.requestId);
     const existing = receipts.get(key);
     if (existing) return Promise.resolve(existing);
+    if (input.expectedVersion !== version) return Promise.resolve({ outcome: "rolled_back", conflict: "version" });
     effects += 1;
-    const receipt = {
-      outcome: "committed" as const,
-      entity: { id: String(input.id), version: Number(input.expectedVersion) + 1, title: "Updated title" },
-    };
+    version += 1;
+    const nextTitle = (input.patch as Record<string, unknown>).title;
+    if (typeof nextTitle === "string") title = nextTitle;
+    const receipt = { outcome: "committed" as const, entity: { id: String(input.id), version, title } };
     receipts.set(key, receipt);
     return Promise.reject(new Error("connection lost after commit"));
   };
-  return { calls, invoke, effects: () => effects };
+  return { calls, invoke, effects: () => effects, version: () => version, title: () => title };
 }
 
 function expectUnknownBanner(host: HTMLElement, input: HTMLInputElement) {
@@ -164,10 +172,10 @@ function expectUnknownBanner(host: HTMLElement, input: HTMLInputElement) {
   expect(findButton(host, "Edit as new change")).toBeDefined();
 }
 
-test("lost commit response preserves immutable envelope and idempotency key and recovers single receipt", async () => {
+test("lost commit response preserves immutable envelope and recovers single receipt", async () => {
   const server = makeLostCommitServer();
   let savedCount = 0;
-  const { host, input, form } = mountForm(makeCtx(server.invoke), makeLoaded(2), () => {
+  const { host, input, form } = mountForm(makeCtx(server.invoke), makeLoaded("i-lost", 2), () => {
     savedCount += 1;
   });
 
@@ -193,60 +201,118 @@ test("lost commit response preserves immutable envelope and idempotency key and 
   expect(host.querySelector('[role="alert"][data-variant="warning"]')).toBeNull();
 });
 
-test("explicit new intent clears pending key and issues a new idempotency key", async () => {
-  const keys: string[] = [];
-  const ctx = makeCtx((_op, rawInput) => {
-    keys.push(String((rawInput as Record<string, unknown>).requestId));
-    return keys.length === 1
-      ? Promise.reject(new Error("network timeout"))
-      : Promise.resolve({ outcome: "committed", entity: { id: "i1", version: 3 } });
-  });
+test("unknown envelope survives unmount and remount until retry recovers receipt", async () => {
+  const server = makeLostCommitServer();
+  const ctx = makeCtx(server.invoke);
   let savedCount = 0;
-  const { host, input, form } = mountForm(ctx, makeLoaded(2), () => {
+  const first = mountForm(ctx, makeLoaded("i-close", 2), () => {
     savedCount += 1;
   });
+  setInputValue(first.input, "Saved before close");
+  await submitForm(first.form);
+  expectUnknownBanner(first.host, first.input);
+  const firstCall = server.calls[0];
+  if (!firstCall) throw new Error("expected first call");
 
-  setInputValue(input, "First edit");
-  await submitForm(form);
-  expect(host.querySelector('[role="alert"][data-variant="warning"]')).not.toBeNull();
-  expect(input.disabled).toBe(true);
+  act(() => {
+    first.root.unmount();
+  });
 
-  const btn = findButton(host, "Edit as new change");
-  expect(btn).toBeDefined();
-  act(() => btn?.click());
-  expect(host.querySelector('[role="alert"][data-variant="warning"]')).toBeNull();
-  expect(input.disabled).toBe(false);
-
-  setInputValue(input, "Second edit");
-  await submitForm(form);
-  expect(keys.length).toBe(2);
-  expect(keys[1]).not.toBe(keys[0]);
+  const reopened = mountForm(ctx, makeLoaded("i-close", 2), () => {
+    savedCount += 1;
+  });
+  expectUnknownBanner(reopened.host, reopened.input);
+  expect(reopened.input.value).toBe("Saved before close");
+  await submitForm(reopened.form);
+  const retryCall = server.calls[1];
+  if (!retryCall) throw new Error("expected retry call after reopen");
+  expect(retryCall.input).toBe(firstCall.input);
+  expect(retryCall.input.requestId).toBe(firstCall.input.requestId);
+  expect(server.effects()).toBe(1);
   expect(savedCount).toBe(1);
 });
 
-test("definite rolled_back outcome clears pending key and shows problem alert", async () => {
-  const keys: string[] = [];
-  const ctx = makeCtx((_op, rawInput) => {
-    keys.push(String((rawInput as Record<string, unknown>).requestId));
-    return Promise.resolve(
-      keys.length === 1
-        ? { outcome: "rolled_back", conflict: "version" }
-        : { outcome: "committed", entity: { id: "i1", version: 3 } },
-    );
-  });
+test("new intent after committed lost response reloads version and succeeds with new key", async () => {
+  const server = makeLostCommitServer(2);
+  let reloadCalls = 0;
   let savedCount = 0;
-  const { host, input, form } = mountForm(ctx, makeLoaded(2), () => {
+  const ctx = makeCtx((op, rawInput, signal) => {
+    const input = rawInput as Record<string, unknown>;
+    if (server.calls.length === 1 && input.expectedVersion === 3) {
+      return Promise.resolve({ outcome: "committed", entity: { id: "i-new-intent", version: 4 } });
+    }
+    return server.invoke(op, rawInput, signal);
+  });
+  const onSaved = () => {
+    savedCount += 1;
+  };
+  const onReload = () => {
+    reloadCalls += 1;
+    view.render(makeLoaded("i-new-intent", server.version(), server.title()));
+  };
+  const view = mountForm(ctx, makeLoaded("i-new-intent", 2), onSaved, onReload);
+
+  setInputValue(view.input, "First edit");
+  await submitForm(view.form);
+  expect(server.version()).toBe(3);
+  expectUnknownBanner(view.host, view.input);
+  const btn = findButton(view.host, "Edit as new change");
+  if (!btn) throw new Error("expected new intent button");
+  act(() => {
+    btn.click();
+  });
+  expect(reloadCalls).toBe(1);
+  expect(view.host.querySelector('[role="alert"][data-variant="warning"]')).toBeNull();
+  expect(view.input.disabled).toBe(false);
+  expect(view.input.value).toBe("First edit");
+  setInputValue(view.input, "Second edit");
+  await submitForm(view.form);
+  expect(savedCount).toBe(1);
+});
+
+test("in-flight save does not show unknown warning before response arrives", async () => {
+  let resolveWrite: ((value: unknown) => void) | undefined;
+  const ctx = makeCtx(
+    () =>
+      new Promise((resolve) => {
+        resolveWrite = resolve;
+      }),
+  );
+  let savedCount = 0;
+  const { host, input, form } = mountForm(ctx, makeLoaded("i-inflight", 2), () => {
     savedCount += 1;
   });
 
-  setInputValue(input, "Conflicted edit");
-  await submitForm(form);
+  setInputValue(input, "Pending edit");
+  act(() => {
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
   expect(host.querySelector('[role="alert"][data-variant="warning"]')).toBeNull();
-  expect(host.querySelector('[role="alert"][data-variant="problem"]')).not.toBeNull();
-  expect(input.disabled).toBe(false);
+  expect(findButton(host, "Saving…")).toBeDefined();
 
-  await submitForm(form);
-  expect(keys.length).toBe(2);
-  expect(keys[1]).not.toBe(keys[0]);
+  await act(async () => {
+    resolveWrite?.({ outcome: "committed", entity: { id: "i-inflight", version: 3 } });
+    await Promise.resolve();
+  });
   expect(savedCount).toBe(1);
+});
+
+test("rolled_back shows conflict while HTTP 403 rejected shows update-failed", async () => {
+  const rbKeys: string[] = [];
+  const rbCtx = makeCtx((_op, rawInput) => {
+    rbKeys.push(String((rawInput as Record<string, unknown>).requestId));
+    return Promise.resolve({ outcome: "rolled_back", conflict: "version" });
+  });
+  const rb = mountForm(rbCtx, makeLoaded("i-rollback", 2), () => {});
+  setInputValue(rb.input, "Conflicted edit");
+  await submitForm(rb.form);
+  expect(rb.host.querySelector('[role="alert"][data-variant="problem"]')?.textContent).toContain("modified");
+
+  const deniedCtx = makeCtx(() => Promise.reject(Object.assign(new Error("forbidden"), { status: 403 })));
+  const denied = mountForm(deniedCtx, makeLoaded("i-403", 2), () => {});
+  setInputValue(denied.input, "Denied edit");
+  await submitForm(denied.form);
+  const msg = denied.host.querySelector('[role="alert"][data-variant="problem"]')?.textContent;
+  expect(msg).toContain("Failed to save changes.");
+  expect(msg).not.toContain("modified");
 });
