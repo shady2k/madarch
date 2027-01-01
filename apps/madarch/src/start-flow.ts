@@ -9,9 +9,15 @@ import { createMarketplace, marketplaceOperations } from "@madarch/plugin-market
 import { createMarketplaceStorage } from "@madarch/plugin-marketplace-storage";
 import { createNetwork } from "@madarch/plugin-network";
 import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
-import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
-import { createWorkspaceStorage } from "@madarch/plugin-workspace-storage";
+import { presetViews } from "./entities.ts";
+import {
+  createPostgresWorkspaceStorage,
+  createWorkspaceStorage,
+  type PostgresWorkspaceStorageOptions,
+} from "@madarch/plugin-workspace-storage";
+import { storageGrant } from "@madarch/plugin-postgres";
 import type { Host } from "./host.ts";
+import { cachedEnabledPlugins } from "./plugin-enabled-cache.ts";
 
 type BuiltinCatalog = NonNullable<Parameters<typeof createMarketplace>[0]["builtin"]>;
 
@@ -71,10 +77,10 @@ function resolveStateDir(env: NodeJS.ProcessEnv): string {
   return custom || path.join(os.homedir(), ".madarch");
 }
 
-function startGrants() {
+function startGrants(postgres = false) {
   return {
     network: { read: [], provide: [network] },
-    "workspace-storage": { read: [], provide: [workspaceState] },
+    "workspace-storage": { read: postgres ? [storageGrant] : [], provide: [workspaceState] },
     "marketplace-storage": { read: [], provide: [marketplaceFiles] },
     workspace: { read: [marketplaceCatalog, workspaceState], provide: [workspaceOperations] },
     marketplace: {
@@ -95,10 +101,41 @@ function workspaceActivation(host: Host, initializeWorkspace?: () => Promise<voi
 type StartOptions = {
   builtinCatalog?: BuiltinCatalog | undefined;
   initializeWorkspace?: (() => Promise<void>) | undefined;
+  onBeforeDeleteWorkspace?: PostgresWorkspaceStorageOptions["onBeforeDelete"] | undefined;
+  onDeleteWorkspace?: ((workspaceId: string, signal: AbortSignal) => void | Promise<void>) | undefined;
   policy?: Parameters<typeof createWorkspace>[0]["policy"];
+  postgres?: boolean | undefined;
 };
-const navigationDefaults = (template: string | undefined) =>
-  template === PRODUCT_MANAGEMENT_PRESET.id ? PRODUCT_MANAGEMENT_PRESET.views.navigation : undefined;
+const navigationDefaults = (template: string | undefined) => presetViews(template)?.navigation;
+
+const createWorkspaceBackend = (
+  postgres?: boolean,
+  onBeforeDelete?: PostgresWorkspaceStorageOptions["onBeforeDelete"],
+) =>
+  postgres ? createPostgresWorkspaceStorage(onBeforeDelete ? { onBeforeDelete } : undefined) : createWorkspaceStorage();
+
+function buildWorkspace(host: Host, stateDir: string, available: ReadonlySet<string>, options: StartOptions) {
+  const { initializeWorkspace, onDeleteWorkspace, policy } = options;
+  const workspace = createWorkspace({
+    stateFile: path.join(stateDir, "workspaces.json"),
+    available,
+    ...(policy ? { policy } : {}),
+    onActiveChange: workspaceActivation(host, async () => {
+      // Same-workspace activation broadcasts the access change after seeding.
+      // Refresh plugin discovery now without revoking the in-flight update.
+      pluginCache.invalidate();
+      await initializeWorkspace?.();
+    }),
+    onActiveClear: () => {
+      pluginCache.invalidate();
+      host.setWorkspace("");
+    },
+    ...(onDeleteWorkspace ? { onDelete: onDeleteWorkspace } : {}),
+    navigationDefaults,
+  });
+  const pluginCache = cachedEnabledPlugins(workspace.enabledPlugins, (listener) => host.subscribe(listener));
+  return { workspace, enabledPlugins: pluginCache.enabled };
+}
 
 export function buildStartWiring(
   host: Host,
@@ -106,37 +143,35 @@ export function buildStartWiring(
   available: ReadonlySet<string>,
   options?: StartOptions,
 ) {
-  const { builtinCatalog, initializeWorkspace, policy } = options ?? {};
+  const { builtinCatalog, initializeWorkspace, onBeforeDeleteWorkspace, onDeleteWorkspace, policy, postgres } =
+    options ?? {};
   const stateDir = resolveStateDir(env);
-  const [workspaceStorage, marketplaceStorage] = [createWorkspaceStorage(), createMarketplaceStorage()];
+  const [workspaceStorage, marketplaceStorage] = [
+    createWorkspaceBackend(postgres, onBeforeDeleteWorkspace),
+    createMarketplaceStorage(),
+  ];
   const marketplace = createMarketplace({
     pluginsRoot: path.resolve(import.meta.dirname, "../../../plugins"),
     ...(builtinCatalog ? { builtin: builtinCatalog } : {}),
     sourcesFile: path.join(stateDir, "marketplace-sources.json"),
   });
-  const workspace = createWorkspace({
-    stateFile: path.join(stateDir, "workspaces.json"),
-    available,
-    ...(policy ? { policy } : {}),
-    onActiveChange: workspaceActivation(host, initializeWorkspace),
-    navigationDefaults,
-  });
+  const workspaceWiring = buildWorkspace(host, stateDir, available, { initializeWorkspace, onDeleteWorkspace, policy });
   const providers = [
     { token: workspaceOperations, owner: "workspace", prefix: "workspace" },
     { token: marketplaceOperations, owner: "marketplace", prefix: "marketplace" },
   ];
   return {
-    workspace,
+    ...workspaceWiring,
     stateDir,
     plugins: [
       createNetwork(),
       workspaceStorage.plugin,
       marketplaceStorage.plugin,
-      workspace.plugin,
+      workspaceWiring.workspace.plugin,
       marketplace.plugin,
     ],
     providers,
-    grants: startGrants(),
+    grants: startGrants(Boolean(postgres)),
     opReads: [workspaceOperations, marketplaceOperations],
   };
 }

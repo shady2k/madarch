@@ -1,0 +1,62 @@
+{
+  "screenId": "onboarding-connected",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "connected",
+      "route": "/#onboarding?connected={source}",
+      "frameIds": ["tzKhr1xwR7", "uB3MkQRKuG"],
+      "ready": ".ui-onboarding-summary"
+    }
+  ],
+  "frames": [
+    {
+      "frameId": "tzKhr1xwR7",
+      "revision": "2026-12-24T16:35:29.944Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "preview": "connected"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "uB3MkQRKuG",
+      "revision": "2026-12-24T16:35:29.984Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "preview": "connected"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

@@ -49,9 +49,18 @@ export async function readSource(ctx: UiComponentContext, id: string) {
   const type = id.slice(0, id.lastIndexOf("-"));
   const operation = ctx.operations.find((entry) => entry.collection?.detail?.operation === `${type}.get`);
   const detail = operation?.collection?.detail;
-  if (!operation || !detail || !ctx.operations.some((entry) => entry.name === detail.operation)) return null;
-  const title = await sourceTitle(ctx, id, detail);
+  if (!operation || !detail) return null;
+  const title = operation.entityType
+    ? await graphSourceTitle(ctx, id, operation.entityType)
+    : ctx.operations.some((entry) => entry.name === detail.operation)
+      ? await sourceTitle(ctx, id, detail)
+      : null;
   return title ? { operation: operation.name, title } : null;
+}
+
+async function graphSourceTitle(ctx: UiComponentContext, id: string, type: string) {
+  const shown = record(await ctx.invoke("graph.show", { id }, ctx.signal).catch(() => null));
+  return shown?.status === "found" && shown.id === id && shown.type === type ? (str(shown.title) ?? id) : null;
 }
 
 type Detail = NonNullable<NonNullable<UiComponentContext["operations"][number]["collection"]>["detail"]>;

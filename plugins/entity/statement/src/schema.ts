@@ -4,19 +4,25 @@ const nullable = { ...text, nullable: true } as const;
 const choices = <const T extends readonly string[]>(...values: T) => ({ type: "value-set-value", values }) as const;
 export const availability = choices("available", "changed", "unavailable", "missing");
 export const schema = {
+  dag: "root",
   prefix: "statement",
+  sources: ["w3c.prov-o.2013"],
   catalogId: "local.statement",
   kind: "doc.statement",
   title: t("title"),
   menu: t("menu"),
   locales,
-  idPrefix: "statement-",
   summaryField: "text",
   titleField: "name",
   fields: {
     page: text,
     name: text,
     section: nullable,
+    fragmentField: nullable,
+    fragmentStepId: nullable,
+    fragmentId: nullable,
+    fragmentDigest: nullable,
+    fragmentRefs: nullable,
     order: { type: "integer" },
     text,
     language: text,
@@ -33,6 +39,13 @@ export const schema = {
   stampsRelationEvidence: true,
   relations: {
     out: ["grounded-in", "about"],
-    in: ["grounded-in", "has-statement"],
+    in: ["verifies", "grounded-in", "has-statement"],
   },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: false,
+    bodyFields: [{ field: "text", format: "markdown" }],
+  },
+  // A statement is evidence for a fragment, not a fragment that needs another statement.
+  // The graph validates its grounded-in source or explicit owner approval.
 } as const;

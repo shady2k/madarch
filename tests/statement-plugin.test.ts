@@ -13,12 +13,18 @@ import { createContractValidator } from "../plugins/platform/contract-validator/
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
-const FULL = ["statement.read", "statement.write", "file.read"];
+const FULL = ["statement.read", "statement.write", "file.read", "workspace.owner"];
+const ownerAudit = {
+  actor: { kind: "user" as const, id: "fixture", name: "Fixture Owner" },
+  via: "web" as const,
+  effectivePrincipal: { id: "fixture", revision: "r1", scope: { permissions: FULL } },
+};
 const opts = {
-  resolveScope: ({ workspaceId, principal, revision }: OperationContext) => ({
+  resolveScope: ({ workspaceId, principal, revision, audit }: OperationContext) => ({
     graphId: workspaceId,
     subject: principal.id,
     revision,
+    audit: audit ?? ownerAudit,
   }),
 };
 const source = "file-private-composition";
@@ -29,7 +35,7 @@ const evidence = {
   lineStart: 1,
   lineEnd: 96,
   commitSha: "private-sha",
-  digest: "private-digest",
+  digest: "a".repeat(64),
 };
 const draft = (name: string) => ({
   name,
@@ -38,7 +44,7 @@ const draft = (name: string) => ({
   text: "Plugins are registered",
   language: "en",
   author: "fixture",
-  authorKind: "agent",
+  authorKind: "person",
   availability: "available",
   support: "supported",
   acceptance: "proposed",
@@ -116,7 +122,24 @@ const test = (name: string, run: (f: Fixture) => Promise<void>) =>
       await f.kernel.stop();
     }
   });
-void test("rewrites the same key and keeps the three judgments independent", async ({ upsert, get, invoke }) => {
+void test("rejects a statement write when one fragment reference is malformed", async ({ upsert }) => {
+  await assert.rejects(
+    upsert("invalid-refs", {
+      fragmentRefs: JSON.stringify([
+        { targetId: source, surface: "Source", occurrence: 0 },
+        { targetId: source, surface: "Invalid", occurrence: -1 },
+      ]),
+    }),
+    { code: "statement_fragment_refs_invalid" },
+  );
+});
+
+void test("rewrites the same key and keeps the three judgments independent", async ({
+  upsert,
+  get,
+  invoke,
+  kernel,
+}) => {
   const before = await upsert("a");
   const after = await upsert("a", { text: "New wording", availability: "missing", support: "orphan" });
   assert.equal(after.id, before.id);
@@ -128,9 +151,42 @@ void test("rewrites the same key and keeps the three judgments independent", asy
     result.items.map((v) => v.entity.id),
     [after.id],
   );
+  const sourceText = "Plugins are registered in composition.ts";
+  const realDigest = Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sourceText))),
+    (b) => b.toString(16).padStart(2, "0"),
+  ).join("");
+  await kernel.use(graph, async (g) => {
+    await g.apply(
+      { graphId: "statement-test", subject: "fixture", revision: "r1", audit: ownerAudit },
+      crypto.randomUUID(),
+      [
+        {
+          kind: "node",
+          value: {
+            id: "doc-review",
+            entityType: "document",
+            fillMode: "deterministic",
+            content: sourceText,
+            evidence: { source: "repo", path, commitSha: "private-sha", lineStart: 1, lineEnd: 1 },
+          },
+        },
+      ],
+      new AbortController().signal,
+    );
+  });
+  await invoke("statement.relation.link", {
+    fromId: after.id,
+    toId: "doc-review",
+    relationType: "grounded-in",
+    evidence: { source: "repo", path, commitSha: "private-sha", lineStart: 1, lineEnd: 1, digest: realDigest },
+    requestId: "ground-review",
+  });
   const key = { id: after.id, expectedVersion: after.version, requestId: "review" };
   const review = { ...key, patch: { acceptance: "accepted" } };
-  await assert.rejects(upsert("agent-accept", { acceptance: "accepted" }), /operation failed/i);
+  await assert.rejects(upsert("agent-accept", { acceptance: "accepted" }), {
+    code: "statement_review_version_required",
+  });
   await assert.rejects(invoke("statement.update", { ...key, patch: { fillMode: "agent", acceptance: "accepted" } }));
   await invoke("statement.update", review);
   assert.equal((await get(after.id)).entity.acceptance, "accepted");
@@ -142,6 +198,7 @@ void test("invalidates only active grounded dependents with differing evidence",
   invoke,
 }) => {
   const [dep, control, unlinked] = await Promise.all([upsert("a"), upsert("b"), upsert("c")]);
+  const controlBefore = (await get(control.id)).entity;
   await link(dep.id);
   await link(control.id, "file-control");
   await link(unlinked.id);
@@ -151,6 +208,9 @@ void test("invalidates only active grounded dependents with differing evidence",
     toId: source,
     requestId: "unlink",
   });
+  const unlinkedAfterUnlink = (await get(unlinked.id)).entity;
+  assert.equal(unlinkedAfterUnlink.freshness, "stale");
+  assert.equal(unlinkedAfterUnlink.acceptance, "needs-review");
   const ds = await invoke<{ items: Detail[] }>("statement.dependents", { sourceId: source });
   assert.deepEqual(
     ds.items.map((v) => v.entity.id),
@@ -164,12 +224,12 @@ void test("invalidates only active grounded dependents with differing evidence",
   assert.deepEqual(await invalidate(), { outcome: "committed", invalidatedIds: [] });
   const { entity } = await get(dep.id);
   assert.deepEqual([entity.freshness, entity.version], ["stale", dep.version + 1]);
-  assert.deepEqual((await get(control.id)).entity, control);
-  assert.deepEqual((await get(unlinked.id)).entity, unlinked);
+  assert.deepEqual((await get(control.id)).entity, controlBefore);
+  assert.deepEqual((await get(unlinked.id)).entity, unlinkedAfterUnlink);
   const page = await invoke<{ items: Detail[] }>("statement.page", { page: "home", includeStale: false });
   assert.deepEqual(
     page.items.map((v) => v.entity.id),
-    [control.id, unlinked.id],
+    [control.id],
   );
 });
 void test("requires statement.read and redacts every field of a restricted relation", async (fixture) => {
@@ -245,4 +305,17 @@ void test("seeds real Git anchors without accepting any proposals; replay does n
   await invoke("statement.invalidate-source", { sourceId: source, requestId: "changed-composition" });
   assert.equal((await get(registration.entity.id)).entity.freshness, "stale");
   assert.deepEqual(await get(independent.entity.id), independent);
+});
+void test("enriches statement.get outgoing and incoming edges with readable peer labels", async ({
+  upsert,
+  link,
+  get,
+}) => {
+  const from = await upsert("from-stmt");
+  const to = await upsert("to-stmt");
+  await link(from.id, to.id, "grounded-in");
+  const fromDetail = await get(from.id);
+  const toDetail = await get(to.id);
+  assert.equal((fromDetail.outgoing[0] as { label?: string } | undefined)?.label, "to-stmt");
+  assert.equal((toDetail.incoming[0] as { label?: string } | undefined)?.label, "from-stmt");
 });

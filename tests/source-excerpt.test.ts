@@ -3,7 +3,13 @@ import { createContractValidator } from "../plugins/platform/contract-validator/
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { operations, operationRegistry, type OperationProvider } from "../packages/contracts/operations/src/index.ts";
+import { graphRow, type GraphValue } from "../packages/contracts/graph/src/index.ts";
+import {
+  defineOperation,
+  operations,
+  operationRegistry,
+  type OperationProvider,
+} from "../packages/contracts/operations/src/index.ts";
 import { gitSource } from "../packages/contracts/source/src/index.ts";
 import { createGitSource } from "../plugins/source/git/src/index.ts";
 import { createSourceExcerpt } from "../plugins/platform/source-excerpt/src/index.ts";
@@ -20,13 +26,19 @@ void test("Git uses a fixed system PATH that includes NixOS", () => {
   assert.match(source, /^\s*PATH: "\/usr\/bin:\/bin:\/run\/current-system\/sw\/bin",$/m);
 });
 
-const describe = (prefix: string, value: unknown): OperationProvider => ({
+type ExcerptRequest = typeof request & { lines?: number[]; lineStart?: number; lineEnd?: number };
+const sourceExcerpt = defineOperation<ExcerptRequest, ReturnType<typeof graphRow.parse>>("source.excerpt", (raw) =>
+  graphRow.parse(raw),
+);
+
+const describe = (prefix: string, value: GraphValue): OperationProvider => ({
   owner: prefix,
   prefix,
   operations: [
     {
       name: `${prefix}.get`,
       description: "Fixture",
+      locales: { en: { title: `Read ${prefix}` }, ru: { title: `Чтение ${prefix}` } },
       permission: `${prefix}.read`,
       mode: "read",
       inputSchema: idSchema,
@@ -59,7 +71,7 @@ async function start(git = createGitSource(process.cwd())) {
   await registerFixtures(k);
   return {
     k,
-    read: (input: unknown) => k.use(operations, (ops) => ops.invoke("source.excerpt", input)),
+    read: (input: ExcerptRequest) => k.use(operations, (ops) => sourceExcerpt.call(ops, input)),
     deny: () => {
       fileEnabled = false;
     },
@@ -86,18 +98,16 @@ void test("Git excerpts enforce workspace read access, evidence, and exact bound
   try {
     const descriptor = await k.use(operations, (ops) => ops.describe("source.excerpt"));
     assert.equal(descriptor?.entityKind, "code.file");
-    const range = (await read({ ...request, lineStart: 1, lineEnd: 1 })) as {
-      status: string;
-      lines: number[];
-      content: string;
-    };
+    const range = await read({ ...request, lineStart: 1, lineEnd: 1 });
     assert.equal(range.status, "found");
     assert.deepEqual(range.lines, [1]);
+    assert.ok(typeof range.content === "string");
     assert.match(range.content, /import/);
     const lines = [1, 63, 90, 91, 92, 93, 94, 95, 96];
-    const sparse = (await read({ ...request, lines })) as typeof range;
+    const sparse = await read({ ...request, lines });
     assert.deepEqual(sparse.lines, lines);
     assert.deepEqual(await read(request), sparse);
+    assert.ok(typeof sparse.content === "string");
     assert.equal(sparse.content.split("\n").length, lines.length);
     await assert.rejects(read({ ...request, lines: [1, 5] }), /operation failed/i);
     await assert.rejects(read({ ...request, lineStart: 1, lineEnd: 2 }), /operation failed/i);

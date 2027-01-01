@@ -111,6 +111,20 @@ function collectQueryHrefs(out: Map<string, string>, items: readonly unknown[], 
   }
 }
 
+async function readQueryItems(
+  invoke: (name: string, input: unknown, signal: AbortSignal) => Promise<unknown>,
+  signal: AbortSignal,
+  name: string,
+  type?: string,
+) {
+  if (!type) return extractQueryItems(await invoke(name, { limit: 200 }, signal));
+  const limit = 100;
+  const first = extractQueryItems(await invoke("graph.search", { type, limit, offset: 0 }, signal));
+  if (first.length < limit) return first;
+  const next = extractQueryItems(await invoke("graph.search", { type, limit, offset: limit }, signal));
+  return [...first, ...next];
+}
+
 export async function loadQueryHrefs(
   operations: readonly OperationDescriptor[],
   invoke: (name: string, input: unknown, signal: AbortSignal) => Promise<unknown>,
@@ -118,19 +132,19 @@ export async function loadQueryHrefs(
   requireObjectBinding = false,
 ): Promise<ReadonlyMap<string, string>> {
   const rowsKinds = new Set(operations.filter((o) => o.objectRole === "rows" && o.entityKind).map((o) => o.entityKind));
-  const lists = operations.flatMap(({ collection, entityKind, name }) =>
+  const lists = operations.flatMap(({ collection, entityKind, entityType, name }) =>
     collection &&
     entityKind &&
     rowsKinds.has(entityKind) &&
     (!requireObjectBinding || resolveObjectBinding(operations, entityKind))
-      ? [{ name, entityKind }]
+      ? [{ name, entityKind, entityType }]
       : [],
   );
-  const results = await Promise.all(lists.map(({ name }) => invoke(name, { limit: 200 }, signal).catch(() => null)));
   const hrefs = new Map<string, string>();
-  for (const [index, list] of lists.entries()) {
-    collectQueryHrefs(hrefs, extractQueryItems(results[index]), list.entityKind);
-  }
+  const results = await Promise.all(
+    lists.map(({ name, entityType }) => readQueryItems(invoke, signal, name, entityType).catch(() => [])),
+  );
+  for (const [index, list] of lists.entries()) collectQueryHrefs(hrefs, results[index] ?? [], list.entityKind);
   return hrefs;
 }
 

@@ -1,0 +1,15 @@
+{
+  "log-started": "Processing started",
+  "log-finished-done": "Processing completed",
+  "log-finished-failed": "Processing failed",
+  "log-finished-skipped": "Processing skipped",
+  "log-context-warning-queued": "Context limit is near. Warning queued for the end of the turn.",
+  "log-context-warning-unavailable": "Context limit is near. This provider cannot receive live warnings.",
+  "log-context-warning": "Context limit is near. Save current results.",
+  "log-boundary-retry": "Session stopped at a limit. Starting a new session.",
+  "log-boundary-stop": "Session stopped at a limit with work remaining.",
+  "log-dependency-skipped": "Step skipped because a dependency is unavailable.",
+  "log-relation-skipped": "Step skipped because a required relation could not be saved.",
+  "log-session-rotated": "A new session will continue the remaining work.",
+  "log-session-stopped": "Session stopped with unfinished steps."
+}

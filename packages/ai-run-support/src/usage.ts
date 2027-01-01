@@ -1,12 +1,14 @@
 import type * as A from "@madarch/contract-ai";
-const nonNeg = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
-const optN = (v: unknown) => v === undefined || nonNeg(v);
-const isMode = (v: unknown): v is A.AiUsageMode => v === "delta" || v === "cumulative";
-const hasNums = (r: Record<string, unknown>) =>
+type SampleValue = string | number | boolean | null | undefined | object;
+type SampleRecord = Readonly<Record<string, SampleValue>>;
+const nonNeg = (v: SampleValue): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+const optN = (v: SampleValue) => v === undefined || nonNeg(v);
+const isMode = (v: SampleValue): v is A.AiUsageMode => v === "delta" || v === "cumulative";
+const hasNums = (r: SampleRecord) =>
   nonNeg(r.sequence) && r.sequence >= 1 && nonNeg(r.totalTokens) && optN(r.inputTokens) && optN(r.outputTokens);
-const isSample = (s: unknown): s is A.AiUsageSample => {
+const isSample = (s: SampleValue): s is A.AiUsageSample => {
   if (typeof s !== "object" || s === null) return false;
-  const r = s as Record<string, unknown>;
+  const r = s as SampleRecord;
   return (
     r.scope === "run" && typeof r.source === "string" && r.source.trim().length > 0 && isMode(r.mode) && hasNums(r)
   );
@@ -48,7 +50,7 @@ const commitSample = (st: State, raw: A.AiUsageSample, step: [number, number | u
   st.accepted.push(Object.freeze({ ...raw }));
   return true;
 };
-const applySample = (st: State, raw: unknown, echo: boolean): boolean => {
+const applySample = (st: State, raw: SampleValue, echo: boolean): boolean => {
   if (!isSample(raw)) {
     st.bad = true;
     st.invalid += 1;
@@ -98,7 +100,7 @@ export function createUsageTracker(softBudget?: number) {
     seen: new Set(),
   };
   return {
-    record: (raw: unknown, echo = false) => applySample(st, raw, echo),
+    record: (raw: SampleValue, echo = false) => applySample(st, raw, echo),
     markGap: () => {
       st.bad = true;
     },

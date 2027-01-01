@@ -10,6 +10,7 @@ const baseGrant: AuthGrant = {
   grantId: "grant-1",
   principalId: "cli",
   workspaceId: "ws-a",
+  name: "MCP test client",
   actions: ["read"],
   types: ["task"],
   expiresAt: new Date(Date.now() + 60_000).toISOString(),
@@ -65,12 +66,39 @@ test("builds a live client grant and passes scoped operations to MCP", async () 
   expect(state.captured).toMatchObject({
     grantId: "grant-1",
     principalId: "cli",
+    issuedBy: "cli",
     workspaceId: "ws-a",
+    name: "MCP test client",
     revision: "7",
     actions: ["read"],
     types: ["task"],
   });
   expect((state.captured?.live as () => boolean)()).toBe(true);
+});
+
+test("uses scope.ownerId as principalId, agentId as grantId, and keeps grant.principalId as issuedBy", async () => {
+  const { ops, mcp, scoped, state } = setup();
+  const grant: AuthGrant = { ...baseGrant, principalId: "owner-uuid-123", agentId: "agent-stable-1" };
+  const route: McpRoute = {
+    ops,
+    services: { auth: () => auth(grant), mcp: () => mcp },
+    scope: () => ({ workspaceId: "ws-a", revision: "7", ownerId: "local" }),
+    resource: "https://mcp.example/mcp",
+    metadataUrl: META,
+  };
+  const res = await handleMcpRequest(request(), url, route);
+  expect(res?.status).toBe(200);
+  expect(state.seen).toBe(scoped);
+  expect(state.captured).toMatchObject({
+    grantId: "agent-stable-1",
+    via: "mcp",
+    principalId: "local",
+    issuedBy: "owner-uuid-123",
+    workspaceId: "ws-a",
+    revision: "7",
+    actions: ["read"],
+    types: ["task"],
+  });
 });
 
 test("expired grants and missing services fail closed before transport", async () => {
@@ -112,4 +140,44 @@ test("expired grants and missing services fail closed before transport", async (
     else if (status === 405) expect(res?.headers.get("allow")).toBe("POST");
   }
   expect(handled).toBe(0);
+});
+
+test("401 rejections audit known revoked tokens and rate-limit anonymous requests", async () => {
+  const entries: { topic: string; payload: unknown }[] = [];
+  const rejection = {
+    reason: "revoked" as const,
+    workspaceId: "ws-a",
+    clientId: "client-2",
+    clientName: "Laptop CLI",
+    channel: "mcp" as const,
+  };
+  const auditAuth = {
+    authenticate: () => Promise.resolve(undefined as AuthGrant | undefined),
+    inspectRejected: (credential: string) => Promise.resolve(credential === "client.revoked" ? rejection : undefined),
+  } as unknown as Auth;
+  const route: McpRoute = {
+    ops: baseOps,
+    services: { auth: () => auth(undefined), mcp: () => undefined },
+    resource: "https://mcp.example/mcp",
+    metadataUrl: META,
+    audit: {
+      auth: () => auditAuth,
+      workspace: () => "ws-a",
+      log: {
+        append: (items) => {
+          for (const item of items) entries.push({ topic: item.topic, payload: item.payload });
+          return Promise.resolve();
+        },
+      },
+    },
+  };
+  const revoked = await handleMcpRequest(request("Bearer client.revoked"), url, route);
+  expect(revoked?.status).toBe(401);
+  expect(entries).toHaveLength(1);
+  expect(entries[0]?.topic).toBe("auth.token.rejected");
+  const anonymous = await handleMcpRequest(new Request("https://mcp.example/mcp", { method: "POST" }), url, route);
+  expect(anonymous?.status).toBe(401);
+  await handleMcpRequest(new Request("https://mcp.example/mcp", { method: "POST" }), url, route);
+  expect(entries).toHaveLength(2);
+  expect(entries[1]?.topic).toBe("auth.request.rejected");
 });
