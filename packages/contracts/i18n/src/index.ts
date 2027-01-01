@@ -46,7 +46,8 @@ export function translateDefault(metadata: unknown, key: string, value: string):
   return typeof namespace === "string" && locales?.en?.[key] === value ? messages(namespace, locales)(key) : value;
 }
 
-function object(value: unknown): value is Readonly<Record<string, unknown>> {
+type I18nValue = object | string | number | boolean | bigint | symbol | null | undefined;
+function object(value: I18nValue): value is Readonly<Record<string, I18nValue>> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function localeTag(value: string): boolean {
@@ -56,16 +57,20 @@ function localeTag(value: string): boolean {
     return false;
   }
 }
-export const isLocaleOverlay = (value: unknown): value is Readonly<Record<string, Dictionaries>> =>
-  object(value) &&
-  Object.values(value).every(
-    (dictionary) =>
-      object(dictionary) &&
-      Object.entries(dictionary).every(
-        ([code, entries]) =>
-          localeTag(code) && object(entries) && Object.values(entries).every((text) => typeof text === "string"),
-      ),
+export const isLocaleOverlay = (value: unknown): value is Readonly<Record<string, Dictionaries>> => {
+  const overlay = value as I18nValue;
+  return (
+    object(overlay) &&
+    Object.values(overlay).every(
+      (dictionary) =>
+        object(dictionary) &&
+        Object.entries(dictionary).every(
+          ([code, entries]) =>
+            localeTag(code) && object(entries) && Object.values(entries).every((text) => typeof text === "string"),
+        ),
+    )
   );
+};
 
 export { entityLabelKeys, missingEntityLabels } from "./entity.ts";
 
@@ -130,6 +135,7 @@ export function recordTitle(plugin: string, title: unknown, id?: unknown, quiet 
 }
 
 export function catalogTitle(topic: string, entry: unknown, viewer: string, quiet = false): string {
-  const owner = object(entry) && typeof entry.owner === "string" ? entry.owner : viewer;
-  return metadataTitle(owner, topic, object(entry) ? entry.locales : undefined, quiet);
+  const entryValue = entry as I18nValue;
+  const owner = object(entryValue) && typeof entryValue.owner === "string" ? entryValue.owner : viewer;
+  return metadataTitle(owner, topic, object(entryValue) ? entryValue.locales : undefined, quiet);
 }

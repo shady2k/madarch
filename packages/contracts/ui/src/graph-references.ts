@@ -3,12 +3,14 @@ import { resolveObjectBinding } from "./object.ts";
 import type { UiComponentContext } from "./runtime.ts";
 import { targetHref } from "./target.ts";
 
-function resolvedId(result: unknown): string | undefined {
+type RefValue = object | string | number | boolean | bigint | symbol | null | undefined;
+
+function resolvedId(result: RefValue): string | undefined {
   const entity = record(record(result)?.entity);
   return typeof entity?.id === "string" && entity.id.trim() ? entity.id : undefined;
 }
 
-function exactSearchId(result: unknown): string | undefined {
+function exactSearchId(result: RefValue): string | undefined {
   const items = record(result)?.items;
   if (!Array.isArray(items) || items.length !== 1) return undefined;
   const id = record(items[0])?.id;
@@ -22,7 +24,7 @@ function referenceOperation(operations: UiComponentContext["operations"], type: 
   );
 }
 
-function ownerDirection(side: unknown) {
+function ownerDirection(side: RefValue) {
   switch (side) {
     case "from":
       return "in";
@@ -41,13 +43,13 @@ async function searchRegisteredReference(
 ) {
   const { ownerId, ...fields } = key;
   const input = { type, fields, limit: 2 };
-  if (ownerId === undefined) return exactSearchId(await invoke("graph.search", input, signal));
+  if (ownerId === undefined) return exactSearchId((await invoke("graph.search", input, signal)) as RefValue);
   const schema = record(record(await invoke("graph.types", { type }, signal))?.schema);
   const edge = record(schema?.keyEdge);
-  const direction = ownerDirection(edge?.side);
+  const direction = ownerDirection(edge?.side as RefValue);
   if (!direction || typeof edge?.relationType !== "string") return undefined;
   const relations = [{ originId: ownerId, key: edge.relationType, direction }];
-  return exactSearchId(await invoke("graph.search", { ...input, relations }, signal));
+  return exactSearchId((await invoke("graph.search", { ...input, relations }, signal)) as RefValue);
 }
 
 /** Resolve an exact key via the advertised read operation, never by guessing an ID. */
@@ -63,7 +65,7 @@ export async function resolveGraphReference(
   try {
     const id = operation.collection
       ? await searchRegisteredReference(context.invoke, entityType, key, signal)
-      : resolvedId(await context.invoke(`${entityType}.resolve`, key, signal));
+      : resolvedId((await context.invoke(`${entityType}.resolve`, key, signal)) as RefValue);
     if (!signal.aborted && id) {
       return { id, href: targetHref({ kind: "object", ref: { entityKind: kind, id } }) };
     }
