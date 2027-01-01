@@ -39,16 +39,23 @@ const earlierSnapshot = (a: string | undefined, b: string | undefined): string |
   const xips = [...new Set([...pa.xips, ...pb.xips])].sort(compareBig);
   return formatSnapshot({ xmin: pa.xmin, xmax: pa.xmax, xips });
 };
-function decodePage(raw: unknown) {
-  const fields = record(raw);
-  const { cursor, total, snapshot } = fields ?? {};
+function pageFields(fields: object = {}) {
+  return {
+    cursor: "cursor" in fields ? fields.cursor : undefined,
+    total: "total" in fields ? fields.total : undefined,
+    snapshot: "snapshot" in fields ? fields.snapshot : undefined,
+  };
+}
+
+function decodePage(fields: object | undefined, hasResponse: boolean) {
+  const { cursor, total, snapshot } = pageFields(fields);
   return {
     items: asRows(fields),
     cursor: typeof cursor === "string" ? cursor : undefined,
     total: typeof total === "number" && Number.isFinite(total) ? total : undefined,
     snapshot: typeof snapshot === "string" && SNAPSHOT_RE.test(snapshot) ? snapshot : undefined,
     isRecord: fields !== undefined,
-    hasResponse: Boolean(raw),
+    hasResponse,
   };
 }
 
@@ -166,10 +173,15 @@ async function fetchFeed(
   aliases: readonly string[],
 ) {
   const search = q.trim();
-  const call = (s: string) => ctx.invoke(op, feedInput(limit, filters, s, cur, after), ctx.signal).catch(() => null);
+  const call = (s: string) =>
+    ctx
+      .invoke(op, feedInput(limit, filters, s, cur, after), ctx.signal)
+      .catch(() => null)
+      .then((raw) => decodePage(record(raw), Boolean(raw)));
   if (!aliases.length) return call(search);
   const pages = await Promise.all([search, ...aliases].map(call));
-  return pages.every(Boolean) ? mergeFeeds(pages.map(decodePage), limit) : null;
+  if (!pages.every((page) => page.hasResponse)) return decodePage(undefined, false);
+  return decodePage(mergeFeeds(pages, limit), true);
 }
 function updateState(prev: FeedState, page: ReturnType<typeof decodePage> | null, cursor?: string): FeedState {
   if (page) return mergePage(prev, page, cursor);
@@ -240,12 +252,10 @@ async function executeFeed(
   const searches = cursor ? aliases : await findAliases(scoped, namesRef.current, q.query);
   if (signal.aborted) return null;
   return {
-    page: decodePage(
-      await fetchFeed(
-        scoped,
-        { op: q.op, limit: q.limit, filters: q.filters, q: q.query, cur: cursor, after },
-        searches,
-      ),
+    page: await fetchFeed(
+      scoped,
+      { op: q.op, limit: q.limit, filters: q.filters, q: q.query, cur: cursor, after },
+      searches,
     ),
     searches,
   };
