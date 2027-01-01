@@ -1172,6 +1172,7 @@
     "plugins/interface/cli": {
       "name": "@madarch/plugin-cli",
       "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "commander": "14.0.2",
