@@ -3,7 +3,7 @@ import { operationActor } from "@madarch/contract-operations";
 import type { Edge, Node } from "@madarch/entity-runtime";
 import { availability } from "./schema.ts";
 import { dependentRows } from "./queries.ts";
-import { edgesAt, object, string, type Access, type Data } from "./sources.ts";
+import { edgesAt, evidenceRecord, string, type Access, type Data } from "./sources.ts";
 
 function invalidationAvailability(i: Data) {
   const value = i["availability"];
@@ -30,7 +30,7 @@ function input(i: Data) {
 type Input = ReturnType<typeof input>;
 function differs(e: Edge, i: Input) {
   const ev = e["evidence"];
-  const anchor = object(ev) ? ev : {};
+  const anchor = evidenceRecord(ev);
   if (i.status !== undefined && i.status !== "available") return true;
   if (i.digest !== undefined) return i.digest !== anchor["digest"];
   if (i.commit !== undefined) return false;

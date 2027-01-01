@@ -2,7 +2,7 @@ import { PublicOperationError } from "@madarch/contract-operations";
 import { operationActor } from "@madarch/contract-operations";
 import type { Edge, Node } from "@madarch/entity-runtime";
 import { dependentRows } from "./queries.ts";
-import { edgesAt, object, record, string, type Access, type Data } from "./sources.ts";
+import { edgesAt, evidenceRecord, record, string, type Access, type Data } from "./sources.ts";
 
 const INPUT_KEYS = new Set(["sourceId", "requestId", "commitSha", "reason", "checks"]);
 const CHECK_KEYS = new Set(["edgeId", "statementId", "outcome", "digest", "reason"]);
@@ -61,7 +61,7 @@ function selected(rows: readonly Row[], check: Check): Row[] {
   return matched;
 }
 function nextEvidence(edge: Edge, check: Check, commit: string | undefined) {
-  const previous = object(edge["evidence"]) ? edge["evidence"] : {};
+  const previous = evidenceRecord(edge["evidence"]);
   const oldCommit = previous["commitSha"];
   const commitSha = commit ?? oldCommit;
   const { digest: oldDigest, ...metadata } = previous;

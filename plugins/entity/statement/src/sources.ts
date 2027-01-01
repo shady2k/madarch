@@ -1,4 +1,5 @@
-import type { Graph, Query, Scope } from "@madarch/contract-graph";
+import { graphRow, type Graph, type GraphRow, type GraphValue, type Query, type Scope } from "@madarch/contract-graph";
+import { z } from "zod";
 import type { OperationContext, OperationDescriptor } from "@madarch/contract-operations";
 import {
   enrichEdgeLabel,
@@ -11,16 +12,24 @@ import {
 } from "@madarch/entity-runtime";
 import { schema } from "./schema.ts";
 import { sourceFact, type SourceApproval, type SourceFact } from "./source-fact.ts";
-export type Data = Readonly<Record<string, unknown>>;
-export const object = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
-export const record = (v: unknown): Data => {
-  if (!object(v)) throw new Error("Expected object");
-  return v;
-};
-export const string = (v: unknown): string => {
-  if (typeof v !== "string" || !v.trim()) throw new Error("Expected non-empty string");
-  return v;
-};
+export type Data = GraphRow;
+export const object = (v: GraphValue | undefined): v is Data =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const requiredRecord = graphRow.catch(() => {
+  throw new Error("Expected object");
+});
+export const record = requiredRecord.parse.bind(requiredRecord);
+export function evidenceRecord(value: Parameters<typeof graphRow.safeParse>[0]): Data {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  return record(value);
+}
+const isNonBlank = (value: GraphValue | undefined): value is string =>
+  typeof value === "string" && value.trim().length > 0;
+const nonBlank = z.string().refine(isNonBlank);
+const requiredString = nonBlank.catch(() => {
+  throw new Error("Expected non-empty string");
+});
+export const string = requiredString.parse.bind(requiredString);
 export type Access = { graph: Graph; scope: Scope; signal: AbortSignal; context: OperationContext; now: () => string };
 export const snapshot = (a: Access, q: Query) => readSnapshot(a.graph, a.scope, a.signal, 200, { limit: 200, ...q });
 export const restricted = Object.freeze({ redacted: true, status: "restricted" });
@@ -45,9 +54,8 @@ export const edgesAt = async (a: Access, id: string) =>
 // Keep raw provenance on authorized edges, not on the public node.
 const keys = "id entityType title version createdAt updatedAt updatedBy ownerApproved ownerApprovalBinding".split(" ");
 keys.push(...Object.keys(schema.fields));
-export const publicNode = (n: Data) =>
-  Object.fromEntries(keys.filter((k) => Object.hasOwn(n, k)).map((k) => [k, n[k]]));
-const nonBlank = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
+export const publicNode = (n: Node | Data) =>
+  record(Object.fromEntries(keys.filter((k) => Object.hasOwn(n, k)).map((k) => [k, n[k]])));
 function readDigest(row: Data, field: "textDigest" | "digest" | "sourceDigest"): string | undefined {
   const value = row[field];
   return typeof value === "string" && /^[a-f\d]{64}$/i.test(value) ? value.toLowerCase() : undefined;
@@ -63,14 +71,12 @@ async function sha256(text: string): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
 }
-const decisionText = (v: Data): string =>
-  nonBlank(v["text"])
-    ? v["text"]
-    : nonBlank(v["decision"])
-      ? v["decision"]
-      : typeof v["title"] === "string"
-        ? v["title"]
-        : "";
+function decisionText({ text, decision, title }: Node | SourceFact["value"]): string {
+  const content = nonBlank.safeParse(text);
+  if (content.success) return content.data;
+  const fallback = nonBlank.safeParse(decision);
+  return fallback.success ? fallback.data : typeof title === "string" ? title : "";
+}
 const externalTypes = new Set(["document", "research", "note", "external-system"]);
 function lineSlice(text: string, start: number, end: number): string | undefined {
   const lines = text.split(/\r?\n/);
@@ -126,14 +132,16 @@ type ComputedGround = Readonly<{
 
 function readMatchingFileLocator(edgeEv: Data, srcEv: Data) {
   const { source, path, commitSha, lineStart, lineEnd } = edgeEv;
-  if (!nonBlank(source) || !nonBlank(path) || !nonBlank(commitSha)) return undefined;
+  if (!isNonBlank(source) || !isNonBlank(path) || !isNonBlank(commitSha)) return undefined;
   const anchor = { source, path, commitSha };
   if (!Object.entries(anchor).every(([key, value]) => value === srcEv[key])) return undefined;
   if (!isSafeLine(lineStart) || !isSafeLine(lineEnd)) return undefined;
   return { ...anchor, lineStart, lineEnd };
 }
 
-const isSafeLine = (line: Data[string]): line is number => typeof line === "number" && Number.isSafeInteger(line);
+const isSafeLine = (line: GraphValue | undefined): line is number =>
+  typeof line === "number" && Number.isSafeInteger(line);
+const lineNumber = z.number().refine(isSafeLine);
 
 async function matchesFileSlice(source: Node, start: number, end: number, target: string): Promise<string | undefined> {
   for (const field of ["content", "code", "body", "text"]) {
@@ -157,15 +165,16 @@ async function computeFileBinding(
 ): Promise<ComputedGround | undefined> {
   const targetDigest = readFileDigest(edgeEv);
   if (!targetDigest) return undefined;
-  const evidence = source["evidence"];
-  const srcEv = object(evidence) ? evidence : {};
+  const anchor = graphRow.safeParse(source["evidence"]);
+  if (!anchor.success) return undefined;
+  const srcEv = anchor.data;
   if (!(await isTrustedFileLikeSource(source, sourceFactRow))) return undefined;
   const locator = readMatchingFileLocator(edgeEv, srcEv);
   if (!locator) return undefined;
-  const offset = source["sourceLineStart"] ?? srcEv["lineStart"];
-  if (!isSafeLine(offset)) return undefined;
+  const offset = lineNumber.safeParse(source["sourceLineStart"] ?? srcEv["lineStart"]);
+  if (!offset.success) return undefined;
   const { source: origin, path, commitSha, lineStart, lineEnd } = locator;
-  const rawHex = await matchesFileSlice(source, lineStart - offset, lineEnd - offset, targetDigest);
+  const rawHex = await matchesFileSlice(source, lineStart - offset.data, lineEnd - offset.data, targetDigest);
   if (!rawHex) return undefined;
   const sourceLocator = `file:${origin}|${path}|${commitSha}|${String(lineStart)}-${String(lineEnd)}`;
   return {
@@ -188,7 +197,7 @@ function readExternalEvidence(edgeEv: Data) {
   if (!matchesVariant(edgeEv, "external") || hasAnyKey(edgeEv, fileEvidenceKeys)) return undefined;
   const { url, quote } = edgeEv;
   const digest = readDigest(edgeEv, "digest");
-  if (!nonBlank(url) || !nonBlank(quote) || !digest) return undefined;
+  if (!isNonBlank(url) || !isNonBlank(quote) || !digest) return undefined;
   return { url, quote, digest };
 }
 
@@ -236,10 +245,13 @@ async function computeDecisionBinding(
 }
 
 async function computeQuoteBinding(source: Node): Promise<ComputedGround | undefined> {
-  if (source.entityType !== "quote" || !nonBlank(source["text"])) return undefined;
-  const resolvedEvidence: Record<string, string> = { text: source["text"] };
+  if (source.entityType !== "quote") return undefined;
+  const text = nonBlank.safeParse(source["text"]);
+  if (!text.success) return undefined;
+  const resolvedEvidence: Record<string, string> = { text: text.data };
   for (const key of ["author", "context", "captureVia", "reportedBy"] as const) {
-    if (nonBlank(source[key])) resolvedEvidence[key] = source[key];
+    const value = nonBlank.safeParse(source[key]);
+    if (value.success) resolvedEvidence[key] = value.data;
   }
   return {
     resolvedKind: "quote",
@@ -247,7 +259,7 @@ async function computeQuoteBinding(source: Node): Promise<ComputedGround | undef
     approvalBinding: {
       sourceId: source.id,
       sourceLocator: `quote:${source.id}`,
-      sourceDigest: await sha256(source["text"]),
+      sourceDigest: await sha256(text.data),
     },
   };
 }
@@ -262,7 +274,7 @@ async function computeGroundBinding(
     const quote = await computeQuoteBinding(source);
     if (quote) return quote;
   }
-  const ev = object(edgeEv) ? edgeEv : {};
+  const ev = evidenceRecord(edgeEv);
   if (hasMixedSourceEvidence(ev)) return undefined;
   return (
     (await computeFileBinding(source, sourceFactRow, ev)) ??
@@ -299,11 +311,11 @@ async function verifySourceBinding(
 function safeBinding(approval: SourceApproval): GroundBinding | undefined {
   const { sourceId, sourceLocator } = approval;
   const sourceDigest = readDigest(approval, "sourceDigest");
-  if (!nonBlank(sourceId) || !nonBlank(sourceLocator) || !sourceDigest) return undefined;
+  if (!isNonBlank(sourceId) || !isNonBlank(sourceLocator) || !sourceDigest) return undefined;
   const out: GroundBinding = { sourceId, sourceLocator, sourceDigest };
   for (const key of ["entityId", "fragmentField", "fragmentId", "fragmentDigest"] as const) {
     const value = approval[key];
-    if (nonBlank(value)) out[key] = value;
+    if (isNonBlank(value)) out[key] = value;
   }
   return out;
 }
@@ -387,7 +399,7 @@ async function loadApprovalContext(a: Access, rows: readonly SourceFact[]) {
       ownerApproval,
     } = raw;
     const sourceId = ownerApproval?.sourceId;
-    if (!nonBlank(sourceId)) continue;
+    if (!isNonBlank(sourceId)) continue;
     srcIds.add(sourceId);
     const snap = await snapshot(a, { edgeEndpointId: id });
     edgesByStmt.set(id, [...snap.edges.values()]);
