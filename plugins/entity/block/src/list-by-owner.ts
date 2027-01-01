@@ -170,9 +170,19 @@ const readCollectionMeta = (reads: readonly OperationDescriptor[], kind: string)
   return { type: op?.entityType, label: op?.collection?.label };
 };
 
-const isMaskedReadError = (error: unknown): boolean =>
+const isMaskedReadError = (error: object): boolean =>
   readOperationErrorCode(error) === "access_denied" ||
   (error instanceof Error && error.message === "Operation not found");
+
+async function settleReferenceRead(pending: ReturnType<NonNullable<OperationContext["invoke"]>>, signal: AbortSignal) {
+  try {
+    return await pending;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error !== null && typeof error === "object" && isMaskedReadError(error)) return undefined;
+    throw error;
+  }
+}
 
 async function readReference(
   id: string,
@@ -184,11 +194,7 @@ async function readReference(
   const { invoke } = context;
   const detail = resolveEntityDescriptors(reads, kind, context)?.detail;
   if (!detail || !invoke) return undefined;
-  const raw = await invoke(detail.operation, { [detail.inputField]: id }, signal).catch((error: unknown) => {
-    signal.throwIfAborted();
-    if (isMaskedReadError(error)) return undefined;
-    throw error;
-  });
+  const raw = await settleReferenceRead(invoke(detail.operation, { [detail.inputField]: id }, signal), signal);
   const entity = unwrapDetailEntity(raw, detail);
   if (entity?.[detail.idField] !== id || !isEntityPublished(publicationSchemaFor(reads, kind, entity), entity)) {
     return undefined;
@@ -266,14 +272,20 @@ type BlockBodyItem =
       };
     };
 
-const trimStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+function blockEmbedRef(block: Node, kindField: string, idField: string) {
+  const kindValue = block[kindField];
+  const idValue = block[idField];
+  if (typeof kindValue !== "string" || typeof idValue !== "string") return undefined;
+  const entityKind = kindValue.trim();
+  const id = idValue.trim();
+  return entityKind && id ? { entityKind, id } : undefined;
+}
 
 function blockEmbedItem(block: Node): BlockBodyItem | undefined {
-  const [sk, si] = [trimStr(block["embedSourceKind"]), trimStr(block["embedSourceId"])];
-  if (!sk || !si) return undefined;
-  const [vk, vi] = [trimStr(block["embedViewKind"]), trimStr(block["embedViewId"])];
-  const view = vk && vi ? { entityKind: vk, id: vi } : undefined;
-  return { kind: "embed", id: block.id, ref: { source: { entityKind: sk, id: si }, ...(view ? { view } : {}) } };
+  const source = blockEmbedRef(block, "embedSourceKind", "embedSourceId");
+  if (!source) return undefined;
+  const view = blockEmbedRef(block, "embedViewKind", "embedViewId");
+  return { kind: "embed", id: block.id, ref: { source, ...(view ? { view } : {}) } };
 }
 
 const blockSummary = (block: Node) => ({
