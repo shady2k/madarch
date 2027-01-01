@@ -1,7 +1,17 @@
-import type { GraphTransaction, Justification, Scope } from "@madarch/contract-graph";
+import {
+  graphRow,
+  graphValue,
+  type GraphRow,
+  type GraphTransaction,
+  type GraphValue,
+  type Justification,
+  type Scope,
+} from "@madarch/contract-graph";
 import { isVisible } from "./placement.ts";
 
-export type Row = Readonly<Record<string, unknown>>;
+export type Row = GraphRow;
+export const graphArray = graphValue.array();
+export const isGraphArray = (value: GraphValue | undefined): value is GraphValue[] => Array.isArray(value);
 export type GroundableBlockKind = "field" | "step-list" | "text-list";
 export type GroundableBlockRule = Readonly<{ field: string; kind: GroundableBlockKind; required?: boolean }>;
 export type FragmentEntityRef = Readonly<{ targetId: string; surface: string; occurrence?: number }>;
@@ -14,25 +24,35 @@ export type VerifiedSource = Readonly<{
 }>;
 export type GroundBinding = VerifiedSource & Readonly<{ sourceId: string }>;
 
-export const obj = (value: unknown): Row =>
-  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Row) : {};
-export const bodyOf = (row: Justification): Row => obj(obj(row.fact)["value"]);
-export function kindOf(row: Justification): string | undefined {
-  const kind = obj(row.fact)["kind"];
-  return typeof kind === "string" ? kind : undefined;
+const isObject = (value: Justification["fact"]): value is object =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+export const obj = (value: Justification["fact"]): Row => (isGraphRow(value) ? value : {});
+// Keep the original row: the fallback query compares object-valued predicates by identity.
+function isGraphRow(value: Justification["fact"]): value is Row {
+  return isObject(value) && graphRow.safeParse(value).success;
+}
+export const bodyOf = ({ fact }: Justification): Row => obj(isObject(fact) && "value" in fact ? fact.value : undefined);
+export function kindOf({ fact }: Justification): string | undefined {
+  return isObject(fact) && "kind" in fact && typeof fact.kind === "string" ? fact.kind : undefined;
 }
 export const isLive = (row: Justification, at: number): boolean => !row.revokedAt && isVisible(row, at);
 export const isStmt = (value: Row): boolean => value["entityType"] === "statement";
-export const str = (value: unknown): string => (typeof value === "string" ? value : "");
-export const isHex64 = (value: unknown): value is string => typeof value === "string" && /^[a-f\d]{64}$/i.test(value);
-export const nonBlank = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+export const str = (value: GraphValue | undefined): string => (typeof value === "string" ? value : "");
+export const isHex64 = (value: GraphValue | undefined): value is string =>
+  typeof value === "string" && /^[a-f\d]{64}$/i.test(value);
+export const nonBlank = (value: GraphValue | undefined): value is string =>
+  typeof value === "string" && value.trim().length > 0;
 
-export function canonicalValue(v: unknown): string {
-  if (!v || typeof v !== "object") return JSON.stringify(v ?? null);
-  if (Array.isArray(v)) return `[${v.map(canonicalValue).join(",")}]`;
-  const entries = Object.entries(obj(v)).filter(([, x]) => x !== undefined);
-  entries.sort(([a], [b]) => (a < b ? -1 : 1));
-  return `{${entries.map(([k, x]) => `${JSON.stringify(k)}:${canonicalValue(x)}`).join(",")}}`;
+// Receipt keys also cover generic support facts; serialize them without normalizing their fields.
+export function canonicalValue(value: Justification["fact"]): string {
+  if (!value || typeof value !== "object") return JSON.stringify(value ?? null);
+  if (Array.isArray(value)) return `[${value.map(canonicalValue).join(",")}]`;
+  const entries: [string, Justification["fact"]][] = Object.entries(value);
+  return `{${entries
+    .filter(([, item]) => item !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, item]) => `${JSON.stringify(key)}:${canonicalValue(item)}`)
+    .join(",")}}`;
 }
 
 export function normalizeFragmentText(raw: string): string {
@@ -53,9 +73,10 @@ export function fragmentTextDigest(raw: string): Promise<string> {
   return sha256Hex(normalizeFragmentText(raw));
 }
 
-const isNonNegSafeInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+const isNonNegSafeInt = (v: GraphValue | undefined): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
-function parseOneRef(item: unknown): FragmentEntityRef | undefined {
+function parseOneRef(item: GraphValue): FragmentEntityRef | undefined {
   const r = obj(item);
   const [targetId, surface, occ] = [r["targetId"], r["surface"], r["occurrence"]];
   if (!nonBlank(targetId) || !nonBlank(surface)) return undefined;
@@ -73,8 +94,8 @@ function compareRefs(a: FragmentEntityRef, b: FragmentEntityRef): number {
   return (a.occurrence ?? -1) - (b.occurrence ?? -1);
 }
 
-function parseRefsArray(value: unknown): FragmentEntityRef[] | undefined {
-  if (!Array.isArray(value)) return undefined;
+function parseRefsArray(value: GraphValue | undefined): FragmentEntityRef[] | undefined {
+  if (!isGraphArray(value)) return undefined;
   const out: FragmentEntityRef[] = [];
   for (const item of value) {
     const parsed = parseOneRef(item);
@@ -85,12 +106,12 @@ function parseRefsArray(value: unknown): FragmentEntityRef[] | undefined {
 }
 
 /** Parses canonical fragmentRefs (JSON string or array). Returns undefined if raw is malformed. */
-export function parseFragmentRefs(raw: unknown): readonly FragmentEntityRef[] | undefined {
+export function parseFragmentRefs(raw: GraphValue | undefined): readonly FragmentEntityRef[] | undefined {
   if (raw === undefined || raw === null || raw === "") return [];
-  if (Array.isArray(raw)) return parseRefsArray(raw);
+  if (isGraphArray(raw)) return parseRefsArray(raw);
   if (typeof raw !== "string") return undefined;
   try {
-    return parseRefsArray(JSON.parse(raw));
+    return parseRefsArray(graphArray.parse(JSON.parse(raw) as unknown));
   } catch {
     return undefined;
   }
@@ -164,21 +185,21 @@ export function authorizedOwner(scope: Scope): boolean {
   );
 }
 
-function mapListValue<T>(value: unknown, project: (item: string | Row, index: number) => T): T[] {
+function mapListValue<T>(value: GraphValue | undefined, project: (item: string | Row, index: number) => T): T[] {
   let items = value;
   if (typeof value === "string") {
     try {
-      items = JSON.parse(value);
+      items = graphArray.parse(JSON.parse(value) as unknown);
     } catch {
       return [];
     }
   }
-  return Array.isArray(items)
+  return isGraphArray(items)
     ? items.map((item, index) => project(typeof item === "string" ? item : obj(item), index))
     : [];
 }
 
-function stepFragments(field: string, value: unknown): FragmentEntry[] {
+function stepFragments(field: string, value: GraphValue | undefined): FragmentEntry[] {
   return mapListValue(value, (raw, index) => {
     const item = obj(raw);
     const id = nonBlank(item["id"]) ? item["id"] : `item-${String(index)}`;
@@ -196,7 +217,7 @@ function textListEntry(field: string, item: string | Row, index: number): Fragme
   return text ? { field, id, text, required: true } : undefined;
 }
 
-function textListFragments(field: string, value: unknown): FragmentEntry[] {
+function textListFragments(field: string, value: GraphValue | undefined): FragmentEntry[] {
   return mapListValue(value, (item, index) => textListEntry(field, item, index)).filter((entry) => entry !== undefined);
 }
 
@@ -218,10 +239,10 @@ const hasLocator = (ev: Row) => locatorKeys.every((key) => nonBlank(ev[key]));
 const sameLocator = (ev: Row, src: Row) => hasLocator(ev) && locatorKeys.every((key) => ev[key] === src[key]);
 
 export const fileSourceLocator = (evidence: Row): string =>
-  `file:${str(evidence["source"])}|${str(evidence["path"])}|${str(evidence["commitSha"])}|${String(evidence["lineStart"])}-${String(evidence["lineEnd"])}`;
+  `file:${str(evidence["source"])}|${str(evidence["path"])}|${str(evidence["commitSha"])}|${String(Number(evidence["lineStart"]))}-${String(Number(evidence["lineEnd"]))}`;
 
 export const decisionSourceLocator = (source: Row): string =>
-  `decision:${str(source["id"])}@${String(source["version"])}`;
+  `decision:${str(source["id"])}@${String(Number(source["version"]))}`;
 
 const externalSourceLocator = (url: string): string => `external:${new URL(url).href}`;
 
@@ -307,7 +328,7 @@ async function sourceFragments(sourceRow: Justification, evidence: Row): Promise
   );
 }
 
-function isHttpUrl(value: unknown): value is string {
+function isHttpUrl(value: GraphValue | undefined): value is string {
   if (!nonBlank(value)) return false;
   try {
     const u = new URL(value);

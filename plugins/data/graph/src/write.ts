@@ -36,8 +36,14 @@ type Guard = Extract<Cond, { readonly expectedVersion: number }>;
 type Over = Exclude<Cond, Guard | { readonly ordered: G.OrderedEdge }>;
 type PatchGuard = Extract<Guard, { readonly observedVersion: number | undefined }>;
 type RevokeGuard = Exclude<Guard, PatchGuard>;
-type Rec = Record<string, unknown>;
-type Ov = { entityId: string; locale: string; revision: number; sourceVersion: number; fields: Rec };
+type Rec = G.GraphRow;
+type Ov = {
+  entityId: string;
+  locale: string;
+  revision: number;
+  sourceVersion: number;
+  fields: NonNullable<Over>["overlay"]["f"];
+};
 type Action = G.SupportChange | (J & { action: "upsert" });
 type RelationName = string | undefined;
 type EdgePolicy = ((type: RelationName, from: RelationName, to: RelationName, scope: G.Scope) => boolean) & {
@@ -593,7 +599,9 @@ function transition(c: Action, row?: J): J {
   return { ...row, revokedAt: c.revokedAt };
 }
 function writeFact(c: Exclude<Action, { action: "revoke" }>): J {
-  const fact = obj(c.fact);
+  const fact = c.fact;
+  if (typeof fact !== "object" || fact === null || Array.isArray(fact))
+    return { id: c.id, fact, validFrom: c.validFrom };
   if (
     !Object.hasOwn(fact, "ownerApproval") &&
     !Object.hasOwn(fact, "coverageGap") &&
@@ -601,9 +609,7 @@ function writeFact(c: Exclude<Action, { action: "revoke" }>): J {
   )
     return { id: c.id, fact: c.fact, validFrom: c.validFrom };
   const clean = { ...fact };
-  delete clean.ownerApproval;
-  delete clean.coverageGap;
-  delete clean.ownerCreated;
+  for (const key of ["ownerApproval", "coverageGap", "ownerCreated"]) Reflect.deleteProperty(clean, key);
   return { id: c.id, fact: clean, validFrom: c.validFrom };
 }
 function topic(k: string | undefined, r: boolean, e: boolean) {

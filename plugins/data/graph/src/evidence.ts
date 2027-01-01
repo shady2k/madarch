@@ -1,4 +1,4 @@
-import type { GraphTransaction, Justification, Scope, WriteGap } from "@madarch/contract-graph";
+import type { GraphTransaction, GraphValue, Justification, Scope, WriteGap } from "@madarch/contract-graph";
 import {
   authorizedOwner,
   bodyOf,
@@ -8,6 +8,8 @@ import {
   fragmentDigestWithRefs,
   fragmentTextDigest,
   hasSurfaceOccurrence,
+  graphArray,
+  isGraphArray,
   isAutomationScope,
   isHex64,
   isLive,
@@ -78,11 +80,11 @@ const isStatement = isStmt;
 type TargetRef = string | null | undefined;
 type FragmentStep = string | null | undefined;
 
-function readFieldItems<T>(value: unknown, project: (item: Row) => T): readonly T[] | undefined {
+function readFieldItems<T>(value: GraphValue | undefined, project: (item: Row) => T): readonly T[] | undefined {
   if (value == null) return [];
   try {
-    const data: unknown = typeof value === "string" ? JSON.parse(value) : value;
-    return Array.isArray(data) ? Array.from(data, (item) => project(object(item))) : undefined;
+    const data = typeof value === "string" ? graphArray.parse(JSON.parse(value) as unknown) : value;
+    return isGraphArray(data) ? Array.from(data, (item) => project(object(item))) : undefined;
   } catch {
     return undefined;
   }
