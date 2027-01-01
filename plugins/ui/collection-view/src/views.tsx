@@ -65,11 +65,10 @@ function EmptyCopy({ context }: { readonly context: UiComponentContext }): React
 function RowEntityLink(p: {
   readonly context: UiComponentContext;
   readonly label: string;
-  readonly openable: boolean;
   readonly open: () => void;
 }): ReactElement {
   const EntityRow = p.context.component<UiEntityRowProps>("ui.entity-row");
-  return <EntityRow label={p.label} {...(p.openable ? { onOpen: p.open } : {})} />;
+  return <EntityRow label={p.label} onOpen={p.open} />;
 }
 
 function RowButtonLink(p: {
@@ -95,18 +94,14 @@ function RowLink(p: {
 }): ReactElement {
   const ref = rowRef(p.row, p.data);
   const label = rowLabel(p.row, p.data, p.columns);
-  const openable = Boolean(ref && p.canOpen);
+  if (!ref || !p.canOpen) return <span className="break-words text-small font-medium text-ink">{label}</span>;
   const open = () => {
-    if (ref) p.onOpen(ref);
+    p.onOpen(ref);
   };
   if (p.context.hasReactComponent?.("ui.entity-row")) {
-    return <RowEntityLink context={p.context} label={label} openable={openable} open={open} />;
+    return <RowEntityLink context={p.context} label={label} open={open} />;
   }
-  return openable ? (
-    <RowButtonLink context={p.context} label={label} open={open} />
-  ) : (
-    <span className="text-small text-ink">{label}</span>
-  );
+  return <RowButtonLink context={p.context} label={label} open={open} />;
 }
 
 interface GroupedProps {

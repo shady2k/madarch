@@ -678,8 +678,8 @@ function assertAutomationRows(
   assert.ok(first && second);
   assert.equal(first.querySelector("td:nth-child(2) > div > div > :first-child")?.textContent, title);
   assert.equal(first.querySelector("td:nth-child(5)")?.textContent, executor);
-  assert.equal(first.querySelector("td:nth-child(5)")?.textContent, manualCausedBy);
-  assert.equal(second.querySelector("td:nth-child(4)")?.textContent, executor);
+  assert.equal(first.querySelector("td:nth-child(6)")?.textContent, manualCausedBy);
+  assert.equal(second.querySelector("td:nth-child(5)")?.textContent, executor);
   assert.equal(second.querySelector("td:nth-child(6)")?.textContent, scheduleCausedBy);
 }
 
