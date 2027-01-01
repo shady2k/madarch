@@ -982,11 +982,6 @@ plugins/entity/statement/src/index.ts	strict-typing/unknown	958b61a7043786bac727
 plugins/entity/statement/src/intake.ts	strict-typing/string-invoke	53c223fb9272c2e96155568f
 plugins/entity/statement/src/intake.ts	strict-typing/string-invoke	d83ae980e9a046b41e4a57e4
 plugins/entity/statement/src/intake.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/entity/statement/src/sources.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/entity/statement/src/sources.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/entity/statement/src/sources.ts	strict-typing/unknown	4f652c52b3d381b7013a4757
-plugins/entity/statement/src/sources.ts	strict-typing/unknown	4f652c52b3d381b7013a4757
-plugins/entity/statement/src/sources.ts	strict-typing/unknown	4f652c52b3d381b7013a4757
 plugins/entity/statement/src/sources.ts	strict-typing/unknown	5c5a35f86ce5bcf139f9db92
 plugins/entity/statement/src/sources.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/statement/src/sources.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
