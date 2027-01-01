@@ -13,7 +13,7 @@ const child = {
   parents: [{ relation: "parent", targets: ["a"] }],
 };
 void test("entity dependency gate checks all plugins", () => {
-  assert.deepEqual(checkEntityDag(process.cwd()), []);
+  assert.deepEqual(checkEntityDag(), []);
 });
 void test("entity dependency gate rejects cycles, missing declarations and broken references", () => {
   assert.deepEqual(validateEntityDag([root, child]), []);
@@ -100,7 +100,7 @@ void test("entity dependency gate rejects incompatible keyEdge inverses", () => 
 });
 
 void test("entity dependency gate rejects breaking feature -> requirement / use-case bridge declarations", () => {
-  const real = loadEntityDagDeclarations(process.cwd());
+  const real = loadEntityDagDeclarations();
   assert.deepEqual(validateEntityDag(real), []);
 
   const withoutFeatureOut = real.map((d) =>
@@ -135,7 +135,7 @@ void test("entity dependency gate rejects breaking feature -> requirement / use-
 });
 
 void test("entity dependency gate rejects incompatible feature bridge endpoints", () => {
-  const real = loadEntityDagDeclarations(process.cwd());
+  const real = loadEntityDagDeclarations();
   const withoutFeatureEndpoint = real.map((d) =>
     d.kind === "requirement"
       ? { ...d, endpoints: { ...d.endpoints, implements: { from: ["task"], to: ["requirement"] } } }
@@ -150,7 +150,7 @@ void test("entity dependency gate rejects incompatible feature bridge endpoints"
 });
 
 void test("entity dependency gate requires both sides of the ADR bridge", () => {
-  const real = loadEntityDagDeclarations(process.cwd());
+  const real = loadEntityDagDeclarations();
   const withoutSysAdrIn = real.map((d) =>
     d.kind === "software-system" ? { ...d, in: (d.in ?? []).filter((r) => r !== "doc.adr-system") } : d,
   );
@@ -225,7 +225,7 @@ void test("normalizes direction and derives inverse from the same relation", () 
 });
 
 void test("entity dependency gate rejects missing dag or sources on user-journey and real schemas", () => {
-  const real = loadEntityDagDeclarations(process.cwd());
+  const real = loadEntityDagDeclarations();
   assert.deepEqual(validateEntityDag(real, { requireAllSources: true }), []);
 
   const noDag = real.map((d) => (d.kind === "user-journey" ? { ...d, mode: undefined } : d));

@@ -1,12 +1,13 @@
+import { declareEntityToken } from "@madarch/entity-runtime";
 import { graph, type Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
-import type { Plugin, ServiceToken } from "@madarch/plugin-api";
+import type { OperationContext } from "@madarch/contract-operations";
+import type { Plugin } from "@madarch/plugin-api";
 import { buildProvider } from "./ops.ts";
 import { DIAGRAM_TYPE_RULE } from "./spec.ts";
 export { DIAGRAM_TYPE_RULE };
 export const describesRelation = "describes" satisfies (typeof DIAGRAM_TYPE_RULE.relations.out)[number];
 import type { EntityRuntime } from "./store.ts";
-export const entityDiagram: ServiceToken<OperationProvider> = { name: "entity.diagram", version: "1.0.0" };
+export const entityDiagram = declareEntityToken(DIAGRAM_TYPE_RULE);
 interface EntityPluginOptions {
   readonly resolveScope: (context: OperationContext) => Scope;
   readonly maxPages?: number;

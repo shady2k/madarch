@@ -1,10 +1,10 @@
 import { BLOCK_GROUNDING_DEPENDENCY, blockGroundingConflict } from "../packages/entity-runtime/src/grounding.ts";
 import { normalizeEntityRelations } from "../packages/entity-runtime/src/entity-relations.ts";
 import { catalogSources } from "../packages/entity-runtime/src/catalog-sources.ts";
-import fs from "node:fs";
-import path from "node:path";
-import ts from "typescript";
-import { loadTsOptions, type Violation } from "./scan.ts";
+import { compileEntityModel } from "../apps/madarch/src/entities.ts";
+import { BUILTIN_DOMAIN_PACK_ARTIFACTS, loadDomainPackArtifacts } from "../apps/madarch/src/domain-packs.ts";
+import { describeDependencies } from "../packages/entity-runtime/src/schema.ts";
+import type { Violation } from "./scan.ts";
 
 interface EndpointPair {
   readonly from: readonly string[];
@@ -381,138 +381,33 @@ export function validateEntityDag(
   return errors;
 }
 
-function textMode(type: ts.Type | undefined, checker: ts.TypeChecker) {
-  if (!type) return undefined;
-  const value = checker.typeToString(type);
-  return value === "true" ? "root" : value === "false" ? "dependencies" : undefined;
-}
-
-export function loadEntityDagDeclarations(root: string): Declaration[] {
-  const base = path.join(root, "plugins/entity");
-  if (!fs.existsSync(base)) return [];
-  const entities = fs.readdirSync(base).filter((kind) => fs.existsSync(path.join(base, kind, "package.json")));
-  const files = entities.map((kind) => {
-    const schema = path.join(base, kind, "src/schema.ts");
-    return { kind, filename: fs.existsSync(schema) ? schema : path.join(base, kind, "src/spec.ts") };
+export function loadEntityDagDeclarations(): Declaration[] {
+  const packs = loadDomainPackArtifacts([...BUILTIN_DOMAIN_PACK_ARTIFACTS.values()]);
+  return compileEntityModel(packs).definitions.map((schema) => {
+    const { prefix: kind, sources, relations, keyEdge, grounding, dag } = schema;
+    return {
+      kind,
+      file: `entity:${kind}`,
+      sources,
+      mode: typeof dag === "object" ? (dag.root ? "root" : "dependencies") : dag,
+      hasGrounding: Boolean(grounding),
+      hasGroundingBlocks: Boolean(grounding?.blocks.length),
+      relations: [...relations.out, ...relations.in],
+      out: relations.out,
+      in: relations.in,
+      endpoints: Object.fromEntries(
+        Object.entries(relations.endpoints ?? {}).map(([relation, [from, to]]) => [relation, { from, to }]),
+      ),
+      keyEdge,
+      parents: describeDependencies(schema).dependencies.map(({ relationType, targets, requiredForFillOnly }) => ({
+        relation: relationType,
+        targets,
+        fillOnly: requiredForFillOnly,
+      })),
+    };
   });
-  const program = ts.createProgram(
-    files.map(({ filename }) => filename),
-    loadTsOptions(root),
-  );
-  const checker = program.getTypeChecker();
-  return files.map(({ kind, filename }) =>
-    readDeclaration(kind, path.relative(root, filename), program.getSourceFile(filename), checker),
-  );
 }
 
-type ReadField = (type: ts.Type | undefined, name: string) => ts.Type | undefined;
-type ReadStrings = (type?: ts.Type) => string[];
-
-function text(type?: ts.Type): string | undefined {
-  return type?.isStringLiteral() ? type.value : undefined;
-}
-
-function readKeyEdge(edge: ts.Type | undefined, field: ReadField): KeyEdgeDecl | undefined {
-  if (!edge) return undefined;
-  return {
-    relationType: text(field(edge, "relationType")),
-    side: text(field(edge, "side")),
-    target: text(field(edge, "target")),
-  };
-}
-
-function readEndpoints(
-  type: ts.Type | undefined,
-  field: ReadField,
-  strings: ReadStrings,
-): Record<string, EndpointPair> {
-  const endpoints: Record<string, EndpointPair> = {};
-  for (const { name } of type?.getProperties() ?? []) {
-    const pair = field(type, name);
-    const from = strings(field(pair, "0"));
-    const to = strings(field(pair, "1"));
-    if (from.length || to.length) endpoints[name] = { from, to };
-  }
-  return endpoints;
-}
-
-function readParents(
-  edge: ts.Type | undefined,
-  required: ts.Type | undefined,
-  field: ReadField,
-  strings: ReadStrings,
-  checker: ts.TypeChecker,
-): Declaration["parents"] {
-  const declaredTrue = (type?: ts.Type) => type !== undefined && checker.typeToString(type) === "true";
-  const parents: Declaration["parents"][number][] = [];
-  const fillOnly = declaredTrue(field(edge, "optional"));
-  if (edge && (!fillOnly || declaredTrue(field(edge, "requiredForFill"))))
-    parents.push({
-      relation: text(field(edge, "relationType")),
-      targets: strings(field(edge, "target")),
-      fillOnly,
-    });
-  for (const { name } of required?.getProperties() ?? [])
-    parents.push({ relation: name, targets: strings(field(field(required, name), "target")) });
-  return parents;
-}
-
-function readStrings(type: ts.Type | undefined, field: ReadField): string[] {
-  const single = text(type);
-  if (single !== undefined) return [single];
-  return (type?.getProperties() ?? []).flatMap(({ name }) =>
-    Number.isInteger(Number(name)) ? readStrings(field(type, name), field) : [],
-  );
-}
-
-function hasGroundingBlocks(grounding: ts.Type | undefined, field: ReadField): boolean {
-  const blocks = field(grounding, "blocks");
-  const count = field(blocks, "length");
-  // A non-tuple array may contain blocks; only a known empty tuple is exempt.
-  return Boolean(blocks && !(count?.isNumberLiteral() && count.value === 0));
-}
-
-function readDeclaration(
-  kind: string,
-  file: string,
-  source: ts.SourceFile | undefined,
-  checker: ts.TypeChecker,
-): Declaration {
-  const fallback = { kind, file, relations: [], parents: [] };
-  const module = source && checker.getSymbolAtLocation(source);
-  const symbol =
-    module && checker.getExportsOfModule(module).find(({ name }) => name === "schema" || name.endsWith("_TYPE_RULE"));
-  if (!source || !symbol) return fallback;
-  const field = (type: ts.Type | undefined, name: string) => {
-    const prop = type?.getProperty(name);
-    return prop && checker.getTypeOfSymbolAtLocation(prop, source);
-  };
-  const strings: ReadStrings = (type) => readStrings(type, field);
-  const schema = checker.getTypeOfSymbolAtLocation(symbol, source);
-  const dag = field(schema, "dag");
-  const grounding = field(schema, "grounding");
-  const rules = field(schema, "relations");
-  const edge = field(schema, "keyEdge");
-  const parents = readParents(edge, field(rules, "required"), field, strings, checker);
-  const out = strings(field(rules, "out"));
-  const inn = strings(field(rules, "in"));
-  const endpoints = readEndpoints(field(rules, "endpoints"), field, strings);
-  return {
-    kind,
-    file,
-    sources: field(schema, "sources") ? strings(field(schema, "sources")) : undefined,
-    mode: text(dag) ?? textMode(field(dag, "root"), checker),
-    hasGrounding: Boolean(grounding),
-    hasGroundingBlocks: hasGroundingBlocks(grounding, field),
-    relations: [...out, ...inn],
-    out,
-    in: inn,
-    endpoints,
-    keyEdge: readKeyEdge(edge, field),
-    parents,
-  };
-}
-
-export function checkEntityDag(root: string): Violation[] {
-  return validateEntityDag(loadEntityDagDeclarations(root), { requireAllSources: true });
+export function checkEntityDag(): Violation[] {
+  return validateEntityDag(loadEntityDagDeclarations(), { requireAllSources: true });
 }

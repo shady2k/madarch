@@ -1,25 +1,21 @@
 import type { GraphRow } from "@madarch/contract-graph";
 import {
   declaredEntitySchema,
+  type RegisteredEntityDefinition as EntityDefinition,
   describeDependencies,
   describeRelationIndex,
-  isEntityPublished,
+  type LoadedDomainPack,
   resolveGroundingPolicy,
 } from "@madarch/entity-runtime";
-import { ADR_TYPE_RULE, createEntityAdr, decidesRelation, entityAdr } from "@madarch/plugin-adr";
+import { createEntityAdr, decidesRelation, entityAdr } from "@madarch/plugin-adr";
 import { createEntityIdea, entityIdea } from "@madarch/plugin-idea";
 import { createEntityResearch, entityResearch } from "@madarch/plugin-research";
 import { createEntityOpenQuestion, entityOpenQuestion } from "@madarch/plugin-open-question";
 import { createEntityRule, entityRule } from "@madarch/plugin-rule";
 import { createEntityRuleCheck, entityRuleCheck } from "@madarch/plugin-rule-check";
-import {
-  COMPONENT_TYPE_RULE,
-  createEntityComponent,
-  dependsOnRelation,
-  entityComponent,
-} from "@madarch/plugin-component";
+import { createEntityComponent, dependsOnRelation, entityComponent } from "@madarch/plugin-component";
 import { DEV_WORKSPACE_PRESET, createDevWorkspace, devWorkspace } from "@madarch/plugin-dev-workspace";
-import { DIAGRAM_TYPE_RULE, createEntityDiagram, describesRelation, entityDiagram } from "@madarch/plugin-diagram";
+import { createEntityDiagram, describesRelation, entityDiagram } from "@madarch/plugin-diagram";
 import { createEntityMilestone, entityMilestone } from "@madarch/plugin-milestone";
 import {
   PRODUCT_MANAGEMENT_PRESET,
@@ -37,7 +33,7 @@ import { createEntityHost, entityHost } from "@madarch/plugin-host";
 import { createEntityAccount, entityAccount } from "@madarch/plugin-account";
 import { createEntityPerson, entityPerson } from "@madarch/plugin-person";
 import { createEntityStatement, entityStatement } from "@madarch/plugin-statement";
-import { blocksRelation, createEntityTask, entityTask, implementsRelation, TASK_TYPE_RULE } from "@madarch/plugin-task";
+import { blocksRelation, createEntityTask, entityTask, implementsRelation } from "@madarch/plugin-task";
 import { createEntityUserJourney, entityUserJourney } from "@madarch/plugin-user-journey";
 import { createEntityUseCase, entityUseCase } from "@madarch/plugin-use-case";
 import { createEntityBoundedContext, entityBoundedContext } from "@madarch/plugin-bounded-context";
@@ -89,19 +85,19 @@ import { codeEntities } from "./code-entities.ts";
 const ENTITY_REGISTRY = {
   quote: { token: entityQuote, create: createEntityQuote },
   statement: { token: entityStatement, create: createEntityStatement },
-  task: { token: entityTask, create: createEntityTask, rule: TASK_TYPE_RULE },
+  task: { token: entityTask, create: createEntityTask },
   requirement: { token: entityRequirement, create: createEntityRequirement },
   "user-journey": { token: entityUserJourney, create: createEntityUserJourney },
   "use-case": { token: entityUseCase, create: createEntityUseCase },
   milestone: { token: entityMilestone, create: createEntityMilestone },
   idea: { token: entityIdea, create: createEntityIdea },
   research: { token: entityResearch, create: createEntityResearch },
-  adr: { token: entityAdr, create: createEntityAdr, rule: ADR_TYPE_RULE },
+  adr: { token: entityAdr, create: createEntityAdr },
   "open-question": { token: entityOpenQuestion, create: createEntityOpenQuestion },
   rule: { token: entityRule, create: createEntityRule },
   "rule-check": { token: entityRuleCheck, create: createEntityRuleCheck },
-  diagram: { token: entityDiagram, create: createEntityDiagram, rule: DIAGRAM_TYPE_RULE },
-  component: { token: entityComponent, create: createEntityComponent, rule: COMPONENT_TYPE_RULE },
+  diagram: { token: entityDiagram, create: createEntityDiagram },
+  component: { token: entityComponent, create: createEntityComponent },
   "glossary-term": { token: entityGlossaryTerm, create: createEntityGlossaryTerm },
   account: { token: entityAccount, create: createEntityAccount },
   person: { token: entityPerson, create: createEntityPerson },
@@ -241,66 +237,56 @@ export function buildEntityWiring(
   );
 }
 
-// Store-backed rules supply relations without pretending to be full entity schemas.
-export const indexedSchemas = [...registrations].map(
-  ([id, entry]): Parameters<typeof describeRelationIndex>[0][number] => {
-    const schema = declaredEntitySchema(entry.token);
-    if (schema?.prefix === id) return schema;
-    if ("rule" in entry && entry.rule.prefix === id) {
-      const { prefix, relations } = entry.rule;
-      return { prefix, relations };
-    }
-    throw new Error(`Missing relation schema for registered entity: ${id}`);
-  },
-);
-const migratedSchemas = new Map(
-  indexedSchemas
-    .filter(({ relations }) => relations.exact !== undefined)
-    .map(({ prefix, relations }) => [prefix, new Set<string>(relations.out)]),
-);
-const isRemovedFromMigrated = (from: string, type: string): boolean => {
-  const outgoing = migratedSchemas.get(from);
-  return outgoing !== undefined && !outgoing.has(type);
-};
-const exactRelationTypes = new Set(
-  indexedSchemas.flatMap(({ relations }) => relations.exact?.map((edge) => edge.relation) ?? []),
-);
-const exactSourcesByRelation = new Map<string, Set<string>>();
-const legacySourcesByRelation = new Map<string, Set<string>>();
-for (const { prefix, relations } of indexedSchemas) {
-  const exactForPrefix = new Set(relations.exact?.map((edge) => edge.relation) ?? []);
-  for (const relation of exactForPrefix) {
-    const sources = exactSourcesByRelation.get(relation) ?? new Set<string>();
-    sources.add(prefix);
-    exactSourcesByRelation.set(relation, sources);
-  }
-  for (const relation of relations.out) {
-    if (exactForPrefix.has(relation)) continue;
-    const sources = legacySourcesByRelation.get(relation) ?? new Set<string>();
-    sources.add(prefix);
-    legacySourcesByRelation.set(relation, sources);
-  }
-}
-const acyclicRelations = new Set<string>(indexedSchemas.flatMap(({ relations }) => relations.acyclic ?? []));
+const builtinEntries = [...registrations].map(([id, entry]) => {
+  const definition = declaredEntitySchema(entry.token);
+  if (definition?.prefix !== id) throw new Error(`Missing entity definition for ${id}`);
+  return { definition, provider: { token: entry.token, owner: id, prefix: id } };
+});
 
-export function entityAcyclicGroup(type: string): string | undefined {
-  return acyclicRelations.has(type) ? type : undefined;
+export function compileEntityModel(packs: readonly LoadedDomainPack[] = []) {
+  const entries = [
+    ...builtinEntries,
+    ...packs.flatMap(({ id, providers }) =>
+      providers.map((provider) => {
+        const definition = declaredEntitySchema(provider.token);
+        if (definition?.prefix !== provider.prefix)
+          throw new Error(`Missing entity definition for ${id}/${provider.prefix}`);
+        return { definition, provider };
+      }),
+    ),
+  ];
+  const definitions: readonly EntityDefinition[] = entries.map(({ definition }) => definition);
+  const byPrefix = new Map<string, EntityDefinition>();
+  for (const definition of definitions) {
+    if (byPrefix.has(definition.prefix)) throw new Error(`Duplicate entity definition: ${definition.prefix}`);
+    byPrefix.set(definition.prefix, definition);
+  }
+  return {
+    definitions,
+    providers: entries.map(({ provider }) => provider),
+    prefixes: [...byPrefix.keys()],
+    ...compileGraphPolicy(definitions, byPrefix),
+  };
 }
 
-let lastActive: readonly (typeof indexedSchemas)[number][] = [];
-let lastKnown = new Set<string>();
-let lastIndex = describeRelationIndex(lastActive);
+function relationSources(schemas: readonly EntityDefinition[]) {
+  const exact = new Map<string, Set<string>>();
+  const legacy = new Map<string, Set<string>>();
+  const add = (index: Map<string, Set<string>>, relation: string, prefix: string) => {
+    const sources = index.get(relation) ?? new Set<string>();
+    sources.add(prefix);
+    index.set(relation, sources);
+  };
+  for (const { prefix, relations } of schemas) {
+    const declared = new Set(relations.exact?.map(({ relation }) => relation));
+    for (const relation of declared) add(exact, relation, prefix);
+    for (const relation of relations.out) if (!declared.has(relation)) add(legacy, relation, prefix);
+  }
+  return { exact, legacy };
+}
 
-export function workspaceRelationIndex(enabled: (id: string) => boolean) {
-  const active = indexedSchemas.filter(({ prefix }) => enabled(prefix));
-  const known = new Set([...registrations.keys()].filter((id) => enabled(id)));
-  if (
-    active.length === lastActive.length &&
-    active.every((schema, i) => schema === lastActive[i]) &&
-    known.size === lastKnown.size &&
-    [...known].every((id) => lastKnown.has(id))
-  )
-    return lastIndex;
+function filteredRelationIndex(active: readonly EntityDefinition[]) {
+  const known = new Set(active.map(({ prefix }) => prefix));
   const index = describeRelationIndex(active);
   for (const source of [index.outgoing, index.inverse]) {
     for (const [kind, edges] of source) {
@@ -312,36 +298,83 @@ export function workspaceRelationIndex(enabled: (id: string) => boolean) {
       else source.delete(kind);
     }
   }
-  lastActive = active;
-  lastKnown = known;
-  lastIndex = index;
   return index;
 }
 
-export function allowsWorkspaceEntityRelation(
-  type: string | undefined,
-  from: string | undefined,
-  to: string | undefined,
-  enabled: (id: string) => boolean,
-): boolean {
-  if (type === undefined) return true;
-  if (from !== undefined && isRemovedFromMigrated(from, type)) return false;
-  if (!exactRelationTypes.has(type)) return true;
-  if (from === undefined || to === undefined) return false;
-  return allowsIndexedRelation(type, from, to, enabled);
+function relationIndexFor(schemas: readonly EntityDefinition[]) {
+  let lastActive: readonly EntityDefinition[] = [];
+  let lastIndex = filteredRelationIndex(lastActive);
+  return (enabled: (id: string) => boolean) => {
+    const active = schemas.filter(({ prefix }) => enabled(prefix));
+    if (active.length !== lastActive.length || active.some((schema, i) => schema !== lastActive[i])) {
+      lastActive = active;
+      lastIndex = filteredRelationIndex(active);
+    }
+    return lastIndex;
+  };
 }
 
-const allowsLegacySource = (type: string, from: string): boolean =>
-  !exactSourcesByRelation.get(type)?.has(from) && (legacySourcesByRelation.get(type)?.has(from) ?? false);
-
-function allowsIndexedRelation(type: string, from: string, to: string, enabled: (id: string) => boolean): boolean {
-  const outgoing = workspaceRelationIndex(enabled).outgoing.get(from) ?? [];
-  const matches = (edge: { relation?: string | undefined; to: string }): boolean =>
-    edge.relation === type && edge.to === to;
-  if (outgoing.some((edge) => Boolean(edge.labels) && matches(edge))) return true;
-  if (!enabled(from) || !enabled(to) || !allowsLegacySource(type, from)) return false;
-  return true;
+function referencePolicyFor(byPrefix: ReadonlyMap<string, EntityDefinition>) {
+  const registeredTarget = (kind: string) => byPrefix.has(kind);
+  return (node: GraphRow) => {
+    const type = node["entityType"];
+    const schema = typeof type === "string" ? byPrefix.get(type) : undefined;
+    const grounding = resolveGroundingPolicy(schema && groundingSchema(schema), node);
+    return {
+      systemConfig: schema?.systemConfig === true,
+      requirementCoverage: Boolean(schema?.kind.startsWith("code.")),
+      ...grounding,
+      registeredTarget,
+      requiredRelations: [...grounding.requiredRelations, ...referenceParents(schema, node, grounding.published)],
+    };
+  };
 }
+
+function groundingSchema({ fields, grounding }: EntityDefinition) {
+  return { fields: isLegacyFields(fields) ? {} : fields, ...(grounding && { grounding }) };
+}
+
+function referenceParents(schema: EntityDefinition | undefined, node: GraphRow, published: boolean) {
+  if (!schema || isLegacyFields(schema.fields)) return [];
+  return (schema.grounding ? published : node["status"] === "active") ? activeParents(schema) : [];
+}
+
+function compileGraphPolicy(schemas: readonly EntityDefinition[], byPrefix: ReadonlyMap<string, EntityDefinition>) {
+  const { exact, legacy } = relationSources(schemas);
+  const acyclic = new Set(schemas.flatMap(({ relations }) => relations.acyclic ?? []));
+  const workspaceRelationIndex = relationIndexFor(schemas);
+  const isRemoved = (from: string, type: string) => {
+    const rules = byPrefix.get(from)?.relations;
+    return rules?.exact !== undefined && !rules.out.includes(type);
+  };
+  function allowsIndexed(type: string, from: string, to: string, enabled: (id: string) => boolean) {
+    const outgoing = workspaceRelationIndex(enabled).outgoing.get(from) ?? [];
+    if (outgoing.some((edge) => edge.labels && edge.relation === type && edge.to === to)) return true;
+    return enabled(from) && enabled(to) && !exact.get(type)?.has(from) && legacy.get(type)?.has(from) === true;
+  }
+  return {
+    entityAcyclicGroup: (type: string) => (acyclic.has(type) ? type : undefined),
+    workspaceRelationIndex,
+    allowsWorkspaceEntityRelation: (
+      type: string | undefined,
+      from: string | undefined,
+      to: string | undefined,
+      enabled: (id: string) => boolean,
+    ) => {
+      if (type === undefined) return true;
+      if (from !== undefined && isRemoved(from, type)) return false;
+      if (!exact.has(type)) return true;
+      return from !== undefined && to !== undefined && allowsIndexed(type, from, to, enabled);
+    },
+    entityReferencePolicy: referencePolicyFor(byPrefix),
+  };
+}
+
+const isLegacyFields = (fields: EntityDefinition["fields"]): fields is readonly string[] => Array.isArray(fields);
+const builtinModel = compileEntityModel();
+export const indexedSchemas: Parameters<typeof describeRelationIndex>[0] = builtinModel.definitions;
+export const { entityAcyclicGroup, workspaceRelationIndex, allowsWorkspaceEntityRelation, entityReferencePolicy } =
+  builtinModel;
 
 export function allowsEntityRelation(
   type: string | undefined,
@@ -351,7 +384,7 @@ export function allowsEntityRelation(
   return allowsWorkspaceEntityRelation(type, from, to, () => true);
 }
 
-function activeParents(schema: NonNullable<ReturnType<typeof declaredEntitySchema>>) {
+function activeParents(schema: EntityDefinition) {
   return describeDependencies(schema)
     .dependencies.filter((d) => !d.requiredForFillOnly)
     .map((d) => ({
@@ -361,33 +394,4 @@ function activeParents(schema: NonNullable<ReturnType<typeof declaredEntitySchem
       parent: true,
       incoming: schema.keyEdge?.relationType === d.relationType && schema.keyEdge.side === "to",
     }));
-}
-const isCodeSchema = (schema: ReturnType<typeof declaredEntitySchema>) => Boolean(schema?.kind.startsWith("code."));
-const ADR_PUBLICATION = {
-  fields: {
-    status: { type: "value-set-value", values: ["proposed", "accepted", "superseded", "deprecated", "rejected"] },
-  },
-  grounding: { blocks: [], publication: { field: "status", values: ["accepted"] } },
-} as const;
-const isSystemConfigSchema = (schema: ReturnType<typeof declaredEntitySchema>) => schema?.systemConfig === true;
-export function registeredEntityKind(prefix: string) {
-  const entry = [...registrations].find(([id]) => id === prefix)?.[1];
-  return entry && declaredEntitySchema(entry.token)?.kind;
-}
-export function entityReferencePolicy(node: GraphRow) {
-  const type = node["entityType"];
-  const entry = [...registrations].find(([id]) => id === type)?.[1];
-  const schema = entry && declaredEntitySchema(entry.token);
-  const effectiveSchema = type === ADR_TYPE_RULE.prefix ? ADR_PUBLICATION : schema;
-  const published = isEntityPublished(effectiveSchema, node);
-  const grounding = resolveGroundingPolicy(effectiveSchema, node);
-  const enforceParents = Boolean(schema && (schema.grounding ? published : node["status"] === "active"));
-  return {
-    systemConfig: isSystemConfigSchema(schema),
-    requirementCoverage: isCodeSchema(schema),
-    ...grounding,
-    published,
-    registeredTarget: (kind: string) => registrations.has(kind),
-    requiredRelations: [...grounding.requiredRelations, ...(enforceParents && schema ? activeParents(schema) : [])],
-  };
 }

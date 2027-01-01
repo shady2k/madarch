@@ -45,7 +45,7 @@ const GATES: Record<string, GateFn> = {
   checkEntityTitleBody: async (root) => (await import("./entity-title-body.ts")).checkEntityTitleBody(root),
   checkEntityOwnerContracts: async (root) =>
     (await import("./entity-owner-contracts.ts")).checkEntityOwnerContracts(root),
-  checkEntityDag: async (root) => (await import("./entity-dag.ts")).checkEntityDag(root),
+  checkEntityDag: async () => (await import("./entity-dag.ts")).checkEntityDag(),
   runG3G4: async (root) => (await import("./g3-g4.ts")).runG3G4(root),
   checkOwnerBoundary: async (root) => (await import("./owner-boundary.ts")).checkOwnerBoundary(root),
   checkSuppressions: async (root) => (await import("./g5.ts")).checkSuppressions(root),
