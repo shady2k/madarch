@@ -502,6 +502,20 @@ test("schema-owned isEntityPublished handles status-less types, nullable draft, 
   assert.equal(isEntityPublished(ADR_PUB, { status: null }), false);
 });
 
+test("publication distinguishes absent values from invalid values on the configured field", () => {
+  const schema = {
+    fields: {},
+    grounding: { blocks: [], publication: { field: "phase", values: ["ready"], defaultPublished: true } },
+  } as const;
+  for (const phase of [undefined, null, "ready"]) {
+    assert.equal(isEntityPublished(schema, { status: "draft", phase }), true);
+  }
+  for (const phase of [false, 1, [], {}, "draft"]) {
+    assert.equal(isEntityPublished(schema, { status: "active", phase }), false);
+    assert.equal(isEntityPublished(undefined, { status: phase }), false);
+  }
+});
+
 async function withMemoryGraph(
   p: NodeWritePolicy | undefined,
   fn: (backend: import("../packages/contracts/graph/src/index.ts").Graph) => Promise<void>,

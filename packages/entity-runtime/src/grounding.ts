@@ -1,3 +1,5 @@
+import type { RecordData } from "./graph.ts";
+
 export type GroundableBlockKind = "field" | "step-list" | "text-list";
 
 export interface GroundableBlockRule {
@@ -52,23 +54,28 @@ const UNPUBLISHED_STATUSES = new Set([
   "inactive",
 ]);
 
-function matchesPublication(pub: PublicationPolicy, node: Readonly<Record<string, unknown>>): boolean {
-  const value = node[pub.field ?? "status"];
-  if (value === undefined || value === null) return pub.defaultPublished === true;
-  return typeof value === "string" && pub.values.includes(value);
+type PublicationStatus = string | null | false;
+
+function readPublicationStatus(node: RecordData, field: string): PublicationStatus {
+  const value = node[field];
+  if (value == null) return null;
+  return typeof value === "string" ? value : false;
 }
 
-const isStatusPublished = (status: unknown): boolean =>
-  status == null || (typeof status === "string" && !UNPUBLISHED_STATUSES.has(status));
+function matchesPublication(pub: PublicationPolicy, status: PublicationStatus): boolean {
+  if (status === null) return pub.defaultPublished === true;
+  return status !== false && pub.values.includes(status);
+}
 
-export function isEntityPublished(
-  schema: GroundableSchema | undefined,
-  node: Readonly<Record<string, unknown>>,
-): boolean {
+function defaultPublication(schema: GroundableSchema | undefined, status: PublicationStatus): boolean {
+  if (schema?.fields && Object.hasOwn(schema.fields, "status")) return status === "active";
+  return status === null || (status !== false && !UNPUBLISHED_STATUSES.has(status));
+}
+
+export function isEntityPublished(schema: GroundableSchema | undefined, node: RecordData): boolean {
   const pub = schema?.grounding?.publication;
-  if (pub) return matchesPublication(pub, node);
-  if (schema?.fields && Object.hasOwn(schema.fields, "status")) return node["status"] === "active";
-  return isStatusPublished(node["status"]);
+  const status = readPublicationStatus(node, pub?.field ?? "status");
+  return pub ? matchesPublication(pub, status) : defaultPublication(schema, status);
 }
 
 type GroundableSchema = {
@@ -136,7 +143,7 @@ const policyLists = (g: GroundingPolicy | undefined) => ({
   requiredReferenceFields: g?.requiredReferenceFields ?? [],
 });
 
-export function resolveGroundingPolicy(schema: GroundableSchema | undefined, node: Readonly<Record<string, unknown>>) {
+export function resolveGroundingPolicy(schema: GroundableSchema | undefined, node: RecordData) {
   const g = schema?.grounding;
   const supportsNeedsReview = supportsReviewStatus(schema);
   const published = isEntityPublished(schema, node);
