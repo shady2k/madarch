@@ -1,3 +1,4 @@
+import type { GraphRow } from "@madarch/contract-graph";
 import { buildNodeListQuery, readNodePage, readOrderedList, unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import {
@@ -183,7 +184,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
         requestId: string;
         id: string;
         expectedVersion?: number;
-        patch: Readonly<Record<string, unknown>>;
+        patch: GraphRow;
       };
       const { scope, signal, snapshot } = await loadByIds<DiagramEntity>(rt, ctx, "diagram", [`node:${input.id}`]);
       const existing = snapshot.entities.get(input.id);

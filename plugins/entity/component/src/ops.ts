@@ -1,3 +1,4 @@
+import type { GraphRow } from "@madarch/contract-graph";
 import { isEntity } from "./store.ts";
 import { buildNodeListQuery, readNodePage, readOrderedList, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
@@ -191,7 +192,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
         requestId: string;
         id: string;
         expectedVersion?: number;
-        patch: Readonly<Record<string, unknown>>;
+        patch: GraphRow;
       };
       const { scope, signal, snapshot } = await loadByIds<ComponentEntity>(rt, ctx, "component", [`node:${input.id}`]);
       const existing = snapshot.entities.get(input.id);
