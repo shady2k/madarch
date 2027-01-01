@@ -462,7 +462,7 @@ export function createBlockListByOwnerOp(ctx: PluginContext, resolveScope: Resol
       signal.throwIfAborted();
       const reads = context.describeWorkspaceReads?.();
       if (!reads) throw new Error("Owner unavailable");
-      const owner = parseOwnerInput(raw);
+      const owner = parseOwnerInput(raw && typeof raw === "object" ? raw : undefined);
       await verifyOwnerAccess(owner, reads, context, signal);
       return loadOrderedBlocks(backend, resolveScope(context), owner.id, reads, context, signal);
     },

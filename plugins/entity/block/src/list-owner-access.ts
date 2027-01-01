@@ -7,17 +7,23 @@ export interface OwnerInput {
 }
 
 const isRecord = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
-const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
-
-export function parseOwnerInput(raw: unknown): OwnerInput {
-  if (!isRecord(raw) || Object.keys(raw).some((k) => k !== "owner")) throw new Error("Expected { owner }");
-  const owner = raw["owner"];
-  if (!isRecord(owner) || Object.keys(owner).some((k) => k !== "entityKind" && k !== "id")) {
+function parseOwnerRef(owner: object): OwnerInput {
+  if (Object.keys(owner).some((k) => k !== "entityKind" && k !== "id")) {
     throw new Error("Invalid owner ref");
   }
-  const [entityKind, id] = [nonEmpty(owner["entityKind"]), nonEmpty(owner["id"])];
-  if (!entityKind || !id) throw new Error("Invalid owner ref");
+  const entityKind = "entityKind" in owner ? owner.entityKind : undefined;
+  const id = "id" in owner ? owner.id : undefined;
+  if (typeof entityKind !== "string" || !entityKind.trim() || typeof id !== "string" || !id.trim()) {
+    throw new Error("Invalid owner ref");
+  }
   return { entityKind, id };
+}
+
+export function parseOwnerInput(raw: object | undefined): OwnerInput {
+  if (!raw || Array.isArray(raw) || Object.keys(raw).some((k) => k !== "owner")) throw new Error("Expected { owner }");
+  const owner = "owner" in raw ? raw.owner : undefined;
+  if (!owner || typeof owner !== "object" || Array.isArray(owner)) throw new Error("Invalid owner ref");
+  return parseOwnerRef(owner);
 }
 
 function findSchema(collection: OperationDescriptor, reads: readonly OperationDescriptor[], context: OperationContext) {
