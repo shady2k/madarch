@@ -87,7 +87,7 @@ export interface ApplyInput {
 export const graphApplyResult = z
   .object({ outcome: z.enum(["rolled_back", "committed", "unknown"]) })
   .catchall(graphValue.optional());
-type ApplyResult = z.infer<typeof graphApplyResult>;
+export type ApplyResult = z.infer<typeof graphApplyResult>;
 
 export interface BatchInput {
   readonly ids: readonly string[];
