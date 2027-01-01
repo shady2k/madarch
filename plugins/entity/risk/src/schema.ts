@@ -87,7 +87,7 @@ export const schema = {
           labels: { en: ["Mitigated by", "Mitigates"], ru: ["Снижается", "Снижает риск"] },
         }) as const,
     ),
-    out: ["affects", "mitigatedBy", "refines"],
+    out: ["has-statement", "affects", "mitigatedBy", "refines"],
     in: ["mitigates", "documents", "refines", "identifies"],
   },
   presentation: {

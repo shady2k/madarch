@@ -1,7 +1,7 @@
 import { graph, type Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
+import type { OperationContext } from "@madarch/contract-operations";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
-import type { Plugin, ServiceToken } from "@madarch/plugin-api";
+import type { Plugin } from "@madarch/plugin-api";
 import { locales, t } from "./messages.ts";
 import { buildProvider } from "./ops.ts";
 import { TASK_TYPE_RULE } from "./spec.ts";
@@ -9,9 +9,9 @@ export { TASK_TYPE_RULE };
 export const implementsRelation = "implements" satisfies (typeof TASK_TYPE_RULE.relations.out)[number];
 export const blocksRelation = "blocks" satisfies (typeof TASK_TYPE_RULE.relations.out)[number];
 import type { EntityRuntime } from "./store.ts";
-import type { IdPrefixOverrides } from "@madarch/entity-runtime";
+import { declareEntityToken, type IdPrefixOverrides } from "@madarch/entity-runtime";
 
-export const entityTask: ServiceToken<OperationProvider> = { name: "entity.task", version: "1.0.0" };
+export const entityTask = declareEntityToken(TASK_TYPE_RULE);
 export const taskUi: UiToken = { name: "entity.task.ui", version: "1.0.0" };
 const moveEntry = new URL("./move-stage.tsx", import.meta.url).pathname;
 const moveLocales = { en: { label: locales.en["move-stage-action"] }, ru: { label: locales.ru["move-stage-action"] } };

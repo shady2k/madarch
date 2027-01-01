@@ -76,7 +76,7 @@ export const schema = {
         },
       },
     ],
-    out: ["hasPart", "partOf", "software-system.contains", "architecture.serves-domain"],
+    out: ["has-statement", "hasPart", "partOf", "software-system.contains", "architecture.serves-domain"],
     in: [
       "partOf",
       "hasPart",

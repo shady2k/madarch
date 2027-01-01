@@ -12,5 +12,7 @@
   "title": "Technology",
   "field-name-purpose": "Name of the technology, library, or tool.",
   "field-purpose-purpose": "Role the technology serves in the stack.",
-  "field-techVersion-purpose": "Adopted version or version constraint."
+  "field-techVersion-purpose": "Adopted version or version constraint.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

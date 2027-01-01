@@ -26,7 +26,7 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    out: ["dependsOn", "partOf"],
+    out: ["has-statement", "dependsOn", "partOf"],
     in: ["dependsOn"],
   },
   presentation: {

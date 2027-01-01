@@ -42,5 +42,7 @@
   "field-name-purpose": "Display name of the product.",
   "field-status-purpose": "Lifecycle status of the product.",
   "field-summary-purpose": "Brief overview of what the product offers.",
-  "field-vision-purpose": "Long-term direction and desired future state."
+  "field-vision-purpose": "Long-term direction and desired future state.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

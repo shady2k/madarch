@@ -23,7 +23,7 @@ export const schema = {
     defaultFilterJson: { type: "text", technical: true, nullable: true },
   },
   key: ["slug"],
-  relations: { out: [], in: [] },
+  relations: { out: ["has-statement"], in: [] },
   presentation: {
     version: "1.0.0",
     bodyFields: [{ field: "description", format: "markdown" }],

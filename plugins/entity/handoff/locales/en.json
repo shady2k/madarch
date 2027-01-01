@@ -22,5 +22,7 @@
   "field-status-purpose": "Current state of the handoff.",
   "field-summary-purpose": "Brief summary of completed work and open items.",
   "field-title-purpose": "Short title of the handoff.",
-  "field-toSession-purpose": "Target session receiving the handoff."
+  "field-toSession-purpose": "Target session receiving the handoff.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

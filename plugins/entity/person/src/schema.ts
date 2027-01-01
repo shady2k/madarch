@@ -117,7 +117,7 @@ export const schema = {
           }) as const,
       ),
     ],
-    out: ["owns", "authored", "executes", "assigns", "approves", "holds", "memberOf", "decides"],
+    out: ["has-statement", "owns", "authored", "executes", "assigns", "approves", "holds", "memberOf", "decides"],
     in: [
       "owned-by",
       "ownedBy",

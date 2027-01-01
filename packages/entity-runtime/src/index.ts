@@ -67,8 +67,23 @@ function validateLabels(def: EntitySchema): void {
   }
 }
 
-const declaredSchemas = new WeakMap<object, EntitySchema>();
-export const declaredEntitySchema = (token: object) => declaredSchemas.get(token);
+// Store-backed entities keep their existing field-name list and lifecycle shape.
+export type RegisteredEntityDefinition = Pick<
+  EntitySchema,
+  "prefix" | "kind" | "relations" | "keyEdge" | "sources" | "grounding" | "systemConfig"
+> & {
+  readonly dag?: EntitySchema["dag"] | { readonly root: boolean };
+  readonly fields: EntitySchema["fields"] | readonly string[];
+  readonly statuses?: readonly string[];
+};
+const declaredSchemas = new WeakMap<ServiceToken<OperationProvider>, RegisteredEntityDefinition>();
+export const declaredEntitySchema = (token: ServiceToken<OperationProvider>) => declaredSchemas.get(token);
+
+export function declareEntityToken(definition: RegisteredEntityDefinition): ServiceToken<OperationProvider> {
+  const token = Object.freeze({ name: `entity.${definition.prefix}`, version: "1.0.0" });
+  declaredSchemas.set(token, definition);
+  return token;
+}
 
 type EntityDefinition = EntitySchema & {
   readonly deletable?: true;
@@ -81,11 +96,7 @@ export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<
   const { prefix } = validateSchema(def);
   validateLabels(def);
   const extensions = Object.freeze([Object.freeze({ slot: "entity", id: def.kind })]);
-  const token: ServiceToken<OperationProvider> = {
-    name: `entity.${prefix}`,
-    version: "1.0.0",
-  };
-  declaredSchemas.set(token, def);
+  const token = declareEntityToken(def);
   const create = (o: Options, extendOperations?: ExtendOperations): Plugin => ({
     manifest: {
       version: "0.1.0",
@@ -197,3 +208,5 @@ export {
 export type { ExactRelation } from "./entity-relations.ts";
 
 export { fragmentReferenceEntry, type FragmentReferenceEntry } from "./fragment-references.ts";
+
+export { entityModelViolations, assertEntityModel, groundingSchema } from "./entity-model.ts";

@@ -63,7 +63,7 @@ export const schema = {
         },
       },
     ],
-    out: ["c4.uses"],
+    out: ["has-statement", "c4.uses"],
     in: ["c4.uses"],
   },
   presentation: {
