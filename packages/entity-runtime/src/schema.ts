@@ -158,10 +158,13 @@ export function splitProvenance(input: RecordData, s?: EntitySchema): { fields: 
   }
   return { fields, prov };
 }
-const NORM_EV = ["source", "path", "lineStart", "lineEnd", "commitSha", "digest"];
-const norm = (v: unknown): unknown => (isRecord(v) && isEv(v) ? NORM_EV.map((k) => v[k]) : (v ?? null));
+const NORM_EV = ["source", "path", "lineStart", "lineEnd", "commitSha", "digest"] as const;
+const comparableField = (row: RecordData, field: string): string | undefined => {
+  const value = row[field];
+  return JSON.stringify(isRecord(value) && isEv(value) ? NORM_EV.map((k) => value[k]) : (value ?? null));
+};
 export const sameProps = (a: RecordData, b: RecordData, ks: readonly string[]) =>
-  ks.every((k) => k === "validFrom" || k === "verifiedAt" || JSON.stringify(norm(a[k])) === JSON.stringify(norm(b[k])));
+  ks.every((k) => k === "validFrom" || k === "verifiedAt" || comparableField(a, k) === comparableField(b, k));
 const validVal = (f: Field, v: unknown): boolean =>
   v === null
     ? f.nullable === true
@@ -293,7 +296,7 @@ function assertSnapshotTransition(prefix: string, rule: StatusSnapshotRule, from
 function assertSnapshotFieldsUnchanged(s: EntitySchema, statusField: string, cur: RecordData, next: RecordData): void {
   const from = String(cur[statusField]);
   for (const field of Object.keys(s.fields)) {
-    if (field !== statusField && JSON.stringify(norm(cur[field])) !== JSON.stringify(norm(next[field]))) {
+    if (field !== statusField && comparableField(cur, field) !== comparableField(next, field)) {
       throw new Error(`Immutable ${s.prefix} snapshot in status "${from}" cannot modify field "${field}"`);
     }
   }
