@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createHash } from "node:crypto";
+import type { GroundedWriteInput } from "../../packages/contracts/graph/src/operations.ts";
+import { results } from "../../packages/contracts/graph/src/operation-results.ts";
 import { withMcpProcess } from "../mcp.test.ts";
 import { bin, withApp } from "./app-server.ts";
 import { NO_ABORT, withStorage } from "./pg-helpers.ts";
@@ -95,8 +98,13 @@ async function pairClient(
   return result;
 }
 
-async function execCli(app: App, args: readonly string[]): Promise<CliResult> {
-  const proc = Bun.spawn([...bin, ...args], { env: app.env, stdout: "pipe", stderr: "pipe" });
+async function execCli(app: App, args: readonly string[], input?: string): Promise<CliResult> {
+  const proc = Bun.spawn([...bin, ...args], {
+    env: app.env,
+    stdout: "pipe",
+    stderr: "pipe",
+    ...(input !== undefined && { stdin: new Blob([input]) }),
+  });
   const [exitCode, stdout, stderr] = await Promise.all([
     proc.exited,
     new Response(proc.stdout).text(),
@@ -240,6 +248,162 @@ for (const adapter of ["cli", "mcp"] as const) {
       }),
   );
 }
+
+const groundedRequirement = {
+  type: "requirement",
+  input: { statement: "Show the saved receipt.", status: "draft" },
+  grounding: { kind: "quote", text: "I need a receipt.", author: "Reporter", context: "Interview" },
+} satisfies GroundedWriteInput["create"];
+
+async function writeStdin(app: App, input: GroundedWriteInput) {
+  const result = await execCli(app, ["write", "--stdin", "--json"], JSON.stringify(input));
+  assert.equal(result.exitCode, 0, result.stdout || result.stderr);
+  return results.write.parse(result.json);
+}
+
+async function checkReuse(call: AgentCall, entityId: string, quoteId: string) {
+  const found = results.show.parse(await call("show", { id: "FR-001", include: ["fields"] }, []));
+  assert.equal(found.status, "found");
+  assert.equal(found.id, entityId);
+  assert.equal(found.fields?.identifier, "FR-001");
+  const reused = results.write.parse(
+    await call(
+      "write",
+      {
+        key: "declarative-existing-quote",
+        create: {
+          ...groundedRequirement,
+          input: { ...groundedRequirement.input, identifier: "FR-007", statement: "Retain the saved receipt." },
+          grounding: { kind: "quote-ref", id: quoteId },
+        },
+      },
+      [],
+    ),
+  );
+  assert.equal(reused.outcome, "committed", JSON.stringify(reused));
+  const card = reused.results?.find(({ ref }) => ref === "entity");
+  const proof = reused.results?.find(({ ref }) => ref === "statement");
+  assert.ok(card && proof);
+  await assertGroundedChain(call, card.id, proof.id, quoteId);
+  const second = results.show.parse(await call("show", { id: "FR-007" }, []));
+  assert.equal(second.status, "found");
+  assert.equal(second.id, card.id);
+  for (const [type, count] of [
+    ["quote", 1],
+    ["statement", 2],
+  ] as const) {
+    const foundType = results.search.parse(await call("search", { type }, []));
+    assert.equal(foundType.items.length, count);
+  }
+}
+
+async function assertGroundedChain(call: AgentCall, entity: string, proof: string, source: string) {
+  for (const [id, relation, to] of [
+    [entity, "has-statement", proof],
+    [proof, "grounded-in", source],
+  ] as const) {
+    const links = results.neighbors.parse(
+      await call("neighbors", { id, direction: "out", relationTypes: [relation] }, []),
+    );
+    assert.deepEqual(
+      links.items.map(({ toId }) => toId),
+      [to],
+    );
+  }
+}
+
+async function checkQuoteWrite(app: App) {
+  const post = await setupWorkspace(app);
+  for (const adapter of ["cli", "mcp"] as const)
+    await pairClient(app, post, adapter, PARTICIPANT_TYPES, ["read", "create"]);
+  const input = { key: "declarative-quote", create: groundedRequirement };
+  assert.deepEqual(await writeStdin(app, { ...input, dryRun: true }), {
+    outcome: "rolled_back",
+    written: false,
+    dryRun: true,
+    valid: true,
+  });
+  const failedSource = await writeStdin(app, {
+    key: "declarative-missing-quote",
+    create: { ...groundedRequirement, grounding: { kind: "quote-ref", id: "missing-quote" } },
+  });
+  assert.equal(failedSource.outcome, "rolled_back");
+  const first = await writeStdin(app, input);
+  assert.equal(first.outcome, "committed", JSON.stringify(first));
+  const quote = first.results?.find(({ ref }) => ref === "quote");
+  const entity = first.results?.find(({ ref }) => ref === "entity");
+  assert.ok(quote && entity);
+  assert.deepEqual(await writeStdin(app, input), { ...first, written: false, replayed: true });
+  await withMcpCaller(app, { count: 0 }, (call) => checkReuse(call, entity.id, quote.id));
+}
+
+void test("pg: compiled CLI stdin and MCP share atomic grounded creation", { timeout: 60_000 }, () =>
+  withApp(checkQuoteWrite),
+);
+
+async function seedGroundingSource(post: Post, type: "file" | "document") {
+  const content = "Show a receipt after saving.";
+  const digest = createHash("sha256").update(content).digest("hex");
+  const evidence = { source: "repo", path: "README.md", commitSha: "a".repeat(40), lineStart: 1, lineEnd: 1, digest };
+  const id = `declarative-source-${type}`;
+  const applied = await post("/api/operations/invoke?name=graph.apply", {
+    requestId: id,
+    changes: [
+      {
+        kind: "support",
+        value: {
+          id: `node:${id}`,
+          fact: {
+            kind: "node",
+            value: {
+              id,
+              entityType: type,
+              title: "Source",
+              content,
+              ...(type === "file" ? { fillMode: "deterministic" } : { status: "draft" }),
+              evidence,
+            },
+          },
+          validFrom: "2026-01-01T00:00:00Z",
+        },
+      },
+    ],
+  });
+  assert.equal(applied.status, 200);
+  assert.deepEqual(await applied.json(), { value: { outcome: "committed" } });
+  return { kind: "citation", id, ...evidence } as const;
+}
+
+async function checkCitation(call: AgentCall, grounding: Awaited<ReturnType<typeof seedGroundingSource>>) {
+  const create = { ...groundedRequirement, grounding };
+  const key = grounding.id;
+  const bad = await call(
+    "write",
+    { key, create: { ...create, grounding: { ...grounding, digest: "0".repeat(64) } } },
+    [],
+  );
+  assert.equal(results.write.parse(bad).outcome, "rolled_back");
+  const receipt = results.write.parse(await call("write", { key, create }, []));
+  assert.equal(receipt.outcome, "committed", `${key}: ${JSON.stringify(receipt)}`);
+  const entity = receipt.results?.find(({ ref }) => ref === "entity");
+  const proof = receipt.results?.find(({ ref }) => ref === "statement");
+  assert.ok(entity && proof);
+  assert.equal(receipt.results?.length, 4);
+  await assertGroundedChain(call, entity.id, proof.id, grounding.id);
+}
+
+void test("pg: grounded creation verifies file and document excerpts", { timeout: 60_000 }, () =>
+  withApp(async (app) => {
+    const post = await setupWorkspace(app);
+    const plugins = await post("/api/operations/invoke?name=workspace.update-plugins", { enable: ["document"] });
+    assert.equal(plugins.status, 200);
+    const sources = await Promise.all([seedGroundingSource(post, "file"), seedGroundingSource(post, "document")]);
+    await pairClient(app, post, "mcp", [...PARTICIPANT_TYPES, "code.file", "doc.document"], ["read", "create"]);
+    await withMcpCaller(app, { count: 0 }, async (call) => {
+      for (const source of sources) await checkCitation(call, source);
+    });
+  }),
+);
 
 const IMPACT_EVIDENCE = {
   path: "tests/pg/cli-mcp-agent-eval.test.ts",
