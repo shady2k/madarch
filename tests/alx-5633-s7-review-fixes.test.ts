@@ -1,4 +1,5 @@
 import { expect, it } from "bun:test";
+import type { GraphStorage, Justification } from "../packages/contracts/graph/src/index.ts";
 import { queryNodePage } from "../plugins/data/graph/src/node-page.ts";
 import { filterAdrs, type AdrEntity } from "../plugins/entity/adr/src/spec.ts";
 import type { EntitySnapshot } from "../plugins/entity/adr/src/store.ts";
@@ -45,6 +46,40 @@ it("filterAdrs drops stale confirmation when record version exceeds confirmation
     by: "owner",
     at: "2026-12-28T00:00:00Z",
   });
+});
+
+it("fallback node pages include only nodes linked by visible active edges", async () => {
+  const row = (id: string, fact: Justification["fact"]): Justification => ({
+    id,
+    fact,
+    validFrom: "2026-12-28T00:00:00Z",
+  });
+  const linked = { kind: "node", value: { id: "linked", entityType: "adr" } };
+  const edge = { fromId: "origin", toId: "linked", relationType: "related", active: true };
+  const storage: GraphStorage = {
+    transaction: () => Promise.reject(new Error("Unexpected transaction")),
+    read: () =>
+      Promise.resolve([
+        row("node:linked", linked),
+        row("node:other", { kind: "node", value: { id: "other", entityType: "adr" } }),
+        row("node:malformed", { kind: "node", value: false }),
+        row("edge:linked", { kind: "edge", value: edge }),
+        row("edge:inactive", { kind: "edge", value: { ...edge, toId: "other", active: false } }),
+      ]),
+  };
+  const page = await queryNodePage(
+    storage,
+    { graphId: "g-1", subject: "s-1", revision: "r-1" },
+    {
+      nodeType: "adr",
+      offset: 0,
+      limit: 10,
+      asOf: "2026-12-29T00:00:00Z",
+      relations: [{ originId: "origin", direction: "out", key: "related" }],
+    },
+    new AbortController().signal,
+  );
+  expect(page).toEqual({ items: [linked], total: 1 });
 });
 
 it("queryNodePage preserves original row fields for non-prefixed rows that contain fact", async () => {
