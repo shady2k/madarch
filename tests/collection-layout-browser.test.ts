@@ -1,3 +1,6 @@
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
@@ -28,17 +31,20 @@ async function checkAboutView(page: CdpPage, id: string): Promise<void> {
   await page.waitFor(`document.activeElement === document.querySelector(${JSON.stringify(trigger)})`);
 }
 
+const createTask = defineEntityTestOperation("task.create", graphRow);
+
 async function seedTasks(server: Awaited<ReturnType<typeof startMemoryWebServer>>): Promise<void> {
-  await server.invoke("workspace.create", { name: "Collection Test", template: "product-management", language: "ru" });
+  const call = browserWorkspaceCalls(server);
+  await call(browserWorkspaceOps.create, { name: "Collection Test", template: "product-management", language: "ru" });
   const causeId = (
-    (await server.invoke("requirement.create", {
+    await call(browserWorkspaceOps.requirement.create, {
       requestId: "task-cause",
       identifier: "FR-TASK-CAUSE",
       statement: "Task fixture requirement",
-    })) as { value: { entity: { id: string } } }
+    })
   ).value.entity.id;
   for (const status of ["todo", "in_progress", "in_review", "blocked", "done"]) {
-    await server.invoke("task.create", {
+    await call(createTask, {
       causeId,
       requestId: `collection-${status}`,
       title: status === "done" ? "Ship release" : "Improve webhook retries and task interface localization",

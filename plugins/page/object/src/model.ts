@@ -78,10 +78,43 @@ function buildSchema(
   };
 }
 
-function extractTitle(entity: Readonly<Record<string, unknown>>, titleField: string, fallback: string): string {
-  const hit = [titleField, "title", "name"].map((k) => entity[k]).find((v) => typeof v === "string" && v.trim());
+const MAX_FALLBACK_TITLE = 80;
+const normalizeText = (value: string): string => value.replace(/\s+/g, " ").trim();
+function shortenTitle(text: string, max = MAX_FALLBACK_TITLE): string {
+  const clean = normalizeText(text);
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.5 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+function bodyMirrorsTitle(
+  entity: Readonly<Record<string, unknown>>,
+  bodyFields: readonly { readonly field: string }[],
+  title: string,
+): boolean {
+  const normalized = normalizeText(title);
+  return bodyFields.some((entry) => {
+    const val = entity[entry.field];
+    return typeof val === "string" && normalizeText(val) === normalized;
+  });
+}
+function extractTitle(
+  entity: Readonly<Record<string, unknown>>,
+  titleField: string,
+  bodyFields: readonly { readonly field: string }[],
+  fallback: string,
+): string {
+  const direct = [titleField, "title", "name"].map((k) => entity[k]).find((v) => typeof v === "string" && v.trim());
+  const raw =
+    typeof direct === "string"
+      ? direct
+      : bodyFields.map((b) => entity[b.field]).find((v) => typeof v === "string" && v.trim());
   // Imported Markdown headings may escape ASCII punctuation.
-  const title = typeof hit === "string" ? hit.replace(/\\([!-/:-@[-`{-~])/g, "$1") : hit;
+  const unescaped = typeof raw === "string" ? raw.replace(/\\([!-/:-@[-`{-~])/g, "$1") : undefined;
+  const title =
+    unescaped !== undefined && (typeof direct !== "string" || bodyMirrorsTitle(entity, bodyFields, unescaped))
+      ? shortenTitle(unescaped)
+      : unescaped;
   return recordTitle("page.object", title, fallback);
 }
 
@@ -152,8 +185,15 @@ function toFieldBodyItem(
   };
 }
 
-function fieldBodyItems(entity: Readonly<Record<string, unknown>>, schema: UiObjectSchema): UiBodyItem[] {
+function fieldBodyItems(
+  entity: Readonly<Record<string, unknown>>,
+  schema: UiObjectSchema,
+  displayTitle: string,
+): UiBodyItem[] {
+  const normalizedTitle = normalizeText(displayTitle);
   return schema.bodyFields.flatMap((entry) => {
+    const val = entity[entry.field];
+    if (typeof val === "string" && normalizedTitle && normalizeText(val) === normalizedTitle) return [];
     const item = toFieldBodyItem(entity, entry);
     return item ? [item] : [];
   });
@@ -200,17 +240,46 @@ function resolveDisplayTitle(
   context: UiComponentContext,
   sourceOperation: unknown,
   entity: Readonly<Record<string, unknown>>,
-  titleField: string,
+  schema: UiObjectSchema,
   fallback: string,
 ): string {
   const source = context.operations.find((op) => op.name === sourceOperation);
   const collection = source?.collection;
   const localized = source ? lookupLabel(source.owner, collection?.locales, "menu") : undefined;
-  return localized ?? collection?.label ?? extractTitle(entity, titleField, fallback);
+  return localized ?? collection?.label ?? extractTitle(entity, schema.titleField, schema.bodyFields, fallback);
 }
 
 const modelRevision = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 const hasMissingDependencies = (value: unknown) => Array.isArray(value) && value.length > 0;
+
+function buildObjectModel(
+  context: UiComponentContext,
+  binding: UiObjectBinding,
+  ref: ObjectRef,
+  schema: UiObjectSchema,
+  entity: Readonly<Record<string, unknown>>,
+  dObj: Readonly<Record<string, unknown>>,
+  blocks: Awaited<ReturnType<typeof loadBlocks>>,
+  displayEntity: Readonly<Record<string, unknown>>,
+): UiObjectModel {
+  const title = resolveDisplayTitle(context, dObj["titleSourceOperation"], displayEntity, schema, ref.id);
+  return {
+    ref,
+    owner: binding.owner,
+    revision: modelRevision(entity.version),
+    schema,
+    title,
+    properties: extractProperties(displayEntity, schema),
+    body: [
+      ...fieldBodyItems(displayEntity, schema, title),
+      ...blocks.items,
+      ...selfEmbed(context, ref, schema, entity),
+    ],
+    fragmentStatements: blocks.statements,
+    ...(isJsonValue(entity["evidence"]) ? { evidence: entity["evidence"] } : {}),
+    relations: parseRelations(dObj, binding.detail, context.operations),
+  };
+}
 
 function assembleModel(
   context: UiComponentContext,
@@ -237,18 +306,7 @@ function assembleModel(
     incoming: binding.detail.incomingField ? dObj[binding.detail.incomingField] : undefined,
     hasMissingDependencies: hasMissingDependencies(dObj["missingDependencies"]),
     translation: tr.translation,
-    model: {
-      ref,
-      owner: binding.owner,
-      revision: modelRevision(entity.version),
-      schema,
-      title: resolveDisplayTitle(context, dObj["titleSourceOperation"], tr.displayEntity, schema.titleField, ref.id),
-      properties: extractProperties(tr.displayEntity, schema),
-      body: [...fieldBodyItems(tr.displayEntity, schema), ...blocks.items, ...selfEmbed(context, ref, schema, entity)],
-      fragmentStatements: blocks.statements,
-      ...(isJsonValue(entity["evidence"]) ? { evidence: entity["evidence"] } : {}),
-      relations: parseRelations(dObj, binding.detail, context.operations),
-    },
+    model: buildObjectModel(context, binding, ref, schema, entity, dObj, blocks, tr.displayEntity),
   };
 }
 

@@ -9,10 +9,14 @@ export const schema = {
   locales,
   menu: t("menu"),
   idPrefix: "FR",
-  titleField: "statement",
+  titleField: "title",
   fields: {
     identifier: {
       type: "text",
+    },
+    title: {
+      type: "text",
+      nullable: true,
     },
     statement: {
       type: "text",
@@ -36,6 +40,7 @@ export const schema = {
     locales: {
       en: {
         hints: {
+          title: "Provide a short title separately from the full requirement statement.",
           statement: "State the trigger or condition and the observable outcome or measurable threshold.",
           type: "Classify the obligation, not the test that checks it.",
         },
@@ -45,6 +50,7 @@ export const schema = {
       },
       ru: {
         hints: {
+          title: "Укажите короткое название отдельно от полной формулировки требования.",
           statement: "Укажите условие и наблюдаемый результат или измеримый порог.",
           type: "Классифицируйте обязательство, а не способ его проверки.",
         },

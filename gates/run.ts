@@ -24,7 +24,6 @@ function resolveBaseRef(root: string, explicit?: string): string | undefined {
   }
   return undefined;
 }
-
 function strictTypingBase(root: string, explicit?: string): string | undefined {
   const base = explicit ?? process.env.MADARCH_BASE_SHA;
   if (base && !/^0+$/.test(base)) return base;
@@ -43,6 +42,7 @@ const GATES: Record<string, GateFn> = {
   checkTokenBoundary: async (root) => (await import("./token-boundary.ts")).checkTokenBoundary(root),
   checkEntityRuntimeBoundary: async (root) =>
     (await import("./entity-runtime-boundary.ts")).checkEntityRuntimeBoundary(root),
+  checkEntityTitleBody: async (root) => (await import("./entity-title-body.ts")).checkEntityTitleBody(root),
   checkEntityOwnerContracts: async (root) =>
     (await import("./entity-owner-contracts.ts")).checkEntityOwnerContracts(root),
   checkEntityDag: async (root) => (await import("./entity-dag.ts")).checkEntityDag(root),
