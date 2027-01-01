@@ -1,6 +1,6 @@
 import type { SafeJson } from "@madarch/contract-audit";
 
-type AuditValue = string | number | boolean | null | undefined | object | symbol | bigint;
+type AuditValue = string | number | boolean | null | undefined | readonly AuditValue[] | { readonly [key: string]: AuditValue };
 type AuditRecord = Readonly<Record<string, AuditValue>>;
 import { readOperationDiagnosticCode, readOperationErrorCode } from "@madarch/contract-operations";
 const SK = /password|passwd|secret|authorization|api[_-]?key|cookie|credential|private[_-]?key|token|bearer|grant/i;

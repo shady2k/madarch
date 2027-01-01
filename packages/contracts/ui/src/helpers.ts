@@ -80,7 +80,7 @@ export function createRequestId(): string {
   return `local-${Date.now().toString(36)}-${(++fallbackSequence).toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-type HelperValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type HelperValue = string | number | boolean | null | undefined | readonly HelperValue[] | { readonly [key: string]: HelperValue };
 
 function hasWriteConflict(problems: HelperValue): boolean {
   return (

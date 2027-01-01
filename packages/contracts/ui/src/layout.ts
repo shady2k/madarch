@@ -40,7 +40,14 @@ interface WalkState {
   count: number;
 }
 
-type LayoutValue = string | number | boolean | null | undefined | object;
+type LayoutValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly LayoutValue[]
+  | { readonly [key: string]: LayoutValue };
 type LayoutRecord = Readonly<Record<string, LayoutValue>>;
 const detailText = (v: LayoutValue): string =>
   typeof v === "object" && v !== null ? Object.prototype.toString.call(v) : String(v);

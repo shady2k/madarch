@@ -1,6 +1,13 @@
 import type { Disposable } from "@madarch/plugin-api";
 
-type ErrorValue = Error | object | string | number | boolean | bigint | symbol | null | undefined;
+export type ErrorValue =
+  | Error
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | { readonly message?: string; readonly code?: string | number };
 
 export async function record(run: Disposable, errors: ErrorValue[]): Promise<void> {
   try {

@@ -1,5 +1,12 @@
 import type * as A from "@madarch/contract-ai";
-export type RedactableValue = string | number | boolean | null | undefined | object;
+export type RedactableValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly RedactableValue[]
+  | { readonly [key: string]: RedactableValue };
 type RedactableRecord = Readonly<Record<string, RedactableValue>>;
 type JsonSerializable = { toJSON?: () => RedactableValue };
 const SK_BASE =
@@ -43,7 +50,7 @@ function redactObj(v: object, seen: WeakSet<object>, depth: number): RedactableV
   const map = ([k, i]: [string, RedactableValue]) => [k, SK.test(k) ? "[REDACTED]" : redactValue(i, seen, depth + 1)];
   return Object.fromEntries(Object.entries(v as RedactableRecord).map(map)) as RedactableRecord;
 }
-export function redactValue(v: RedactableValue, seen = new WeakSet(), depth = 0): RedactableValue {
+export function redactValue(v: RedactableValue | object, seen = new WeakSet(), depth = 0): RedactableValue {
   if (typeof v === "string") return redactStr(v, seen, depth);
   return v && typeof v === "object" ? redactObj(v, seen, depth) : v;
 }
@@ -136,7 +143,8 @@ export function createDispatcher(
       return;
     }
     const safe = Object.freeze({
-      ...(redactValue(d) as typeof d),
+      ...(redactValue(d) as RedactableRecord),
+      kind: d.kind,
       runId,
       sequence: ++st.seq,
       timestamp: new Date().toISOString(),

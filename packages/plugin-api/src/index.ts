@@ -104,10 +104,17 @@ export function contractReference(ref: unknown): Capability {
   if (!isReleaseVersion(version)) throw new Error(`Invalid capability version: ${name}`);
   return parseRefExtensions(name, version, extensions);
 }
-type ApiValue = object | string | number | boolean | bigint | symbol | null | undefined;
-function contractRefs(refs: ApiValue, id: string, field: string): readonly Capability[] {
+type ApiValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly ApiValue[]
+  | { readonly [key: string]: ApiValue };
+function contractRefs(refs: readonly Capability[], id: string, field: string): readonly Capability[] {
   if (!Array.isArray(refs)) throw new Error(`Invalid manifest field: ${id}.${field}`);
-  return Object.freeze(refs.map((ref: ApiValue) => Object.freeze(contractReference(ref))));
+  return Object.freeze(refs.map((ref) => Object.freeze(contractReference(ref))));
 }
 export function snapshotManifest({ id, version, requires, optional, provides }: PluginManifest): PluginManifest {
   if (!isReleaseVersion(version)) throw new Error(`Invalid plugin version: ${id} (expected major.minor.patch)`);

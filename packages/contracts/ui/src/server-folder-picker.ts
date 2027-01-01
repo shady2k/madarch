@@ -43,7 +43,14 @@ export interface ServerFolderPickerController {
   readonly dispose: () => void;
 }
 
-type FolderValue = string | number | boolean | null | undefined | object;
+type FolderValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly FolderValue[]
+  | { readonly [key: string]: FolderValue };
 
 type FolderEntryRaw = {
   readonly name?: FolderValue;
