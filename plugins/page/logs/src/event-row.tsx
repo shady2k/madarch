@@ -419,8 +419,8 @@ function eventOrigin(item: EventItem, automations?: AutomationTitles) {
     via: item.audit?.via ? viaLabel(item.audit.via) : t("via-unknown"),
   };
 }
-function durationLabel(ms: unknown) {
-  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return t("not-measured");
+function durationLabel(ms: number | undefined) {
+  if (ms === undefined || !Number.isFinite(ms) || ms < 0) return t("not-measured");
   const lang = localization()?.language();
   if (ms < 1000)
     return new Intl.NumberFormat(lang, {
@@ -436,8 +436,9 @@ function durationLabel(ms: unknown) {
 }
 function operationTiming(item: EventItem) {
   const payload = item.topic === "operation.receipt" ? record(item.payload) : undefined;
-  const duration = payload && durationLabel(payload.durationMs);
-  const mode = payload?.mode === "read" ? t("mode-read") : payload?.mode === "write" ? t("mode-write") : undefined;
+  const { durationMs, mode: rawMode } = payload ?? {};
+  const duration = payload && durationLabel(typeof durationMs === "number" ? durationMs : undefined);
+  const mode = rawMode === "read" ? t("mode-read") : rawMode === "write" ? t("mode-write") : undefined;
   return { mode, duration };
 }
 function authSubtitle(item: EventItem): string | undefined {
