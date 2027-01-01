@@ -182,10 +182,7 @@ function renameRecord(state: WorkspaceDiskState, workspaceId: string, rawName: s
   return updated;
 }
 
-function omitSource(
-  sources: Record<string, readonly unknown[]> | undefined,
-  workspaceId: string,
-): Record<string, readonly unknown[]> | undefined {
+function omitSource(sources: WorkspaceDiskState["sources"], workspaceId: string): WorkspaceDiskState["sources"] {
   if (!sources || !Object.hasOwn(sources, workspaceId)) return sources;
   return Object.fromEntries(Object.entries(sources).filter(([key]) => key !== workspaceId));
 }
