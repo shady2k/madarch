@@ -1,4 +1,4 @@
-import { createElement, type ReactNode, type ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import {
   type UiBadgeProps,
   type UiButtonProps,
@@ -68,7 +68,7 @@ function SelectorActions({
         </Button>
       ) : null}
       <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 [&_button]:whitespace-nowrap max-sm:[&_button]:px-2">
-        {raw.actions as ReactNode}
+        {raw.actions}
       </div>
     </div>
   );
@@ -124,6 +124,7 @@ export default function ViewSelectorComponent({
       hasTabs ? (
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
           <Tabs
+            className="max-sm:flex-wrap"
             items={raw.views.map((view) => ({ id: view.ref.id, label: view.title, active: activeId === view.ref.id }))}
             {...(activeId ? { activeId } : {})}
             label={t("views")}

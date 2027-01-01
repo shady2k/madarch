@@ -58,6 +58,7 @@ function mergePage(prev: FeedState, raw: unknown, cursor?: string): FeedState {
     ...(typeof nextCursor === "string" && nextCursor !== cursor ? { cursor: nextCursor } : {}),
     ...(total !== undefined ? { total } : {}),
     status: "ready",
+    loaded: true,
   };
 }
 function mergePrepend(prev: readonly EventItem[], items: readonly EventItem[]) {
@@ -167,8 +168,8 @@ async function fetchFeed(
 }
 function updateState(prev: FeedState, raw: unknown, cursor?: string): FeedState {
   if (raw) return mergePage(prev, raw, cursor);
-  if (cursor) return { ...prev, status: "moreError" };
-  return { items: [], status: "error" };
+  if (cursor) return { ...prev, status: "moreError", loaded: true };
+  return { items: [], status: "error", loaded: true };
 }
 
 async function findAliases(ctx: FeedContext, names: Names, q: string) {
@@ -290,7 +291,7 @@ function useInitialFeed(load: (cursor?: string) => Promise<void>, refs: { curren
 
 type FeedCommit = (update: (prev: FeedState) => FeedState) => void;
 function useFeedCommit() {
-  const [state, setState] = useState<FeedState>({ items: [], status: "loading" });
+  const [state, setState] = useState<FeedState>({ items: [], status: "loading", loaded: false });
   const stateRef = useRef(state);
   const commit = useCallback<FeedCommit>((update) => {
     const next = update(stateRef.current);
@@ -312,7 +313,7 @@ function useFeedLoad(
   return useCallback(
     async (cursor?: string) => {
       if (!enabled || !canLoadMore(cursor, refs.current.busy)) return;
-      commit((p) => ({ ...p, status: cursor ? "loadingMore" : "loading" }));
+      commit((p) => ({ ...p, status: cursor ? "loadingMore" : p.loaded ? "reloading" : "loading" }));
       await runFeedPages(ctx, q, namesRef, refs.current, cursor, async (fetchPage) => {
         const page = await fetchPage(cursor);
         if (page) {
@@ -392,16 +393,35 @@ function useFeedRequest(
   return { state, load, refresh, apply, prepend };
 }
 
+const SEARCH_DEBOUNCE_MS = 200;
+function useDebouncedSearch(query: string): string {
+  const [debounced, setDebounced] = useState(query);
+  useEffect(() => {
+    if (!query) {
+      setDebounced("");
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebounced(query);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [query]);
+  return query ? debounced : "";
+}
+
 export function useEventFeed(ctx: UiComponentContext, cfg: FeedCfg, namesRef: { current: Names }, runId?: string) {
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedSearch(query);
   const [filters, setFilters] = useState<EventFilters>(runId ? { ...DEFAULT_FILTERS, runId } : DEFAULT_FILTERS);
   const filtered =
     Boolean(query.trim()) ||
     Object.entries(filters).some(([key, value]) => (key === "category" ? value !== "changes" : Boolean(value.trim())));
   const { invoke, operations, signal } = ctx;
   const transport = useMemo(() => ({ invoke, operations, signal }), [invoke, operations, signal]);
-  const request = useFeedRequest(transport, cfg, namesRef, { query, filters });
-  const live = useLiveFeed(ctx, cfg.enabled, request, query, filters);
+  const request = useFeedRequest(transport, cfg, namesRef, { query: debouncedQuery, filters });
+  const live = useLiveFeed(ctx, cfg.enabled, request, debouncedQuery, filters);
   const { state } = request;
   const reset = () => {
     setQuery("");

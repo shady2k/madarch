@@ -45,6 +45,7 @@ export interface UiCollectionRowControls {
   readonly toggle?: UiRowToggle;
   readonly actions?: readonly UiRowAction[];
   readonly href?: string;
+  readonly activateOnRowClick?: boolean;
   readonly onOpen?: () => void;
   readonly subtitle?: import("react").ReactNode;
   readonly testId?: string;

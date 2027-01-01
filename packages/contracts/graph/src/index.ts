@@ -1,5 +1,6 @@
 export { proposedStatementName } from "./statement-name.ts";
 import type { GraphObservation } from "./graph-observation.ts";
+import type { EventLogEntry, EventPurpose } from "@madarch/contract-event-log";
 import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 export { eventRelation, isRelation } from "./event-relation.ts";
@@ -25,6 +26,7 @@ export { graphBatchItems, type GraphBatchItem } from "./graph-values.ts";
 /** graphId is the isolation boundary. */
 export interface Scope {
   readonly graphId: string;
+  readonly eventPurpose?: EventPurpose;
   readonly audit?: Audit;
   readonly subject: string;
   readonly revision: string;
@@ -139,20 +141,15 @@ interface GraphEventQuery {
   readonly afterSnapshot?: string | undefined;
   readonly limit?: number | undefined;
 }
-interface GraphEventEntry {
-  readonly id: string;
-  readonly workspaceId: string;
-  readonly topic: string;
-  readonly entityType?: string;
-  readonly entityId?: string;
-  readonly actor?: string;
-  readonly audit?: Audit;
-  readonly summary?: string;
-  /** Internal dispatch hint; not included in the event payload. */
+interface GraphEventEntry extends EventLogEntry {
+  /** Internal dispatch hints; not included in the event payload. */
   readonly translationChanged?: boolean;
-  readonly changedTextFields?: readonly string[];
-  readonly payload: unknown;
-  readonly occurredAt: string;
+  readonly translationFields?: readonly string[];
+}
+
+export interface GraphEntityEventPayload {
+  /** Top-level names only. Journal entries must not expose raw field values. */
+  readonly changedFields?: readonly string[];
 }
 interface GraphEventRecord extends GraphEventEntry {
   readonly seq: number;

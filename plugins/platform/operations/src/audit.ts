@@ -12,12 +12,18 @@ type InvokeCtx = {
   opt: { host: Host };
   state: { receiptSink?: ReceiptSink | undefined; log: Logger; table: ReadonlyMap<string, CompiledOperation> };
   startedAt?: number;
+  eventPurpose?: OperationReceipt["purpose"];
   span?: ReturnType<NonNullable<PluginContext["currentSpan"]>>;
   scope?: { binding: RuleAuthority };
   via?: Via;
   cause?: Audit["causedBy"];
 };
-export type JournalContext = { workspaceId: string; audit: Audit; eventId: string };
+export type JournalContext = {
+  workspaceId: string;
+  audit: Audit;
+  eventId: string;
+  purpose?: OperationReceipt["purpose"];
+};
 
 function defaultActor(binding: RuleAuthority | undefined, { principal: { id }, actor }: HostAccess): Actor {
   if (binding) return { kind: "automation", id: binding.ruleId, name: binding.ruleId };
@@ -65,6 +71,19 @@ export function auditFor(ic: InvokeCtx, access: HostAccess, denied = false): Aud
     ...(binding && { runId: binding.runId }),
   });
 }
+export function invocationJournal(
+  ic: InvokeCtx,
+  access: HostAccess,
+  entry: CompiledOperation,
+  eventId: string,
+): JournalContext {
+  return {
+    workspaceId: access.workspaceId,
+    audit: auditFor(ic, access),
+    eventId,
+    purpose: entry.eventPurpose ?? (entry.mode === "write" ? ic.eventPurpose : undefined),
+  };
+}
 export const safeFor = (e: CompiledOperation | undefined, input: Parameters<typeof safeArgsFrom>[2]) =>
   e ? safeArgsFrom(e.schema, e.descriptor.dispatch, input) : null;
 // The live journal re-reads this list on append. Do not let that read append back into the journal.
@@ -93,6 +112,7 @@ export function append(
       id,
       workspaceId,
       audit,
+      purpose: context.purpose,
       ...ic.span,
       ...(ic.startedAt !== undefined && { durationMs: performance.now() - ic.startedAt }),
       operation,
@@ -110,7 +130,7 @@ const deniedEntry = (ic: InvokeCtx, name: string, context: JournalContext) => {
   const entry = ic.state.table.get(name);
   return append(
     ic,
-    context,
+    { ...context, purpose: entry?.eventPurpose },
     entry?.descriptor.name ?? "unknown",
     entry?.mode ?? "read",
     "denied",

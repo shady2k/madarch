@@ -6,7 +6,7 @@ import * as S from "@madarch/operation-scope";
 import * as A from "./access.ts";
 import { discover, requireReceipt, resolveSink } from "./receipt.ts";
 import * as R from "./registry.ts";
-import { append, auditFor, noteDenied, safeFor, type JournalContext } from "./audit.ts";
+import { append, invocationJournal, noteDenied, safeFor, type JournalContext } from "./audit.ts";
 type InvocationInput = Parameters<O.Operations["invoke"]>[1];
 type InvocationResult = Awaited<ReturnType<O.Operations["invoke"]>>;
 type InvocationError = Parameters<typeof O.readOperationValidationIssues>[0];
@@ -38,6 +38,7 @@ type InvokeCtx = {
   client?: boolean;
   via?: Via;
   cause?: Audit["causedBy"];
+  eventPurpose?: O.OperationSpec["eventPurpose"];
   startedAt?: number;
   span?: ReturnType<NonNullable<PluginContext["currentSpan"]>>;
 };
@@ -285,12 +286,12 @@ function operationContext(
   operation: string,
 ): O.OperationContext {
   const { opt, state, scope } = ic;
-  const { eventId, audit } = journal;
+  const { eventId, audit, purpose } = journal;
   const { workspaceId, revision, opaque } = access;
   const { sig, check } = checksResult;
   const cause = { eventId, actor: audit.actor, via: audit.via };
   const control = { sig, check, cause };
-  const invoke = ctxInvoke(ic, check, sig, cause);
+  const invoke = ctxInvoke(ic, check, sig, cause, purpose);
   const features = contextFeatures.get(operation);
   return Object.freeze({
     principal: Object.freeze({ ...access.principal }),
@@ -299,6 +300,7 @@ function operationContext(
     opaque,
     signal: sig,
     audit,
+    eventPurpose: purpose,
     eventId,
     invoke,
     can: (permission: string) => (check(), !ic.client && !scope && access.permissions.includes(permission)),
@@ -422,7 +424,7 @@ async function perform(
   input: InvocationInput,
   call: Call,
 ) {
-  const journal = { workspaceId: access.workspaceId, audit: auditFor(ic, access), eventId: call.eventId };
+  const journal = invocationJournal(ic, access, e, call.eventId);
   const control = checks(ic, e, access, call);
   const { sig, verify, check } = control;
   const name = e.descriptor.name;
@@ -455,8 +457,13 @@ async function perform(
     throw error;
   }
 }
-const ctxInvoke = (ic: InvokeCtx, check: () => void, sig: AbortSignal, cause: NonNullable<Audit["causedBy"]>) =>
-  A.bindInvoke(check, sig, (n, i, s) => execute({ ...ic, cause }, n, i, s));
+const ctxInvoke = (
+  ic: InvokeCtx,
+  check: () => void,
+  sig: AbortSignal,
+  cause: NonNullable<Audit["causedBy"]>,
+  purpose: O.OperationSpec["eventPurpose"],
+) => A.bindInvoke(check, sig, (n, i, s) => execute({ ...ic, cause, eventPurpose: purpose }, n, i, s));
 const makeApi = (opt: Opts, state: OpState, client = false, via?: Via): O.Operations => {
   const describe = (ns: Iterable<string>) => {
     const names = [...ns].filter((name) => {
