@@ -84,6 +84,11 @@ function resolveVendor(entry: readonly string[]): string {
   return absoluteVendor;
 }
 
+function requireJsonDocument(document: Parameters<typeof renderArchifyDocument>[0]) {
+  if (!isJsonValue(document)) throw new Error("Archify document must be a JSON object");
+  return document;
+}
+
 export async function renderArchifyDocument(
   document: Record<string, unknown>,
   options: { readonly timeoutMs?: number; readonly signal?: AbortSignal } = {},
@@ -94,8 +99,7 @@ export async function renderArchifyDocument(
   try {
     const input = join(folder, "document.json");
     const output = join(folder, "diagram.html");
-    const normalized = normalizeArchifyDocument(isJsonValue(document) ? document : {});
-    writeFileSync(input, JSON.stringify(normalized));
+    writeFileSync(input, JSON.stringify(normalizeArchifyDocument(requireJsonDocument(document))));
     const script = join(vendor, ...entry);
     await runRendererProcess(
       process.execPath,
