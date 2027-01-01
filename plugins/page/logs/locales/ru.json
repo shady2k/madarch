@@ -32,6 +32,8 @@
   "outcome-unknown": "неизвестно",
   "actor-local": "Локально",
   "actor-translation": "Система перевода",
+  "actor-anonymous-http": "Анонимный HTTP-запрос",
+  "actor-unknown-token": "Неизвестный токен",
   "actor-local-owner": "Локальный владелец",
   "actor-automation-typed": "Автоматизация «{{name}}»",
   "cause-event": "Причина",

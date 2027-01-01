@@ -6,6 +6,7 @@ import {
   route as currentRoute,
   type UiAlertProps,
   type UiBadgeProps,
+  type UiBadgeVariant,
   type UiButtonProps,
   type UiCodeFrameProps,
   type UiComponentContext,
@@ -22,6 +23,7 @@ import {
   eventHeading,
   eventRecordLabel,
   recordHref,
+  resultTone,
   toFeedItem,
   type AutomationTitles,
   type EventItem,
@@ -1251,6 +1253,12 @@ export function EventTrace({ context, id, operation = "events.list", catalog }: 
   );
 }
 
+const BADGE_VARIANTS = new Set<string>(["attention", "code", "arch", "proc", "neutral"]);
+function resultBadgeVariant(label: string): UiBadgeVariant {
+  const tone = resultTone()[label];
+  return tone && BADGE_VARIANTS.has(tone) ? (tone as UiBadgeVariant) : "code";
+}
+
 function EventHeaderBadges({
   context,
   item,
@@ -1266,9 +1274,7 @@ function EventHeaderBadges({
   return (
     <>
       <Badge variant={item.badge.variant}>{item.badge.label}</Badge>
-      {showResult ? (
-        <Badge variant={item.result === t("result-error") ? "attention" : "code"}>{item.result}</Badge>
-      ) : null}
+      {showResult ? <Badge variant={resultBadgeVariant(item.result)}>{item.result}</Badge> : null}
       {operationId ? <Badge variant="neutral">{operationId}</Badge> : null}
       {duration ? <Badge variant="neutral">{duration}</Badge> : null}
     </>

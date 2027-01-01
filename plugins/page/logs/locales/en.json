@@ -32,6 +32,8 @@
   "outcome-unknown": "Unknown",
   "actor-local": "Local",
   "actor-translation": "Translation system",
+  "actor-anonymous-http": "Anonymous HTTP request",
+  "actor-unknown-token": "Unknown token",
   "actor-local-owner": "Local owner",
   "actor-automation-typed": "Automation “{{name}}”",
   "cause-event": "Cause",

@@ -89,7 +89,9 @@ const selWhere = (withProgress: boolean) => `
     AND ($3::text IS NULL OR e.entity_type = $3)
     AND ($4::text IS NULL OR e.entity_id = $4)
     AND ($5::text IS NULL OR concat_ws(' ', e.topic, e.summary, e.entity_type, e.entity_id,
-          e.id, e.actor, e.audit#>>'{actor,name}', e.audit#>>'{actor,id}', e.audit->>'via') ILIKE $5 ESCAPE '\\')
+          e.id, e.actor, e.audit#>>'{actor,name}', e.audit#>>'{actor,id}', e.audit->>'via',
+          (SELECT string_agg(v #>> '{}', ' ') FROM jsonb_path_query(e.payload,
+            '$.** ? (@.type() == "string" || @.type() == "number" || @.type() == "boolean")') AS v)) ILIKE $5 ESCAPE '\\')
     AND ($6::timestamptz IS NULL OR e.occurred_at >= $6)
     AND ($7::bigint IS NULL OR e.seq < $7)
     AND ($8::text IS NULL OR e.id = $8)
