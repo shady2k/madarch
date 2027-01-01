@@ -153,6 +153,7 @@ export {
 } from "./catalog-sources.ts";
 import {
   compileDomainPack,
+  decodeDomainPackSpec,
   DOMAIN_PACK_FORMAT,
   loadDomainPackWith,
   parseDomainPackArtifactJson,
@@ -166,6 +167,7 @@ import {
 } from "./domain-pack.ts";
 export {
   compileDomainPack,
+  decodeDomainPackSpec,
   DOMAIN_PACK_FORMAT,
   parseDomainPackArtifactJson,
   parseDomainPackYaml,

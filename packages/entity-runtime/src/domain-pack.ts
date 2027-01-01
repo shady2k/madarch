@@ -363,15 +363,15 @@ function validateSpecObject(
   };
 }
 
-export function parseDomainPackYaml(
-  yamlSource: string,
-  parser: (source: string) => unknown = (source) => Bun.YAML.parse(source),
-): DomainPackSpec {
+export function decodeDomainPackSpec(raw: Parameters<typeof packObject.safeParse>[0]): DomainPackSpec {
+  return validateSpecObject(raw, SPEC_KEYS);
+}
+
+export function parseDomainPackYaml(yamlSource: string): DomainPackSpec {
   if (typeof yamlSource !== "string" || !yamlSource.trim()) {
     throw new Error("Invalid domain pack YAML: expected non-empty string");
   }
-  const parsed = parser(yamlSource);
-  return validateSpecObject(parsed, SPEC_KEYS);
+  return decodeDomainPackSpec(Bun.YAML.parse(yamlSource));
 }
 
 export function compileDomainPack(spec: DomainPackSpec): CompiledDomainPackArtifact {
