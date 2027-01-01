@@ -7,7 +7,12 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { auth, authStore, type AuthGrant, type AuthStore } from "../packages/contracts/auth/src/index.ts";
 import { mcp } from "../packages/contracts/mcp/src/index.ts";
-import { defineOperation, operations, type OperationProvider, type OperationSpec } from "../packages/contracts/operations/src/index.ts";
+import {
+  defineOperation,
+  operations,
+  type OperationProvider,
+  type OperationSpec,
+} from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { authOperations, createLocalAuth } from "../plugins/auth/local/src/index.ts";
