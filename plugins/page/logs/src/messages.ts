@@ -1,5 +1,5 @@
 import { record } from "@madarch/contract-ui";
-import type { Via } from "@madarch/contract-audit";
+import { historicalReceiptIssueFamily, type Via } from "@madarch/contract-audit";
 import { messages, missingLabel } from "@madarch/contract-i18n";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
@@ -149,17 +149,20 @@ function receiptIssue(fields: ReadonlyMap<string, string>): ReceiptValidationIss
 }
 export function receiptValidationIssues(event: ReceiptEvent): readonly ReceiptValidationIssue[] {
   if (event.topic !== "operation.receipt") return [];
-  const response = record(record(event.payload)?.response);
+  const payload = record(event.payload);
+  const response = record(payload?.response);
   if (response?.kind !== "validation" || !Array.isArray(response.issues)) return [];
-  const evidence = record(event.payload)?.operation === "graph.apply-evidence";
+  const operation = payload?.operation;
+  const family = typeof operation === "string" ? historicalReceiptIssueFamily(operation) : undefined;
   return response.issues.slice(0, MAX_RECEIPT_ISSUES).flatMap((raw) => {
     const fields = Object.entries(record(raw) ?? {}).flatMap(([key, value]) =>
       typeof value === "string" ? [[key, value] as const] : [],
     );
     const issue = receiptIssue(new Map(fields));
     if (!issue) return [];
-    const key = `evidence-issue-${issue.code}`;
-    if (!evidence || !Object.hasOwn(en, key)) return [issue];
+    if (!family) return [issue];
+    const key = `${family}-issue-${issue.code}`;
+    if (!Object.hasOwn(en, key)) return [issue];
     return [
       {
         ...issue,
