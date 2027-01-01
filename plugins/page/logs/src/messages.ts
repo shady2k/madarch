@@ -129,13 +129,10 @@ export type ReceiptValidationIssue = {
 };
 const MAX_RECEIPT_ISSUES = 20;
 const MAX_RECEIPT_TEXT = 240;
-function receiptIssue(raw: unknown): ReceiptValidationIssue | undefined {
-  const issue = record(raw);
-  if (!issue) return undefined;
-  const fields = new Map(Object.entries(issue));
+function receiptIssue(fields: ReadonlyMap<string, string>): ReceiptValidationIssue | undefined {
   const text = (key: string, max = MAX_RECEIPT_TEXT) => {
     const value = fields.get(key);
-    return typeof value === "string" ? value.trim().slice(0, max) || undefined : undefined;
+    return value?.trim().slice(0, max) || undefined;
   };
   const [path, code, message, fix] = [text("path"), text("code"), text("message"), text("fix")];
   if (!path || !code || !message || !fix) return undefined;
@@ -156,7 +153,10 @@ export function receiptValidationIssues(event: ReceiptEvent): readonly ReceiptVa
   if (response?.kind !== "validation" || !Array.isArray(response.issues)) return [];
   const evidence = record(event.payload)?.operation === "graph.apply-evidence";
   return response.issues.slice(0, MAX_RECEIPT_ISSUES).flatMap((raw) => {
-    const issue = receiptIssue(raw);
+    const fields = Object.entries(record(raw) ?? {}).flatMap(([key, value]) =>
+      typeof value === "string" ? [[key, value] as const] : [],
+    );
+    const issue = receiptIssue(new Map(fields));
     if (!issue) return [];
     const key = `evidence-issue-${issue.code}`;
     if (!evidence || !Object.hasOwn(en, key)) return [issue];
