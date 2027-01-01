@@ -45,7 +45,18 @@ const hostOf = (permissions: readonly string[], workspaceId: string) => ({
   }),
   subscribe: () => () => {},
 });
-const writeResultSchema = z.object({ outcome: z.string(), written: z.boolean() });
+const gapSchema = z.object({ code: z.string(), entityId: z.string().optional(), field: z.string().optional() });
+const problemSchema = z.object({ code: z.string(), path: z.string().optional() });
+const writeResultSchema = z.object({
+  outcome: z.string(),
+  written: z.boolean(),
+  reason: z.string().optional(),
+  gaps: z.array(gapSchema).optional(),
+  problems: z.array(problemSchema).optional(),
+});
+const listItemsSchema = z.object({
+  items: z.array(z.object({ name: z.string().optional(), identifier: z.string().optional() })),
+});
 const graphPlugin = (enabled: ReadonlySet<string>) => {
   const model = compileEntityModel();
   const allows = (type: string | undefined, from: string | undefined, to: string | undefined) =>
@@ -129,17 +140,26 @@ async function createQuoteRef(api: Operations, requestId: string, text: string) 
   return { kind: "quote-ref" as const, id: quote.id };
 }
 
-const stmtWrite = (label: string, name: string, page: string, text: string, authorKind: "agent" | "human") => ({
+type Binding = Readonly<{ target: string; field: string }>;
+const stmtWrite = (
+  label: string,
+  name: string,
+  page: string,
+  text: string,
+  authorKind: "agent" | "person",
+  binding: Binding,
+) => ({
   type: "statement",
   action: "create",
   label,
+  binding: { target: binding.target, field: binding.field, id: binding.field },
   input: {
     name,
     page,
     order: 0,
     text,
     language: "en",
-    author: authorKind === "human" ? "human" : "matrix-agent",
+    author: authorKind === "person" ? "human" : "matrix-agent",
     authorKind,
     availability: "available",
     support: "unverified",
@@ -148,16 +168,46 @@ const stmtWrite = (label: string, name: string, page: string, text: string, auth
   },
 });
 
+const linkHs = (type: string, from: string, stmt: string, ev = stmt) => ({
+  type,
+  action: "relation.link",
+  input: {
+    relationType: "has-statement",
+    fromId: `@local:${from}:${type}`,
+    toId: `@local:${stmt}:statement`,
+    evidence: `@local:${ev}:statement`,
+  },
+});
 const groundWrite = (label: string, quoteId: string) => ({
   type: "statement",
   action: "relation.link",
   input: { relationType: "grounded-in", fromId: `@local:${label}:statement`, toId: quoteId, evidence: "quote" },
 });
 
-const assertRolledBack = async (api: Operations, key: string, payload: Record<string, unknown>) => {
-  const res = writeResultSchema.parse(await api.invoke("graph.write", { key, ...payload }));
-  assert.equal(res.outcome, "rolled_back", `${key}: ${JSON.stringify(res)}`);
+const assertRolledBackWith = async (
+  api: Operations,
+  key: string,
+  payload: Record<string, unknown>,
+  expected: Readonly<{ code: string; path?: string; gapField?: string }>,
+) => {
+  const raw = await api.invoke("graph.write", { key, ...payload });
+  const res = writeResultSchema.parse(raw);
+  assert.equal(res.outcome, "rolled_back", `${key}: ${JSON.stringify(raw)}`);
   assert.equal(res.written, false, `${key} must not write`);
+  const matchedGap = res.gaps?.some(
+    (g) => g.code === expected.code && (!expected.gapField || g.field === expected.gapField),
+  );
+  const matchedProblem = res.problems?.some(
+    (p) => p.code === expected.code && (!expected.path || p.path === expected.path),
+  );
+  assert.ok(matchedGap || matchedProblem, `${key}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(raw)}`);
+};
+
+const assertAbsent = async (api: Operations, op: string, field: "name" | "identifier", values: readonly string[]) => {
+  const items = listItemsSchema.parse(await api.invoke(op, {})).items;
+  for (const value of values) {
+    assert.ok(!items.some((item) => item[field] === value), `${op} must not persist rolled-back ${field}=${value}`);
+  }
 };
 
 type SubjectCase = Readonly<{ label: string; type: string; input: (s: string, t: string) => Record<string, string> }>;
@@ -201,19 +251,33 @@ async function runSuccessMatrix(kernel: ReturnType<typeof buildKernel>, api: Ope
 }
 
 async function assertBadGroundings(api: Operations, citation: Extract<Grounding, { kind: "citation" }>, text: string) {
-  const bad: Record<Exclude<GroundingKind, "quote">, Grounding> = {
-    "quote-ref": { kind: "quote-ref", id: "quote-does-not-exist" },
-    citation: { ...citation, digest: "0".repeat(64) },
+  const bad: Record<
+    Exclude<GroundingKind, "quote">,
+    { grounding: Grounding; expected: { code: string; path?: string } }
+  > = {
+    "quote-ref": {
+      grounding: { kind: "quote-ref", id: "quote-does-not-exist" },
+      expected: { code: "statement_evidence_source_unavailable", path: "/writes/1/input" },
+    },
+    citation: {
+      grounding: { ...citation, digest: "0".repeat(64) },
+      expected: { code: "unverified_evidence" },
+    },
   };
   for (const kind of Object.keys(bad) as (keyof typeof bad)[]) {
-    const create = { type: "software-system", input: { name: `Bad ${kind}`, description: text }, grounding: bad[kind] };
-    await assertRolledBack(api, `matrix-bad-${kind}`, { create });
+    const input = { name: `Bad ${kind}`, description: text };
+    const create = { type: "software-system", input, grounding: bad[kind].grounding };
+    await assertRolledBackWith(api, `matrix-bad-${kind}`, { create }, bad[kind].expected);
   }
+  await assertAbsent(api, "software-system.list", "name", ["Bad quote-ref", "Bad citation"]);
 }
 
 async function assertHumanQuoteRejected(api: Operations, quoteId: string, text: string) {
   const writes = [
-    stmtWrite("stmt", "human-quote-stmt", "software-system", text, "human"),
+    stmtWrite("stmt", "Human quote statement", "software-system", text, "person", {
+      target: "sys",
+      field: "description",
+    }),
     groundWrite("stmt", quoteId),
     {
       type: "software-system",
@@ -232,39 +296,55 @@ async function assertHumanQuoteRejected(api: Operations, quoteId: string, text: 
       },
     },
   ];
-  await assertRolledBack(api, "matrix-bad-human-quote", { writes });
+  await assertRolledBackWith(api, "matrix-bad-human-quote", { writes }, { code: "unverified_evidence" });
+  await assertAbsent(api, "software-system.list", "name", ["Human Quote System"]);
+  await assertAbsent(api, "statement.list", "name", ["Human quote statement"]);
 }
 
 async function assertDomainEdgeQuoteRejected(api: Operations, quoteId: string, text: string) {
-  const req = (label: string, id: string) => ({
+  const req = (label: string, id: string, stmt: string) => ({
     type: "requirement",
     action: "create",
     label,
-    input: { identifier: id, title: id, statement: text, status: "draft", evidence: "@local:stmt:statement" },
-  });
-  const writes = [
-    stmtWrite("stmt", "domain-edge-quote-stmt", "requirement", text, "agent"),
-    groundWrite("stmt", quoteId),
-    req("req1", "FR-E-1"),
-    req("req2", "FR-E-2"),
-    {
-      type: "requirement",
-      action: "relation.link",
-      input: {
-        relationType: "refines",
-        fromId: "@local:req1:requirement",
-        toId: "@local:req2:requirement",
-        evidence: "@local:stmt:statement",
-      },
+    input: {
+      identifier: id,
+      title: `Requirement ${id}`,
+      statement: text,
+      status: "draft",
+      evidence: `@local:${stmt}:statement`,
     },
+  });
+  const refines = {
+    type: "requirement",
+    action: "relation.link",
+    input: {
+      relationType: "refines",
+      fromId: "@local:req1:requirement",
+      toId: "@local:req2:requirement",
+      evidence: "@local:s1:statement",
+    },
+  };
+  const writes = [
+    stmtWrite("s1", "Domain edge quote one", "requirement", text, "agent", { target: "req1", field: "statement" }),
+    stmtWrite("s2", "Domain edge quote two", "requirement", text, "agent", { target: "req2", field: "statement" }),
+    groundWrite("s1", quoteId),
+    groundWrite("s2", quoteId),
+    req("req1", "FR-E-1", "s1"),
+    req("req2", "FR-E-2", "s2"),
+    linkHs("requirement", "req1", "s1"),
+    linkHs("requirement", "req2", "s2"),
+    refines,
   ];
-  await assertRolledBack(api, "matrix-bad-domain-edge-quote", { writes });
+  await assertRolledBackWith(api, "matrix-bad-domain-edge-quote", { writes }, { code: "unverified_evidence" });
+  await assertAbsent(api, "requirement.list", "identifier", ["FR-E-1", "FR-E-2"]);
+  await assertAbsent(api, "statement.list", "name", ["Domain edge quote one", "Domain edge quote two"]);
 }
 
 async function assertForgedHasStatementRejected(api: Operations, quoteId: string, text: string) {
+  const binding = { target: "sys", field: "description" };
   const writes = [
-    stmtWrite("s1", "forged-hs-s1", "software-system", text, "agent"),
-    stmtWrite("s2", "forged-hs-s2", "software-system", text, "agent"),
+    stmtWrite("s1", "Forged statement one", "software-system", text, "agent", binding),
+    stmtWrite("s2", "Forged statement two", "software-system", text, "agent", binding),
     groundWrite("s1", quoteId),
     {
       type: "software-system",
@@ -278,12 +358,24 @@ async function assertForgedHasStatementRejected(api: Operations, quoteId: string
       input: {
         relationType: "has-statement",
         fromId: "@local:sys:software-system",
+        toId: "@local:s1:statement",
+        evidence: "@local:s1:statement",
+      },
+    },
+    {
+      type: "software-system",
+      action: "relation.link",
+      input: {
+        relationType: "has-statement",
+        fromId: "@local:sys:software-system",
         toId: "@local:s2:statement",
         evidence: "@local:s1:statement",
       },
     },
   ];
-  await assertRolledBack(api, "matrix-bad-forged-has-statement", { writes });
+  await assertRolledBackWith(api, "matrix-bad-forged-has-statement", { writes }, { code: "unverified_evidence" });
+  await assertAbsent(api, "software-system.list", "name", ["Forged HS System"]);
+  await assertAbsent(api, "statement.list", "name", ["Forged statement one", "Forged statement two"]);
 }
 
 async function runRollbackMatrix(kernel: ReturnType<typeof buildKernel>, api: Operations) {
