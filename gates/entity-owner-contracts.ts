@@ -1,16 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { add, lineOf, loadTsOptions, readJson, TS_EXTS, walkFiles, type Violation } from "./scan.ts";
+import { add, lineOf, loadTsOptions, readJson, TS_EXTS, walkFiles, type JsonValue, type Violation } from "./scan.ts";
 
 const RULE = "entity/required-owner-contract";
 const VERSION = "1.0.0";
-type Manifest = { readonly id?: string; readonly requires?: unknown; readonly provides?: unknown };
+type Manifest = { readonly id?: string; readonly requires?: JsonValue; readonly provides?: JsonValue };
 
-function declares(refs: unknown, name: string): boolean {
+function declares(refs: JsonValue | undefined, name: string): boolean {
   return (
     Array.isArray(refs) &&
-    refs.some((ref: unknown) => {
+    refs.some((ref: JsonValue | undefined) => {
       if (!ref || typeof ref !== "object") return false;
       return "name" in ref && ref.name === name && "version" in ref && ref.version === VERSION;
     })

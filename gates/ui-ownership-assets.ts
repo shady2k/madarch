@@ -1,3 +1,4 @@
+import type { JsonValue } from "./scan.ts";
 import ts from "typescript";
 import { propertyName } from "./fill-values.ts";
 import { parsers } from "prettier/plugins/postcss";
@@ -8,11 +9,11 @@ export const entityKey = /^(?:entityType|entityKind|prefix|data-(?:entity-type|e
 export const routeKey = /^(?:route|href|data-route)$/;
 export const operationKey = /^(?:operation|operationName|operationId|anyOperation|data-operation)$/;
 export function checkJson(text: string, names: Ownership, report: Report): void {
-  const visit = (value: unknown, key = ""): void => {
+  const visit = (value: JsonValue | undefined, key = ""): void => {
     if (domainLocale(key, names)) report("locale", 1, key);
     if (typeof value === "string" && machineValue(key, value, names)) report("metadata", 1, value);
     if (Array.isArray(value))
-      value.forEach((entry: unknown) => {
+      value.forEach((entry: JsonValue | undefined) => {
         visit(entry, key);
       });
     else if (value && typeof value === "object")
@@ -20,7 +21,7 @@ export function checkJson(text: string, names: Ownership, report: Report): void 
         visit(entry, child);
       });
   };
-  visit(JSON.parse(text) as unknown);
+  visit(JSON.parse(text) as JsonValue);
 }
 function machineValue(key: string, value: string, names: Ownership): boolean {
   if (entityKey.test(key)) return domainType(value, names);

@@ -1,6 +1,6 @@
 import path from "node:path";
 import ts from "typescript";
-import { add, lineOf, readJson, warn, type Violation } from "./scan.ts";
+import { add, lineOf, readJson, warn, type JsonObject, type Violation } from "./scan.ts";
 import { CARD_TAGS, cardClasses, jsxClasses } from "./ui-kit-classes.ts";
 import { arbitraryTracks, isGridContainer } from "./ui-kit-grid.ts";
 
@@ -19,7 +19,7 @@ export function loadCompositeEnv(root: string): CompositeEnv {
   return { allowlist: loadAllowlist(root), frozen: loadFrozen(root) };
 }
 
-function readOptionalJson(file: string): Record<string, unknown> | undefined {
+function readOptionalJson(file: string): JsonObject | undefined {
   try {
     return readJson(file);
   } catch (error) {
@@ -43,9 +43,9 @@ function loadFrozen(root: string): string[] {
   if (!map) return [];
   const plugins = Array.isArray(map.plugins) ? map.plugins : [];
   return plugins
-    .filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null)
+    .filter((entry): entry is JsonObject => typeof entry === "object" && entry !== null)
     .filter((entry) => entry.status === "blocked_doop_regression" && typeof entry.directory === "string")
-    .map((entry) => `plugins/ui/${String(entry.directory)}/`);
+    .map((entry) => `plugins/ui/${typeof entry.directory === "string" ? entry.directory : ""}/`);
 }
 
 function cardElementIn(node: ts.Node, checker: ts.TypeChecker): ts.JsxOpeningLikeElement | undefined {
