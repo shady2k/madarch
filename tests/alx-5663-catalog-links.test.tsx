@@ -2,7 +2,9 @@ import { catalogRelation as rel } from "../test-support/catalog-relation.ts";
 import { expect, test } from "bun:test";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
+import ReadingLayout from "../plugins/ui/reading-layout/src/browser.tsx";
+import RelationRail from "../plugins/ui/relation-rail/src/browser.tsx";
+import { fixtureComponent, fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 import type {
   UiActionBindingProps,
   UiBadgeProps,
@@ -68,6 +70,8 @@ function makeContext(pages: NavPages): UiComponentContext {
   return fixtureUiContext(
     {
       "ui.page-header": fixtureProps<UiPageHeaderProps>((p) => createElement("h2", {}, p.title)),
+      "ui.reading-layout": fixtureComponent(ReadingLayout),
+      "ui.relation-rail": fixtureComponent(RelationRail),
       "ui.record-header": fixtureProps<UiRecordHeaderProps>((p) => createElement("h1", {}, p.title)),
       "ui.badge": fixtureProps<UiBadgeProps>((p) => createElement("span", { "data-badge": "" }, p.children)),
       "ui.card": fixtureProps<{ content?: ReactNode }>((p) => createElement("div", { "data-card": "" }, p.content)),
@@ -114,9 +118,17 @@ test("CatalogTypePage renders links across all three relation columns and omits 
   const html = renderToStaticMarkup(
     createElement(CatalogTypePage, { context: makeContext(catalogPages), entry: repo, allEntries }),
   );
-  expect(html).toContain('<a href="#catalog?area=code&amp;type=directory.list">Owner · Каталоги</a>');
-  expect(html).toContain('<a href="#catalog?area=code&amp;type=file.list">Contains · Файлы</a>');
-  expect(html).toContain('<a href="#catalog?area=deploy&amp;type=environment.list">Deployed in · Окружения</a>');
-  expect(html).toContain('<span class="min-w-0 break-words text-ink">Contains · Недоступный тип</span>');
-  expect(html).toContain('<span class="min-w-0 break-words text-ink">Deployed in · Отключённый</span>');
+  expect(html).toContain('href="#catalog?area=code&amp;type=directory.list"');
+  expect(html).toContain("Owner → ");
+  expect(html).toContain(">Каталоги</a>");
+  expect(html).toContain('href="#catalog?area=code&amp;type=file.list"');
+  expect(html).toContain("Contains → ");
+  expect(html).toContain(">Файлы</a>");
+  expect(html).toContain('href="#catalog?area=deploy&amp;type=environment.list"');
+  expect(html).toContain(">Окружения</a>");
+  expect(html).toContain(" → Deployed in");
+  expect(html).toContain(">Недоступный тип</span>");
+  expect(html).toContain(">Отключённый</span>");
+  expect(html).not.toContain("type=disabled.list");
+  expect(html).not.toContain("type=ghost.list");
 });

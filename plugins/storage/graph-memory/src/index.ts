@@ -42,15 +42,25 @@ function outcome(e: EventRecord): NonNullable<EventQuery["outcome"]> {
 const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "read";
 const isSystemReceipt = (e: Parameters<typeof isRead>[0]) =>
   e.topic === "operation.receipt" && e.audit?.via === "system";
+const isEnsureDefaultsReceipt = (e: EventRecord) =>
+  isReceipt(e) &&
+  (eventPayload(e)?.operation === "data-query.ensure-defaults" ||
+    eventPayload(e)?.operation === "automation.rule.ensure-defaults");
+const isSystemDefault = (e: EventRecord) =>
+  isEnsureDefaultsReceipt(e) ||
+  (e.audit?.via === "system" &&
+    (e.entityType === "data-query" || e.entityType === "saved-view") &&
+    (e.topic === "entity.created" || e.topic === "entity.updated"));
 const isRunEvent = (e: EventRecord) => Boolean(e.audit?.runId ?? eventPayload(e)?.runId);
 const isGraphWriteReceipt = (e: EventRecord) =>
   isReceipt(e) &&
   (eventPayload(e)?.operation || e.summary?.match(/^([a-z][a-z0-9_.-]*)\s*\([a-z_]+\)$/i)?.[1]) === "graph.write";
-const isTechnical = (e: EventRecord) => isRead(e) || isGraphWriteReceipt(e) || isSystemReceipt(e);
+const isTechnical = (e: EventRecord) => isRead(e) || isGraphWriteReceipt(e) || isSystemReceipt(e) || isSystemDefault(e);
 const matchesChanges = (e: EventRecord, latest: ReadonlySet<number>) =>
   !isRead(e) &&
   !isGraphWriteReceipt(e) &&
   (!isSystemReceipt(e) || outcome(e) === "error") &&
+  (!isSystemDefault(e) || outcome(e) === "error") &&
   latestOrRegular(e, latest);
 function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
   if (category === "errors") return outcome(e) === "error";
