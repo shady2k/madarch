@@ -1,6 +1,7 @@
+import { graphRow, type GraphRow } from "@madarch/contract-graph";
+import { z } from "zod";
 import type { OperationContext, OperationDescriptor } from "@madarch/contract-operations";
 
-export type Data = Readonly<Record<string, unknown>>;
 export interface OwnerInput {
   readonly entityKind: string;
   readonly id: string;
@@ -50,30 +51,30 @@ export function resolveEntityDescriptors(
   return schemaOp ? { schemaOp, detail } : undefined;
 }
 
-function schemaEntityTypeIfAcceptsBlocks(schemaRes: object, entityKind: string): string | undefined {
-  if (!isRecord(schemaRes) || schemaRes["kind"] !== entityKind) return undefined;
-  const entityType = schemaRes["entityType"];
-  const presentation = schemaRes["presentation"];
-  if (typeof entityType !== "string" || !presentation || typeof presentation !== "object") return undefined;
-  return acceptsBlocks(presentation) ? entityType : undefined;
-}
+const blockOwnerSchema = z.object({
+  kind: z.string(),
+  entityType: z.string(),
+  presentation: z.object({ acceptsBlocks: z.literal(true) }),
+});
 
-function acceptsBlocks(presentation: object): boolean {
-  return !Array.isArray(presentation) && "acceptsBlocks" in presentation && presentation.acceptsBlocks === true;
+function schemaEntityTypeIfAcceptsBlocks(schemaRes: object, entityKind: string): string | undefined {
+  const parsed = blockOwnerSchema.safeParse(schemaRes);
+  return parsed.success && parsed.data.kind === entityKind ? parsed.data.entityType : undefined;
 }
 
 type DetailDesc = NonNullable<NonNullable<OperationDescriptor["collection"]>["detail"]>;
 
-const isRecord = (value: object): value is Data => !Array.isArray(value);
-
-export function unwrapDetailEntity(raw: object | undefined, detail: DetailDesc): Data | undefined {
-  if (!raw || !isRecord(raw)) return undefined;
-  if (!detail.entityField) return raw;
-  const nested = raw[detail.entityField];
-  return nested && typeof nested === "object" && isRecord(nested) ? nested : undefined;
+export function unwrapDetailEntity(raw: object | undefined, detail: DetailDesc): GraphRow | undefined {
+  const field = detail.entityField;
+  if (field) {
+    const wrapped = z.object({ [field]: graphRow }).safeParse(raw);
+    return wrapped.success ? wrapped.data[field] : undefined;
+  }
+  const parsed = graphRow.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
 }
 
-function matchesOwner(entity: Data | undefined, ownerId: string, idField: string, entityType: string): boolean {
+function matchesOwner(entity: GraphRow | undefined, ownerId: string, idField: string, entityType: string): boolean {
   if (!entity || entity[idField] !== ownerId) return false;
   const rawType = entity["entityType"];
   return typeof rawType !== "string" || rawType === entityType;

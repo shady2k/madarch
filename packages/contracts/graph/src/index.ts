@@ -5,7 +5,7 @@ export { eventRelation, isRelation } from "./event-relation.ts";
 export { graphObservation, type GraphObservation } from "./graph-observation.ts";
 export { GRAPH_EVENTS } from "./events.ts";
 export { nodeListFilter, nodeListRelations } from "./node-list-input.ts";
-export { decodeGraphReadRow, graphValue, type GraphRow, type GraphValue } from "./graph-values.ts";
+export { decodeGraphReadRow, graphRow, graphValue, type GraphRow, type GraphValue } from "./graph-values.ts";
 import type { GraphBatchItem } from "./graph-values.ts";
 export { graphBatchItems, type GraphBatchItem } from "./graph-values.ts";
 

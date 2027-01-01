@@ -11,6 +11,7 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityBlock, entityBlock } from "../plugins/entity/block/src/index.ts";
 import { parseInlineRefs } from "../plugins/entity/block/src/list-by-owner.ts";
+import { unwrapDetailEntity } from "../plugins/entity/block/src/list-owner-access.ts";
 import { createEntityGlossaryTerm, entityGlossaryTerm } from "../plugins/entity/glossary-term/src/index.ts";
 import { createEntityOrganization, entityOrganization } from "../plugins/entity/organization/src/index.ts";
 import { createEntityRole, entityRole } from "../plugins/entity/role/src/index.ts";
@@ -341,6 +342,15 @@ async function seedFragmentReferences(
   expect((await link(first, term.value.entity.id, "about-term")).outcome).toBe("committed");
   expect((await link(second, role.value.entity.id, "about-role")).outcome).toBe("committed");
 }
+
+test("block detail projection validates dynamic graph rows", () => {
+  const detail = { operation: "fixture.read", inputField: "key", idField: "key" };
+  const row = { key: "node", optional: undefined, extra: { flags: [true, null], name: "Nested" } };
+  expect(unwrapDetailEntity(row, detail)).toEqual(row);
+  const wrapped = { ...detail, entityField: "payload" };
+  expect(unwrapDetailEntity({ payload: row, ignored: () => null }, wrapped)).toEqual(row);
+  expect(unwrapDetailEntity({ payload: { key: "node", extra: { invalid: () => null } } }, wrapped)).toBeUndefined();
+});
 
 test("inline fragment references retain valid siblings and reject malformed entries", () => {
   expect(
