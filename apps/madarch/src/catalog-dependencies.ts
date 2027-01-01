@@ -832,11 +832,8 @@ export function descriptorsToDependencyTypes(
 
 function isSchemaAllowedForRun(run: OperationContext["runPrincipal"], schemaOp: string, entityType: string): boolean {
   if (!run) return true;
-  if (run.entityTypes === undefined) return run.allowedOperations.includes(schemaOp);
-  return (
-    run.entityTypes.includes(entityType) &&
-    (run.allowedOperations.includes("graph.types") || run.allowedOperations.includes(schemaOp))
-  );
+  if (!run.allowedOperations.includes(schemaOp)) return false;
+  return run.entityTypes === undefined || run.entityTypes.includes(entityType);
 }
 
 function schemaForListOp(

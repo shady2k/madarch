@@ -583,7 +583,9 @@ void test("scoped dispatch reads allowed entity schema without graph.types and s
         [["describes"]],
       );
       assert.deepEqual(schemaCalls, []);
-      const denied = (await invoke(["catalog.dependencies"])) as ReturnType<typeof buildCatalogDependencyDiagram>;
+      const denied = (await invoke(["catalog.dependencies", "graph.types"])) as ReturnType<
+        typeof buildCatalogDependencyDiagram
+      >;
       assert.deepEqual(denied.edges, []);
       assert.deepEqual(schemaCalls, []);
     });
