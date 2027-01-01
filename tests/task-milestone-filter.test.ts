@@ -1,8 +1,9 @@
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { graph } from "../packages/contracts/graph/src/index.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { z } from "zod";
+import { graph, graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineOperation, operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
 import { createEntityOpenQuestion, entityOpenQuestion } from "../plugins/entity/open-question/src/index.ts";
@@ -12,37 +13,66 @@ import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.t
 import { TASK_TYPE_RULE } from "../plugins/entity/task/src/spec.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
-import { resolveScope, withOperations } from "./wiki-data-operations.ts";
+import { entityPageReply, entityWriteReply, type EntityCall } from "../test-support/entity-test-operations.ts";
+import { resolveScope, withOperationsApi } from "./wiki-data-operations.ts";
 
-type Entity = { id: string };
-type Write = { value: { entity: Entity } };
-type List = { items: Entity[]; total: number };
-type Relation = { relationType: string; toId: string; active: boolean };
+const taskDetail = graphRow.and(z.object({ outgoing: graphRow.array() }));
+const taskPage = entityPageReply.and(z.object({ total: z.number() }));
+const relationPage = graphRow.and(z.object({ items: graphRow.array(), total: z.number() }));
 
-type Invoke = <T = unknown>(name: string, input: unknown) => Promise<T>;
+const questionCreate = defineOperation<GraphRow, z.infer<typeof entityWriteReply>>("open-question.create", (raw) =>
+  entityWriteReply.parse(raw),
+);
+const questionLink = defineOperation<GraphRow, z.infer<typeof graphRow>>("open-question.relation.link", (raw) =>
+  graphRow.parse(raw),
+);
+const ruleCreate = defineOperation<GraphRow, z.infer<typeof entityWriteReply>>("rule.create", (raw) =>
+  entityWriteReply.parse(raw),
+);
+const ruleLink = defineOperation<GraphRow, z.infer<typeof graphRow>>("rule.relation.link", (raw) =>
+  graphRow.parse(raw),
+);
+const requirementCreate = defineOperation<GraphRow, z.infer<typeof entityWriteReply>>("requirement.create", (raw) =>
+  entityWriteReply.parse(raw),
+);
+const milestoneCreate = defineOperation<GraphRow, z.infer<typeof entityWriteReply>>("milestone.create", (raw) =>
+  entityWriteReply.parse(raw),
+);
+const taskCreate = defineOperation<GraphRow, z.infer<typeof graphRow>>("task.create", (raw) => graphRow.parse(raw));
+const taskLink = defineOperation<GraphRow, z.infer<typeof graphRow>>("task.relation.link", (raw) =>
+  graphRow.parse(raw),
+);
+const taskUnlink = defineOperation<GraphRow, z.infer<typeof graphRow>>("task.relation.unlink", (raw) =>
+  graphRow.parse(raw),
+);
+const taskGet = defineOperation<GraphRow, z.infer<typeof taskDetail>>("task.get", (raw) => taskDetail.parse(raw));
+const taskList = defineOperation<GraphRow, z.infer<typeof taskPage>>("task.list", (raw) => taskPage.parse(raw));
+const taskRelations = defineOperation<GraphRow, z.infer<typeof relationPage>>("task.relation.list", (raw) =>
+  relationPage.parse(raw),
+);
 
-async function seedNonWork(invoke: Invoke, target: string): Promise<void> {
-  const oq = await invoke<Write>("open-question.create", {
+async function seedNonWork(invoke: EntityCall, target: string): Promise<void> {
+  const oq = await invoke(questionCreate, {
     requestId: "oq-1",
     identifier: "OQ-1",
     title: "Open question",
     context: "Not a task",
     status: "open",
   });
-  await invoke("open-question.relation.link", {
+  await invoke(questionLink, {
     requestId: "oq-1-link",
     fromId: oq.value.entity.id,
     toId: target,
     relationType: "partOf",
   });
-  const rule = await invoke<Write>("rule.create", {
+  const rule = await invoke(ruleCreate, {
     requestId: "rule-1",
     identifier: "RULE-1",
     statement: "Rule statement",
     rationale: "Not a task",
     status: "active",
   });
-  await invoke("rule.relation.link", {
+  await invoke(ruleLink, {
     requestId: "rule-1-link",
     fromId: rule.value.entity.id,
     toId: target,
@@ -50,25 +80,25 @@ async function seedNonWork(invoke: Invoke, target: string): Promise<void> {
   });
 }
 
-async function seed(invoke: Invoke): Promise<string> {
+async function seed(invoke: EntityCall): Promise<string> {
   const causeId = (
-    await invoke<Write>("requirement.create", {
+    await invoke(requirementCreate, {
       requestId: "task-cause",
       identifier: "FR-TASK-CAUSE",
       statement: "Task fixture requirement",
     })
   ).value.entity.id;
   const milestone = async (identifier: string) => {
-    const result = await invoke<Write>("milestone.create", { requestId: identifier, identifier, name: identifier });
+    const result = await invoke(milestoneCreate, { requestId: identifier, identifier, name: identifier });
     return result.value.entity.id;
   };
   const target = await milestone("target");
   const other = await milestone("other");
   for (const id of ["task-a", "task-b", "task-c", "task-d", "task-e", "task-f"]) {
-    await invoke("task.create", { causeId, requestId: id, id, title: id });
+    await invoke(taskCreate, { causeId, requestId: id, id, title: id });
   }
-  const relate = (fromId: string, toId: string, relationType = "partOf", action = "link") =>
-    invoke(`task.relation.${action}`, { requestId: `${fromId}-${action}`, fromId, toId, relationType });
+  const relate = (fromId: string, toId: string, relationType = "partOf", action: "link" | "unlink" = "link") =>
+    invoke(action === "link" ? taskLink : taskUnlink, { requestId: `${fromId}-${action}`, fromId, toId, relationType });
   await relate("task-a", other);
   await relate("task-b", target);
   await relate("task-c", "task-a", "depends_on");
@@ -80,24 +110,24 @@ async function seed(invoke: Invoke): Promise<string> {
   return target;
 }
 
-async function assertMilestoneFilters(invoke: Invoke): Promise<void> {
+async function assertMilestoneFilters(invoke: EntityCall): Promise<void> {
   const target = await seed(invoke);
-  const { outgoing } = await invoke<{ outgoing: Relation[] }>("task.get", { id: "task-b" });
+  const { outgoing } = await invoke(taskGet, { id: "task-b" });
   const membership = outgoing.filter((edge) => edge.relationType === "partOf");
   const [link] = membership;
   assert.ok(link);
   assert.equal(link.relationType, "partOf");
   assert.equal(link.toId, target);
   assert.equal(link.active, true);
-  const relations = await invoke<{ items: Relation[]; total: number }>("task.relation.list", {
+  const relations = await invoke(taskRelations, {
     entityId: "task-b",
     relationType: "partOf",
     direction: "out",
   });
   assert.deepEqual(relations, { items: membership, total: 1 });
 
-  const page = async (input: object) => {
-    const { total, items } = await invoke<List>("task.list", input);
+  const page = async (input: GraphRow) => {
+    const { total, items } = await invoke(taskList, input);
     return { total, items: items.map(({ id }) => id) };
   };
   assert.deepEqual(await page({ partOf: target, limit: 2, offset: 0 }), { items: ["task-b", "task-d"], total: 3 });
@@ -113,7 +143,7 @@ async function assertMilestoneFilters(invoke: Invoke): Promise<void> {
   await assertInvalidRelationFilters(invoke, target);
 }
 
-async function assertInvalidRelationFilters(invoke: Invoke, target: string): Promise<void> {
+async function assertInvalidRelationFilters(invoke: EntityCall, target: string): Promise<void> {
   for (const input of [
     { relatedTo: target, relationType: "decides" },
     { partOf: target, relatedTo: target },
@@ -123,12 +153,12 @@ async function assertInvalidRelationFilters(invoke: Invoke, target: string): Pro
     { milestone: target, relationType: "depends_on" },
     { relationType: "partOf" },
   ]) {
-    await assert.rejects(invoke("task.list", input), /Invalid input/, JSON.stringify(input));
+    await assert.rejects(invoke(taskList, input), /Invalid input/, JSON.stringify(input));
   }
 }
 
 void test("task operations expose active milestone links and filter before paginating", () =>
-  withOperations(
+  withOperationsApi(
     [
       ["task", entityTask, createEntityTask({ resolveScope })],
       ["milestone", entityMilestone, createEntityMilestone({ resolveScope })],
@@ -136,7 +166,7 @@ void test("task operations expose active milestone links and filter before pagin
       ["rule", entityRule, createEntityRule({ resolveScope })],
       ["requirement", entityRequirement, createEntityRequirement({ resolveScope })],
     ],
-    assertMilestoneFilters,
+    (api) => assertMilestoneFilters((operation, input) => operation.call(api, input)),
   ));
 
 async function bootLegacyEdgeHarness() {
@@ -173,37 +203,34 @@ async function bootLegacyEdgeHarness() {
 
 void test("task.get and task.list retain versionless partOf edges until superseded", async () => {
   const kernel = await bootLegacyEdgeHarness();
-  const invoke = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
+  const invoke: EntityCall = (operation, input) => kernel.use(operations, (api) => operation.call(api, input));
   const scope = { graphId: "legacy-edge", subject: "alice", revision: "1" };
   const signal = new AbortController().signal;
   try {
-    const ms = await invoke<Write>("milestone.create", { requestId: "ms", identifier: "M-1", name: "M1" });
+    const ms = await invoke(milestoneCreate, { requestId: "ms", identifier: "M-1", name: "M1" });
     const msId = ms.value.entity.id;
-    await invoke("task.create", { causeId: "fixture-cause", requestId: "t1", id: "task-legacy", title: "Legacy task" });
+    await invoke(taskCreate, { causeId: "fixture-cause", requestId: "t1", id: "task-legacy", title: "Legacy task" });
     const edge = { id: `partOf:task-legacy:${msId}`, relationType: "partOf", fromId: "task-legacy", toId: msId };
     await kernel.use(graph, (g) =>
       g.apply(scope, "raw-edge-1", [{ kind: "edge", value: { ...edge, active: true } }], signal),
     );
-    const got = await invoke<{ outgoing: Relation[] }>("task.get", { id: "task-legacy" });
+    const got = await invoke(taskGet, { id: "task-legacy" });
     assert.deepEqual(
       got.outgoing
         .filter((item) => item.relationType === "partOf")
         .map(({ relationType, toId, active }) => ({ relationType, toId, active })),
       [{ relationType: "partOf", toId: msId, active: true }],
     );
-    const listed = await invoke<List>("task.list", { milestone: msId, limit: 10, offset: 0 });
+    const listed = await invoke(taskList, { milestone: msId, limit: 10, offset: 0 });
     assert.deepEqual([listed.total, listed.items.map(({ id }) => id)], [1, ["task-legacy"]]);
     await kernel.use(graph, (g) =>
       g.apply(scope, "raw-edge-2", [{ kind: "edge", value: { ...edge, active: false, version: 1 } }], signal),
     );
     assert.deepEqual(
-      (await invoke<{ outgoing: Relation[] }>("task.get", { id: "task-legacy" })).outgoing.filter(
-        (item) => item.relationType === "partOf",
-      ),
+      (await invoke(taskGet, { id: "task-legacy" })).outgoing.filter((item) => item.relationType === "partOf"),
       [],
     );
-    assert.equal((await invoke<List>("task.list", { partOf: msId, limit: 10, offset: 0 })).total, 0);
+    assert.equal((await invoke(taskList, { partOf: msId, limit: 10, offset: 0 })).total, 0);
   } finally {
     await kernel.stop();
   }
