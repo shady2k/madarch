@@ -18,5 +18,7 @@
   "field-asynchronous-purpose": "Whether the step executes asynchronously.",
   "field-name-purpose": "Short name of the scenario step.",
   "field-order-purpose": "Sequential position of the step.",
-  "field-stepMessage-purpose": "Message or call sent during the step."
+  "field-stepMessage-purpose": "Message or call sent during the step.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

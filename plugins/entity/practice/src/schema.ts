@@ -44,7 +44,7 @@ export const schema = {
           labels: { en: ["Enforced by", "Enforces"], ru: ["Обеспечивается", "Обеспечивает"] },
         }) as const,
     ),
-    out: ["enforcedBy", "refines", "dependsOn"],
+    out: ["has-statement", "enforcedBy", "refines", "dependsOn"],
     in: ["documents", "refines", "uses"],
   },
   presentation: {

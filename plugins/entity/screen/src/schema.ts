@@ -51,7 +51,7 @@ export const schema = {
         labels: { en: ["Uses component", "Used in"], ru: ["Использует компонент", "Используется в"] },
       },
     ],
-    out: ["supports", "usesComponent", "partOf", "documents"],
+    out: ["has-statement", "supports", "usesComponent", "partOf", "documents"],
     in: ["hasPart", "documents", "refines", "targets", "design.frame-screen"],
   },
   presentation: {

@@ -34,5 +34,7 @@
   "field-identifier-purpose": "Уникальный код термина глоссария.",
   "field-name-purpose": "Основное название термина.",
   "field-status-purpose": "Статус согласования термина.",
-  "field-synonyms-purpose": "Синонимы и допустимые альтернативные названия."
+  "field-synonyms-purpose": "Синонимы и допустимые альтернативные названия.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

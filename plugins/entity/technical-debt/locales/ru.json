@@ -28,5 +28,7 @@
   "field-summary-purpose": "Краткое описание технического долга.",
   "field-title-purpose": "Заголовок записи техдолга.",
   "rel-identifies:forward": "Выявляет",
-  "rel-identifies:inverse": "Выявлено в"
+  "rel-identifies:inverse": "Выявлено в",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

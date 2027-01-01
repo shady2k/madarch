@@ -58,5 +58,7 @@
   "field-name-purpose": "Имя и фамилия человека.",
   "field-responsibility-purpose": "Зона ответственности.",
   "field-role-purpose": "Роль или должность.",
-  "field-uid-purpose": "Уникальный идентификатор в каталоге."
+  "field-uid-purpose": "Уникальный идентификатор в каталоге.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

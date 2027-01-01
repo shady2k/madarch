@@ -23,5 +23,7 @@
   "rel-ddd.context-domain:inverse": "Contains bounded context",
   "field-description-purpose": "Business area and scope covered by the domain.",
   "field-name-purpose": "Name of the domain.",
-  "field-type-purpose": "Domain classification such as core, supporting, or generic."
+  "field-type-purpose": "Domain classification such as core, supporting, or generic.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

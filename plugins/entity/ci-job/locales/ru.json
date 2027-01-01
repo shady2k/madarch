@@ -12,5 +12,7 @@
   "field-name-purpose": "Название задания CI.",
   "field-steps-purpose": "Последовательность шагов и команд задания.",
   "field-uses-purpose": "Переиспользуемый воркфлоу или действие.",
-  "field-working_directory-purpose": "Рабочий каталог для выполнения команд задания."
+  "field-working_directory-purpose": "Рабочий каталог для выполнения команд задания.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

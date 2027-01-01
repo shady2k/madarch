@@ -8,5 +8,7 @@
   "space": "Сущности",
   "title": "Внешняя система",
   "field-description-purpose": "Назначение внешней системы и способ интеграции.",
-  "field-name-purpose": "Название внешней системы."
+  "field-name-purpose": "Название внешней системы.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

@@ -47,7 +47,7 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    out: ["appliesTo", "partOf"],
+    out: ["has-statement", "appliesTo", "partOf"],
     in: ["appliesTo", "hasPart", "documents"],
   },
   presentation: {

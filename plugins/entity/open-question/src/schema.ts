@@ -83,7 +83,7 @@ export const schema = {
         labels: { en: ["Owned by", "Owns question"], ru: ["Ответственный", "Отвечает за вопрос"] },
       },
     ],
-    out: ["partOf", "resolved-by", "affects", "owned-by", "blocks"],
+    out: ["has-statement", "partOf", "resolved-by", "affects", "owned-by", "blocks"],
     in: ["blocks", "decides", "describes", "documents", "leads-to", "investigates"],
   },
   presentation: {

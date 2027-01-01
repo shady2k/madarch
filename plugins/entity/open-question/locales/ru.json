@@ -39,5 +39,7 @@
   "field-owner-purpose": "Ответственный за закрытие вопроса.",
   "field-recommendation-purpose": "Рекомендуемый вариант ответа.",
   "field-status-purpose": "Статус решения вопроса.",
-  "field-title-purpose": "Формулировка вопроса."
+  "field-title-purpose": "Формулировка вопроса.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

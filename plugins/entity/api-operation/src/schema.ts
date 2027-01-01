@@ -72,7 +72,7 @@ export const schema = {
         },
       },
     ],
-    out: ["hasInput", "hasOutput", "providesApi", "code.operation-contract"],
+    out: ["has-statement", "hasInput", "hasOutput", "providesApi", "code.operation-contract"],
     in: ["verifies", "implements", "documents"],
   },
   presentation: {

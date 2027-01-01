@@ -46,5 +46,7 @@
   "field-sourceLineStart-purpose": "Starting line number in the linked source file.",
   "field-sourceRef-purpose": "Reference to the source file or revision.",
   "field-title-purpose": "Display title of the document.",
-  "field-verifiedAt-purpose": "Timestamp when the document accuracy was last verified."
+  "field-verifiedAt-purpose": "Timestamp when the document accuracy was last verified.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

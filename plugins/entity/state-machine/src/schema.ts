@@ -59,7 +59,7 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    out: ["defines"],
+    out: ["has-statement", "defines"],
     in: ["defines", "partOf", "constrains", "state-belongs-to-machine", "transition-machine"],
     keyOnly: ["state-belongs-to-machine", "transition-machine"],
   },

@@ -77,7 +77,7 @@ export const schema = {
         },
       },
     ],
-    out: ["pr-repository", "implements", "contains", "documents"],
+    out: ["has-statement", "pr-repository", "implements", "contains", "documents"],
     in: ["targets", "documents"],
   },
   presentation: {
