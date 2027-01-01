@@ -1,3 +1,4 @@
+import type { JsonValue } from "@madarch/contract-object";
 import type { ErdDocument, GraphEdgeData, GraphNodeData } from "@madarch/contract-renderer";
 import { normalizeArchifyText, truncateArchifyText } from "./normalize.ts";
 
@@ -37,7 +38,7 @@ export function buildArchitectureDocument(
   edges: readonly GraphEdgeData[],
   title = "Architecture",
   language?: string,
-): Record<string, unknown> {
+): Readonly<Record<string, JsonValue>> {
   const locale = archifyLocale(language);
   const idMap = new Map<string, string>();
   const cols = Math.max(1, Math.ceil(Math.sqrt(nodes.length)));
@@ -61,7 +62,7 @@ export function buildArchitectureDocument(
   };
 }
 
-export function buildErdDocument(erd: ErdDocument, language?: string): Record<string, unknown> {
+export function buildErdDocument(erd: ErdDocument, language?: string): Readonly<Record<string, JsonValue>> {
   const locale = archifyLocale(language);
   const cols = Math.max(1, Math.ceil(Math.sqrt(erd.entities.length)));
   return {

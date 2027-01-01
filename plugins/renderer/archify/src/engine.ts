@@ -10,7 +10,7 @@ import {
   unpackArchifyVendor,
 } from "./vendor.ts";
 import { normalizeArchifyDocument } from "./normalize.ts";
-import { isJsonValue } from "@madarch/contract-object";
+import { isJsonValue, type JsonValue } from "@madarch/contract-object";
 import { embeddedArchifyVendor } from "./vendor-macro.ts" with { type: "macro" };
 
 const EMBEDDED_VENDOR = embeddedArchifyVendor();
@@ -84,16 +84,20 @@ function resolveVendor(entry: readonly string[]): string {
   return absoluteVendor;
 }
 
+export function isArchifyJsonObject(value: object): value is Readonly<Record<string, JsonValue>> {
+  return !Array.isArray(value) && isJsonValue(value);
+}
+
 function requireJsonDocument(document: Parameters<typeof renderArchifyDocument>[0]) {
-  if (!isJsonValue(document)) throw new Error("Archify document must be a JSON object");
+  if (!isArchifyJsonObject(document)) throw new Error("Archify document must be a JSON object");
   return document;
 }
 
 export async function renderArchifyDocument(
-  document: Record<string, unknown>,
+  document: object,
   options: { readonly timeoutMs?: number; readonly signal?: AbortSignal } = {},
 ): Promise<ArchifyRenderResult> {
-  const entry = document["diagram_type"] === "erd" ? ARCHIFY_ERD_RENDERER : ARCHIFY_RENDERER;
+  const entry = "diagram_type" in document && document.diagram_type === "erd" ? ARCHIFY_ERD_RENDERER : ARCHIFY_RENDERER;
   const vendor = resolveVendor(entry);
   const folder = mkdtempSync(join(tmpdir(), "madarch-archify-"));
   try {
