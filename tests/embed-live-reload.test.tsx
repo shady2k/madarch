@@ -1,3 +1,5 @@
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -12,7 +14,7 @@ import {
 import { useEmbedData } from "../plugins/page/object/src/embed-view-data.ts";
 
 if (typeof document === "undefined") GlobalRegistrator.register();
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const roots: Root[] = [];
 
 afterEach(() => {
@@ -82,9 +84,12 @@ function baseContext(
   };
 }
 
+const queryRows = defineEntityTestOperation("data-query.rows", graphRow);
+type CountSnapshot = { revision: string; counts: Record<string, number> };
+
 function createHarness() {
-  const listeners = new Set<(payload: unknown) => void>();
-  let snapshot: { revision: string; counts: Record<string, number> } | undefined;
+  const listeners = new Set<(payload: CountSnapshot) => void>();
+  let snapshot: CountSnapshot | undefined;
   let serverRows: string[] = [];
   let rowCalls = 0;
   let tabStateCalls = 0;
@@ -99,7 +104,7 @@ function createHarness() {
     return () => listeners.delete(listener);
   };
   const invoke: UiComponentContext["invoke"] = (name) => {
-    if (name !== "data-query.rows") return Promise.resolve(null);
+    if (name !== queryRows.name) return Promise.resolve(null);
     rowCalls += 1;
     return Promise.resolve(rowsResult(serverRows));
   };
@@ -109,9 +114,10 @@ function createHarness() {
   return {
     makeContext: () => baseContext(ctrl.signal, invoke, makeSubscribe(), setTabState),
     emit: (revision: string, count: number) => {
-      snapshot = { revision, counts: { "use-case.list": count } };
+      const next = { revision, counts: { "use-case.list": count } };
+      snapshot = next;
       act(() => {
-        for (const listener of [...listeners]) listener(snapshot);
+        for (const listener of [...listeners]) listener(next);
       });
     },
     setRows: (rows: string[]) => {

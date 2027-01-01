@@ -170,13 +170,14 @@ test("localizes plan node titles from entity operations and strips raw extractor
         entityKind: "code.commit",
         collection: {
           label: "Commits",
+          space: "Code",
+          columns: ["hash"],
           titleField: "hash",
           locales: { en: { label: "Commits", menu: "Commits" }, ru: { label: "Коммиты", menu: "Коммиты" } },
         },
         description: "List commits",
-        permission: "commit.read",
-        inputSchema: { type: "object", properties: {} },
-      } as unknown as (typeof context.operations)[number],
+        inputSchema: { type: "object", additionalProperties: false, properties: {} },
+      },
     ],
     hasReactComponent: (id) => id === "ui.dependency-view",
     component: (id) => {
@@ -243,13 +244,14 @@ test("localizes plan node titles and summaries in RU using collection.locales", 
           entityKind: "code.commit",
           collection: {
             label: "Commits",
+            space: "Code",
+            columns: ["hash"],
             titleField: "hash",
             locales: { en: { label: "Commits", menu: "Commits" }, ru: { label: "Коммиты", menu: "Коммиты" } },
           },
           description: "List commits",
-          permission: "commit.read",
-          inputSchema: { type: "object", properties: {} },
-        } as unknown as (typeof context.operations)[number],
+          inputSchema: { type: "object", additionalProperties: false, properties: {} },
+        },
       ],
       hasReactComponent: (id) => id === "ui.dependency-view",
       component: (id) => {
@@ -471,8 +473,15 @@ test("localizes automation actor without leaking raw rule name as initiator", as
     progress: [],
     b: {
       operations: {},
-      runFields: { id: "id", status: "status", name: "name" },
-    } as unknown as Parameters<typeof buildRunProgressSnapshot>[0]["b"],
+      runFields: {
+        id: "id",
+        status: "status",
+        name: "name",
+        ruleId: "ruleId",
+        startedAt: "startedAt",
+        finishedAt: "finishedAt",
+      },
+    },
     runId: "run-123",
   });
   expect(snapshot.run?.initiator).toBe("Manual automation run");

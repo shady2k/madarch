@@ -1,3 +1,5 @@
+import { folderOperation } from "../test-support/onboarding-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -142,7 +144,7 @@ async function openRuSources(page: CdpPage, server: MemoryServer): Promise<void>
 }
 
 async function createWorkspace(server: MemoryServer): Promise<void> {
-  await server.invoke("workspace.create", {
+  await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
     name: "Source Connect Test",
     template: "product-management",
     contentLanguage: "ru",
@@ -266,7 +268,7 @@ void test(
       await clickFolderItem(page, "child");
       await waitForFolder(page, canonicalChild);
       await chooseFolder(page, canonicalChild);
-      const outside = await server.invoke("connections.folders", { path: join(base, "outside") }).catch(() => null);
+      const outside = await server.invoke(folderOperation.name, { path: join(base, "outside") }).catch(() => null);
       assert.equal(outside, null);
     } finally {
       await page.close();
@@ -388,7 +390,7 @@ void test(
     const server = await startMemoryWebServer();
     const page = await launchCdpPage();
     try {
-      await server.invoke("workspace.create", {
+      await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
         name: "Source Connect Test",
         template: "product-management",
         contentLanguage: "ru",

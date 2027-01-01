@@ -1,3 +1,6 @@
+import { graphRow } from "../../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer } from "../ui-browser-cdp.test.ts";
@@ -23,15 +26,17 @@ async function loginOnEvents(page: Awaited<ReturnType<typeof launchCdpPage>>) {
   await page.evalJs(`location.hash = "#events"; void 0`);
 }
 
+const createPerson = defineEntityTestOperation("person.create", graphRow);
+
 void test("Events and Home render the shared collection in Chromium", { timeout: 180_000 }, async () => {
   const server = await startBrowserServer(PG_URL);
   try {
-    await server.invoke("workspace.create", {
+    await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
       name: "Events collection",
       template: "product-management",
       plugins: ["person"],
     });
-    await server.invoke("person.create", { uid: "ada", name: "Ada Example", requestId: "person-first" });
+    await browserWorkspaceCalls(server)(createPerson, { uid: "ada", name: "Ada Example", requestId: "person-first" });
     const page = await launchCdpPage();
     try {
       const collection = `document.querySelector('main [data-testid="collection-view"]')`;
@@ -65,7 +70,7 @@ void test("Events and Home render the shared collection in Chromium", { timeout:
 void test("Russian workspace seed publishes localized default names in Events", { timeout: 180_000 }, async () => {
   const server = await startBrowserServer(PG_URL);
   try {
-    await server.invoke("workspace.create", {
+    await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
       name: "Russian events collection",
       template: "product-management",
       contentLanguage: "ru-RU",

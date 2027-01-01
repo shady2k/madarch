@@ -1,18 +1,34 @@
+import { z } from "zod";
+import { graphRow } from "../../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PG_URL } from "./pg-helpers.ts";
 import { launchCdpPage, startBrowserServer, type CdpPage } from "../ui-browser-cdp.test.ts";
 
+const entityId = z.object({ id: z.string().optional() });
+const repositoryCreate = defineEntityTestOperation(
+  "repository.create",
+  z.object({
+    value: z.object({ entity: entityId.optional() }).optional(),
+    entity: entityId.optional(),
+  }),
+);
+const fileCreate = defineEntityTestOperation("file.create", graphRow);
+const adrCreate = defineEntityTestOperation("adr.create", graphRow);
+
 async function seedSourceFile(server: Awaited<ReturnType<typeof startBrowserServer>>): Promise<void> {
-  const repo = (await server.invoke("repository.create", {
+  const call = browserWorkspaceCalls(server);
+  const repo = await call(repositoryCreate, {
     requestId: "repo-1",
     url: "https://github.com/example/madarch",
     name: "madarch",
-  })) as { value?: { entity?: { id?: string } }; entity?: { id?: string } };
+  });
   const repoId = repo.value?.entity?.id ?? repo.entity?.id;
   assert.ok(repoId, "repository.create must return id");
-  await server.invoke("directory.create", { requestId: "dir-1", path: "docs/adr", ownerId: repoId });
-  await server.invoke("file.create", {
+  await call(browserWorkspaceOps.createDirectory, { requestId: "dir-1", path: "docs/adr", ownerId: repoId });
+  await call(fileCreate, {
     requestId: "file-adr-0008",
     path: "docs/adr/ADR-0008.md",
     ownerId: repoId,
@@ -22,14 +38,14 @@ async function seedSourceFile(server: Awaited<ReturnType<typeof startBrowserServ
 }
 
 async function seedAdr0008(server: Awaited<ReturnType<typeof startBrowserServer>>): Promise<void> {
-  await server.invoke("workspace.create", {
+  await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
     name: "ADR sentence test",
     template: "product-management",
     contentLanguage: "ru",
     plugins: ["adr", "repository", "directory", "file"],
   });
   await seedSourceFile(server);
-  await server.invoke("adr.create", {
+  await browserWorkspaceCalls(server)(adrCreate, {
     id: "adr-0008",
     requestId: "adr-0008",
     identifier: "ADR-0008",
