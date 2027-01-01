@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import { indexedSchemas } from "../apps/madarch/src/entities.ts";
 
 const GROUNDING_PLUGINS = ["statement", "quote", "block"] as const;
 const ROOT = path.resolve(import.meta.dir, "..");
 const PRESET_ROOT = path.join(ROOT, "plugins", "preset");
-const ENTITY_ROOT = path.join(ROOT, "plugins", "entity");
 
 interface LoadedPreset {
   readonly id: string;
@@ -35,13 +35,6 @@ function readPresetManifest(raw: unknown, file: string): LoadedPreset {
   return { id, plugins };
 }
 
-function readEntityId(raw: unknown, file: string): string {
-  if (!isRecord(raw) || !isRecord(raw["madarch"]) || typeof raw["madarch"]["id"] !== "string") {
-    throw new Error(`Invalid entity manifest: ${file}`);
-  }
-  return raw["madarch"]["id"];
-}
-
 function hasGroundingBlocks(value: unknown): boolean {
   if (!isRecord(value) || !isRecord(value["grounding"])) return false;
   const blocks = value["grounding"]["blocks"];
@@ -63,30 +56,13 @@ function loadPresets(): readonly LoadedPreset[] {
   });
 }
 
-async function loadEntitiesWithGroundingBlocks(): Promise<ReadonlySet<string>> {
-  const dirs = fs
-    .readdirSync(ENTITY_ROOT)
-    .filter((name) => fs.statSync(path.join(ENTITY_ROOT, name)).isDirectory())
-    .sort();
+function entitiesWithGroundingBlocks(schemas: readonly unknown[]): ReadonlySet<string> {
   const result = new Set<string>();
-
-  for (const dir of dirs) {
-    const pkgPath = path.join(ENTITY_ROOT, dir, "package.json");
-    const srcDir = path.join(ENTITY_ROOT, dir, "src");
-    if (!fs.existsSync(pkgPath) || !fs.existsSync(srcDir)) continue;
-    const schemaPath = ["schema.ts", "spec.ts"]
-      .map((file) => path.join(srcDir, file))
-      .find((candidate) => fs.existsSync(candidate));
-    if (!schemaPath) continue;
-
-    const rawPkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as unknown;
-    const entityId = readEntityId(rawPkg, pkgPath);
-    const mod = (await import(schemaPath)) as Record<string, unknown>;
-    if (Object.values(mod).some(hasGroundingBlocks)) {
-      result.add(entityId);
+  for (const schema of schemas) {
+    if (isRecord(schema) && typeof schema["prefix"] === "string" && hasGroundingBlocks(schema)) {
+      result.add(schema["prefix"]);
     }
   }
-
   return result;
 }
 
@@ -110,29 +86,35 @@ function findMissingGroundingPlugins(
   return violations;
 }
 
-test("all presets with grounding entities or grounding plugins include statement, quote, and block", async () => {
+test("all presets with grounding entities or grounding plugins include statement, quote, and block", () => {
   const presets = loadPresets();
   expect(presets.length).toBeGreaterThanOrEqual(2);
-  const entitiesWithBlocks = await loadEntitiesWithGroundingBlocks();
+  const entitiesWithBlocks = entitiesWithGroundingBlocks(indexedSchemas);
   expect(entitiesWithBlocks.size).toBeGreaterThan(0);
 
   const violations = findMissingGroundingPlugins(presets, entitiesWithBlocks);
   expect(violations).toEqual([]);
 });
 
-test("preset grounding invariant catches missing grounding plugins", () => {
-  const entitiesWithBlocks = new Set(["adr", "requirement"]);
+test("preset grounding invariant discovers grounding.blocks from registered schemas and catches missing plugins", () => {
+  const entitiesWithBlocks = entitiesWithGroundingBlocks([
+    { prefix: "moved-req", grounding: { blocks: [{ field: "summary", kind: "field" }] } },
+    { prefix: "empty-blocks", grounding: { blocks: [] } },
+    { prefix: "plain-entity" },
+  ]);
+  expect([...entitiesWithBlocks]).toEqual(["moved-req"]);
+
   const violations = findMissingGroundingPlugins(
     [
-      { id: "missing-block", plugins: ["statement", "quote", "adr"] },
-      { id: "missing-all", plugins: ["requirement"] },
-      { id: "complete", plugins: ["statement", "quote", "block", "adr"] },
-      { id: "unrelated", plugins: ["graph", "diagram"] },
+      { id: "missing-block", plugins: ["statement", "quote", "moved-req"] },
+      { id: "missing-all", plugins: ["moved-req"] },
+      { id: "complete", plugins: ["statement", "quote", "block", "moved-req"] },
+      { id: "unrelated", plugins: ["graph", "empty-blocks", "plain-entity"] },
     ],
     entitiesWithBlocks,
   );
   expect(violations).toEqual([
-    { preset: "missing-block", triggers: ["statement", "quote", "adr"], missing: ["block"] },
-    { preset: "missing-all", triggers: ["requirement"], missing: ["statement", "quote", "block"] },
+    { preset: "missing-block", triggers: ["statement", "quote", "moved-req"], missing: ["block"] },
+    { preset: "missing-all", triggers: ["moved-req"], missing: ["statement", "quote", "block"] },
   ]);
 });
