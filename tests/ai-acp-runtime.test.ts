@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AiError, type Ai, type AiRunEvent } from "../packages/contracts/ai/src/index.ts";
+import {
+  AiError,
+  type Ai,
+  type AiErrorCode,
+  type AiRunEvent,
+  type AiToolExecutor,
+} from "../packages/contracts/ai/src/index.ts";
 import { McpOverAcpCaller } from "../plugins/ai/acp/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/acp.js";
 import type { MockAgentBehavior } from "./ai-acp-fixture.ts";
 import { mkPrincipal, sig, TOOLS, withAcp } from "./ai-acp-helpers.ts";
@@ -124,7 +130,7 @@ const fallbackBehavior: MockAgentBehavior = async ({ client, mcpServerId, sessio
 void test("ACP fallback carries JSON arguments for a tool without parameters", async () => {
   const runId = "acp-fallback";
   await withAcp(fallbackBehavior, {}, async (ai) => {
-    const seen: unknown[] = [];
+    const seen: Parameters<AiToolExecutor>[0]["args"][] = [];
     const session = await ai.open(
       {
         runId,
@@ -146,15 +152,24 @@ void test("ACP fallback carries JSON arguments for a tool without parameters", a
     }
   });
 });
+async function assertOpenRejects(open: () => ReturnType<Ai["open"]>, code: AiErrorCode): Promise<void> {
+  let session: Awaited<ReturnType<Ai["open"]>>;
+  try {
+    session = await open();
+  } catch (error) {
+    assert.ok(error instanceof AiError);
+    assert.equal(error.code, code);
+    return;
+  }
+  await session.close();
+  assert.fail(`Expected open to reject with ${code}`);
+}
 void test("open rejects missing RunPrincipal fail-closed", async () => {
   await withAcp(
     () => Promise.resolve({ stopReason: "end_turn" }),
     {},
     async (ai) => {
-      await assert.rejects(
-        () => ai.open({ runId: "no-rp", goal: "g", tools: TOOLS }, sig()),
-        (e: unknown) => e instanceof AiError && e.code === "forbidden",
-      );
+      await assertOpenRejects(() => ai.open({ runId: "no-rp", goal: "g", tools: TOOLS }, sig()), "forbidden");
     },
   );
 });
@@ -163,11 +178,11 @@ void test("open rejects RunPrincipal runId mismatch and expired principal", asyn
     () => Promise.resolve({ stopReason: "end_turn" }),
     {},
     async (ai) => {
-      await assert.rejects(
+      await assertOpenRejects(
         () => ai.open({ runId: "mismatch", goal: "g", tools: TOOLS, principal: mkPrincipal("other") }, sig()),
-        (e: unknown) => e instanceof AiError && e.code === "forbidden",
+        "forbidden",
       );
-      await assert.rejects(
+      await assertOpenRejects(
         () =>
           ai.open(
             {
@@ -178,7 +193,7 @@ void test("open rejects RunPrincipal runId mismatch and expired principal", asyn
             },
             sig(),
           ),
-        (e: unknown) => e instanceof AiError && e.code === "access_revoked",
+        "access_revoked",
       );
     },
   );

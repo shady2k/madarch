@@ -1256,10 +1256,6 @@ tests/ai-acp-fixture.ts	strict-typing/unknown	4716fa7e6f0fcb07ed9bea58
 tests/ai-acp-fixture.ts	strict-typing/unknown	4716fa7e6f0fcb07ed9bea58
 tests/ai-acp-fixture.ts	strict-typing/unknown	f570f82326eb22cb3f1a4ad0
 tests/ai-acp-fixture.ts	strict-typing/unknown	fea4479e83fb24ef492093df
-tests/ai-acp-runtime.test.ts	strict-typing/unknown	adf525a98394040929d0db84
-tests/ai-acp-runtime.test.ts	strict-typing/unknown	c1b3a10fbf56111916d41c9d
-tests/ai-acp-runtime.test.ts	strict-typing/unknown	c1b3a10fbf56111916d41c9d
-tests/ai-acp-runtime.test.ts	strict-typing/unknown	c1b3a10fbf56111916d41c9d
 tests/ai-acp-settings.test.ts	strict-typing/double-cast	3ee71396fdce40409580b502
 tests/ai-acp-settings.test.ts	strict-typing/double-cast	c611da5cc9d7c9dbd5285655
 tests/ai-acp-settings.test.ts	strict-typing/unknown	321130585693bc823e388dbd
