@@ -1,12 +1,15 @@
 import type { UiChoiceMenuProps, UiComponentContext, UiFormFieldProps, UiInputProps } from "@madarch/contract-ui";
 import { normalizeNumberInput, optionalFieldProps, type FieldMeta } from "./dispatch-model.ts";
 import { t } from "./messages.ts";
+import { type JsonValue } from "@madarch/contract-ui";
+
+type Json = JsonValue | undefined;
 
 type Props = {
   readonly ctx: UiComponentContext;
   readonly label: string;
-  readonly value: unknown;
-  readonly change: (value: unknown) => void;
+  readonly value: Json;
+  readonly change: (value: Json) => void;
   readonly disabled: boolean;
   readonly meta: FieldMeta;
   readonly min?: number | undefined;
@@ -34,7 +37,7 @@ export function NumberField({ ctx, label, value, change, disabled, meta, min, ma
   );
 }
 
-function selectedOption(options: UiChoiceMenuProps["options"], value: unknown): string {
+function selectedOption(options: UiChoiceMenuProps["options"], value: Json): string {
   const raw = typeof value === "string" ? value : Array.isArray(value) && value.length > 0 ? String(value[0]) : "";
   return options.some((option) => option.value === raw) ? raw : "";
 }
