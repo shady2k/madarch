@@ -122,6 +122,17 @@ describe("declarative domain pack runtime", () => {
   });
 });
 
+it("normalizes dependency IDs and rejects missing or repeated entries", () => {
+  const yaml = fs.readFileSync(PILOT_YAML, "utf8");
+  const input = parseDomainPackYaml(yaml);
+  const parseDependencies = (requiresPacks: readonly string[]) =>
+    parseDomainPackYaml(yaml, () => ({ ...input, requiresPacks }));
+  expect(parseDependencies(["zeta", "alpha"]).requiresPacks).toEqual(["alpha", "zeta"]);
+  expect(() => parseDependencies(["alpha", "alpha"])).toThrow(/duplicate id/);
+  expect(() => parseDependencies(["Not-an-id"])).toThrow(/requiresPacks item/);
+  expect(() => parseDependencies(new Array<string>(1))).toThrow(/requiresPacks item/);
+});
+
 it("validates domain pack schema flags without coercion", () => {
   const yaml = fs.readFileSync(PILOT_YAML, "utf8");
   const spec = parseDomainPackYaml(yaml);
