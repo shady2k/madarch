@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
   "description": "Machine-readable interface specification between systems",
   "field-apiVersion": "API version",
   "field-format": "Format",
@@ -7,9 +9,9 @@
   "field-title": "Title",
   "menu": "Contracts",
   "rel-code.contract-repository:forward": "Contract in repository",
-  "rel-code.contract-repository:inverse": "Incoming: Contract in repository",
+  "rel-code.contract-repository:inverse": "Contains contract",
   "rel-code.operation-contract:forward": "Operation in contract",
-  "rel-code.operation-contract:inverse": "Incoming: Operation in contract",
+  "rel-code.operation-contract:inverse": "Contains operation",
   "rel-consumesApi:forward": "Consumes API",
   "rel-consumesApi:inverse": "Consumed by",
   "rel-contains:forward": "Contains",
@@ -23,5 +25,10 @@
   "rel-providesApi:forward": "Provides API",
   "rel-providesApi:inverse": "Provided by",
   "space": "Entities",
-  "title": "Contract"
+  "title": "Contract",
+  "field-apiVersion-purpose": "Version of the API defined by the contract.",
+  "field-format-purpose": "Specification format such as OpenAPI, AsyncAPI, or Protobuf.",
+  "field-path-purpose": "Repository path to the contract file.",
+  "field-specVersion-purpose": "Version of the specification standard used.",
+  "field-title-purpose": "Display title of the contract."
 }

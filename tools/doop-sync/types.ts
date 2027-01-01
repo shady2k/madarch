@@ -6,6 +6,7 @@ import {
   assertSafeJsonObject,
   assertSafeRelativePath,
   assertSafeRevision,
+  type JsonValue,
 } from "./security.ts";
 
 export type TokenMode = "light" | "dark";
@@ -55,31 +56,31 @@ export type LoadSnapshotOptions = {
 
 const VALID_STATUSES = new Set<string>(["synced", "draft", "legacy_v1", "unlinked"]);
 
-function asString(value: unknown, label: string): string {
+function asString(value: JsonValue | undefined, label: string): string {
   if (typeof value !== "string" || value.trim().length === 0) {
     throw new Error(`Expected non-empty string for ${label}`);
   }
   return assertNoControlChars(value, label);
 }
 
-function asOptionalString(value: unknown, label: string): string | undefined {
+function asOptionalString(value: JsonValue | undefined, label: string): string | undefined {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "string") throw new Error(`Expected string for ${label}`);
   return value;
 }
 
-function asNullableString(value: unknown, label: string, allowWhitespace = false): string | null {
+function asNullableString(value: JsonValue | undefined, label: string, allowWhitespace = false): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string") throw new Error(`Expected string or null for ${label}`);
   return assertNoControlChars(value, label, allowWhitespace);
 }
 
-function asArray(value: unknown, label: string): unknown[] {
+function asArray(value: JsonValue | undefined, label: string): readonly (JsonValue | undefined)[] {
   if (!Array.isArray(value)) throw new Error(`Expected array for ${label}`);
-  return value;
+  return value as readonly (JsonValue | undefined)[];
 }
 
-function parseManifestComponent(raw: unknown, index: number): ManifestComponent {
+function parseManifestComponent(raw: JsonValue | undefined, index: number): ManifestComponent {
   const label = `manifest.components[${String(index)}]`;
   const obj = assertSafeJsonObject(raw, label);
   const status = asString(obj.status, `${label}.status`);
@@ -94,7 +95,7 @@ function parseManifestComponent(raw: unknown, index: number): ManifestComponent 
   };
 }
 
-function parseSnapshotToken(raw: unknown, index: number): SnapshotToken {
+function parseSnapshotToken(raw: JsonValue | undefined, index: number): SnapshotToken {
   const label = `snapshot.tokens[${String(index)}]`;
   const obj = assertSafeJsonObject(raw, label);
   const rawName = asString(obj.name, `${label}.name`).trim();
@@ -109,7 +110,7 @@ function parseSnapshotToken(raw: unknown, index: number): SnapshotToken {
   return { name, light, dark, value };
 }
 
-function parseSnapshotComponent(raw: unknown, index: number): SnapshotComponent {
+function parseSnapshotComponent(raw: JsonValue | undefined, index: number): SnapshotComponent {
   const label = `snapshot.components[${String(index)}]`;
   const obj = assertSafeJsonObject(raw, label);
   const rawPath = asNullableString(obj.sourcePath, `${label}.sourcePath`);
@@ -123,7 +124,11 @@ function parseSnapshotComponent(raw: unknown, index: number): SnapshotComponent 
   };
 }
 
-function readRequiredArray(value: unknown, required: boolean, label: string): unknown[] {
+function readRequiredArray(
+  value: JsonValue | undefined,
+  required: boolean,
+  label: string,
+): readonly (JsonValue | undefined)[] {
   if (value === undefined) {
     if (required) throw new Error(`Missing required array for ${label}`);
     return [];
@@ -140,9 +145,9 @@ export function assertCanvasId(snapshot: DoopSnapshot, expectedCanvasId: string)
 }
 
 export function loadManifest(filePath: string): DoopManifest {
-  const raw = assertSafeJsonObject(JSON.parse(fs.readFileSync(filePath, "utf8")), "manifest");
+  const raw = assertSafeJsonObject(JSON.parse(fs.readFileSync(filePath, "utf8")) as JsonValue, "manifest");
   const version = typeof raw.schemaVersion === "number" ? raw.schemaVersion : NaN;
-  if (version !== 1) throw new Error(`Unsupported manifest schemaVersion: ${String(raw.schemaVersion)}`);
+  if (version !== 1) throw new Error(`Unsupported manifest schemaVersion: ${JSON.stringify(raw.schemaVersion)}`);
   return {
     schemaVersion: version,
     canvasId: assertSafeCanvasId(asString(raw.canvasId, "manifest.canvasId")),
@@ -151,7 +156,7 @@ export function loadManifest(filePath: string): DoopManifest {
 }
 
 export function loadSnapshot(filePath: string, opts: LoadSnapshotOptions): DoopSnapshot {
-  const raw = assertSafeJsonObject(JSON.parse(fs.readFileSync(filePath, "utf8")), "snapshot");
+  const raw = assertSafeJsonObject(JSON.parse(fs.readFileSync(filePath, "utf8")) as JsonValue, "snapshot");
   const tokens = readRequiredArray(raw.tokens, opts.requireTokens, "snapshot.tokens");
   const components = readRequiredArray(raw.components, opts.requireComponents, "snapshot.components");
   return {

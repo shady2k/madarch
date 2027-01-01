@@ -1,18 +1,22 @@
-import * as O from "@madarch/contract-operations";
+import type * as O from "@madarch/contract-operations";
 import { emptySchema } from "./automation.operation-schemas.ts";
 import { parseEmpty } from "./rule-input.ts";
 
+type AutomationOperation<Out extends object> = Omit<O.OperationSpec, "handler"> & {
+  readonly handler: (input: Parameters<O.OperationSpec["handler"]>[0], context: O.OperationContext) => Promise<Out>;
+};
+
 export const binding = { owner: "automation-operations", prefix: "automation" };
-export function operation<T>(
+export function operation<In, Out extends object>(
   name: string,
   description: string,
   locales: O.OperationLocales,
   mode: "read" | "write",
   inputSchema: O.OperationSpec["inputSchema"],
-  parse: (input: unknown) => T,
-  handler: (value: T, context: O.OperationContext) => Promise<unknown>,
+  parse: O.OperationImplementation<In, Out>["parseInput"],
+  handler: (value: In, context: O.OperationContext) => Promise<Out>,
   options?: Pick<O.OperationSpec, "optionalInput" | "validate">,
-): O.OperationSpec {
+): AutomationOperation<Out> {
   return {
     name,
     description,
@@ -36,12 +40,12 @@ export const AUTO_LOC = {
   runCancel: { en: { title: "Cancel automation run" }, ru: { title: "Отмена запуска автоматизации" } },
   schedulePreview: { en: { title: "Preview schedule runs" }, ru: { title: "Предпросмотр запусков по расписанию" } },
 };
-export function listOp(
+export function listOp<Item extends object>(
   name: string,
   description: string,
   locales: O.OperationLocales,
-  run: (ctx: O.OperationContext) => Promise<unknown>,
-) {
+  run: (ctx: O.OperationContext) => Promise<{ items: readonly Item[] }>,
+): AutomationOperation<{ items: readonly Item[] }> {
   return operation(name, description, locales, "read", emptySchema, parseEmpty, (_, ctx) => run(ctx), {
     optionalInput: true,
   });

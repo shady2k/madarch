@@ -1,0 +1,32 @@
+{
+  "screenId": "sSPmh7O60P",
+  "canvasId": "2Mw4H2grE_",
+  "frames": [
+    {
+      "frameId": "sSPmh7O60P",
+      "revision": "2026-12-25T12:39:53.760Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c5vsbz89q1",
+          "slot": "root",
+          "props": {
+            "brand-anchor": "password",
+            "mode": "error"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
+    }
+  ],
+  "fixtures": []
+}

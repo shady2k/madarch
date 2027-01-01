@@ -1,13 +1,22 @@
+import { graphRow, graphValue, type GraphValue } from "@madarch/contract-graph";
 import { actions } from "./operations.ts";
 import { failedFill } from "./fill-outcome.ts";
 import { Command, CommanderError } from "commander";
-import type { Operations } from "@madarch/contract-operations";
+import {
+  isWriteVersionConflict,
+  localizeWriteRefusal,
+  operationLocale,
+  publicOperationFailure,
+  listOperations,
+  readOperationValidationIssues,
+  type OperationValidationIssue,
+  type Operations,
+} from "@madarch/contract-operations";
 import { addGraphCommands, formatGraph } from "./graph.ts";
 import type { CliObservability, CliResult, CliRuntime, ParseSink } from "./types.ts";
 import { agentGuide } from "./guide.ts";
 const CLEANUP_FAILURE_METRIC = "activation.cleanup_failure";
-const HELP_FOOTER =
-  "Workflow: list -> describe -> invoke (invoke accepts JSON)\nExample: madarch invoke graph.schema '{}'";
+const HELP_FOOTER = "\nStart a local server: madarch serve --no-open\nExample: madarch types --query FR --json";
 const SAFE_ERRORS = new Set([
   "Operations service unavailable",
   "Cannot reach the madarch server",
@@ -25,17 +34,26 @@ const SAFE_ERRORS = new Set([
 ]);
 const ok = (output: unknown): CliResult => ({ exitCode: 0, output });
 const textOk = (output: string): CliResult => ({ exitCode: 0, format: "text", output });
-const fail = (error: string): CliResult => ({ exitCode: 1, output: { error } });
-const safeError = (err: unknown): string =>
-  err instanceof Error && SAFE_ERRORS.has(err.message) ? err.message : "Operation failed";
+const fail = (error: string, issues?: readonly OperationValidationIssue[]): CliResult => ({
+  exitCode: 1,
+  output: { error, ...(issues?.length && { issues }) },
+});
+function validationError(issues: readonly OperationValidationIssue[] | undefined): string | undefined {
+  return issues?.length ? `Invalid input: ${[...new Set(issues.map((issue) => issue.message))].join("; ")}` : undefined;
+}
+function safeError(err: unknown, issues?: readonly OperationValidationIssue[]): string {
+  return (
+    validationError(issues) ?? (err instanceof Error && SAFE_ERRORS.has(err.message) ? err.message : "Operation failed")
+  );
+}
 const safeCommand = (program: Command, arg = "status") =>
   program.commands.some((command) => command.name() === arg) ? arg : "unknown";
-const logEvent = (obs: CliObservability, msg: string, fields: Readonly<Record<string, unknown>>) => {
+const logEvent = (obs: CliObservability, msg: string, fields: Readonly<Record<string, string | number | boolean>>) => {
   obs.logger(crypto.randomUUID(), crypto.randomUUID()).log(msg, fields);
 };
-function parseJsonInput(raw: string): unknown {
+function parseJsonInput(raw: string): GraphValue {
   try {
-    return JSON.parse(raw) as unknown;
+    return graphValue.parse(JSON.parse(raw));
   } catch {
     throw new Error("Invalid JSON input");
   }
@@ -57,9 +75,12 @@ async function handleInvoke(
   rawJson: string,
   ops: Pick<Operations, "invoke">,
   signal?: AbortSignal,
+  locale = operationLocale(""),
 ): Promise<CliResult> {
-  const output = await ops.invoke(name, parseJsonInput(rawJson), signal);
-  return name === "fill.run" && failedFill(output) ? { exitCode: 1, output } : ok(output);
+  const output = localizeWriteRefusal(await ops.invoke(name, parseJsonInput(rawJson), signal), locale);
+  return isWriteVersionConflict(output) || (name === "fill.run" && failedFill(output))
+    ? { exitCode: 1, output }
+    : ok(output);
 }
 function configureIo(program: Command, sink: ParseSink): Command {
   const writeOut = (chunk: string) => (sink.out += chunk);
@@ -80,6 +101,61 @@ function addConnectCommands(program: Command, rt: CliRuntime, sink: ParseSink, u
   add("connect", "Pair CLI with the server", "cli");
   add("connect-mcp", "Pair the stdio MCP adapter with the server", "mcp");
 }
+type ListOptions = {
+  query?: string;
+  prefix?: string;
+  type?: string;
+  mode?: string;
+  limit?: number;
+  cursor?: string;
+};
+function addListCommand(program: Command, ops: () => ReturnType<typeof target>, sink: ParseSink) {
+  program
+    .command("list", { hidden: true })
+    .description("List permitted operations (default 50, maximum 100 per page)")
+    .option("--query <text>", "Search names and descriptions")
+    .option("--prefix <prefix>", "Match the start of the operation name")
+    .option("--type <type>", "Match the entity type or operation namespace")
+    .option("--mode <mode>", "Read or write operations (read/write)")
+    .option("--limit <n>", "Page size", Number)
+    .option("--cursor <cursor>", "Continue with the previous page cursor and the same filters")
+    .action(async (input: ListOptions) => {
+      sink.result = ok(await listOperations(ops(), input));
+    });
+}
+function addOperationCommands(
+  program: Command,
+  ops: () => ReturnType<typeof target>,
+  sink: ParseSink,
+  locale: CliRuntime["locale"],
+  signal?: AbortSignal,
+) {
+  const add = actions(program, (result) => {
+    sink.result = result;
+  });
+  addListCommand(program, ops, sink);
+  add(
+    "describe <operation>",
+    "Show operation metadata",
+    async (name = "") => {
+      const info = await ops().describe(name);
+      return info ? ok(info) : fail("Operation not found");
+    },
+    true,
+  );
+  add(
+    "invoke <operation> [json]",
+    "Invoke an operation with JSON",
+    (name = "", raw = "{}") => handleInvoke(name, raw, ops(), signal, locale),
+    true,
+  );
+  program
+    .command("agent-guide", { hidden: true })
+    .description("Print the graph reading guide")
+    .action(() => {
+      sink.result = textOk(agentGuide);
+    });
+}
 function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?: AbortSignal) {
   program.option("--api-url <origin>", "Use the running server at this origin");
   const url = () => program.opts<{ apiUrl?: string }>().apiUrl;
@@ -87,18 +163,12 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
   const add = actions(program, (result) => {
     sink.result = result;
   });
-  add("status", "Show liveness and readiness", async () => {
-    const remote = rt.client?.(url());
-    return remote ? ok(await remote.health()) : handleStatus(rt);
+  add("status", "Show server URL, readiness, workspace, authorization and build", async () => {
+    if (!rt.status) return handleStatus(rt);
+    const state = await rt.status(url());
+    return { exitCode: state.live ? 0 : 1, output: state };
   });
-  add("list", "List permitted operations", async () => ok(await ops().list()));
-  add("describe <operation>", "Show operation metadata", async (name = "") => {
-    const info = await ops().describe(name);
-    return info ? ok(info) : fail("Operation not found");
-  });
-  add("invoke <operation> [json]", "Invoke an operation with JSON", (name = "", raw = "{}") =>
-    handleInvoke(name, raw, ops(), signal),
-  );
+  addOperationCommands(program, ops, sink, rt.locale, signal);
   addConnectCommands(program, rt, sink, url);
   if (rt.mcp) {
     add("mcp", "Serve newline-delimited MCP over stdio", async () => {
@@ -106,39 +176,40 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
       return ok(undefined);
     });
   }
-  addGraphCommands(program, async (name, input, json) => {
-    const result = await ops().invoke(name, input, signal);
-    sink.result = json ? ok(result) : textOk(formatGraph(result));
+  addGraphCommands(program, async (operation, input, json) => {
+    const result = await operation.call(ops(), input, signal);
+    sink.result = json ? ok(result) : textOk(formatGraph(graphRow.parse(result), operation.name));
   });
-  program
-    .command("agent-guide")
-    .description("Print the graph reading guide")
-    .action(() => {
-      sink.result = textOk(agentGuide);
-    });
 }
 const commanderResult = (error: CommanderError, sink: ParseSink) =>
   error.exitCode ? fail((sink.err.trim() || error.message).replace(/^error:\s*/i, "")) : textOk(sink.out.trimEnd());
+function commandFailure(error: unknown, runtime: CliRuntime, command: string, sink: ParseSink): CliResult {
+  if (error instanceof CommanderError) return commanderResult(error, sink);
+  const publicFailure = publicOperationFailure(error, runtime.locale);
+  const issues = readOperationValidationIssues(error);
+  const message = publicFailure?.error ?? safeError(error, issues);
+  if (runtime.observability) logEvent(runtime.observability, "cli.error", { command, error: message });
+  return publicFailure ? { exitCode: 1, output: publicFailure } : fail(message, issues);
+}
+
 export async function runCli(args: readonly string[], runtime: CliRuntime, signal?: AbortSignal): Promise<CliResult> {
   if (signal?.aborted) return fail("Aborted");
   const sink: ParseSink = { out: "", err: "" };
   const program = configureIo(
     new Command()
       .name("madarch")
+      .helpCommand(false)
       .description("Call operations on a running madarch server")
       .addHelpText("after", HELP_FOOTER),
     sink,
   );
+  program.version(runtime.version ?? "unknown", "--version", "Show the CLI build version");
   addCommands(program, runtime, sink, signal);
   if (!args.length) args = ["status"];
   try {
     await program.parseAsync([...args], { from: "user" });
     return sink.result ?? textOk(sink.out.trimEnd());
   } catch (error) {
-    if (error instanceof CommanderError) return commanderResult(error, sink);
-    const message = safeError(error);
-    if (runtime.observability)
-      logEvent(runtime.observability, "cli.error", { command: safeCommand(program, args[0]), error: message });
-    return fail(message);
+    return commandFailure(error, runtime, safeCommand(program, args[0]), sink);
   }
 }

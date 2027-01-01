@@ -10,9 +10,7 @@ import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const { createRoot } = __modules["react-dom/client"] as {
-  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
-};
+const { createRoot } = __modules["react-dom/client"] as Pick<typeof import("react-dom/client"), "createRoot">;
 
 const HOME_TABS = [
   { id: "map", label: "Карта проекта" },
@@ -67,6 +65,21 @@ void test("default ui.tabs triggers use 7px horizontal padding to fit on 390px s
       assert.ok(tokens.has("px-[7px]"), `expected px-[7px] on tab "${el.textContent}"`);
       assert.equal(tokens.has("px-3"), false);
     }
+  } finally {
+    await mounted.unmount();
+  }
+});
+
+void test("default ui.tabs list collapses gap on narrow screens to fit five Russian tabs at 390px", async () => {
+  const mounted = await mountTabs();
+  try {
+    const list = mounted.host.querySelector('[role="tablist"]');
+    assert.ok(list, "expected tablist");
+    const tokens = new Set(list.className.split(/\s+/));
+    assert.ok(tokens.has("gap-0"), `expected gap-0 on tablist, got "${list.className}"`);
+    assert.ok(tokens.has("sm:gap-1"), `expected sm:gap-1 on tablist, got "${list.className}"`);
+    assert.ok(tokens.has("overflow-x-auto"), "expected overflow-x-auto on tablist");
+    assert.ok(tokens.has("flex-nowrap"), "expected flex-nowrap on tablist");
   } finally {
     await mounted.unmount();
   }
