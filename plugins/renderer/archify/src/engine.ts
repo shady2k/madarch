@@ -10,6 +10,7 @@ import {
   unpackArchifyVendor,
 } from "./vendor.ts";
 import { normalizeArchifyDocument } from "./normalize.ts";
+import { isJsonValue } from "@madarch/contract-object";
 import { embeddedArchifyVendor } from "./vendor-macro.ts" with { type: "macro" };
 
 const EMBEDDED_VENDOR = embeddedArchifyVendor();
@@ -93,7 +94,8 @@ export async function renderArchifyDocument(
   try {
     const input = join(folder, "document.json");
     const output = join(folder, "diagram.html");
-    writeFileSync(input, JSON.stringify(normalizeArchifyDocument(document)));
+    const normalized = normalizeArchifyDocument(isJsonValue(document) ? document : {});
+    writeFileSync(input, JSON.stringify(normalized));
     const script = join(vendor, ...entry);
     await runRendererProcess(
       process.execPath,

@@ -1,4 +1,6 @@
-import type { JsonObject, JsonValue } from "@madarch/contract-ui";
+import type { JsonValue } from "@madarch/contract-object";
+type JsonObject = { readonly [key: string]: JsonValue };
+type MutableJsonObject = Record<string, JsonValue>;
 // Mirrors vendor/archify/renderers/shared/utils.mjs textUnits(),
 // vendor/archify/renderers/shared/brand-marks.mjs brandLabelFitWidth()/brandTopRailProblem(),
 // and render-architecture.mjs overflow checks so generated and user-supplied
@@ -114,7 +116,7 @@ function metaUnitLimit(width: number | undefined, autoLayout: boolean): number {
   return Math.max(0, Math.floor((effectiveWidth - NODE_HORIZONTAL_PADDING_PX) / MIN_META_PX_PER_UNIT));
 }
 
-function applyFieldLimits(next: JsonObject, component: JsonObject, maxMetaUnits: number): boolean {
+function applyFieldLimits(next: MutableJsonObject, component: JsonObject, maxMetaUnits: number): boolean {
   let changed = false;
   for (const field of ["sublabel", "tag"] as const) {
     const value = component[field];
@@ -133,7 +135,7 @@ function applyFieldLimits(next: JsonObject, component: JsonObject, maxMetaUnits:
   return changed;
 }
 
-function applyLabelLimit(next: JsonObject, component: JsonObject, maxLabelUnits: number): boolean {
+function applyLabelLimit(next: MutableJsonObject, component: JsonObject, maxLabelUnits: number): boolean {
   const label = component["label"];
   if (typeof label !== "string") return false;
   const cleanLabel = normalizeArchifyText(label);
@@ -153,7 +155,7 @@ function normalizeComponent(raw: JsonValue | undefined, autoLayout: boolean): Js
   const hasBrand = hasComponentBrand(component);
   const maxLabelUnits = labelUnitLimit(width, hasBrand, autoLayout);
   const maxMetaUnits = metaUnitLimit(width, autoLayout);
-  const next: JsonObject = { ...component };
+  const next: MutableJsonObject = { ...component };
   const metaChanged = applyFieldLimits(next, component, maxMetaUnits);
   const labelChanged = applyLabelLimit(next, component, maxLabelUnits);
   return metaChanged || labelChanged ? next : raw;
@@ -166,5 +168,5 @@ export function normalizeArchifyDocument(document: JsonObject): JsonObject {
   const autoLayout = isAutoLayout(document);
   const normalized = components.map((component) => normalizeComponent(component as JsonValue, autoLayout));
   if (normalized.every((component, index) => component === components[index])) return document;
-  return { ...document, components: normalized };
+  return { ...document, components: normalized.filter((component): component is JsonValue => component !== undefined) };
 }
