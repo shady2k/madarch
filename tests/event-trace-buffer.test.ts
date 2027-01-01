@@ -1,3 +1,4 @@
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createTracing } from "../packages/kernel/src/tracing.ts";
@@ -68,7 +69,7 @@ void test("keeps real child span names and safe plugin/error code but rejects un
   const names = trace.spans.map((span) => span.span);
   assert.ok(names.every((name) => name.length <= 128));
   assert.ok(names.includes("graph.storage.read"));
-  assert.ok(names.includes("graph.read"));
+  assert.ok(names.includes(graphOperation.read.name));
   assert.ok(!JSON.stringify(trace).includes("child.span"));
   assert.ok(!JSON.stringify(trace).includes("private"));
   assert.ok(!JSON.stringify(trace).includes("bad plugin value"));

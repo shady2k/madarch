@@ -280,9 +280,9 @@ const groundedRequirement = {
   grounding: { kind: "quote", text: "I need a receipt.", author: "Reporter", context: "Interview" },
 } satisfies GroundedWriteInput["create"];
 
-async function writeStdin(app: App, input: GroundedWriteInput) {
+async function writeStdin(app: App, input: GroundedWriteInput, expectedExit = 0) {
   const result = await execCli(app, ["write", "--stdin", "--json"], JSON.stringify(input));
-  assert.equal(result.exitCode, 0, result.stdout || result.stderr);
+  assert.equal(result.exitCode, expectedExit, result.stdout || result.stderr);
   return results.write.parse(result.json);
 }
 
@@ -348,15 +348,23 @@ async function checkQuoteWrite(app: App) {
     dryRun: true,
     valid: true,
   });
-  const failedSource = await writeStdin(app, {
-    key: "declarative-missing-quote",
-    create: { ...groundedRequirement, grounding: { kind: "quote-ref", id: "missing-quote" } },
-  });
+  const failedSource = await writeStdin(
+    app,
+    {
+      key: "declarative-missing-quote",
+      create: { ...groundedRequirement, grounding: { kind: "quote-ref", id: "missing-quote" } },
+    },
+    1,
+  );
   assert.equal(failedSource.outcome, "rolled_back");
-  const missingField = await writeStdin(app, {
-    key: "declarative-missing-field",
-    create: { ...groundedRequirement, input: { status: "draft" } },
-  });
+  const missingField = await writeStdin(
+    app,
+    {
+      key: "declarative-missing-field",
+      create: { ...groundedRequirement, input: { status: "draft" } },
+    },
+    1,
+  );
   assert.equal(missingField.outcome, "rolled_back");
   const fix = missingField.problems?.find(({ path }) => path === "/create/field")?.nextAction ?? "";
   assert.match(fix, /madarch types requirement --json/);
@@ -369,6 +377,56 @@ async function checkQuoteWrite(app: App) {
   assert.deepEqual(await writeStdin(app, input), { ...first, written: false, replayed: true });
   await withMcpCaller(app, { count: 0 }, (call) => checkReuse(call, entity.id, quote.id));
 }
+
+async function assertStatementName(app: App, id: string | undefined) {
+  assert.ok(id);
+  const statement = await execCli(app, ["show", id, "--include", "fields", "--json"]);
+  assert.equal(statement.exitCode, 0);
+  const found = results.show.parse(statement.json);
+  assert.equal(found.status, "found");
+  const name = found.fields?.name;
+  assert.ok(typeof name === "string");
+  assert.match(name, /^Receipt is missing /);
+}
+
+void test("pg: compiled CLI runs the published requirement example and grounds a defect", { timeout: 60_000 }, () =>
+  withApp(async (app) => {
+    const post = await setupWorkspace(app);
+    await pairClient(app, post, "cli", [...PARTICIPANT_TYPES, "istqb.defect", "code.file"], ["read", "create"]);
+    const detail = await execCli(app, ["types", "requirement", "--json"]);
+    assert.equal(detail.exitCode, 0);
+    const example = (detail.json as TypeDetail).writeExample;
+    assert.ok(example);
+    const requirement = await writeStdin(app, example);
+    assert.equal(requirement.outcome, "committed", JSON.stringify(requirement));
+
+    const defect = {
+      key: "grounded-defect",
+      create: {
+        type: "defect",
+        input: { name: "Receipt is missing", status: "open", steps: "Save a change and inspect the receipt." },
+        grounding: { kind: "quote", text: "No receipt appeared.", author: "Reporter", context: "Interview" },
+      },
+    } satisfies GroundedWriteInput;
+    const invalid = await writeStdin(
+      app,
+      {
+        ...defect,
+        create: { ...defect.create, input: { ...defect.create.input, name: "receipt-is-missing" } },
+      },
+      1,
+    );
+    assert.equal(invalid.outcome, "rolled_back", JSON.stringify(invalid));
+    const issue = invalid.problems?.find(({ path }) => path === "/writes/3/input/name");
+    assert.match(issue?.reason ?? "", /technical slug/i);
+    assert.match(issue?.nextAction ?? "", /human-readable title/i);
+
+    const grounding = await seedGroundingSource(post, "file");
+    const valid = await writeStdin(app, { ...defect, create: { ...defect.create, grounding } });
+    assert.equal(valid.outcome, "committed", JSON.stringify(valid));
+    await assertStatementName(app, valid.results?.find(({ ref }) => ref === "statement")?.id);
+  }),
+);
 
 void test("pg: compiled CLI stdin and MCP share atomic grounded creation", { timeout: 60_000 }, () =>
   withApp(checkQuoteWrite),
@@ -541,7 +599,13 @@ void test("eval(pg): exact type discovery matches across compiled CLI and MCP", 
   }),
 );
 
-void test("eval(pg): working token transitions to stale check_grant and real revoked 401", { timeout: 60_000 }, () =>
+async function assertMissingType(app: App) {
+  const missing = await execCli(app, ["types", "missing-type", "--json"]);
+  assert.equal(missing.exitCode, 1);
+  assert.deepEqual(missing.json, { status: "unavailable" });
+}
+
+void test("eval(pg): working token transitions to unavailable type and real revoked 401", { timeout: 60_000 }, () =>
   withApp(async (app) => {
     const post = await setupWorkspace(app);
     const cliToken = await pairClient(app, post, "cli", PARTICIPANT_TYPES, ["read", "create"]);
@@ -561,11 +625,10 @@ void test("eval(pg): working token transitions to stale check_grant and real rev
     );
     await updateTokenScope(cliToken.actorId, ["doc.requirement"], ["read"]);
     await updateTokenScope(mcpToken.actorId, ["doc.requirement"], ["read"]);
-    const expected = {
-      status: "unavailable",
-      hint: { code: "check_grant", commands: ["madarch connect", "madarch connect-mcp"] },
-    };
+    const expected = { status: "unavailable" };
+    await assertMissingType(app);
     const narrowedCli = await execCli(app, ["types", "quote", "--json"]);
+    assert.equal(narrowedCli.exitCode, 1);
     assert.deepEqual(narrowedCli.json, expected);
     for (const key of ["schema", "fields", "prerequisites", "relations", "examples", "writeExample"]) {
       assert.equal(Object.hasOwn(narrowedCli.json as object, key), false);

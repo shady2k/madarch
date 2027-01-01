@@ -1,3 +1,6 @@
+import { uiAssets } from "../plugins/interface/web/src/ui-assets.ts";
+import { createService } from "../plugins/auth/local/src/service.ts";
+import { MemoryStore } from "./oauth-fixture.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
@@ -108,17 +111,29 @@ const assets: Parameters<typeof handler>[1] = {
   platform: new Map(),
 };
 
-const fixtureAuth = {
+const fixtureAuth: Auth = {
+  ...createService(new MemoryStore()),
   authenticate: (secret: string) =>
-    Promise.resolve(secret === "fixture" ? { principalId: "tester", grantId: "fixture" } : undefined),
-} as unknown as Auth;
+    Promise.resolve(
+      secret === "fixture"
+        ? {
+            principalId: "tester",
+            grantId: "fixture",
+            workspaceId: null,
+            actions: [],
+            types: [],
+            expiresAt: "2999-01-01",
+          }
+        : undefined,
+    ),
+};
 
 const fixtureOperations: Operations = {
   list: () => [],
   describe: () => undefined,
   invoke: () => Promise.resolve(null),
   forWeb: () => fixtureOperations,
-} as unknown as Operations;
+};
 
 function webHandler(buildSha?: string, base = origin, testAssets = assets, plugin = module) {
   const host: Parameters<typeof handler>[0] = {
@@ -129,7 +144,8 @@ function webHandler(buildSha?: string, base = origin, testAssets = assets, plugi
     ownerScope: () => ({ workspaceId: "workspace", revision: "1", ownerId: "tester" }),
     ...(buildSha && { buildSha }),
   };
-  const ui = {
+  const ui: Parameters<typeof handler>[4] = {
+    ...uiAssets(() => []),
     list: () => [
       { slot: "component", version: "1.0.0", componentId: "test.component", url: "/ui/component.js?v=hash" },
     ],
@@ -144,7 +160,7 @@ function webHandler(buildSha?: string, base = origin, testAssets = assets, plugi
             ? { blob: new Blob(["font"], { type: "font/woff2" }), immutable: true }
             : undefined,
       ),
-  } as unknown as Parameters<typeof handler>[4];
+  };
   const handle = handler(
     host,
     testAssets,

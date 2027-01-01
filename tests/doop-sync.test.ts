@@ -1,3 +1,4 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { afterEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -34,7 +35,7 @@ const mkDir = (): string => {
   tempDirs.push(dir);
   return dir;
 };
-const wJson = (p: string, data: unknown): void => {
+const wJson = (p: string, data: GraphRow): void => {
   fs.writeFileSync(p, `${JSON.stringify(data, null, 2)}\n`, "utf8");
 };
 const mkPlugins = (names: readonly string[]): string => {
