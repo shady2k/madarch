@@ -4,19 +4,18 @@ import { derivedId, pickProv, preservesDet, sameProps } from "./meta.ts";
 import { upsertSchema } from "./input.operation-schemas.ts";
 import { ADR_TYPE_RULE, createAdr, patchAdr, type AdrEntity } from "./spec.ts";
 import { loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
-type Rec = Record<string, unknown>;
 type Raw = ReturnType<typeof unpackCreate>;
-const body = (d: Readonly<Rec>) => Object.fromEntries(Object.entries(d).filter(([k]) => !/^(id|requestId)$/.test(k)));
+const body = (d: Raw["data"]) => Object.fromEntries(Object.entries(d).filter(([k]) => !/^(id|requestId)$/.test(k)));
 const tidOf = (i: Raw) =>
   i.id ?? (typeof i.data["identifier"] === "string" ? derivedId("adr", [i.data["identifier"]]) : undefined);
-const same = (ex: AdrEntity | undefined, nx: AdrEntity, d: Readonly<Rec>) =>
+const same = (ex: AdrEntity | undefined, nx: AdrEntity, d: Raw["data"]) =>
   !!ex && sameProps({ ...ex }, { ...nx }, [...ADR_TYPE_RULE.fields, ...Object.keys(pickProv(d))]);
 const checkSlot = (nodeIds: ReadonlySet<string>, tid: string | undefined, ex: AdrEntity | undefined) => {
   if (tid && nodeIds.has(tid) && !ex) throw new Error(`Entity type conflict: ${tid}`);
 };
 const buildAdr = (ex: AdrEntity | undefined, i: Raw, tid: string | undefined, p: string, now: string) =>
   ex ? patchAdr(ex, body(i.data), p, now) : createAdr(i.data, tid, p, now);
-const identifierText = (value: unknown): string | undefined =>
+const identifierText = (value: Raw["data"][string]): string | undefined =>
   typeof value === "string" && value.trim() ? value : undefined;
 async function allIdentifiers(
   rt: EntityRuntime,

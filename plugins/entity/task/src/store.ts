@@ -140,7 +140,7 @@ export async function loadByIds<T extends EntityBase>(
   rt.assertActive();
   return { scope, signal, snapshot: state };
 }
-export function settle(outcome: ApplyOutcome["outcome"], value: unknown) {
+export function settle<T>(outcome: ApplyOutcome["outcome"], value: T) {
   return outcome === "committed" ? Object.freeze({ outcome, value }) : Object.freeze({ outcome });
 }
 export function initCounts<T extends string>(keys: readonly T[]): Record<T, number> {
