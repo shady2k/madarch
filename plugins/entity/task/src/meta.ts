@@ -1,6 +1,14 @@
 import { graphRow, type GraphRow } from "@madarch/contract-graph";
+import { assertHumanTitle } from "@madarch/entity-runtime";
 import type { EntityBase } from "./store.ts";
 import { optString, optStringArray, reqString, type JsonRecord } from "./validators.ts";
+
+const TITLE_SCHEMA = {
+  kind: "work.task",
+  titleField: "title",
+  idPrefix: "task-",
+  fields: { title: { type: "text" } },
+} as const;
 
 const PROV_KEYS = ["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"] as const;
 const EV_KEYS = ["source", "path", "commitSha", "digest", "verifiedAt"] as const;
@@ -52,28 +60,36 @@ const textFields = (summary: string | undefined, body: string | undefined) => ({
   ...(summary !== undefined ? { summary } : {}),
   ...(body !== undefined ? { body } : {}),
 });
-export const makeMeta = (id: string, entityType: string, data: JsonRecord, actor: string, now: string): EntityBase => ({
-  id,
-  entityType,
-  title: reqString(data, "title"),
-  ...textFields(optString(data, "summary", true), optString(data, "body", true)),
-  ...pickProv(data),
-  tags: optStringArray(data, "tags") ?? [],
-  version: 1,
-  createdAt: now,
-  updatedAt: now,
-  updatedBy: actor,
-});
-export const patchMeta = (e: EntityBase, patch: JsonRecord, actor: string, now: string): EntityBase => ({
-  id: e.id,
-  entityType: e.entityType,
-  title: optString(patch, "title") ?? e.title,
-  ...textFields(optString(patch, "summary", true) ?? e.summary, optString(patch, "body", true) ?? e.body),
-  ...pickProv({ ...e }),
-  ...pickProv(patch),
-  tags: optStringArray(patch, "tags") ?? e.tags,
-  version: e.version + 1,
-  createdAt: e.createdAt,
-  updatedAt: now,
-  updatedBy: actor,
-});
+export const makeMeta = (id: string, entityType: string, data: JsonRecord, actor: string, now: string): EntityBase => {
+  const title = reqString(data, "title");
+  assertHumanTitle(TITLE_SCHEMA, title);
+  return {
+    id,
+    entityType,
+    title,
+    ...textFields(optString(data, "summary", true), optString(data, "body", true)),
+    ...pickProv(data),
+    tags: optStringArray(data, "tags") ?? [],
+    version: 1,
+    createdAt: now,
+    updatedAt: now,
+    updatedBy: actor,
+  };
+};
+export const patchMeta = (e: EntityBase, patch: JsonRecord, actor: string, now: string): EntityBase => {
+  const nextTitle = optString(patch, "title");
+  if (nextTitle !== undefined) assertHumanTitle(TITLE_SCHEMA, nextTitle);
+  return {
+    id: e.id,
+    entityType: e.entityType,
+    title: nextTitle ?? e.title,
+    ...textFields(optString(patch, "summary", true) ?? e.summary, optString(patch, "body", true) ?? e.body),
+    ...pickProv({ ...e }),
+    ...pickProv(patch),
+    tags: optStringArray(patch, "tags") ?? e.tags,
+    version: e.version + 1,
+    createdAt: e.createdAt,
+    updatedAt: now,
+    updatedBy: actor,
+  };
+};

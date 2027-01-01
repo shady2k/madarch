@@ -1,6 +1,14 @@
 import { graphRow, type GraphRow } from "@madarch/contract-graph";
+import { assertHumanTitle } from "@madarch/entity-runtime";
 import type { EntityBase } from "./store.ts";
 import { optString, optStringArray, reqString, type JsonRecord } from "./validators.ts";
+
+const TITLE_SCHEMA = {
+  kind: "c4.component",
+  titleField: "title",
+  idPrefix: "cmp-",
+  fields: { title: { type: "text" } },
+} as const;
 const PROV_KEYS = ["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"] as const;
 const EV_KEYS = ["source", "path", "commitSha", "digest", "verifiedAt"] as const;
 type RawField = JsonRecord[string];
@@ -48,12 +56,14 @@ export function pickProv(data: JsonRecord): Provenance {
 export const stripProv = (data: JsonRecord): JsonRecord =>
   Object.fromEntries(Object.entries(data).filter(([k]) => !(PROV_KEYS as readonly string[]).includes(k)));
 export function makeMeta(id: string, entityType: string, data: JsonRecord, actor: string, now: string): EntityBase {
+  const title = reqString(data, "title");
+  assertHumanTitle(TITLE_SCHEMA, title);
   const summary = optString(data, "summary", true);
   const body = optString(data, "body", true);
   return {
     id,
     entityType,
-    title: reqString(data, "title"),
+    title,
     ...(summary !== undefined ? { summary } : {}),
     ...(body !== undefined ? { body } : {}),
     ...pickProv(data),
@@ -65,12 +75,14 @@ export function makeMeta(id: string, entityType: string, data: JsonRecord, actor
   };
 }
 export function patchMeta(existing: EntityBase, patch: JsonRecord, actor: string, now: string): EntityBase {
+  const nextTitle = optString(patch, "title");
+  if (nextTitle !== undefined) assertHumanTitle(TITLE_SCHEMA, nextTitle);
   const summary = optString(patch, "summary", true) ?? existing.summary;
   const body = optString(patch, "body", true) ?? existing.body;
   return {
     id: existing.id,
     entityType: existing.entityType,
-    title: optString(patch, "title") ?? existing.title,
+    title: nextTitle ?? existing.title,
     ...(summary !== undefined ? { summary } : {}),
     ...(body !== undefined ? { body } : {}),
     ...pickProv({ ...existing }),
