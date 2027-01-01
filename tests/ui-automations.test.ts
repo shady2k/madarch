@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import type { UiComponentContext, UiShellProps } from "../packages/contracts/ui/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
@@ -53,6 +54,16 @@ const COMPONENTS = {
   "ui.tabs": Tabs,
 };
 
+const automation = {
+  rules: { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
+  runs: { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
+  create: { name: "automation.rule.create", owner: "automation-operations", description: "Create" },
+  cancel: { name: "automation.run.cancel", owner: "automation-operations", description: "Cancel" },
+  update: { name: "automation.rule.update", owner: "automation-operations", description: "Update rule" },
+  start: { name: "automation.run.start", owner: "automation-operations", description: "Start run" },
+} satisfies Record<string, OperationDescriptor>;
+const fillRun = { name: "fill.run" };
+
 function context(overrides?: Partial<UiComponentContext>): UiComponentContext {
   const component = createComponentLookup(
     new Map(Object.entries(COMPONENTS).map(([id, render]) => [id, { render, framework: "react" as const }])),
@@ -62,15 +73,12 @@ function context(overrides?: Partial<UiComponentContext>): UiComponentContext {
     name: "Repository fill",
     enabled: true,
     trigger: { topic: "source.changed" },
-    operation: "fill.run",
+    operation: fillRun.name,
   };
   const run = { ruleId: "rule", runId: "run", name: rule.name, status: "completed", startedAt: "2026-12-21T11:18:00Z" };
   return {
     component,
-    operations: [
-      { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
-      { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
-    ],
+    operations: [automation.rules, automation.runs],
     props: { automations: PRODUCT_MANAGEMENT_PRESET.views.automations },
     componentId: "page.automations",
     instanceId: "automations-main",
@@ -78,7 +86,7 @@ function context(overrides?: Partial<UiComponentContext>): UiComponentContext {
     renderComponent: () => Promise.resolve(document.createElement("div")),
     route: ["automations"],
     signal: new AbortController().signal,
-    invoke: (name) => Promise.resolve({ items: name === "automation.rule.list" ? [rule] : [run] }),
+    invoke: (name) => Promise.resolve({ items: name === automation.rules.name ? [rule] : [run] }),
     ...overrides,
   };
 }
@@ -113,11 +121,7 @@ void test("automation tabs render persisted records, hide unauthorized actions, 
 
 void test("empty automations hide toolbar and show honest state; create button only shows on rules tab", async () => {
   const ctx = context({
-    operations: [
-      { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
-      { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
-      { name: "automation.rule.create", owner: "automation-operations", description: "Create" },
-    ],
+    operations: [automation.rules, automation.runs, automation.create],
     invoke: () => Promise.resolve({ items: [] }),
   });
   const root = document.createElement("main");
@@ -144,18 +148,14 @@ void test("empty automations hide toolbar and show honest state; create button o
   }
 });
 
-function queuedContext(ctx: UiComponentContext, response: Promise<unknown>, seen: string[]): UiComponentContext {
+function queuedContext(ctx: UiComponentContext, response: Promise<undefined>, seen: string[]): UiComponentContext {
   return {
     ...ctx,
-    operations: [
-      { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
-      { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
-      { name: "automation.run.cancel", owner: "automation-operations", description: "Cancel" },
-    ],
+    operations: [automation.rules, automation.runs, automation.cancel],
     invoke: (name) => {
       seen.push(name);
-      if (name === "automation.run.cancel") return response;
-      if (name === "automation.run.list")
+      if (name === automation.cancel.name) return response;
+      if (name === automation.runs.name)
         return Promise.resolve({ items: [{ runId: "queued", name: "Pending", status: "queued" }] });
       return ctx.invoke(name, {}, ctx.signal);
     },
@@ -165,7 +165,7 @@ void test("queued runs stay visible under the active filter and cancellation err
   const ctx = context();
   const root = document.createElement("main");
   document.body.append(root);
-  const response = Promise.withResolvers<unknown>();
+  const response = Promise.withResolvers<undefined>();
   const seen: string[] = [];
   try {
     await SharedReact.act(async () => {
@@ -190,7 +190,7 @@ void test("queued runs stay visible under the active filter and cancellation err
       cancel.click();
     });
     assert.equal(cancel.disabled, true);
-    assert.equal(seen.filter((op) => op === "automation.run.cancel").length, 1);
+    assert.equal(seen.filter((op) => op === automation.cancel.name).length, 1);
     await SharedReact.act(async () => {
       response.reject(new Error("Unavailable"));
       await Promise.resolve();
@@ -225,42 +225,38 @@ const INITIAL_RULE = {
   name: "Sources sync",
   enabled: false,
   trigger: { topic: "source.changed" },
-  operation: "fill.run",
+  operation: fillRun.name,
   input: { sourceId: "s-1" },
 };
-const TOGGLE_OPS = [
-  { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
-  { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
-  { name: "automation.rule.update", owner: "automation-operations", description: "Update rule" },
-  { name: "automation.run.start", owner: "automation-operations", description: "Start run" },
-];
+const TOGGLE_OPS = [automation.rules, automation.runs, automation.update, automation.start];
 function applyToggleUpdate(
   current: typeof INITIAL_RULE,
-  input: unknown,
-  calls: { op: string; input: unknown }[],
+  input: GraphRow,
+  calls: { op: string; input: GraphRow }[],
   failUpdate?: Error,
 ): typeof INITIAL_RULE {
   if (failUpdate) throw failUpdate;
-  const patch = input as { revision?: string; enabled?: boolean };
+  const patch = input;
   if (patch.revision !== current.revision) throw new Error("Automation rule changed");
-  const updates = calls.filter((c) => c.op === "automation.rule.update").length;
+  const updates = calls.filter((c) => c.op === automation.update.name).length;
   return { ...current, enabled: Boolean(patch.enabled), revision: `rev-${String(updates + 1)}` };
 }
 function toggleContext(
-  calls: { op: string; input: unknown }[],
-  opts?: { delayRefresh?: () => Promise<unknown>; failUpdate?: Error },
+  calls: { op: string; input: GraphRow }[],
+  opts?: { delayRefresh?: () => Promise<void>; failUpdate?: Error },
 ) {
   let currentRule = INITIAL_RULE;
   let listCount = 0;
   const invoke: UiComponentContext["invoke"] = async (name, input) => {
-    calls.push({ op: name, input });
-    if (name === "automation.rule.list") {
+    const payload = graphRow.parse(input);
+    calls.push({ op: name, input: payload });
+    if (name === automation.rules.name) {
       listCount += 1;
       if (listCount > 1 && opts?.delayRefresh) await opts.delayRefresh();
       return { items: [currentRule] };
     }
-    if (name === "automation.rule.update") {
-      currentRule = applyToggleUpdate(currentRule, input, calls, opts?.failUpdate);
+    if (name === automation.update.name) {
+      currentRule = applyToggleUpdate(currentRule, payload, calls, opts?.failUpdate);
       return { outcome: "committed", value: { ...currentRule } };
     }
     return { items: [] };
@@ -277,7 +273,7 @@ function toggleContext(
 }
 
 void test("rule row renders switch toggle next to title, sends partial update, persists state, and exposes accessible disabled reason", async () => {
-  const calls: { op: string; input: unknown }[] = [];
+  const calls: { op: string; input: GraphRow }[] = [];
   const state = toggleContext(calls);
   const root = document.createElement("main");
   document.body.append(root);
@@ -305,7 +301,7 @@ void test("rule row renders switch toggle next to title, sends partial update, p
       await Promise.resolve();
       await Promise.resolve();
     });
-    const updateCalls = calls.filter((c) => c.op === "automation.rule.update");
+    const updateCalls = calls.filter((c) => c.op === automation.update.name);
     assert.equal(updateCalls.length, 1);
     assert.deepEqual(updateCalls[0]?.input, { id: "r-off", revision: "rev-1", enabled: true });
     assert.equal(toggle.getAttribute("aria-checked"), "true");
@@ -316,7 +312,7 @@ void test("rule row renders switch toggle next to title, sends partial update, p
 });
 
 void test("rule toggle updates checked state and revision immediately even while list refresh is delayed", async () => {
-  const calls: { op: string; input: unknown }[] = [];
+  const calls: { op: string; input: GraphRow }[] = [];
   let releaseRefresh!: () => void;
   const delayed = new Promise<void>((resolve) => {
     releaseRefresh = resolve;
@@ -340,7 +336,7 @@ void test("rule toggle updates checked state and revision immediately even while
       toggle.click();
       await Promise.resolve();
     });
-    const updateCalls = calls.filter((c) => c.op === "automation.rule.update");
+    const updateCalls = calls.filter((c) => c.op === automation.update.name);
     assert.equal(updateCalls.length, 2);
     assert.deepEqual(updateCalls[1]?.input, { id: "r-off", revision: "rev-2", enabled: false });
     assert.equal(toggle.getAttribute("aria-checked"), "false");
@@ -351,7 +347,7 @@ void test("rule toggle updates checked state and revision immediately even while
 });
 
 void test("rule toggle conflict shows error reason in toast and refreshes actual rule state", async () => {
-  const calls: { op: string; input: unknown }[] = [];
+  const calls: { op: string; input: GraphRow }[] = [];
   const state = toggleContext(calls, { failUpdate: new Error("Automation rule changed") });
   const root = document.createElement("main");
   document.body.append(root);
@@ -379,8 +375,8 @@ void test("rule toggle conflict shows error reason in toast and refreshes actual
 });
 
 const WORKFLOW_READS = [
-  "automation.rule.list",
-  "automation.run.list",
+  automation.rules.name,
+  automation.runs.name,
   "events.catalog",
   "workspace.current",
   "connections.list",
@@ -425,12 +421,12 @@ function workflowSlots() {
 }
 
 function workflowOperations(): OperationDescriptor[] {
-  const names = [...WORKFLOW_READS, "automation.run.start", "fill.run"];
+  const names = [...WORKFLOW_READS, automation.start.name, fillRun.name];
   return names.map((name) => ({
     name,
     owner: "test",
     description: name,
-    ...(name === "fill.run"
+    ...(name === fillRun.name
       ? {
           dispatch: {
             fields: [],
@@ -447,15 +443,15 @@ void test("WorkspaceApp keeps run parameters and all five workflow reads when th
   const oldHash = location.hash;
   const requests: { name: string; signal: AbortSignal | null | undefined }[] = [];
   globalThis.fetch = ((input, init) => {
-    const href = input instanceof Request ? input.url : input;
+    const href = input instanceof Request ? input.url : String(input);
     const url = new URL(href, "http://localhost");
     if (url.pathname === "/api/operations") return Promise.resolve(Response.json(workflowOperations()));
     const name = url.searchParams.get("name") ?? "";
     requests.push({ name, signal: init?.signal });
     // Hold duplicate list requests so the original feedback loop cannot hang the test.
-    if (name === "automation.rule.list" && requests.filter((request) => request.name === name).length > 2)
+    if (name === automation.rules.name && requests.filter((request) => request.name === name).length > 2)
       return new Promise(() => undefined);
-    return Promise.resolve(Response.json({ value: { items: name === "automation.rule.list" ? [INITIAL_RULE] : [] } }));
+    return Promise.resolve(Response.json({ value: { items: name === automation.rules.name ? [INITIAL_RULE] : [] } }));
   }) as typeof fetch;
   const host = document.createElement("div");
   document.body.append(host);
