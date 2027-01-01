@@ -1,13 +1,32 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
-import type { AdrEntity, AdrListItem } from "../plugins/entity/adr/src/spec.ts";
-import { resolveScope, withOperations } from "./wiki-data-operations.ts";
+import { z } from "zod";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import {
+  defineEntityTestOperation,
+  entityDetailReply,
+  entityTestOperations,
+  type EntityCall,
+  entityCalls,
+} from "../test-support/entity-test-operations.ts";
+import { resolveScope, withOperationsApi } from "./wiki-data-operations.ts";
 
 const HEAVY_FIELDS = ["context", "decision", "consequences"] as const;
 const providers = [["adr", entityAdr, createEntityAdr({ resolveScope })]] as const;
 
-type Invoke = Parameters<Parameters<typeof withOperations>[1]>[0];
+const adr = {
+  ...entityTestOperations("adr"),
+  list: defineEntityTestOperation(
+    "adr.list",
+    z.object({
+      total: z.number(),
+      items: graphRow.and(z.object({ id: z.string() })).array(),
+    }),
+  ),
+  get: defineEntityTestOperation("adr.get", entityDetailReply),
+  update: defineEntityTestOperation("adr.update", graphRow),
+};
 
 const LEGACY_ADR_ITEM = {
   id: "node:adr-legacy",
@@ -32,12 +51,12 @@ const LEGACY_ADR_ITEM = {
   },
 };
 
-function assertNoHeavyFields(row: AdrListItem) {
+function assertNoHeavyFields(row: GraphRow) {
   for (const field of HEAVY_FIELDS) assert.equal(field in row, false);
 }
 
-async function verifyLegacyAdr(invoke: Invoke) {
-  const before = await invoke<{ items: AdrListItem[]; total: number }>("adr.list", {});
+async function verifyLegacyAdr(call: EntityCall) {
+  const before = await call(adr.list, {});
   assert.equal(before.total, 1);
   const legacy = before.items[0];
   assert.ok(legacy);
@@ -45,23 +64,23 @@ async function verifyLegacyAdr(invoke: Invoke) {
   assertNoHeavyFields(legacy);
 
   // Updating a legacy ADR must not promote updatedBy ("bob") into createdBy.
-  await invoke("adr.update", { requestId: "upd-legacy", id: "adr-legacy", patch: { status: "deprecated" } });
-  const after = await invoke<{ items: AdrListItem[] }>("adr.list", {});
+  await call(adr.update, { requestId: "upd-legacy", id: "adr-legacy", patch: { status: "deprecated" } });
+  const after = await call(adr.list, {});
   const legacyAfter = after.items.find((a) => a.id === "adr-legacy");
   assert.ok(legacyAfter);
   assert.deepEqual([legacyAfter.shortId, legacyAfter.summary, legacyAfter.createdBy], [null, null, null]);
   assert.equal(legacyAfter.updatedBy, "alice");
   assertNoHeavyFields(legacyAfter);
 
-  const detail = await invoke<{ entity: AdrEntity }>("adr.get", { id: "adr-legacy" });
+  const detail = await call(adr.get, { id: "adr-legacy" });
   assert.deepEqual(
     [detail.entity.context, detail.entity.decision, detail.entity.consequences],
     ["Legacy context", "Legacy decision", "Legacy consequences"],
   );
 }
 
-async function verifyNewAdr(invoke: Invoke) {
-  const created = await invoke<{ outcome: string; value: { entity: AdrEntity } }>("adr.create", {
+async function verifyNewAdr(call: EntityCall) {
+  const created = await call(adr.create, {
     requestId: "new-adr",
     id: "adr-new",
     title: "New ADR",
@@ -72,16 +91,19 @@ async function verifyNewAdr(invoke: Invoke) {
   });
   assert.equal(created.outcome, "committed");
   const autoId = created.value.entity.identifier;
-  assert.ok(typeof autoId === "string" && /^adr-\d+$/i.test(autoId), `unexpected identifier: ${String(autoId)}`);
+  assert.ok(
+    typeof autoId === "string" && /^adr-\d+$/i.test(autoId),
+    `unexpected identifier: ${JSON.stringify(autoId)}`,
+  );
 
-  const list = await invoke<{ items: AdrListItem[]; total: number }>("adr.list", {});
+  const list = await call(adr.list, {});
   assert.equal(list.total, 2);
   const listedNew = list.items.find((a) => a.id === "adr-new");
   assert.ok(listedNew);
   assert.deepEqual([listedNew.shortId, listedNew.summary, listedNew.createdBy], [autoId, "Short summary", "alice"]);
   assertNoHeavyFields(listedNew);
 
-  const detail = await invoke<{ entity: AdrEntity }>("adr.get", { id: "adr-new" });
+  const detail = await call(adr.get, { id: "adr-new" });
   assert.deepEqual(
     [detail.entity.context, detail.entity.decision, detail.entity.consequences],
     ["New context", "New decision", "New consequences"],
@@ -89,11 +111,12 @@ async function verifyNewAdr(invoke: Invoke) {
 }
 
 void test("adr.list reuses shared readView, preserves null on legacy rows, and omits heavy fields", () =>
-  withOperations(
+  withOperationsApi(
     providers,
-    async (invoke) => {
-      await verifyLegacyAdr(invoke);
-      await verifyNewAdr(invoke);
+    async (api) => {
+      const call = entityCalls(api);
+      await verifyLegacyAdr(call);
+      await verifyNewAdr(call);
     },
     [LEGACY_ADR_ITEM],
   ));
