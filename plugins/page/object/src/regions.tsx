@@ -87,17 +87,80 @@ function renderStatusBadge(
   return <Badge variant="outline">{status.label}</Badge>;
 }
 
+function nonEmptyStr(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function sourceFromStatement(
+  statements: readonly unknown[],
+  rawSource: string,
+): { readonly label: string; readonly href?: string } | undefined {
+  const rec = statements.map((e) => record(e)).find((r) => (r?.id ?? record(r?.target)?.id) === rawSource);
+  if (!rec) return undefined;
+  if (rec.resolvedKind === "quote") {
+    const evidence = record(rec.resolvedEvidence);
+    const author = nonEmptyStr(evidence?.author);
+    const quoteId = nonEmptyStr(evidence?.id);
+    return {
+      label: author ? t("source-quote", { author }) : t("source-quote-plain"),
+      ...(quoteId ? { href: hashHref(`object/quote/${encodeURIComponent(quoteId)}`) } : {}),
+    };
+  }
+  const name = nonEmptyStr(rec.name);
+  return name ? { label: name, href: hashHref(`object/statement/${encodeURIComponent(rawSource)}`) } : undefined;
+}
+
+function sourceFromRelation(
+  relations: UiObjectModel["relations"],
+  rawSource: string,
+): { readonly label: string; readonly href?: string } | undefined {
+  const rel = relations.find((r) => r.target.id === rawSource);
+  if (!rel) return undefined;
+  const href = hashHref(`object/${encodeURIComponent(rel.target.entityKind)}/${encodeURIComponent(rel.target.id)}`);
+  if (rel.target.entityKind === "quote") return { label: t("source-quote-plain"), href };
+  const trimmed = rel.label.trim();
+  return trimmed && trimmed !== rawSource ? { label: trimmed, href } : undefined;
+}
+
+function resolveStatementSource(
+  model: UiObjectModel,
+  rawSource: string,
+): { readonly label: string; readonly href?: string } | undefined {
+  if (!rawSource) return undefined;
+  return sourceFromStatement(model.fragmentStatements ?? [], rawSource) ?? sourceFromRelation(model.relations, rawSource);
+}
+
+function computeProvenanceDisplay(
+  rawProps: NonNullable<ReturnType<typeof provenanceProps>>,
+  resolved: { readonly label: string; readonly href?: string } | undefined,
+  isRawStatement: boolean,
+  repoHref: string | undefined,
+) {
+  const displayProps = resolved
+    ? { ...rawProps, source: resolved.label }
+    : isRawStatement
+      ? { ...rawProps, source: "" }
+      : rawProps;
+  const sourceHref = resolved?.href ?? (isRawStatement ? undefined : repoHref);
+  return { displayProps, sourceHref };
+}
+
 function ObjectProvenance({
   context,
   entity,
+  model,
 }: {
   readonly context: UiComponentContext;
   readonly entity: Readonly<Record<string, unknown>>;
+  readonly model: UiObjectModel;
 }): ReactElement | null {
-  const props = provenanceProps(entity);
+  const rawProps = provenanceProps(entity);
   const { source, commit } = readProvenance([entity]);
   const [links, setLinks] = useState<Awaited<ReturnType<typeof resolveSourceReferences>>>();
+  const isRawStatement = /^statement-[0-9a-f-]{8,}$/i.test(source);
+  const resolved = resolveStatementSource(model, source);
   useEffect(() => {
+    if (resolved || isRawStatement) return undefined;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, context.signal]);
     void resolveSourceReferences(context, source, commit, signal).then((result) => {
@@ -106,10 +169,11 @@ function ObjectProvenance({
     return () => {
       controller.abort();
     };
-  }, [context, source, commit]);
-  if (!props) return null;
+  }, [context, source, commit, isRawStatement, resolved]);
+  if (!rawProps) return null;
+  const { displayProps, sourceHref } = computeProvenanceDisplay(rawProps, resolved, isRawStatement, links?.repository?.href);
   const Provenance = context.component("ui.provenance-badge");
-  return <Provenance {...props} sourceHref={links?.repository?.href} commitHref={links?.revision?.href} />;
+  return <Provenance {...displayProps} sourceHref={sourceHref} commitHref={links?.revision?.href} />;
 }
 
 function metadataContent(
@@ -127,7 +191,9 @@ function metadataContent(
   return (
     <>
       {statusBadge}
-      {actions ? <ObjectProvenance key={model.ref.id} context={context} entity={actions.loaded.rawEntity} /> : null}
+      {actions ? (
+        <ObjectProvenance key={model.ref.id} context={context} entity={actions.loaded.rawEntity} model={model} />
+      ) : null}
       {trBadge}
       {actions ? <Confirmation context={context} actions={actions} /> : null}
     </>
@@ -405,6 +471,7 @@ export function PropertiesRegion(p: PropertiesProps): ReactElement {
       <section data-region="properties" className="flex flex-col gap-2">
         <RecordSummary
           title={t("properties")}
+          variant="rows"
           items={summaryItems(primary)}
           technicalItems={summaryItems(technical)}
           technicalLabel={t("technical-properties")}

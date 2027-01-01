@@ -1778,6 +1778,8 @@ likec4-view,
 
 .diagram-mermaid-browser > svg :is(.edgeLabel span, .edgeLabel p, .nodeLabel, .label) {
   color: var(--text) !important;
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 
 .diagram-mermaid-browser > svg :is(text, tspan) {

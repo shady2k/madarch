@@ -190,9 +190,33 @@ interface RelationRowsProps {
   readonly list?: GroupListLink | undefined;
 }
 
-function RelationRows({ context, items, badge, list }: RelationRowsProps) {
+function RelationBadge({ context, idx, badge, list }: {
+  readonly context: UiComponentContext;
+  readonly idx: number;
+  readonly badge: string | undefined;
+  readonly list?: GroupListLink | undefined;
+}) {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
+  if (idx === 0 && list) {
+    return (
+      <Button
+        variant="outline"
+        size="content"
+        className="px-1.5 py-0.5 text-meta"
+        href={list.href}
+        aria-label={`${t("open-list")}: ${list.label}`}
+        title={list.label}
+        data-testid="around-list-link"
+      >
+        {badge ?? t("open-list")}
+      </Button>
+    );
+  }
+  return badge ? <Badge variant="outline">{badge}</Badge> : null;
+}
+
+function RelationRows({ context, items, badge, list }: RelationRowsProps) {
   return (
     <ul className="m-0 grid list-none grid-cols-[max-content_minmax(0,1fr)] gap-x-2 gap-y-1 p-0">
       {items.map((rel, idx) => (
@@ -201,20 +225,7 @@ function RelationRows({ context, items, badge, list }: RelationRowsProps) {
           className="col-span-2 grid min-w-0 grid-cols-subgrid items-baseline text-small"
         >
           <div className="justify-self-start">
-            {idx === 0 && list ? (
-              <Button
-                variant="outline"
-                size="content"
-                href={list.href}
-                aria-label={`${t("open-list")}: ${list.label}`}
-                title={list.label}
-                data-testid="around-list-link"
-              >
-                {badge ?? t("open-list")}
-              </Button>
-            ) : badge ? (
-              <Badge variant="outline">{badge}</Badge>
-            ) : null}
+            <RelationBadge context={context} idx={idx} badge={badge} list={list} />
           </div>
           <div className="min-w-0 [overflow-wrap:anywhere]">
             <a
@@ -494,25 +505,24 @@ function jumpToAroundDiagram(event: unknown): void {
 }
 
 function AroundPanel({ context, model, groups, queryHrefs, linkAction, showDiagramJump }: AroundPanelProps) {
-  const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const Button = context.component<UiButtonProps>("ui.button");
   const canJump = showDiagramJump && groups.length > 0 && context.hasReactComponent?.("ui.diagram-frame") === true;
   return (
     <section data-region="relations" data-around="1" className="flex flex-col gap-3">
-      <Header
-        variant="section"
-        title={t("around")}
-        actions={
-          <>
-            {canJump ? (
-              <Button type="button" variant="ghost" size="content" onClick={jumpToAroundDiagram}>
-                {t("jump-to-around-diagram")}
-              </Button>
-            ) : null}
-            {linkAction}
-          </>
-        }
-      />
+      <div className="flex min-w-0 items-center justify-between gap-2 border-b border-line pb-2 min-[741px]:pe-9">
+        <h2 className="m-0 inline-flex items-baseline gap-2 text-h2 font-semibold text-ink">
+          <span>{t("around")}</span>
+          <span className="text-small font-normal tabular-nums text-muted">{model.relations.length}</span>
+        </h2>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {canJump ? (
+            <Button type="button" variant="ghost" size="sm" onClick={jumpToAroundDiagram}>
+              {t("jump-to-around-diagram")}
+            </Button>
+          ) : null}
+          {linkAction}
+        </div>
+      </div>
       {!groups.length ? <p className="m-0 text-small text-muted">{t("no-relations")}</p> : null}
       <AroundGroupRows
         sections={model.schema.relationSections}

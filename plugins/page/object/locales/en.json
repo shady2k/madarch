@@ -11,7 +11,7 @@
   "incoming-relations": "Backlinks",
   "records": "Records",
   "default-view": "List",
-  "about-type": "About type and relations",
+  "about-type": "About type",
   "add-relation": "Add relation",
   "return-to-reading": "Return to reading",
   "jump-to-relations": "To relations",
@@ -19,7 +19,7 @@
   "open-record-in-new-tab": "Open in new tab",
   "around": "Relations",
   "around-diagram": "Relations diagram",
-  "jump-to-around-diagram": "Relation graph",
+  "jump-to-around-diagram": "Graph",
   "back-to-list": "Back to list",
   "body": "Content",
   "bool-false": "No",
@@ -110,5 +110,9 @@
   "fragment-quote-heading": "Quote · Verbatim",
   "fragment-quote-reported-by": "Reported by agent {{agent}}",
   "fragment-open-quote": "Open quote",
+  "collapse-relations": "Collapse relations",
+  "expand-relations": "Show relations",
+  "source-quote": "quote by {{author}}",
+  "source-quote-plain": "quote",
   "around-diagram-subtitle": "Nodes: {{nodes}} · Relations: {{edges}}"
 }

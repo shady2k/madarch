@@ -31,7 +31,7 @@
   "value-missed": "Не достигнута",
   "value-planned": "Запланирована",
   "rel-appliesTo:forward": "Применимо к",
-  "rel-appliesTo:inverse": "Входящая: Применимо к",
+  "rel-appliesTo:inverse": "Применимо к",
   "field-identifier-purpose": "Уникальный код цели.",
   "field-metric-purpose": "Метрика для оценки достижения цели.",
   "field-name-purpose": "Название цели.",

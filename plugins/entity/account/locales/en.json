@@ -18,7 +18,7 @@
   "loading": "Loading…",
   "menu": "Accounts",
   "no-people": "No people available to link.",
-  "rel-authoredBy:forward": "Outgoing: Authored by",
+  "rel-authoredBy:forward": "Authored by",
   "rel-authoredBy:inverse": "Authored by",
   "rel-belongsTo:forward": "Belongs to",
   "rel-belongsTo:inverse": "Account",

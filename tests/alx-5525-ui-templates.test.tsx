@@ -82,7 +82,8 @@ test("EntityPage offers both relations navigation controls for an empty card", (
     },
   });
   expect(html).toContain('data-metadata="1"');
-  expect(html).toContain(">Relations (0)<");
+  expect(html).toContain('data-slot="aside"');
+  expect(html).toContain("To relations (0) ↓");
   expect(html).toContain("To relations (0) ↓");
   expect(html).toContain("Return to reading");
 });
