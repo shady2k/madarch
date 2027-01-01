@@ -604,7 +604,6 @@ packages/entity-runtime/src/batch.ts	strict-typing/unknown	06ab534c79d5d54a16df2
 packages/entity-runtime/src/batch.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/entity-runtime/src/batch.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/entity-runtime/src/body-fields.ts	strict-typing/unknown	e112dc4da4d04dce5dea2526
-packages/entity-runtime/src/delete.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/entity-runtime/src/domain-pack.ts	strict-typing/double-cast	37aeb97f87d787346b9e0666
 packages/entity-runtime/src/domain-pack.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/entity-runtime/src/domain-pack.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
