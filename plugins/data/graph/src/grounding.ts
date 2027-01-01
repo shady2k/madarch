@@ -17,7 +17,10 @@ export type GroundBinding = VerifiedSource & Readonly<{ sourceId: string }>;
 export const obj = (value: unknown): Row =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Row) : {};
 export const bodyOf = (row: Justification): Row => obj(obj(row.fact)["value"]);
-export const kindOf = (row: Justification): unknown => obj(row.fact)["kind"];
+export function kindOf(row: Justification): string | undefined {
+  const kind = obj(row.fact)["kind"];
+  return typeof kind === "string" ? kind : undefined;
+}
 export const isLive = (row: Justification, at: number): boolean => !row.revokedAt && isVisible(row, at);
 export const isStmt = (value: Row): boolean => value["entityType"] === "statement";
 export const str = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -424,8 +427,8 @@ function markStatementNeedsReview(
   keepVersion = false,
 ): Justification | undefined {
   const value = bodyOf(row);
-  const hadApproval = Boolean(obj(row.fact)["ownerApproval"]);
-  if (value["acceptance"] === "needs-review" && value["freshness"] === "stale" && !hadApproval) return undefined;
+  const { ownerApproval, ...fact } = obj(row.fact);
+  if (value["acceptance"] === "needs-review" && value["freshness"] === "stale" && !ownerApproval) return undefined;
   const nextValue = {
     ...value,
     acceptance: "needs-review",
@@ -434,9 +437,7 @@ function markStatementNeedsReview(
     version: keepVersion ? value["version"] : bumpedVersion(value),
     updatedAt: atIso,
   };
-  const nextFact = { ...obj(row.fact), value: nextValue };
-  delete (nextFact as Record<string, unknown>)["ownerApproval"];
-  return { id: row.id, fact: nextFact, validFrom: row.validFrom };
+  return { id: row.id, fact: { ...fact, value: nextValue }, validFrom: row.validFrom };
 }
 
 const cardIsPublished = (policy: InvalidationPolicy | undefined, value: Row, statusField = "status"): boolean =>
