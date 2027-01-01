@@ -146,6 +146,7 @@ function makeLostCommitServer(initialVersion = 2) {
   let version = initialVersion;
   let title = "Original title";
   let effects = 0;
+  let loseNext = true;
   const invoke: UiComponentContext["invoke"] = (op, rawInput) => {
     const input = rawInput as Record<string, unknown>;
     calls.push({ op, input });
@@ -159,7 +160,11 @@ function makeLostCommitServer(initialVersion = 2) {
     if (typeof nextTitle === "string") title = nextTitle;
     const receipt = { outcome: "committed" as const, entity: { id: String(input.id), version, title } };
     receipts.set(key, receipt);
-    return Promise.reject(new Error("connection lost after commit"));
+    if (loseNext) {
+      loseNext = false;
+      return Promise.reject(new Error("connection lost after commit"));
+    }
+    return Promise.resolve(receipt);
   };
   return { calls, invoke, effects: () => effects, version: () => version, title: () => title };
 }
@@ -169,7 +174,7 @@ function expectUnknownBanner(host: HTMLElement, input: HTMLInputElement) {
   expect(host.querySelector('[role="alert"][data-variant="problem"]')).toBeNull();
   expect(input.disabled).toBe(true);
   expect(findButton(host, "Retry save")).toBeDefined();
-  expect(findButton(host, "Edit as new change")).toBeDefined();
+  expect(findButton(host, "Reload for new edit")).toBeDefined();
 }
 
 test("lost commit response preserves immutable envelope and recovers single receipt", async () => {
@@ -201,6 +206,61 @@ test("lost commit response preserves immutable envelope and recovers single rece
   expect(host.querySelector('[role="alert"][data-variant="warning"]')).toBeNull();
 });
 
+function makeDelayedLossCtx(server: ReturnType<typeof makeLostCommitServer>) {
+  let rejectTransport: ((err: Error) => void) | undefined;
+  let firstAttempt = true;
+  const ctx = makeCtx((op, rawInput, signal) => {
+    if (!firstAttempt) return server.invoke(op, rawInput, signal);
+    firstAttempt = false;
+    void server.invoke(op, rawInput, signal).catch(() => {});
+    return new Promise((_resolve, reject) => {
+      rejectTransport = reject;
+    });
+  });
+  return {
+    ctx,
+    failTransport: () => {
+      rejectTransport?.(new Error("transport lost"));
+    },
+  };
+}
+
+test("closing and reopening while save is in flight preserves original key until unknown retry", async () => {
+  const server = makeLostCommitServer();
+  const delayed = makeDelayedLossCtx(server);
+  let savedCount = 0;
+  const onSaved = () => {
+    savedCount += 1;
+  };
+  const first = mountForm(delayed.ctx, makeLoaded("i-inflight-close", 2), onSaved);
+  setInputValue(first.input, "In-flight edit");
+  act(() => {
+    first.form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(server.effects()).toBe(1);
+  act(() => {
+    first.root.unmount();
+  });
+
+  const reopened = mountForm(delayed.ctx, makeLoaded("i-inflight-close", 2), onSaved);
+  expect(reopened.input.disabled).toBe(true);
+  expect(findButton(reopened.host, "Saving…")).toBeDefined();
+  expect(reopened.host.querySelector('[role="alert"][data-variant="warning"]')).toBeNull();
+  await submitForm(reopened.form);
+  expect(server.calls.length).toBe(1);
+
+  await act(async () => {
+    delayed.failTransport();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expectUnknownBanner(reopened.host, reopened.input);
+  await submitForm(reopened.form);
+  expect(server.calls[1]?.input).toBe(server.calls[0]?.input);
+  expect(server.effects()).toBe(1);
+  expect(savedCount).toBe(1);
+});
+
 test("unknown envelope survives unmount and remount until retry recovers receipt", async () => {
   const server = makeLostCommitServer();
   const ctx = makeCtx(server.invoke);
@@ -211,20 +271,19 @@ test("unknown envelope survives unmount and remount until retry recovers receipt
   setInputValue(first.input, "Saved before close");
   await submitForm(first.form);
   expectUnknownBanner(first.host, first.input);
-  const firstCall = server.calls[0];
+  const [firstCall] = server.calls;
   if (!firstCall) throw new Error("expected first call");
 
   act(() => {
     first.root.unmount();
   });
-
   const reopened = mountForm(ctx, makeLoaded("i-close", 2), () => {
     savedCount += 1;
   });
   expectUnknownBanner(reopened.host, reopened.input);
   expect(reopened.input.value).toBe("Saved before close");
   await submitForm(reopened.form);
-  const retryCall = server.calls[1];
+  const [, retryCall] = server.calls;
   if (!retryCall) throw new Error("expected retry call after reopen");
   expect(retryCall.input).toBe(firstCall.input);
   expect(retryCall.input.requestId).toBe(firstCall.input.requestId);
@@ -236,13 +295,6 @@ test("new intent after committed lost response reloads version and succeeds with
   const server = makeLostCommitServer(2);
   let reloadCalls = 0;
   let savedCount = 0;
-  const ctx = makeCtx((op, rawInput, signal) => {
-    const input = rawInput as Record<string, unknown>;
-    if (server.calls.length === 1 && input.expectedVersion === 3) {
-      return Promise.resolve({ outcome: "committed", entity: { id: "i-new-intent", version: 4 } });
-    }
-    return server.invoke(op, rawInput, signal);
-  });
   const onSaved = () => {
     savedCount += 1;
   };
@@ -250,59 +302,31 @@ test("new intent after committed lost response reloads version and succeeds with
     reloadCalls += 1;
     view.render(makeLoaded("i-new-intent", server.version(), server.title()));
   };
-  const view = mountForm(ctx, makeLoaded("i-new-intent", 2), onSaved, onReload);
+  const view = mountForm(makeCtx(server.invoke), makeLoaded("i-new-intent", 2), onSaved, onReload);
 
   setInputValue(view.input, "First edit");
   await submitForm(view.form);
   expect(server.version()).toBe(3);
   expectUnknownBanner(view.host, view.input);
-  const btn = findButton(view.host, "Edit as new change");
-  if (!btn) throw new Error("expected new intent button");
+  const btn = findButton(view.host, "Reload for new edit");
+  if (!btn) throw new Error("expected reload button");
   act(() => {
     btn.click();
   });
   expect(reloadCalls).toBe(1);
   expect(view.host.querySelector('[role="alert"][data-variant="warning"]')).toBeNull();
   expect(view.input.disabled).toBe(false);
-  expect(view.input.value).toBe("First edit");
   setInputValue(view.input, "Second edit");
   await submitForm(view.form);
-  expect(savedCount).toBe(1);
-});
-
-test("in-flight save does not show unknown warning before response arrives", async () => {
-  let resolveWrite: ((value: unknown) => void) | undefined;
-  const ctx = makeCtx(
-    () =>
-      new Promise((resolve) => {
-        resolveWrite = resolve;
-      }),
-  );
-  let savedCount = 0;
-  const { host, input, form } = mountForm(ctx, makeLoaded("i-inflight", 2), () => {
-    savedCount += 1;
-  });
-
-  setInputValue(input, "Pending edit");
-  act(() => {
-    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  });
-  expect(host.querySelector('[role="alert"][data-variant="warning"]')).toBeNull();
-  expect(findButton(host, "Saving…")).toBeDefined();
-
-  await act(async () => {
-    resolveWrite?.({ outcome: "committed", entity: { id: "i-inflight", version: 3 } });
-    await Promise.resolve();
-  });
+  expect(server.calls[1]?.input.expectedVersion).toBe(3);
+  expect(server.calls[1]?.input.requestId).not.toBe(server.calls[0]?.input.requestId);
+  expect(server.effects()).toBe(2);
+  expect(server.version()).toBe(4);
   expect(savedCount).toBe(1);
 });
 
 test("rolled_back shows conflict while HTTP 403 rejected shows update-failed", async () => {
-  const rbKeys: string[] = [];
-  const rbCtx = makeCtx((_op, rawInput) => {
-    rbKeys.push(String((rawInput as Record<string, unknown>).requestId));
-    return Promise.resolve({ outcome: "rolled_back", conflict: "version" });
-  });
+  const rbCtx = makeCtx(() => Promise.resolve({ outcome: "rolled_back", conflict: "version" }));
   const rb = mountForm(rbCtx, makeLoaded("i-rollback", 2), () => {});
   setInputValue(rb.input, "Conflicted edit");
   await submitForm(rb.form);
