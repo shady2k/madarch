@@ -5,7 +5,7 @@ type Subscribe = NonNullable<UiComponentContext["subscribeEvent"]>;
 type Subscription = {
   topic: string;
   version: string;
-  listener: (payload: unknown) => void;
+  listener: (payload: DomainFrame["payload"]) => void;
   onReady?: Parameters<Subscribe>[3];
 };
 const subscribers = new Set<Subscription>();
