@@ -156,7 +156,16 @@ function validateFieldStructure(
   if (field.data["values"] !== undefined) assertNonEmptyStringArray(field.data["values"], `${label}.values`);
 }
 
-function validateSchemaIdentity(raw: Record<string, unknown>, id: string): void {
+const rawSchemaIdentity = z.object({
+  prefix: z.unknown().optional(),
+  catalogId: z.unknown().optional(),
+  kind: z.unknown().optional(),
+  title: z.unknown().optional(),
+  menu: z.unknown().optional(),
+  titleField: z.unknown().optional(),
+});
+
+function validateSchemaIdentity(raw: z.output<typeof rawSchemaIdentity>, id: string): void {
   const prefix = readNonEmptyString(raw["prefix"], `entity "${id}" schema.prefix`);
   if (prefix !== id) {
     throw new Error(`Invalid domain pack entity "${id}": schema.prefix "${prefix}" must match id "${id}"`);
@@ -179,7 +188,15 @@ function validateSchemaFlags(raw: Parameters<typeof entityFlags.safeParse>[0], l
   if (!parsed.success) throw new Error(`${label}${parsed.error.issues[0]?.message ?? ""}`);
 }
 
-function validateSchemaOptions(raw: Record<string, unknown>, id: string): void {
+const rawSchemaOptions = z.object({
+  summaryField: z.unknown().optional(),
+  idPrefix: z.unknown().optional(),
+  dag: z.unknown().optional(),
+  deletable: z.unknown().optional(),
+  batching: z.unknown().optional(),
+});
+
+function validateSchemaOptions(raw: z.output<typeof rawSchemaOptions>, id: string): void {
   for (const key of ["summaryField", "idPrefix"] as const) {
     if (raw[key] !== undefined) readNonEmptyString(raw[key], `entity "${id}" schema.${key}`);
   }
@@ -203,16 +220,25 @@ function validateFieldsObject(raw: unknown, id: string): void {
   }
 }
 
-function validateSchemaStructure(raw: Record<string, unknown>, id: string): void {
-  validateSchemaIdentity(raw, id);
-  validateSchemaOptions(raw, id);
-  validateFieldsObject(raw["fields"], id);
-  assertNonEmptyStringArray(raw["key"], `entity "${id}" schema.key`);
-  if (raw["listColumns"] !== undefined) {
-    assertNonEmptyStringArray(raw["listColumns"], `entity "${id}" schema.listColumns`, true);
+const rawSchemaStructure = z.object({
+  fields: z.unknown().optional(),
+  key: z.unknown().optional(),
+  listColumns: z.unknown().optional(),
+  relations: z.unknown().optional(),
+  locales: z.unknown().optional(),
+});
+
+function validateSchemaStructure(raw: object, id: string): void {
+  validateSchemaIdentity(rawSchemaIdentity.parse(raw), id);
+  validateSchemaOptions(rawSchemaOptions.parse(raw), id);
+  const shape = rawSchemaStructure.parse(raw);
+  validateFieldsObject(shape.fields, id);
+  assertNonEmptyStringArray(shape.key, `entity "${id}" schema.key`);
+  if (shape.listColumns !== undefined) {
+    assertNonEmptyStringArray(shape.listColumns, `entity "${id}" schema.listColumns`, true);
   }
-  validateRelationsObject(raw["relations"], id);
-  if (raw["locales"] !== undefined && !isObj(raw["locales"])) {
+  validateRelationsObject(shape.relations, id);
+  if (shape.locales !== undefined && !isObj(shape.locales)) {
     throw new Error(`Invalid domain pack entity "${id}": schema.locales must be an object`);
   }
 }
