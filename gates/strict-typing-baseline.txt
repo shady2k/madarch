@@ -501,14 +501,6 @@ plugins/page/object/src/relations.ts	strict-typing/unknown	56506ebad07674598af43
 plugins/page/object/src/relations.ts	strict-typing/unknown	d758a832a35a64f5e24b9abc
 plugins/page/object/src/schema-edit.ts	strict-typing/unknown	663561b961c35def395bee41
 plugins/page/object/src/schema-edit.ts	strict-typing/unknown	663561b961c35def395bee41
-plugins/page/object/src/translation-codec.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/object/src/translation-codec.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/object/src/translation-codec.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/object/src/translation-codec.ts	strict-typing/unknown	6db363a6063d7da09cb3c79a
-plugins/page/object/src/translation-codec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/page/object/src/translation-codec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/page/object/src/translation-codec.ts	strict-typing/unknown	d9c9a47d17551bb611a82c20
-plugins/page/object/src/translation-codec.ts	strict-typing/unknown	e43a98a637424a2cecc76264
 plugins/page/object/src/translation-write.ts	strict-typing/string-invoke	22ff3c7c2d33686d78ab54ab
 plugins/page/object/src/translation.ts	strict-typing/string-operation-filter	0c952e695c973d8ae70a6df5
 plugins/page/object/src/translation.ts	strict-typing/string-operation-filter	49c6edc093a5ca85ab430c5a
