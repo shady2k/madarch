@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spyOn, test } from "bun:test";
+import { loadQueryHrefs } from "../packages/contracts/ui/src/target.ts";
 import { createDescriptorsLoader } from "../plugins/interface/web/src/operations-client.ts";
 
 test("uses graph type presentation for authorized collection routes", async () => {
@@ -72,4 +73,62 @@ test("does not cache incomplete descriptors when graph.types fails and retries o
   } finally {
     fetchSpy.mockRestore();
   }
+});
+
+const queryOps = [
+  { name: "graph.search", owner: "graph", description: "search" },
+  { name: "graph.batch_get", owner: "graph", description: "batch" },
+  {
+    name: "data-query.rows",
+    owner: "data-query",
+    description: "rows",
+    entityKind: "doc.query",
+    objectRole: "rows" as const,
+  },
+  {
+    name: "data-query.list",
+    owner: "data-query",
+    description: "queries",
+    entityKind: "doc.query",
+    entityType: "data-query",
+    collection: { space: "System", label: "Queries", columns: ["title"] },
+  },
+];
+
+function mockQueryInvoke(calls: string[]) {
+  return (name: string, input: unknown): Promise<unknown> => {
+    calls.push(name);
+    if (name === "graph.search") {
+      return Promise.resolve({
+        items: [
+          { id: "q-req", type: "data-query", title: "Requirements" },
+          { id: "q-child", type: "data-query", title: "Stages" },
+        ],
+        total: 2,
+      });
+    }
+    const ids = (input as { ids: string[] }).ids;
+    const isFirst = ids.length === 2;
+    return Promise.resolve({
+      items: [
+        {
+          status: "found",
+          node: isFirst
+            ? { id: "q-req", fields: { sourceOperation: "requirement.list", requiredParentRelation: null } }
+            : { id: "q-child", fields: { sourceOperation: "stage.list", requiredParentRelation: "partOf" } },
+        },
+      ],
+      processed: 1,
+      total: isFirst ? 2 : 1,
+      hasMore: isFirst,
+    });
+  };
+}
+
+test("loadQueryHrefs hydrates sourceOperation and requiredParentRelation via graph.batch_get", async () => {
+  const calls: string[] = [];
+  const hrefs = await loadQueryHrefs(queryOps, mockQueryInvoke(calls), new AbortController().signal);
+  assert.deepEqual(calls, ["graph.search", "graph.batch_get", "graph.batch_get"]);
+  assert.equal(hrefs.get("requirement.list"), "#object/doc.query/q-req");
+  assert.equal(hrefs.has("stage.list"), false);
 });
