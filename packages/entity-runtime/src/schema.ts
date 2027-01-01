@@ -497,8 +497,7 @@ export function nextStoredTitle(
 ): string | null {
   if (!s.fields[s.titleField]?.nullable) return string(merged[s.titleField]);
   if (Object.hasOwn(incoming, s.titleField)) return nonEmptyString(incoming[s.titleField]);
-  const prev = cur ? nonEmptyString(cur[s.titleField]) : null;
-  return !cur || !prev || isLegacyMirroredTitle(s, cur, prev) ? null : prev;
+  return cur ? nonEmptyString(cur[s.titleField]) : null;
 }
 export function resolveEntityTitle(s: EntitySchema, fields: RecordData): string {
   const direct = nonEmptyString(fields[s.titleField]);

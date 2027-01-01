@@ -244,21 +244,64 @@ void test("Variant B: preserves explicit title and resets to null on explicit nu
   }
 });
 
-void test("Variant B: clears legacy mirrored title===statement when statement changes without title", async () => {
+void test("deterministic title: preserves explicit title===statement on status/statement edits without title", async () => {
   const rt = await runUpsertRuntime();
   try {
     const legacy = await rt.call<{ value: { entity: { id: string; title: string } } }>("requirement.upsert", {
-      requestId: "u-leg-1",
+      requestId: "u-eq-1",
       identifier: "FR-101",
       title: LONG_TEXT,
       statement: LONG_TEXT,
     });
-    const legacyUpdated = await rt.call<{ value: { entity: { title: string | null } } }>("requirement.update", {
-      requestId: "u-leg-2",
+    assert.equal(legacy.value.entity.title, LONG_TEXT);
+
+    const statusEdited = await rt.call<{ value: { entity: { title: string | null } } }>("requirement.update", {
+      requestId: "u-eq-2",
+      id: legacy.value.entity.id,
+      patch: { status: "active" },
+    });
+    assert.equal(statusEdited.value.entity.title, LONG_TEXT);
+
+    const stmtEdited = await rt.call<{ value: { entity: { title: string | null } } }>("requirement.update", {
+      requestId: "u-eq-3",
       id: legacy.value.entity.id,
       patch: { statement: UPDATED_TEXT },
     });
-    assert.equal(legacyUpdated.value.entity.title, null);
+    assert.equal(stmtEdited.value.entity.title, LONG_TEXT);
+  } finally {
+    await rt.stop();
+  }
+});
+
+void test("legacy title===statement renders shortened without duplicate and resets only on explicit null", async () => {
+  const rt = await runUpsertRuntime();
+  try {
+    const legacy = await rt.call<{ value: { entity: { id: string; title: string } } }>("requirement.upsert", {
+      requestId: "u-leg-1",
+      identifier: "FR-102",
+      title: LONG_TEXT,
+      statement: LONG_TEXT,
+    });
+    const model = await loadObjectModel(
+      makeContext({
+        id: legacy.value.entity.id,
+        entityType: "requirement",
+        identifier: "FR-102",
+        title: LONG_TEXT,
+        statement: LONG_TEXT,
+      }),
+      { entityKind: "doc.requirement", id: legacy.value.entity.id },
+      new AbortController().signal,
+    );
+    assert.ok(model.model.title.length <= 80 && model.model.title.endsWith("…"));
+    assert.deepEqual(model.model.body, [{ kind: "value", id: "statement", format: "markdown", value: LONG_TEXT }]);
+
+    const cleared = await rt.call<{ value: { entity: { title: string | null } } }>("requirement.update", {
+      requestId: "u-leg-2",
+      id: legacy.value.entity.id,
+      patch: { title: null },
+    });
+    assert.equal(cleared.value.entity.title, null);
   } finally {
     await rt.stop();
   }
