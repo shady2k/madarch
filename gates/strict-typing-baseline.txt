@@ -896,10 +896,6 @@ plugins/entity/block/src/list-owner-access.ts	strict-typing/unknown	5c5a35f86ce5
 plugins/entity/block/src/list-owner-access.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/block/src/list-owner-access.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/block/src/placement.ts	strict-typing/string-operation-filter	bb2d7c129fffb3d05c51ff01
-plugins/entity/block/src/placement.ts	strict-typing/unknown	0c8bff5fe7515e70994ddad8
-plugins/entity/block/src/placement.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/entity/block/src/placement.ts	strict-typing/unknown	a99f02b9023f595739f1c659
-plugins/entity/block/src/placement.ts	strict-typing/unknown	ce59e922c0ce1a0655d39de8
 plugins/entity/component/src/fill-ops.ts	strict-typing/unknown	654236fe38176c5653fcbcf8
 plugins/entity/component/src/fill-ops.ts	strict-typing/unknown	b6cce57913d8440ac0db78dd
 plugins/entity/component/src/fill-ops.ts	strict-typing/unknown	f1c4e0c4556e4652fde8d5f7

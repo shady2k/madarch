@@ -4,12 +4,30 @@ import type { PluginContext } from "@madarch/plugin-api";
 import { placementInputs } from "./placement.operation-schemas.ts";
 import { schema } from "./schema.ts";
 
-type Data = Readonly<Record<string, unknown>>;
 type RelType = "has-block" | "has-statement";
 type Placement = NonNullable<OrderedEdge["placement"]>;
 type ResolveScope = (c: OperationContext) => Scope;
 
-type Input = Data & {
+type LinkMetadata = {
+  note?: string;
+  evidence?:
+    | string
+    | {
+        source: string;
+        path: string;
+        commitSha: string;
+        digest: string;
+        verifiedAt: string;
+        lineStart: number;
+        lineEnd: number;
+      };
+  validFrom?: string;
+  verifiedAt?: string;
+  commitSha?: string;
+  producerId?: string;
+  fillMode?: "deterministic" | "agent";
+};
+type Input = LinkMetadata & {
   requestId: string;
   relationType: RelType;
   fromId: string;
@@ -18,14 +36,22 @@ type Input = Data & {
   expectedVersion?: number;
 };
 const META_KEYS = ["note", "evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"] as const;
-const isRecord = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
-function extractMetadata(input: Data): Readonly<Record<string, unknown>> | undefined {
-  const meta: Record<string, unknown> = {};
-  for (const key of META_KEYS) {
-    if (!Object.hasOwn(input, key) || input[key] === undefined) continue;
-    meta[key] = input[key];
-  }
-  return Object.keys(meta).length ? meta : undefined;
+function extractMetadata(input: LinkMetadata) {
+  const entries = META_KEYS.flatMap((key) => {
+    const value = input[key];
+    return Object.hasOwn(input, key) && value !== undefined ? [[key, value] as const] : [];
+  });
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+function blockOwnerType(schema: object): string | undefined {
+  if (Array.isArray(schema) || !("entityType" in schema) || typeof schema.entityType !== "string") return;
+  const presentation = "presentation" in schema ? schema.presentation : undefined;
+  return presentation && typeof presentation === "object" && acceptsBlocks(presentation)
+    ? schema.entityType
+    : undefined;
+}
+function acceptsBlocks(presentation: object): boolean {
+  return !Array.isArray(presentation) && "acceptsBlocks" in presentation && presentation.acceptsBlocks === true;
 }
 async function edgeId(rel: string, fromId: string, toId: string): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify([rel, fromId, toId]));
@@ -48,10 +74,8 @@ async function resolveBlockOwners(context: OperationContext, signal: AbortSignal
   await Promise.all(
     [...schemaOps].map(async (opName) => {
       const res = await invoke(opName, {}, signal).catch(() => undefined);
-      if (!isRecord(res) || !isRecord(res["presentation"])) return;
-      if (res["presentation"]["acceptsBlocks"] === true && typeof res["entityType"] === "string") {
-        allowed.add(res["entityType"]);
-      }
+      const type = res && typeof res === "object" ? blockOwnerType(res) : undefined;
+      if (type !== undefined) allowed.add(type);
     }),
   );
   return allowed;
