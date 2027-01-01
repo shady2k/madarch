@@ -3,23 +3,31 @@ import type { MarketplaceFiles, MarketplaceSourceRecord } from "@madarch/contrac
 import type { NetworkGateway } from "@madarch/contract-network";
 import { contractReference, type ExtensionDeclaration } from "@madarch/plugin-api";
 
-export const isRecord = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-const str = (v: unknown, fallback = ""): string => (typeof v === "string" && v.trim() ? v.trim() : fallback);
+// Storage implementations return raw documents. Decode only fields used by the catalog.
+type RawDocument = ReturnType<MarketplaceFiles["readLocalIndex"]>;
+type PackageLocales = ReturnType<MarketplaceFiles["readPackages"]>[number]["locales"];
+export const isRecord = (value: RawDocument): value is object =>
+  typeof value === "object" && value !== null && !isArray(value);
+const isArray = (value: RawDocument): value is readonly RawDocument[] => Array.isArray(value);
+export const str = (value: RawDocument, fallback = ""): string =>
+  typeof value === "string" && value.trim() ? value.trim() : fallback;
 
-function members(value: unknown, field: string): readonly string[] {
-  if (!Array.isArray(value) || value.some((item: unknown) => typeof item !== "string" || !item.trim()))
-    throw new Error(`Invalid catalog ${field}`);
-  const ids = (value as string[]).map((item) => item.trim());
+function members(value: RawDocument, field: string): readonly string[] {
+  if (!isArray(value)) throw new Error(`Invalid catalog ${field}`);
+  const ids = value.map((item) => {
+    const id = str(item);
+    if (!id) throw new Error(`Invalid catalog ${field}`);
+    return id;
+  });
   if (new Set(ids).size !== ids.length) throw new Error(`Duplicate catalog ${field}`);
   return Object.freeze(ids);
 }
 
-function contracts(value: unknown, field: string): readonly ContractRef[] | undefined {
+function contracts(value: RawDocument, field: string): readonly ContractRef[] | undefined {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value)) throw new Error(`Invalid catalog ${field}`);
+  if (!isArray(value)) throw new Error(`Invalid catalog ${field}`);
   try {
-    const refs = value.map((item: unknown) => Object.freeze(contractReference(item)));
+    const refs = value.map((item) => Object.freeze(contractReference(item)));
     if (new Set(refs.map((ref) => `${ref.name}@${ref.version}`)).size !== refs.length)
       throw new Error(`Duplicate catalog ${field}`);
     return Object.freeze(refs);
@@ -44,62 +52,67 @@ function toTitle(slug: string): string {
     .join(" ");
 }
 
-function catalogId(value: unknown, label: string): string {
+function catalogId(value: RawDocument, label: string): string {
   const id = str(value);
   if (!id) throw new Error(`Missing catalog ID: ${label}`);
   return id;
 }
 
-function optionalExtId(value: unknown): string | undefined {
+function optionalExtId(value: RawDocument): string | undefined {
   if (value === undefined) return undefined;
   const id = str(value);
   if (!id) throw new Error("Invalid catalog extension id");
   return id;
 }
 
-function parseExtension(item: unknown): ExtensionDeclaration {
+function optionalMembers(value: RawDocument): readonly string[] | undefined {
+  return value === undefined ? undefined : members(value, "extension formats");
+}
+
+function parseExtension(item: RawDocument): ExtensionDeclaration {
   if (!isRecord(item)) throw new Error("Invalid catalog extension");
-  const slot = str(item.slot);
+  const slot = str("slot" in item ? item.slot : undefined);
   if (!slot) throw new Error("Invalid catalog extension slot");
-  const id = optionalExtId(item.id);
-  const formats = item.formats === undefined ? undefined : members(item.formats, "extension formats");
+  const id = optionalExtId("id" in item ? item.id : undefined);
+  const formats = optionalMembers("formats" in item ? item.formats : undefined);
   return Object.freeze({ slot, ...(id ? { id } : {}), ...(formats ? { formats } : {}) });
 }
 
-function parseExtensions(value: unknown): readonly ExtensionDeclaration[] | undefined {
+function parseExtensions(value: RawDocument): readonly ExtensionDeclaration[] | undefined {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value)) throw new Error("Invalid catalog extensions");
+  if (!isArray(value)) throw new Error("Invalid catalog extensions");
   return Object.freeze(value.map(parseExtension));
 }
 
 type ItemLocaleEntry = { readonly title?: string; readonly description?: string };
 
-function parseLocaleEntry(lang: string, raw: unknown): readonly [string, ItemLocaleEntry] | undefined {
-  const key = lang.trim();
-  if (!key || !isRecord(raw)) return undefined;
-  const title = str(raw.title);
-  const description = str(raw.description);
-  if (!title && !description) return undefined;
-  return [key, Object.freeze({ ...(title ? { title } : {}), ...(description ? { description } : {}) })];
+function localeTitle(raw: object, fallback: boolean): string {
+  const menu = fallback && "menu" in raw ? str(raw.menu) : "";
+  return menu || ("title" in raw ? str(raw.title) : "");
 }
-
-function parseLocaleFallback(lang: string, raw: unknown): readonly [string, ItemLocaleEntry] | undefined {
+function localeLabels(title: string, description: string): ItemLocaleEntry {
+  return Object.freeze({ ...(title ? { title } : {}), ...(description ? { description } : {}) });
+}
+function parseLocaleEntry(
+  lang: string,
+  raw: RawDocument,
+  fallback = false,
+): readonly [string, ItemLocaleEntry] | undefined {
   const key = lang.trim();
   if (!key || !isRecord(raw)) return undefined;
-  const title = str(raw.menu) || str(raw.title);
-  const description = str(raw.description);
-  if (!title && !description) return undefined;
-  return [key, Object.freeze({ ...(title ? { title } : {}), ...(description ? { description } : {}) })];
+  const title = localeTitle(raw, fallback);
+  const description = "description" in raw ? str(raw.description) : "";
+  return title || description ? [key, localeLabels(title, description)] : undefined;
 }
 
 function parseItemLocales(
-  value: unknown,
-  fallback?: Readonly<Record<string, unknown>>,
+  value: RawDocument,
+  fallback?: PackageLocales,
 ): Readonly<Record<string, ItemLocaleEntry>> | undefined {
   const merged = new Map<string, ItemLocaleEntry>();
   if (fallback) {
     for (const [lang, raw] of Object.entries(fallback)) {
-      const entry = parseLocaleFallback(lang, raw);
+      const entry = parseLocaleEntry(lang, raw, true);
       if (entry) merged.set(entry[0], entry[1]);
     }
   }
@@ -114,44 +127,49 @@ function parseItemLocales(
   return merged.size ? Object.freeze(Object.fromEntries(merged)) : undefined;
 }
 
-function optionalMeta(
-  meta: Record<string, unknown>,
-  kind: "template" | "plugin",
-  pkgLocales?: Readonly<Record<string, unknown>>,
-) {
-  const plugins = kind === "template" ? members(meta.plugins, "plugins") : undefined;
-  const provides = contracts(meta.provides, "provides");
-  const requires = contracts(meta.requires, "requires");
-  const optional = contracts(meta.optional, "optional");
-  const extensions = parseExtensions(meta.extensions);
-  const locales = parseItemLocales(meta.locales, pkgLocales);
+function contractMetadata(meta: object) {
+  const provides = contracts("provides" in meta ? meta.provides : undefined, "provides");
+  const requires = contracts("requires" in meta ? meta.requires : undefined, "requires");
+  const optional = contracts("optional" in meta ? meta.optional : undefined, "optional");
   return {
-    ...(plugins ? { plugins } : {}),
     ...(provides ? { provides } : {}),
     ...(requires ? { requires } : {}),
     ...(optional ? { optional } : {}),
+  };
+}
+function optionalMeta(meta: object, kind: "template" | "plugin", pkgLocales?: PackageLocales) {
+  const plugins = kind === "template" ? members("plugins" in meta ? meta.plugins : undefined, "plugins") : undefined;
+  const contractMeta = contractMetadata(meta);
+  const extensions = parseExtensions("extensions" in meta ? meta.extensions : undefined);
+  const locales = parseItemLocales("locales" in meta ? meta.locales : undefined, pkgLocales);
+  return {
+    ...(plugins ? { plugins } : {}),
+    ...contractMeta,
     ...(extensions ? { extensions } : {}),
     ...(locales ? { locales } : {}),
   };
 }
 
-const catalogVisibility = (meta: Record<string, unknown>) =>
-  meta.catalogService === true ? { catalogService: true } : {};
+const catalogVisibility = (meta: object) =>
+  "catalogService" in meta && meta.catalogService === true ? { catalogService: true } : {};
 
-function buildBuiltinItem(
-  raw: Record<string, unknown>,
-  category: string,
-  dirName: string,
-  pkgLocales?: Readonly<Record<string, unknown>>,
-): CatalogItem {
-  const meta = isRecord(raw.madarch) ? raw.madarch : {};
-  const kind = category === "preset" || meta.kind === "template" ? "template" : "plugin";
-  const id = catalogId(meta.id, `${category}/${dirName}`);
-  const description = str(meta.description, str(raw.description, `${toTitle(category)} ${dirName}`));
+function builtinKind(category: string, meta: object): "template" | "plugin" {
+  return category === "preset" || ("kind" in meta && meta.kind === "template") ? "template" : "plugin";
+}
+
+function buildBuiltinItem(raw: object, category: string, dirName: string, pkgLocales?: PackageLocales): CatalogItem {
+  const candidate = "madarch" in raw ? raw.madarch : undefined;
+  const meta = isRecord(candidate) ? candidate : {};
+  const kind = builtinKind(category, meta);
+  const id = catalogId("id" in meta ? meta.id : undefined, `${category}/${dirName}`);
+  const description = str(
+    "description" in meta ? meta.description : undefined,
+    str("description" in raw ? raw.description : undefined, `${toTitle(category)} ${dirName}`),
+  );
   return Object.freeze({
     id,
-    packageName: str(raw.name, `@madarch/plugin-${dirName}`),
-    title: str(meta.title, toTitle(dirName)),
+    packageName: str("name" in raw ? raw.name : undefined, `@madarch/plugin-${dirName}`),
+    title: str("title" in meta ? meta.title : undefined, toTitle(dirName)),
     description,
     kind,
     category,
@@ -175,37 +193,43 @@ export function readBuiltinCatalog(pluginsRoot: string, files: MarketplaceFiles)
   return Object.freeze({ templates: Object.freeze(templates), plugins: Object.freeze(plugins) });
 }
 
-function parseExternalItem(raw: unknown, kind: "template" | "plugin", sourceId: string): CatalogItem {
+function externalLabels(raw: object, id: string) {
+  return {
+    packageName: str("packageName" in raw ? raw.packageName : undefined, id),
+    title: str("title" in raw ? raw.title : undefined, toTitle(id)),
+    description: str("description" in raw ? raw.description : undefined, id),
+  };
+}
+function parseExternalItem(raw: RawDocument, kind: "template" | "plugin", sourceId: string): CatalogItem {
   if (!isRecord(raw)) throw new Error("Invalid catalog item");
-  const id = str(raw.id);
+  const id = str("id" in raw ? raw.id : undefined);
   if (!id) throw new Error("Invalid catalog item");
-  const defaultCategory = kind === "template" ? "preset" : "external";
   return Object.freeze({
     id,
-    packageName: str(raw.packageName, id),
-    title: str(raw.title, toTitle(id)),
-    description: str(raw.description, id),
+    ...externalLabels(raw, id),
     kind,
-    category: str(raw.category, defaultCategory),
+    category: str("category" in raw ? raw.category : undefined, kind === "template" ? "preset" : "external"),
     source: sourceId,
     builtin: false,
     ...optionalMeta(raw, kind),
   });
 }
 
-function parseExternalArray(value: unknown, kind: "template" | "plugin", sourceId: string): readonly CatalogItem[] {
+function parseExternalArray(value: RawDocument, kind: "template" | "plugin", sourceId: string): readonly CatalogItem[] {
   if (value === undefined) return Object.freeze([]);
-  if (!Array.isArray(value)) throw new Error("Invalid catalog array");
+  if (!isArray(value)) throw new Error("Invalid catalog array");
   return Object.freeze(value.map((item) => parseExternalItem(item, kind, sourceId)));
 }
 
 const isRemoteIndex = (url: string): boolean => /^https?:\/\//i.test(url);
 const decodeUtf8 = new TextDecoder();
 
-async function readRemoteIndex(url: string, signal: AbortSignal, gateway: NetworkGateway): Promise<unknown> {
-  const res = await gateway.request({ url, method: "GET", signal });
-  if (res.status < 200 || res.status >= 300) throw new Error(`Index HTTP ${String(res.status)}`);
-  return JSON.parse(decodeUtf8.decode(res.body)) as unknown;
+function decodeIndex(raw: RawDocument, sourceId: string): CatalogSnapshot {
+  if (!isRecord(raw)) throw new Error("Invalid external index");
+  return Object.freeze({
+    templates: parseExternalArray("templates" in raw ? raw.templates : undefined, "template", sourceId),
+    plugins: parseExternalArray("plugins" in raw ? raw.plugins : undefined, "plugin", sourceId),
+  });
 }
 
 export async function loadExternalIndex(
@@ -214,12 +238,9 @@ export async function loadExternalIndex(
   gateway: NetworkGateway,
   files: MarketplaceFiles,
 ): Promise<CatalogSnapshot> {
-  const raw = isRemoteIndex(source.url)
-    ? await readRemoteIndex(source.url, signal, gateway)
-    : files.readLocalIndex(source.url);
-  if (!isRecord(raw)) throw new Error("Invalid external index");
-  return Object.freeze({
-    templates: parseExternalArray(raw.templates, "template", source.id),
-    plugins: parseExternalArray(raw.plugins, "plugin", source.id),
-  });
+  if (!isRemoteIndex(source.url)) return decodeIndex(files.readLocalIndex(source.url), source.id);
+  const res = await gateway.request({ url: source.url, method: "GET", signal });
+  if (res.status < 200 || res.status >= 300) throw new Error(`Index HTTP ${String(res.status)}`);
+  const raw: RawDocument = JSON.parse(decodeUtf8.decode(res.body));
+  return decodeIndex(raw, source.id);
 }
