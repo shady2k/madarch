@@ -7,10 +7,10 @@ import type {
   OperationProvider,
   OperationSpec,
 } from "@madarch/contract-operations";
-import type { ExtensionDeclaration, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
+import type { ExtensionInspector, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
+import { z } from "zod";
 import { operationsFor, type EntityOperationSpec, type EntityQuery } from "./operations.ts";
 export { describeRelationEndpoints, readView, type EntityOperationSpec, type ReadViewSpec } from "./operations.ts";
-import { isRecord } from "./graph.ts";
 import type { IdPrefixOverrides } from "./id-prefix.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
 export {
@@ -42,17 +42,16 @@ interface Options {
   readonly now?: () => string;
   readonly idPrefixes?: IdPrefixOverrides;
 }
-export function entityExtensions(value: unknown): readonly ExtensionDeclaration[] {
-  const operations = isRecord(value) ? value["operations"] : undefined;
-  if (!Array.isArray(operations)) throw new Error("Invalid entity provider: missing operations");
+const providerMetadata = z.object({
+  operations: z.array(z.object({ entityKind: z.string().trim().optional().catch(undefined) }).catch({})),
+});
+export const entityExtensions: ExtensionInspector = (value) => {
+  const parsed = providerMetadata.safeParse(value);
+  if (!parsed.success) throw new Error("Invalid entity provider: missing operations");
   const kinds = new Set<string>();
-  for (const op of operations) {
-    if (!isRecord(op)) continue;
-    const kind = op["entityKind"];
-    if (typeof kind === "string" && kind.trim()) kinds.add(kind.trim());
-  }
+  for (const { entityKind } of parsed.data.operations) if (entityKind) kinds.add(entityKind);
   return Object.freeze([...kinds].sort().map((id) => Object.freeze({ slot: "entity", id })));
-}
+};
 function validateLabels(def: EntitySchema): void {
   const keys = entityLabelKeys(
     Object.keys(def.fields),
