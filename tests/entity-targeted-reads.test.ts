@@ -164,6 +164,21 @@ async function seedLinks(call: EntityCall, cmp: string, ms: string): Promise<voi
   await ln("adr", "blocks", "adr-1", "dgm-1", true);
 }
 
+const seededAdr = {
+  requestId: "a1",
+  id: "adr-1",
+  title: "A",
+  context: "C",
+  decision: "D",
+};
+const seededDiagram = {
+  requestId: "d1",
+  id: "dgm-1",
+  title: "D",
+  format: "mermaid",
+  content: "graph TD;A",
+};
+
 async function seedGraph(call: EntityCall) {
   const idOf = (r: { value: { entity: { id: string } } }) => r.value.entity.id;
   const svc = idOf(await call(entityRegressionOps.create("service.create"), { requestId: "sv", name: "core" }));
@@ -179,13 +194,7 @@ async function seedGraph(call: EntityCall) {
   const ms = idOf(
     await call(entityRegressionOps.create("milestone.create"), { requestId: "ms", identifier: "MS-1", name: "M1" }),
   );
-  await call(entityRegressionOps.create("adr.create"), {
-    requestId: "a1",
-    id: "adr-1",
-    title: "A",
-    context: "C",
-    decision: "D",
-  });
+  await call(entityRegressionOps.create("adr.create"), seededAdr);
   const causeId = await seedCause(call);
   await call(createTask, {
     causeId,
@@ -195,13 +204,7 @@ async function seedGraph(call: EntityCall) {
     tracker: "GitHub",
     externalKey: "100",
   });
-  await call(entityRegressionOps.create("diagram.create"), {
-    requestId: "d1",
-    id: "dgm-1",
-    title: "D",
-    format: "mermaid",
-    content: "graph TD;A",
-  });
+  await call(entityRegressionOps.create("diagram.create"), seededDiagram);
   await seedLinks(call, cmp, ms);
   return { cmp, ms };
 }
