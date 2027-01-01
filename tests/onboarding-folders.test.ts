@@ -1,4 +1,6 @@
 import "./dom.ts";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { connectOperation, folderOperation } from "../test-support/onboarding-test-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -17,6 +19,7 @@ import {
   flush,
   makeContext as makeAutomationsContext,
   repliesInvoke,
+  type AutomationCall,
   setInputValue,
 } from "./automations-workflow-harness.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
@@ -31,8 +34,7 @@ const pickerLookup = createComponentLookup(
   ]),
 );
 
-function folderReply(input: unknown) {
-  const path = (input as { path?: string }).path;
+function folderReply(path: string | undefined) {
   if (!path) {
     return {
       path: null,
@@ -52,7 +54,7 @@ function folderReply(input: unknown) {
   return { path, parent: "/srv/sources", roots: ["/srv/sources"], items: [] };
 }
 
-function makeInvoke(calls: { op: string; input: unknown }[]): UiComponentContext["invoke"] {
+function makeInvoke(calls: AutomationCall[]): UiComponentContext["invoke"] {
   const base = repliesInvoke(
     {
       "connections.types": {
@@ -76,9 +78,12 @@ function makeInvoke(calls: { op: string; input: unknown }[]): UiComponentContext
     calls,
   );
   return (name, input, signal) => {
-    if (name === "connections.folders") {
-      calls.push({ op: name, input });
-      return Promise.resolve(folderReply(input));
+    if (name === folderOperation.name) {
+      const request = graphRow.parse(input);
+      const { path } = request;
+      assert.ok(path === undefined || typeof path === "string");
+      calls.push({ op: name, input: request });
+      return Promise.resolve(folderReply(path));
     }
     return base(name, input, signal);
   };
@@ -90,10 +95,8 @@ function makeContext(invoke: UiComponentContext["invoke"], withFolders: boolean)
     ...base,
     component: (id: string) =>
       id === "ui.dialog" || id === "ui.form-actions" || id === "ui.radio-group" ? pickerLookup(id) : base.component(id),
-    operations: withFolders
-      ? [...base.operations, { name: "connections.folders", owner: "connections", description: "List source folders" }]
-      : base.operations,
-  } as unknown as UiComponentContext;
+    operations: withFolders ? [...base.operations, folderOperation] : base.operations,
+  };
 }
 
 async function mountStep(invoke: UiComponentContext["invoke"], withFolders: boolean): Promise<HTMLElement> {
@@ -129,7 +132,7 @@ async function selectSourceType(host: HTMLElement, label: RegExp): Promise<void>
 }
 
 void test("onboarding local folder step opens server folder picker, sets path and clears field error", async () => {
-  const calls: { op: string; input: unknown }[] = [];
+  const calls: AutomationCall[] = [];
   const host = await mountStep(makeInvoke(calls), true);
   try {
     const input = host.querySelector<HTMLInputElement>('[data-testid="onboarding-source-location"]');
@@ -143,7 +146,7 @@ void test("onboarding local folder step opens server folder picker, sets path an
     assert.ok(trigger);
     await clickButton(host, /^Choose folder…$/);
     await flush();
-    assert.ok(calls.some((call) => call.op === "connections.folders" && JSON.stringify(call.input) === "{}"));
+    assert.ok(calls.some((call) => call.op === folderOperation.name && JSON.stringify(call.input) === "{}"));
     assert.ok(document.querySelector('[data-testid="source-folder-picker"]'));
 
     await clickFolderItem("/srv/sources");
@@ -169,7 +172,7 @@ void test("onboarding local folder step opens server folder picker, sets path an
 });
 
 void test("onboarding hides folder picker for remote git source type and without operation", async () => {
-  const calls: { op: string; input: unknown }[] = [];
+  const calls: AutomationCall[] = [];
   const withPicker = await mountStep(makeInvoke(calls), true);
   try {
     assert.ok(withPicker.querySelector('[data-testid="source-folder-picker-trigger"]'));
@@ -222,7 +225,7 @@ void test("parseServerFolderListing normalizes missing and malformed entries", (
 });
 
 void test("onboarding connect submits optional name and renders FillOffer summary card", async () => {
-  const calls: { op: string; input: unknown }[] = [];
+  const calls: AutomationCall[] = [];
   const host = await mountStep(makeInvoke(calls), true);
   try {
     const nameInput = host.querySelector<HTMLInputElement>('[data-testid="onboarding-source-name"]');
@@ -233,7 +236,7 @@ void test("onboarding connect submits optional name and renders FillOffer summar
     await setInputValue(locInput, "/srv/sources/notes");
     await clickButton(host, /^Verify and connect$/);
     await flush();
-    const connectCall = calls.find((c) => c.op === "connections.connect");
+    const connectCall = calls.find((c) => c.op === connectOperation.name);
     assert.deepEqual(connectCall?.input, {
       type: "source.worktree",
       location: "/srv/sources/notes",
