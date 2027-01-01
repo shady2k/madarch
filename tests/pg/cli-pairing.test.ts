@@ -1,3 +1,9 @@
+import { z } from "zod";
+import { graphRow, graphValue, type GraphRow, type GraphValue } from "../../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../../packages/contracts/graph/src/operations.ts";
+import { defineOperation } from "../../packages/contracts/operations/src/index.ts";
+import { fillRun } from "../../test-support/fill-test-operations.ts";
+import { startOperations } from "../../test-support/start-flow-operations.ts";
 import { entityId } from "../../packages/entity-runtime/src/index.ts";
 import { makeMdFixture } from "../fill-md-fixture.ts";
 import { withMcpProcess } from "../mcp.test.ts";
@@ -19,7 +25,13 @@ const payload = {
   participants: JSON.stringify([{ id: "traveller", label: "Traveller", targetRef: "role:traveller" }]),
   requestId: "create",
 };
-const parse = (raw: string): unknown => JSON.parse(raw);
+const parse = (raw: string) => graphValue.parse(JSON.parse(raw));
+type CliCall = (args: string[]) => Promise<GraphValue>;
+const applyEvidence = defineOperation<GraphValue, GraphValue>("graph.apply-evidence", (raw) => graphValue.parse(raw));
+const deleteUseCase = defineOperation<GraphValue, GraphValue>("use-case.delete", (raw) => graphValue.parse(raw));
+const listSystems = defineOperation<GraphValue, GraphValue>("software-system.list", (raw) => graphValue.parse(raw));
+const mcpReply = z.object({ structuredContent: graphValue.optional() });
+const valueReply = z.object({ value: graphValue });
 async function waitFor<T>(tryOnce: () => Promise<T | undefined>) {
   const stop = Date.now() + 15_000;
   while (Date.now() < stop) {
@@ -30,7 +42,7 @@ async function waitFor<T>(tryOnce: () => Promise<T | undefined>) {
   throw new Error("Test server or pairing prompt unavailable");
 }
 
-type Post = (path: string, input: unknown, headers?: Record<string, string>) => Promise<Response>;
+type Post = (path: string, input: GraphValue, headers?: Record<string, string>) => Promise<Response>;
 async function pair(
   post: Post,
   auth: string,
@@ -57,18 +69,18 @@ async function pair(
   assert.equal((await post("/api/pairing/approve", { code, name: "Test CLI" }, { origin, cookie: auth })).status, 200);
   assert.equal(await pairing.exited, 0);
 }
-function assertEvidenceRefusal(result: unknown) {
-  const refusal = result as { outcome?: string; gaps?: { code: string }[] };
+function assertEvidenceRefusal(result: GraphValue | undefined) {
+  const refusal = z.object({ outcome: z.string(), gaps: z.array(z.object({ code: z.string() })) }).parse(result);
   assert.equal(refusal.outcome, "rolled_back", JSON.stringify(result));
-  assert.equal(refusal.gaps?.[0]?.code, "unverified_evidence");
+  assert.equal(refusal.gaps[0]?.code, "unverified_evidence");
 }
 
-async function verifyEvidenceIntake(call: (args: string[]) => Promise<unknown>, env: NodeJS.ProcessEnv) {
+async function verifyEvidenceIntake(call: CliCall, env: NodeJS.ProcessEnv) {
   const name = "service.upsert";
   const input = { name: "Unsupported service", requestId: "unsupported-cli" };
   assertEvidenceRefusal(await call(["invoke", name, JSON.stringify(input)]));
   const write = { operation: name, input: { ...input, evidence: "@local:proof:statement" } };
-  const batchName = "graph.apply-evidence";
+  const batchName = applyEvidence.name;
   const batch = { writes: [write] };
   const expected = {
     outcome: "rolled_back",
@@ -82,32 +94,31 @@ async function verifyEvidenceIntake(call: (args: string[]) => Promise<unknown>, 
   await withMcpProcess([binary], env, async (request) => {
     const invoke = async (name: string, input: object) => {
       const result = await request("tools/call", { name: "operations.invoke", arguments: { name, input } });
-      return (result as { structuredContent?: unknown }).structuredContent;
+      return mcpReply.parse(result).structuredContent;
     };
     assertEvidenceRefusal(await invoke(name, { ...input, requestId: "unsupported-mcp" }));
     assert.deepEqual(await invoke(batchName, batch), localized);
   });
 }
 async function seedSourceEvidence(post: Post, auth: string) {
-  const invoke = async (name: string, input: unknown) => {
-    const res = await post(`/api/operations/invoke?name=${name}`, input, {
+  const invoke = async (operation: { readonly name: string }, input: GraphValue) => {
+    const res = await post(`/api/operations/invoke?name=${operation.name}`, input, {
       cookie: auth,
       origin,
       "x-madarch-request": "invoke",
     });
-    assert.equal(res.status, 200, `${name}: ${await res.clone().text()}`);
-    return ((await res.json()) as { value: unknown }).value;
+    assert.equal(res.status, 200, `${operation.name}: ${await res.clone().text()}`);
+    return valueReply.parse(await res.json()).value;
   };
-  await invoke("fill.run", { source: { kind: "git-repo", revision: "HEAD" } });
-  const search = (await invoke("graph.search", { type: "symbol", fields: { name: "search" } })) as {
+  await invoke(fillRun, { source: { kind: "git-repo", revision: "HEAD" } });
+  const search = (await invoke(graphOperation.search, { type: "symbol", fields: { name: "search" } })) as {
     items: Array<{ id: string }>;
   };
   const sourceId = search.items[0]?.id;
   assert.ok(sourceId, "expected seeded source symbol");
-  const found = (await invoke("graph.text", { id: sourceId, lineStart: 1, lineEnd: 1 })) as {
-    text: string;
-    evidence: Record<string, unknown>;
-  };
+  const found = z
+    .object({ text: z.string(), evidence: graphRow })
+    .parse(await invoke(graphOperation.text, { id: sourceId, lineStart: 1, lineEnd: 1 }));
   return {
     sourceId,
     evidence: {
@@ -121,7 +132,7 @@ async function seedSourceEvidence(post: Post, auth: string) {
     },
   };
 }
-function statementWrites(name: string, statementId: string, sourceId: string, evidence: object) {
+function statementWrites(name: string, statementId: string, sourceId: string, evidence: GraphRow) {
   return [
     {
       operation: "statement.upsert",
@@ -154,12 +165,12 @@ function statementWrites(name: string, statementId: string, sourceId: string, ev
     },
   ];
 }
-async function groundStatement(call: (args: string[]) => Promise<unknown>, post: Post, auth: string) {
+async function groundStatement(call: CliCall, post: Post, auth: string) {
   const { sourceId, evidence } = await seedSourceEvidence(post, auth);
   const name = "First flight";
   const statementId = await entityId("statement", [name, null]);
   const writes = statementWrites(name, statementId, sourceId, evidence);
-  const batch = (await call(["invoke", "graph.apply-evidence", JSON.stringify({ writes })])) as { outcome: string };
+  const batch = (await call(["invoke", applyEvidence.name, JSON.stringify({ writes })])) as { outcome: string };
   assert.equal(batch.outcome, "committed", JSON.stringify(batch));
   return statementId;
 }
@@ -167,32 +178,22 @@ async function deleteViaMcp(env: NodeJS.ProcessEnv, id: string, version: number)
   await withMcpProcess([binary], env, async (request) => {
     const result = await request("tools/call", {
       name: "operations.invoke",
-      arguments: { name: "use-case.delete", input: { id, expectedVersion: version, requestId: "remove" } },
+      arguments: { name: deleteUseCase.name, input: { id, expectedVersion: version, requestId: "remove" } },
     });
-    assert.deepEqual(
-      (result as { structuredContent?: unknown }).structuredContent,
-      { outcome: "committed" },
-      JSON.stringify(result),
-    );
+    assert.deepEqual(mcpReply.parse(result).structuredContent, { outcome: "committed" }, JSON.stringify(result));
   });
 }
-async function verifyCrud(
-  call: (args: string[]) => Promise<unknown>,
-  ownerId: string,
-  post: Post,
-  auth: string,
-  env: NodeJS.ProcessEnv,
-) {
+async function verifyCrud(call: CliCall, ownerId: string, post: Post, auth: string, env: NodeJS.ProcessEnv) {
   const { operations: descriptions } = (await call(["list", "--prefix", "use-case."])) as { operations: string[] };
   const { operations: systemOps } = (await call(["list", "--prefix", "software-system."])) as { operations: string[] };
   assert.ok(
     Array.isArray(descriptions) &&
-      descriptions.includes("use-case.delete") &&
+      descriptions.includes(deleteUseCase.name) &&
       Array.isArray(systemOps) &&
-      systemOps.includes("software-system.list") &&
-      !descriptions.includes("workspace.create"),
+      systemOps.includes(listSystems.name) &&
+      !descriptions.includes(startOperations.create.name),
   );
-  const systems = (await call(["invoke", "software-system.list", "{}"])) as { items: Array<{ id: string }> };
+  const systems = (await call(["invoke", listSystems.name, "{}"])) as { items: Array<{ id: string }> };
   assert.ok(systems.items.some(({ id }) => id === ownerId));
   const statementId = await groundStatement(call, post, auth);
   const made = (await call([
@@ -370,7 +371,7 @@ async function verifyLocalizedEvidence(env: NodeJS.ProcessEnv, post: Post, machi
 }
 
 async function verifyWriteDiagnostics(
-  call: (args: string[]) => Promise<unknown>,
+  call: CliCall,
   env: NodeJS.ProcessEnv,
   post: Post,
   machine: Record<string, string>,
@@ -466,7 +467,7 @@ async function verifyPairing(approval: string | undefined, evidenceOnly = false)
     stdout: "ignore",
     stderr: "inherit",
   });
-  const post = (path: string, input: unknown, headers?: Record<string, string>) =>
+  const post = (path: string, input: GraphValue, headers?: Record<string, string>) =>
     fetch(origin + path, {
       method: "POST",
       body: JSON.stringify(input),

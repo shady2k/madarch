@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { graphRow, graphValue, type GraphValue } from "../../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../../packages/contracts/graph/src/operations.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -167,7 +170,7 @@ function cliRoute(run: Run) {
   const source = JSON.parse(
     run(["cat", "task.create symbol", "--lines", `${String(createLine)}-${String(createLine)}`, "--json"]),
   ) as {
-    evidence: unknown;
+    evidence: GraphValue;
   };
   assert.deepEqual(source.evidence, { ...evidence, supportId: "node:symbol", validFrom: AT, revokedAt: null });
 }
@@ -202,7 +205,7 @@ async function compactCliRoute(post: (name: string, input: object) => Promise<Re
   assert.equal((await post("graph.apply", { requestId: "fanout", changes })).status, 200);
   const raw = run(["show", "file", "--json"]);
   assert.ok(Buffer.byteLength(raw) < 12_000, `graph.show returned ${String(Buffer.byteLength(raw))} bytes`);
-  const result = JSON.parse(raw) as { edges: unknown[]; edgesTotal: number; edgesHasMore: boolean };
+  const result = JSON.parse(raw) as { edges: GraphValue[]; edgesTotal: number; edgesHasMore: boolean };
   assert.equal(result.edges.length, 25);
   assert.equal(result.edgesTotal, FANOUT + 1);
   assert.equal(result.edgesHasMore, true);
@@ -247,7 +250,7 @@ function navigationCliRoute(run: Run) {
   assert.ok(second.items[0]);
   assert.notEqual(second.items[0].neighbor.id, first.items[0]?.neighbor.id);
   const batch = JSON.parse(run(["batch-get", "symbol", "absent", "file", "--fields", "title", "--json"])) as {
-    items: { id: string; status: string; node: unknown }[];
+    items: { id: string; status: string; node: GraphValue }[];
   };
   assert.deepEqual(
     batch.items.map(({ id, status }) => [id, status]),
@@ -260,10 +263,11 @@ function navigationCliRoute(run: Run) {
   assert.equal(batch.items[1]?.node, null);
 }
 
-async function navigationMcpRoute(call: (method: string, params?: object) => Promise<unknown>) {
-  const invoke = async (name: string, args: object) =>
-    ((await call("tools/call", { name, arguments: args })) as { structuredContent: unknown }).structuredContent;
-  const previous = (await invoke("madarch_neighbors", {
+async function navigationMcpRoute(call: Parameters<Parameters<typeof withMcpProcess>[2]>[0]) {
+  const reply = z.object({ structuredContent: graphValue });
+  const callTool = async (name: string, args: object) =>
+    reply.parse(await call("tools/call", { name, arguments: args })).structuredContent;
+  const previous = (await callTool("madarch_neighbors", {
     id: "symbol",
     direction: "in",
     relationTypes: ["includes-symbol"],
@@ -272,18 +276,18 @@ async function navigationMcpRoute(call: (method: string, params?: object) => Pro
   })) as NeighborPage;
   assert.equal(previous.items[0]?.neighbor.id, "file");
   assert.equal(previous.items[0].evidence?.path, PATH);
-  const impact = (await invoke("madarch_impact", {
+  const impact = (await callTool("madarch_impact", {
     id: "component",
     to: "symbol",
     direction: "dependencies",
   })) as { items: { id: string; depth: number }[] };
   assert.ok(impact.items.some(({ id, depth }) => id === "symbol" && depth === 2));
-  const batch = (await invoke("graph.batch_get", { ids: ["absent", "symbol"], fields: ["title"] })) as {
+  const batch = (await callTool(graphOperation.batch.name, { ids: ["absent", "symbol"], fields: ["title"] })) as {
     items: { status: string; node: { fields: object } | null }[];
   };
   assert.deepEqual(batch.items[0], { id: "absent", status: "unknown", node: null });
   assert.deepEqual(batch.items[1]?.node?.fields, { title: "task.create" });
-  const search = (await invoke("madarch_search", { query: "task.create", path: "plugins/entity/task" })) as {
+  const search = (await callTool("madarch_search", { query: "task.create", path: "plugins/entity/task" })) as {
     items: { id: string }[];
   };
   assert.deepEqual(
@@ -320,9 +324,8 @@ function mcpRequests(env: NodeJS.ProcessEnv, deployed: boolean) {
       },
     });
   return withMcpProcess(bin, env, async (call) => {
-    const results: Record<string, unknown>[] = [];
-    for (const request of requests)
-      results.push((await call(request.method, request.params)) as Record<string, unknown>);
+    const results = [];
+    for (const request of requests) results.push(graphRow.parse(await call(request.method, request.params)));
     await navigationMcpRoute(call);
     return results;
   });
@@ -364,13 +367,20 @@ async function mcpRoute(env: NodeJS.ProcessEnv, deployed: boolean) {
   assert.equal(found.coverage, "complete");
   if (deployed) checkCompactMcp(compact?.structuredContent);
 }
-function checkCompactMcp(output: unknown) {
-  const file = output as {
-    edges: { evidence?: unknown; neighbor: { type: string } }[];
-    edgesTotal: number;
-    edgesHasMore: boolean;
-    traversal: { edges: unknown[]; nodes: unknown[]; total: number; hasMore: boolean };
-  };
+function checkCompactMcp(output: GraphValue | undefined) {
+  const file = z
+    .object({
+      edges: z.array(z.object({ evidence: graphValue.optional(), neighbor: z.object({ type: z.string() }) })),
+      edgesTotal: z.number(),
+      edgesHasMore: z.boolean(),
+      traversal: z.object({
+        edges: z.array(graphValue),
+        nodes: z.array(graphValue),
+        total: z.number(),
+        hasMore: z.boolean(),
+      }),
+    })
+    .parse(output);
   assert.equal(file.edges.length, 2);
   assert.equal(file.edgesTotal, FANOUT + 1);
   assert.equal(file.edgesHasMore, true);
