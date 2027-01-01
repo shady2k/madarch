@@ -27,7 +27,9 @@ export function migrateWorkspace(record: RawWorkspaceRecord): RawWorkspaceRecord
   const selected = new Set(record.plugins.map(replacePreset));
   const disabled = new Set(record.disabledPlugins?.map(replacePreset));
   if (!disabled.has(tracker)) {
-    for (const id of [tracker, ...TRACKER_PRESET.pluginIds]) {
+    // Legacy requirements still participate in the active entity model.
+    const legacyDependencies = selected.has("requirement") ? ["feature", "goal"] : [];
+    for (const id of [tracker, ...TRACKER_PRESET.pluginIds, ...legacyDependencies]) {
       if (!disabled.has(id)) selected.add(id);
     }
   }

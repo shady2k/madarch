@@ -185,7 +185,8 @@ void test("versioned developer workspace opens Tracker views after migration", {
     const graph = graphOperationsClient({
       invoke: (name, input) => server.invoke(name, graphRow.parse(input)),
     });
-    for (const type of ["task", "defect", "milestone", "product", "person", "glossary-term"]) {
+    const types = ["task", "defect", "milestone", "product", "person", "glossary-term", "feature", "goal"];
+    for (const type of types) {
       const detail = await graph.types({ type });
       assert.ok("type" in detail, `${type} is unavailable`);
     }
