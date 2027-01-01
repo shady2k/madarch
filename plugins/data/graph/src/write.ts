@@ -581,12 +581,12 @@ function writeFact(c: Exclude<Action, { action: "revoke" }>): J {
   delete clean.ownerCreated;
   return { id: c.id, fact: clean, validFrom: c.validFrom };
 }
-function topic(k: unknown, r: boolean, e: boolean) {
+function topic(k: string | undefined, r: boolean, e: boolean) {
   if (k === "node") return r ? "entity.deleted" : e ? "entity.updated" : "entity.created";
   if (k === "edge") return r ? "relation.deleted" : "relation.created";
   return r ? "graph.revoked" : "graph.supported";
 }
-function translationHint(kind: unknown, row: J, value: Rec, prior?: J) {
+function translationHint(kind: string | undefined, row: J, value: Rec, prior?: J) {
   if (kind !== "node") return {};
   const previous = obj(obj(prior?.fact).value);
   const changedTextFields = row.revokedAt
@@ -606,8 +606,9 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
   };
   return rows.map((row, i) => {
     const { id, revokedAt } = row;
-    const { kind, value } = obj(row.fact);
-    const v = obj(value);
+    const fact = obj(row.fact);
+    const kind = text(fact.kind) ? fact.kind : undefined;
+    const v = obj(fact.value);
     const entityType = [v.entityType, v.type].find(text);
     const entityId = [v.id, id].find(text) ?? id;
     const name = act === "move" ? "relation.updated" : topic(kind, !!revokedAt || act === "unlink", live.has(id));
@@ -622,9 +623,9 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
         : undefined;
     const payload = {
       id,
-      ownerApproval: obj(row.fact).ownerApproval,
-      coverageGap: obj(row.fact).coverageGap,
-      kind: [kind].find(text),
+      ownerApproval: fact.ownerApproval,
+      coverageGap: fact.coverageGap,
+      kind,
       entityType,
       version: v.version,
       revokedAt,
