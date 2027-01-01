@@ -1,8 +1,20 @@
+import { z } from "zod";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
 
 const byTestId = (id: string) => `document.querySelector('[data-testid="${id}"]')`;
+
+const createAdr = defineEntityTestOperation("adr.create", graphRow);
+const ensureDefaults = defineEntityTestOperation(
+  "data-query.ensure-defaults",
+  z.object({
+    queries: z.array(z.object({ id: z.string(), owner: z.string() })),
+  }),
+);
 
 async function click(page: CdpPage, id: string): Promise<void> {
   await page.waitFor(`Boolean(${byTestId(id)})`);
@@ -17,12 +29,10 @@ async function click(page: CdpPage, id: string): Promise<void> {
 
 async function waitForRecord(page: CdpPage, width: number): Promise<void> {
   const record = width === 390 ? byTestId("mobile-record-row") : 'document.querySelector("tbody")';
-  await page
-    .waitFor(`${record}?.textContent.includes("A readable architecture title")`)
-    .catch(async (error: unknown) => {
-      const state = await page.evalJs<string>("document.querySelector('main')?.innerText.slice(0, 500)");
-      throw new Error(`ADR list at ${String(width)} px: ${state}`, { cause: error });
-    });
+  await page.waitFor(`${record}?.textContent.includes("A readable architecture title")`).catch(async (error) => {
+    const state = await page.evalJs<string>("document.querySelector('main')?.innerText.slice(0, 500)");
+    throw new Error(`ADR list at ${String(width)} px: ${state}`, { cause: error });
+  });
 }
 
 async function checkList(page: CdpPage, width: number): Promise<void> {
@@ -63,7 +73,7 @@ async function checkList(page: CdpPage, width: number): Promise<void> {
 }
 
 async function seedAdrs(server: Awaited<ReturnType<typeof startMemoryWebServer>>): Promise<string> {
-  await server.invoke("workspace.create", {
+  await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
     name: "ADR list",
     template: "product-management",
     contentLanguage: "ru",
@@ -73,7 +83,7 @@ async function seedAdrs(server: Awaited<ReturnType<typeof startMemoryWebServer>>
     ["adr-0008", "A readable architecture title", "accepted"],
     ["adr-0009", "A second architecture title", "proposed"],
   ] as const) {
-    await server.invoke("adr.create", {
+    await browserWorkspaceCalls(server)(createAdr, {
       id,
       requestId: id,
       identifier: id.toUpperCase(),
@@ -83,8 +93,8 @@ async function seedAdrs(server: Awaited<ReturnType<typeof startMemoryWebServer>>
       decision: "Decision",
     });
   }
-  const defaults = await server.invoke("data-query.ensure-defaults", {});
-  const queries = defaults.queries as { id: string; owner: string }[];
+  const defaults = await browserWorkspaceCalls(server)(ensureDefaults, {});
+  const queries = defaults.queries;
   const query = queries.find(({ owner }) => owner === "adr");
   assert.ok(query);
   return query.id;
