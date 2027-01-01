@@ -11,8 +11,7 @@ export interface RelationRule {
   readonly relations: RelationRules;
 }
 export type EdgeIdFn = (rel: string, fromId: string, toId: string) => string | undefined | Promise<string | undefined>;
-export const checkId = (v: unknown): string => {
-  const s = string(v);
+export const checkId = (s: string): string => {
   if (!/^[a-z0-9][a-z0-9._:-]*$/.test(s)) throw new Error(`Invalid id: ${s}`);
   return s;
 };
@@ -109,7 +108,9 @@ async function relTarget(r: RelationRule, input: RecordData, active: boolean, ma
   const { fields, prov } = splitProvenance(input, "fields" in r ? (r as EntitySchema) : undefined);
   const relationType = string(fields["relationType"]);
   checkMutable(r, relationType);
-  const [fromId, toId, note] = [checkId(fields["fromId"]), checkId(fields["toId"]), parseNote(fields)];
+  const fromId = checkId(string(fields["fromId"]));
+  const toId = checkId(string(fields["toId"]));
+  const note = parseNote(fields);
   const order = parseOrder(fields, r.relations.ordered?.includes(relationType), active);
   const id = await idFor(r.relations, relationType, fromId, toId, makeId);
   const hash = id === `${relationType}:${fromId}:${toId}` ? await hashId(relationType, fromId, toId) : undefined;
