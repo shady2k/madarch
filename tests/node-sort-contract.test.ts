@@ -4,20 +4,31 @@ import {
   compareCodePoints,
   compareNodeSortTieBreaker,
   compareNodeSortValue,
+  foldNodeSortCase,
   toNodeSortString,
 } from "../packages/contracts/graph/src/index.ts";
 import { compareNodeSort } from "../plugins/data/graph/src/node-page.ts";
 
-void test("node sort contract normalizes values and orders digits before text", () => {
+void test("node sort contract normalizes values and folds case deterministically", () => {
   assert.equal(toNodeSortString("abc"), "abc");
   assert.equal(toNodeSortString(42), "42");
+  assert.equal(toNodeSortString(1.0), "1");
+  assert.equal(toNodeSortString(-0), "0");
+  assert.equal(toNodeSortString(1e-7), "0.0000001");
+  assert.equal(toNodeSortString(-1e-7), "-0.0000001");
+  assert.equal(toNodeSortString(1e21), "1000000000000000000000");
+  assert.equal(toNodeSortString(Number.NaN), "");
   assert.equal(toNodeSortString(true), "true");
   assert.equal(toNodeSortString(null), "");
   assert.equal(toNodeSortString(undefined), "");
   assert.equal(toNodeSortString({ a: 1 }), "");
   assert.equal(toNodeSortString([1, 2]), "");
+  assert.equal(foldNodeSortCase("АБВЁXYZ"), "абвёxyz");
+  assert.equal(compareNodeSortValue("А", "а"), 0);
+});
 
-  // Digit tokens precede text tokens
+void test("node sort contract orders digits before text with code-point comparison", () => {
+  assert.equal(compareNodeSortValue(1e-7, "1e-7"), -1);
   assert.equal(compareNodeSortValue("2", "A"), -1);
   assert.equal(compareNodeSortValue("A", "2"), 1);
   assert.equal(compareNodeSortValue("0", "a"), -1);

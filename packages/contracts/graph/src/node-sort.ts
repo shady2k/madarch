@@ -2,9 +2,16 @@
  * Deterministic natural sort contract shared by memory and PostgreSQL node paging.
  *
  * Rules:
- * - Normalize values: strings as-is; numbers/booleans via decimal/boolean string;
- *   null/undefined/objects/arrays become "".
- * - Fold case with lower() before tokenization.
+ * - Normalize values:
+ *   - strings as-is;
+ *   - finite numbers as canonical plain decimal strings without scientific notation or
+ *     trailing fractional zeros (`1e-7` -> `"0.0000001"`, `1e21` -> `"1000000000000000000000"`,
+ *     `1.0` -> `"1"`, `-0` -> `"0"`), matching PostgreSQL `trim_scale(numeric)::text`;
+ *   - booleans as `"true"` / `"false"`;
+ *   - null/undefined/objects/arrays/non-finite numbers as `""`.
+ * - Fold case deterministically using the explicit ASCII + Cyrillic map
+ *   (`NODE_SORT_CASE_FOLD_FROM` -> `NODE_SORT_CASE_FOLD_TO`) before tokenization,
+ *   never relying on database `LC_CTYPE` or JS locale rules.
  * - Tokenize using `([0-9]+)|([^0-9]+)` (ASCII digits vs non-digits).
  *   An empty normalized string yields no tokens and sorts first for ASC (NULLS FIRST)
  *   and last for DESC (NULLS LAST).
@@ -20,30 +27,60 @@
 export const NODE_SORT_TOKEN_PATTERN = "([0-9]+)|([^0-9]+)";
 export const NODE_SORT_DIGIT_KIND = 0;
 export const NODE_SORT_TEXT_KIND = 1;
+export const NODE_SORT_CASE_FOLD_FROM = "ABCDEFGHIJKLMNOPQRSTUVWXYZАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ";
+export const NODE_SORT_CASE_FOLD_TO = "abcdefghijklmnopqrstuvwxyzабвгдеёжзийклмнопрстуфхцчшщъыьэюя";
 
 const TOKEN_RE = new RegExp(NODE_SORT_TOKEN_PATTERN, "g");
+const CASE_FOLD_MAP = new Map<string, string>(
+  Array.from(NODE_SORT_CASE_FOLD_FROM, (ch, idx) => [ch, NODE_SORT_CASE_FOLD_TO[idx] ?? ch]),
+);
 
 type SortToken =
   | { readonly kind: typeof NODE_SORT_DIGIT_KIND; readonly numLen: number; readonly num: string }
   | { readonly kind: typeof NODE_SORT_TEXT_KIND; readonly text: string };
 
+function expandScientific(raw: string): string {
+  const expIdx = raw.search(/[eE]/);
+  if (expIdx === -1) return raw;
+  const sign = raw.startsWith("-") ? "-" : "";
+  const mantissa = raw.slice(sign.length, expIdx);
+  const exp = Number(raw.slice(expIdx + 1));
+  const [intPart = "", fracPart = ""] = mantissa.split(".");
+  const digits = intPart + fracPart;
+  const pos = intPart.length + exp;
+  if (pos <= 0) return `${sign}0.${"0".repeat(-pos)}${digits}`;
+  if (pos >= digits.length) return `${sign}${digits}${"0".repeat(pos - digits.length)}`;
+  return `${sign}${digits.slice(0, pos)}.${digits.slice(pos)}`;
+}
+
+function formatDecimalNumber(value: number): string {
+  if (!Number.isFinite(value)) return "";
+  if (value === 0) return "0";
+  return expandScientific(String(value));
+}
+
+export function foldNodeSortCase(text: string): string {
+  let out = "";
+  for (const ch of text) out += CASE_FOLD_MAP.get(ch) ?? ch;
+  return out;
+}
+
 export function toNodeSortString(value: unknown): string {
-  return typeof value === "string"
-    ? value
-    : typeof value === "number" || typeof value === "boolean"
-      ? String(value)
-      : "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number") return formatDecimalNumber(value);
+  if (typeof value === "boolean") return String(value);
+  return "";
+}
+
+function nextCodePoint(text: string, index: number): readonly [number, number] | undefined {
+  const cp = text.codePointAt(index);
+  return cp === undefined ? undefined : [cp, index + (cp > 0xffff ? 2 : 1)];
 }
 
 /**
  * Compares two strings by Unicode code-point order, which is identical to
  * UTF-8 byte order and PostgreSQL `COLLATE "C"` for all valid Unicode strings.
  */
-function nextCodePoint(text: string, index: number): readonly [number, number] | undefined {
-  const cp = text.codePointAt(index);
-  return cp === undefined ? undefined : [cp, index + (cp > 0xffff ? 2 : 1)];
-}
-
 export function compareCodePoints(a: string, b: string): number {
   let i = 0;
   let j = 0;
@@ -58,7 +95,7 @@ export function compareCodePoints(a: string, b: string): number {
 }
 
 function tokenize(value: unknown): SortToken[] {
-  const normalized = toNodeSortString(value).toLowerCase();
+  const normalized = foldNodeSortCase(toNodeSortString(value));
   if (!normalized) return [];
   const tokens: SortToken[] = [];
   TOKEN_RE.lastIndex = 0;

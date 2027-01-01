@@ -232,7 +232,7 @@ test("buildNodePageSql parameterizes fields, uses natural sort, strpos search, E
   assert.match(sql, /counted AS/);
   assert.match(sql, /LEFT JOIN paged p ON true/);
   assert.match(sql, /strpos\(lower\(/);
-  assert.match(sql, /regexp_matches\(lower\(/);
+  assert.match(sql, /regexp_matches\(translate\(/);
   assert.match(sql, /EXISTS \(/);
   assert.match(sql, /LIMIT \$\d+ OFFSET \$\d+/);
   // Field names and search strings must be bound params, never interpolated raw

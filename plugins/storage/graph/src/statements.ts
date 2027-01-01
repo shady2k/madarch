@@ -1,4 +1,6 @@
 import {
+  NODE_SORT_CASE_FOLD_FROM,
+  NODE_SORT_CASE_FOLD_TO,
   NODE_SORT_DIGIT_KIND,
   NODE_SORT_TEXT_KIND,
   NODE_SORT_TOKEN_PATTERN,
@@ -358,16 +360,22 @@ function compileRelation(
   )`;
 }
 
+const toSortStrExpr = (valExpr: string) =>
+  `CASE jsonb_typeof(${valExpr}) WHEN 'string' THEN ${valExpr} #>> '{}' WHEN 'number' THEN trim_scale((${valExpr} #>> '{}')::numeric)::text WHEN 'boolean' THEN ${valExpr} #>> '{}' ELSE '' END`;
+
 function compileOrderBy(params: Params, rowValExpr: string, sort?: NodeListSort): string {
   if (!sort) return 'id COLLATE "C" ASC';
   const fieldRef = params.add(sort.field);
-  const expr = toStrExpr(fieldExpr(rowValExpr, fieldRef));
+  const fromRef = params.add(NODE_SORT_CASE_FOLD_FROM);
+  const toRef = params.add(NODE_SORT_CASE_FOLD_TO);
+  const expr = toSortStrExpr(fieldExpr(rowValExpr, fieldRef));
+  const folded = `translate(${expr}, ${fromRef}, ${toRef})`;
   const naturalKey = `(SELECT array_agg(ROW(
     CASE WHEN _m[1] IS NOT NULL THEN ${String(NODE_SORT_DIGIT_KIND)} ELSE ${String(NODE_SORT_TEXT_KIND)} END,
     CASE WHEN _m[1] IS NOT NULL THEN length(ltrim(_m[1], '0')) ELSE 0 END,
     CASE WHEN _m[1] IS NOT NULL THEN ltrim(_m[1], '0') COLLATE "C" ELSE ''::text COLLATE "C" END,
     COALESCE(_m[2], '') COLLATE "C"
-  ) ORDER BY _ord) FROM regexp_matches(lower(${expr}), '${NODE_SORT_TOKEN_PATTERN}', 'g') WITH ORDINALITY AS _t(_m, _ord))`;
+  ) ORDER BY _ord) FROM regexp_matches(${folded}, '${NODE_SORT_TOKEN_PATTERN}', 'g') WITH ORDINALITY AS _t(_m, _ord))`;
   const dir = sort.direction === "desc" ? "DESC NULLS LAST" : "ASC NULLS FIRST";
   return `${naturalKey} ${dir}, id COLLATE "C" ASC`;
 }
