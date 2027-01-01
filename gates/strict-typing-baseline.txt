@@ -3,7 +3,6 @@ apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	06ab534c79d5d54a1
 apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 apps/madarch/src/client.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-apps/madarch/src/entities.ts	strict-typing/unknown	4883f339656cb4f424422bf5
 apps/madarch/src/entities.ts	strict-typing/unknown	c8d19034830d652e70c745fa
 apps/madarch/src/fill.ts	strict-typing/unknown	9e3bdd437919132b7e955444
 apps/madarch/src/fill.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
@@ -847,7 +846,6 @@ plugins/data/graph/src/evidence.ts	strict-typing/unknown	c1217bfc81ea9e0c8f9598f
 plugins/data/graph/src/evidence.ts	strict-typing/unknown	d2b912c079818d92c209fa56
 plugins/data/graph/src/evidence.ts	strict-typing/unknown	d48af5e147a6c9337e7473da
 plugins/data/graph/src/evidence.ts	strict-typing/unknown	e9315cee58a0f5f537f3d589
-plugins/data/graph/src/evidence.ts	strict-typing/unknown	fb9900e4893a77e8156cff80
 plugins/data/graph/src/grounding.ts	strict-typing/unknown	002dcaf9bec596b4a3356adc
 plugins/data/graph/src/grounding.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/data/graph/src/grounding.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
@@ -3938,8 +3936,6 @@ tests/grounding-step2a.test.ts	strict-typing/unknown	5b2d6c2125c01e4cdb98ab4e
 tests/grounding-step2a.test.ts	strict-typing/unknown	70268ded727b219837505789
 tests/grounding-step2a.test.ts	strict-typing/unknown	b120675b952d56646e87a509
 tests/grounding-step2a.test.ts	strict-typing/unknown	c2212d71df27515076a6fae1
-tests/grounding-step2a.test.ts	strict-typing/unknown	d97bb82435de1dcd5d8a59fa
-tests/grounding-step2a.test.ts	strict-typing/unknown	d97bb82435de1dcd5d8a59fa
 tests/grounding-step2b.test.ts	strict-typing/double-cast	19bddf6a5366bb0ac4ec351e
 tests/grounding-step2b.test.ts	strict-typing/double-cast	1dde5a7c357b03d0ff1a4666
 tests/grounding-step2b.test.ts	strict-typing/double-cast	4af5f56f7c3ae839fe08cd83

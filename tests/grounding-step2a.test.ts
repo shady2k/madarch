@@ -142,7 +142,7 @@ const policy: NodeWritePolicy = (node) => {
   if (t === "adr") {
     return {
       ...resolveGroundingPolicy(ADR_PUB, node),
-      registeredTarget: (k: unknown) => KNOWN_TYPES.has(String(k)),
+      registeredTarget: (kind) => KNOWN_TYPES.has(kind),
     };
   }
   const schema = SCHEMAS[t] as Parameters<typeof resolveGroundingPolicy>[0];
@@ -163,7 +163,7 @@ const policy: NodeWritePolicy = (node) => {
       : [];
   return {
     ...g,
-    registeredTarget: (k: unknown) => KNOWN_TYPES.has(String(k)),
+    registeredTarget: (kind) => KNOWN_TYPES.has(kind),
     requiredRelations: [...g.requiredRelations, ...parentRules],
   };
 };

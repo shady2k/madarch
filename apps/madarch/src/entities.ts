@@ -386,7 +386,7 @@ export function entityReferencePolicy(node: Readonly<Record<string, unknown>>) {
     requirementCoverage: isCodeSchema(schema),
     ...grounding,
     published,
-    registeredTarget: (kind: unknown) => [...registrations.keys()].some((id) => id === kind),
+    registeredTarget: (kind: string) => registrations.has(kind),
     requiredRelations: [...grounding.requiredRelations, ...(enforceParents && schema ? activeParents(schema) : [])],
   };
 }
