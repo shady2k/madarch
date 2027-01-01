@@ -1,3 +1,6 @@
+import { z } from "zod";
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { OPS } from "../plugins/page/settings/src/ai-agent-state.ts";
 import { expect, test } from "bun:test";
 import { discoverAcpProfiles } from "../plugins/ai/acp/src/discovery.ts";
 import { createAcpProvider } from "../plugins/ai/acp/src/index.ts";
@@ -11,16 +14,19 @@ import { createMemoryAiStorage } from "../plugins/storage/ai/src/memory.ts";
 import { aiSettingsOperations } from "../plugins/platform/ai/src/settings-operations.ts";
 import { createMockAcpSpawner } from "./ai-acp-fixture.ts";
 
-async function setupPlugin<T>(plugin: Plugin, match?: (name: string) => boolean): Promise<T> {
+async function setupPlugin<T extends object>(plugin: Plugin, match?: (name: string) => boolean): Promise<T> {
   let captured: T | undefined;
-  const ctx = {
+  const ctx: PluginContext = {
     signal: AbortSignal.timeout(2000),
-    provide: (token: { name: string }, value: T) => {
-      if (!match || match(token.name)) captured = value;
+    provide: (token, value) => {
+      if ((!match || match(token.name)) && value !== null && typeof value === "object") captured = value as T;
+      return () => {};
     },
     get: () => undefined,
-    effect: () => undefined,
-  } as unknown as PluginContext;
+    effect: () => () => {},
+    log: { log: () => {} },
+    withSpan: async (_name, work) => work(),
+  };
   await plugin.setup(ctx);
   if (captured === undefined) throw new Error(`Plugin did not provide expected service: ${plugin.manifest.id}`);
   return captured;
@@ -36,10 +42,16 @@ async function createSettingsHarness(
     createAcpProvider({ profiles, autoDiscover: false, spawn, resolveBinary }),
   );
   const ops = aiSettingsOperations(storeRef, new Map([["acp", providerRef]]), []).operations;
-  const call = (name: string, input: Record<string, unknown> = {}) => {
+  const call = (name: string, input: GraphRow = {}) => {
     const op = ops.find((o) => o.name === name);
     if (!op) throw new Error(`Missing op: ${name}`);
-    const ctx = { workspaceId: "ws-1", signal: AbortSignal.timeout(2000) } as unknown as OperationContext;
+    const ctx: OperationContext = {
+      workspaceId: "ws-1",
+      principal: { id: "settings-test" },
+      revision: "1",
+      opaque: null,
+      signal: AbortSignal.timeout(2000),
+    };
     return op.handler(input, ctx);
   };
   return { call };
@@ -115,7 +127,7 @@ test("discoverAcpProfiles merges env profiles and auto-discovered providers with
 test("ai.settings operations support preset CRUD and policy presetId with memory store", async () => {
   const mock = createMockAcpSpawner(() => Promise.reject(new Error("Unexpected prompt")));
   const { call } = await createSettingsHarness([{ id: "custom", command: "/usr/bin/mock" }], mock.spawn, (c) => c);
-  const created = (await call("ai.settings.presets.create", {
+  const created = (await call(OPS.presetsCreate, {
     name: "Быстрый черновик",
     profileId: "custom",
     model: "m1",
@@ -124,8 +136,8 @@ test("ai.settings operations support preset CRUD and policy presetId with memory
     maxTurns: 25,
   })) as { id: string; name: string };
   expect(created.name).toBe("Быстрый черновик");
-  expect((await call("ai.settings.presets.list")) as unknown[]).toHaveLength(1);
-  const updated = (await call("ai.settings.presets.update", {
+  expect(z.array(z.object({ id: z.string() })).parse(await call(OPS.presetsList))).toHaveLength(1);
+  const updated = (await call(OPS.presetsUpdate, {
     id: created.id,
     name: "Глубокий разбор",
     profileId: "custom",
@@ -135,7 +147,7 @@ test("ai.settings operations support preset CRUD and policy presetId with memory
     maxTurns: 100,
   })) as { id: string; name: string };
   expect(updated.name).toBe("Глубокий разбор");
-  await call("ai.settings.policy.update", {
+  await call(OPS.write, {
     profileId: "custom",
     presetId: created.id,
     model: "m2",
@@ -144,10 +156,10 @@ test("ai.settings operations support preset CRUD and policy presetId with memory
     timeoutMs: 900000,
     maxTurns: 100,
   });
-  const policy = (await call("ai.settings.policy.get")) as { presetId?: string; model?: string; enabled: boolean };
+  const policy = (await call(OPS.read)) as { presetId?: string; model?: string; enabled: boolean };
   expect(policy).toMatchObject({ presetId: created.id, model: "m2", enabled: true });
-  await call("ai.settings.presets.delete", { id: created.id });
-  expect((await call("ai.settings.presets.list")) as unknown[]).toHaveLength(0);
+  await call(OPS.presetsDelete, { id: created.id });
+  expect(z.array(z.object({ id: z.string() })).parse(await call(OPS.presetsList))).toHaveLength(0);
   expect(typeof createAiPlatform).toBe("function");
 });
 
@@ -180,18 +192,18 @@ test("policy.update rejects selecting a preset whose provider is not_installed w
     mock.spawn,
     (cmd) => (installed.has(cmd) ? cmd : undefined),
   );
-  const preset = (await call("ai.settings.presets.create", {
+  const preset = (await call(OPS.presetsCreate, {
     name: "Preset B",
     profileId: "b",
     timeoutMs: 300000,
     maxTurns: 10,
   })) as { id: string };
-  await call("ai.settings.policy.update", { profileId: "a", enabled: true, timeoutMs: 900000, maxTurns: 50 });
+  await call(OPS.write, { profileId: "a", enabled: true, timeoutMs: 900000, maxTurns: 50 });
   installed.delete("/usr/bin/mock-b");
-  const refreshed = (await call("ai.settings.profiles.refresh")) as Array<{ id: string; status: string }>;
+  const refreshed = (await call(OPS.refresh)) as Array<{ id: string; status: string }>;
   expect(refreshed.find((p) => p.id === "b")?.status).toBe("not_installed");
   const bad = () =>
-    call("ai.settings.policy.update", {
+    call(OPS.write, {
       profileId: "b",
       presetId: preset.id,
       enabled: true,
@@ -199,7 +211,7 @@ test("policy.update rejects selecting a preset whose provider is not_installed w
       maxTurns: 10,
     });
   expect(bad()).rejects.toThrow("ACP profile unavailable");
-  const policy = await call("ai.settings.policy.get");
+  const policy = await call(OPS.read);
   expect(policy).toMatchObject({ profileId: "a", timeoutMs: 900000, maxTurns: 50 });
   expect((policy as { presetId?: string }).presetId).toBeUndefined();
 });
@@ -219,18 +231,18 @@ test("policy.update rejects selecting a preset whose provider is unavailable wit
     spawn,
     (cmd) => cmd,
   );
-  const preset = (await call("ai.settings.presets.create", {
+  const preset = (await call(OPS.presetsCreate, {
     name: "Preset B",
     profileId: "b",
     timeoutMs: 300000,
     maxTurns: 10,
   })) as { id: string };
-  await call("ai.settings.policy.update", { profileId: "a", enabled: true, timeoutMs: 900000, maxTurns: 50 });
+  await call(OPS.write, { profileId: "a", enabled: true, timeoutMs: 900000, maxTurns: 50 });
   failB = true;
-  const refreshed = (await call("ai.settings.profiles.refresh")) as Array<{ id: string; status: string }>;
+  const refreshed = (await call(OPS.refresh)) as Array<{ id: string; status: string }>;
   expect(refreshed.find((p) => p.id === "b")?.status).toBe("unavailable");
   const bad = () =>
-    call("ai.settings.policy.update", {
+    call(OPS.write, {
       profileId: "b",
       presetId: preset.id,
       enabled: true,
@@ -238,7 +250,7 @@ test("policy.update rejects selecting a preset whose provider is unavailable wit
       maxTurns: 10,
     });
   expect(bad()).rejects.toThrow("ACP profile unavailable");
-  const policy = await call("ai.settings.policy.get");
+  const policy = await call(OPS.read);
   expect(policy).toMatchObject({ profileId: "a", timeoutMs: 900000, maxTurns: 50 });
   expect((policy as { presetId?: string }).presetId).toBeUndefined();
 });
