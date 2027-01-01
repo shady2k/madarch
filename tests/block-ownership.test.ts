@@ -10,6 +10,7 @@ import {
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityBlock, entityBlock } from "../plugins/entity/block/src/index.ts";
+import { parseInlineRefs } from "../plugins/entity/block/src/list-by-owner.ts";
 import { createEntityGlossaryTerm, entityGlossaryTerm } from "../plugins/entity/glossary-term/src/index.ts";
 import { createEntityRole, entityRole } from "../plugins/entity/role/src/index.ts";
 import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
@@ -330,6 +331,27 @@ async function seedFragmentReferences(
   expect((await link(first, term.value.entity.id, "about-term")).outcome).toBe("committed");
   expect((await link(second, role.value.entity.id, "about-role")).outcome).toBe("committed");
 }
+
+test("inline fragment references retain valid siblings and reject malformed entries", () => {
+  expect(
+    parseInlineRefs(
+      JSON.stringify([
+        { targetId: " b ", surface: " Beta ", occurrence: 0, extra: true },
+        null,
+        [],
+        { targetId: " ", surface: "Ignored" },
+        { targetId: "b", surface: "Ignored", occurrence: -1 },
+        { targetId: "b", surface: "Ignored", occurrence: Number.MAX_SAFE_INTEGER + 1 },
+        { targetId: "a", surface: "Alpha" },
+      ]),
+    ),
+  ).toEqual([
+    { targetId: "b", surface: "Beta", occurrence: 0 },
+    { targetId: "a", surface: "Alpha" },
+  ]);
+  expect(parseInlineRefs("{")).toEqual([]);
+  expect(parseInlineRefs('"not an array"')).toEqual([]);
+});
 
 test("fragment references are scoped to the owner and filtered on every read", async () => {
   const { kernel, call, revoke } = await startFixture();

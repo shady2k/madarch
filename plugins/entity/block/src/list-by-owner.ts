@@ -54,27 +54,33 @@ async function readNodesByIds(backend: Graph, scope: Scope, ids: readonly string
 
 type InlineRefEntry = { readonly targetId: string; readonly surface: string; readonly occurrence?: number };
 
-const isValidOcc = (occ: unknown): boolean =>
-  occ === undefined || (typeof occ === "number" && Number.isSafeInteger(occ) && occ >= 0);
-
-const nonBlankText = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
-
-function toInlineRef(item: unknown): InlineRefEntry | undefined {
-  if (typeof item !== "object" || item === null) return undefined;
-  const row = item as Record<string, unknown>;
-  const [targetId, surface, occ] = [nonBlankText(row["targetId"]), nonBlankText(row["surface"]), row["occurrence"]];
-  if (!targetId || !surface || !isValidOcc(occ)) return undefined;
-  return { targetId, surface, ...(typeof occ === "number" ? { occurrence: occ } : {}) };
+function inlineRefStrings(item: object) {
+  const id = "targetId" in item ? item.targetId : undefined;
+  const text = "surface" in item ? item.surface : undefined;
+  return { targetId: typeof id === "string" ? id.trim() : "", surface: typeof text === "string" ? text.trim() : "" };
 }
 
-function parseInlineRefs(raw: unknown): InlineRefEntry[] {
-  if (typeof raw !== "string" || !raw.trim()) return [];
+function toInlineRef(item: object): InlineRefEntry | undefined {
+  const { targetId, surface } = inlineRefStrings(item);
+  if (!targetId || !surface) return undefined;
+  const occurrence = "occurrence" in item ? item.occurrence : undefined;
+  if (occurrence === undefined) return { targetId, surface };
+  if (typeof occurrence === "number" && Number.isSafeInteger(occurrence) && occurrence >= 0) {
+    return { targetId, surface, occurrence };
+  }
+  return undefined;
+}
+
+export function parseInlineRefs(raw: string): InlineRefEntry[] {
+  if (!raw.trim()) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.flatMap((item: unknown) => {
-      const ref = toInlineRef(item);
-      return ref ? [ref] : [];
-    }) : [];
+    return Array.isArray(parsed)
+      ? parsed.flatMap((item: unknown) => {
+          const ref = item && typeof item === "object" && !Array.isArray(item) ? toInlineRef(item) : undefined;
+          return ref ? [ref] : [];
+        })
+      : [];
   } catch {
     return [];
   }
@@ -219,7 +225,8 @@ async function fetchAuthorizedStatements(
       const aboutIds = statementEdges(outgoing, "about").flatMap((edge) =>
         typeof edge["toId"] === "string" ? [edge["toId"]] : [],
       );
-      const inlineRefs = entity ? parseInlineRefs(entity["fragmentRefs"]) : [];
+      const rawRefs = entity?.["fragmentRefs"];
+      const inlineRefs = typeof rawRefs === "string" ? parseInlineRefs(rawRefs) : [];
       return [id, entity, { grounds: statementEdges(outgoing, "grounded-in"), aboutIds, inlineRefs }] as const;
     }),
   );
