@@ -194,6 +194,23 @@ test("non-string evidence IDs are rejected without a graph lookup", async () => 
   assert.deepEqual(keys, ["node:missing"]);
 });
 
+test("deferred statements require a string ID matching the stored row key", async () => {
+  const statement = { entityType: "statement", authorKind: "agent", acceptance: "proposed" };
+  const rows = [
+    nodeRow("valid", statement),
+    nodeRow("42", { ...statement, id: 42 }),
+    nodeRow("mismatched", { ...statement, id: "other" }),
+  ];
+  const gaps = await validateEvidence(memTx([]), makeScope(agentAudit), rows, true);
+  assert.deepEqual(
+    gaps.map(({ code, entityId }) => [code, entityId]),
+    [
+      ["unverified_evidence", "node:42"],
+      ["unverified_evidence", "node:mismatched"],
+    ],
+  );
+});
+
 test("user-journey declares exact primaryActor targeting role and persona", () => {
   assert.ok(userJourneySchema.relations.exact.some((e) => e.relation === "primaryActor" && e.to === "role"));
   assert.ok(userJourneySchema.relations.exact.some((e) => e.relation === "primaryActor" && e.to === "persona"));
