@@ -41,8 +41,8 @@ const intentOf = (row: RecordData) =>
       .map(([key, value]) => [key, key === "evidence" || key === "ownerEvidence" ? evidenceIntent(value) : value]),
   );
 type Progress = NonNullable<Parameters<Graph["apply"]>[5]>["progress"];
-function progressOf(raw: unknown): Progress {
-  const { runId, producerId, processed, total } = record(raw);
+function progressOf(input: RecordData): Progress {
+  const { runId, producerId, processed, total } = record(input["progress"]);
   if (
     typeof processed !== "number" ||
     typeof total !== "number" ||
@@ -54,8 +54,14 @@ function progressOf(raw: unknown): Progress {
     throw new Error("Invalid batch progress");
   return { runId: string(runId), producerId: string(producerId), processed, total };
 }
-export type Prepared = { changes: readonly Change[]; item: { id: string; changed: boolean }; value: unknown };
-export function remember(snap: Snapshot, p: Prepared): Prepared {
+interface BatchPlanEntry {
+  readonly changes: readonly Change[];
+  readonly item: { readonly id: string; readonly changed: boolean };
+}
+export interface Prepared<T> extends BatchPlanEntry {
+  readonly value: T;
+}
+export function remember<T extends BatchPlanEntry>(snap: Snapshot, p: T): T {
   for (const change of p.changes) fold(snap, change);
   return p;
 }
@@ -64,9 +70,9 @@ export function commitBatch(
   a: Access,
   i: RecordData,
   ids: readonly string[],
-  plan: (s: Snapshot) => Prepared[],
+  plan: (s: Snapshot) => readonly BatchPlanEntry[],
 ) {
-  const progress = progressOf(i["progress"]);
+  const progress = progressOf(i);
   const items = batchEntries(i);
   if (progress.processed < items.length) throw new Error("Invalid batch progress");
   return safeApply(g, a.scope, string(i["requestId"]), [], a.signal, undefined, {

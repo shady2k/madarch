@@ -166,7 +166,7 @@ function prepare(
   sn: Snapshot,
   t: Target,
   ctx: { now: string; actor: string; active: boolean },
-): Prepared {
+): Prepared<{ relation: Edge; unchanged: boolean }> {
   const { now, actor, active } = ctx;
   validateLink(r, sn, t.link, active);
   const { id, prev } = resolvePrev(sn, t);
