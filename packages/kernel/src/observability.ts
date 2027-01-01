@@ -1,7 +1,7 @@
 import type { Disposable, Logger } from "@madarch/plugin-api";
 
 export type KernelValue = object | string | number | boolean | bigint | symbol | null | undefined;
-type Fields = Readonly<Record<string, unknown>>;
+type Fields = Readonly<Record<string, KernelValue>>;
 type RecordEntry = { message: string; fields: Fields };
 type LogListener = (entry: RecordEntry) => void | Promise<void>;
 
@@ -78,7 +78,7 @@ export function observability() {
     increment("observability.journal_dropped");
   };
   const emit = (message: string, fields: Fields = {}): void => {
-    const entry: RecordEntry = { message, fields: redact(fields as KernelValue) as Fields };
+    const entry: RecordEntry = { message, fields: redact(fields) as Fields };
     appendRecord(journal, entry, onDrop);
     for (const [listener, active] of [...listeners])
       if (listeners.has(listener) && active()) deliver(listener, snapshot(entry), onFailure);
@@ -88,7 +88,7 @@ export function observability() {
     records: () => journal.map(snapshot),
     logger: (traceId: string, spanId: string): Logger => ({
       log(message, fields = {}) {
-        emit(message, { ...fields, traceId, spanId });
+        emit(message, { ...(fields as Fields), traceId, spanId });
       },
     }),
     logs: { subscribe: (listener: LogListener) => subscribe(listeners, listener, () => true) },

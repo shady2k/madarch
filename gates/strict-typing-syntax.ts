@@ -132,11 +132,72 @@ function nextStatement(statement: ts.Node): ts.Statement | undefined {
   return statements[statements.indexOf(statement) + 1];
 }
 
+const VALIDATOR_OR_TRANSPORT =
+  /^(?:invoke|parse|validate|safeParse|readEntityList|safeArgsFor|(?:parse|validate)[A-Z]\w*)$/;
+
+function isDirectParameterType(node: ts.TypeNode): ts.ParameterDeclaration | undefined {
+  let current: ts.Node = node;
+  while (ts.isParenthesizedTypeNode(current.parent)) current = current.parent;
+  return ts.isParameter(current.parent) && current.parent.type === current ? current.parent : undefined;
+}
+
+function isPromiseRejectHandler(call: ts.CallExpression, fn: ts.Expression): boolean {
+  if (!ts.isPropertyAccessExpression(call.expression)) return false;
+  const method = call.expression.name.text;
+  return (method === "catch" && call.arguments[0] === fn) || (method === "then" && call.arguments[1] === fn);
+}
+
+function isCatchErrorParameter(param: ts.ParameterDeclaration): boolean {
+  const fn = param.parent;
+  const isCallback = ts.isArrowFunction(fn) || ts.isFunctionExpression(fn);
+  if (!isCallback || fn.parameters[0] !== param) return false;
+  return ts.isCallExpression(fn.parent) && isPromiseRejectHandler(fn.parent, fn);
+}
+
+function isCatchVariable(node: ts.TypeNode): boolean {
+  let current: ts.Node = node;
+  while (ts.isParenthesizedTypeNode(current.parent)) current = current.parent;
+  return ts.isVariableDeclaration(current.parent) && ts.isCatchClause(current.parent.parent);
+}
+
+function declarationName(node: ts.Node): string | undefined {
+  if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) || ts.isMethodSignature(node)) {
+    return node.name && ts.isIdentifier(node.name) ? node.name.text : undefined;
+  }
+  return undefined;
+}
+
+function ownerName(owner: ts.Node): string | undefined {
+  if (ts.isTypeAliasDeclaration(owner)) return owner.name.text;
+  const isNamedOwner =
+    ts.isVariableDeclaration(owner) || ts.isPropertySignature(owner) || ts.isPropertyAssignment(owner);
+  return isNamedOwner && ts.isIdentifier(owner.name) ? owner.name.text : undefined;
+}
+
+function isSignatureWithPredicate(fn: ts.Node): boolean {
+  return (
+    (ts.isFunctionLike(fn) || ts.isFunctionTypeNode(fn) || ts.isMethodSignature(fn)) &&
+    Boolean(fn.type && ts.isTypePredicateNode(fn.type))
+  );
+}
+
+function isValidatorOrTransportParam(param: ts.ParameterDeclaration): boolean {
+  const fn = param.parent;
+  const name = declarationName(fn) ?? ownerName(fn.parent);
+  return isSignatureWithPredicate(fn) || (name !== undefined && VALIDATOR_OR_TRANSPORT.test(name));
+}
+
+function isAllowedUnknownBoundary(node: ts.TypeNode): boolean {
+  if (isCatchVariable(node)) return true;
+  const param = isDirectParameterType(node);
+  return param !== undefined && (isCatchErrorParameter(param) || isValidatorOrTransportParam(param));
+}
+
 export function strictTypingRule(node: ts.Node, checker: ts.TypeChecker): StrictTypingRule | undefined {
   if (node.kind === ts.SyntaxKind.AnyKeyword) return "strict-typing/any";
   if (node.kind !== ts.SyntaxKind.UnknownKeyword) return undefined;
   const type = node as ts.KeywordTypeNode;
   if (isDoubleCast(type)) return "strict-typing/double-cast";
-  if (!isValidatedInput(type, checker)) return "strict-typing/unknown";
-  return undefined;
+  if (isAllowedUnknownBoundary(type) || isValidatedInput(type, checker)) return undefined;
+  return "strict-typing/unknown";
 }

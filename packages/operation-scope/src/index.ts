@@ -3,7 +3,7 @@ import type * as O from "@madarch/contract-operations";
 import type { Actor, Via } from "@madarch/contract-audit";
 import type { OperationReceipt, ReceiptResponse } from "@madarch/contract-operation-receipt";
 type CR = Readonly<{ actions: readonly string[]; types: readonly string[] }>;
-type ClientGrant = Readonly<Record<string, unknown>>;
+type ClientGrant = Readonly<Record<string, ScopeValue>>;
 type Op = { scope: O.OperationScope; descriptor: O.OperationDescriptor };
 type RA = O.RuleAuthority;
 const NF = "Operation not found",
@@ -126,13 +126,8 @@ export const clientOperation = ({ scope, descriptor }: Op, r?: CR): boolean => {
 };
 const grants = (g: ClientGrant | null | undefined) => {
   if (!g || typeof g.live !== "function" || !(g.live as () => boolean)()) throw new Error(NF);
-  const [a, t] = [strs(g.actions as ScopeValue, 1), strs(g.types as ScopeValue, 1, true)];
-  if (
-    !a ||
-    !t ||
-    ![g.principalId, g.grantId, g.revision].every((v) => ne(v as ScopeValue)) ||
-    typeof g.workspaceId !== "string"
-  )
+  const [a, t] = [strs(g.actions, 1), strs(g.types, 1, true)];
+  if (!a || !t || ![g.principalId, g.grantId, g.revision].every(ne) || typeof g.workspaceId !== "string")
     throw new Error(NF);
   return { g, actions: a, types: t };
 };

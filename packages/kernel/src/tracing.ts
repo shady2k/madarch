@@ -93,10 +93,10 @@ function wrapObject<T extends object>(target: T, boundary: Boundary, path: strin
 }
 function wrapValue<T>(boundary: Boundary, value: T, path = ""): T {
   if (typeof value === "function") {
-    const fn = value as (...args: unknown[]) => unknown;
-    return new Proxy(fn, {
-      apply: (t, thisArg: unknown, args: unknown[]) => invoke(boundary, path, args, () => t.apply(thisArg, args)),
-    }) as unknown as T;
+    return new Proxy(value as object, {
+      apply: (t, thisArg: KernelValue, args: KernelValue[]) =>
+        invoke(boundary, path, args, () => Reflect.apply(t as (...a: KernelValue[]) => KernelValue, thisArg, args)),
+    }) as T;
   }
   return isWrappableObject(value as KernelValue) ? (wrapObject(value as object, boundary, path) as T) : value;
 }
@@ -144,7 +144,7 @@ function executeSpan<T>(env: SpanEnv, name: string, fn: () => T, meta: Fields): 
         finish("error", error);
         throw error;
       },
-    ) as unknown as T;
+    ) as T;
   } catch (error) {
     finish("error", error as KernelValue);
     throw error;

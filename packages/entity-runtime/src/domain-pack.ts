@@ -238,7 +238,8 @@ const rawSchemaStructure = z.object({
   locales: z.unknown().optional(),
 });
 
-function validateSchemaStructure(raw: object, id: string): void {
+type PackEntitySchema = EntitySchema & { readonly deletable?: true; readonly batching?: false };
+function validateSchemaStructure(raw: object, id: string): asserts raw is PackEntitySchema {
   validateSchemaIdentity(rawSchemaIdentity.parse(raw), id);
   validateSchemaOptions(rawSchemaOptions.parse(raw), id);
   const shape = rawSchemaStructure.parse(raw);
@@ -272,10 +273,7 @@ function parseEntityEntry(raw: Parameters<typeof packObject.safeParse>[0], index
   const schemaRaw = fields.schema as PackValue;
   if (!isObj(schemaRaw)) throw new Error(`Invalid domain pack entity "${id}": missing schema object`);
   validateSchemaStructure(schemaRaw, id);
-  const schema = structuredClone(schemaRaw) as unknown as EntitySchema & {
-    readonly deletable?: true;
-    readonly batching?: false;
-  };
+  const schema = structuredClone(schemaRaw);
   validateSchema(schema);
   validatePackEntityLabels(schema);
   return {
