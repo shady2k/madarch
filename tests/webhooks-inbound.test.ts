@@ -1,3 +1,4 @@
+import { type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { expect, test } from "bun:test";
 import { createInboundWebhookHandler } from "../plugins/interface/webhooks/src/inbound.ts";
 import {
@@ -25,7 +26,7 @@ interface SignOverrides {
   extraHeaders?: Record<string, string>;
 }
 
-function signedRequest(bodyObj: Record<string, unknown> | string, ov: SignOverrides = {}): InboundWebhookRequest {
+function signedRequest(bodyObj: GraphRow | string, ov: SignOverrides = {}): InboundWebhookRequest {
   const rawBody = typeof bodyObj === "string" ? bodyObj : JSON.stringify(bodyObj);
   const [ts, deliveryId, eventType, routeKey] = [
     ov.timestampSec ?? NOW_SEC,

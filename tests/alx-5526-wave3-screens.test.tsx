@@ -1,3 +1,4 @@
+import { staticCollection } from "../packages/contracts/ui/src/index.ts";
 import "./dom.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,7 +14,8 @@ import AutomationWorkspace from "../plugins/ui/automation-workspace/src/browser.
 import { TitleActions, type ObjectEditActions } from "../plugins/page/object/src/edit-actions.tsx";
 import { h, renderUI } from "./alx-5526-wave3-harness.tsx";
 
-const collection = { data: { total: 2 }, fields: [] } as unknown as UiCollectionViewProps;
+const empty = staticCollection({ entityKind: "task", id: "fixture" }, [], [], "title");
+const collection: UiCollectionViewProps = { ...empty, data: { ...empty.data, total: 2 } };
 
 void test("work view and work collection compose header, stages and collection", () => {
   const work = renderUI(WorkView, {
@@ -140,21 +142,59 @@ void test("stage item and stage list render states and filtering controls", () =
   assert.equal(renderUI(StageList, { label: "Stages", items: [] }).html, "");
 });
 
-void test("object edit dialog body renders through ui.detail-inspector", () => {
-  const actions = {
-    loaded: {
-      translation: { targetLang: "en", translatableFields: [], rawEntries: {} },
-      rawEntity: {},
-      binding: { listOperation: "task.list" },
+const actions: ObjectEditActions = {
+  loaded: {
+    translation: {
+      status: "none",
+      contentLanguage: "en",
+      targetLang: "en",
+      overlayRevision: 0,
+      translatableFields: [],
+      rawEntries: {},
+      freshFields: [],
+      staleFields: [],
     },
-    canEdit: true,
-    canEditObject: false,
-    canWriteTranslation: false,
-    editing: true,
-    onToggleEdit: () => undefined,
-    onCloseEdit: () => undefined,
-    onChanged: () => undefined,
-  } as unknown as ObjectEditActions;
+    model: {
+      ref: { entityKind: "task", id: "fixture" },
+      owner: "task",
+      revision: 1,
+      title: "Task",
+      schema: {
+        entityType: "task",
+        kind: "task",
+        titleField: "title",
+        fieldRules: {},
+        bodyFields: [],
+        acceptsBlocks: false,
+      },
+      properties: {},
+      body: [],
+      relations: [],
+    },
+    prefix: "task",
+    rawSchema: {},
+    outgoing: [],
+    incoming: [],
+    rawEntity: {},
+    binding: {
+      owner: "task",
+      entityKind: "task",
+      listOperation: "task.list",
+      detail: { operation: "task.get", idField: "id", inputField: "id" },
+      collection: { space: "Work", label: "Tasks", columns: ["title"] },
+      canUpdate: false,
+    },
+  },
+  canEdit: true,
+  canEditObject: false,
+  canWriteTranslation: false,
+  editing: true,
+  onToggleEdit: () => undefined,
+  onCloseEdit: () => undefined,
+  onChanged: () => undefined,
+};
+
+void test("object edit dialog body renders through ui.detail-inspector", () => {
   const Probe = ({ context, props }: UiReactComponentProps<{ actions: ObjectEditActions }>) =>
     h(TitleActions, { context, actions: props?.actions ?? actions });
   const view = renderUI(
