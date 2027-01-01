@@ -1,3 +1,10 @@
+import { z } from "zod";
+import {
+  defineEntityTestOperation,
+  entityTestOperations,
+  type EntityCall,
+  entityCalls,
+} from "../test-support/entity-test-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { authoringGuideBytes, MAX_AUTHORING_GUIDE_BYTES } from "../packages/contracts/operations/src/index.ts";
@@ -7,10 +14,26 @@ import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/ent
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { createEntityUserJourney, entityUserJourney } from "../plugins/entity/user-journey/src/index.ts";
 import { schema } from "../plugins/entity/user-journey/src/schema.ts";
-import { resolveScope, withOperations } from "./wiki-data-operations.ts";
+import { resolveScope, withOperationsApi } from "./wiki-data-operations.ts";
 
-type Created = { value: { entity: { id: string } } };
-type Journey = { outgoing: { relationType: string; toId: string; order?: number; note?: string; label?: string }[] };
+const systemCreate = entityTestOperations("software-system").create;
+const roleCreate = entityTestOperations("role").create;
+const useCaseCreate = entityTestOperations("use-case").create;
+const journey = entityTestOperations("user-journey");
+const journeyGet = defineEntityTestOperation(
+  "user-journey.get",
+  z.object({
+    outgoing: z.array(
+      z.object({
+        relationType: z.string(),
+        toId: z.string(),
+        order: z.number().optional(),
+        note: z.string().optional(),
+        label: z.string().optional(),
+      }),
+    ),
+  }),
+);
 
 void test("user journey publishes field guidance in both locales within the byte limit", () => {
   const { authoringGuide } = validateSchema(schema);
@@ -21,24 +44,22 @@ void test("user journey publishes field guidance in both locales within the byte
   assert.ok(authoringGuideBytes(authoringGuide) <= MAX_AUTHORING_GUIDE_BYTES);
 });
 
-type Invoke = <T = unknown>(name: string, input: unknown) => Promise<T>;
-
-async function setupJourney(invoke: Invoke) {
+async function setupJourney(call: EntityCall) {
   const {
     value: { entity: system },
-  } = await invoke<Created>("software-system.create", {
+  } = await call(systemCreate, {
     requestId: "system",
     name: "Source manager",
   });
   const {
     value: { entity: actor },
-  } = await invoke<Created>("role.create", {
+  } = await call(roleCreate, {
     requestId: "actor",
     name: "Analyst",
     requiredRelations: { partOf: [system.id] },
   });
   const createCase = async (identifier: string, name: string) => {
-    const result = await invoke<Created>("use-case.create", {
+    const result = await call(useCaseCreate, {
       ownerId: system.id,
       requestId: identifier,
       identifier,
@@ -53,8 +74,8 @@ async function setupJourney(invoke: Invoke) {
   return { actor, connect, populate };
 }
 
-async function assertJourney(invoke: Invoke, routeId: string, actorId: string, connect: string, populate: string) {
-  const result = await invoke<Journey>("user-journey.get", { id: routeId });
+async function assertJourney(call: EntityCall, routeId: string, actorId: string, connect: string, populate: string) {
+  const result = await call(journeyGet, { id: routeId });
   assert.equal(result.outgoing.find((edge) => edge.relationType === "primaryActor")?.toId, actorId);
   const cases = result.outgoing.filter((edge) => edge.relationType === "journey-use-case");
   assert.deepEqual(
@@ -67,26 +88,27 @@ async function assertJourney(invoke: Invoke, routeId: string, actorId: string, c
 }
 
 void test("routes link a primary actor and return existing use cases in route order with branch notes", async () => {
-  await withOperations(
+  await withOperationsApi(
     [
       ["software-system", entitySoftwareSystem, createEntitySoftwareSystem({ resolveScope })],
       ["role", entityRole, createEntityRole({ resolveScope })],
       ["use-case", entityUseCase, createEntityUseCase({ resolveScope })],
       ["user-journey", entityUserJourney, createEntityUserJourney({ resolveScope })],
     ],
-    async (invoke) => {
-      const { actor, connect, populate } = await setupJourney(invoke);
+    async (api) => {
+      const call = entityCalls(api);
+      const { actor, connect, populate } = await setupJourney(call);
       const fields = { identifier: "UJ-001", name: "Onboard a source", outcome: "The source has a populated graph" };
-      await assert.rejects(invoke("user-journey.create", { requestId: "no-actor", ...fields }));
+      await assert.rejects(call(journey.create, { requestId: "no-actor", ...fields }));
       const {
         value: { entity: route },
-      } = await invoke<Created>("user-journey.create", {
+      } = await call(journey.create, {
         requestId: "journey",
         ...fields,
         requiredRelations: { primaryActor: [actor.id] },
       });
       const link = (requestId: string, toId: string, extra = {}) =>
-        invoke("user-journey.relation.link", {
+        call(journey.link, {
           requestId,
           relationType: "journey-use-case",
           fromId: route.id,
@@ -97,7 +119,7 @@ void test("routes link a primary actor and return existing use cases in route or
       await assert.rejects(link("missing-order", connect));
       await link("populate", populate, { order: 20, note: "If the source is reachable" });
       await link("connect", connect, { order: 10 });
-      await assertJourney(invoke, route.id, actor.id, connect, populate);
+      await assertJourney(call, route.id, actor.id, connect, populate);
     },
   );
 });

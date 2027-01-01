@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
@@ -5,43 +6,50 @@ import path from "node:path";
 const TEXT_FORMATS = new Set(["markdown", "text", "plain"]);
 const ENTITY_ROOT = path.resolve(import.meta.dir, "..", "plugins", "entity");
 
-interface BodyFieldDecl {
-  readonly field: string;
-  readonly format: string;
-}
+const bodyFieldDecl = z.object({ field: z.string(), format: z.string() });
+const entitySchema = z
+  .object({
+    prefix: z.string().optional(),
+    kind: z.string().optional(),
+    fields: z
+      .union([
+        z.record(z.string(), z.object({ type: z.string().optional() })),
+        z.array(z.string()).transform((): Record<string, { type?: string }> => ({})),
+      ])
+      .optional(),
+    presentation: z.object({ bodyFields: bodyFieldDecl.array().readonly().optional() }).optional(),
+    grounding: z
+      .object({
+        blocks: z
+          .array(z.object({ field: z.string(), kind: z.string() }))
+          .readonly()
+          .optional(),
+      })
+      .optional(),
+  })
+  .refine(
+    (schema) =>
+      Boolean(schema.prefix || schema.kind) && Boolean(schema.fields || schema.presentation || schema.grounding),
+  );
+type BodyFieldDecl = z.infer<typeof bodyFieldDecl>;
+type LoadedEntitySchema = z.infer<typeof entitySchema>;
 
-interface GroundingBlockDecl {
-  readonly field: string;
-  readonly kind: string;
-}
-
-interface LoadedEntitySchema {
-  readonly fields?: Record<string, { readonly type?: string }>;
-  readonly presentation?: { readonly bodyFields?: readonly BodyFieldDecl[] };
-  readonly grounding?: { readonly blocks?: readonly GroundingBlockDecl[] };
-}
-
-const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
-const hasSchemaShape = (rec: Record<string, unknown>): boolean =>
-  isRecord(rec.presentation) || isRecord(rec.fields) || isRecord(rec.grounding);
-
-function isSchemaObject(value: unknown): value is LoadedEntitySchema {
-  if (!isRecord(value)) return false;
-  return (typeof value.prefix === "string" || typeof value.kind === "string") && hasSchemaShape(value);
-}
-
-function pickExportedSchemas(mod: Record<string, unknown>): readonly LoadedEntitySchema[] {
-  const out: LoadedEntitySchema[] = [];
+const moduleSchemas = z.looseObject({}).transform((mod) => {
+  const schemas: LoadedEntitySchema[] = [];
   const seen = new Set<object>();
-  for (const val of Object.values(mod)) {
-    if (!isSchemaObject(val) || seen.has(val)) continue;
-    seen.add(val);
-    out.push(val);
+  for (const value of Object.values(mod)) {
+    if (!value || typeof value !== "object" || seen.has(value)) continue;
+    const parsed = entitySchema.safeParse(value);
+    if (!parsed.success) continue;
+    seen.add(value);
+    schemas.push(parsed.data);
   }
-  return out;
-}
+  return schemas;
+});
 
-async function loadEntitySchemas(): Promise<readonly { readonly entity: string; readonly schema: LoadedEntitySchema }[]> {
+async function loadEntitySchemas(): Promise<
+  readonly { readonly entity: string; readonly schema: LoadedEntitySchema }[]
+> {
   const dirs = fs
     .readdirSync(ENTITY_ROOT)
     .filter((name) => fs.statSync(path.join(ENTITY_ROOT, name)).isDirectory())
@@ -56,8 +64,7 @@ async function loadEntitySchemas(): Promise<readonly { readonly entity: string; 
       .map((file) => path.join(srcDir, file))
       .find((candidate) => fs.existsSync(candidate));
     if (!schemaPath) continue;
-    const mod = (await import(schemaPath)) as Record<string, unknown>;
-    const schemas = pickExportedSchemas(mod);
+    const schemas = moduleSchemas.parse(await import(schemaPath));
     if (!schemas.length) {
       unrecognized.push(`${entity} (${path.basename(schemaPath)})`);
       continue;
@@ -72,7 +79,7 @@ async function loadEntitySchemas(): Promise<readonly { readonly entity: string; 
 function groundingKindMap(schema: LoadedEntitySchema): Map<string, string> {
   const blocks = new Map<string, string>();
   for (const block of schema.grounding?.blocks ?? []) {
-    if (typeof block.field === "string" && typeof block.kind === "string") blocks.set(block.field, block.kind);
+    blocks.set(block.field, block.kind);
   }
   return blocks;
 }
@@ -95,9 +102,10 @@ function checkBodyField(
   }
 }
 
-function validateSchemas(
-  entries: readonly { readonly entity: string; readonly schema: LoadedEntitySchema }[],
-): { readonly missing: readonly string[]; readonly wrongKind: readonly string[] } {
+function validateSchemas(entries: readonly { readonly entity: string; readonly schema: LoadedEntitySchema }[]): {
+  readonly missing: readonly string[];
+  readonly wrongKind: readonly string[];
+} {
   const out = { missing: [] as string[], wrongKind: [] as string[] };
   for (const { entity, schema } of entries) {
     const blocks = groundingKindMap(schema);
@@ -130,8 +138,7 @@ test("gate catches spread and reversed-key bodyFields without grounding", () => 
 });
 
 test("adr declares grounding.blocks for context, decision, consequences, body", async () => {
-  const mod = (await import(path.join(ENTITY_ROOT, "adr", "src", "spec.ts"))) as Record<string, unknown>;
-  const adr = pickExportedSchemas(mod)[0];
+  const [adr] = moduleSchemas.parse(await import(path.join(ENTITY_ROOT, "adr", "src", "spec.ts")));
   expect(adr).toBeDefined();
   const blocks = new Map((adr?.grounding?.blocks ?? []).map((b) => [b.field, b.kind]));
   for (const field of ["context", "decision", "consequences", "body"]) {
