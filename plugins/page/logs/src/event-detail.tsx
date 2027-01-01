@@ -604,7 +604,7 @@ function domainChangeRows(
   const entityType = item.tag ?? event.entityType;
   if (entityType) rows.push({ id: "entity-type", label: t("change-entity-type"), value: entityType });
   const action = item.badge.label || item.result;
-  if (action) rows.push({ id: "action", label: t("change-action"), value: action });
+  if (action && !item.domain) rows.push({ id: "action", label: t("change-action"), value: action });
   const changed = changedFieldsRow(context, changedFieldsOf(payload), event.entityType);
   if (changed) rows.push(changed);
   if (payload)
@@ -1299,7 +1299,7 @@ function EventCardHeader({
       title={eventHeading(item)}
       {...description}
       badgePosition="above"
-      badge={<EventHeaderBadges context={context} item={item} operationId={operationId} />}
+      {...(!item.domain && { badge: <EventHeaderBadges context={context} item={item} operationId={operationId} /> })}
       metadata={
         <>
           <span>{preciseTime(event.occurredAt) ?? item.time}</span>

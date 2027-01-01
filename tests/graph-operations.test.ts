@@ -562,7 +562,7 @@ void test("operations.invoke preserves the graph.apply depth limit over MCP HTTP
     await kernel.use(operations, (ops) =>
       kernel.use(mcp, async ({ http }) => {
         const accepted = (await (await http.handle(mcpApplyRequest(60), ops)).json()) as {
-          result: { structuredContent?: unknown };
+          result: { structuredContent?: GraphRow };
         };
         assert.deepEqual(accepted.result.structuredContent, { outcome: "committed" });
         const rejected = (await (await http.handle(mcpApplyRequest(61), ops)).json()) as {
@@ -1263,6 +1263,13 @@ void test("write resolves escaped local diagram targets without rewriting unrela
   );
 });
 
+function assertWriteAudiences(audit: readonly OperationReceipt[]): void {
+  const writeVia = audit
+    .filter(({ operation }) => operation === graphOperation.write.name)
+    .map(({ audit }) => audit?.via);
+  assert.ok(writeVia.includes("cli") && writeVia.includes("mcp"));
+}
+
 void test("universal write previews, rolls back, replays and enforces each type grant", async () => {
   const host = hostFixture();
   const audit: OperationReceipt[] = [];
@@ -1293,8 +1300,7 @@ void test("universal write previews, rolls back, replays and enforces each type 
       await assertConfirmationVersion(ops, 1, true);
       await assertVersionedUpdate(cli);
       await assertRepeatUpdate(cli, ops);
-      assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "cli"));
-      assert.ok(audit.some((receipt) => receipt.operation === "graph.write" && receipt.audit?.via === "mcp"));
+      assertWriteAudiences(audit);
     });
   } finally {
     await kernel.stop();

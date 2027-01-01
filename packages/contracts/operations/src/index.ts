@@ -253,11 +253,22 @@ export interface OperationDescriptor extends OperationMetadata, Pick<OperationSp
   readonly dispatch?: OperationDispatch;
   readonly inputFields?: OperationInputFields;
 }
-export interface OperationProvider {
+interface OperationProviderBase {
   readonly owner: string;
   readonly prefix: string;
   readonly operations: readonly OperationSpec[];
 }
+export type OperationProvider = OperationProviderBase &
+  (
+    | {
+        readonly entityType?: never;
+        readonly entitySchema?: never;
+      }
+    | {
+        readonly entityType: string;
+        readonly entitySchema: () => EntitySchemaMetadata;
+      }
+  );
 type ClientGrant = Readonly<{
   readonly live?: () => boolean;
   readonly actions?: readonly string[];

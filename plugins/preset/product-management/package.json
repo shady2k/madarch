@@ -38,6 +38,7 @@
       "source.worktree",
       "statement",
       "quote",
+      "block",
       "task",
       "requirement",
       "use-case",

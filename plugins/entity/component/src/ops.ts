@@ -1,3 +1,4 @@
+import type { GraphRow } from "@madarch/contract-graph";
 import { isEntity } from "./store.ts";
 import { buildNodeListQuery, readNodePage, readOrderedList, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
@@ -65,14 +66,19 @@ function componentRead(
     mode: "read",
   };
 }
+const entitySchema = () => ({
+  ...COMPONENT_TYPE_RULE,
+  directedRelations: describeSchemaRelations(COMPONENT_TYPE_RULE),
+  catalogSources: describeCatalogSources(COMPONENT_TYPE_RULE.sources),
+});
 function schemaOp(): OperationSpec {
-  return componentRead("schema", "Return the component entity type descriptor", emptySchema, () =>
-    Promise.resolve({
-      ...COMPONENT_TYPE_RULE,
-      directedRelations: describeSchemaRelations(COMPONENT_TYPE_RULE),
-      catalogSources: describeCatalogSources(COMPONENT_TYPE_RULE.sources),
-    }),
-  );
+  return {
+    ...componentRead("schema", "Return the component entity type descriptor", emptySchema, () =>
+      Promise.resolve(entitySchema()),
+    ),
+    entityType: COMPONENT_TYPE_RULE.entityType,
+    entitySchema,
+  };
 }
 function resolveOp(rt: EntityRuntime): OperationSpec {
   return componentRead("resolve", "Resolve a component by name and service owner", keySchema, async (raw, ctx) => {
@@ -106,8 +112,8 @@ function componentListFilter(input: Partial<ComponentListInput>) {
   ];
   return items.length ? { op: "and" as const, items } : undefined;
 }
-async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
-  const input = withPage(raw as Partial<ComponentListInput> & Record<string, unknown>);
+async function listEntities(rt: EntityRuntime, raw: Partial<ComponentListInput>, ctx: OperationContext) {
+  const input = withPage(raw);
   const access = checkedScope(rt, ctx);
   const types = ctx.principal.types;
   if (types && !types.includes("*") && !types.includes("component")) return { items: [], total: 0 };
@@ -155,7 +161,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
         incomingField: "incoming",
       },
     },
-    handler: (raw, ctx) => listEntities(rt, raw, ctx),
+    handler: (raw, ctx) => listEntities(rt, raw as Partial<ComponentListInput>, ctx),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
@@ -191,7 +197,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
         requestId: string;
         id: string;
         expectedVersion?: number;
-        patch: Readonly<Record<string, unknown>>;
+        patch: GraphRow;
       };
       const { scope, signal, snapshot } = await loadByIds<ComponentEntity>(rt, ctx, "component", [`node:${input.id}`]);
       const existing = snapshot.entities.get(input.id);
@@ -237,6 +243,8 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
   return Object.freeze({
     owner: "component",
     prefix: "component",
+    entityType: COMPONENT_TYPE_RULE.entityType,
+    entitySchema,
     operations: Object.freeze(ops.map((spec) => Object.freeze({ ...spec, entityKind: COMPONENT_TYPE_RULE.kind }))),
   });
 }

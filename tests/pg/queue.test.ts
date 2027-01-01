@@ -10,7 +10,8 @@ import {
 import { storage, type Storage } from "../../packages/contracts/storage/src/index.ts";
 import { NO_ABORT, gate, withStorage } from "./pg-helpers.ts";
 
-async function rejectInvalidHandle(store: Storage, handle: symbol) {
+async function rejectInvalidHandle(store: Storage, raw: symbol | Parameters<Parameters<Storage["transaction"]>[1]>[0]) {
+  const handle = raw as symbol;
   await assert.rejects(store.outbox.stage(handle, []), /live transaction/);
   await assert.rejects(
     store.outbox.relay(handle, () => Promise.resolve()),
@@ -26,7 +27,7 @@ void test("staging accepts only an active handle issued by the same storage serv
         assert.equal(typeof handle, "symbol");
         await owner.outbox.stage(handle, []);
         await rejectInvalidHandle(owner, Symbol());
-        await rejectInvalidHandle(owner, sql as unknown as symbol);
+        await rejectInvalidHandle(owner, sql);
         await rejectInvalidHandle(foreign, handle);
         return handle;
       });
@@ -229,48 +230,45 @@ void test(
 
 async function seedOutboxRows(store: Storage, staleKey: string, recentKey: string, delivery: Delivery) {
   await store.transaction(NO_ABORT(), async (tx, handle) => {
-    await tx.query("INSERT INTO madarch_outbox (key, payload, delivered_at) VALUES ($1, NULL, now() - interval '2 days')", [
-      staleKey,
-    ]);
+    await tx.query(
+      "INSERT INTO madarch_outbox (key, payload, delivered_at) VALUES ($1, NULL, now() - interval '2 days')",
+      [staleKey],
+    );
     await store.outbox.stage(handle, [{ key: recentKey, payload: JSON.stringify(delivery) }]);
   });
 }
 
-void test(
-  "outbox idle relay prunes stale rows even when no pending deliveries exist",
-  { timeout: 15000 },
-  async () => {
-    const staleKey = `idle-stale:${crypto.randomUUID()}`;
-    const kernel = kernelFor(false);
-    await kernel.start();
-    try {
-      await kernel.use(storage, async (store) => {
-        await store.outbox.initialize();
-        await store.transaction(NO_ABORT(), (tx) =>
-          tx.query(
-            "INSERT INTO madarch_outbox (key, payload, delivered_at) VALUES ($1, NULL, now() - interval '2 days')",
-            [staleKey],
-          ),
-        );
-        const idle = await store.transaction(NO_ABORT(), (_tx, handle) =>
-          store.outbox.relay(handle, () => {
-            throw new Error("should not deliver when idle");
-          }),
-        );
-        assert.equal(idle.outcome, "committed");
-        assert.equal(idle.value, 0);
-        const check = await store.transaction(
-          NO_ABORT(),
-          async (tx) => (await tx.query("SELECT 1 FROM madarch_outbox WHERE key = $1", [staleKey])).rows.length,
-        );
-        assert.equal(check.outcome, "committed");
-        assert.equal(check.value, 0);
-      });
-    } finally {
-      await kernel.stop();
-    }
-  },
-);
+void test("outbox idle relay prunes stale rows even when no pending deliveries exist", { timeout: 15000 }, async () => {
+  const staleKey = `idle-stale:${crypto.randomUUID()}`;
+  const kernel = kernelFor(false);
+  await kernel.start();
+  try {
+    await kernel.use(storage, async (store) => {
+      await store.outbox.initialize();
+      await store.transaction(NO_ABORT(), (tx) =>
+        tx.query(
+          "INSERT INTO madarch_outbox (key, payload, delivered_at) VALUES ($1, NULL, now() - interval '2 days')",
+          [staleKey],
+        ),
+      );
+      const idle = await store.transaction(NO_ABORT(), (_tx, handle) =>
+        store.outbox.relay(handle, () => {
+          throw new Error("should not deliver when idle");
+        }),
+      );
+      assert.equal(idle.outcome, "committed");
+      assert.equal(idle.value, 0);
+      const check = await store.transaction(
+        NO_ABORT(),
+        async (tx) => (await tx.query("SELECT 1 FROM madarch_outbox WHERE key = $1", [staleKey])).rows.length,
+      );
+      assert.equal(check.outcome, "committed");
+      assert.equal(check.value, 0);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
 
 void test(
   "outbox migration backfills delivered_at for legacy rows with payload IS NULL",
@@ -289,8 +287,7 @@ void test(
         await store.transaction(NO_ABORT(), (tx) => tx.query(outboxDeliveredMigration));
         const check = await store.transaction(
           NO_ABORT(),
-          async (tx) =>
-            (await tx.query("SELECT delivered_at FROM madarch_outbox WHERE key = $1", [legacyKey])).rows[0],
+          async (tx) => (await tx.query("SELECT delivered_at FROM madarch_outbox WHERE key = $1", [legacyKey])).rows[0],
         );
         assert.equal(check.outcome, "committed");
         assert.ok(check.value?.delivered_at, "expected delivered_at to be backfilled");
@@ -409,11 +406,7 @@ void test(
       await kernel.use(queue, (broker) => broker.enqueue([delivery], NO_ABORT()));
       await Bun.sleep(1500);
       const row = await kernel.use(storage, (store) => queryJobState(store, legacySubId));
-      assert.equal(
-        row?.state,
-        "completed",
-        `expected completed, got ${String(row?.state)} (${String(row?.output)})`,
-      );
+      assert.equal(row?.state, "completed", `expected completed, got ${String(row?.state)} (${String(row?.output)})`);
     } finally {
       await kernel.stop();
     }

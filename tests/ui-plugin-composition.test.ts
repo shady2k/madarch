@@ -1,3 +1,5 @@
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
 import "./dom.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -24,9 +26,11 @@ import { SharedReact, startWebServer } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const entities = defineEntityTestOperation("fixture.entities", graphRow);
+
 const OPS: OperationDescriptor[] = [
   {
-    name: "fixture.entities",
+    name: entities.name,
     owner: "fixture",
     description: "Entities",
     collection: { space: "Core", label: "Entities", columns: ["title"] },
@@ -41,7 +45,7 @@ const OPS: OperationDescriptor[] = [
 
 const invoke = (op: string) =>
   Promise.resolve(
-    op === "fixture.entities"
+    op === entities.name
       ? { items: [{ id: "e1", title: "Alpha Service", summary: "Core service" }] }
       : { items: [{ id: "d1", title: "Getting Started", summary: "Guide" }] },
   );

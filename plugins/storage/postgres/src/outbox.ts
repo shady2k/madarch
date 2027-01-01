@@ -1,3 +1,4 @@
+import type { SqlRow } from "./client.ts";
 import type { Pool, QueryResult } from "pg";
 import type { OutboxEntry, Storage, StorageTransaction } from "@madarch/contract-storage";
 
@@ -80,8 +81,8 @@ export function createOutbox(
     initialize,
     async execute(statement, params) {
       // pg returns a result per statement for batches, including the broker advisory lock.
-      type Result = QueryResult<Record<string, unknown>>;
-      const result = (await pool.query<Record<string, unknown>>(statement, params && [...params])) as Result | Result[];
+      type Result = QueryResult<SqlRow>;
+      const result = (await pool.query<SqlRow>(statement, params && [...params])) as Result | Result[];
       return { rows: Array.isArray(result) ? result.flatMap(({ rows }) => rows) : result.rows };
     },
     async stage(transaction, entries) {

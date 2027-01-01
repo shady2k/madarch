@@ -1,5 +1,11 @@
 import type { Plugin } from "@madarch/plugin-api";
-import { graphStorage, type GraphStorage, type GraphTransaction, type Justification } from "@madarch/contract-graph";
+import {
+  graphRow,
+  graphStorage,
+  type GraphStorage,
+  type GraphTransaction,
+  type Justification,
+} from "@madarch/contract-graph";
 type EventEntry = NonNullable<Parameters<GraphTransaction["record"]>[2]>[number];
 type Progress = { runId: string; processed: number; total: number };
 type EventRecord = EventEntry & { readonly seq: number; readonly progress?: Progress };
@@ -216,18 +222,16 @@ function mergeInto<V>(target: Map<string, Map<string, V>>, id: string, pending: 
 const live = (row: Justification, at: number) =>
   !(Date.parse(row.validFrom) > at || (row.revokedAt && Date.parse(row.revokedAt) <= at));
 function liveEdge(row: Justification, id: string, at: number): boolean {
-  const fact = row.fact as { kind?: unknown; value?: Record<string, unknown> } | null;
-  const { active, fromId, toId } = fact?.value ?? {};
-  return fact?.kind === "edge" && active !== false && (fromId === id || toId === id) && live(row, at);
+  const edge = edgeValue(row);
+  return edge !== undefined && edge.active !== false && (edge.fromId === id || edge.toId === id) && live(row, at);
+}
+function edgeValue(row: Justification) {
+  const fact = graphRow.safeParse(row.fact).data;
+  return fact?.kind === "edge" ? graphRow.safeParse(fact.value).data : undefined;
 }
 const orderedEdge = (r: Justification, id: string, type: string, inc: boolean): boolean => {
-  const f = r.fact as { kind?: unknown; value?: Record<string, unknown> } | null;
-  return (
-    f?.kind === "edge" &&
-    f.value?.active === true &&
-    f.value.relationType === type &&
-    f.value[inc ? "toId" : "fromId"] === id
-  );
+  const edge = edgeValue(r);
+  return edge?.active === true && edge.relationType === type && edge[inc ? "toId" : "fromId"] === id;
 };
 function makeTx(
   committedRows: Map<string, Justification> | undefined,

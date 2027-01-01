@@ -55,22 +55,16 @@ const BINDING: UiObjectBinding = {
   canUpdate: false,
 };
 
-test("page/catalog requires ui.type-definition for type pages", () => {
+test("page/catalog requires ui.reading-layout for type pages", () => {
   const context = makeContext();
   const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry: ENTRY }));
   expect(html).toContain('data-testid="catalog-type-page"');
-  expect(html).toContain('data-type-definition="Task"');
-  expect(html).toContain('data-about="Task type"');
-  expect(html).toContain('data-diagram="graph TD; A--B"');
-  expect(html).toContain('data-action-binding="#object/task/list"');
+  expect(html).toContain('data-reading-layout="1"');
+  expect(html).toContain('data-record-header="Task"');
+  expect(html).toContain('data-tabs="Task"');
+  expect(html).toContain('data-relation-rail="1"');
   expect(html).toContain('data-collection-view="fields"');
-  for (const missing of [
-    "ui.type-definition",
-    "ui.collection-view",
-    "ui.badge",
-    "ui.action-binding",
-    "ui.collection-message",
-  ]) {
+  for (const missing of ["ui.reading-layout", "ui.collection-view", "ui.relation-rail", "ui.record-header"]) {
     expect(() =>
       renderToStaticMarkup(createElement(CatalogTypePage, { context: makeContext([missing]), entry: ENTRY })),
     ).toThrow();

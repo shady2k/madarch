@@ -79,7 +79,7 @@ function useAsidePreference(documentRef: RefObject<HTMLDivElement | null>, enabl
   } catch {
     // Storage may be unavailable; keep working for this mount.
   }
-  const open = choices[mode] ?? (stored === "open" || (stored !== "closed" && mode === "text"));
+  const open = choices[mode] ?? stored !== "closed";
   return {
     open,
     toggle: () => {
@@ -98,11 +98,13 @@ function AsideSlot({
   children,
   id,
   collapsed,
+  collapseButton,
 }: {
   readonly id: string;
   readonly collapsed: boolean;
   readonly asideRef: RefObject<HTMLDivElement | null>;
   readonly children: ReactNode;
+  readonly collapseButton?: ReactNode;
 }) {
   return (
     <div
@@ -111,10 +113,11 @@ function AsideSlot({
       ref={asideRef}
       tabIndex={-1}
       className={cn(
-        "flex min-w-0 flex-col gap-4 min-[741px]:sticky min-[741px]:top-4",
+        "relative flex min-w-0 flex-col gap-4 min-[741px]:sticky min-[741px]:top-4",
         collapsed && "min-[741px]:hidden",
       )}
     >
+      {collapseButton}
       {children}
     </div>
   );
@@ -136,6 +139,31 @@ function useAsideNavigation(asideRef: RefObject<HTMLDivElement | null>, document
   };
 }
 
+function asideCollapseButton(
+  context: UiReactComponentProps["context"],
+  disclosure: NonNullable<UiEntityPageProps["asideDisclosure"]>,
+  id: string,
+  preference: ReturnType<typeof useAsidePreference>,
+) {
+  if (!preference.open) return null;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return (
+    <div className="hidden min-[741px]:block absolute end-0 top-0 z-10">
+      <Button
+        variant="outline"
+        size="icon-sm"
+        icon="panel-right-close"
+        aria-controls={id}
+        aria-expanded={true}
+        aria-label={disclosure.label}
+        title={disclosure.label}
+        data-testid="entity-page-aside-collapse"
+        onClick={preference.toggle}
+      />
+    </div>
+  );
+}
+
 function asideControls(
   context: UiReactComponentProps["context"],
   disclosure: UiEntityPageProps["asideDisclosure"],
@@ -147,18 +175,21 @@ function asideControls(
   const Button = context.component<UiButtonProps>("ui.button");
   return {
     header: disclosure.renderHeader(
-      <div className="ms-auto hidden min-[741px]:block">
-        <Button
-          variant="outline"
-          size="sm"
-          aria-controls={id}
-          aria-expanded={preference.open}
-          onClick={preference.toggle}
-        >
-          {disclosure.label}
-        </Button>
-      </div>,
+      preference.open ? null : (
+        <div className="ms-auto hidden min-[741px]:block">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-controls={id}
+            aria-expanded={false}
+            onClick={preference.toggle}
+          >
+            {disclosure.label}
+          </Button>
+        </div>
+      ),
     ),
+    collapse: asideCollapseButton(context, disclosure, id, preference),
     back: (
       <div className="min-[741px]:hidden">
         <Button variant="ghost" size="sm" onClick={returnToReading}>
@@ -171,7 +202,10 @@ function asideControls(
 
 function bodyLayout(hasAside: boolean, collapsed: boolean): string {
   if (!hasAside) return "min-w-0";
-  return cn("min-w-0 grid grid-cols-1 items-start gap-4", !collapsed && "min-[741px]:grid-cols-[minmax(0,1fr)_320px]");
+  return cn(
+    "min-w-0 grid grid-cols-1 items-start gap-6",
+    !collapsed && "min-[741px]:grid-cols-[minmax(0,1fr)_320px]",
+  );
 }
 
 export default function EntityPagePlugin({ context, props }: UiReactComponentProps<UiEntityPageProps>): ReactElement {
@@ -199,7 +233,7 @@ export default function EntityPagePlugin({ context, props }: UiReactComponentPro
           {main}
         </div>
         {hasAside ? (
-          <AsideSlot asideRef={asideRef} id={asideId} collapsed={collapsed}>
+          <AsideSlot asideRef={asideRef} id={asideId} collapsed={collapsed} collapseButton={controls.collapse}>
             {aside}
             {controls.back}
           </AsideSlot>

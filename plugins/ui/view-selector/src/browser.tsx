@@ -124,6 +124,7 @@ export default function ViewSelectorComponent({
       hasTabs ? (
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
           <Tabs
+            className="max-sm:flex-wrap"
             items={raw.views.map((view) => ({ id: view.ref.id, label: view.title, active: activeId === view.ref.id }))}
             {...(activeId ? { activeId } : {})}
             label={t("views")}

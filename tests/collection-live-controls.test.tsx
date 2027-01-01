@@ -14,7 +14,7 @@ import CollectionViewComponent from "../plugins/ui/collection-view/src/browser.t
 import SegmentedChoiceComponent from "../plugins/ui/segmented-choice/src/browser.tsx";
 
 if (typeof document === "undefined") GlobalRegistrator.register();
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const roots: Root[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) {
@@ -38,7 +38,7 @@ function context(): UiComponentContext {
       const component =
         id === "ui.button" ? ButtonComponent : id === "ui.segmented-choice" ? SegmentedChoiceComponent : undefined;
       if (!component) return (() => null) as never;
-      return ((props: Record<string, unknown>) =>
+      return ((props: NonNullable<UiComponentContext["props"]>) =>
         createElement(component as never, {
           context: { ...ctx, componentId: id, props } as never,
           props: props as UiButtonProps,

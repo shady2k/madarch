@@ -1,10 +1,10 @@
-import { graph } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphValue, type GraphValue } from "../packages/contracts/graph/src/index.ts";
 import type { ApplyOutcome, Change, Graph, Page, Query, Scope } from "../packages/contracts/graph/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
 interface StoredRecord {
   readonly kind: string;
-  readonly value: unknown;
+  readonly value: GraphValue;
 }
 
 interface CursorEntry {
@@ -23,7 +23,7 @@ interface GraphState {
 
 function recordKey(change: Change): string {
   if (typeof change.value === "object" && change.value !== null && "id" in change.value) {
-    const id = (change.value as { id?: unknown }).id;
+    const id = change.value.id;
     if (typeof id === "string") return `${change.kind}:${id}`;
   }
   return `${change.kind}:${crypto.randomUUID()}`;
@@ -43,7 +43,8 @@ function writeAll(state: GraphState, graphId: string, changes: readonly Change[]
     target = new Map<string, StoredRecord>();
     state.graphs.set(graphId, target);
   }
-  for (const change of changes) target.set(recordKey(change), { kind: change.kind, value: change.value });
+  for (const change of changes)
+    target.set(recordKey(change), { kind: change.kind, value: graphValue.parse(change.value) });
 }
 
 function applyChanges(

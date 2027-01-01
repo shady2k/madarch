@@ -32,7 +32,7 @@
   "rel-milestone-product:forward": "Product",
   "rel-milestone-product:inverse": "Milestones",
   "rel-appliesTo:forward": "Applies to",
-  "rel-appliesTo:inverse": "Incoming: Applies to",
+  "rel-appliesTo:inverse": "Applies to",
   "rel-affects:forward": "Affects",
   "rel-affects:inverse": "Affected by",
   "rel-known-issue-scope:forward": "Applies to",

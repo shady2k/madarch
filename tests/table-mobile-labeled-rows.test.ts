@@ -54,7 +54,11 @@ const MOBILE_MEDIA = (() => ({
   dispatchEvent: () => false,
 })) as typeof window.matchMedia;
 
-async function mountMobileTable(props: Record<string, unknown>): Promise<HTMLElement> {
+async function mountMobileTable(props: {
+  mobileLabeledRows?: boolean;
+  mobileHeaderColumns?: readonly string[];
+  mobileFooterColumns?: readonly string[];
+}): Promise<HTMLElement> {
   const prevMatchMedia = window.matchMedia;
   window.matchMedia = MOBILE_MEDIA;
   let el: HTMLElement | undefined;

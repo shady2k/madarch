@@ -39,14 +39,15 @@ function routedQueue(broker: Queue, tx: StorageTx, route: Route): Queue {
 type Snapshot = { readonly revision: string; readonly items: readonly Justification[] };
 const MAX_CACHED_GRAPHS = 4;
 const MAX_CACHED_ROWS = 20_000;
-function toJustification(row: Readonly<Record<string, unknown>>): Justification {
+type SqlRow = Awaited<ReturnType<StorageTx["query"]>>["rows"][number];
+function toJustification(row: SqlRow): Justification {
   if (typeof row.id !== "string" || typeof row.valid_from !== "string") {
     throw new Error("Invalid justification row");
   }
   const base: Justification = { id: row.id, fact: row.fact, validFrom: row.valid_from };
   return typeof row.revoked_at === "string" ? { ...base, revokedAt: row.revoked_at } : base;
 }
-function freezeJson(value: unknown): void {
+function freezeJson(value: Justification["fact"]): void {
   if (value === null || typeof value !== "object") return;
   for (const child of Object.values(value)) freezeJson(child);
   Object.freeze(value);
@@ -338,7 +339,7 @@ function createPgGraphStorage(
       svc.eventLog ? svc.eventLog.list({ workspaceId: sc.graphId, ...q }, sig) : Promise.resolve({ items: [] }),
   };
 }
-const migrationFailed = (error: unknown) =>
+const migrationFailed = ({ cause: error }: ErrorOptions) =>
   error instanceof MigrationChecksumMismatchError
     ? error
     : new Error("Graph storage migration failed", { cause: error });
@@ -363,7 +364,7 @@ export function createPostgresGraphStorage(
       await run(SQL.ID_PREFIX_INDEX_MIGRATION_ID, SQL.ID_PREFIX_INDEX_MIGRATION_CHECKSUM, SQL.ID_PREFIX_INDEX_DDL);
       await run(SQL.IDENTITY_INDEX_MIGRATION_ID, SQL.IDENTITY_INDEX_MIGRATION_CHECKSUM, SQL.IDENTITY_INDEX_DDL);
     } catch (error) {
-      throw migrationFailed(error);
+      throw migrationFailed({ cause: error });
     }
     ctx.provide(
       graphStorage,

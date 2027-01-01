@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { proposedStatementName } from "@madarch/contract-graph";
 import type { GraphWriteEnvelope, GroundedWriteInput } from "@madarch/contract-graph/operations";
 import type { OperationContext } from "@madarch/contract-operations";
 
@@ -44,9 +45,18 @@ function binding({ type, field, input }: GroundedWriteInput["create"], context: 
   return text === undefined ? undefined : ([field, text] as const);
 }
 
+function statementSummary(input: GroundedWriteInput["create"]["input"], text: string): string {
+  const title =
+    [input.title, input.name, input.text, text].find(
+      (value): value is string => typeof value === "string" && value.trim() !== "",
+    ) ?? text;
+  return title;
+}
+
 function statement({ key, create }: GroundedWriteInput, context: OperationContext, field: string, text: string): Entry {
   const actor = context.audit?.actor;
-  const name = createHash("sha256")
+  // The name is also the statement key, so identical titles must not collide across writes.
+  const suffix = createHash("sha256")
     .update(JSON.stringify(["graph.write", actor?.id ?? context.principal.id, key]))
     .digest("hex");
   return {
@@ -55,7 +65,7 @@ function statement({ key, create }: GroundedWriteInput, context: OperationContex
     label: "statement",
     binding: { target: "entity", field, id: field },
     input: {
-      name: `write-${name}`,
+      name: proposedStatementName(statementSummary(create.input, text), suffix),
       page: create.type,
       order: 0,
       text,

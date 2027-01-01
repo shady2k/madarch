@@ -408,20 +408,18 @@ function createEmitter(
   const sourceLocales = new Map(producers.map((producer) => [producer.id, producer.locales]));
   let chain = Promise.resolve();
   let seq = 0;
-  let failure: unknown;
-  let failed = false;
+  let rethrowFailure: (() => never) | undefined;
   const emit = (ev: F.FillPlanEvent) => {
-    if (!onProgress || failed) return;
+    if (!onProgress || rethrowFailure) return;
     chain = chain
       .then(() => {
-        if (failed) return;
+        if (rethrowFailure) return;
         return onProgress(runId, ev);
       })
       .catch((err) => {
-        if (!failed) {
-          failed = true;
-          failure = err;
-        }
+        rethrowFailure ??= () => {
+          throw err;
+        };
       });
   };
   const log = (level: F.FillLogLevel, source: string, key: keyof typeof en, message: string, nodeId?: string) =>
@@ -444,10 +442,10 @@ function createEmitter(
   return {
     emit,
     log,
-    failed: () => failed,
+    failed: () => rethrowFailure !== undefined,
     flush: async () => {
       await chain;
-      if (failed) throw failure;
+      rethrowFailure?.();
     },
   };
 }

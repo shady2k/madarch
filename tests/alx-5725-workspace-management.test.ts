@@ -1,3 +1,4 @@
+import { graphValue, type GraphValue } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -76,8 +77,8 @@ test("all workspace operations define non-empty en and ru locales", () => {
     for (const spec of h.ops) {
       assert.ok(spec.locales, `${spec.name} missing locales`);
       for (const lang of ["en", "ru"] as const) {
-        const entry = spec.locales[lang] as { readonly title?: unknown } | undefined;
-        const title = entry?.title;
+        const entry: { readonly title?: string } | undefined = spec.locales[lang];
+        const title: string | undefined = entry?.title;
         assert.equal(typeof title, "string", `${spec.name} missing locales.${lang}.title`);
         assert.ok(String(title).trim().length > 0, `${spec.name} empty locales.${lang}.title`);
         assert.notEqual(String(title).trim(), spec.name, `${spec.name} locales.${lang}.title must differ from code`);
@@ -178,7 +179,7 @@ test("workspace.delete keeps workspace intact if onDelete fails", async () => {
 
 function makeFakeStorage(
   presentTables: ReadonlySet<string>,
-  executed: { sql: string; params?: readonly unknown[] }[],
+  executed: { sql: string; params?: readonly GraphValue[] }[],
 ): WorkspaceSqlStorage {
   const tx: WorkspaceSqlTx = {
     query(statement, params) {
@@ -186,7 +187,7 @@ function makeFakeStorage(
         const table = typeof params?.[0] === "string" ? params[0] : "";
         return Promise.resolve({ rows: [{ oid: presentTables.has(table) ? table : null }] });
       }
-      executed.push({ sql: statement, ...(params ? { params } : {}) });
+      executed.push({ sql: statement, ...(params ? { params: graphValue.array().parse(params) } : {}) });
       return Promise.resolve({ rows: [] });
     },
   };
@@ -199,7 +200,7 @@ function makeFakeStorage(
 }
 
 test("purgeWorkspaceRows deletes all migrated workspace-scoped tables in FK order", async () => {
-  const executed: { sql: string; params?: readonly unknown[] }[] = [];
+  const executed: { sql: string; params?: readonly GraphValue[] }[] = [];
   const present = new Set([
     "madarch_graph_justifications",
     "madarch_graph_receipts",

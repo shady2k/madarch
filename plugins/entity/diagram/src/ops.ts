@@ -1,3 +1,4 @@
+import type { GraphRow } from "@madarch/contract-graph";
 import { buildNodeListQuery, readNodePage, readOrderedList, unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import {
@@ -71,8 +72,8 @@ function getOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
-  const input = withPage(raw as Partial<DiagramListInput> & Record<string, unknown>);
+async function listEntities(rt: EntityRuntime, raw: Partial<DiagramListInput>, ctx: OperationContext) {
+  const input = withPage(raw);
   const access = checkedScope(rt, ctx);
   const types = ctx.principal.types;
   if (types && !types.includes("*") && !types.includes("diagram")) return { items: [], total: 0 };
@@ -123,7 +124,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
       },
       fields: { description: "markdown", content: "mermaid" },
     },
-    handler: (raw, ctx) => listEntities(rt, raw, ctx),
+    handler: (raw, ctx) => listEntities(rt, raw as Partial<DiagramListInput>, ctx),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
@@ -183,7 +184,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
         requestId: string;
         id: string;
         expectedVersion?: number;
-        patch: Readonly<Record<string, unknown>>;
+        patch: GraphRow;
       };
       const { scope, signal, snapshot } = await loadByIds<DiagramEntity>(rt, ctx, "diagram", [`node:${input.id}`]);
       const existing = snapshot.entities.get(input.id);

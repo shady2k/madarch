@@ -1,4 +1,5 @@
-import { graphRow } from "@madarch/contract-graph";
+import { graphRow, graphValue, type GraphValue } from "@madarch/contract-graph";
+import { graphOperation } from "@madarch/contract-graph/operations";
 import { actions } from "./operations.ts";
 import { failedFill } from "./fill-outcome.ts";
 import { Command, CommanderError } from "commander";
@@ -48,12 +49,12 @@ function safeError(err: unknown, issues?: readonly OperationValidationIssue[]): 
 }
 const safeCommand = (program: Command, arg = "status") =>
   program.commands.some((command) => command.name() === arg) ? arg : "unknown";
-const logEvent = (obs: CliObservability, msg: string, fields: Readonly<Record<string, unknown>>) => {
+const logEvent = (obs: CliObservability, msg: string, fields: Readonly<Record<string, string | number | boolean>>) => {
   obs.logger(crypto.randomUUID(), crypto.randomUUID()).log(msg, fields);
 };
-function parseJsonInput(raw: string): unknown {
+function parseJsonInput(raw: string): GraphValue {
   try {
-    return JSON.parse(raw) as unknown;
+    return graphValue.parse(JSON.parse(raw));
   } catch {
     throw new Error("Invalid JSON input");
   }
@@ -101,6 +102,14 @@ function addConnectCommands(program: Command, rt: CliRuntime, sink: ParseSink, u
   add("connect", "Pair CLI with the server", "cli");
   add("connect-mcp", "Pair the stdio MCP adapter with the server", "mcp");
 }
+type ListOptions = {
+  query?: string;
+  prefix?: string;
+  type?: string;
+  mode?: string;
+  limit?: number;
+  cursor?: string;
+};
 function addListCommand(program: Command, ops: () => ReturnType<typeof target>, sink: ParseSink) {
   program
     .command("list", { hidden: true })
@@ -111,7 +120,7 @@ function addListCommand(program: Command, ops: () => ReturnType<typeof target>, 
     .option("--mode <mode>", "Read or write operations (read/write)")
     .option("--limit <n>", "Page size", Number)
     .option("--cursor <cursor>", "Continue with the previous page cursor and the same filters")
-    .action(async (input: Record<string, unknown>) => {
+    .action(async (input: ListOptions) => {
       sink.result = ok(await listOperations(ops(), input));
     });
 }
@@ -170,7 +179,15 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
   }
   addGraphCommands(program, async (operation, input, json) => {
     const result = await operation.call(ops(), input, signal);
-    sink.result = json ? ok(result) : textOk(formatGraph(graphRow.parse(result), operation.name));
+    const row = graphRow.parse(result);
+    const failed =
+      (operation.name === graphOperation.write.name &&
+        (row.outcome === "unknown" || (row.outcome === "rolled_back" && row.valid !== true))) ||
+      (operation.name === graphOperation.types.name && row.status === "unavailable");
+    sink.result = {
+      ...(json ? ok(result) : textOk(formatGraph(row, operation.name))),
+      exitCode: failed ? 1 : 0,
+    };
   });
 }
 const commanderResult = (error: CommanderError, sink: ParseSink) =>

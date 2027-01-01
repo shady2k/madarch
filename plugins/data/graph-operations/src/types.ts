@@ -113,16 +113,6 @@ function projectGrounding(grounding: NonNullable<Schema["grounding"]>, allowed: 
   };
 }
 
-function unavailable(context: OperationContext) {
-  const scope = context.principal.types;
-  return {
-    status: "unavailable",
-    ...(scope && !scope.includes("*")
-      ? { hint: { code: "check_grant", commands: ["madarch connect", "madarch connect-mcp"] } }
-      : {}),
-  };
-}
-
 function visibleRelationIds(schema: Schema, direction: "in" | "out", allowed: ReadonlySet<string>) {
   const targets = directionTargets(schema, direction);
   return (schema.relations?.[direction] ?? []).filter((id) => {
@@ -300,7 +290,7 @@ function discover({ type, query }: TypesInput, context: OperationContext) {
   const compact = context.audit?.via === "cli" || context.audit?.via === "mcp";
   if (type === undefined) return listTypes(visible, query, context, compact);
   const schema = visible.get(type);
-  return schema ? detail(type, schema, new Set(visible.keys()), context, compact) : unavailable(context);
+  return schema ? detail(type, schema, new Set(visible.keys()), context, compact) : { status: "unavailable" };
 }
 
 export const typesOperation: OperationSpec = graphOperation.types.implement({

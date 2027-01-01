@@ -147,7 +147,7 @@ test("ADR entity locale label, key and full-width markdown body fields", () => {
 test("ADR list collection exposes number, title, status and date columns", () => {
   const provider = buildProvider(runtime);
   const list = provider.operations.find((operation) => operation.name === adrList.name);
-  expect(list?.collection?.columns).toEqual(["identifier", "title", "status", "date"]);
+  expect(list?.collection?.columns).toEqual(["identifier", "title", "status", "date", "updatedAt"]);
   expect(list?.collection?.keyField).toBe("identifier");
   expect(list?.collection?.badgeColumns).toEqual(["status"]);
   expect(ru["field-identifier"]).toBe("Идентификатор");

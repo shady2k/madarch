@@ -12,20 +12,21 @@ import type { Pool, PoolClient } from "pg";
 import { MigrationChecksumMismatchError, type Storage } from "@madarch/contract-storage";
 import type { EventLogEntry } from "@madarch/contract-event-log";
 import { abortError, attachAbort, connectClient, makeTx, type StorageTx } from "./client.ts";
+type TxFailureCause = Extract<Awaited<ReturnType<Storage["transaction"]>>, { outcome: "rolled_back" }>["cause"];
 type TxResult<T> =
   | { readonly outcome: "committed"; readonly value: T }
-  | { readonly outcome: "rolled_back"; readonly cause: unknown }
-  | { readonly outcome: "unknown"; readonly cause: unknown };
+  | { readonly outcome: "rolled_back"; readonly cause: TxFailureCause }
+  | { readonly outcome: "unknown"; readonly cause: TxFailureCause };
 type TxStep<T> = { readonly result: TxResult<T>; readonly destroy: boolean };
 const MIGRATIONS_DDL =
   "CREATE TABLE IF NOT EXISTS madarch_migrations (id TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())";
 
-function isDefinitiveCommitRollback(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const rec = error as { code?: unknown; severity?: unknown };
-  if (typeof rec.code !== "string" || typeof rec.severity !== "string") return false;
-  if (!/^[0-9A-Z]{5}$/.test(rec.code)) return false;
-  return !rec.code.startsWith("08") && !rec.code.startsWith("57P") && !rec.code.startsWith("58");
+function isDefinitiveCommitRollback(error: object): boolean {
+  const code = "code" in error ? error.code : undefined;
+  const severity = "severity" in error ? error.severity : undefined;
+  if (typeof code !== "string" || typeof severity !== "string") return false;
+  if (!/^[0-9A-Z]{5}$/.test(code)) return false;
+  return !code.startsWith("08") && !code.startsWith("57P") && !code.startsWith("58");
 }
 async function safeRollback(client: PoolClient): Promise<boolean> {
   try {
@@ -50,13 +51,14 @@ async function commitTx<T>(client: PoolClient, value: T): Promise<TxStep<T>> {
       destroy: true,
     };
   } catch (error) {
-    if (isDefinitiveCommitRollback(error)) return { result: { outcome: "rolled_back", cause: error }, destroy: false };
+    if (typeof error === "object" && error !== null && isDefinitiveCommitRollback(error))
+      return { result: { outcome: "rolled_back", cause: error }, destroy: false };
     return { result: { outcome: "unknown", cause: error }, destroy: true };
   }
 }
 async function rollbackResult<T>(
   client: PoolClient,
-  cause: unknown,
+  cause: TxFailureCause,
   cancelDone: Promise<void> | undefined,
 ): Promise<TxStep<T>> {
   if (cancelDone) await cancelDone;
@@ -66,7 +68,7 @@ async function rollbackResult<T>(
 async function beginTx(
   client: PoolClient,
   signal: AbortSignal | undefined,
-): Promise<{ ok: true } | { ok: false; cause: unknown }> {
+): Promise<{ ok: true } | { ok: false; cause: TxFailureCause }> {
   try {
     await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
     return { ok: true };

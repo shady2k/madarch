@@ -1,10 +1,11 @@
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
 
 const panel = '[data-testid="component-inspector"]';
 const exists = `Boolean(document.querySelector(${JSON.stringify(panel)}))`;
-const key = (key: string, init: Record<string, unknown> = {}) =>
+const key = (key: string, init: KeyboardEventInit = {}) =>
   `window.dispatchEvent(new KeyboardEvent('keydown', ${JSON.stringify({ key, ...init })}))`;
 const toggle = key("I", { code: "KeyI", altKey: true, shiftKey: true });
 const button = (label: string, scope = "body") =>
@@ -282,12 +283,12 @@ void test(
   async () => {
     const server = await startMemoryWebServer();
     try {
-      await server.invoke("workspace.create", { name: "Private record text 5489" });
+      await browserWorkspaceCalls(server)(browserWorkspaceOps.create, { name: "Private record text 5489" });
       const page = await launchCdpPage();
       try {
         await desktop(page, server.url);
         await mobile(page);
-        await server.invoke("workspace.update-plugins", { disable: ["component-inspector"] });
+        await browserWorkspaceCalls(server)(browserWorkspaceOps.updatePlugins, { disable: ["component-inspector"] });
         await page.navigate(server.url);
         await page.waitFor("Boolean(document.querySelector('[data-testid=ui-shell]'))");
         await page.evalJs(toggle);

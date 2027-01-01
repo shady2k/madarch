@@ -477,9 +477,48 @@ function writeResult(result: Row | undefined): WriteResult {
   if (typeof result?.id !== "string") throw new Error("Missing fill write result identity");
   return { outcome: "committed", writtenId: result.id, changed: result.status !== "unchanged" };
 }
+const DEFAULT_GRAPH_WRITE_LIMIT = 100;
+function readWritesMaxItems(schema: unknown): number | undefined {
+  if (!isRec(schema) || !Array.isArray(schema.anyOf)) return undefined;
+  for (const branch of schema.anyOf) {
+    if (!isRec(branch) || !isRec(branch.properties)) continue;
+    const writes = branch.properties.writes;
+    if (
+      isRec(writes) &&
+      typeof writes.maxItems === "number" &&
+      Number.isSafeInteger(writes.maxItems) &&
+      writes.maxItems > 0
+    ) {
+      return writes.maxItems;
+    }
+  }
+  return undefined;
+}
+export function graphWriteLimit(ops: Operations): number {
+  return readWritesMaxItems(ops.describe("graph.write")?.inputSchema) ?? DEFAULT_GRAPH_WRITE_LIMIT;
+}
+export class GraphWriteLimitError extends Error {
+  readonly code = "graph_write_limit_exceeded" as const;
+  readonly size: number;
+  readonly limit: number;
+  readonly hint: string;
+  constructor(size: number, limit: number) {
+    const hint = `Split the batch into smaller chunks so expanded graph writes (including evidence statements and has-statement links) do not exceed ${String(limit)}.`;
+    super(`Fill graph write batch exceeds limit: ${String(size)} > ${String(limit)} actions. ${hint}`);
+    this.name = "GraphWriteLimitError";
+    this.size = size;
+    this.limit = limit;
+    this.hint = hint;
+  }
+}
+export function assertGraphWriteBudget(ops: Operations, planned: readonly Planned[]): void {
+  const limit = graphWriteLimit(ops);
+  if (planned.length > limit) throw new GraphWriteLimitError(planned.length, limit);
+}
 export async function commitPlans(s: RunState, t: WriteTracker, planned: Planned[], key = t.reqPrefix) {
   if (!planned.length) return;
   s.signal.throwIfAborted();
+  assertGraphWriteBudget(s.ops, planned);
   const output = await s.ops.invoke("graph.write", { key, writes: planned.map(({ action }) => action) }, s.signal);
   const receipt = isRec(output) ? output : undefined;
   const results = committedResults(receipt, planned.length) ?? rejectedWrite(t, receipt);
@@ -488,13 +527,13 @@ export async function commitPlans(s: RunState, t: WriteTracker, planned: Planned
   }
 }
 
-// graph.write accepts at most 100 entries. Keep deterministic progress and
-// cancellation boundaries while sharing the same scoped writer as AI fill.
-const GRAPH_WRITE_LIMIT = 100;
+// Keep deterministic progress and cancellation boundaries while sharing the
+// writer's advertised batch limit and scoped commit path with AI fill.
 async function flushGraphRows(s: RunState, t: WriteTracker, rows: Pending[], progress: Progress) {
-  for (let offset = 0; offset < rows.length; offset += GRAPH_WRITE_LIMIT) {
+  const limit = graphWriteLimit(s.ops);
+  for (let offset = 0; offset < rows.length; offset += limit) {
     if (s.signal.aborted || t.stopped) return;
-    const chunk = rows.slice(offset, offset + GRAPH_WRITE_LIMIT);
+    const chunk = rows.slice(offset, offset + limit);
     const planned: Planned[] = [];
     await planRows(s, chunk, planned);
     const key = `${t.reqPrefix}:writes:${String(t.seq++)}`;

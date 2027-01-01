@@ -1,3 +1,4 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -38,7 +39,7 @@ async function bootMilestone() {
     },
   });
   await kernel.start();
-  const call = <T>(name: string, input: unknown) =>
+  const call = <T>(name: string, input: GraphRow) =>
     kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
   return { kernel, call };
 }

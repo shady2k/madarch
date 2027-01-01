@@ -72,15 +72,16 @@ function makeContext(overrides?: Readonly<Record<string, UiReactComponent>>): Ui
     Object.entries({ ...base, ...overrides }).map(([id, render]) => [id, { render, framework: "react" as const }]),
   );
   return {
+    instanceId: "settings-fixture",
+    componentId: "ui.workspace-settings",
     component: createComponentLookup(map),
+    renderComponent: () => Promise.resolve(document.createElement("div")),
     invoke: () => Promise.resolve({}),
-    navigate: () => undefined,
     renderBlock: () => document.createElement("div"),
     operations: [],
     route: ["settings"],
-    theme: "light",
     signal: new AbortController().signal,
-  } as unknown as UiComponentContext;
+  };
 }
 
 async function mount(render: () => ReturnType<typeof SharedReact.createElement>, context: UiComponentContext) {

@@ -126,6 +126,24 @@ async function assertRussianEventDetail(page: Awaited<ReturnType<typeof launchCd
   assert.equal(await page.evalJs(`Boolean(${detail}.querySelector('a[href]'))`), true);
 }
 
+async function assertAllTabOnMobile(page: Awaited<ReturnType<typeof launchCdpPage>>) {
+  await page.setViewport(390, 844);
+  const all = `Array.from(document.querySelectorAll('main [role="tab"]'))
+    .find(tab => tab.textContent.trim() === 'Все')`;
+  await page.waitFor(`Boolean(${all})`);
+  assert.ok(
+    await page.evalJs(`(() => {
+    const tab = ${all};
+    const bounds = tab.getBoundingClientRect();
+    const list = tab.closest('[role="tablist"]').getBoundingClientRect();
+    return bounds.width > 0 && bounds.left >= list.left && bounds.right <= list.right;
+  })()`),
+  );
+  await page.evalJs(`(${all}).click(); void 0`);
+  await page.waitFor(`(${all}).getAttribute('aria-selected') === 'true'`);
+  await page.setViewport(1440, 900);
+}
+
 async function assertTechnicalTitles(page: Awaited<ReturnType<typeof launchCdpPage>>) {
   await page.evalJs(`location.hash = "#events"; void 0`);
   const technical = `Array.from(document.querySelectorAll('main [role="tab"]'))
@@ -168,6 +186,7 @@ void test(
         await loginOnEvents(page);
         await assertRussianEventDetail(page);
         await assertTechnicalTitles(page);
+        await assertAllTabOnMobile(page);
       } finally {
         await page.close();
       }
