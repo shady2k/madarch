@@ -876,8 +876,6 @@ plugins/entity/adr/src/upsert.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/entity/adr/src/validators.ts	strict-typing/unknown	3edfac3a4230677e10c74c2b
 plugins/entity/adr/src/validators.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/block/src/list-by-owner.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/entity/block/src/list-by-owner.ts	strict-typing/unknown	0ee670ada58bb1b6e16fc282
-plugins/entity/block/src/list-by-owner.ts	strict-typing/unknown	403d172f3da4b1f5e6741cc0
 plugins/entity/block/src/list-by-owner.ts	strict-typing/unknown	62475b815eeb7c179e526899
 plugins/entity/block/src/list-by-owner.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/block/src/list-by-owner.ts	strict-typing/unknown	7316bb0010aefb5b2e25c2f5
