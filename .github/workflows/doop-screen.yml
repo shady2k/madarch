@@ -6,9 +6,15 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - ".github/workflows/doop-screen.yml"
-      - "plugins/page/**"
-      - "plugins/ui/**"
-      - "tools/doop-sync/verify-screens.ts"
+      - "apps/**"
+      - "catalog/**"
+      - "design/**"
+      - "packages/**"
+      - "plugins/**"
+      - "test-support/app-server.ts"
+      - "tools/doop-sync/**"
+      - "package.json"
+      - "bun.lock"
 
 permissions:
   contents: read
