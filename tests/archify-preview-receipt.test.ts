@@ -1,3 +1,4 @@
+import { archifyPreviewOperation } from "../test-support/archify-preview-operation.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { archifyPreview, classifyArchifyRenderFailure } from "../apps/madarch/src/renderers.ts";
@@ -171,7 +172,7 @@ async function assertPreviewReceiptCase(c: (typeof PREVIEW_RECEIPT_CASES)[number
   await kernel.start();
   try {
     await assert.rejects(
-      () => kernel.use(operations, (o) => o.invoke("archify.preview", { source: '{"title":"Demo"}' })),
+      () => kernel.use(operations, (o) => archifyPreviewOperation.call(o, { source: '{"title":"Demo"}' })),
       /Operation failed/,
     );
     const [receipt] = seen;
@@ -276,7 +277,7 @@ void test("real archify renderer failure produces localized receipt without leak
   await kernel.start();
   try {
     await assert.rejects(
-      () => kernel.use(operations, (o) => o.invoke("archify.preview", { source })),
+      () => kernel.use(operations, (o) => archifyPreviewOperation.call(o, { source })),
       /Operation failed/,
     );
     const [receipt] = seen;
@@ -313,7 +314,7 @@ void test("archify.preview converts invalid JSON and non-object sources to previ
     await kernel.start();
     try {
       await assert.rejects(
-        () => kernel.use(operations, (o) => o.invoke("archify.preview", { source })),
+        () => kernel.use(operations, (o) => archifyPreviewOperation.call(o, { source })),
         /Operation failed/,
       );
       const [receipt] = seen;

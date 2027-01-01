@@ -1,8 +1,14 @@
+import { graphRow } from "../../packages/contracts/graph/src/index.ts";
+import { archifyPreviewOperation } from "../../test-support/archify-preview-operation.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../../test-support/browser-workspace-operations.ts";
+import { defineEntityTestOperation } from "../../test-support/entity-test-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer } from "../ui-browser-cdp.test.ts";
 import { buildErdDocument } from "../../plugins/renderer/archify/src/document.ts";
 import { PG_URL } from "./pg-helpers.ts";
+
+const createDiagram = defineEntityTestOperation("diagram.create", graphRow);
 
 const VIEWPORTS = [
   [1440, 900],
@@ -26,9 +32,10 @@ async function checkPreview(server: Awaited<ReturnType<typeof startBrowserServer
       "ru",
     ),
   );
-  const preview = await server.invoke("archify.preview", { source });
-  assert.match(String(preview.html), /<svg[\s>]/);
-  await server.invoke("diagram.create", {
+  const call = browserWorkspaceCalls(server);
+  const preview = await call(archifyPreviewOperation, { source });
+  assert.match(preview.html, /<svg[\s>]/);
+  await call(createDiagram, {
     requestId: "r-archify",
     id: "dgm-archify",
     title: "Заказы",
@@ -175,7 +182,7 @@ void test(
   async () => {
     const server = await startBrowserServer(PG_URL);
     try {
-      await server.invoke("workspace.create", {
+      await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
         name: "Archify Preview",
         template: "product-management",
         contentLanguage: "ru",
