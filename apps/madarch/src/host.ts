@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { PLATFORM_PERMISSIONS, resolveHostPermissions } from "./composition.ts";
 
 export interface HostAccess {
@@ -19,46 +20,29 @@ export interface Host {
   setWorkspace(workspaceId: string, notifyIfUnchanged?: boolean): void;
 }
 
-const isNonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-
-function parsePermissions(value: unknown): readonly string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const out: string[] = [];
-  for (const item of value) {
-    if (!isNonEmpty(item)) return undefined;
-    out.push(item.trim());
-  }
-  return Object.freeze(out);
-}
-
-function parseWorkspaceId(value: unknown): string | undefined {
-  if (value === undefined || value === "") return "";
-  return typeof value === "string" ? value.trim() : undefined;
-}
+const nonEmptyString = z.string().trim().min(1);
+const accessSchema = z.object({
+  principal: z.object({ id: nonEmptyString }),
+  workspaceId: z.string().trim().optional().default(""),
+  revision: nonEmptyString,
+  permissions: z.array(nonEmptyString),
+});
 
 function parseAccess(raw: string, signal: AbortSignal): HostAccess | undefined {
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(raw) as unknown;
+    const parsed = accessSchema.safeParse(JSON.parse(raw) as unknown);
+    if (!parsed.success) return undefined;
+    return Object.freeze({
+      principal: Object.freeze({ id: parsed.data.principal.id }),
+      workspaceId: parsed.data.workspaceId,
+      revision: parsed.data.revision,
+      permissions: Object.freeze(parsed.data.permissions),
+      opaque: undefined,
+      signal,
+    });
   } catch {
     return undefined;
   }
-  if (!isRecord(parsed) || !isRecord(parsed.principal)) return undefined;
-  const principalId = parsed.principal.id;
-  const workspaceId = parseWorkspaceId(parsed.workspaceId);
-  const permissions = parsePermissions(parsed.permissions);
-  if (!isNonEmpty(principalId) || workspaceId === undefined || !isNonEmpty(parsed.revision) || !permissions)
-    return undefined;
-  return Object.freeze({
-    principal: Object.freeze({ id: principalId.trim() }),
-    workspaceId,
-    revision: parsed.revision.trim(),
-    permissions,
-    opaque: undefined,
-    signal,
-  });
 }
 
 function defaultAccess(interactive: boolean, initialWorkspaceId: string, signal: AbortSignal): HostAccess {
