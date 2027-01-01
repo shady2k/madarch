@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { graph, type Graph, type Scope } from "@madarch/contract-graph";
+import { graph, type Graph, type GraphRow, type Scope } from "@madarch/contract-graph";
 import {
   readOperationErrorCode,
   type OperationContext,
@@ -13,7 +13,6 @@ import {
   resolveEntityDescriptors,
   unwrapDetailEntity,
   verifyOwnerAccess,
-  type Data,
 } from "./list-owner-access.ts";
 import { ownerListInput } from "./list-by-owner.operation-schemas.ts";
 import { schema } from "./schema.ts";
@@ -33,11 +32,11 @@ function orderedTargets(edges: Iterable<Edge>, fromId: string, relationType: str
     .sort(compareEdges);
 }
 
-function statementText(s: Data): string {
+function statementText(s: GraphRow): string {
   return typeof s["text"] === "string" ? s["text"] : typeof s["statement"] === "string" ? s["statement"] : "";
 }
 
-function blockValue(block: Node, statements: readonly Data[]): string {
+function blockValue(block: Node, statements: readonly GraphRow[]): string {
   if (statements.length > 0) return statements.map(statementText).filter(Boolean).join("\n\n");
   return typeof block["title"] === "string" ? block["title"] : typeof block["name"] === "string" ? block["name"] : "";
 }
@@ -80,7 +79,7 @@ export function parseInlineRefs(raw: string): InlineRefEntry[] {
 type ActiveStatementEdge = { readonly active: true; readonly relationType: string };
 
 type AuthorizedStatement = {
-  readonly entity: Data;
+  readonly entity: GraphRow;
   readonly grounds: readonly ActiveStatementEdge[];
   readonly aboutIds: readonly string[];
   readonly inlineRefs: readonly InlineRefEntry[];
@@ -142,7 +141,7 @@ async function fetchReferences(
   return result;
 }
 
-const publicationSchemaFor = (reads: readonly OperationDescriptor[], kind: string, entity: Data) => {
+const publicationSchemaFor = (reads: readonly OperationDescriptor[], kind: string, entity: GraphRow) => {
   if (entity["entityType"] === "adr") {
     return {
       fields: { status: { type: "value-set-value" } },
@@ -193,7 +192,7 @@ async function readReference(
 }
 
 function referenceFromEntity(
-  entity: Data,
+  entity: GraphRow,
   titleField: string,
   kind: string,
   id: string,
@@ -286,10 +285,10 @@ const blockSummary = (block: Node) => ({
 });
 
 const redactStatementFragmentRefs = (
-  entity: Data,
+  entity: GraphRow,
   inlineRefs: readonly InlineRefEntry[],
   references: ReadonlyMap<string, FragmentReference>,
-): Data => {
+): GraphRow => {
   if (!Object.hasOwn(entity, "fragmentRefs") || entity["fragmentRefs"] == null) return entity;
   const safe = inlineRefs.filter((r) => references.has(r.targetId));
   return { ...entity, fragmentRefs: safe.length ? JSON.stringify(safe) : null };
@@ -297,7 +296,7 @@ const redactStatementFragmentRefs = (
 
 type FormattedStatement = {
   blockId: string;
-  statement: Data;
+  statement: GraphRow;
   grounds: AuthorizedStatement["grounds"];
   references: FragmentReference[];
 };
