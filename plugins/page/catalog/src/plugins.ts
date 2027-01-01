@@ -1,5 +1,5 @@
 import { localization } from "@madarch/contract-i18n";
-import { record, type UiComponentContext, type UiPluginSwitchState } from "@madarch/contract-ui";
+import { jsonObject, type JsonValue, type UiComponentContext, type UiPluginSwitchState } from "@madarch/contract-ui";
 import { placement, type CatalogBindings } from "./bindings.ts";
 import { t } from "./messages.ts";
 import type { CatalogEntry } from "./model.ts";
@@ -35,26 +35,18 @@ interface PluginInfo {
   readonly dependentContracts: readonly DependentContract[];
 }
 
-interface DependentRow {
-  readonly id?: unknown;
-  readonly contracts?: unknown;
-}
+type Json = JsonValue | undefined;
 
-interface ContractRow {
-  readonly name?: unknown;
-  readonly version?: unknown;
-}
+const strings = (value: Json): readonly string[] =>
+  Array.isArray(value) ? (value as readonly JsonValue[]).filter((id): id is string => typeof id === "string") : [];
 
-const strings = (value: unknown): readonly string[] =>
-  Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
-
-function dependentContracts(value: unknown): readonly DependentContract[] {
+function dependentContracts(value: Json): readonly DependentContract[] {
   if (!Array.isArray(value)) return [];
-  return value.flatMap((entry) => {
-    const row = record(entry) as DependentRow | undefined;
+  return (value as readonly JsonValue[]).flatMap((entry) => {
+    const row = jsonObject(entry);
     if (!row || typeof row.id !== "string" || !Array.isArray(row.contracts)) return [];
-    const contracts = row.contracts.flatMap((item) => {
-      const contract = record(item) as ContractRow | undefined;
+    const contracts = (row.contracts as readonly JsonValue[]).flatMap((item) => {
+      const contract = jsonObject(item);
       return contract && typeof contract.name === "string" && typeof contract.version === "string"
         ? [{ name: contract.name, version: contract.version }]
         : [];
@@ -67,18 +59,18 @@ function activeLanguage(): string {
   return localization()?.language().split("-")[0] ?? "en";
 }
 
-function localReason(raw: unknown): unknown {
-  const reason = record(raw);
+function localReason(raw: Json): Json {
+  const reason = jsonObject(raw);
   const language = activeLanguage();
   return reason?.[language] ?? reason?.en;
 }
 
-function nonEmptyString(value: unknown): string | undefined {
+function nonEmptyString(value: Json): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
-function readLocaleEntry(raw: unknown): PluginLocaleText | undefined {
-  const entry = record(raw);
+function readLocaleEntry(raw: Json): PluginLocaleText | undefined {
+  const entry = jsonObject(raw);
   if (!entry) return undefined;
   const title = nonEmptyString(entry.title);
   const description = nonEmptyString(entry.description);
@@ -86,8 +78,8 @@ function readLocaleEntry(raw: unknown): PluginLocaleText | undefined {
   return { ...(title ? { title } : {}), ...(description ? { description } : {}) };
 }
 
-function readLocales(raw: unknown): Readonly<Record<string, PluginLocaleText>> | undefined {
-  const obj = record(raw);
+function readLocales(raw: Json): Readonly<Record<string, PluginLocaleText>> | undefined {
+  const obj = jsonObject(raw);
   if (!obj) return undefined;
   const entries = Object.entries(obj).flatMap(([lang, value]) => {
     const entry = readLocaleEntry(value);
@@ -101,15 +93,8 @@ function localPluginText(plugin: PluginInfo, field: "title" | "description"): st
   return plugin.locales?.[language]?.[field] ?? plugin.locales?.en?.[field] ?? plugin[field];
 }
 
-interface WorkspacePluginText {
-  readonly category?: unknown;
-  readonly title?: unknown;
-  readonly description?: unknown;
-  readonly locales?: unknown;
-}
-
-function readPlugin(raw: unknown): PluginInfo | undefined {
-  const row: (ReturnType<typeof record> & WorkspacePluginText) | undefined = record(raw);
+function readPlugin(raw: Json): PluginInfo | undefined {
+  const row = jsonObject(raw);
   if (!row || typeof row.id !== "string" || typeof row.title !== "string" || typeof row.description !== "string")
     return undefined;
   const requiredReason = localReason(row.requiredReason);
@@ -133,9 +118,9 @@ function readPlugin(raw: unknown): PluginInfo | undefined {
 
 export async function loadPlugins(context: UiComponentContext): Promise<ReadonlyMap<string, PluginInfo>> {
   if (!exposes(context, readOperation)) return new Map();
-  const raw = record(await context.invoke(readOperation, {}, context.signal))?.plugins;
+  const raw = jsonObject((await context.invoke(readOperation, {}, context.signal)) as Json)?.plugins;
   if (!Array.isArray(raw)) throw new Error("Invalid workspace plugin catalog");
-  const plugins = raw.map(readPlugin).filter((plugin) => plugin !== undefined);
+  const plugins = (raw as readonly JsonValue[]).map(readPlugin).filter((plugin) => plugin !== undefined);
   return new Map(plugins.map((plugin) => [plugin.id, plugin]));
 }
 
@@ -208,8 +193,8 @@ export function switchProps(
 }
 
 export async function updatePlugin(context: UiComponentContext, id: string, enabled: boolean): Promise<void> {
-  const result = record(
-    await context.invoke(writeOperation, { [enabled ? "enable" : "disable"]: [id] }, context.signal),
+  const result = jsonObject(
+    (await context.invoke(writeOperation, { [enabled ? "enable" : "disable"]: [id] }, context.signal)) as Json,
   );
   if (result?.outcome !== "committed") throw new Error("Workspace plugin update not confirmed");
 }

@@ -6,7 +6,9 @@ import {
   loadQueryHrefs,
   schemaPresentation,
   hashHref,
-  record,
+  jsonObject,
+  type JsonObject,
+  type JsonValue,
   type UiComponentContext,
 } from "@madarch/contract-ui";
 import { catalogFieldLabel, catalogFieldPurpose } from "./field-labels.ts";
@@ -30,6 +32,8 @@ import {
   type OpDesc,
   type CatalogRelation,
 } from "./presentation.ts";
+
+type Json = JsonValue | undefined;
 
 export type { FieldEntry };
 
@@ -70,15 +74,15 @@ interface CatalogSourceEntry {
   readonly internal: boolean;
 }
 
-function catalogSourceHref(raw: unknown): string | undefined {
+function catalogSourceHref(raw: Json): string | undefined {
   const url = typeof raw === "string" ? URL.parse(raw) : null;
   return url?.protocol === "https:" ? url.href : undefined;
 }
 
-function readCatalogSources(raw: unknown): readonly CatalogSourceEntry[] {
+function readCatalogSources(raw: Json): readonly CatalogSourceEntry[] {
   if (!Array.isArray(raw)) return [];
-  return (raw as unknown[]).flatMap((item) => {
-    const source = record(item);
+  return (raw as JsonValue[]).flatMap((item) => {
+    const source = jsonObject(item);
     if (!source || typeof source.id !== "string" || typeof source.document !== "string") return [];
     if (source.kind !== "defined" && source.kind !== "adapted") return [];
     const details = [source.publisher, source.version, source.locator]
@@ -103,13 +107,13 @@ export interface CatalogArea {
   readonly items: readonly CatalogEntry[];
 }
 
-function kindLabel(rule: unknown): string {
-  const row = record(rule);
+function kindLabel(rule: Json): string {
+  const row = jsonObject(rule);
   const kind = typeof row?.type === "string" ? row.type : Array.isArray(row?.values) ? "enum" : "text";
   return translate(schemaPresentation, `type-${kind}`, kind);
 }
 
-function enumValuesRule(values: unknown, op: OpDesc): string | undefined {
+function enumValuesRule(values: Json, op: OpDesc): string | undefined {
   const options = stringItems(values);
   if (!options.length) return undefined;
   const labels = options
@@ -125,19 +129,19 @@ function keyRule(name: string, keys: ReadonlySet<string>, legacyKeys: ReadonlySe
   return legacyKeys.has(name) ? t("rule-legacy-key") : undefined;
 }
 
-function nullabilityRule(nullable: unknown): string | undefined {
+function nullabilityRule(nullable: Json): string | undefined {
   if (nullable === false) return t("rule-required");
   return nullable === true ? t("rule-optional") : undefined;
 }
 
 function fieldRulesList(
   name: string,
-  rule: unknown,
+  rule: Json,
   keys: ReadonlySet<string>,
   legacyKeys: ReadonlySet<string>,
   op: OpDesc,
 ): readonly string[] {
-  const row = record(rule);
+  const row = jsonObject(rule);
   const candidates = [
     keyRule(name, keys, legacyKeys),
     nullabilityRule(row?.nullable),
@@ -148,15 +152,15 @@ function fieldRulesList(
   return candidates.filter((item): item is string => item !== undefined);
 }
 
-function fieldPurpose(rule: unknown, op: OpDesc, name: string): string | undefined {
-  const row = record(rule);
+function fieldPurpose(rule: Json, op: OpDesc, name: string): string | undefined {
+  const row = jsonObject(rule);
   if (typeof row?.description === "string" && row.description.trim()) return row.description.trim();
   if (typeof row?.purpose === "string" && row.purpose.trim()) return row.purpose.trim();
   return catalogFieldPurpose(op.owner, op.collection?.locales, name);
 }
 
-function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEntry[] {
-  const rules = record(raw.fieldRules) ?? {};
+function parseFields(raw: JsonObject, op: OpDesc): readonly FieldEntry[] {
+  const rules = jsonObject(raw.fieldRules) ?? {};
   const keys = new Set(stringItems(raw.key));
   const legacyKeys = new Set(stringItems(raw.legacyKey));
   const list = stringItems(raw.fields);
@@ -174,13 +178,13 @@ function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEn
   });
 }
 
-async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<Record<string, unknown> | undefined> {
+async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<JsonObject | undefined> {
   const type = op.entityType ?? op.name.replace(/\.list$/, "");
-  const result = record(await context.invoke("graph.types", { type }, context.signal).catch(() => null));
-  return record(result?.schema);
+  const result = jsonObject((await context.invoke("graph.types", { type }, context.signal).catch(() => null)) as Json);
+  return jsonObject(result?.schema);
 }
 
-function authoringGuideMeta(schema: Record<string, unknown>, op: OpDesc) {
+function authoringGuideMeta(schema: JsonObject, op: OpDesc) {
   const authoringGuide = localizeAuthoringGuide(schema.authoringGuide, localization()?.language() ?? "en");
   if (!authoringGuide) return {};
   const authoringGuideLabels = Object.fromEntries(
@@ -189,7 +193,7 @@ function authoringGuideMeta(schema: Record<string, unknown>, op: OpDesc) {
   return { authoringGuide, authoringGuideLabels };
 }
 
-function passportMeta(schema: Record<string, unknown> | undefined, op: OpDesc) {
+function passportMeta(schema: JsonObject | undefined, op: OpDesc) {
   if (!schema) return {};
   const keyFields = stringItems(schema.key);
   const idPrefix = typeof schema.idPrefix === "string" ? schema.idPrefix : undefined;
@@ -206,7 +210,7 @@ function schemaDiagramMeta(
   label: string,
   typeLabels: ReadonlyMap<string, string>,
   typeFields: ReadonlyMap<string, readonly FieldEntry[]>,
-  schema: Record<string, unknown> | undefined,
+  schema: JsonObject | undefined,
   fields: readonly FieldEntry[],
   relations: readonly CatalogRelation[],
 ) {
@@ -246,7 +250,7 @@ export function compactRelatedFields(fields: readonly FieldEntry[]): readonly Fi
 
 function buildTypeFieldsIndex(
   ops: readonly OpDesc[],
-  schemas: readonly (Record<string, unknown> | undefined)[],
+  schemas: readonly (JsonObject | undefined)[],
 ): ReadonlyMap<string, readonly FieldEntry[]> {
   const map = new Map<string, readonly FieldEntry[]>();
   for (let i = 0; i < ops.length; i += 1) {
@@ -262,7 +266,7 @@ function buildTypeFieldsIndex(
 function toEntry(
   op: OpDesc,
   count: number | undefined,
-  schema: Record<string, unknown> | undefined,
+  schema: JsonObject | undefined,
   config: CatalogBindings,
   queryHref: string | undefined,
   typeLabels: ReadonlyMap<string, string>,
@@ -293,8 +297,8 @@ function toEntry(
   };
 }
 
-function withCollectionPresentation(op: OpDesc, schema: Record<string, unknown> | undefined): OpDesc {
-  const presentation = record(schema?.collection);
+function withCollectionPresentation(op: OpDesc, schema: JsonObject | undefined): OpDesc {
+  const presentation = jsonObject(schema?.collection);
   if (!presentation || !op.collection) return op;
   const { space, label, columns } = presentation;
   const collection = {
@@ -306,10 +310,10 @@ function withCollectionPresentation(op: OpDesc, schema: Record<string, unknown> 
   return { ...op, collection };
 }
 
-function typeCollection(raw: unknown, types: ReadonlyMap<string | undefined, OpDesc>): OpDesc[] {
-  const type = record(raw);
+function typeCollection(raw: Json, types: ReadonlyMap<string | undefined, OpDesc>): OpDesc[] {
+  const type = jsonObject(raw);
   if (typeof type?.type !== "string") return [];
-  const metadata = record(type.collection);
+  const metadata = jsonObject(type.collection);
   if (typeof metadata?.label !== "string" || typeof metadata.space !== "string") return [];
   const descriptor: OpDesc = types.get(type.type) ?? {
     name: `${type.type}.list`,
@@ -329,10 +333,10 @@ function typeCollection(raw: unknown, types: ReadonlyMap<string | undefined, OpD
 async function catalogDescriptors(context: UiComponentContext): Promise<readonly OpDesc[]> {
   const collections = context.operations.filter((op) => op.collection !== undefined);
   if (!context.operations.some(({ name }) => name === "graph.types")) return collections;
-  const result = record(await context.invoke("graph.types", {}, context.signal).catch(() => null));
+  const result = jsonObject((await context.invoke("graph.types", {}, context.signal).catch(() => null)) as Json);
   if (!Array.isArray(result?.types)) return collections;
   const types = new Map(collections.map((op) => [op.entityType, op]));
-  const registered = result.types.flatMap((raw: unknown) => typeCollection(raw, types));
+  const registered = result.types.flatMap((raw: Json) => typeCollection(raw, types));
   const discovered = new Set(registered.map(({ name }) => name));
   return [...registered, ...collections.filter(({ name }) => !discovered.has(name))];
 }
