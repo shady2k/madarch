@@ -1,3 +1,4 @@
+import { fillWorkflow } from "@madarch/contract-automation";
 import type { JsonValue } from "@madarch/contract-queue";
 import { createQueuedAutomation } from "@madarch/plugin-automation-runtime";
 import type { Host } from "./host.ts";
@@ -169,7 +170,7 @@ type FailureContext = {
   readonly fillSource?: FillSourceContract;
 };
 function describeFailure(message: string, context?: FailureContext): string | undefined {
-  if (message === "Invalid input" && context?.operation === "fill.run")
+  if (message === "Invalid input" && context?.operation === fillWorkflow.operation)
     return missingFillSourceReason(context.input, context.fillSource) ?? message;
   return message || undefined;
 }

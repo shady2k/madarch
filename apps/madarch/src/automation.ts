@@ -1,3 +1,4 @@
+import { graphOperation } from "@madarch/contract-graph/operations";
 import type { FillPlanEvent } from "@madarch/contract-fill";
 import { storageGrant } from "@madarch/plugin-postgres";
 import { platformEvents, queue } from "@madarch/contract-queue";
@@ -6,6 +7,7 @@ import { createEvents } from "@madarch/plugin-events";
 import {
   automationRuntime,
   automationStore,
+  fillWorkflow,
   type AutomationRule,
   type AutomationWorkflow,
   type AutomationProgress,
@@ -43,8 +45,12 @@ export function resolveAutomationHost(host: Host, authority: RuleAuthority): Hos
   return undefined;
 }
 
-const FILL_READS = ["graph.types", ...progressiveReadToolSchemas().map((tool) => tool.name), "graph.read"];
-const FILL_WRITES = ["graph.write"];
+const FILL_READS = [
+  graphOperation.types.name,
+  ...progressiveReadToolSchemas().map((tool) => tool.name),
+  graphOperation.read.name,
+];
+const FILL_WRITES = [graphOperation.write.name];
 export function buildRunAuthority(
   rule: AutomationRule,
   run: Parameters<NonNullable<Parameters<typeof createQueuedAutomation>[0]>>[1],
@@ -52,7 +58,7 @@ export function buildRunAuthority(
 ): RuleAuthority {
   const { workspaceId, principalId, ruleId } = rule;
   const { runId } = run;
-  const isFill = rule.operation === "fill.run";
+  const isFill = rule.operation === fillWorkflow.operation;
   const writeOperations = [rule.operation, ...(isFill ? FILL_WRITES : [])];
   const runPrincipal = {
     runId,
@@ -150,7 +156,8 @@ export async function invokeRule(
   fillProgress?: Map<string, (event: FillPlanEvent) => Promise<void>>,
 ) {
   const revoked = new AbortController();
-  const tracking = rule.operation === "fill.run" ? fillProgress : undefined;
+  const isFill = rule.operation === fillWorkflow.operation;
+  const tracking = isFill ? fillProgress : undefined;
   let result: object | undefined;
   if (tracking)
     tracking.set(authority.runId, (ev) => report({ at: new Date().toISOString(), kind: "progress", value: ev }));
@@ -169,7 +176,7 @@ export async function invokeRule(
   }
   tracking?.delete(authority.runId);
   const outcome = statusOf(result, revoked.signal.aborted, signal.aborted);
-  return rule.operation === "fill.run" ? await summarizeFill(outcome, result, report) : outcome;
+  return isFill ? await summarizeFill(outcome, result, report) : outcome;
 }
 function permissionsFor(host: Host): Parameters<typeof createAutomationOperations>[0] {
   return (context) => {
