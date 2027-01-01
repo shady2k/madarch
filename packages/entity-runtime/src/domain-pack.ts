@@ -63,7 +63,9 @@ export interface LoadedDomainPack {
   plugins(options: DomainPackRuntimeOptions): readonly Plugin[];
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+type PackValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type PackRecord = Record<string, PackValue>;
+const isObj = (v: PackValue): v is PackRecord => v !== null && typeof v === "object" && !Array.isArray(v);
 
 function assertAllowedKeys(obj: object, allowed: ReadonlySet<string>, label: string): void {
   for (const key of Object.keys(obj)) {
@@ -214,7 +216,7 @@ function validateRelationsObject(raw: Parameters<typeof rawRelationDirections.sa
   if (!relationDirections.safeParse(directions.data).success) throw new Error("Invalid relations");
 }
 
-const packObject = z.custom<object>(isObj);
+const packObject = z.custom<object>((v) => isObj(v as PackValue));
 const fieldEntries = z.array(z.tuple([z.string(), z.unknown()])).min(1);
 const rawFieldMap = packObject.transform((fields) => Object.entries(fields)).pipe(fieldEntries);
 
@@ -267,7 +269,7 @@ function parseEntityEntry(raw: Parameters<typeof packObject.safeParse>[0], index
   const id = readPackId(fields.id, `entity[${String(index)}].id`);
   const legacyId = legacyEntityId.safeParse(fields.legacyId);
   if (!legacyId.success) throw new Error(`Invalid domain pack entity "${id}": legacyId must be a non-empty string`);
-  const schemaRaw = fields.schema;
+  const schemaRaw = fields.schema as PackValue;
   if (!isObj(schemaRaw)) throw new Error(`Invalid domain pack entity "${id}": missing schema object`);
   validateSchemaStructure(schemaRaw, id);
   const schema = structuredClone(schemaRaw) as unknown as EntitySchema & {
@@ -300,10 +302,10 @@ function validateEntities(raw: Parameters<typeof entityEntries.safeParse>[0]): r
   return entries;
 }
 
-function canonicalize(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonicalize);
+function canonicalize(value: PackValue): PackValue {
+  if (Array.isArray(value)) return value.map((item) => canonicalize(item as PackValue));
   if (isObj(value)) {
-    const out: Record<string, unknown> = {};
+    const out: PackRecord = {};
     for (const key of Object.keys(value).sort()) {
       const next = value[key];
       if (next !== undefined) out[key] = canonicalize(next);

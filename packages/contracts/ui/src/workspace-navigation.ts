@@ -77,7 +77,8 @@ export function readNavigationPins(storage: UiNavigationStorage | undefined, sco
   }
 }
 
-function parsePinItem(item: unknown): WorkspaceNavigationView | undefined {
+type PinValue = object | string | number | boolean | bigint | symbol | null | undefined;
+function parsePinItem(item: PinValue): WorkspaceNavigationView | undefined {
   if (typeof item === "string") return item ? { operation: item, view: DEFAULT_COLLECTION_VIEW } : undefined;
   const row = record(item);
   if (typeof row?.operation !== "string" || !row.operation || typeof row.view !== "string" || !row.view)
@@ -92,7 +93,7 @@ export function parseNavigationPins(raw: string): readonly WorkspaceNavigationVi
     const seen = new Set<string>();
     const pins: WorkspaceNavigationView[] = [];
     for (const item of value) {
-      const view = parsePinItem(item);
+      const view = parsePinItem(item as PinValue);
       if (!view) continue;
       const key = navigationViewKey(view);
       if (seen.has(key)) continue;
