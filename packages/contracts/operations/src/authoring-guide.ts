@@ -12,15 +12,18 @@ export interface AuthoringGuide {
 export const MAX_AUTHORING_GUIDE_BYTES = 4096;
 export const authoringGuideBytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 
-const record = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+type GuideValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type GuideRecord = Record<string, GuideValue>;
 
-function validAvoid(value: unknown): boolean {
+const record = (value: GuideValue): value is GuideRecord =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const text = (value: GuideValue): value is string => typeof value === "string" && value.trim().length > 0;
+
+function validAvoid(value: GuideValue): boolean {
   return Array.isArray(value) && value.length >= 2 && value.length <= 3 && value.every(text);
 }
 
-function guideText(value: unknown): value is AuthoringGuideText {
+function guideText(value: GuideValue): value is AuthoringGuideText {
   return (
     record(value) &&
     record(value["hints"]) &&
@@ -32,8 +35,13 @@ function guideText(value: unknown): value is AuthoringGuideText {
 }
 
 export function readAuthoringGuide(value: unknown): AuthoringGuide | undefined {
-  if (!record(value) || value["fallback"] !== "en" || !record(value["locales"])) return undefined;
-  const { en, ru } = value["locales"];
+  if (
+    !record(value as GuideValue) ||
+    (value as GuideRecord)["fallback"] !== "en" ||
+    !record((value as GuideRecord)["locales"])
+  )
+    return undefined;
+  const { en, ru } = (value as GuideRecord)["locales"] as GuideRecord;
   if (!guideText(en) || !guideText(ru)) return undefined;
   return { fallback: "en", locales: { en, ru } };
 }

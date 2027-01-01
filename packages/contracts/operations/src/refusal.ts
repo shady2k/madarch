@@ -147,7 +147,10 @@ export function operationLocale(preferences: string | null): Locale {
   return supported[0]?.language === "ru" ? "ru" : "en";
 }
 
-function translate(messages: Record<string, readonly [string, string]>, code: unknown, locale: Locale) {
+type RefusalValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type RefusalRecord = Record<string, RefusalValue>;
+
+function translate(messages: Record<string, readonly [string, string]>, code: RefusalValue, locale: Locale) {
   if (typeof code !== "string" || !Object.hasOwn(messages, code)) return undefined;
   return messages[code]?.[locale === "ru" ? 1 : 0];
 }
@@ -162,23 +165,23 @@ function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function explainGap(entry: unknown, locale: Locale) {
+function explainGap(entry: RefusalValue, locale: Locale) {
   const gap = record(entry);
-  const message = translate(rollbackMessages, gap?.["code"], locale);
+  const message = translate(rollbackMessages, gap?.["code"] as RefusalValue, locale);
   return gap && message ? { ...gap, message } : entry;
 }
 
-function rollbackCode(value: Record<string, unknown>, gaps: readonly unknown[], locale: Locale) {
+function rollbackCode(value: RefusalRecord, gaps: readonly RefusalValue[], locale: Locale) {
   for (const entry of gaps) {
-    const code = record(entry)?.["code"];
+    const code = record(entry)?.["code"] as RefusalValue;
     if (translate(rollbackMessages, code, locale)) return code;
   }
   return value["conflict"] ?? value["reason"] ?? value["code"];
 }
 
 function explainRollback(value: Record<string, unknown>, locale: Locale) {
-  const gaps = Array.isArray(value["gaps"]) ? (value["gaps"] as unknown[]) : undefined;
-  const code = rollbackCode(value, gaps ?? [], locale);
+  const gaps = Array.isArray(value["gaps"]) ? (value["gaps"] as RefusalValue[]) : undefined;
+  const code = rollbackCode(value as RefusalRecord, gaps ?? [], locale);
   const message = translate(rollbackMessages, code, locale) ?? translate(publicErrorMessages, code, locale);
   const issues = value["code"] === "validation" ? localizedValidationIssues(value, locale) : undefined;
   return {
@@ -234,10 +237,10 @@ export function readRollbackValidation(result: unknown): Readonly<OperationValid
 
 const MAX_VALIDATION_ISSUES = 20;
 const MAX_ISSUE_TEXT = 240;
-function safeIssueText(value: unknown): string | undefined {
+function safeIssueText(value: RefusalValue): string | undefined {
   return typeof value === "string" && value.trim() ? value.slice(0, MAX_ISSUE_TEXT) : undefined;
 }
-function optionalIssueFields(raw: Record<string, unknown>): Pick<OperationValidationIssue, "expected" | "received"> {
+function optionalIssueFields(raw: RefusalRecord): Pick<OperationValidationIssue, "expected" | "received"> {
   const expected = safeIssueText(raw.expected);
   const received = safeIssueText(raw.received);
   const result: { expected?: string; received?: string } = {};
@@ -245,9 +248,9 @@ function optionalIssueFields(raw: Record<string, unknown>): Pick<OperationValida
   if (received) result.received = received;
   return result;
 }
-function readIssue(value: unknown): OperationValidationIssue | undefined {
+function readIssue(value: RefusalValue): OperationValidationIssue | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const raw = value as Record<string, unknown>;
+  const raw = value as RefusalRecord;
   const [path, code, message, fix] = [raw.path, raw.code, raw.message, raw.fix].map(safeIssueText);
   if (!path || !code || !message || !fix) return undefined;
   return { path, code, message, fix, ...optionalIssueFields(raw) };
@@ -258,7 +261,7 @@ export function readOperationValidationIssues(error: unknown): readonly Operatio
   if (!Array.isArray(raw)) return undefined;
   const issues = raw
     .slice(0, MAX_VALIDATION_ISSUES)
-    .map(readIssue)
+    .map((item) => readIssue(item as RefusalValue))
     .filter((issue): issue is OperationValidationIssue => issue !== undefined);
   return issues.length ? Object.freeze(issues.map((issue) => Object.freeze(issue))) : undefined;
 }
