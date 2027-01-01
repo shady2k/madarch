@@ -5,6 +5,7 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { eventsTraceOperation } from "../packages/contracts/graph/src/operations.ts";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import TraceTree from "../plugins/ui/trace-tree/src/browser.tsx";
 import { EventTrace } from "../plugins/page/logs/src/event-detail.tsx";
@@ -13,13 +14,31 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const str = (value: unknown): string => (typeof value === "string" ? value : "");
-const text = (value: unknown): string =>
+const str = (value: ReactNode): string => (typeof value === "string" ? value : "");
+const text = (value: ReactNode): string =>
   typeof value === "string" || typeof value === "number" ? String(value).replace(/\u00a0/g, " ") : "";
 
-const STUBS: Record<string, (props: Record<string, unknown>) => ReactElement> = {
-  "ui.alert": (p) => createElement("div", { "data-alert": "1" }, p.children as ReactNode),
-  "ui.badge": (p) => createElement("span", { "data-badge": str(p.variant) }, p.children as ReactNode),
+type TraceStubProps = {
+  children?: ReactNode;
+  variant?: string;
+  copyValue?: string;
+  icon?: string;
+  title?: string;
+  description?: ReactNode;
+  className?: string;
+  content?: ReactNode;
+  code?: string;
+  value?: string;
+  label?: string;
+  name?: string;
+  size?: number;
+  "aria-hidden"?: boolean;
+  badge?: ReactNode;
+  actions?: ReactNode;
+};
+const STUBS: Record<string, (props: TraceStubProps) => ReactElement> = {
+  "ui.alert": (p) => createElement("div", { "data-alert": "1" }, p.children),
+  "ui.badge": (p) => createElement("span", { "data-badge": str(p.variant) }, p.children),
   "ui.button": (p) =>
     createElement(
       "button",
@@ -28,7 +47,7 @@ const STUBS: Record<string, (props: Record<string, unknown>) => ReactElement> = 
         "data-copy": p.copyValue === undefined ? "" : "1",
         "data-icon": str(p.icon),
       },
-      p.children as ReactNode,
+      p.children,
     ),
   "ui.card": (p) =>
     createElement(
@@ -39,8 +58,8 @@ const STUBS: Record<string, (props: Record<string, unknown>) => ReactElement> = 
         className: str(p.className),
       },
       p.description !== undefined ? text(p.description) : null,
-      p.content as ReactNode,
-      p.children as ReactNode,
+      p.content,
+      p.children,
     ),
   "ui.code-frame": (p) => createElement("pre", { "data-code": "1" }, str(p.code)),
   "ui.copy-key": (p) => createElement("span", { "data-copy-key": str(p.value) }, str(p.label)),
@@ -52,42 +71,40 @@ const STUBS: Record<string, (props: Record<string, unknown>) => ReactElement> = 
     createElement(
       "header",
       { "data-page-header": str(p.title) },
-      createElement("div", { "data-page-badge": "1" }, p.badge as ReactNode),
-      createElement("div", { "data-page-actions": "1" }, p.actions as ReactNode),
+      createElement("div", { "data-page-badge": "1" }, p.badge),
+      createElement("div", { "data-page-actions": "1" }, p.actions),
     ),
 };
 
+const traceLabels = new Map([
+  ["operations.invoke", { en: { title: "operations.invoke" }, ru: { title: "operations.invoke" } }],
+]);
+
 function context(invoke: UiComponentContext["invoke"], operations: readonly string[]): UiComponentContext {
-  const ctx = {
+  const ctx: UiComponentContext = {
     instanceId: "alx-5551",
     componentId: "test",
-    operations: operations.map((name) => ({
-      name,
-      owner: name.split(".")[0] ?? "test",
-      description: name,
-      ...(name === "operations.invoke"
-        ? {
-            locales: {
-              en: { title: "operations.invoke" },
-              ru: { title: "operations.invoke" },
-            },
-          }
-        : {}),
-    })),
+    operations: operations.map((name) => {
+      const locales = traceLabels.get(name);
+      return { name, owner: name.split(".")[0] ?? "test", description: name, ...(locales ? { locales } : {}) };
+    }),
     invoke,
     signal: new AbortController().signal,
-  } as unknown as UiComponentContext;
-  Object.assign(ctx, {
-    hasReactComponent: (id: string) => id === "ui.trace-tree" || Object.hasOwn(STUBS, id),
-    component: (id: string) => {
+    renderBlock: () => document.createElement("div"),
+    renderComponent: () => Promise.resolve(document.createElement("div")),
+    hasReactComponent: (id) => id === "ui.trace-tree" || Object.hasOwn(STUBS, id),
+    component: (id) => (props: object) => {
       if (id === "ui.trace-tree") {
-        return (props: Record<string, unknown>) => createElement(TraceTree, { context: ctx, props: props as never });
+        return createElement(TraceTree, {
+          context: ctx,
+          props: props as NonNullable<Parameters<typeof TraceTree>[0]["props"]>,
+        });
       }
-      const component = STUBS[id];
-      if (!component) throw new Error(`missing stub ${id}`);
-      return component;
+      const stub = STUBS[id];
+      if (!stub) throw new Error(`missing stub ${id}`);
+      return stub(props as TraceStubProps);
     },
-  });
+  };
   return ctx;
 }
 
@@ -147,12 +164,10 @@ const SPANS = [
 ];
 
 void test("copy button ignores a redundant icon prop and keeps one glyph beside its single-line label", () => {
-  const context = {
-    component: (id: string) => STUBS[id],
-  } as unknown as UiComponentContext;
+  const buttonContext = context(() => Promise.reject(new Error("Unexpected invocation")), []);
   const html = renderToStaticMarkup(
     createElement(ButtonPlugin, {
-      context,
+      context: buttonContext,
       props: { variant: "outline", copyValue: '{"spans":[]}', icon: "copy", children: "Копировать JSON" },
     }),
   );
@@ -258,7 +273,7 @@ function assertCopyJson(host: HTMLElement): void {
 void test("event trace header duration matches the trace summary and root span while copy JSON stays single-line", async () => {
   installLocalization(russianLocalization());
   const invoke: UiComponentContext["invoke"] = (name) =>
-    Promise.resolve(name === "events.trace" ? { spans: SPANS, complete: true } : { items: [TRACE_EVENT] });
+    Promise.resolve(name === eventsTraceOperation.name ? { spans: SPANS, complete: true } : { items: [TRACE_EVENT] });
   try {
     let host: HTMLElement | undefined;
     await SharedReact.act(async () => {
