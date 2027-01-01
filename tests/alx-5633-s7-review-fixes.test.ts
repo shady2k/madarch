@@ -4,7 +4,8 @@ import { queryNodePage } from "../plugins/data/graph/src/node-page.ts";
 import { filterAdrs, type AdrEntity } from "../plugins/entity/adr/src/spec.ts";
 import type { EntitySnapshot } from "../plugins/entity/adr/src/store.ts";
 
-function makeAdr(id: string, title: string, confirmationVersion: number): AdrEntity {
+type ConfirmedAdr = AdrEntity & { readonly confirmation: { version: number; by: string; at: string } };
+function makeAdr(id: string, title: string, confirmationVersion: number): ConfirmedAdr {
   return {
     id,
     entityType: "adr",
@@ -22,26 +23,29 @@ function makeAdr(id: string, title: string, confirmationVersion: number): AdrEnt
     createdBy: "user",
     updatedBy: "user",
     confirmation: { version: confirmationVersion, by: "owner", at: "2026-12-28T00:00:00Z" },
-  } as unknown as AdrEntity;
+  };
 }
 
 it("filterAdrs drops stale confirmation when record version exceeds confirmation version", () => {
   const stale = makeAdr("adr-stale", "Stale ADR", 1);
   const current = makeAdr("adr-current", "Current ADR", 2);
-  const snapshot = {
+  const snapshot: EntitySnapshot<AdrEntity> = {
+    nodeIds: new Set([stale.id, current.id]),
+    edges: new Map(),
     entities: new Map<string, AdrEntity>([
       [stale.id, stale],
       [current.id, current],
     ]),
-  } as unknown as EntitySnapshot<AdrEntity>;
+  };
 
   const result = filterAdrs(snapshot, { limit: 10, offset: 0 });
-  const byId = new Map(result.items.map((item) => [item.id, item as Record<string, unknown>]));
+  const byId = new Map(result.items.map((item) => [item.id, item]));
   const staleItem = byId.get("adr-stale");
 
   expect(staleItem).toBeDefined();
   expect(staleItem ? "confirmation" in staleItem : true).toBe(false);
-  expect(byId.get("adr-current")?.["confirmation"]).toEqual({
+  const currentItem = byId.get("adr-current");
+  expect(currentItem && "confirmation" in currentItem ? currentItem.confirmation : undefined).toEqual({
     version: 2,
     by: "owner",
     at: "2026-12-28T00:00:00Z",

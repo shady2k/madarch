@@ -1,3 +1,7 @@
+import { z } from "zod";
+import { graphValue } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { fillRun } from "../test-support/fill-test-operations.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
@@ -34,6 +38,18 @@ const ENT = [
 ] as const;
 
 import { resolveScope as scopeOf, runDeterministic } from "../apps/madarch/src/graph-wiring.ts";
+
+const run = defineEntityTestOperation(
+  fillRun.name,
+  z.object({
+    outcome: z.string(),
+    value: z.object({
+      status: z.string(),
+      problems: graphValue.array(),
+      nodes: z.array(z.object({ kind: z.string(), status: z.string() })),
+    }),
+  }),
+);
 
 void test("deterministic fill.run commits code.repository and code.module under automation:manual scope", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-alx5703-"));
@@ -114,12 +130,9 @@ void test("deterministic fill.run commits code.repository and code.module under 
 
   await k.start();
   try {
-    const res = (await k.use(operations, (o) =>
-      o.invoke("fill.run", { source: { kind: "git-repo", path: dir }, requestId: "r-5703" }),
-    )) as {
-      outcome: string;
-      value: { status: string; problems: unknown[]; nodes: { kind: string; status: string }[] };
-    };
+    const res = await k.use(operations, (o) =>
+      run.call(o, { source: { kind: "git-repo", path: dir }, requestId: "r-5703" }),
+    );
     assert.equal(res.outcome, "committed");
     assert.equal(res.value.status, "completed");
     assert.deepEqual(res.value.problems, []);

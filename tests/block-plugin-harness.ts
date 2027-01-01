@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -21,7 +21,7 @@ export interface EdgeView {
   readonly position?: string;
 }
 export interface EntityView {
-  readonly entity: Record<string, unknown> & { readonly id: string; readonly version: number };
+  readonly entity: GraphRow & { readonly id: string; readonly version: number };
   readonly outgoing: readonly EdgeView[];
   readonly incoming: readonly EdgeView[];
 }
@@ -87,9 +87,9 @@ export async function bootBlockEnv(withPeers = false) {
   await kernel.start();
   let seq = 0;
   const req = () => `req-${String(++seq)}`;
-  const call = <T>(name: string, input: unknown) =>
+  const call = <T>(name: string, input: GraphRow) =>
     kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
-  const create = async (prefix: string, fields: object) => {
+  const create = async (prefix: string, fields: GraphRow) => {
     const res = await call<{ outcome: string; value: { entity: { id: string } } }>(`${prefix}.create`, {
       requestId: req(),
       ...fields,
@@ -99,7 +99,7 @@ export async function bootBlockEnv(withPeers = false) {
   };
   const link = (relationType: string, fromId: string, toId: string, extra: object = {}) =>
     call<ApplyResult>("block.relation.link", { requestId: req(), relationType, fromId, toId, ...extra });
-  const move = (relationType: string, fromId: string, toId: string, expectedVersion: number, placement: object) =>
+  const move = (relationType: string, fromId: string, toId: string, expectedVersion: number, placement: GraphRow) =>
     call<ApplyResult>("block.relation.move", {
       requestId: req(),
       relationType,

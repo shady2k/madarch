@@ -1,3 +1,5 @@
+import type { ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph, GRAPH_EVENTS, graphStorage, type Graph } from "../packages/contracts/graph/src/index.ts";
@@ -36,9 +38,9 @@ function wrapGraphPlugin(inner: Plugin, wrap: (base: Graph) => Graph): Plugin {
     setup(ctx) {
       const wrappedCtx = {
         ...ctx,
-        provide(token: Parameters<typeof ctx.provide>[0], value: unknown) {
-          if (token === graph) return ctx.provide(token, wrap(value as Graph));
-          return ctx.provide(token, value);
+        provide<T>(token: ServiceToken<T>, value: T, forConsumer?: Parameters<typeof ctx.provide<T>>[2]) {
+          if (token === graph) return ctx.provide(graph, wrap(value as Graph));
+          return ctx.provide(token, value, forConsumer);
         },
       };
       return inner.setup(wrappedCtx);
@@ -72,14 +74,14 @@ async function boot(wrapGraph?: (base: Graph) => Graph) {
     },
   });
   await kernel.start();
-  const call = <T>(name: string, input: unknown) =>
+  const call = <T>(name: string, input: GraphRow) =>
     kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
   return { kernel, call };
 }
 
 type Env = Awaited<ReturnType<typeof boot>>;
 
-async function createOne(env: Env, prefix: string, input: Record<string, unknown>): Promise<string> {
+async function createOne(env: Env, prefix: string, input: GraphRow): Promise<string> {
   const res = await env.call<{ outcome: string; value: { entity: { id: string } } }>(`${prefix}.create`, {
     requestId: crypto.randomUUID(),
     ...input,
@@ -331,7 +333,7 @@ async function verifyCommaSourceCreateAndDraftEdit(env: Env) {
     researchedAt: "2026-12-28T17:00:00.000Z",
   });
   assert.deepEqual(createFields.sources, [commaUrl]);
-  const createdId = await createOne(env, "research", createFields);
+  const createdId = await createOne(env, "research", graphRow.parse(createFields));
   const created = await env.call<{ entity: { sources: string[] } }>("research.get", { id: createdId });
   assert.deepEqual(created.entity.sources, [commaUrl]);
 
@@ -342,10 +344,10 @@ async function verifyCommaSourceCreateAndDraftEdit(env: Env) {
     question: "Can we add a second source without splitting the first URL?",
     sources: [commaUrl],
   });
-  const draftEntity = await env.call<{ entity: Record<string, unknown> }>("research.get", { id: draftId });
+  const draftEntity = await env.call<{ entity: GraphRow }>("research.get", { id: draftId });
   const patch = buildPatch(editSchema, draftEntity.entity, { sources: `${commaUrl}\ninternal:ADR-0007` });
   assert.deepEqual(patch.sources, [commaUrl, "internal:ADR-0007"]);
-  await env.call("research.update", { requestId: crypto.randomUUID(), id: draftId, patch });
+  await env.call("research.update", { requestId: crypto.randomUUID(), id: draftId, patch: graphRow.parse(patch) });
   const updated = await env.call<{ entity: { sources: string[] } }>("research.get", { id: draftId });
   assert.deepEqual(updated.entity.sources, [commaUrl, "internal:ADR-0007"]);
 }
@@ -360,9 +362,7 @@ void it("serializes text-list fields preserving commas inside elements", async (
 });
 
 const isCompletedWrite = (changes: Parameters<Graph["apply"]>[2]): boolean =>
-  changes.some(
-    (c) => c.kind === "node" && (c.value as Record<string, unknown> | undefined)?.["status"] === "completed",
-  );
+  changes.some((c) => c.kind === "node" && graphRow.safeParse(c.value).data?.status === "completed");
 
 function deferred() {
   let resolve!: () => void;
