@@ -89,21 +89,24 @@ export function objectHrefForOperation(
   return entityKind ? targetHref({ kind: "object", ref: { entityKind, id } }) : undefined;
 }
 
-function extractQueryItems(raw: unknown): readonly unknown[] {
+type TargetValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type TargetRecord = Record<string, TargetValue>;
+
+function extractQueryItems(raw: TargetValue): readonly TargetValue[] {
   if (!raw || typeof raw !== "object") return [];
-  const items = (raw as { items?: unknown }).items;
-  return Array.isArray(items) ? items : [];
+  const items = (raw as { items?: TargetValue }).items;
+  return Array.isArray(items) ? (items as TargetValue[]) : [];
 }
 
-function queryDestination(item: unknown): { id: string; operation: string } | undefined {
+function queryDestination(item: TargetValue): { id: string; operation: string } | undefined {
   if (!item || typeof item !== "object") return undefined;
-  const { id, sourceOperation, requiredParentRelation } = item as Record<string, unknown>;
+  const { id, sourceOperation, requiredParentRelation } = item as TargetRecord;
   return typeof id === "string" && id.trim() && typeof sourceOperation === "string" && !requiredParentRelation
     ? { id, operation: sourceOperation }
     : undefined;
 }
 
-function collectQueryHrefs(out: Map<string, string>, items: readonly unknown[], entityKind: string): void {
+function collectQueryHrefs(out: Map<string, string>, items: readonly TargetValue[], entityKind: string): void {
   for (const item of items) {
     const candidate = queryDestination(item);
     if (candidate && !out.has(candidate.operation)) {
@@ -114,39 +117,43 @@ function collectQueryHrefs(out: Map<string, string>, items: readonly unknown[], 
 
 const QUERY_FIELD_NAMES = ["sourceOperation", "requiredParentRelation"] as const;
 
-function extractItemIds(items: readonly unknown[]): string[] {
+function extractItemIds(items: readonly TargetValue[]): string[] {
   return items.flatMap((item) => {
     const id = record(item)?.id;
     return typeof id === "string" && id.trim() ? [id] : [];
   });
 }
 
-function unwrapBatchRow(row: unknown): Record<string, unknown> | undefined {
+function unwrapBatchRow(row: TargetValue): TargetRecord | undefined {
   const entry = record(row);
   const node = entry?.status === "found" ? record(entry.node) : undefined;
-  return node ? { ...record(node.fields), id: node.id } : undefined;
+  return node ? ({ ...record(node.fields), id: node.id } as TargetRecord) : undefined;
 }
 
-function appendBatchRows(target: Record<string, unknown>[], batch: Record<string, unknown> | undefined) {
-  const rows = Array.isArray(batch?.items) ? (batch.items as unknown[]) : [];
+function appendBatchRows(target: TargetRecord[], batch: TargetRecord | undefined) {
+  const rows = Array.isArray(batch?.items) ? (batch.items as TargetValue[]) : [];
   for (const row of rows) {
     const unwrapped = unwrapBatchRow(row);
     if (unwrapped) target.push(unwrapped);
   }
 }
 
+type QueryInvoke = (name: string, input: TargetValue, signal: AbortSignal) => Promise<TargetValue>;
+
 async function hydrateQueryItems(
-  invoke: (name: string, input: unknown, signal: AbortSignal) => Promise<unknown>,
+  invoke: QueryInvoke,
   signal: AbortSignal,
-  items: readonly unknown[],
+  items: readonly TargetValue[],
   hasBatchGet: boolean,
-): Promise<readonly unknown[]> {
+): Promise<readonly TargetValue[]> {
   if (!hasBatchGet || items.some((it) => queryDestination(it) !== undefined)) return items;
   const ids = extractItemIds(items);
-  const hydrated: Record<string, unknown>[] = [];
+  const hydrated: TargetRecord[] = [];
   for (let start = 0; start < ids.length; ) {
     const chunk = ids.slice(start, start + 100);
-    const batch = record(await invoke("graph.batch_get", { ids: chunk, fields: QUERY_FIELD_NAMES }, signal));
+    const batch = record(await invoke("graph.batch_get", { ids: chunk, fields: QUERY_FIELD_NAMES }, signal)) as
+      | TargetRecord
+      | undefined;
     appendBatchRows(hydrated, batch);
     const step = batch?.processed;
     start += typeof step === "number" && step > 0 ? step : chunk.length;
@@ -155,20 +162,20 @@ async function hydrateQueryItems(
 }
 
 async function readQueryItems(
-  invoke: (name: string, input: unknown, signal: AbortSignal) => Promise<unknown>,
+  invoke: QueryInvoke,
   signal: AbortSignal,
   name: string,
   hasBatchGet: boolean,
   type?: string,
-): Promise<readonly unknown[]> {
+): Promise<readonly TargetValue[]> {
   if (!type) return extractQueryItems(await invoke(name, { limit: 200 }, signal));
   const limit = 100;
-  const all: unknown[] = [];
+  const all: TargetValue[] = [];
   for (let offset = 0; ; offset += limit) {
     const raw = await invoke("graph.search", { type, limit, offset }, signal);
     const page = extractQueryItems(raw);
     all.push(...page);
-    const total = raw && typeof raw === "object" ? (raw as { total?: unknown }).total : undefined;
+    const total = raw && typeof raw === "object" ? (raw as { total?: TargetValue }).total : undefined;
     if (page.length < limit || (typeof total === "number" && all.length >= total)) break;
   }
   return hydrateQueryItems(invoke, signal, all, hasBatchGet);
@@ -192,7 +199,9 @@ export async function loadQueryHrefs(
   );
   const hrefs = new Map<string, string>();
   const results = await Promise.all(
-    lists.map(({ name, entityType }) => readQueryItems(invoke, signal, name, hasBatchGet, entityType).catch(() => [])),
+    lists.map(({ name, entityType }) =>
+      readQueryItems(invoke as QueryInvoke, signal, name, hasBatchGet, entityType).catch(() => []),
+    ),
   );
   for (const [index, list] of lists.entries()) collectQueryHrefs(hrefs, results[index] ?? [], list.entityKind);
   return hrefs;
