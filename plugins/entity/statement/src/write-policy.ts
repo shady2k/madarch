@@ -33,16 +33,21 @@ const isAgent = (a: Access, f: Data) =>
   Boolean(
     a.context.runPrincipal || isDelegatedOrAutomation(a) || f["authorKind"] === "agent" || f["fillMode"] === "agent",
   );
-const isVer = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
-function assertReviewAllowed(a: Access, acceptance: unknown, version: unknown) {
+function readExpectedVersion(input: Data): number | undefined {
+  const version = input["expectedVersion"];
+  return typeof version === "number" && Number.isSafeInteger(version) && version >= 1 ? version : undefined;
+}
+
+function assertReviewAllowed(a: Access, fields: Data, version: number | undefined) {
+  const acceptance = fields["acceptance"];
   if (acceptance === undefined || acceptance === "proposed") return;
   if (a.context.runPrincipal || isDelegatedOrAutomation(a)) {
     throw new PublicOperationError("statement_review_session_required");
   }
-  if (!isVer(version)) throw new PublicOperationError("statement_review_version_required");
+  if (version === undefined) throw new PublicOperationError("statement_review_version_required");
 }
 
-function validateFields(a: Access, f: Data, v: unknown) {
+function validateFields(a: Access, f: Data, version: number | undefined) {
   if (Object.hasOwn(f, "language")) {
     try {
       Intl.getCanonicalLocales(string(f["language"]));
@@ -52,12 +57,14 @@ function validateFields(a: Access, f: Data, v: unknown) {
   }
   if (Object.hasOwn(f, "evidence")) throw new PublicOperationError("statement_evidence_relation_required");
   if (isAgent(a, f) && f["acceptance"] !== "proposed") throw new PublicOperationError("agent_changes_must_be_proposed");
-  assertReviewAllowed(a, f["acceptance"], v);
+  assertReviewAllowed(a, f, version);
 }
 const fieldRuleValid = (
   rule: { type: string; nullable?: boolean; values?: readonly string[] },
-  v: unknown,
+  patch: Data,
+  key: string,
 ): boolean => {
+  const v = patch[key];
   if (v === null) return rule.nullable === true;
   if (rule.type === "text") return typeof v === "string";
   if (rule.type === "integer") return typeof v === "number" && Number.isSafeInteger(v);
@@ -68,16 +75,15 @@ function validateStatementPatch(patch: Data): Data {
   const fields = schema.fields as Readonly<
     Record<string, { type: string; nullable?: boolean; values?: readonly string[] }>
   >;
-  for (const [key, value] of Object.entries(patch)) {
+  for (const key of Object.keys(patch)) {
     const rule = Object.hasOwn(fields, key) ? fields[key] : undefined;
-    if (!rule || !fieldRuleValid(rule, value)) throw new PublicOperationError("statement_patch_invalid");
+    if (!rule || !fieldRuleValid(rule, patch, key)) throw new PublicOperationError("statement_patch_invalid");
     if (schema.key.includes(key as (typeof schema.key)[number]))
       throw new PublicOperationError("statement_key_immutable");
   }
   return patch;
 }
-function parseExpectedApproval(raw: unknown) {
-  const r = record(raw);
+function parseExpectedApproval(r: Data) {
   const version = r["statementVersion"];
   if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) {
     throw new PublicOperationError("statement_approval_invalid");
@@ -96,9 +102,9 @@ function parseExpectedApproval(raw: unknown) {
 }
 async function updateWithExpectedApproval(a: Access, i: Data) {
   const [id, requestId, patch] = [string(i["id"]), string(i["requestId"]), record(i["patch"])];
-  const expected = i["expectedVersion"];
-  if (!isVer(expected)) throw new PublicOperationError("statement_approval_invalid");
-  const expectedApproval = parseExpectedApproval(i["expectedApproval"]);
+  const expected = readExpectedVersion(i);
+  if (expected === undefined) throw new PublicOperationError("statement_approval_invalid");
+  const expectedApproval = parseExpectedApproval(record(i["expectedApproval"]));
   const cur = (await sourceNodes(a, [id])).get(id);
   if (cur?.["version"] !== expected) {
     return a.graph.apply(a.scope, requestId, [], a.signal, {
@@ -142,7 +148,7 @@ async function checkFragmentRefsAccess(a: Access, fields: Data) {
 
 export const guardStatementWrite = (op: OperationSpec, upd: boolean) => async (a: Access, i: Data) => {
   const fields = upd ? record(i["patch"]) : i;
-  validateFields(a, fields, upd ? i["expectedVersion"] : undefined);
+  validateFields(a, fields, upd ? readExpectedVersion(i) : undefined);
   await checkFragmentRefsAccess(a, fields);
   if (!upd) await rejectLegacyName(a, string(i["name"]));
   a.signal.throwIfAborted();
