@@ -3,13 +3,14 @@ import type { Pool, PoolClient } from "pg";
 import type { Storage } from "@madarch/contract-storage";
 
 export type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
+export type SqlRow = Awaited<ReturnType<StorageTx["query"]>>["rows"][number];
 
 export function abortError(signal: AbortSignal): Error {
   return signal.reason instanceof Error ? signal.reason : new Error("Transaction aborted");
 }
 
 function backendPid(client: PoolClient): number | null {
-  const raw = (client as { processID?: unknown }).processID;
+  const raw = "processID" in client ? client.processID : undefined;
   return typeof raw === "number" ? raw : null;
 }
 
@@ -55,7 +56,7 @@ export function makeTx(client: PoolClient, signal: AbortSignal | undefined): { t
   const query: StorageTx["query"] = async (statement, params) => {
     if (!open) throw new Error("Transaction is closed");
     if (signal?.aborted) throw abortError(signal);
-    const res = await client.query<Record<string, unknown>>(statement, params && [...params]);
+    const res = await client.query<SqlRow>(statement, params && [...params]);
     return { rows: res.rows };
   };
   return {

@@ -1,4 +1,8 @@
 import "./dom.ts";
+import type { AutomationRule } from "../packages/contracts/automation/src/index.ts";
+import { graphRow, type GraphRow, type GraphValue } from "../packages/contracts/graph/src/index.ts";
+import type { JsonValue } from "../packages/contracts/object/src/index.ts";
+import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import { createElement } from "react";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import type {
@@ -10,6 +14,7 @@ import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
+import AutomationWorkspace from "../plugins/ui/automation-workspace/src/browser.tsx";
 import ConfirmationPanel from "../plugins/ui/confirmation-panel/src/browser.tsx";
 import OfflineAction from "../plugins/ui/offline-action/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
@@ -27,7 +32,10 @@ import Icon from "../plugins/ui/icon/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
-import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
+import MetadataLine from "../plugins/ui/metadata-line/src/browser.tsx";
+import ProgressBreakdown from "../plugins/ui/progress-breakdown/src/browser.tsx";
+import SegmentedChoice from "../plugins/ui/segmented-choice/src/browser.tsx";
+import RecordInspector from "../plugins/ui/record-inspector/src/browser.tsx";
 import ServerFolderPicker from "../plugins/ui/server-folder-picker/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
@@ -52,13 +60,14 @@ function ChoiceStub({ props }: UiReactComponentProps<UiChoiceMenuProps>) {
   );
 }
 function TestInput(wp: Parameters<typeof Input>[0]) {
-  const { onChange, ...rest } = (wp.props ?? {}) as Record<string, unknown>;
+  const { onChange, ...rest } = wp.props ?? {};
   if (rest.type === "checkbox") return Input(wp);
   return Input({ ...wp, props: { ...rest, onInput: onChange } as NonNullable<Parameters<typeof Input>[0]["props"]> });
 }
 const lookup = createComponentLookup(
   new Map([
     ["ui.alert", { render: Alert, framework: "react" as const }],
+    ["ui.automation-workspace", { render: AutomationWorkspace, framework: "react" as const }],
     ["ui.confirmation-panel", { render: ConfirmationPanel, framework: "react" as const }],
     ["ui.offline-action", { render: OfflineAction, framework: "react" as const }],
     ["ui.breadcrumb", { render: Breadcrumb, framework: "react" as const }],
@@ -81,7 +90,11 @@ const lookup = createComponentLookup(
     ["ui.input", { render: TestInput, framework: "react" as const }],
     ["ui.page-header", { render: Header, framework: "react" as const }],
     ["ui.plugin-directory", { render: PluginDirectory, framework: "react" as const }],
-    ["ui.skeleton", { render: Skeleton, framework: "react" as const }],
+    ["ui.metadata-line", { render: MetadataLine, framework: "react" as const }],
+    ["ui.progress-breakdown", { render: ProgressBreakdown, framework: "react" as const }],
+    ["ui.segmented-choice", { render: SegmentedChoice, framework: "react" as const }],
+    ["ui.record-inspector", { render: RecordInspector, framework: "react" as const }],
+    ["ui.page-loading", { render: PageLoading, framework: "react" as const }],
     ["ui.server-folder-picker", { render: ServerFolderPicker, framework: "react" as const }],
     ["ui.tabs", { render: Tabs, framework: "react" as const }],
     ["ui.table", { render: Table, framework: "react" as const }],
@@ -119,21 +132,27 @@ const kindOp: OperationDescriptor = {
     },
   },
 };
-const ops: OperationDescriptor[] = [
-  { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
-  { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
-  { name: "automation.run.get", owner: "automation-operations", description: "Read run" },
-  { name: "automation.run.cancel", owner: "automation-operations", description: "Cancel run" },
-  { name: "automation.run.start", owner: "automation-operations", description: "Start" },
-  { name: "automation.rule.update", owner: "automation-operations", description: "Update" },
-  { name: "automation.schedule.preview", owner: "automation-operations", description: "Preview" },
-  { name: "connections.list", owner: "fill", description: "Connections" },
-  { name: "fill.status", owner: "fill", description: "Fill status" },
-  { name: "workspace.current", owner: "workspace", description: "Workspace" },
-  fillOp,
-  kindOp,
-];
-export function makeRule(trigger: unknown, name = "Fill from sources", ruleId = "fill-from-sources") {
+export const automationOps = {
+  rules: { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
+  runs: { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
+  getRun: { name: "automation.run.get", owner: "automation-operations", description: "Read run" },
+  cancel: { name: "automation.run.cancel", owner: "automation-operations", description: "Cancel run" },
+  start: { name: "automation.run.start", owner: "automation-operations", description: "Start" },
+  update: { name: "automation.rule.update", owner: "automation-operations", description: "Update" },
+  preview: { name: "automation.schedule.preview", owner: "automation-operations", description: "Preview" },
+  connections: { name: "connections.list", owner: "fill", description: "Connections" },
+  fillStatus: { name: "fill.status", owner: "fill", description: "Fill status" },
+  workspace: { name: "workspace.current", owner: "workspace", description: "Workspace" },
+} satisfies Record<string, OperationDescriptor>;
+
+const ops: OperationDescriptor[] = [...Object.values(automationOps), fillOp, kindOp];
+export type AutomationCall = { readonly op: string; readonly input: GraphRow };
+
+export function makeRule(
+  trigger: AutomationRule["trigger"] | { readonly cron: string },
+  name = "Fill from sources",
+  ruleId = "fill-from-sources",
+) {
   return { ruleId, revision: "r1", name, enabled: true, trigger, operation: "fill.run" };
 }
 export function makeContext(
@@ -155,11 +174,11 @@ export function makeContext(
   };
 }
 export function repliesInvoke(
-  replies: Readonly<Record<string, unknown>>,
-  calls: { op: string; input: unknown }[] = [],
+  replies: Readonly<Record<string, JsonValue | GraphValue | undefined>>,
+  calls: Pick<AutomationCall[], "push"> = [],
 ): UiComponentContext["invoke"] {
   return (name, input) => {
-    calls.push({ op: name, input });
+    calls.push({ op: name, input: graphRow.parse(input ?? {}) });
     return Promise.resolve(replies[name] ?? {});
   };
 }

@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,7 +44,7 @@ function sink(t: TestContext) {
     read: () => {
       const lines = readFileSync(path, "utf8").split("\n");
       assert.equal(lines.pop(), "");
-      return lines.map((line) => JSON.parse(line) as { message: string; fields: Record<string, unknown> });
+      return lines.map((line) => z.object({ message: z.string(), fields: graphRow }).parse(JSON.parse(line)));
     },
   };
 }

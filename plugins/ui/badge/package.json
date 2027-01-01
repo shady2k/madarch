@@ -11,6 +11,22 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-badge"
+    "id": "ui-badge",
+    "provides": [
+      {
+        "name": "ui.badge",
+        "version": "1.0.0"
+      }
+    ],
+    "locales": {
+      "ru": {
+        "title": "Метка",
+        "description": "Компонент интерфейса «Метка»."
+      },
+      "en": {
+        "title": "Badge",
+        "description": "Interface component for badge."
+      }
+    }
   }
 }

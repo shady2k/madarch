@@ -102,15 +102,31 @@ function useSearchShortcut() {
   const focusSearch = useRef(false);
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
-      event.preventDefault();
-      focusSearch.current = true;
-      setOpen(true);
-      root.current?.querySelector("input")?.focus();
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        focusSearch.current = true;
+        setOpen(true);
+        root.current?.querySelector("input")?.focus();
+        return;
+      }
+      if (event.key === "Escape") setOpen(false);
+    };
+    const handlePointerDown = (event: PointerEvent) => {
+      const container = root.current;
+      if (container && event.target instanceof Node && !container.contains(event.target)) setOpen(false);
+    };
+    const handleNavigate = () => {
+      setOpen(false);
     };
     window.addEventListener("keydown", handleKey);
+    window.addEventListener("pointerdown", handlePointerDown);
+    window.addEventListener("hashchange", handleNavigate);
+    window.addEventListener("popstate", handleNavigate);
     return () => {
       window.removeEventListener("keydown", handleKey);
+      window.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("hashchange", handleNavigate);
+      window.removeEventListener("popstate", handleNavigate);
     };
   }, []);
   useEffect(() => {

@@ -17,13 +17,15 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   });
   return { promise, resolve };
 }
-async function waitForError(read: () => { error?: unknown }): Promise<unknown> {
+async function waitForError(read: ReturnType<typeof createKernel>["recovery"]): Promise<Error> {
   for (let i = 0; i < 64 && read().error === undefined; i++) await Promise.resolve();
-  return read().error;
+  const { error } = read();
+  assert.ok(error instanceof Error);
+  return error;
 }
 function makePlugin(
   id: string,
-  spec: { requires?: ServiceToken<unknown>[]; optional?: ServiceToken<unknown>[]; provides?: ServiceToken<unknown>[] },
+  spec: { requires?: ServiceToken<string>[]; optional?: ServiceToken<string>[]; provides?: ServiceToken<string>[] },
   counts: Counters,
   onSetup?: (ctx: PluginContext) => void,
 ): Plugin {
@@ -72,9 +74,9 @@ void test("start rejects unknown plugin, unauthorized requires/optional/provides
   const cases: Array<{
     id: string;
     spec: {
-      requires?: ServiceToken<unknown>[];
-      optional?: ServiceToken<unknown>[];
-      provides?: ServiceToken<unknown>[];
+      requires?: ServiceToken<string>[];
+      optional?: ServiceToken<string>[];
+      provides?: ServiceToken<string>[];
     };
     re: RegExp;
   }> = [
@@ -89,7 +91,7 @@ void test("start rejects unknown plugin, unauthorized requires/optional/provides
   ];
   const proto = { inherited: { read: [storageToken], provide: [storageToken] } };
   const grants = Object.assign(
-    Object.create(proto) as Record<string, { read?: ServiceToken<unknown>[]; provide?: ServiceToken<unknown>[] }>,
+    Object.create(proto) as Record<string, { read?: ServiceToken<string>[]; provide?: ServiceToken<string>[] }>,
     {
       operations: { read: [graphToken], provide: [opsToken] },
       constructor: { read: [storageToken], provide: [storageToken] },
@@ -159,7 +161,6 @@ void test("recover and watchdog terminate on unauthorized candidate without retr
   assert.deepEqual(kernel.recovery(), { recovering: false, failures: 0 });
   failure.resolve();
   const watchErr = await waitForError(() => kernel.recovery());
-  assert.ok(watchErr instanceof Error);
   assert.match(watchErr.message, /Unauthorized read service: storage/);
   assert.equal(waits, 0);
   assert.equal(kernel.recovery().recovering, false);
@@ -192,13 +193,13 @@ void test("refusal skips unapplied migration in a compatible plan", async () => 
 });
 void test("mutating grants or plugin.manifest after creation, start, or failed replace does not widen capabilities", async () => {
   const { pg, tg } = baseStack("v1");
-  const mutableGrants: Record<string, { read?: ServiceToken<unknown>[]; provide?: ServiceToken<unknown>[] }> = {
+  const mutableGrants: Record<string, { read?: ServiceToken<string>[]; provide?: ServiceToken<string>[] }> = {
     postgres: { provide: [storageToken] },
     typegraph: { read: [storageToken], provide: [graphToken] },
     operations: { read: [graphToken], provide: [opsToken] },
   };
   let capturedCtx: PluginContext | undefined;
-  const [reqs, opts, provs] = [[graphToken], [] as ServiceToken<unknown>[], [opsToken]];
+  const [reqs, opts, provs] = [[graphToken], [] as ServiceToken<string>[], [opsToken]];
   const ops: Plugin = {
     manifest: { version: "0.1.0", id: "operations", requires: reqs, optional: opts, provides: provs },
     setup(ctx) {
@@ -218,10 +219,11 @@ void test("mutating grants or plugin.manifest after creation, start, or failed r
   assert.throws(() => capturedCtx?.get(storageToken), /Undeclared read service: storage/);
   assert.throws(() => capturedCtx?.provide(storageToken, "hijack"), /Undeclared provide service: storage/);
   const badCounts: Counters = { apply: 0, setup: 0 };
-  const bad = makePlugin("operations", { requires: [storageToken], provides: [opsToken] }, badCounts);
+  const badRequires = [storageToken];
+  const bad = makePlugin("operations", { requires: badRequires, provides: [opsToken] }, badCounts);
   await assert.rejects(kernel.replace(bad), /Unauthorized read service: storage/);
   assert.deepEqual(badCounts, { apply: 0, setup: 0 });
-  (bad.manifest.requires as ServiceToken<unknown>[]).length = 0;
+  badRequires.length = 0;
   assert.throws(() => capturedCtx?.get(storageToken), /Undeclared read service: storage/);
   assert.equal(kernel.health().ready, true);
   assert.equal(await kernel.use(opsToken, (svc) => svc), "pg:tg:v1");

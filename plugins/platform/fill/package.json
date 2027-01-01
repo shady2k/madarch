@@ -31,6 +31,16 @@
         "name": "fill",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Координация заполнения",
+        "description": "Модуль приложения «Координация заполнения»."
+      },
+      "en": {
+        "title": "Fill",
+        "description": "Application plugin for fill."
+      }
+    }
   }
 }
