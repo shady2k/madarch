@@ -129,17 +129,18 @@ export type ReceiptValidationIssue = {
 };
 const MAX_RECEIPT_ISSUES = 20;
 const MAX_RECEIPT_TEXT = 240;
-const receiptText = (value: unknown, max = MAX_RECEIPT_TEXT): string | undefined =>
-  typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined;
 function receiptIssue(raw: unknown): ReceiptValidationIssue | undefined {
   const issue = record(raw);
   if (!issue) return undefined;
   const fields = new Map(Object.entries(issue));
-  const required = ["path", "code", "message", "fix"].map((key) => receiptText(fields.get(key)));
-  if (required.some((value) => !value)) return undefined;
-  const [path, code, message, fix] = required as [string, string, string, string];
-  const expected = receiptText(fields.get("expected"), 80);
-  const received = receiptText(fields.get("received"), 80);
+  const text = (key: string, max = MAX_RECEIPT_TEXT) => {
+    const value = fields.get(key);
+    return typeof value === "string" ? value.trim().slice(0, max) || undefined : undefined;
+  };
+  const [path, code, message, fix] = [text("path"), text("code"), text("message"), text("fix")];
+  if (!path || !code || !message || !fix) return undefined;
+  const expected = text("expected", 80);
+  const received = text("received", 80);
   return {
     path,
     code,
