@@ -165,7 +165,7 @@
     "@madarch/plugin-rule-check": "workspace:*",
     "@madarch/plugin-diagram": "workspace:*",
     "@madarch/plugin-component": "workspace:*",
-    "@madarch/plugin-dev-workspace": "workspace:*",
+    "@madarch/plugin-tracker": "workspace:*",
     "@madarch/plugin-product-management": "workspace:*",
     "@madarch/plugin-mcp": "workspace:*",
     "@madarch/plugin-service": "workspace:*",

@@ -67,7 +67,7 @@
   "tabs-label": "Settings sections",
   "template": "Template",
   "template-description": "Description",
-  "template-dev-workspace": "Developer workspace",
+  "template-tracker": "Tracker",
   "template-product-management": "Product management",
   "template-save-failed": "Could not update template settings.",
   "template-saved": "Template settings updated.",

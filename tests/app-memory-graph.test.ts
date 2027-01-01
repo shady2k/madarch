@@ -8,7 +8,7 @@ import { serveTest } from "./cli-timeout.ts";
 import { callApp, withAppServer, type AppCommand } from "../test-support/app-server.ts";
 
 const documentList = entityTestOperations("document").list;
-const devSeed = defineEntityTestOperation("dev.seed", graphRow);
+const trackerSeed = defineEntityTestOperation("tracker.seed", graphRow);
 
 const GRAPH_READS = [
   "graph.schema",
@@ -21,12 +21,12 @@ const GRAPH_READS = [
   "events.catalog",
 ];
 
-const DEV_READS = ["task.read", "adr.read", "diagram.read", "component.read", "service.read", "dev.read"];
-const DEV_ACCESS = JSON.stringify({
+const TRACKER_READS = ["product.read", "milestone.read", "task.read", "defect.read", "person.read", "tracker.read"];
+const TRACKER_ACCESS = JSON.stringify({
   principal: { id: "alice" },
-  workspaceId: "madarch-dogfooding",
+  workspaceId: "madarch-tracker",
   revision: "1",
-  permissions: DEV_READS,
+  permissions: TRACKER_READS,
 });
 
 const PM_ENTITIES = [
@@ -61,9 +61,9 @@ function runApp(args: AppCommand, extra: Record<string, string>) {
   const access = JSON.parse(extra.MADARCH_HOST_ACCESS === "{invalid" ? "{}" : (extra.MADARCH_HOST_ACCESS ?? "{}")) as {
     workspaceId?: string;
   };
-  const dev = extra.MADARCH_TEMPLATE === "dev-workspace" || extra.MADARCH_SEED === "dev-workspace";
-  const plugins = dev
-    ? ["graph", "task", "adr", "diagram", "component", "service", "dev-workspace"]
+  const isTracker = extra.MADARCH_TEMPLATE === "tracker" || extra.MADARCH_SEED === "tracker";
+  const plugins = isTracker
+    ? ["graph", "product", "milestone", "task", "defect", "person", "tracker"]
     : ["graph", "product-management", ...PM_ENTITIES];
   const workspace = access.workspaceId ? { id: access.workspaceId, plugins } : undefined;
   return withAppServer(
@@ -152,7 +152,7 @@ serveTest(
     ];
     for (const name of expected) assert.ok(ops.includes(name), `expected ${name}`);
     assert.ok(!ops.includes(documentList.name), "document.list must not be active in product-management template");
-    assert.ok(!ops.includes(devSeed.name), "dev.seed must not be active in product-management template");
+    assert.ok(!ops.includes(trackerSeed.name), "tracker.seed must not be active in product-management template");
     for (const op of ["task.list", "requirement.list", "component.list"]) {
       const res = await runApp(["invoke", op, "{}"], env);
       assert.equal(res.status, 0);
@@ -161,39 +161,39 @@ serveTest(
   },
 );
 
-serveTest("app memory graph mode supports explicit dev-workspace template and MADARCH_SEED=dev-workspace", async () => {
+serveTest("app memory graph mode supports explicit tracker template and MADARCH_SEED=tracker", async () => {
   const env = {
     MADARCH_GRAPH: "memory",
-    MADARCH_TEMPLATE: "dev-workspace",
-    MADARCH_SEED: "dev-workspace",
-    MADARCH_HOST_ACCESS: DEV_ACCESS,
+    MADARCH_TEMPLATE: "tracker",
+    MADARCH_SEED: "tracker",
+    MADARCH_HOST_ACCESS: TRACKER_ACCESS,
   };
   const listed = await runApp(["list", "--limit", "100"], env);
   assert.equal(listed.status, 0);
   const { operations: ops } = listed.output as { operations: string[] };
-  for (const name of ["task.list", "adr.list", "diagram.list", "component.list", "dev.preset"]) {
+  for (const name of ["product.list", "milestone.list", "task.list", "defect.list", "person.list", "tracker.preset"]) {
     assert.ok(ops.includes(name), `expected ${name} in operations list`);
   }
-  assert.ok(!ops.includes(devSeed.name), "dev.seed must require dev.write");
-  assert.equal((await runApp(["invoke", "dev.seed", '{"requestId":"denied"}'], env)).status, 1);
+  assert.ok(!ops.includes(trackerSeed.name), "tracker.seed must require tracker.write");
+  assert.equal((await runApp(["invoke", "tracker.seed", '{"requestId":"denied"}'], env)).status, 1);
   const tasks = await runApp(["invoke", "task.list", "{}"], env);
   assert.equal(tasks.status, 0);
-  assert.ok((tasks.output as { items: Array<{ id: string }> }).items.some((item) => item.id === "tsk-web-stand"));
-  const adrs = await runApp(["invoke", "adr.list", "{}"], env);
-  assert.equal(adrs.status, 0);
-  assert.ok((adrs.output as { items: Array<{ id: string }> }).items.some((item) => item.id === "adr-0001"));
+  assert.ok((tasks.output as { items: Array<{ id: string }> }).items.some((item) => item.id === "tsk-wire-tracker"));
+  const products = await runApp(["invoke", "product.list", "{}"], env);
+  assert.equal(products.status, 0);
+  assert.ok((products.output as { items: Array<{ name?: string }> }).items.some((item) => item.name === "madarch"));
 });
 
 serveTest("graph.counts returns counts only for readable and enabled collections", async () => {
   const access = (permissions: string[]) =>
     JSON.stringify({
       principal: { id: "alice" },
-      workspaceId: "madarch-dogfooding",
+      workspaceId: "madarch-tracker",
       revision: "1",
       permissions,
     });
-  const env = { MADARCH_GRAPH: "memory", MADARCH_SEED: "dev-workspace", MADARCH_TEMPLATE: "dev-workspace" };
-  const collections = ["task.list", "adr.list", "requirement.list", "unknown.list", "task.list"];
+  const env = { MADARCH_GRAPH: "memory", MADARCH_SEED: "tracker", MADARCH_TEMPLATE: "tracker" };
+  const collections = ["task.list", "defect.list", "requirement.list", "unknown.list", "task.list"];
   const run = (perms: string[]) =>
     runApp(["invoke", "graph.counts", JSON.stringify({ collections })], {
       ...env,
@@ -201,7 +201,7 @@ serveTest("graph.counts returns counts only for readable and enabled collections
     });
   assert.deepEqual(await run(["graph.read", "task.read", "requirement.read"]), {
     status: 0,
-    output: { "task.list": 3 },
+    output: { "task.list": 2 },
   });
   assert.deepEqual(await run(["graph.read"]), { status: 0, output: {} });
   assert.equal((await run(["task.read"])).status, 1);

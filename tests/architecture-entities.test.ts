@@ -23,7 +23,7 @@ import { createEntityDomain, entityDomain } from "../plugins/entity/domain/src/i
 import { createEntityRepository, entityRepository } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { DEV_WORKSPACE_PRESET } from "../plugins/preset/dev-workspace/src/index.ts";
+import { TRACKER_PRESET } from "../plugins/preset/tracker/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
@@ -188,7 +188,7 @@ void it("wires all 6 architectural types, excludes document, and derives host pe
   const hostPerms = new Set(readHost({}, true).current().permissions);
   for (const perm of [
     ...PRODUCT_MANAGEMENT_PRESET.permissions,
-    ...DEV_WORKSPACE_PRESET.permissions,
+    ...TRACKER_PRESET.permissions,
     ...CODE_ENTITY_PERMISSIONS,
   ]) {
     assert.ok(hostPerms.has(perm), `host missing derived permission: ${perm}`);

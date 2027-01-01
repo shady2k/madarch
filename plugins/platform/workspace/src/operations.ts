@@ -153,7 +153,7 @@ function createOp(options: WorkspaceOptions, catalog: CatalogLookup): OperationS
       "Object with name and optional id, template, contentLanguage, translationLanguages, timeZone, plugins",
     inputExample: {
       name: "My Space",
-      template: "dev-workspace",
+      template: "tracker",
       contentLanguage: "en",
       translationLanguages: ["ru"],
       timeZone: "Europe/Moscow",

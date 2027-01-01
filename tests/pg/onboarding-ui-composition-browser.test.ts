@@ -142,9 +142,9 @@ async function verifySwitch(page: CdpPage, server: Awaited<ReturnType<typeof sta
   }
   await call(browserWorkspaceOps.create, {
     name: "Development",
-    template: "dev-workspace",
+    template: "tracker",
   });
-  await page.waitFor(`window.__workspacePages.home?.some((props) => props?.template?.operation === "dev.preset")`);
+  await page.waitFor(`window.__workspacePages.home?.some((props) => props?.template?.operation === "tracker.preset")`);
   const next = await readProps();
   for (const [index, slot] of ["home", "catalog"].entries()) {
     if (slot === "catalog" && original[index] === null) continue;
