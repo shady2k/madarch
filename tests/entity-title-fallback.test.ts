@@ -179,33 +179,86 @@ async function runUpsertRuntime() {
   };
 }
 
-void test("upsert preserves explicit short title when omitted and resets to fallback on explicit null", async () => {
+const LONG_TEXT =
+  "The system must preserve every architectural constraint across reloads, restarts, and plugin updates without losing traceability.";
+const UPDATED_TEXT =
+  "Updated requirement statement covering full read/write cycle separation between stored null title and computed fallback.";
+
+void test("Variant B: stores title=null when omitted and recomputes fallback on read after statement update", async () => {
   const rt = await runUpsertRuntime();
   try {
-    const longText =
-      "The system must preserve every architectural constraint across reloads, restarts, and plugin updates without losing traceability.";
-    const created = await rt.call<{ value: { entity: { title: string } } }>("requirement.upsert", {
+    const noTitle = await rt.call<{ value: { entity: { title: string | null } } }>("requirement.upsert", {
+      requestId: "u-null-1",
+      identifier: "FR-099",
+      statement: LONG_TEXT,
+    });
+    assert.equal(noTitle.value.entity.title, null);
+    const list1 = await rt.call<{ items: Array<{ identifier: string; title: string }> }>("requirement.list", {});
+    const row1 = list1.items.find((r) => r.identifier === "FR-099");
+    assert.ok(row1 && row1.title.length <= 80 && row1.title.endsWith("…"));
+
+    const updated = await rt.call<{ value: { entity: { title: string | null } } }>("requirement.upsert", {
+      requestId: "u-null-2",
+      identifier: "FR-099",
+      statement: UPDATED_TEXT,
+    });
+    assert.equal(updated.value.entity.title, null);
+    const list2 = await rt.call<{ items: Array<{ identifier: string; title: string }> }>("requirement.list", {});
+    assert.ok(list2.items.find((r) => r.identifier === "FR-099")?.title.startsWith("Updated requirement statement"));
+  } finally {
+    await rt.stop();
+  }
+});
+
+void test("Variant B: preserves explicit title and resets to null on explicit null", async () => {
+  const rt = await runUpsertRuntime();
+  try {
+    const created = await rt.call<{ value: { entity: { id: string; title: string } } }>("requirement.upsert", {
       requestId: "u-1",
       identifier: "FR-100",
       title: "Explicit title",
-      statement: longText,
+      statement: LONG_TEXT,
     });
     assert.equal(created.value.entity.title, "Explicit title");
-
-    const omitted = await rt.call<{ value: { entity: { title: string; statement: string } } }>("requirement.upsert", {
+    const omitted = await rt.call<{ value: { entity: { title: string } } }>("requirement.upsert", {
       requestId: "u-2",
       identifier: "FR-100",
-      statement: `${longText} Updated.`,
+      statement: `${LONG_TEXT} Updated.`,
     });
     assert.equal(omitted.value.entity.title, "Explicit title");
-
-    const cleared = await rt.call<{ value: { entity: { title: string } } }>("requirement.upsert", {
+    const cleared = await rt.call<{ value: { entity: { title: string | null } } }>("requirement.upsert", {
       requestId: "u-3",
       identifier: "FR-100",
       title: null,
-      statement: longText,
+      statement: LONG_TEXT,
     });
-    assert.ok(cleared.value.entity.title.length <= 80 && cleared.value.entity.title.endsWith("…"));
+    assert.equal(cleared.value.entity.title, null);
+    const afterClear = await rt.call<{ value: { entity: { title: string | null } } }>("requirement.update", {
+      requestId: "u-4",
+      id: created.value.entity.id,
+      patch: { statement: UPDATED_TEXT },
+    });
+    assert.equal(afterClear.value.entity.title, null);
+  } finally {
+    await rt.stop();
+  }
+});
+
+void test("Variant B: clears legacy mirrored title===statement when statement changes without title", async () => {
+  const rt = await runUpsertRuntime();
+  try {
+    const legacy = await rt.call<{ value: { entity: { id: string; title: string } } }>("requirement.upsert", {
+      requestId: "u-leg-1",
+      identifier: "FR-101",
+      title: LONG_TEXT,
+      statement: LONG_TEXT,
+    });
+    const legacyUpdated = await rt.call<{ value: { entity: { title: string | null } } }>("requirement.update", {
+      requestId: "u-leg-2",
+      id: legacy.value.entity.id,
+      patch: { statement: UPDATED_TEXT },
+    });
+    assert.equal(legacyUpdated.value.entity.title, null);
   } finally {
     await rt.stop();
   }

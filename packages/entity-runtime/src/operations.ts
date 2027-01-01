@@ -108,6 +108,11 @@ export function readView(s: ReadViewSpec, rec: G.RecordData) {
     createdBy: rec["createdBy"] ?? null,
   };
 }
+function readEntityView(s: S.EntitySchema, rec: G.RecordData) {
+  const view = readView(s, rec);
+  if (!s.fields[s.titleField]?.nullable) return view;
+  return { ...view, title: S.resolveEntityTitle(s, rec) };
+}
 function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
   const [off, lim] = [S.integer(i["offset"], 0, 0, Number.MAX_SAFE_INTEGER), S.integer(i["limit"], 100, 1, 500)];
   const [filters, h] = [Object.entries(S.record(i["where"] ?? {})), q?.toLowerCase()];
@@ -115,7 +120,7 @@ function list(sn: G.Snapshot, s: S.EntitySchema, i: G.RecordData, q?: string) {
     .filter((n) => n.entityType === s.prefix && filters.every(([f, v]) => Object.is(n[f], v)))
     .filter((n) => h === undefined || JSON.stringify(n).toLowerCase().includes(h))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: items.slice(off, off + lim).map((item) => readView(s, item)), total: items.length };
+  return { items: items.slice(off, off + lim).map((item) => readEntityView(s, item)), total: items.length };
 }
 // List clients sort by read-view columns, while the graph reads raw facts.
 function sortStoredFields(s: ReadViewSpec, query: ReturnType<typeof buildNodeListQuery>) {
@@ -132,7 +137,9 @@ async function listPaged(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G
   if (!permitsEntityType(c.principal.types, s.prefix)) return { items: [], total: 0 };
   if (rt.graph.queryNodes) {
     const query = buildNodeListQuery(s.prefix, i);
-    const { items, total } = await G.readNodePage(rt.graph, a, sortStoredFields(s, query), (node) => readView(s, node));
+    const { items, total } = await G.readNodePage(rt.graph, a, sortStoredFields(s, query), (node) =>
+      readEntityView(s, node),
+    );
     return { items, total };
   }
   const { snapshot } = await G.load(rt, c, s.prefix);
@@ -187,7 +194,7 @@ async function update(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Ac
   const next: G.RecordData = { ...cur, ...patched, ...prov };
   S.checkStatusSnapshot(s, next, cur);
   const meta = { updatedAt: rt.now(), updatedBy: operationActor(c), version: Number(cur["version"]) + 1 };
-  const entity = { ...next, ...meta, title: S.resolveEntityTitle(s, next) };
+  const entity = { ...next, ...meta, title: S.nextStoredTitle(s, next, fields, cur) };
   const changes = [{ kind: "node", value: entity }];
   if (condition) return G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
   return G.apply(rt.graph, a, requestId, changes, { entity });

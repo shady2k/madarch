@@ -480,11 +480,32 @@ function fallbackTitle(s: EntitySchema, fields: RecordData): string | undefined 
   const hit = keys.map((key) => fields[key]).find((value) => typeof value === "string" && value.trim());
   return typeof hit === "string" ? shortenTitle(hit) : undefined;
 }
+const normalizeTitleText = (text: string): string => text.replace(/\s+/g, " ").trim();
+function isLegacyMirroredTitle(s: EntitySchema, cur: RecordData, prevTitle: string): boolean {
+  const normalized = normalizeTitleText(prevTitle);
+  return bodyFieldNames(s).some((field) => {
+    const val = cur[field];
+    return typeof val === "string" && normalizeTitleText(val) === normalized;
+  });
+}
+const nonEmptyString = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value : null);
+export function nextStoredTitle(
+  s: EntitySchema,
+  merged: RecordData,
+  incoming: RecordData,
+  cur?: RecordData,
+): string | null {
+  if (!s.fields[s.titleField]?.nullable) return string(merged[s.titleField]);
+  if (Object.hasOwn(incoming, s.titleField)) return nonEmptyString(incoming[s.titleField]);
+  const prev = cur ? nonEmptyString(cur[s.titleField]) : null;
+  return !cur || !prev || isLegacyMirroredTitle(s, cur, prev) ? null : prev;
+}
 export function resolveEntityTitle(s: EntitySchema, fields: RecordData): string {
-  const direct = fields[s.titleField];
-  if (typeof direct === "string" && direct.trim()) return direct;
-  const fallback = s.fields[s.titleField]?.nullable ? fallbackTitle(s, fields) : undefined;
-  return fallback ?? string(direct);
+  const direct = nonEmptyString(fields[s.titleField]);
+  const nullable = s.fields[s.titleField]?.nullable === true;
+  if (direct) return nullable && isLegacyMirroredTitle(s, fields, direct) ? shortenTitle(direct) : direct;
+  const fallback = nullable ? fallbackTitle(s, fields) : undefined;
+  return fallback ?? string(fields[s.titleField]);
 }
 export function describeDependencies(s: Pick<EntitySchema, "keyEdge" | "relations">): EntityDependencies {
   const dependencies: EntityDependency[] = [];
