@@ -20,6 +20,7 @@ import {
 } from "@madarch/contract-ui";
 import {
   eventHeading,
+  eventRecordLabel,
   recordHref,
   toFeedItem,
   type AutomationTitles,
@@ -550,7 +551,7 @@ function extraPayloadRows(payload: Record<string, unknown>): DefinitionRow[] {
 }
 
 function domainRecordRow(context: UiComponentContext, item: FeedItem, event: EventItem): DefinitionRow | undefined {
-  const recordLabel = item.title || event.summary || event.entityId;
+  const recordLabel = eventRecordLabel(item) || event.summary || event.entityId;
   if (!recordLabel) return undefined;
   const Button = context.component<UiButtonProps>("ui.button");
   return {

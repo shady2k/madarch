@@ -273,6 +273,16 @@ void test("eventHeading formats system initialization and domain events clearly 
       "Системная инициализация: Представления — Таблицы",
     );
     assert.equal(eventHeading(toFeedItem(ctx, tbl, undefined, ruCat)), "Изменено: Таблицы — users");
+    const coded = (code: string) => ({ ...tbl, records: { "tbl-1": { code, title: "users" } } });
+    assert.equal(
+      eventHeading(toFeedItem(ctx, coded("TBL-001"), undefined, ruCat)),
+      "Изменено: Таблицы — TBL-001 · users",
+    );
+    assert.equal(
+      eventHeading(toFeedItem(ctx, coded("TBL-002"), undefined, ruCat)),
+      "Изменено: Таблицы — TBL-002 · users",
+    );
+    assert.equal(eventHeading(toFeedItem(ctx, coded("users"), undefined, ruCat)), "Изменено: Таблицы — users");
     installLocalization(makeLocale("en"));
     const enCat = { "entity.updated": "Updated", "entity.created": "Created" };
     assert.equal(eventHeading(toFeedItem(ctx, dq, undefined, enCat)), "System initialization: Queries — Таблицы");
@@ -291,6 +301,7 @@ const DOMAIN_DETAIL_EVENT: EventItem = {
   entityType: "table",
   entityId: "tbl-42",
   summary: "orders",
+  records: { "tbl-42": { code: "TBL-042", title: "orders" } },
   payload: {
     id: "node:tbl-42",
     kind: "node",
@@ -311,7 +322,9 @@ function assertDomainDetailMarkup(el: HTMLElement) {
   assert.ok(
     text.includes("title") && text.includes("description") && text.includes("isDefault") && text.includes("public"),
   );
-  assert.ok(el.querySelector('a[href*="tbl-42"]'), "expected clickable link to entity");
+  const recordLink = el.querySelector('[data-testid="event-domain-change"] a[href*="tbl-42"]');
+  assert.equal(recordLink?.textContent, "TBL-042 · orders");
+  assert.match(el.querySelector("h1")?.textContent ?? "", /TBL-042 · orders/);
   const perm = [...el.querySelectorAll("details")].find((d) =>
     d.querySelector("summary")?.textContent.includes("Права (3)"),
   );

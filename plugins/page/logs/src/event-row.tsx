@@ -482,6 +482,11 @@ export function toFeedItem(
   };
 }
 export type FeedItem = ReturnType<typeof toFeedItem>;
+export function eventRecordLabel({ code, title }: Pick<FeedItem, "code" | "title">): string {
+  if (!title) return code ?? "";
+  return code && code !== title ? `${code} · ${title}` : title;
+}
+
 function formatDomainActionHeading(action: string, type: string | undefined, title: string): string {
   return type ? t("domain-heading-typed", { action, type, title }) : t("domain-heading-plain", { action, title });
 }
@@ -493,7 +498,7 @@ function domainHeading(item: FeedItem): string | undefined {
   }
   if (!item.domain) return undefined;
   const action = item.badge.label || item.result;
-  const subject = item.title;
+  const subject = eventRecordLabel(item);
   return action && subject && subject !== action ? formatDomainActionHeading(action, item.tag, subject) : undefined;
 }
 export const eventHeading = (item: FeedItem): string => {
