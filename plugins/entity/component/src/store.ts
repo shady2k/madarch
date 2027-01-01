@@ -4,8 +4,10 @@ import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
 export const IMPLEMENTED_BY = "component.implemented-by";
 export const RELATION_RULES = Object.freeze({
-  out: Object.freeze(["depends_on", "blocks", IMPLEMENTED_BY] as const),
+  out: Object.freeze(["has-statement", "depends_on", "blocks", IMPLEMENTED_BY] as const),
   in: Object.freeze([
+    "verifies",
+    "affects",
     "container.contains-component",
     "decides",
     "describes",
@@ -14,16 +16,18 @@ export const RELATION_RULES = Object.freeze({
     "depends_on",
   ] as const),
   keyOnly: Object.freeze(["container.contains-component"] as const),
-  endpoints: Object.freeze({
-    [IMPLEMENTED_BY]: Object.freeze([
-      Object.freeze(["component"] as const),
-      Object.freeze(["module"] as const),
-    ] as const),
-    "container.contains-component": Object.freeze([
-      Object.freeze(["service"] as const),
-      Object.freeze(["component"] as const),
-    ] as const),
-  }),
+  exact: [
+    {
+      relation: "has-statement",
+      to: "statement",
+      labels: { en: ["Has statement", "Statement for"], ru: ["Имеет утверждение", "Утверждение для"] },
+    },
+    {
+      relation: IMPLEMENTED_BY,
+      to: "module",
+      labels: { en: ["Implemented by module", "Implements"], ru: ["Реализуется модулем", "Реализует компонент"] },
+    },
+  ] as const,
 });
 export const RELATION_TYPES = Object.freeze([...new Set([...RELATION_RULES.out, ...RELATION_RULES.in])]);
 export interface EntityBase {
@@ -56,7 +60,7 @@ export interface EntityRuntime {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function isEntity<T extends EntityBase>(
+export function isEntity<T extends EntityBase>(
   value: Record<string, unknown>,
   expectedType: T["entityType"],
 ): value is Record<string, unknown> & T {
@@ -79,18 +83,11 @@ export async function loadSnapshot<T extends EntityBase>(
   const { scope, signal } = checkedScope(rt, context);
   const query =
     filter === true
-      ? { nodeType: expectedType, limit: rt.maxPages * rt.pageSize }
+      ? { nodeType: expectedType, limit: rt.pageSize }
       : filter === false
         ? rt.pageSize
-        : { ...filter, limit: rt.maxPages * rt.pageSize };
-  const raw = await readSnapshot(
-    rt.backend,
-    scope,
-    signal,
-    filter === false ? rt.maxPages : 1,
-    query,
-    context.principal.types,
-  );
+        : { ...filter, limit: rt.pageSize };
+  const raw = await readSnapshot(rt.backend, scope, signal, rt.maxPages, query, context.principal.types);
   const entities = new Map<string, T>();
   for (const node of raw.nodes.values()) {
     if (isEntity<T>(node, expectedType)) entities.set(node.id, node);
@@ -148,7 +145,7 @@ export async function loadByIds<T extends EntityBase>(
   rt.assertActive();
   return { scope, signal, snapshot: { nodeIds, nodes, entities, edges } };
 }
-export function settle(outcome: ApplyOutcome["outcome"], value: unknown) {
+export function settle<T>(outcome: ApplyOutcome["outcome"], value: T) {
   return outcome === "committed" ? Object.freeze({ outcome, value }) : Object.freeze({ outcome });
 }
 export function initCounts<T extends string>(keys: readonly T[]): Record<T, number> {

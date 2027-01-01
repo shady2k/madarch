@@ -18,6 +18,16 @@
         "name": "ui.server-folder-picker",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Выбор папки на сервере",
+        "description": "Компонент интерфейса «Выбор папки на сервере»."
+      },
+      "en": {
+        "title": "Server folder picker",
+        "description": "Interface component for server folder picker."
+      }
+    }
   }
 }

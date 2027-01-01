@@ -16,6 +16,12 @@
         "name": "graph",
         "version": "1.0.0"
       }
+    ],
+    "provides": [
+      {
+        "name": "entity.database",
+        "version": "1.0.0"
+      }
     ]
   }
 }

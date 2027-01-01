@@ -19,7 +19,7 @@ export function createPersonUi() {
         label: t("my-tasks-block"),
         locales: myTasksLocales,
         order: 10,
-        requiresAll: ["task.list"],
+        requiresAll: ["graph.search"],
         node: { componentId: "entity.person.tasks", instanceId: "person-tasks" },
       },
     },

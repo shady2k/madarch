@@ -13,9 +13,12 @@ import {
   scopeOf,
   sourceRecord,
 } from "./owner-record.ts";
-import { isObj, type Stored } from "./owner-codec.ts";
+import { isObj } from "./owner-codec.ts";
+import type { FieldTranslation } from "./record-types.ts";
 const ORIGIN_KEYS = ["value", "sourceVersion", "sourceDigest", "sourceLang"] as const;
-function keptOrigin(prior: unknown, entry: FieldInput): "ai" | "manual" | undefined {
+function keptOrigin(previous: object, field: string, entry: FieldInput): "ai" | "manual" | undefined {
+  if (!isObj(previous)) return undefined;
+  const prior = previous[field];
   if (!isObj(prior)) return undefined;
   const origin = prior["origin"];
   if (origin !== "ai" && origin !== "manual") return undefined;
@@ -25,10 +28,10 @@ function writeFields(
   input: WriteInput,
   origin: "ai" | "manual",
   now: string,
-  previous: Readonly<Record<string, unknown>>,
-): Record<string, Stored> {
+  previous: object,
+): Record<string, FieldTranslation> {
   return Object.fromEntries(
-    Object.entries(input.fields).map(([field, entry]: [string, FieldInput]) => [
+    Object.entries(input.fields).map(([field, entry]): [string, FieldTranslation] => [
       field,
       {
         lang: input.locale,
@@ -36,7 +39,7 @@ function writeFields(
         sourceVersion: entry.sourceVersion,
         sourceDigest: entry.sourceDigest,
         status: entry.status,
-        origin: keptOrigin(previous[field], entry) ?? origin,
+        origin: keptOrigin(previous, field, entry) ?? origin,
         updatedAt: now,
         ...(entry.sourceLang ? { sourceLang: entry.sourceLang } : {}),
       },

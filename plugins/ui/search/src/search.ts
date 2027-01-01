@@ -131,6 +131,24 @@ function targetOperations(ctx: UiComponentContext): UiComponentContext["operatio
   return ctx.operations.filter((op) => Boolean(op.collection));
 }
 
+function typeHit(ctx: UiComponentContext, op: UiComponentContext["operations"][number]): SearchHit[] {
+  if (!op.collection) return [];
+  const typeKey = op.entityType ?? op.name.replace(/\.list$/, "");
+  const title = groupLabel({ labelKey: "menu", operation: op.name }, ctx.operations);
+  const label = title === "menu" ? op.collection.label : title;
+  return [
+    {
+      ...ENTITY_GROUP,
+      groupKey: "entity-types",
+      labelKey: "entity-types",
+      title: label,
+      snippet: "",
+      haystack: `${label} ${op.name}`.toLowerCase(),
+      href: `${hashHref("catalog")}?${new URLSearchParams({ q: typeKey })}`,
+    },
+  ];
+}
+
 export async function loadHitsFromOperations(
   ctx: UiComponentContext,
   signal: AbortSignal,
@@ -140,7 +158,9 @@ export async function loadHitsFromOperations(
   const results = await Promise.all(
     ops.map(async (op) => {
       try {
-        const res = await ctx.invoke(op.name, {}, signal);
+        const res = op.entityType
+          ? await ctx.invoke("graph.search", { type: op.entityType, offset: 0 }, signal)
+          : await ctx.invoke(op.name, {}, signal);
         const group = resolveGroup(op.name, raw);
         return asArray(res).map((item) => toHit(item, group, op.name, op.collection));
       } catch {
@@ -148,25 +168,7 @@ export async function loadHitsFromOperations(
       }
     }),
   );
-  const types =
-    raw.shellSearch === false
-      ? []
-      : ops.flatMap((op): SearchHit[] => {
-          if (!op.collection || !op.name.endsWith(".list")) return [];
-          const title = groupLabel({ labelKey: "menu", operation: op.name }, ctx.operations);
-          const label = title === "menu" ? op.collection.label : title;
-          return [
-            {
-              ...ENTITY_GROUP,
-              groupKey: "entity-types",
-              labelKey: "entity-types",
-              title: label,
-              snippet: "",
-              haystack: `${label} ${op.name}`.toLowerCase(),
-              href: `${hashHref("catalog")}?${new URLSearchParams({ q: op.name.slice(0, -5) })}`,
-            },
-          ];
-        });
+  const types = raw.shellSearch === false ? [] : ops.flatMap((op) => typeHit(ctx, op));
   return [...types, ...results.flat()];
 }
 

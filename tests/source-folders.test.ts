@@ -4,11 +4,13 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { test } from "node:test";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { Connections } from "../plugins/page/sources/src/connections.tsx";
 import { localSourceFolders, localSourcePolicy } from "../plugins/source/git/src/index.ts";
+import type { SourceFolderListing } from "../plugins/source/git/src/connection.ts";
 import Dialog from "../plugins/ui/dialog/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
 import {
@@ -22,7 +24,7 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-async function rejectsWithCode(run: Promise<unknown>, code: string): Promise<void> {
+async function rejectsWithCode<T>(run: Promise<T>, code: string): Promise<void> {
   await assert.rejects(run, (error: Error & { code?: string }) => {
     assert.equal(error.code, code);
     return true;
@@ -126,8 +128,10 @@ const pickerLookup = createComponentLookup(
   ]),
 );
 
-function folderReply(input: unknown): unknown {
-  const path = (input as { path?: string } | undefined)?.path;
+const folderOperation = { name: "connections.folders", owner: "connections", description: "List source folders" };
+type FolderInput = { path?: string };
+
+function folderReply({ path }: FolderInput): SourceFolderListing {
   const roots = ["/srv/sources"];
   if (path === undefined) {
     return { path: null, parent: null, roots, items: [{ name: "/srv/sources", path: "/srv/sources" }] };
@@ -143,26 +147,26 @@ function folderReply(input: unknown): unknown {
   return { path: "/srv/sources/project", parent: "/srv/sources", roots, items: [] };
 }
 
-function pickerInvoke(calls: { op: string; input: unknown }[]): UiComponentContext["invoke"] {
-  const base = repliesInvoke(
-    {
-      "connections.list": { items: [] },
-      "connections.types": {
-        items: [
-          {
-            id: "source.worktree",
-            displayNames: { en: "Local folder", ru: "Локальная папка" },
-            locationLabels: { en: "Folder path", ru: "Путь к папке" },
-          },
-        ],
-      },
+function pickerInvoke(calls: GraphRow[]): UiComponentContext["invoke"] {
+  const base = repliesInvoke({
+    "connections.list": { items: [] },
+    "connections.types": {
+      items: [
+        {
+          id: "source.worktree",
+          displayNames: { en: "Local folder", ru: "Локальная папка" },
+          locationLabels: { en: "Folder path", ru: "Путь к папке" },
+        },
+      ],
     },
-    calls,
-  );
+  });
   return (name, input, signal) => {
-    if (name === "connections.folders") {
-      calls.push({ op: name, input });
-      return Promise.resolve(folderReply(input));
+    if (name === folderOperation.name) {
+      const request = graphRow.parse(input);
+      const { path } = request;
+      assert.ok(path === undefined || typeof path === "string");
+      calls.push(request);
+      return Promise.resolve(folderReply(path === undefined ? {} : { path }));
     }
     return base(name, input, signal);
   };
@@ -177,9 +181,9 @@ function pickerContext(invoke: UiComponentContext["invoke"]): UiComponentContext
       ...base.operations,
       { name: "connections.connect", owner: "connections", description: "Connect source" },
       { name: "connections.remove", owner: "connections", description: "Disconnect source" },
-      { name: "connections.folders", owner: "connections", description: "List source folders" },
+      folderOperation,
     ],
-  } as unknown as UiComponentContext;
+  };
 }
 
 async function mountSources(invoke: UiComponentContext["invoke"]): Promise<HTMLElement> {
@@ -193,7 +197,7 @@ async function mountSources(invoke: UiComponentContext["invoke"]): Promise<HTMLE
   return host;
 }
 
-async function openFolderPicker(host: HTMLElement, calls: { op: string; input: unknown }[]): Promise<void> {
+async function openFolderPicker(host: HTMLElement, calls: GraphRow[]): Promise<void> {
   await clickButton(host, /^Connect source$/);
   await flush();
   const input = host.querySelector<HTMLInputElement>('[data-testid="source-location"]');
@@ -203,7 +207,7 @@ async function openFolderPicker(host: HTMLElement, calls: { op: string; input: u
   assert.match(host.textContent, /Choose folder…/);
   await clickButton(host, /^Choose folder…$/);
   await flush();
-  assert.ok(calls.some((call) => call.op === "connections.folders" && JSON.stringify(call.input) === "{}"));
+  assert.ok(calls.some((call) => Object.keys(call).length === 0));
 }
 
 async function clickFolderItem(label: string): Promise<void> {
@@ -242,7 +246,7 @@ async function cancelPreservesLocation(host: HTMLElement): Promise<void> {
 }
 
 void test("source form offers server folder picker, applies selection and preserves input on cancel", async () => {
-  const calls: { op: string; input: unknown }[] = [];
+  const calls: GraphRow[] = [];
   const host = await mountSources(pickerInvoke(calls));
   try {
     await openFolderPicker(host, calls);

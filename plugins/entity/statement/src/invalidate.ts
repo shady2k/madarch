@@ -1,26 +1,36 @@
+import { PublicOperationError } from "@madarch/contract-operations";
+import { operationActor } from "@madarch/contract-operations";
 import type { Edge, Node } from "@madarch/entity-runtime";
 import { availability } from "./schema.ts";
 import { dependentRows } from "./queries.ts";
-import { edgesAt, object, string, type Access, type Data } from "./sources.ts";
+import { edgesAt, evidenceRecord, string, type Access, type Data } from "./sources.ts";
 
-const optional = (v: unknown) => (v === undefined ? undefined : string(v));
+function invalidationAvailability(i: Data) {
+  const value = i["availability"];
+  if (value === undefined) return undefined;
+  const status = string(value);
+  const option = availability.values.find((candidate) => candidate === status);
+  if (option === undefined) throw new PublicOperationError("statement_availability_invalid");
+  return option;
+}
 function input(i: Data) {
-  const status = optional(i["availability"]);
-  if (status !== undefined && !availability.values.some((option) => option === status))
-    throw new Error("Invalid availability");
+  const status = invalidationAvailability(i);
+  const source = string(i["sourceId"]);
+  const requestId = string(i["requestId"]);
+  const { commitSha, digest, reason } = i;
   return {
-    source: string(i["sourceId"]),
-    requestId: string(i["requestId"]),
-    commit: optional(i["commitSha"]),
-    digest: optional(i["digest"]),
+    source,
+    requestId,
+    commit: commitSha === undefined ? undefined : string(commitSha),
+    digest: digest === undefined ? undefined : string(digest),
     status,
-    reason: optional(i["reason"]),
+    reason: reason === undefined ? undefined : string(reason),
   };
 }
 type Input = ReturnType<typeof input>;
 function differs(e: Edge, i: Input) {
   const ev = e["evidence"];
-  const anchor = object(ev) ? ev : {};
+  const anchor = evidenceRecord(ev);
   if (i.status !== undefined && i.status !== "available") return true;
   if (i.digest !== undefined) return i.digest !== anchor["digest"];
   if (i.commit !== undefined) return false;
@@ -42,7 +52,7 @@ export async function invalidate(a: Access, raw: Data) {
       ...delta,
       version: Number(node["version"]) + 1,
       updatedAt: now,
-      updatedBy: a.context.principal.id,
+      updatedBy: operationActor(a.context),
     };
     return [{ kind: "node", value }];
   });

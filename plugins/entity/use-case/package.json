@@ -7,13 +7,18 @@
   },
   "dependencies": {
     "@madarch/entity-runtime": "workspace:*",
-    "@madarch/contract-i18n": "workspace:*"
+    "@madarch/contract-i18n": "workspace:*",
+    "zod": "4.6.7"
   },
   "madarch": {
     "id": "use-case",
     "requires": [
       {
         "name": "graph",
+        "version": "1.0.0"
+      },
+      {
+        "name": "entity.software-system",
         "version": "1.0.0"
       }
     ]
