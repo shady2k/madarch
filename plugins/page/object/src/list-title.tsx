@@ -13,7 +13,8 @@ import {
   type UiObjectModel,
 } from "@madarch/contract-ui";
 import { ObjectEditPanel, type ObjectEditActions } from "./edit-actions.tsx";
-import { CreateRecordForm } from "./list-create.tsx";
+import { usePendingWriteStore } from "./pending-write.ts";
+import { CreateRecordForm, type PendingCreateStore } from "./list-create.tsx";
 import { t } from "./messages.ts";
 
 export interface ListTitleProps {
@@ -82,11 +83,13 @@ function CreateDialog({
   create,
   close,
   onChanged,
+  pendingCreates,
 }: {
   readonly context: UiComponentContext;
   readonly create: NonNullable<ReturnType<typeof createBinding>>;
   readonly close: () => void;
   readonly onChanged: (() => void) | undefined;
+  readonly pendingCreates: PendingCreateStore;
 }) {
   const Dialog = context.component<UiDialogProps>("ui.dialog");
   return (
@@ -101,6 +104,7 @@ function CreateDialog({
       <CreateRecordForm
         context={context}
         {...create}
+        pendingCreates={pendingCreates}
         onCancel={close}
         onSaved={() => {
           close();
@@ -195,6 +199,7 @@ function WorkspaceView({
 export function ListTitleRegion(p: ListWorkspaceProps): ReactElement {
   const { context, model, actions } = p;
   const [creating, setCreating] = useState(false);
+  const pendingCreates: PendingCreateStore = usePendingWriteStore();
   const { create, catalog } = sourceDetails(p);
   const about = useListAbout(actions);
   const openCreate = () => {
@@ -207,6 +212,7 @@ export function ListTitleRegion(p: ListWorkspaceProps): ReactElement {
   const emptyCreateAction = create ? (
     <CreateAction context={context} open={openCreate} label={t("create-record")} />
   ) : undefined;
+  const createDialogProps = { context, close: closeCreate, onChanged: p.onCreated, pendingCreates };
   const body = p.renderBody?.(createAction, about.open, emptyCreateAction);
   return (
     <>
@@ -219,9 +225,7 @@ export function ListTitleRegion(p: ListWorkspaceProps): ReactElement {
           actions={actions}
         />
       ) : null}
-      {create && creating ? (
-        <CreateDialog context={context} create={create} close={closeCreate} onChanged={p.onCreated} />
-      ) : null}
+      {create && creating ? <CreateDialog key={create.operation} create={create} {...createDialogProps} /> : null}
     </>
   );
 }

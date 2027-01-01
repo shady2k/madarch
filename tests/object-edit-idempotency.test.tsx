@@ -5,6 +5,8 @@ import { createRoot } from "react-dom/client";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import type { UiComponentContext, UiComponentType } from "../packages/contracts/ui/src/index.ts";
 import ObjectPage from "../plugins/page/object/src/browser.tsx";
+import { CreateRecordForm } from "../plugins/page/object/src/list-create.tsx";
+import { RelationsEditor } from "../plugins/page/object/src/relations-editor.tsx";
 import type { LoadedObjectModel } from "../plugins/page/object/src/model.ts";
 import { ObjectEditForm, usePendingEditStore, type PendingEditStore } from "../plugins/page/object/src/object-edit.tsx";
 
@@ -255,7 +257,8 @@ function makeLostCommitServer(initialVersion = 2) {
     const existing = receipts.get(String(input.key));
     if (existing) return Promise.resolve(existing);
     const write = (input.writes as { input: Record<string, unknown> }[])[0]?.input;
-    if (!write || write.expectedVersion !== version) return Promise.resolve({ outcome: "rolled_back", conflict: "version" });
+    if (!write || write.expectedVersion !== version)
+      return Promise.resolve({ outcome: "rolled_back", conflict: "version" });
     effects += 1;
     version += 1;
     const nextTitle = (write.patch as Record<string, unknown>).title;
@@ -474,3 +477,138 @@ test("rolled_back shows conflict while HTTP 403 rejected shows update-failed", a
   expect(msg).toContain("Failed to save changes.");
   expect(msg).not.toContain("Another tab or user changed");
 });
+
+type WriteAction = "create" | "relation.link" | "relation.unlink";
+
+function makeLostWrite(action: WriteAction) {
+  const requests: unknown[] = [];
+  const receipts = new Map<string, { outcome: "committed" }>();
+  const invoke: UiComponentContext["invoke"] = (op, input) => {
+    if (op === "graph.types") return Promise.resolve({ schema: TEST_ITEM_SCHEMA });
+    if (op !== "graph.write") throw new Error("Unexpected operation " + op);
+    const body = input as { readonly key: string; readonly writes: readonly { action: string }[] };
+    expect(body.writes[0]?.action).toBe(action);
+    requests.push(structuredClone(body));
+    const receipt = receipts.get(body.key);
+    if (receipt) return Promise.resolve(receipt);
+    receipts.set(body.key, { outcome: "committed" });
+    return Promise.reject(new Error("Response lost after commit"));
+  };
+  return { invoke, requests, receipts };
+}
+
+const relatedEdge = { id: "edge-1", relationType: "related", fromId: "item-1", toId: "item-2" };
+
+function writeContext(invoke: UiComponentContext["invoke"]) {
+  const ctx = makeCtx(invoke);
+  const component = <P extends object>(name: string): UiComponentType<P> => {
+    if (name !== "ui.relations") return ctx.component<P>(name);
+    return (props: P) => {
+      const p = props as {
+        canUnlink: boolean;
+        outgoingEdges: readonly (typeof relatedEdge)[];
+        onUnlink: (edge: typeof relatedEdge) => void;
+      };
+      return createElement(
+        "div",
+        null,
+        p.canUnlink && p.outgoingEdges[0]
+          ? createElement(
+              "button",
+              {
+                onClick: () => {
+                  p.onUnlink(relatedEdge);
+                },
+              },
+              "Remove",
+            )
+          : null,
+      );
+    };
+  };
+  const actions = ["relation.link", "relation.unlink"].map((action) => ({
+    name: `item.${action}`,
+    owner: "item",
+    description: action,
+  }));
+  return { ...ctx, component, operations: [...ctx.operations, ...actions] };
+}
+
+function mountWriteAction(action: WriteAction, context: UiComponentContext, onSaved: () => void) {
+  const base = makeLoaded(relatedEdge.fromId);
+  const loaded = {
+    ...base,
+    model: { ...base.model, relations: [] },
+    rawSchema: { ...TEST_ITEM_SCHEMA, relations: { out: action === "relation.link" ? ["related"] : [] } },
+    outgoing: action === "relation.unlink" ? [relatedEdge] : [],
+    incoming: [],
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  activeRoots.push(root);
+  const render = (edges = loaded.outgoing) => {
+    act(() => {
+      root.render(
+        action === "create"
+          ? createElement(CreateRecordForm, {
+              context,
+              binding: loaded.binding,
+              operation: "item.create",
+              onCancel: () => {},
+              onSaved,
+            })
+          : createElement(RelationsEditor, { context, loaded: { ...loaded, outgoing: edges }, onChanged: onSaved }),
+      );
+    });
+  };
+  render();
+  return { host, render };
+}
+
+async function clickButton(host: HTMLElement, name: string) {
+  const button = findButton(host, name);
+  expect(button).toBeDefined();
+  await act(async () => {
+    button?.click();
+    await Promise.resolve();
+  });
+}
+
+for (const action of ["create", "relation.link", "relation.unlink"] as const) {
+  test(`${action} recovers the receipt after commit and a lost response`, async () => {
+    const server = makeLostWrite(action);
+    let acknowledged = 0;
+    const { host, render } = mountWriteAction(action, writeContext(server.invoke), () => acknowledged++);
+    await flushMicrotasks();
+
+    if (action === "create") {
+      const input = host.querySelector("input") as HTMLInputElement;
+      setInputValue(input, "New title");
+      await submitForm(host.querySelector("form") as HTMLFormElement);
+    } else if (action === "relation.link") {
+      await clickButton(host, "Add relation");
+      const input = host.querySelector("input") as HTMLInputElement;
+      setInputValue(input, relatedEdge.toId);
+      await clickButton(host, "Add relation");
+    } else {
+      await clickButton(host, "Remove");
+    }
+
+    expect(server.receipts.size).toBe(1);
+    expect(acknowledged).toBe(0);
+    expect(host.querySelector('[data-variant="warning"]')?.textContent ?? "").toContain("Save status is unknown");
+
+    if (action === "relation.unlink") render([]);
+    if (action === "create") {
+      await submitForm(host.querySelector("form") as HTMLFormElement);
+    } else {
+      await clickButton(host, "Retry save");
+    }
+
+    expect(server.requests).toHaveLength(2);
+    expect(server.requests[1]).toEqual(server.requests[0]);
+    expect(server.receipts.size).toBe(1);
+    expect(acknowledged).toBe(1);
+  });
+}
