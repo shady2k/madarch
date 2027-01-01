@@ -133,6 +133,19 @@ it("normalizes dependency IDs and rejects missing or repeated entries", () => {
   expect(() => parseDependencies(new Array<string>(1))).toThrow(/requiresPacks item/);
 });
 
+it("reports the index of missing or invalid entity entries", () => {
+  const yaml = fs.readFileSync(PILOT_YAML, "utf8");
+  const spec = parseDomainPackYaml(yaml);
+  const entities = [...spec.entities];
+  entities.length += 1;
+  expect(() => parseDomainPackYaml(yaml, () => ({ ...spec, entities }))).toThrow(
+    "Invalid domain pack entity at index 1: expected object",
+  );
+  expect(() => parseDomainPackYaml(yaml, () => ({ ...spec, entities: [{ id: 42, legacyId: false }] }))).toThrow(
+    "Invalid domain pack entity[0].id",
+  );
+});
+
 it("validates domain pack schema flags without coercion", () => {
   const yaml = fs.readFileSync(PILOT_YAML, "utf8");
   const spec = parseDomainPackYaml(yaml);
