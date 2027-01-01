@@ -1,5 +1,6 @@
+import { graphRow, type GraphRow } from "@madarch/contract-graph";
 import type { GraphCallContext } from "./call.ts";
-import { canonicalLocale, isObj, isStr } from "./owner-codec.ts";
+import { canonicalLocale, isStr } from "./owner-codec.ts";
 import { parseTranslationSettings } from "./owner-settings.ts";
 import type { Ctx, OwnerBackend, OwnerOpSpec } from "./owner-record.ts";
 import { sourceLanguage } from "./digest.ts";
@@ -29,27 +30,26 @@ type RunService = {
   markStale(entityId: string, langs: readonly string[], context: GraphCallContext): Promise<MarkStaleOutcome>;
 };
 type TranslateOutcome = { readonly status: string; readonly reason?: string };
-type Call = (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
+type Call = NonNullable<GraphCallContext["invoke"]>;
 
-function parseRunObject(raw: unknown): Record<string, unknown> {
-  if (!isObj(raw)) throw new Error("Expected run input object");
+function parseRunObject(raw: GraphRow): GraphRow {
   const unexpected = Object.keys(raw).find((key) => !RUN_KEYS.has(key));
   if (unexpected) throw new Error(`Unexpected run field: ${unexpected}`);
   return raw;
 }
-function parseRunType(raw: Record<string, unknown>): string {
+function parseRunType(raw: GraphRow): string {
   const entityType = raw["entityType"];
   if (!isStr(entityType) || !PREFIX.test(entityType)) throw new Error("Invalid translation event target");
   return entityType;
 }
-function parseRunId(raw: Record<string, unknown>): string {
+function parseRunId(raw: GraphRow): string {
   const rawId = raw["entityId"] ?? raw["id"];
   if (!isStr(rawId)) throw new Error("Invalid translation event target");
   const entityId = rawId.startsWith("node:") ? rawId.slice(5) : rawId;
   if (!entityId || entityId.startsWith("overlay:")) throw new Error("Invalid translation event target");
   return entityId;
 }
-function parseRun(raw: unknown): RunInput {
+function parseRun(raw: GraphRow): RunInput {
   const value = parseRunObject(raw);
   return {
     entityType: parseRunType(value),
@@ -109,8 +109,8 @@ async function translateAll(svc: RunService, input: RunInput, context: Ctx, call
   }
   return outcomeValue(input, results);
 }
-function batchReference(raw: unknown) {
-  return isObj(raw) && isStr(raw["batchRequestId"]) ? raw["batchRequestId"] : undefined;
+function batchReference(raw: GraphRow) {
+  return isStr(raw["batchRequestId"]) ? raw["batchRequestId"] : undefined;
 }
 async function translateBatch(
   svc: RunService,
@@ -153,7 +153,8 @@ export function createTranslationRunOp(svc: RunService, backend?: OwnerBackend):
     mode: "write",
     inputSchema: translationRunSchema,
     validate: (raw) => {
-      if (!batchReference(raw)) parseRun(raw);
+      const event = graphRow.parse(raw);
+      if (!batchReference(event)) parseRun(event);
       return true;
     },
     inputDescription: "Event target with entityType and id (or entityId); scoped run authority required",
@@ -162,9 +163,10 @@ export function createTranslationRunOp(svc: RunService, backend?: OwnerBackend):
       if (!context.scopedInvoke || !context.runPrincipal) throw new Error("Operation not found");
       const scoped = context.scopedInvoke;
       const call: Call = (name, value, signal) => scoped(name, value, signal ?? context.signal);
-      const requestId = batchReference(raw);
+      const event = graphRow.parse(raw);
+      const requestId = batchReference(event);
       if (requestId) return translateBatch(svc, backend, requestId, context, call);
-      const input = parseRun(raw);
+      const input = parseRun(event);
       const summary = { entityType: input.entityType, entityId: input.entityId };
       if (input.deleted)
         return { outcome: "committed", value: { status: "skipped", reason: "deleted", ...summary, results: [] } };

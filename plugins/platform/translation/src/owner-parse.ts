@@ -1,3 +1,4 @@
+import type { GraphRow, GraphValue } from "@madarch/contract-graph";
 import { canonicalLocale, isInt, isObj, isStr } from "./owner-codec.ts";
 export type FieldInput = {
   readonly value: string;
@@ -14,21 +15,21 @@ export type WriteInput = {
   readonly expectedOverlayRevision: number;
   readonly fields: Readonly<Record<string, FieldInput>>;
 };
-function onlyKeys(value: unknown, keys: string, label: string): Record<string, unknown> {
+function onlyKeys(value: GraphValue | undefined, keys: string, label: string): GraphRow {
   if (!isObj(value)) throw new Error(`Expected ${label} object`);
   const allowed = keys.split(" ");
   const bad = Object.keys(value).find((key) => !allowed.includes(key));
   if (bad !== undefined) throw new Error(`Unexpected ${label} field: ${bad}`);
   return value;
 }
-function localeOf(value: Record<string, unknown>): string | undefined {
+function localeOf(value: GraphRow): string | undefined {
   const [a, b] = [value["locale"], value["lang"]];
   if ((a !== undefined && !isStr(a)) || (b !== undefined && !isStr(b))) throw new Error("Invalid locale");
   const locales = [a, b].filter(isStr).map(canonicalLocale);
   if (locales.length === 2 && locales[0] !== locales[1]) throw new Error("Invalid locale");
   return locales[0];
 }
-export function parseRead(raw: unknown): { id: string; locale?: string } {
+export function parseRead(raw: GraphValue | undefined): { id: string; locale?: string } {
   const value = onlyKeys(raw, "id locale lang", "read");
   if (!isStr(value["id"]) || value["id"].startsWith("overlay:")) throw new Error("Invalid id");
   const locale = localeOf(value);
@@ -37,7 +38,7 @@ export function parseRead(raw: unknown): { id: string; locale?: string } {
 type FieldWithLocale = FieldInput & { readonly lang?: string };
 const WRITE_KEYS = "id locale lang requestId expectedSourceVersion expectedOverlayRevision fields";
 
-function requiredField(raw: object): Omit<FieldInput, "sourceLang"> {
+function requiredField(raw: GraphRow): Omit<FieldInput, "sourceLang"> {
   const { value, sourceVersion, sourceDigest, status } = onlyKeys(
     raw,
     "value sourceVersion sourceDigest status sourceLang lang",
@@ -48,7 +49,7 @@ function requiredField(raw: object): Omit<FieldInput, "sourceLang"> {
   if (status !== "fresh" && status !== "stale") throw new Error("Invalid translation status");
   return { value, sourceVersion, sourceDigest, status };
 }
-function fieldInput(raw: object): FieldWithLocale {
+function fieldInput(raw: GraphRow): FieldWithLocale {
   const field = requiredField(raw);
   if (!isObj(raw)) throw new Error("Invalid translation field");
   const { sourceLang, lang } = raw;
@@ -57,7 +58,7 @@ function fieldInput(raw: object): FieldWithLocale {
   return { ...field, ...(sourceLang ? { sourceLang } : {}), ...(lang ? { lang } : {}) };
 }
 
-function writeHeaders(raw: object) {
+function writeHeaders(raw: GraphRow) {
   const { id, requestId, expectedSourceVersion, expectedOverlayRevision, fields } = onlyKeys(raw, WRITE_KEYS, "write");
   if (!isStr(id) || !isStr(requestId)) throw new Error("Invalid translation request");
   if (!isInt(expectedSourceVersion) || expectedSourceVersion < 1) throw new Error("Invalid expected source version");
@@ -75,7 +76,7 @@ function writeFieldLocale(field: string, entry: FieldWithLocale, locale: string 
   );
 }
 
-export function validateWrite(raw: unknown): boolean {
+export function validateWrite(raw: GraphValue | undefined): boolean {
   const value = onlyKeys(raw, WRITE_KEYS, "write");
   const locale = localeOf(value);
   if (!locale || (isStr(value["id"]) && value["id"].startsWith("overlay:"))) return false;
@@ -85,7 +86,7 @@ export function validateWrite(raw: unknown): boolean {
   );
 }
 
-export function parseWrite(raw: unknown): WriteInput {
+export function parseWrite(raw: GraphValue | undefined): WriteInput {
   const value = onlyKeys(raw, WRITE_KEYS, "write");
   const { fields, ...headers } = writeHeaders(value);
   const locale = localeOf(value);
