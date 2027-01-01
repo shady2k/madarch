@@ -202,7 +202,15 @@ const buildRuntimeOptions = (
   initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
   ...deleteWorkspaceOption(graphMode),
   eventRegistry: () => getKernel().events(),
+  admitSelection: (ids: ReadonlySet<string>) => {
+    getKernel().validateSelection(ids);
+  },
 });
+function entityAdmission(validate: ReturnType<typeof buildRuntimeWiring>["validateEntitySelection"]) {
+  return (ids: readonly string[]) => {
+    validate?.(new Set(ids.map((id) => (id.startsWith("system.entity.") ? id.slice("system.entity.".length) : id))));
+  };
+}
 export function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
@@ -219,6 +227,7 @@ export function compose(host: Host, pgUrl: string | undefined, serve: boolean, g
   const web = composeWeb(serve, getKernel, host, runtime.composition, Boolean(pgUrl), tpl);
   const kernel = createKernel({
     plugins: [...plugins, ...(web?.plugins ?? [])],
+    admissionValidators: [entityAdmission(runtime.validateEntitySelection)],
     interceptServiceCall: runtime.validator.interceptServiceCall,
     inspectExtensions: buildExtensionInspector(web, g.providers),
     grants: {

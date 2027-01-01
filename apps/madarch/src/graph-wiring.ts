@@ -287,6 +287,7 @@ function operationsProvided(registration: boolean, scoped: boolean) {
 const resolveRuleHost = (host: Host, pg: boolean, override?: (binding: RuleAuthority) => Host | undefined) =>
   override ?? (pg ? (binding: RuleAuthority) => resolveAutomationHost(host, binding) : undefined);
 type WiringOptions = {
+  admitSelection?: (ids: ReadonlySet<string>) => void;
   authProvider?: ProviderBinding;
   worker?: boolean;
   ruleHost?: (binding: RuleAuthority) => Host | undefined;
@@ -327,6 +328,10 @@ const buildStartOpts = (mode: "none" | "memory" | "postgres", policy: RuntimePol
   policy,
   postgres: mode === "postgres",
 });
+function validatePresets(model: ReturnType<typeof compileEntityModel> | undefined) {
+  for (const preset of presets.values()) model?.validateSelection(new Set(preset.pluginIds));
+}
+
 function prepareWorkspace(
   host: Host,
   mode: "none" | "memory" | "postgres",
@@ -337,11 +342,12 @@ function prepareWorkspace(
     mode === "none" ? [] : loadDomainPackArtifacts(options.domainPacks ?? resolveConfiguredDomainPacks(process.env));
   const model = mode === "none" ? undefined : compileEntityModel(loadedPacks);
   const startOpts = buildStartOpts(mode, policy, options);
-  for (const preset of presets.values()) model?.validateSelection(new Set(preset.pluginIds));
+  validatePresets(model);
+  const validateSelection = options.admitSelection ?? model?.validateSelection;
   const start = buildStartWiring(host, process.env, policy.available, {
     ...startOpts,
-    policy: { ...startOpts.policy, ...(model && { validateSelection: model.validateSelection }) },
-    validateEntitySelection: model?.validateSelection,
+    policy: { ...startOpts.policy, ...(validateSelection && { validateSelection }) },
+    validateEntitySelection: validateSelection,
   });
   return { start, model, loadedPacks };
 }
@@ -374,7 +380,7 @@ function composeWorkspace(
       : buildGraphWiring(host, mode, start, pluginEnabled, loadedPacks, model, eventCatalog, isEventRegistered, live);
   registerGraphIds(composition, graph);
   composition.registerPackEntities(loadedPacks.flatMap((pack) => pack.entities.map((entry) => entry.id)));
-  return { start, graph, pluginEnabled, enabledPlugins, composition };
+  return { start, graph, pluginEnabled, enabledPlugins, composition, model };
 }
 const EMPTY_OWNERS: ReadonlySet<string> = new Set();
 const EMPTY_EVENTS: readonly ManifestEvent[] = Object.freeze([]);
@@ -497,6 +503,7 @@ function finalizeWiring(
     ...createRuntimeOps(host, graphMode, serve, options, composition, g.providers, p, g.legacyOwners, ruleHost),
     pluginEnabled,
     composition,
+    validateEntitySelection: composed.model?.validateSelection,
   };
 }
 export function buildRuntimeWiring(

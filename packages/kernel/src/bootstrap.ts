@@ -2,7 +2,7 @@ import type { ExtensionResolver, Plugin, ServiceCall, ServiceToken } from "@mada
 import { health } from "./health.ts";
 import { observability } from "./observability.ts";
 import { createTracing } from "./tracing.ts";
-import { Activation } from "./activation.ts";
+import { Activation, type AdmissionValidator } from "./activation.ts";
 import { Supervisor } from "./supervisor.ts";
 import { freezeGrants, type Capability, type HostGrants } from "./lifecycle.ts";
 // A host-provided Plugin object is built-in code; an external artifact is never imported here.
@@ -16,6 +16,7 @@ function trusted(source: PluginSource): Plugin {
 }
 interface KernelOptions {
   plugins?: readonly PluginSource[];
+  admissionValidators?: readonly AdmissionValidator[];
   interceptServiceCall?: (call: ServiceCall) => void;
   inspectExtensions?: ExtensionResolver;
   grants?: HostGrants;
@@ -29,6 +30,7 @@ interface KernelOptions {
 }
 interface Kernel {
   start(): Promise<void>;
+  validateSelection(ids: Iterable<string>): void;
   stop(): Promise<void>;
   health(): ReturnType<typeof health>;
   plugins: Activation["plugins"];
@@ -44,12 +46,12 @@ export function createKernel(options: KernelOptions = {}): Kernel {
   const sources = [...(options.plugins ?? [])],
     required = (options.requiredServices ?? []).map((ref) => ({ ...ref }));
   const { subscribeWhen, ...telemetry } = observability();
-  const tracing = createTracing(telemetry, options.interceptServiceCall);
   const activation = new Activation(
     telemetry.increment.bind(null, "activation.cleanup_failure"),
-    tracing,
+    createTracing(telemetry, options.interceptServiceCall),
     subscribeWhen,
     freezeGrants(options.grants, options.inspectExtensions),
+    [...(options.admissionValidators ?? [])],
   );
   let live = true;
   const supervisor = new Supervisor(
@@ -60,6 +62,7 @@ export function createKernel(options: KernelOptions = {}): Kernel {
   let started = false;
   return {
     observability: telemetry,
+    validateSelection: activation.validateSelection.bind(activation),
     plugins: (view) => activation.plugins(view),
     manifests: activation.manifests,
     events: activation.events,
