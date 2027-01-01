@@ -84,7 +84,11 @@ function decorate(ctx: PluginContext, o: Options, op: EntityOperationSpec): Oper
   if (op.mode === "read") return { ...op, handler: query(ctx, o, simpleRead(op)) };
   if (op.universalWrite === "relation.link" || op.universalWrite === "relation.unlink")
     return { ...op, handler: query(ctx, o, guardStatementRelation(op, op.universalWrite)) };
-  if (!op.recordAction) return op;
+  return decorateRecordWrite(ctx, o, op);
+}
+
+function decorateRecordWrite(ctx: PluginContext, o: Options, op: EntityOperationSpec): OperationSpec {
+  if (!op.recordAction || op.recordAction === "delete") return op;
   const update = op.recordAction === "update";
   const guarded = { ...op, handler: query(ctx, o, guardStatementWrite(op, update)) };
   return update ? withExpectedApprovalSchema(guarded) : guarded;
