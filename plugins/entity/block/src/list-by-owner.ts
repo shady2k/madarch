@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { graph, type Graph, type Scope } from "@madarch/contract-graph";
 import {
   readOperationErrorCode,
@@ -54,35 +55,23 @@ async function readNodesByIds(backend: Graph, scope: Scope, ids: readonly string
 
 type InlineRefEntry = { readonly targetId: string; readonly surface: string; readonly occurrence?: number };
 
-function inlineRefStrings(item: object) {
-  const id = "targetId" in item ? item.targetId : undefined;
-  const text = "surface" in item ? item.surface : undefined;
-  return { targetId: typeof id === "string" ? id.trim() : "", surface: typeof text === "string" ? text.trim() : "" };
-}
-
-function toInlineRef(item: object): InlineRefEntry | undefined {
-  const { targetId, surface } = inlineRefStrings(item);
-  if (!targetId || !surface) return undefined;
-  const occurrence = "occurrence" in item ? item.occurrence : undefined;
-  if (occurrence === undefined) return { targetId, surface };
-  if (typeof occurrence === "number" && Number.isSafeInteger(occurrence) && occurrence >= 0) {
-    return { targetId, surface, occurrence };
-  }
-  return undefined;
-}
+const inlineRef = z.object({
+  targetId: z.string().trim().min(1),
+  surface: z.string().trim().min(1),
+  occurrence: z.number().int().nonnegative().optional(),
+});
+const inlineRefs = z.array(inlineRef.nullable().catch(null)).transform((entries): InlineRefEntry[] =>
+  entries.flatMap((entry) => {
+    if (!entry) return [];
+    const { targetId, surface, occurrence } = entry;
+    return [occurrence === undefined ? { targetId, surface } : { targetId, surface, occurrence }];
+  }),
+);
 
 export function parseInlineRefs(raw: string): InlineRefEntry[] {
   if (!raw.trim()) return [];
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const entries = parsed.filter(
-      (item): item is object => typeof item === "object" && item !== null && !Array.isArray(item),
-    );
-    return entries.flatMap((item) => {
-      const ref = toInlineRef(item);
-      return ref ? [ref] : [];
-    });
+    return inlineRefs.parse(JSON.parse(raw) as unknown);
   } catch {
     return [];
   }
