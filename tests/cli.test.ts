@@ -42,13 +42,14 @@ function makeHost(perms: string[] = ["echo.read"]) {
   return { host: { current, subscribe }, revoke };
 }
 
+type LogListener = Parameters<ReturnType<typeof createKernel>["observability"]["logs"]["subscribe"]>[0];
+
 const makeDiag = (getKernel: () => ReturnType<typeof createKernel>) => ({
   health: () => getKernel().health(),
   observability: {
     logger: (t: string, s: string) => getKernel().observability.logger(t, s),
     logs: {
-      subscribe: (l: (e: { message: string; fields: Readonly<Record<string, unknown>> }) => void) =>
-        getKernel().observability.logs.subscribe(l),
+      subscribe: (l: LogListener) => getKernel().observability.logs.subscribe(l),
     },
     metric: (name: string) => getKernel().observability.metric(name),
   },
@@ -67,9 +68,10 @@ function buildKernel(plugins: Plugin[], host: ReturnType<typeof makeHost>["host"
       createOperations({
         host,
         validator: {
-          compile: () => (input: unknown) => {
-            const text = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
-            if (typeof text !== "string") throw new Error("Invalid text");
+          compile: () => (input) => {
+            if (!input || typeof input !== "object" || !("text" in input) || typeof input.text !== "string") {
+              throw new Error("Invalid text");
+            }
           },
           assertInput: () => {},
         },
@@ -111,7 +113,7 @@ function echoPlugin(): Plugin {
 void test("empty registry and CLI are ready without graph or db and log diagnostics", async () => {
   const h = makeHost([]);
   const kernel = buildKernel([], h.host, []);
-  const logs: Array<{ message: string; fields: Readonly<Record<string, unknown>> }> = [];
+  const logs: Parameters<LogListener>[0][] = [];
   kernel.observability.logs.subscribe((entry) => {
     logs.push(entry);
   });

@@ -103,7 +103,7 @@ void test("startup failure remains visible after rollback, including cleanup err
   const off = kernel.observability.logs.subscribe(({ message, fields }) => {
     if (message === "plugin.status" && fields.state === "failed") snapshots.push(kernel.plugins());
   });
-  await assert.rejects(kernel.start(), (error: unknown) => error === setupError);
+  await assert.rejects(kernel.start(), (error: Error) => error === setupError);
   assert.deepEqual(snapshots, [
     [{ id: "broken", state: "failed", missingRequires: undefined, errors: [setupError, cleanupError] }],
   ]);
@@ -171,7 +171,7 @@ void test("host diagnostics expose a failed candidate without exporting the erro
           throw fault;
         },
       }),
-      (error: unknown) => error === fault,
+      (error: Error) => error === fault,
     );
     assert.deepEqual(snapshots, [[{ id: "sample", state: "failed", missingRequires: undefined, errors: [fault] }]]);
     assert.deepEqual(kernel.plugins("candidate"), []);
