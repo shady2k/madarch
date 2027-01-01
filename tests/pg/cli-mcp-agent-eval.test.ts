@@ -352,7 +352,7 @@ async function seedGroundingSource(post: Post, type: "file" | "document") {
       {
         kind: "support",
         value: {
-          id: `n:${id}`,
+          id: `node:${id}`,
           fact: {
             kind: "node",
             value: {
@@ -384,7 +384,7 @@ async function checkCitation(call: AgentCall, grounding: Awaited<ReturnType<type
   );
   assert.equal(results.write.parse(bad).outcome, "rolled_back");
   const receipt = results.write.parse(await call("write", { key, create }, []));
-  assert.equal(receipt.outcome, "committed", JSON.stringify(receipt));
+  assert.equal(receipt.outcome, "committed", `${key}: ${JSON.stringify(receipt)}`);
   const entity = receipt.results?.find(({ ref }) => ref === "entity");
   const proof = receipt.results?.find(({ ref }) => ref === "statement");
   assert.ok(entity && proof);
@@ -395,6 +395,8 @@ async function checkCitation(call: AgentCall, grounding: Awaited<ReturnType<type
 void test("pg: grounded creation verifies file and document excerpts", { timeout: 60_000 }, () =>
   withApp(async (app) => {
     const post = await setupWorkspace(app);
+    const plugins = await post("/api/operations/invoke?name=workspace.update-plugins", { enable: ["document"] });
+    assert.equal(plugins.status, 200);
     const sources = await Promise.all([seedGroundingSource(post, "file"), seedGroundingSource(post, "document")]);
     await pairClient(app, post, "mcp", [...PARTICIPANT_TYPES, "code.file", "doc.document"], ["read", "create"]);
     await withMcpCaller(app, { count: 0 }, async (call) => {
