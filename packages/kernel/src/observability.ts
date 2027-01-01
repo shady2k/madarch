@@ -1,6 +1,18 @@
 import type { Disposable, Logger } from "@madarch/plugin-api";
 
-type Fields = Readonly<Record<string, unknown>>;
+export type KernelValue =
+  | string
+  | number
+  | boolean
+  | bigint
+  | null
+  | undefined
+  | Date
+  | RegExp
+  | Error
+  | readonly KernelValue[]
+  | { readonly [key: string]: KernelValue };
+type Fields = Readonly<Record<string, KernelValue>>;
 type RecordEntry = { message: string; fields: Fields };
 type LogListener = (entry: RecordEntry) => void | Promise<void>;
 
@@ -8,26 +20,29 @@ const MAX_RECORDS = 1000;
 const SECRET_KEY = /password|passwd|passphrase|secret|token|authorization|api.?key|cookie|credential|private.?key/i;
 
 const isLeaf = (value: object): boolean => value instanceof Date || value instanceof RegExp;
-function cloneValue(value: unknown): unknown {
+function cloneValue(value: KernelValue): KernelValue {
   if (!value || typeof value !== "object") return value;
   if (value instanceof Date) return new Date(value.getTime());
   if (value instanceof RegExp) return new RegExp(value.source, value.flags);
   if (Array.isArray(value)) return value.map(cloneValue);
-  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, cloneValue(v)]));
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, cloneValue(v as KernelValue)]));
 }
 function snapshot(entry: RecordEntry): RecordEntry {
   return { message: entry.message, fields: cloneValue(entry.fields) as Fields };
 }
-function redact(value: unknown, active = new WeakSet()): unknown {
+function redact(value: KernelValue, active = new WeakSet()): KernelValue {
   if (!value || typeof value !== "object") return value;
   if (active.has(value)) return "[Circular]";
   if (isLeaf(value)) return cloneValue(value);
   active.add(value);
   try {
-    if (Array.isArray(value)) return value.map((item: unknown) => redact(item, active));
+    if (Array.isArray(value)) return value.map((item: KernelValue) => redact(item, active));
     const fields = value instanceof Error ? Object.assign({ name: value.name, message: value.message }, value) : value;
     return Object.fromEntries(
-      Object.entries(fields).map(([key, item]) => [key, SECRET_KEY.test(key) ? "[REDACTED]" : redact(item, active)]),
+      Object.entries(fields).map(([key, item]) => [
+        key,
+        SECRET_KEY.test(key) ? "[REDACTED]" : redact(item as KernelValue, active),
+      ]),
     );
   } finally {
     active.delete(value);
@@ -84,7 +99,7 @@ export function observability() {
     records: () => journal.map(snapshot),
     logger: (traceId: string, spanId: string): Logger => ({
       log(message, fields = {}) {
-        emit(message, { ...fields, traceId, spanId });
+        emit(message, { ...(fields as Fields), traceId, spanId });
       },
     }),
     logs: { subscribe: (listener: LogListener) => subscribe(listeners, listener, () => true) },

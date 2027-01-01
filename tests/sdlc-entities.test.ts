@@ -1,8 +1,14 @@
+import { z } from "zod";
+import {
+  defineEntityTestOperation,
+  entityTestOperations,
+  type EntityCall,
+} from "../test-support/entity-test-operations.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { graph } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import * as ac from "../plugins/entity/acceptance-criterion/src/index.ts";
@@ -21,11 +27,10 @@ import * as tr from "../plugins/entity/test-result/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
-type Rec = Readonly<Record<string, unknown>>;
-type Entry = readonly [string, typeof commit.entityCommit, typeof commit.createEntityCommit, Rec, boolean?];
-type Call = <T>(name: string, input: unknown) => Promise<T>;
-type SchemaInfo = { entityType: string; idPrefix: string; locales: { en: Rec; ru: Rec } };
-type EdgeList = { outgoing: Array<{ relationType: string; toId: string }> };
+type Entry = readonly [string, typeof commit.entityCommit, typeof commit.createEntityCommit, GraphRow, boolean?];
+const outgoingReply = z.object({ outgoing: z.array(z.object({ relationType: z.string(), toId: z.string() })) });
+const getEntity = (prefix: string) => defineEntityTestOperation(`${prefix}.get`, outgoingReply);
+const acceptanceUnlink = defineEntityTestOperation("acceptance-criterion.relation.unlink", graphRow);
 
 const TS = "2026-12-22T17:00:00.000Z";
 const PLUGINS: readonly Entry[] = [
@@ -110,12 +115,12 @@ async function bootSubset(entries: readonly Entry[]) {
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
   await kernel.start();
-  const call: Call = (name, input) => kernel.use(operations, (api) => api.invoke(name, input)) as Promise<never>;
+  const call: EntityCall = (operation, input) => kernel.use(operations, (api) => operation.call(api, input));
   return { kernel, call };
 }
 
-async function createEntity(call: Call, prefix: string, fields: Rec, requestId: string) {
-  const res = await call<{ outcome: string; value: { entity: { id: string } } }>(`${prefix}.create`, {
+async function createEntity(call: EntityCall, prefix: string, fields: GraphRow, requestId: string) {
+  const res = await call(entityTestOperations(prefix).create, {
     requestId,
     ...fields,
   });
@@ -128,20 +133,29 @@ async function verifyIsolated(entry: Entry): Promise<void> {
   const dependencies = prefix === "acceptance-criterion" ? REQUIRED_TARGETS : [];
   const env = await bootSubset([...dependencies, entry]);
   try {
-    const schema = await env.call<SchemaInfo>(`${prefix}.schema`, {});
+    const schema = await env.call(entityTestOperations(prefix).schema, {});
     assert.equal(schema.entityType, prefix);
-    assert.ok(schema.idPrefix.endsWith("-") && schema.idPrefix !== "rel-");
+    const expectedPrefixes: Readonly<Record<string, string>> = {
+      "acceptance-criterion": "AC",
+      defect: "DEF",
+      incident: "INC",
+      requirement: "FR",
+    };
+    assert.equal(schema.idPrefix, expectedPrefixes[prefix]);
     assert.deepEqual(Object.keys(schema.locales.en).sort(), Object.keys(schema.locales.ru).sort());
-    assert.equal((await env.call<{ total: number }>(`${prefix}.list`, {})).total, 0);
+    assert.equal((await env.call(entityTestOperations(prefix).list, {})).total, 0);
     const targetId =
       prefix === "acceptance-criterion"
         ? await createEntity(env.call, "requirement", requirementTarget, `iso-target-${prefix}`)
         : undefined;
     const fields = targetId ? { ...sample, requiredRelations: { verifies: [targetId] } } : sample;
-    if (needsOwner) await assert.rejects(() => env.call(`${prefix}.create`, { requestId: `iso-${prefix}`, ...fields }));
+    if (needsOwner)
+      await assert.rejects(() =>
+        env.call(entityTestOperations(prefix).create, { requestId: `iso-${prefix}`, ...fields }),
+      );
     else {
       assert.ok((await createEntity(env.call, prefix, fields, `iso-${prefix}`)).startsWith(`${prefix}-`));
-      assert.equal((await env.call<{ total: number }>(`${prefix}.list`, {})).total, 1);
+      assert.equal((await env.call(entityTestOperations(prefix).list, {})).total, 1);
     }
   } finally {
     await env.kernel.stop();
@@ -149,9 +163,9 @@ async function verifyIsolated(entry: Entry): Promise<void> {
 }
 
 type Ctx = {
-  call: Call;
-  mk: (p: string, f: Rec) => Promise<string>;
-  ln: (p: string, rel: string, fromId: string, toId: string) => Promise<unknown>;
+  call: EntityCall;
+  mk: (p: string, f: GraphRow) => Promise<string>;
+  ln: (p: string, rel: string, fromId: string, toId: string) => Promise<GraphRow>;
 };
 
 async function verifyOwnedLinks({ call, mk, ln }: Ctx): Promise<void> {
@@ -172,7 +186,7 @@ async function verifyOwnedLinks({ call, mk, ln }: Ctx): Promise<void> {
     await assert.rejects(() => ln(p, rel, fromId, toId));
   }
   const out = async (p: string, id: string) =>
-    (await call<EdgeList>(`${p}.get`, { id })).outgoing.map((e) => [e.relationType, e.toId]);
+    (await call(getEntity(p), { id })).outgoing.map((e) => [e.relationType, e.toId]);
   assert.deepEqual(await out("test-result", trId), [["test-result-test", tcId]]);
   assert.deepEqual(await out("ci-job", jobId), [["code.ci-job-workflow", wfId]]);
 }
@@ -201,7 +215,7 @@ async function verifyAcceptanceCriterion({ call, mk }: Ctx): Promise<void> {
   });
   await assert.rejects(
     () =>
-      call("acceptance-criterion.relation.unlink", {
+      call(acceptanceUnlink, {
         requestId: "unlink-last-verifies",
         relationType: "verifies",
         fromId: acB,
@@ -209,7 +223,7 @@ async function verifyAcceptanceCriterion({ call, mk }: Ctx): Promise<void> {
       }),
     /must be set through create\/upsert/,
   );
-  const out = (await call<EdgeList>("acceptance-criterion.get", { id: acId })).outgoing.map((e) => [
+  const out = (await call(getEntity("acceptance-criterion"), { id: acId })).outgoing.map((e) => [
     e.relationType,
     e.toId,
   ]);
@@ -228,19 +242,19 @@ async function verifyPeerLinks({ call, mk, ln }: Ctx): Promise<void> {
   await ln("incident", "affects", incId, relId);
   await ln("known-issue", "documents", kiId, defId);
   const out = async (p: string, id: string) =>
-    (await call<EdgeList>(`${p}.get`, { id })).outgoing.map((e) => [e.relationType, e.toId]);
+    (await call(getEntity(p), { id })).outgoing.map((e) => [e.relationType, e.toId]);
   assert.deepEqual(await out("release", relId), [["contains", commitId]]);
   assert.deepEqual(await out("defect", defId), [["work.depends-on", defB]]);
 }
 
-function makeCtx(call: Call): Ctx {
+function makeCtx(call: EntityCall): Ctx {
   let seq = 0;
   const rid = (tag: string) => `${tag}-${String(++seq)}`;
   return {
     call,
     mk: (p, f) => createEntity(call, p, f, rid(p)),
     ln: (p, relationType, fromId, toId) =>
-      call(`${p}.relation.link`, { requestId: rid("l"), relationType, fromId, toId, evidence: "test" }),
+      call(entityTestOperations(p).link, { requestId: rid("l"), relationType, fromId, toId, evidence: "test" }),
   };
 }
 
@@ -249,8 +263,14 @@ void it("boots each of the 10 SDLC entity plugins in isolation", async () => {
   const env = await bootSubset(PLUGINS);
   try {
     const ids = new Set<string>();
-    for (const [prefix] of PLUGINS) ids.add((await env.call<SchemaInfo>(`${prefix}.schema`, {})).idPrefix);
-    assert.equal(ids.size, PLUGINS.length);
+    for (const [prefix] of PLUGINS) {
+      const { idPrefix } = await env.call(entityTestOperations(prefix).schema, {});
+      if (idPrefix === undefined) continue;
+      assert.match(idPrefix, /^[A-Z][A-Z0-9]*$/);
+      assert.ok(!ids.has(idPrefix), `Duplicate idPrefix: ${idPrefix}`);
+      ids.add(idPrefix);
+    }
+    assert.deepEqual([...ids].sort(), ["AC", "DEF", "INC"]);
   } finally {
     await env.kernel.stop();
   }

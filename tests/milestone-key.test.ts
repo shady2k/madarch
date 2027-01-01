@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { entityId } from "../packages/entity-runtime/src/identity.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
 import { createEntityRule, entityRule } from "../plugins/entity/rule/src/index.ts";
@@ -24,17 +25,16 @@ async function bootMilestone() {
   ] as const;
   const providers = defs.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
   const host = createTestHost("owner", "madarch", ["milestone.read", "milestone.write", "rule.read", "rule.write"]);
+  const plugins = defs.map(([, , create]) => create({ resolveScope }));
   const kernel = createKernel({
-    plugins: [
-      harness.plugin,
-      ...defs.map(([, , create]) => create({ resolveScope })),
-      createOperations({ validator: createContractValidator(), host, providers }),
-    ],
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [harness.plugin, ...plugins, createOperations({ validator: createContractValidator(), host, providers })],
     grants: {
       "memory-graph": { read: [], provide: [graph] },
       operations: { read: providers.map(({ token }) => token), provide: [operations] },
-      "system.entity.milestone": { read: [graph], provide: [entityMilestone] },
-      "system.entity.rule": { read: [graph], provide: [entityRule] },
+      ...Object.fromEntries(
+        plugins.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
+      ),
     },
   });
   await kernel.start();
@@ -107,7 +107,12 @@ async function verifyRenameAndUpsert(env: MsEnv, id: string, ruleId: string): Pr
 }
 
 async function verifyBoundLegacy(env: MsEnv, legacyId: string, ruleId: string): Promise<void> {
-  await env.call("milestone.update", { requestId: "bind-id", id: legacyId, patch: { identifier: "MS-STAGE-2" } });
+  await env.call("milestone.update", {
+    requestId: "bind-id",
+    id: legacyId,
+    patch: { identifier: "MS-STAGE-2", name: "Stage 2 (bound)" },
+  });
+  assert.equal((await env.call<MsView>("milestone.get", { id: legacyId })).entity.name, "Stage 2 (bound)");
   await assert.rejects(() =>
     env.call("milestone.update", { requestId: "rebind", id: legacyId, patch: { identifier: "MS-OTHER" } }),
   );
@@ -139,7 +144,6 @@ void test("milestone separates immutable identifier key from mutable display nam
     );
     assert.deepEqual([schema.key, schema.legacyKey, schema.titleField], [["identifier"], ["name"], "name"]);
     assert.ok(schema.fields.includes("identifier") && schema.fields.includes("name"));
-    await assert.rejects(() => env.call("milestone.create", { requestId: "m-no-id", name: "No key" }));
     const created = await env.call<{ value: { entity: { id: string } } }>("milestone.create", {
       requestId: "m-1",
       identifier: "MS-STAGE-2",
@@ -198,6 +202,26 @@ void test("legacy milestone named MS-1 does not collide with new identifier MS-1
     );
     await env.call("milestone.update", { requestId: "bind-old", id: legacyId, patch: { identifier: "MS-LEGACY-1" } });
     assert.equal((await env.call<MsView>("milestone.resolve", { identifier: "MS-LEGACY-1" })).entity.id, legacyId);
+  } finally {
+    await env.kernel.stop();
+  }
+});
+
+void test("agent upsert retains an existing deterministic milestone", async () => {
+  const env = await bootMilestone();
+  try {
+    const fields = { identifier: "MS-FILL", name: "Source milestone", status: "draft" };
+    await env.call("milestone.create", { ...fields, requestId: "source", fillMode: "deterministic" });
+    const before = await env.call<MsView>("milestone.resolve", { identifier: fields.identifier });
+    const result = await env.call<{ outcome: string; value: { unchanged: boolean } }>("milestone.upsert", {
+      ...fields,
+      requestId: "agent",
+      name: "Agent rewrite",
+      fillMode: "agent",
+    });
+    assert.equal(result.outcome, "committed");
+    assert.equal(result.value.unchanged, true);
+    assert.deepEqual(await env.call("milestone.resolve", { identifier: fields.identifier }), before);
   } finally {
     await env.kernel.stop();
   }

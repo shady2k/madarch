@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { defineOperation, operations } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createWorkspace, workspaceOperations } from "../plugins/platform/workspace/src/index.ts";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
@@ -17,6 +17,14 @@ import {
 } from "../packages/contracts/workspace-state/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
+
+const workspaceCreate = defineOperation<{ name: string; template?: string }, { outcome: "committed" }>(
+  "workspace.create",
+  (raw) => {
+    assert.ok(raw && typeof raw === "object" && "outcome" in raw && raw.outcome === "committed");
+    return { outcome: raw.outcome };
+  },
+);
 
 const builtin = () => ({
   templates: [
@@ -93,18 +101,23 @@ void test("workspace composition rejects a revoked marketplace catalog before pe
   try {
     await kernel.start();
     await kernel.use(operations, async (ops) => {
-      await ops.invoke("workspace.create", { name: "Allowed", template: "dev-workspace" });
-      await ops.invoke("workspace.create", { name: "Current" });
+      await workspaceCreate.call(ops, { name: "Allowed", template: "dev-workspace" });
+      await workspaceCreate.call(ops, { name: "Current" });
       const before = fs.readFileSync(storeFile, "utf8");
       const dispose = revoke();
       assert.ok(dispose);
       await dispose();
-      for (const [name, input] of [
-        ["workspace.create", { name: "Denied", template: "dev-workspace" }],
-        ["workspace.open", { workspaceId: "allowed" }],
-        ["workspace.update-plugins", { template: "dev-workspace" }],
-      ] as const)
-        await assert.rejects(ops.invoke(name, input), /Operation failed/, name);
+      const openWorkspace = defineOperation<{ workspaceId: string }, undefined>("workspace.open", () => undefined);
+      const updatePlugins = defineOperation<{ template: string }, undefined>(
+        "workspace.update-plugins",
+        () => undefined,
+      );
+      await assert.rejects(
+        workspaceCreate.call(ops, { name: "Denied", template: "dev-workspace" }),
+        /Operation failed/,
+      );
+      await assert.rejects(openWorkspace.call(ops, { workspaceId: "allowed" }), /Operation failed/);
+      await assert.rejects(updatePlugins.call(ops, { template: "dev-workspace" }), /Operation failed/);
       assert.equal(fs.readFileSync(storeFile, "utf8"), before);
     });
   } finally {
@@ -162,7 +175,7 @@ void test("workspace resolves workspace.state from the kernel provider and fails
   try {
     await kernel.start();
     await kernel.use(operations, async (ops) => {
-      await ops.invoke("workspace.create", { name: "Injected" });
+      await workspaceCreate.call(ops, { name: "Injected" });
       assert.equal(fixture.writes(), 1);
       assert.equal(fixture.reads(), 0);
       assert.equal(workspace.lastWorkspaceId(), "injected");
@@ -187,7 +200,7 @@ void test("workspace state lookup fails closed after kernel.stop()", async () =>
   try {
     await kernel.start();
     await kernel.use(operations, async (ops) => {
-      await ops.invoke("workspace.create", { name: "Stopped" });
+      await workspaceCreate.call(ops, { name: "Stopped" });
     });
     await kernel.stop();
     assert.throws(() => workspace.lastWorkspaceId(), /Workspace state storage unavailable/);

@@ -13,6 +13,16 @@
     "zod": "4.6.7"
   },
   "madarch": {
-    "id": "graph-operations"
+    "id": "graph-operations",
+    "locales": {
+      "ru": {
+        "title": "Операции с графом",
+        "description": "Модуль приложения «Операции с графом»."
+      },
+      "en": {
+        "title": "Graph operations",
+        "description": "Application plugin for graph operations."
+      }
+    }
   }
 }

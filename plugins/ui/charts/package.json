@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "charts"
+    "id": "charts",
+    "locales": {
+      "ru": {
+        "title": "Графики",
+        "description": "Компонент интерфейса «Графики»."
+      },
+      "en": {
+        "title": "Charts",
+        "description": "Interface component for charts."
+      }
+    }
   }
 }

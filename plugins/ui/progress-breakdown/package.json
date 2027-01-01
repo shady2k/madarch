@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-ui-progress-breakdown",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-progress-breakdown",
+    "provides": [
+      {
+        "name": "ui.progress-breakdown",
+        "version": "1.0.0"
+      }
+    ],
+    "locales": {
+      "ru": {
+        "title": "Разбивка прогресса",
+        "description": "Компонент интерфейса «Разбивка прогресса»."
+      },
+      "en": {
+        "title": "Progress breakdown",
+        "description": "Interface component for progress breakdown."
+      }
+    }
+  }
+}

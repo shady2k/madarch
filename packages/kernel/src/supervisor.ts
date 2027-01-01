@@ -1,11 +1,13 @@
 import type { Plugin } from "@madarch/plugin-api";
 import type { AdmittedPlugin } from "./lifecycle.ts";
 
+import type { KernelValue } from "./observability.ts";
+
 export class Supervisor {
   private failures = 0;
   private recovering = false;
   private ongoing: Promise<void> | undefined;
-  private recoveryError: unknown;
+  private recoveryError: KernelValue;
   constructor(
     private readonly admit: (plugin: Plugin) => AdmittedPlugin,
     private readonly replace: (plugin: AdmittedPlugin) => Promise<void>,
@@ -21,7 +23,7 @@ export class Supervisor {
       }
     };
     void watch().catch((error: unknown) => {
-      if (this.isLive()) this.recoveryError = error;
+      if (this.isLive()) this.recoveryError = error as KernelValue;
     });
   }
 
@@ -38,7 +40,7 @@ export class Supervisor {
     }
   }
 
-  state(): { recovering: boolean; failures: number; error?: unknown } {
+  state(): { recovering: boolean; failures: number; error?: KernelValue } {
     return {
       recovering: this.recovering,
       failures: this.failures,

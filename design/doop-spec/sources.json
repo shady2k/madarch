@@ -1,0 +1,201 @@
+{
+  "screenId": "sources",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "sources-local",
+      "route": "/#sources/connect",
+      "frameIds": ["yprwEL9pZi", "coZJpHGujf"],
+      "ready": "[data-testid=\"source-location\"]"
+    },
+    {
+      "id": "sources-remote",
+      "route": "/#sources/connect",
+      "frameIds": ["l7BCJ4uotu", "PfsVMpio21"],
+      "ready": "[data-testid=\"source-location\"]",
+      "setup": [
+        {
+          "name": "Способ подключения:",
+          "role": "button",
+          "prefix": true
+        },
+        {
+          "name": "Удалённый Git",
+          "role": "menuitemradio",
+          "waitFor": "main button[aria-label=\"Способ подключения: Удалённый Git\"]"
+        }
+      ]
+    },
+    {
+      "id": "sources-folder-picker",
+      "route": "/#sources/connect",
+      "frameIds": ["Kg7fIYJfsm", "liskNOeKq1"],
+      "ready": "[data-testid=\"source-location\"]",
+      "setup": [
+        {
+          "name": "Выбрать папку…",
+          "waitFor": "[data-testid=\"source-folder-item\"]",
+          "role": "button",
+          "selector": "[data-testid=\"source-folder-picker-trigger\"]"
+        },
+        {
+          "name": "Открыть разрешённую папку",
+          "selector": "[data-testid=\"source-folder-item\"]",
+          "waitFor": "[data-testid=\"source-folder-item\"]:has-text(\"example\")"
+        }
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "frameId": "yprwEL9pZi",
+      "revision": "2026-12-24T16:35:40.136Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "place": "sources",
+            "preview": "repo"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "coZJpHGujf",
+      "revision": "2026-12-24T16:35:40.179Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "place": "sources",
+            "preview": "repo"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "l7BCJ4uotu",
+      "revision": "2026-12-24T16:35:40.251Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "place": "sources",
+            "preview": "url"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "PfsVMpio21",
+      "revision": "2026-12-24T16:35:40.294Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "place": "sources",
+            "preview": "url"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "Kg7fIYJfsm",
+      "revision": "2026-12-24T16:35:40.442Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "place": "sources",
+            "preview": "folder"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "liskNOeKq1",
+      "revision": "2026-12-24T16:35:40.516Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "place": "sources",
+            "preview": "folder"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

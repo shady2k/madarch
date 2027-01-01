@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { runG6 } from "../gates/g6.ts";
 import * as H from "./harness.ts";
 
@@ -7,29 +8,14 @@ const jsx = (n: number): string => `export const V = () => <Box />;\n${n > 1 ? m
 const [API, K, PA] = ["packages/plugin-api/src", "packages/kernel/src", "plugins/data/a/src"];
 const PKG = "packages/plugin-api/package.json";
 type KernelLimits = { kernelMaxLines: number; kernelFileLimits: Array<[string, number]> };
-const isPlainObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-function requireField(obj: Record<string, unknown>, field: string): unknown {
-  if (!Object.hasOwn(obj, field)) throw new Error(`gates/limits.json is missing required field ${field}`);
-  return obj[field];
-}
-function parsePositiveInt(value: unknown, field: string): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
-    throw new Error(`gates/limits.json field ${field} must be a positive safe integer`);
-  }
-  return value;
-}
+const positiveSafeInt = z.number().int().positive();
+const kernelLimitsSchema = z.object({
+  kernelMaxLines: positiveSafeInt,
+  kernelFileLimits: z.record(z.string(), positiveSafeInt),
+});
 function parseKernelLimits(raw: string): KernelLimits {
-  const parsed: unknown = JSON.parse(raw);
-  if (!isPlainObject(parsed)) throw new Error("gates/limits.json must be a plain object");
-  const kernelMaxLines = parsePositiveInt(requireField(parsed, "kernelMaxLines"), "kernelMaxLines");
-  const rawFileLimits = requireField(parsed, "kernelFileLimits");
-  if (!isPlainObject(rawFileLimits)) throw new Error("gates/limits.json field kernelFileLimits must be a plain object");
-  const kernelFileLimits = Object.entries(rawFileLimits).map<[string, number]>(([name, limit]) => [
-    name,
-    parsePositiveInt(limit, `kernelFileLimits.${name}`),
-  ]);
-  return { kernelMaxLines, kernelFileLimits };
+  const { kernelMaxLines, kernelFileLimits } = kernelLimitsSchema.parse(JSON.parse(raw));
+  return { kernelMaxLines, kernelFileLimits: Object.entries(kernelFileLimits) };
 }
 function buildKernelTotalCase(): [Record<string, string>, Record<string, string>] {
   const raw = H.copyBase({})["gates/limits.json"];

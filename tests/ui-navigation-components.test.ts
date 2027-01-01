@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -7,6 +8,7 @@ import type {
   UiNavigationProps,
   UiProjectNavigationProps,
   UiReactComponent,
+  UiReactComponentProps,
 } from "../packages/contracts/ui/src/index.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { createComponentLookup, UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
@@ -20,9 +22,7 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { createRoot } = __modules["react-dom/client"] as {
-  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
-};
+const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
 const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
 const lookup = createComponentLookup(
   new Map(
@@ -53,9 +53,9 @@ function makeContext(componentId = "test", overrides: Partial<UiComponentContext
   };
 }
 
-async function render(
-  Component: UiReactComponent,
-  props: unknown,
+async function render<P extends object>(
+  Component: (args: UiReactComponentProps<P>) => ReactElement | null,
+  props: P,
   context = makeContext(),
 ): Promise<{
   readonly host: HTMLElement;
@@ -63,13 +63,13 @@ async function render(
 }> {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const value = { ...context, props };
+  const value: UiComponentContext = { ...context, props: props as NonNullable<UiComponentContext["props"]> };
   await SharedReact.act(async () => {
     root.render(
       SharedReact.createElement(
         UiRuntimeContext.Provider,
         { value },
-        SharedReact.createElement(Component as never, { context: value, props }),
+        SharedReact.createElement(Component, { context: value, props }),
       ),
     );
     await Promise.resolve();
@@ -99,7 +99,7 @@ void test("ui.navigation renders a nav link with active state, depth, icon, coun
     pending: "…",
     onNavigate: () => navigated.push("docs"),
   } satisfies UiNavigationProps;
-  const view = await render(NavigationUi as UiReactComponent, props, makeContext("ui.navigation", { props }));
+  const view = await render(NavigationUi, props, makeContext("ui.navigation", { props }));
   try {
     const link = view.host.querySelector<HTMLAnchorElement>("a");
     assert.ok(link);
@@ -128,7 +128,7 @@ void test("ui.navigation supports inactive links, empty state and explicit trail
     empty: true,
     trailing: SharedReact.createElement("span", { "data-trailing": "true" }, "none"),
   } satisfies UiNavigationProps;
-  const view = await render(NavigationUi as UiReactComponent, props, makeContext("ui.navigation", { props }));
+  const view = await render(NavigationUi, props, makeContext("ui.navigation", { props }));
   try {
     const link = view.host.querySelector<HTMLAnchorElement>("a");
     assert.ok(link);
@@ -148,7 +148,7 @@ void test("ui.navigation-heading renders accessible heading text and optional ac
     level: 2,
     action: SharedReact.createElement("span", { "data-heading-action": "true" }, "gear"),
   } satisfies UiNavigationHeadingProps;
-  const view = await render(NavigationUi as UiReactComponent, props, makeContext("ui.navigation-heading", { props }));
+  const view = await render(NavigationUi, props, makeContext("ui.navigation-heading", { props }));
   try {
     const heading = view.host.querySelector<HTMLElement>("[role='heading']");
     assert.ok(heading);
@@ -192,9 +192,9 @@ void test("ui.project-navigation renders top/groups/bottom zones, active items b
   const navigated: string[] = [];
   const props = navigationZonesProps(navigated);
   const context = makeContext("ui.project-navigation", {
-    props: props as unknown as Readonly<Record<string, unknown>>,
+    props: { ...props },
   });
-  const view = await render(NavigationUi as UiReactComponent, props, context);
+  const view = await render(NavigationUi, props, context);
   try {
     const root = view.host.querySelector<HTMLElement>(".ui-sidebar");
     assert.ok(root);
@@ -225,7 +225,7 @@ void test("ui.project-navigation renders item groups and marks activeId items", 
       { id: "settings", label: "Settings", href: "#settings", section: "bottom", count: 1 },
     ],
   } satisfies UiProjectNavigationProps;
-  const view = await render(NavigationUi as UiReactComponent, props, makeContext("ui.project-navigation", { props }));
+  const view = await render(NavigationUi, props, makeContext("ui.project-navigation", { props }));
   try {
     const top = view.host.querySelector("[data-section='top']");
     const bottom = view.host.querySelector("[data-section='bottom']");
@@ -250,7 +250,7 @@ void test("nav.sidebar and page.settings.sidebar keep DOM markers when rendered 
     },
   ];
   const sidebarContext = makeContext("nav.sidebar", { pages, route: [] });
-  const sidebar = await render(SidebarNavigation as UiReactComponent, {}, sidebarContext);
+  const sidebar = await render(SidebarNavigation, {}, sidebarContext);
   try {
     const root = sidebar.host.querySelector<HTMLElement>(".ui-sidebar");
     assert.ok(root);
@@ -264,7 +264,7 @@ void test("nav.sidebar and page.settings.sidebar keep DOM markers when rendered 
 
   const settingsOps = [{ name: "workspace.update-settings", owner: "workspace", description: "Update settings" }];
   const settingsContext = makeContext("page.settings.sidebar", { operations: settingsOps, route: ["settings"] });
-  const settings = await render(SettingsSidebar as UiReactComponent, {}, settingsContext);
+  const settings = await render(SettingsSidebar, {}, settingsContext);
   try {
     const root = settings.host.querySelector<HTMLElement>("[data-testid='settings-sidebar']");
     assert.ok(root);

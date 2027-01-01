@@ -1,0 +1,1310 @@
+{
+  "screenId": "f-Q9gFMWXB",
+  "canvasId": "2Mw4H2grE_",
+  "frames": [
+    {
+      "frameId": "f-Q9gFMWXB",
+      "revision": "2026-12-29T17:53:18.399Z",
+      "viewport": {
+        "width": 390,
+        "height": 920
+      },
+      "instances": [
+        {
+          "componentId": "c3bzlyr5bn",
+          "slot": "root",
+          "props": {
+            "label-3": "Всё",
+            "label-4": "Главная",
+            "shell-action-label": "Заполнить…",
+            "shell-product-name": "madarch",
+            "shell-product-revision": "",
+            "to-automations": "navigate:WBNzJCIRHs",
+            "to-events": "navigate:42M1K16rPt"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 920
+          },
+          "children": [
+            {
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
+              "props": {},
+              "bbox": {
+                "x": 190,
+                "y": 14,
+                "w": 28,
+                "h": 28
+              },
+              "children": []
+            },
+            {
+              "componentId": "cvzu705pzu",
+              "slot": "navigation",
+              "props": {
+                "to-catalog": "navigate:Zwzg5RRMo3",
+                "to-glossary": "navigate:G72xeJyqbH",
+                "to-home": "navigate:NLOTSYSF1f",
+                "to-milestones": "navigate:5JsEYRc0yw"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "cxjkhwh6ck",
+              "slot": "nav-footer",
+              "props": {
+                "target": "navigate:c6DIM4MSNN"
+              },
+              "bbox": null,
+              "children": [
+                {
+                  "componentId": "c7of08xccl",
+                  "slot": "content",
+                  "props": {
+                    "active": "false",
+                    "children": "Настройки",
+                    "href": "#settings",
+                    "icon": "settings"
+                  },
+                  "bbox": null,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cjzby88vii",
+              "slot": "page-tabs",
+              "props": {},
+              "bbox": {
+                "x": 0,
+                "y": 56,
+                "w": 390,
+                "h": 38
+              },
+              "children": [
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "children": "События"
+                  },
+                  "bbox": {
+                    "x": 12,
+                    "y": 62,
+                    "w": 112,
+                    "h": 31
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cz9hcoj2e0",
+              "slot": "page",
+              "props": {},
+              "bbox": {
+                "x": 27,
+                "y": 111,
+                "w": 336,
+                "h": 1379
+              },
+              "children": [
+                {
+                  "componentId": "czr74zo9u3",
+                  "slot": "content",
+                  "props": {
+                    "align": "stretch",
+                    "gap": "4",
+                    "row": "false"
+                  },
+                  "bbox": {
+                    "x": 27,
+                    "y": 111,
+                    "w": 336,
+                    "h": 1379
+                  },
+                  "children": [
+                    {
+                      "componentId": "c9m2xucyii",
+                      "slot": "content",
+                      "props": {},
+                      "bbox": {
+                        "x": 27,
+                        "y": 111,
+                        "w": 336,
+                        "h": 31
+                      },
+                      "children": [
+                        {
+                          "componentId": "czr74zo9u3",
+                          "slot": "heading",
+                          "props": {
+                            "align": "center",
+                            "gap": "2",
+                            "justify": "start",
+                            "row": "true"
+                          },
+                          "bbox": {
+                            "x": 27,
+                            "y": 111,
+                            "w": 336,
+                            "h": 31
+                          },
+                          "children": [
+                            {
+                              "componentId": "cr9dmm0wgd",
+                              "slot": "content",
+                              "props": {
+                                "children": "События"
+                              },
+                              "bbox": {
+                                "x": 27,
+                                "y": 111,
+                                "w": 108,
+                                "h": 31
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "caeldyv5ct",
+                              "slot": "content",
+                              "props": {
+                                "children": "12",
+                                "variant": "neutral"
+                              },
+                              "bbox": {
+                                "x": 143,
+                                "y": 117,
+                                "w": 27,
+                                "h": 20
+                              },
+                              "children": []
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "crxe7e9xep",
+                      "slot": "content",
+                      "props": {
+                        "density": "regular",
+                        "live-buffer": "scroll",
+                        "live-buffer-action": "Показать и в эфир",
+                        "live-buffer-count": "+4 новых",
+                        "live-buffer-message": "Автопауза при прокрутке",
+                        "live-stream": "paused",
+                        "panel": "closed"
+                      },
+                      "bbox": {
+                        "x": 27,
+                        "y": 158,
+                        "w": 336,
+                        "h": 1332
+                      },
+                      "children": [
+                        {
+                          "componentId": "c1mlm840wa",
+                          "slot": "selector",
+                          "props": {},
+                          "bbox": {
+                            "x": 27,
+                            "y": 158,
+                            "w": 336,
+                            "h": 75
+                          },
+                          "children": [
+                            {
+                              "componentId": "c0wdziv8tm",
+                              "slot": "views",
+                              "props": {
+                                "state": "active"
+                              },
+                              "bbox": {
+                                "x": 27,
+                                "y": 158,
+                                "w": 69,
+                                "h": 36
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c0wdziv8tm",
+                              "slot": "views",
+                              "props": {
+                                "state": "inactive"
+                              },
+                              "bbox": {
+                                "x": 100,
+                                "y": 158,
+                                "w": 69,
+                                "h": 36
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c0wdziv8tm",
+                              "slot": "views",
+                              "props": {
+                                "state": "inactive"
+                              },
+                              "bbox": {
+                                "x": 173,
+                                "y": 158,
+                                "w": 69,
+                                "h": 36
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c0wdziv8tm",
+                              "slot": "views",
+                              "props": {
+                                "state": "inactive"
+                              },
+                              "bbox": {
+                                "x": 246,
+                                "y": 158,
+                                "w": 69,
+                                "h": 36
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c0wdziv8tm",
+                              "slot": "views",
+                              "props": {
+                                "state": "inactive"
+                              },
+                              "bbox": {
+                                "x": 318,
+                                "y": 158,
+                                "w": 69,
+                                "h": 36
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "actions",
+                              "props": {
+                                "children": "О виде",
+                                "size": "sm",
+                                "variant": "ghost"
+                              },
+                              "bbox": {
+                                "x": 302,
+                                "y": 200,
+                                "w": 61,
+                                "h": 28
+                              },
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "c4nq8kljms",
+                          "slot": "toolbar",
+                          "props": {},
+                          "bbox": {
+                            "x": 27,
+                            "y": 243,
+                            "w": 336,
+                            "h": 110
+                          },
+                          "children": [
+                            {
+                              "componentId": "crc253xm5c",
+                              "slot": "search",
+                              "props": {
+                                "label": "Поиск по событиям",
+                                "placeholder": "Поиск по событиям",
+                                "type": "search"
+                              },
+                              "bbox": {
+                                "x": 27,
+                                "y": 243,
+                                "w": 283,
+                                "h": 32
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "total",
+                              "props": {
+                                "children": "6 из 12",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 318,
+                                "y": 252,
+                                "w": 45,
+                                "h": 15
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "tools",
+                              "props": {
+                                "children": "Фильтры",
+                                "size": "sm",
+                                "variant": "outline"
+                              },
+                              "bbox": {
+                                "x": 27,
+                                "y": 283,
+                                "w": 92,
+                                "h": 32
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "tools",
+                              "props": {
+                                "children": "Сортировка",
+                                "size": "sm",
+                                "variant": "outline"
+                              },
+                              "bbox": {
+                                "x": 125,
+                                "y": 283,
+                                "w": 112,
+                                "h": 32
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "tools",
+                              "props": {
+                                "children": "Группы",
+                                "size": "sm",
+                                "variant": "outline"
+                              },
+                              "bbox": {
+                                "x": 243,
+                                "y": 283,
+                                "w": 83,
+                                "h": 32
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "tools",
+                              "props": {
+                                "children": "Столбцы",
+                                "size": "sm",
+                                "variant": "outline"
+                              },
+                              "bbox": {
+                                "x": 27,
+                                "y": 321,
+                                "w": 92,
+                                "h": 32
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "tools",
+                              "props": {
+                                "children": "Вид",
+                                "size": "sm",
+                                "variant": "outline"
+                              },
+                              "bbox": {
+                                "x": 125,
+                                "y": 321,
+                                "w": 61,
+                                "h": 32
+                              },
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cce8bgrlby",
+                          "slot": "result",
+                          "props": {
+                            "kind": "record",
+                            "shape": "standard"
+                          },
+                          "bbox": {
+                            "x": 27,
+                            "y": 454,
+                            "w": 336,
+                            "h": 170
+                          },
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "key",
+                              "props": {
+                                "children": "26 дек · 00:08:41",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 469,
+                                "w": 103,
+                                "h": 15
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "cw1ttiqt68",
+                              "slot": "title",
+                              "props": {
+                                "children": "Создание сценария",
+                                "href": "#events/use-case-422"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 495,
+                                "w": 137,
+                                "h": 17
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "czr74zo9u3",
+                              "slot": "context",
+                              "props": {
+                                "align": "stretch",
+                                "row": "false"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 517,
+                                "w": 312,
+                                "h": 70
+                              },
+                              "children": [
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Исполнитель: OpenBot · Разработка",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 517,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "По поручению: —",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 543,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Источник: CLI",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 569,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "caeldyv5ct",
+                              "slot": "state",
+                              "props": {
+                                "children": "Ошибка · 422",
+                                "variant": "attention"
+                              },
+                              "bbox": {
+                                "x": 264,
+                                "y": 468,
+                                "w": 87,
+                                "h": 20
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "origin",
+                              "props": {
+                                "children": "18 мс",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 595,
+                                "w": 33,
+                                "h": 15
+                              },
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cce8bgrlby",
+                          "slot": "result",
+                          "props": {
+                            "kind": "record",
+                            "shape": "standard"
+                          },
+                          "bbox": {
+                            "x": 27,
+                            "y": 624,
+                            "w": 336,
+                            "h": 170
+                          },
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "key",
+                              "props": {
+                                "children": "26 дек · 00:07:14",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 639,
+                                "w": 102,
+                                "h": 15
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "cw1ttiqt68",
+                              "slot": "title",
+                              "props": {
+                                "children": "Запуск перевода",
+                                "href": "#events/translation-run"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 665,
+                                "w": 119,
+                                "h": 17
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "czr74zo9u3",
+                              "slot": "context",
+                              "props": {
+                                "align": "stretch",
+                                "row": "false"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 687,
+                                "w": 312,
+                                "h": 70
+                              },
+                              "children": [
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Исполнитель: Автоматизация «Перевод»",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 687,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "По поручению: Клиент CLI",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 713,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Источник: По событию",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 739,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "caeldyv5ct",
+                              "slot": "state",
+                              "props": {
+                                "children": "Запись",
+                                "variant": "code"
+                              },
+                              "bbox": {
+                                "x": 298,
+                                "y": 638,
+                                "w": 53,
+                                "h": 20
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "origin",
+                              "props": {
+                                "children": "412 мс",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 764,
+                                "w": 41,
+                                "h": 15
+                              },
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cce8bgrlby",
+                          "slot": "result",
+                          "props": {
+                            "kind": "record",
+                            "shape": "standard"
+                          },
+                          "bbox": {
+                            "x": 27,
+                            "y": 794,
+                            "w": 336,
+                            "h": 170
+                          },
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "key",
+                              "props": {
+                                "children": "26 дек · 00:05:02",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 809,
+                                "w": 105,
+                                "h": 15
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "cw1ttiqt68",
+                              "slot": "title",
+                              "props": {
+                                "children": "Обновление задачи ALX-5538",
+                                "href": "#events/task-update"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 834,
+                                "w": 209,
+                                "h": 17
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "czr74zo9u3",
+                              "slot": "context",
+                              "props": {
+                                "align": "stretch",
+                                "row": "false"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 857,
+                                "w": 312,
+                                "h": 70
+                              },
+                              "children": [
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Исполнитель: Александр",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 857,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "По поручению: —",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 883,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Источник: Веб",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 909,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "caeldyv5ct",
+                              "slot": "state",
+                              "props": {
+                                "children": "Изменено",
+                                "variant": "arch"
+                              },
+                              "bbox": {
+                                "x": 282,
+                                "y": 807,
+                                "w": 69,
+                                "h": 20
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "origin",
+                              "props": {
+                                "children": "94 мс",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 934,
+                                "w": 36,
+                                "h": 15
+                              },
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cce8bgrlby",
+                          "slot": "result",
+                          "props": {
+                            "kind": "record",
+                            "shape": "standard"
+                          },
+                          "bbox": {
+                            "x": 27,
+                            "y": 963,
+                            "w": 336,
+                            "h": 188
+                          },
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "key",
+                              "props": {
+                                "children": "25 дек · 23:58:19",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 978,
+                                "w": 101,
+                                "h": 15
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "cw1ttiqt68",
+                              "slot": "title",
+                              "props": {
+                                "children": "Заполнение из источников",
+                                "href": "#events/fill-run"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 1004,
+                                "w": 186,
+                                "h": 17
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "czr74zo9u3",
+                              "slot": "context",
+                              "props": {
+                                "align": "stretch",
+                                "row": "false"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 1026,
+                                "w": 312,
+                                "h": 89
+                              },
+                              "children": [
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Исполнитель: Автоматизация «Заполнение из источников»",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 1026,
+                                    "w": 312,
+                                    "h": 36
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "По поручению: Локальный владелец",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 1071,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Источник: По правилу",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 1097,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "caeldyv5ct",
+                              "slot": "state",
+                              "props": {
+                                "children": "Запущено",
+                                "variant": "proc"
+                              },
+                              "bbox": {
+                                "x": 282,
+                                "y": 977,
+                                "w": 69,
+                                "h": 20
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "origin",
+                              "props": {
+                                "children": "1,4 с",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 1122,
+                                "w": 27,
+                                "h": 15
+                              },
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cce8bgrlby",
+                          "slot": "result",
+                          "props": {
+                            "kind": "record",
+                            "shape": "standard"
+                          },
+                          "bbox": {
+                            "x": 27,
+                            "y": 1151,
+                            "w": 336,
+                            "h": 170
+                          },
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "key",
+                              "props": {
+                                "children": "25 дек · 23:42:10",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 1166,
+                                "w": 102,
+                                "h": 15
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "cw1ttiqt68",
+                              "slot": "title",
+                              "props": {
+                                "children": "Удаление черновика ADR",
+                                "href": "#events/adr-delete"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 1192,
+                                "w": 178,
+                                "h": 17
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "czr74zo9u3",
+                              "slot": "context",
+                              "props": {
+                                "align": "stretch",
+                                "row": "false"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 1214,
+                                "w": 312,
+                                "h": 70
+                              },
+                              "children": [
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Исполнитель: Клиент CLI",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 1214,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "По поручению: —",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 1240,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Источник: CLI",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 1266,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "caeldyv5ct",
+                              "slot": "state",
+                              "props": {
+                                "children": "Удалено",
+                                "variant": "attention"
+                              },
+                              "bbox": {
+                                "x": 291,
+                                "y": 1165,
+                                "w": 60,
+                                "h": 20
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "origin",
+                              "props": {
+                                "children": "36 мс",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 1291,
+                                "w": 36,
+                                "h": 15
+                              },
+                              "children": []
+                            }
+                          ]
+                        },
+                        {
+                          "componentId": "cce8bgrlby",
+                          "slot": "result",
+                          "props": {
+                            "kind": "record",
+                            "shape": "standard"
+                          },
+                          "bbox": {
+                            "x": 27,
+                            "y": 1321,
+                            "w": 336,
+                            "h": 170
+                          },
+                          "children": [
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "key",
+                              "props": {
+                                "children": "25 дек · 22:15:04",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 1336,
+                                "w": 102,
+                                "h": 15
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "cw1ttiqt68",
+                              "slot": "title",
+                              "props": {
+                                "children": "Создание термина «Граф»",
+                                "href": "#events/glossary-legacy"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 1361,
+                                "w": 185,
+                                "h": 17
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "czr74zo9u3",
+                              "slot": "context",
+                              "props": {
+                                "align": "stretch",
+                                "row": "false"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 1384,
+                                "w": 312,
+                                "h": 70
+                              },
+                              "children": [
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Исполнитель: Александр",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 1384,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "По поручению: —",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 1410,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                },
+                                {
+                                  "componentId": "c3ibi645ik",
+                                  "slot": "content",
+                                  "props": {
+                                    "children": "Источник: Веб",
+                                    "secondary": "true",
+                                    "small": "true"
+                                  },
+                                  "bbox": {
+                                    "x": 39,
+                                    "y": 1436,
+                                    "w": 312,
+                                    "h": 18
+                                  },
+                                  "children": []
+                                }
+                              ]
+                            },
+                            {
+                              "componentId": "caeldyv5ct",
+                              "slot": "state",
+                              "props": {
+                                "children": "Создано",
+                                "variant": "code"
+                              },
+                              "bbox": {
+                                "x": 290,
+                                "y": 1334,
+                                "w": 61,
+                                "h": 20
+                              },
+                              "children": []
+                            },
+                            {
+                              "componentId": "c3ibi645ik",
+                              "slot": "origin",
+                              "props": {
+                                "children": "не измерено",
+                                "secondary": "true",
+                                "small": "true"
+                              },
+                              "bbox": {
+                                "x": 39,
+                                "y": 1461,
+                                "w": 78,
+                                "h": 15
+                              },
+                              "children": []
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fixtures": []
+}
