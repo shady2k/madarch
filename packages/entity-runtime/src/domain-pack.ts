@@ -131,15 +131,14 @@ function assertNonEmptyStringArray(
   }
 }
 
-function validateFieldFlags(raw: Record<string, unknown>, label: string): void {
-  if (raw["nullable"] !== undefined && typeof raw["nullable"] !== "boolean") {
-    throw new Error(`Invalid domain pack ${label}.nullable: must be a boolean`);
-  }
-  for (const flag of ["translatable", "technical"] as const) {
-    if (raw[flag] !== undefined && raw[flag] !== true) {
-      throw new Error(`Invalid domain pack ${label}.${flag}: must be true`);
-    }
-  }
+const fieldFlags = z.object({
+  nullable: z.boolean({ error: ".nullable: must be a boolean" }).optional(),
+  translatable: z.literal(true, { error: ".translatable: must be true" }).optional(),
+  technical: z.literal(true, { error: ".technical: must be true" }).optional(),
+});
+function validateFieldFlags(raw: Parameters<typeof fieldFlags.safeParse>[0], label: string): void {
+  const parsed = fieldFlags.safeParse(raw);
+  if (!parsed.success) throw new Error(`Invalid domain pack ${label}${parsed.error.issues[0]?.message ?? ""}`);
 }
 
 function validateFieldStructure(fieldName: string, raw: unknown, id: string): void {
@@ -163,13 +162,14 @@ function validateSchemaIdentity(raw: Record<string, unknown>, id: string): void 
   }
 }
 
-function validateSchemaFlags(raw: Record<string, unknown>, label: string): void {
-  const { dag, deletable, batching } = raw;
-  if (dag !== undefined && dag !== "root" && dag !== "dependencies") {
-    throw new Error(`${label}.dag must be "root" or "dependencies"`);
-  }
-  if (deletable !== undefined && deletable !== true) throw new Error(`${label}.deletable must be true`);
-  if (batching !== undefined && batching !== false) throw new Error(`${label}.batching must be false`);
+const entityFlags = z.object({
+  dag: z.enum(["root", "dependencies"], { error: '.dag must be "root" or "dependencies"' }).optional(),
+  deletable: z.literal(true, { error: ".deletable must be true" }).optional(),
+  batching: z.literal(false, { error: ".batching must be false" }).optional(),
+});
+function validateSchemaFlags(raw: Parameters<typeof entityFlags.safeParse>[0], label: string): void {
+  const parsed = entityFlags.safeParse(raw);
+  if (!parsed.success) throw new Error(`${label}${parsed.error.issues[0]?.message ?? ""}`);
 }
 
 function validateSchemaOptions(raw: Record<string, unknown>, id: string): void {
