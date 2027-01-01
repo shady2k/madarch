@@ -12,7 +12,7 @@ import {
 } from "./input-schema.ts";
 import { batchInput } from "./batch.ts";
 import { closedListSchema } from "./list-query.ts";
-import type { EntitySchema } from "./schema.ts";
+import { requiredCreateFields, type EntitySchema } from "./schema.ts";
 
 const int = integerInput(Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
 const strings = { type: "array", items: text } as const;
@@ -123,9 +123,7 @@ function writeInput(s: EntitySchema, fields: Readonly<Record<string, OperationSc
     [
       "requestId",
       ...(required.length ? ["requiredRelations"] : []),
-      ...Object.keys(s.fields).filter(
-        (k) => !(k === "identifier" && s.idPrefix !== undefined) && (s.key.includes(k) || !s.fields[k]?.nullable),
-      ),
+      ...requiredCreateFields(s),
       ...(s.keyEdge && !s.keyEdge.optional ? ["ownerId"] : []),
     ],
   );

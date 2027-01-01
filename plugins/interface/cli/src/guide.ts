@@ -1,6 +1,6 @@
 export const agentGuide = `# Read project knowledge with madarch
 Use madarch types or madarch types --query FR to find an enabled type (madarch_types in MCP).
-Describe an exact type with madarch types <type> --json to get its schema and prerequisites.
+Describe an exact type with madarch types <type> --json to get input fields, related types and, when available, a grounded write example.
 Run madarch search "<query>" to find an entry point (madarch_search in MCP).
 Narrow search with --type <type>, --limit <n>, or --path <prefix>.
 Run madarch show <id> to inspect a node (madarch_show in MCP).

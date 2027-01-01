@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { graphGroundedWriteInput } from "./write-input.ts";
 import { graphRow as jsonObject, graphValue as resultValue } from "./graph-values.ts";
 
 const string = z.string();
@@ -35,16 +36,30 @@ const prerequisite = z.object({
   requiredWhen: z.enum(["always", "fill"]),
   dependsOn: string.optional(),
 });
+const typeDetail = z.object({
+  type: string,
+  prerequisites: prerequisite.array(),
+  relations: relation.array(),
+});
 const types = z.union([
-  z.object({ types: typeEntry.array() }),
-  z.object({
-    type: string,
-    schema: jsonObject,
-    prerequisites: prerequisite.array(),
-    relations: relation.array(),
-    writeExample: z.object({ key: string, writes: jsonObject.array() }).optional(),
-    examples: z.object({ cli: string, mcp: z.object({ name: string, arguments: z.object({ type: string }) }) }),
+  z.object({ types: typeEntry.array(), next: string.optional() }),
+  typeDetail.extend({
+    title: string,
+    idPrefix: string.optional(),
+    fields: z
+      .object({
+        name: string,
+        type: string,
+        required: z.boolean(),
+        generatedOnCreate: z.literal(true).optional(),
+        nullable: z.literal(true).optional(),
+        values: string.array().optional(),
+      })
+      .array(),
+    writeExample: graphGroundedWriteInput.optional(),
+    examples: z.object({ cli: string }).optional(),
   }),
+  typeDetail.extend({ schema: jsonObject }),
   z.object({
     status: z.literal("unavailable"),
     hint: z.object({ code: z.literal("check_grant"), commands: string.array() }).optional(),

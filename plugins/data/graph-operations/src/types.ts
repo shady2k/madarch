@@ -1,6 +1,12 @@
-import { graphOperation, graphTypesInput, graphTypesResult, type TypesInput } from "@madarch/contract-graph/operations";
+import {
+  graphOperation,
+  graphTypesInput,
+  graphTypesResult,
+  type GroundedWriteInput,
+  type TypesInput,
+} from "@madarch/contract-graph/operations";
 import { typesSchema } from "./graph-operations.operation-schemas.ts";
-import { groundedRequirementExample } from "./write.ts";
+import { groundedEntries } from "./grounded-create.ts";
 import type {
   EntitySchemaMetadata as Schema,
   EntityWriteAction,
@@ -147,8 +153,21 @@ function scopedRelations(schema: Schema, rules: NonNullable<Schema["relations"]>
   };
 }
 
-function scopedSchema(schema: Schema, allowed: ReadonlySet<string>) {
+function schemaPresentation(schema: Schema) {
   const fields = { ...schema };
+  // The collection owns the merged locale dictionary; the entity copy adds no labels.
+  if (schema.collection?.locales) Reflect.deleteProperty(fields, "locales");
+  if (schema.collection) {
+    const collection = { ...schema.collection };
+    Reflect.deleteProperty(collection, "schemaOperation");
+    Reflect.deleteProperty(collection, "detail");
+    fields.collection = collection;
+  }
+  return fields;
+}
+
+function scopedSchema(schema: Schema, allowed: ReadonlySet<string>) {
+  const fields = schemaPresentation(schema);
   if (schema.relations) fields.relations = scopedRelations(schema, schema.relations, allowed);
   if (schema.directedRelations) {
     const visibleEdge = ({ from, to }: { from: string; to: string }) => allowed.has(from) && allowed.has(to);
@@ -171,15 +190,64 @@ function scopedSchema(schema: Schema, allowed: ReadonlySet<string>) {
   return fields;
 }
 
-function detail(type: string, schema: Schema, allowed: ReadonlySet<string>, context: OperationContext) {
-  const writeExample = type === "requirement" ? groundedRequirementExample(context, allowed) : undefined;
+const requirementExample: GroundedWriteInput = {
+  key: "receipt-requirement-example",
+  create: {
+    type: "requirement",
+    input: { statement: "After saving a change, show its receipt.", status: "draft" },
+    grounding: {
+      kind: "quote",
+      text: "I need a receipt when I save a change.",
+      author: "Example user",
+      context: "Interview",
+    },
+  },
+};
+
+function writeExampleFor(type: string, visible: ReadonlySet<string>, context: OperationContext) {
+  if (type !== requirementExample.create.type) return {};
+  const entries = groundedEntries(requirementExample, context, []);
+  if (
+    !entries.length ||
+    !entries.every(({ type, action }) => visible.has(type) && context.canPlanEntityWrite?.(type, action))
+  )
+    return {};
   return {
-    type,
-    schema: scopedSchema(schema, allowed),
-    prerequisites: prerequisites(schema, allowed),
-    relations: relations(schema, allowed),
-    ...(writeExample && { writeExample }),
-    examples: { cli: `madarch types ${type} --json`, mcp: { name: "madarch_types", arguments: { type } } },
+    writeExample: requirementExample,
+    examples: { cli: `madarch write --stdin --json <<'JSON'\n${JSON.stringify(requirementExample)}\nJSON` },
+  };
+}
+
+function inputFields(schema: Schema, visible: ReadonlySet<string>) {
+  const fields = Object.entries(schema.fieldRules ?? {}).map(([name, rule]) => ({
+    name,
+    type: rule.type,
+    required: rule.requiredOnCreate ?? false,
+    ...(rule.generatedOnCreate && { generatedOnCreate: true as const }),
+    ...(rule.nullable && { nullable: true as const }),
+    ...(rule.values && { values: rule.values }),
+  }));
+  if (schema.keyEdge && visible.has(schema.keyEdge.target))
+    fields.push({ name: "ownerId", type: "text", required: !schema.keyEdge.optional });
+  return fields;
+}
+
+function detail(
+  type: string,
+  schema: Schema,
+  allowed: ReadonlySet<string>,
+  context: OperationContext,
+  compact: boolean,
+) {
+  const common = { type, prerequisites: prerequisites(schema, allowed), relations: relations(schema, allowed) };
+  if (!compact) return { ...common, schema: scopedSchema(schema, allowed) };
+  return {
+    ...common,
+    title: schema.title ?? schema.menu ?? type,
+    ...(schema.idPrefix && { idPrefix: schema.idPrefix }),
+    fields: inputFields(schema, allowed),
+    relations: common.relations.filter(({ targetTypes }) => targetTypes !== undefined),
+    ...writeExampleFor(type, allowed, context),
   };
 }
 
@@ -196,31 +264,43 @@ function describeCollection(schema: Schema, type: string, context: OperationCont
   return { collection: { ...schema.collection, ...(context.resolveEntityWrite && { actions }) } };
 }
 
-function discover({ type, query }: TypesInput, context: OperationContext) {
-  const visible = context.visibleEntitySchemas?.() ?? new Map<string, never>();
-  if (type !== undefined) {
-    const schema = visible.get(type);
-    return schema ? detail(type, schema, new Set(visible.keys()), context) : unavailable(context);
-  }
+function matchesType(id: string, title: string, prefix: string | undefined, needle: string) {
+  return [id, title].some((value) => value.toLowerCase().includes(needle)) || prefix?.toLowerCase().startsWith(needle);
+}
+
+function listTypes(
+  visible: ReadonlyMap<string, Schema>,
+  query: string | undefined,
+  context: OperationContext,
+  compact: boolean,
+) {
   const needle = query?.toLowerCase() ?? "";
+  const includeCollection = !compact && query === undefined;
   const types = [...visible]
     .sort(([a], [b]) => a.localeCompare(b))
     .flatMap(([id, schema]) => {
       const title = schema.title ?? schema.menu ?? id;
-      const matches =
-        [id, title].some((value) => value.toLowerCase().includes(needle)) ||
-        schema.idPrefix?.toLowerCase().startsWith(needle);
-      if (!matches) return [];
+      if (!matchesType(id, title, schema.idPrefix, needle)) return [];
       return [
         {
           type: id,
           title,
           ...(schema.kind && { entityKind: schema.kind }),
-          ...describeCollection(schema, id, context),
+          ...(includeCollection && describeCollection(schema, id, context)),
         },
       ];
     });
-  return { types };
+  if (query === undefined) return { types };
+  const next = types.length === 1 ? (types[0]?.type ?? "<type>") : "<type>";
+  return { types, next: `madarch types ${next} --json` };
+}
+
+function discover({ type, query }: TypesInput, context: OperationContext) {
+  const visible = context.visibleEntitySchemas?.() ?? new Map<string, never>();
+  const compact = context.audit?.via === "cli" || context.audit?.via === "mcp";
+  if (type === undefined) return listTypes(visible, query, context, compact);
+  const schema = visible.get(type);
+  return schema ? detail(type, schema, new Set(visible.keys()), context, compact) : unavailable(context);
 }
 
 export const typesOperation: OperationSpec = graphOperation.types.implement({
