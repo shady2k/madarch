@@ -430,8 +430,6 @@ plugins/page/logs/src/messages.ts	strict-typing/string-operation-filter	394b105d
 plugins/page/logs/src/messages.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/logs/src/names.ts	strict-typing/unknown	627f07b1c82724e89632ad20
 plugins/page/logs/src/names.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/page/logs/src/receipt.ts	strict-typing/unknown	434c9b9ddf58dd0b2c4e69c8
-plugins/page/logs/src/receipt.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/page/object/src/around.tsx	strict-typing/unknown	ac11667fdac85d9e897e9989
 plugins/page/object/src/browser.tsx	strict-typing/string-operation-filter	6887ae8be20ac46938c24585
 plugins/page/object/src/browser.tsx	strict-typing/string-operation-filter	e603df6d7873047b2a7983e9
