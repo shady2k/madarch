@@ -415,11 +415,7 @@ plugins/page/home/src/first-run.tsx	strict-typing/string-invoke	5c204886477ffe84
 plugins/page/home/src/first-run.tsx	strict-typing/string-operation-filter	5cb6aa11d2a96b734606b2ad
 plugins/page/home/src/first-run.tsx	strict-typing/string-operation-filter	6e533d08069221f8f033a9ad
 plugins/page/logs/src/event-detail.tsx	strict-typing/string-invoke	5ca6ae4bf8fae4f69a780298
-plugins/page/logs/src/event-detail.tsx	strict-typing/string-invoke	ac5a64cf3928039c7f7b363f
-plugins/page/logs/src/event-detail.tsx	strict-typing/string-operation-filter	08368ee1aa3a3414335fb522
-plugins/page/logs/src/event-detail.tsx	strict-typing/string-operation-filter	3d2a83eb8a40b8b7a3e4cc8a
 plugins/page/logs/src/event-detail.tsx	strict-typing/string-operation-filter	b4f6f82bd30b5821e5146391
-plugins/page/logs/src/event-detail.tsx	strict-typing/string-operation-filter	f03a2ef3ef04b6dfe08d2695
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
