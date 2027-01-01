@@ -165,6 +165,7 @@ function queryListContext(): UiComponentContext {
       columns: ["title"],
       idPrefix: "q-",
       locales: { en: {}, ru: {} },
+      schemaOperation: "query.schema",
       detail: { operation: "query.get", inputField: "id", idField: "id" },
     },
   };

@@ -80,6 +80,7 @@ const fileOperations: UiComponentContext["operations"] = [
       space: "Entities",
       label: "Files",
       columns: ["path"],
+      schemaOperation: "file.schema",
       detail: { operation: "file.get", idField: "id", inputField: "id" },
     },
   },

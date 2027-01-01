@@ -135,7 +135,8 @@ function installFetch(handlers: readonly FetchHandler[]): {
     index += 1;
     return handler ? handler() : Promise.resolve(new Response(null, { status: 204 }));
   };
-  globalThis.fetch = Object.assign(mock, { preconnect: original.preconnect.bind(original) });
+  const preconnect = typeof original.preconnect === "function" ? original.preconnect.bind(original) : undefined;
+  globalThis.fetch = Object.assign(mock, preconnect ? { preconnect } : {}) as typeof fetch;
   return {
     calls,
     restore: () => {

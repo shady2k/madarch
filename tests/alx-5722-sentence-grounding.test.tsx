@@ -237,7 +237,8 @@ test("InlineContentComponent splits inline formatting boundaries and preserves m
 });
 
 test("attachInteractiveFragments splits around inline formatting and makes both nested list levels clickable", () => {
-  GlobalRegistrator.register();
+  const own = typeof document === "undefined";
+  if (own) GlobalRegistrator.register();
   try {
     const root = document.createElement("div");
     root.innerHTML = `<p>Первое. <strong>Второе.</strong></p><ul><li>Родитель<ul><li>Ребёнок</li></ul></li></ul>`;
@@ -260,7 +261,7 @@ test("attachInteractiveFragments splits around inline formatting and makes both 
     childFrag.click();
     expect(hits).toEqual([{ id: childFrag.getAttribute("data-fragment-id") ?? "", text: "Ребёнок" }]);
   } finally {
-    void GlobalRegistrator.unregister();
+    if (own) void GlobalRegistrator.unregister();
   }
 });
 
