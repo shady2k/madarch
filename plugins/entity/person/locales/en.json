@@ -58,5 +58,7 @@
   "field-name-purpose": "Full display name of the person.",
   "field-responsibility-purpose": "Key area or system owned by the person.",
   "field-role-purpose": "Functional role or job title.",
-  "field-uid-purpose": "Unique person identifier in the source directory."
+  "field-uid-purpose": "Unique person identifier in the source directory.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

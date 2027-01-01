@@ -59,5 +59,7 @@
   "field-summary-purpose": "Brief summary of the requested work.",
   "field-tags-purpose": "Labels for categorizing and filtering tasks.",
   "field-title-purpose": "Short title of the task.",
-  "field-tracker-purpose": "External issue tracker hosting the task."
+  "field-tracker-purpose": "External issue tracker hosting the task.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

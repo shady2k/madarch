@@ -30,7 +30,7 @@ export const RELATION_RULES = Object.freeze({
       }),
     ),
   ),
-  out: Object.freeze(["implements", "blocks", "depends_on", "partOf"] as const),
+  out: Object.freeze(["has-statement", "implements", "blocks", "depends_on", "partOf"] as const),
   in: Object.freeze(["verifies", "affects", "blocks", "decides", "describes", "depends_on", "implements"] as const),
 });
 export const RELATION_TYPES = Object.freeze([...new Set([...RELATION_RULES.out, ...RELATION_RULES.in])]);

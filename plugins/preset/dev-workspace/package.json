@@ -33,13 +33,16 @@
       }
     ],
     "plugins": [
+      "feature",
+      "goal",
+      "product",
+      "software-system",
       "graph",
       "source.git",
       "source.worktree",
       "statement",
       "quote",
       "block",
-      "product",
       "data-collection",
       "data-query",
       "saved-view",

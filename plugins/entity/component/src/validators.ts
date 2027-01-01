@@ -1,4 +1,7 @@
-export type JsonRecord = Readonly<Record<string, unknown>>;
+import type { GraphRow } from "@madarch/contract-graph";
+import type { unpackCreate } from "@madarch/entity-runtime";
+
+export type JsonRecord = GraphRow | ReturnType<typeof unpackCreate>["data"];
 export function reqString(obj: JsonRecord, key: string, allowEmpty = false): string {
   const val = obj[key];
   if (typeof val !== "string" || (!allowEmpty && !val.trim())) {

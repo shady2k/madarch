@@ -34,7 +34,7 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    out: ["uses", "refines", "dependsOn"],
+    out: ["has-statement", "uses", "refines", "dependsOn"],
     in: ["uses", "documents", "refines"],
   },
   presentation: {

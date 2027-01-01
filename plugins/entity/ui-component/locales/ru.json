@@ -20,5 +20,7 @@
   "field-category-purpose": "Категория компонента UI Kit.",
   "field-description-purpose": "Описание и назначение UI-компонента.",
   "field-name-purpose": "Название UI-компонента.",
-  "field-status-purpose": "Статус готовности компонента."
+  "field-status-purpose": "Статус готовности компонента.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

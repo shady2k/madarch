@@ -32,5 +32,7 @@
   "field-path-purpose": "Путь маршрута URL для операции.",
   "field-public-purpose": "Признак публичной доступности операции.",
   "field-rpc-purpose": "Имя RPC-процедуры, если операция не REST.",
-  "field-summary-purpose": "Краткое описание действия операции."
+  "field-summary-purpose": "Краткое описание действия операции.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

@@ -83,8 +83,9 @@ function cli(app: App): Call {
     });
     const output = await new Response(process.stdout).text();
     assert.equal(await process.exited, 0, output);
-    const value: unknown = JSON.parse(output);
-    return value;
+    const envelope = JSON.parse(output) as { ok: true; data: unknown };
+    assert.equal(envelope.ok, true, output);
+    return envelope.data;
   };
 }
 function mcp(app: App, use: (call: Call) => Promise<void>) {
@@ -211,7 +212,9 @@ async function runTerminalExample(app: App, example: string): Promise<Receipt> {
   assert.match(text, /statement: text \(required\)/);
   assert.ok(text.includes(example));
   assert.match(await shell("madarch types --query FR"), /Next: madarch types requirement --json/);
-  return JSON.parse(await shell(example)) as Receipt;
+  const envelope = JSON.parse(await shell(example)) as { ok: true; data: Receipt };
+  assert.equal(envelope.ok, true);
+  return envelope.data;
 }
 
 const participantTypes = ["doc.requirement", "doc.quote", "doc.statement"];

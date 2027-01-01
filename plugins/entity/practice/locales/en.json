@@ -22,5 +22,7 @@
   "field-scope-purpose": "Where and when the practice applies.",
   "field-status-purpose": "Adoption status of the practice.",
   "field-summary-purpose": "Brief explanation of the practice.",
-  "field-title-purpose": "Display title of the practice."
+  "field-title-purpose": "Display title of the practice.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

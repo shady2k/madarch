@@ -309,8 +309,9 @@ async function groundSeedChanges(ownerId: string, field: string, text: string) {
 }
 
 function pmSeedItems(seedDocs: readonly Justification[]): readonly Justification[] {
-  // software-system currently lacks has-statement in relations.out, and graph.write binding omits fragmentStepId;
-  // pre-seed only the prerequisite system node and immutable source docs, then run all lifecycle ops normally.
+  // software-system now has has-statement in relations.out on origin/main, but graph.write bindingInput still
+  // omits fragmentStepId (ALX-5846; plugins/data/graph-operations/src/write.ts:140 vs evidence.ts:264),
+  // so source docs and statement/grounded-in/has-statement rows are seeded for the active publish assertions.
   const sysValue = { id: SEED_SYSTEM_ID, entityType: "software-system", name: "Source manager" };
   return [{ id: `node:${SEED_SYSTEM_ID}`, validFrom: EPOCH, fact: { kind: "node", value: sysValue } }, ...seedDocs];
 }

@@ -61,5 +61,7 @@
   "field-status-purpose": "Lifecycle status of the decision record.",
   "field-summary-purpose": "Brief one-line overview of the decision.",
   "field-tags-purpose": "Topic labels for grouping and filtering ADRs.",
-  "field-title-purpose": "Short title describing the decision."
+  "field-title-purpose": "Short title describing the decision.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

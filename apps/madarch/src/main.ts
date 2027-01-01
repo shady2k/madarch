@@ -202,7 +202,15 @@ const buildRuntimeOptions = (
   initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
   ...deleteWorkspaceOption(graphMode),
   eventRegistry: () => getKernel().events(),
+  admitSelection: (ids: ReadonlySet<string>) => {
+    getKernel().validateSelection(ids);
+  },
 });
+function entityAdmission(validate: ReturnType<typeof buildRuntimeWiring>["validateEntitySelection"]) {
+  return (ids: readonly string[]) => {
+    validate?.(new Set(ids.map((id) => (id.startsWith("system.entity.") ? id.slice("system.entity.".length) : id))));
+  };
+}
 export function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
@@ -219,6 +227,7 @@ export function compose(host: Host, pgUrl: string | undefined, serve: boolean, g
   const web = composeWeb(serve, getKernel, host, runtime.composition, Boolean(pgUrl), tpl);
   const kernel = createKernel({
     plugins: [...plugins, ...(web?.plugins ?? [])],
+    admissionValidators: [entityAdmission(runtime.validateEntitySelection)],
     interceptServiceCall: runtime.validator.interceptServiceCall,
     inspectExtensions: buildExtensionInspector(web, g.providers),
     grants: {
@@ -298,12 +307,17 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
 }
 async function runApp(args: readonly string[]): Promise<void> {
   if (!isServeInvocation(args)) return runClient(args);
+  if (args.includes("--json")) {
+    console.error("serve does not support --json. Run madarch serve --help for usage.");
+    process.exitCode = 1;
+    return;
+  }
   const pgUrl = process.env.MADARCH_PG_URL?.trim() || undefined;
   let graphMode: GraphMode;
   try {
     graphMode = resolveGraphMode(pgUrl, process.env.MADARCH_GRAPH?.trim());
   } catch (error) {
-    console.log(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+    console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
     return;
   }

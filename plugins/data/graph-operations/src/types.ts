@@ -113,6 +113,7 @@ function projectGrounding(grounding: NonNullable<Schema["grounding"]>, allowed: 
   };
 }
 
+const UNAVAILABLE = { status: "unavailable" as const };
 function visibleRelationIds(schema: Schema, direction: "in" | "out", allowed: ReadonlySet<string>) {
   const targets = directionTargets(schema, direction);
   return (schema.relations?.[direction] ?? []).filter((id) => {
@@ -285,12 +286,43 @@ function listTypes(
   return { types, next: `madarch types ${next} --json` };
 }
 
-function discover({ type, query }: TypesInput, context: OperationContext) {
+function describeType(
+  name: string,
+  visible: ReadonlyMap<string, Schema>,
+  allowed: ReadonlySet<string>,
+  context: OperationContext,
+  compact: boolean,
+) {
+  const schema = visible.get(name);
+  return schema ? detail(name, schema, allowed, context, compact) : UNAVAILABLE;
+}
+
+function discoverMany(
+  names: readonly string[],
+  visible: ReadonlyMap<string, Schema>,
+  allowed: ReadonlySet<string>,
+  context: OperationContext,
+  compact: boolean,
+) {
+  return {
+    results: names.map((name) => {
+      const result = describeType(name, visible, allowed, context, compact);
+      return "type" in result ? result : { type: name, ...result };
+    }),
+  };
+}
+
+function isCompactVia(context: OperationContext) {
+  return context.audit?.via === "cli" || context.audit?.via === "mcp";
+}
+
+function discover(input: TypesInput, context: OperationContext) {
   const visible = context.visibleEntitySchemas?.() ?? new Map<string, never>();
-  const compact = context.audit?.via === "cli" || context.audit?.via === "mcp";
-  if (type === undefined) return listTypes(visible, query, context, compact);
-  const schema = visible.get(type);
-  return schema ? detail(type, schema, new Set(visible.keys()), context, compact) : { status: "unavailable" };
+  const allowed = new Set(visible.keys());
+  const compact = isCompactVia(context);
+  if ("types" in input) return discoverMany(input.types, visible, allowed, context, compact);
+  if ("type" in input) return describeType(input.type, visible, allowed, context, compact);
+  return listTypes(visible, "query" in input ? input.query : undefined, context, compact);
 }
 
 export const typesOperation: OperationSpec = graphOperation.types.implement({

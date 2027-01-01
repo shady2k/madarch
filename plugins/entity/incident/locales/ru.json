@@ -24,5 +24,7 @@
   "field-resolved_at-purpose": "Дата и время полного устранения инцидента.",
   "field-severity-purpose": "Критичность инцидента.",
   "field-started_at-purpose": "Дата и время начала инцидента.",
-  "field-summary-purpose": "Краткое описание влияния и причины."
+  "field-summary-purpose": "Краткое описание влияния и причины.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

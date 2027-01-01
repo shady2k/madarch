@@ -28,5 +28,7 @@
   "field-summary-purpose": "Краткое описание риска.",
   "field-title-purpose": "Название риска.",
   "rel-identifies:forward": "Выявляет",
-  "rel-identifies:inverse": "Выявлено в"
+  "rel-identifies:inverse": "Выявлено в",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

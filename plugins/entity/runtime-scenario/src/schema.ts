@@ -80,7 +80,7 @@ export const schema = {
         },
       },
     ],
-    out: ["realises", "implements", "arc42.runtime-scenario-system"],
+    out: ["has-statement", "realises", "implements", "arc42.runtime-scenario-system"],
     in: ["documents", "defines", "scenario-step-scenario"],
     keyOnly: ["scenario-step-scenario"],
   },

@@ -1,3 +1,5 @@
+import { assertEntityModel, type RegisteredEntityDefinition } from "../packages/entity-runtime/src/index.ts";
+import { compileEntityModel, presets } from "../apps/madarch/src/entities.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { checkEntityDag, loadEntityDagDeclarations, validateEntityDag } from "../gates/entity-dag.ts";
@@ -13,7 +15,7 @@ const child = {
   parents: [{ relation: "parent", targets: ["a"] }],
 };
 void test("entity dependency gate checks all plugins", () => {
-  assert.deepEqual(checkEntityDag(process.cwd()), []);
+  assert.deepEqual(checkEntityDag(), []);
 });
 void test("entity dependency gate rejects cycles, missing declarations and broken references", () => {
   assert.deepEqual(validateEntityDag([root, child]), []);
@@ -100,7 +102,7 @@ void test("entity dependency gate rejects incompatible keyEdge inverses", () => 
 });
 
 void test("entity dependency gate rejects breaking feature -> requirement / use-case bridge declarations", () => {
-  const real = loadEntityDagDeclarations(process.cwd());
+  const real = loadEntityDagDeclarations();
   assert.deepEqual(validateEntityDag(real), []);
 
   const withoutFeatureOut = real.map((d) =>
@@ -135,7 +137,7 @@ void test("entity dependency gate rejects breaking feature -> requirement / use-
 });
 
 void test("entity dependency gate rejects incompatible feature bridge endpoints", () => {
-  const real = loadEntityDagDeclarations(process.cwd());
+  const real = loadEntityDagDeclarations();
   const withoutFeatureEndpoint = real.map((d) =>
     d.kind === "requirement"
       ? { ...d, endpoints: { ...d.endpoints, implements: { from: ["task"], to: ["requirement"] } } }
@@ -150,7 +152,7 @@ void test("entity dependency gate rejects incompatible feature bridge endpoints"
 });
 
 void test("entity dependency gate requires both sides of the ADR bridge", () => {
-  const real = loadEntityDagDeclarations(process.cwd());
+  const real = loadEntityDagDeclarations();
   const withoutSysAdrIn = real.map((d) =>
     d.kind === "software-system" ? { ...d, in: (d.in ?? []).filter((r) => r !== "doc.adr-system") } : d,
   );
@@ -225,7 +227,7 @@ void test("normalizes direction and derives inverse from the same relation", () 
 });
 
 void test("entity dependency gate rejects missing dag or sources on user-journey and real schemas", () => {
-  const real = loadEntityDagDeclarations(process.cwd());
+  const real = loadEntityDagDeclarations();
   assert.deepEqual(validateEntityDag(real, { requireAllSources: true }), []);
 
   const noDag = real.map((d) => (d.kind === "user-journey" ? { ...d, mode: undefined } : d));
@@ -250,4 +252,58 @@ void test("entity dependency gate rejects missing dag or sources on user-journey
       .join("\n"),
     /Declare at least one catalog source/,
   );
+});
+
+void test("compiled presets are closed over their active entity dependencies", () => {
+  const model = compileEntityModel();
+  for (const preset of presets.values()) model.validateSelection(new Set(preset.pluginIds));
+  assert.throws(() => {
+    model.validateSelection(new Set(["requirement"]));
+  }, /Unknown target/);
+});
+
+const definition = (prefix: string): RegisteredEntityDefinition => ({
+  prefix,
+  kind: prefix,
+  fields: {},
+  relations: { out: [], in: [] },
+});
+const keyEdge = (target: string) => ({ target, role: "owner", side: "from" as const, relationType: "belongs-to" });
+
+void test("runtime compiler rejects cycles and missing key or grounding targets", () => {
+  const a = { ...definition("a"), keyEdge: keyEdge("b") };
+  assert.throws(() => {
+    assertEntityModel([a, { ...definition("b"), keyEdge: keyEdge("a") }]);
+  }, /Dependency cycle/);
+  assert.throws(() => {
+    assertEntityModel([a]);
+  }, /Unknown target: b/);
+  const relation = { relation: "ref", targets: ["b"], count: 1, requiredFor: ["active"] as const };
+  assert.throws(() => {
+    assertEntityModel([
+      {
+        ...definition("a"),
+        relations: { out: ["has-statement"], in: [] },
+        grounding: { blocks: [], requiredRelations: [relation] },
+      },
+    ]);
+  }, /Unknown target: b/);
+});
+
+void test("runtime compiler rejects missing grounding links and unreachable publication", () => {
+  const a = definition("a");
+  assert.throws(() => {
+    assertEntityModel([{ ...a, grounding: { blocks: [] } }]);
+  }, /missing has-statement/);
+  assert.throws(() => {
+    assertEntityModel([
+      {
+        ...a,
+        fields: ["status"],
+        statuses: ["draft"],
+        relations: { out: ["has-statement"], in: [] },
+        grounding: { blocks: [], publication: { values: ["published"] } },
+      },
+    ]);
+  }, /Published state is unreachable/);
 });

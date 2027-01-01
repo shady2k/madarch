@@ -30,5 +30,7 @@
   "field-name-purpose": "Display name of the screen.",
   "field-route-purpose": "Application URL route rendering the screen.",
   "field-status-purpose": "Design or implementation status of the screen.",
-  "field-summary-purpose": "Brief description of what users do on the screen."
+  "field-summary-purpose": "Brief description of what users do on the screen.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

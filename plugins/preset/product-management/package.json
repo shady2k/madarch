@@ -33,13 +33,17 @@
       }
     ],
     "plugins": [
+      "feature",
+      "goal",
+      "organization",
+      "product",
+      "team",
       "graph",
       "source.git",
       "source.worktree",
       "statement",
       "quote",
       "block",
-      "product",
       "task",
       "requirement",
       "use-case",
