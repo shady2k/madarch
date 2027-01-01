@@ -12,15 +12,14 @@ import {
   type AuthStore,
   type Delegation,
 } from "@madarch/contract-auth";
-import { storage, type Storage, type StorageTransaction } from "@madarch/contract-storage";
+import { storage, type Storage } from "@madarch/contract-storage";
 import type { Plugin } from "@madarch/plugin-api";
 import { createOAuthStore } from "./oauth.ts";
 import { OAUTH_DDL } from "./oauth-statements.ts";
 import * as SQL from "./statements.ts";
 import { INSPECT_ACCESS } from "./oauth-statements.ts";
 
-type Row = Awaited<ReturnType<StorageTransaction["query"]>>["rows"][number];
-const date = (v: unknown) => (v as Date).toISOString();
+import { date, optionalDate, type Row } from "./row.ts";
 const id = (row?: Row) => (typeof row?.id === "string" ? row.id : undefined);
 const nullish = <T>(value: T | undefined) => (value === undefined ? null : value);
 const trimmed = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
@@ -65,7 +64,6 @@ const grant = (row?: Row): AuthGrant | undefined => {
     ...grantIdentity(row),
   };
 };
-const optionalDate = (v: unknown) => (v === null ? null : date(v));
 const token = (r: Row): Awaited<ReturnType<AuthStore["listTokens"]>>[number] => {
   const adapter = adapterOf(r.adapter);
   return {
@@ -132,18 +130,13 @@ function claimPairing(run: StoreRun, publish: Publisher): AuthStore["claimPairin
       )[0],
     );
 }
-function requestedPayload(code: string, adapter: "cli" | "mcp", row: Row | undefined, expiresAt: unknown) {
-  return { code, adapter, expiresAt: date(expiresAt), ...grantExtras(row) };
+function requestedPayload(code: string, adapter: "cli" | "mcp", row: Row | undefined) {
+  return { code, adapter, expiresAt: date(row?.expires_at), ...grantExtras(row) };
 }
 function pairChange(publish: Publisher, agent: AgentPairing, requestCode: string | undefined) {
   return async (handle: symbol, rows: readonly Row[]) => {
     if (!agent.workspaceId || !requestCode) return;
-    await publish(
-      handle,
-      pairingRequested,
-      agent.workspaceId,
-      requestedPayload(requestCode, agent.adapter, rows[0], rows[0]?.expires_at),
-    );
+    await publish(handle, pairingRequested, agent.workspaceId, requestedPayload(requestCode, agent.adapter, rows[0]));
   };
 }
 function agentPairArgs(code: string, claim: string, agent: AgentPairing, requestCode?: string) {
