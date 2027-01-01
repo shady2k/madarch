@@ -9,7 +9,8 @@ import {
   type EntityDependencies,
   type EntityDependency,
 } from "@madarch/contract-operations";
-import type { ObjectBodyField, ObjectPresentation } from "@madarch/contract-object";
+import { isJsonValue, type JsonValue, type ObjectBodyField, type ObjectPresentation } from "@madarch/contract-object";
+import { z } from "zod";
 import { resolvePresentation } from "./body-fields.ts";
 import { checkGroundingPolicy, type GroundingPolicy } from "./grounding.ts";
 import { isRecord, type RecordData } from "./graph.ts";
@@ -118,9 +119,11 @@ export const record = (v: unknown): RecordData => {
   if (!isRecord(v)) throw new Error("Expected object");
   return v;
 };
-export const string = (v: unknown): string => {
-  if (typeof v !== "string" || !v.trim()) throw new Error("Expected string");
-  return v;
+const nonBlankText = z.string().refine((value) => value.trim().length > 0);
+export const string = (v: Parameters<typeof nonBlankText.safeParse>[0]): string => {
+  const parsed = nonBlankText.safeParse(v);
+  if (!parsed.success) throw new Error("Expected string");
+  return parsed.data;
 };
 export function parseOwner(s: EntitySchema, input: unknown) {
   if (input !== undefined && !s.keyEdge) throw new Error("Unexpected ownerId");
@@ -131,18 +134,22 @@ export const integer = (v: unknown, fb: number, min: number, max: number, label 
   if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw new Error(`Invalid ${label}`);
   return v;
 };
-const EV_KEYS = ["source", "path", "commitSha", "digest", "verifiedAt"] as const;
-type EvidenceAnchor = RecordData &
-  Readonly<Record<(typeof EV_KEYS)[number], string>> & { readonly lineStart: number; readonly lineEnd: number };
-type Evidence = string | EvidenceAnchor;
-const isEv = (v: RecordData): v is EvidenceAnchor =>
-  EV_KEYS.every((k) => typeof v[k] === "string" && v[k].trim()) &&
-  Number.isSafeInteger(v["lineStart"]) &&
-  Number.isSafeInteger(v["lineEnd"]);
-export const parseEvidence = (v: unknown): Evidence => {
+const evidenceAnchor = z.object({
+  source: nonBlankText,
+  path: nonBlankText,
+  commitSha: nonBlankText,
+  digest: nonBlankText,
+  verifiedAt: nonBlankText,
+  lineStart: z.number().int(),
+  lineEnd: z.number().int(),
+});
+const evidenceRecord = evidenceAnchor.catchall(z.custom<JsonValue>((value) => isJsonValue(value)).optional());
+type Evidence = string | z.infer<typeof evidenceRecord>;
+export const parseEvidence = (v: Parameters<typeof evidenceRecord.safeParse>[0]): Evidence => {
   if (typeof v === "string") return string(v);
-  if (isRecord(v) && isEv(v)) return structuredClone(v);
-  throw new Error("Invalid evidence");
+  const parsed = evidenceRecord.safeParse(v);
+  if (!parsed.success) throw new Error("Invalid evidence");
+  return structuredClone(parsed.data);
 };
 const PROV = new Set(["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"]);
 const parseProv = (k: string, v: unknown): Evidence => {
@@ -163,7 +170,8 @@ export function splitProvenance(input: RecordData, s?: EntitySchema): { fields: 
 const NORM_EV = ["source", "path", "lineStart", "lineEnd", "commitSha", "digest"] as const;
 const comparableField = (row: RecordData, field: string): string | undefined => {
   const value = row[field];
-  return JSON.stringify(isRecord(value) && isEv(value) ? NORM_EV.map((k) => value[k]) : (value ?? null));
+  const anchor = isRecord(value) ? evidenceAnchor.safeParse(value).data : undefined;
+  return JSON.stringify(anchor ? NORM_EV.map((k) => anchor[k]) : (value ?? null));
 };
 export const sameProps = (a: RecordData, b: RecordData, ks: readonly string[]) =>
   ks.every((k) => k === "validFrom" || k === "verifiedAt" || comparableField(a, k) === comparableField(b, k));
