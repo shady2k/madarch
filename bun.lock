@@ -2336,6 +2336,7 @@
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
+        "@madarch/contract-workspace-state": "workspace:*",
         "react": "19.3.0",
       },
     },

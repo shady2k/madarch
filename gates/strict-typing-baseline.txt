@@ -633,16 +633,6 @@ plugins/ui/shell/src/body.tsx	strict-typing/unknown	d07b3c85e5ce3c60ff2f9306
 plugins/ui/shell/src/body.tsx	strict-typing/unknown	f78e65f99caf8d1ce94d1e08
 plugins/ui/shell/src/search-props.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/ui/shell/src/search-props.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/space-switcher/src/browser.tsx	strict-typing/string-invoke	0654b2451aed4e94a8452df3
-plugins/ui/space-switcher/src/browser.tsx	strict-typing/string-invoke	7345b0955883cb64636db5db
-plugins/ui/space-switcher/src/browser.tsx	strict-typing/string-invoke	fb0072b9f8dea8e42eecb279
-plugins/ui/space-switcher/src/browser.tsx	strict-typing/string-operation-filter	09fed19a9afed5bc11c22209
-plugins/ui/space-switcher/src/browser.tsx	strict-typing/string-operation-filter	803d0d141383362a322d07f3
-plugins/ui/space-switcher/src/browser.tsx	strict-typing/string-operation-filter	c77dde933bd82c5a5187170b
-plugins/ui/space-switcher/src/browser.tsx	strict-typing/unknown	036c2fa74dc2ec24a0ed6eb9
-plugins/ui/space-switcher/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/space-switcher/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/space-switcher/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/table/src/table-views.tsx	strict-typing/unknown	c1b3a10fbf56111916d41c9d
 plugins/ui/tabs/src/browser.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/ui/tabs/src/browser.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7

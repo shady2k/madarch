@@ -135,23 +135,32 @@ function workspaceRows(raw: object): readonly WorkspaceSummary[] {
 
 export const workspaceListOperation = defineOperation<
   Record<string, never>,
-  { readonly workspaces: readonly WorkspaceSummary[] }
->("workspace.list", (raw) => ({ workspaces: raw && typeof raw === "object" ? workspaceRows(raw) : [] }));
+  { readonly workspaces: readonly WorkspaceSummary[]; readonly activeWorkspaceId?: string }
+>("workspace.list", (raw) => {
+  if (!raw || typeof raw !== "object") return { workspaces: [] };
+  const id = "activeWorkspaceId" in raw ? raw.activeWorkspaceId : undefined;
+  return { workspaces: workspaceRows(raw), ...(typeof id === "string" ? { activeWorkspaceId: id } : {}) };
+});
 
 export const workspaceCurrentOperation = defineOperation<
   Record<string, never>,
-  { readonly timeZone?: string; readonly workspace?: WorkspaceSummary }
+  { readonly timeZone?: string; readonly name?: string; readonly workspace?: WorkspaceSummary }
 >("workspace.current", (raw) => {
   if (raw === null || typeof raw !== "object") return {};
   const workspace = unwrapWorkspace(raw);
   if (typeof workspace !== "object") return {};
   const timeZone = workspaceTimeZone(workspace);
-  const summary = workspace === raw ? undefined : workspaceSummary(workspace);
-  return {
-    ...(timeZone ? { timeZone } : {}),
-    ...(summary ? { workspace: summary } : {}),
-  };
+  return { ...(timeZone ? { timeZone } : {}), ...(workspace === raw ? {} : currentWorkspaceDetails(workspace)) };
 });
+
+function currentWorkspaceDetails(workspace: object) {
+  const summary = workspaceSummary(workspace);
+  const name = workspaceName(workspace);
+  return {
+    ...(summary ? { workspace: summary } : {}),
+    ...(name ? { name } : {}),
+  };
+}
 
 function workspaceTimeZone(raw: object): string | undefined {
   const value = "timeZone" in raw ? raw.timeZone : undefined;

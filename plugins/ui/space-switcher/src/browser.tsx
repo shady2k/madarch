@@ -1,3 +1,8 @@
+import {
+  workspaceCurrentOperation,
+  workspaceListOperation,
+  workspaceOpenOperation,
+} from "@madarch/contract-workspace-state";
 import { t } from "./messages.ts";
 import { useEffect, useState, type ReactElement } from "react";
 import {
@@ -14,8 +19,7 @@ function strProp(raw: UiSpaceSwitcherProps, key: "label" | "allLabel" | "selecte
   return typeof value === "string" && value.trim() ? value : fallback;
 }
 
-function fromItems(value: unknown): string[] {
-  const items: unknown = record(value)?.items ?? value;
+function fromItems(items: object): string[] {
   if (!Array.isArray(items)) return [];
   return items.flatMap((item) => {
     const raw = typeof item === "string" ? item : record(item)?.space;
@@ -23,20 +27,18 @@ function fromItems(value: unknown): string[] {
   });
 }
 
+function spacesFromData(ctx: UiComponentContext): string[] {
+  const items = record(ctx.data)?.items ?? ctx.data;
+  return Array.isArray(items) ? fromItems(items) : [];
+}
+
 function resolveSpaces(ctx: UiComponentContext, raw: UiSpaceSwitcherProps): string[] {
   const list = Array.isArray(raw.spaces)
     ? fromItems(raw.spaces)
     : ctx.data !== undefined
-      ? fromItems(ctx.data)
+      ? spacesFromData(ctx)
       : ctx.operations.flatMap((op) => (op.collection?.space ? [op.collection.space] : []));
   return [...new Set(list)];
-}
-
-function readWorkspaceName(value: unknown): string | undefined {
-  const name = record(record(value)?.workspace)?.name;
-  if (typeof name !== "string") return undefined;
-  const trimmed = name.trim();
-  return trimmed || undefined;
 }
 
 type WorkspaceCache = WeakMap<UiComponentContext["invoke"], Promise<string | undefined>>;
@@ -55,8 +57,9 @@ function fetchWorkspaceName(
   let pending = byInvoke.get(invoke);
   if (!pending) {
     const cache = byInvoke;
-    pending = invoke("workspace.current", {}, signal)
-      .then(readWorkspaceName)
+    pending = workspaceCurrentOperation
+      .call({ invoke: (name, input) => invoke(name, input, signal) }, {})
+      .then(({ name }) => name?.trim() || undefined)
       .catch(() => {
         cache.delete(invoke);
         return undefined;
@@ -69,7 +72,7 @@ function fetchWorkspaceName(
 function useWorkspaceName(context: UiComponentContext): string | undefined {
   const { operations, invoke, signal } = context;
   const [result, setResult] = useState<{ operations: UiComponentContext["operations"]; name?: string }>();
-  const hasOp = operations.some((op) => op.name === "workspace.current");
+  const hasOp = operations.some((op) => op.name === workspaceCurrentOperation.name);
 
   useEffect(() => {
     if (!hasOp) return;
@@ -93,20 +96,15 @@ interface WorkspaceItem {
 const WS_PREFIX = "__ws:";
 const MANAGE_WORKSPACES_VALUE = "__manage_workspaces";
 
-function readWorkspaceList(value: unknown): { readonly activeId?: string; readonly items: readonly WorkspaceItem[] } {
-  const data = record(value);
-  const rawList = Array.isArray(data?.workspaces) ? data.workspaces : [];
-  const items = rawList.flatMap((entry) => {
-    const rec = record(entry);
-    const id = typeof rec?.id === "string" && rec.id.trim() ? rec.id.trim() : undefined;
-    if (!id) return [];
-    const name = typeof rec?.name === "string" && rec.name.trim() ? rec.name.trim() : id;
-    return [{ id, name }];
+function readWorkspaceList({
+  workspaces,
+  activeWorkspaceId,
+}: Awaited<ReturnType<typeof workspaceListOperation.call>>): WsListData {
+  const items = workspaces.flatMap(({ id, name }) => {
+    const key = id.trim();
+    return key ? [{ id: key, name: name.trim() || key }] : [];
   });
-  const activeId =
-    typeof data?.activeWorkspaceId === "string" && data.activeWorkspaceId.trim()
-      ? data.activeWorkspaceId.trim()
-      : undefined;
+  const activeId = activeWorkspaceId?.trim();
   return { ...(activeId ? { activeId } : {}), items };
 }
 
@@ -123,7 +121,8 @@ function fetchWorkspaceList(context: UiComponentContext): Promise<WsListData> {
   let pending = byInvoke.get(invoke);
   if (!pending) {
     const cache = byInvoke;
-    pending = invoke("workspace.list", {}, signal)
+    pending = workspaceListOperation
+      .call({ invoke: (name, input) => invoke(name, input, signal) }, {})
       .then(readWorkspaceList)
       .catch(() => {
         cache.delete(invoke);
@@ -136,7 +135,7 @@ function fetchWorkspaceList(context: UiComponentContext): Promise<WsListData> {
 
 function useWorkspaceList(context: UiComponentContext, enabled: boolean): WsListData {
   const [result, setResult] = useState<WsListData & { operations: UiComponentContext["operations"] }>();
-  const hasOp = enabled && context.operations.some((op) => op.name === "workspace.list");
+  const hasOp = enabled && context.operations.some((op) => op.name === workspaceListOperation.name);
   useEffect(() => {
     if (!hasOp) return;
     let active = true;
@@ -171,8 +170,11 @@ function onSpaceChange(context: UiComponentContext, next: string, select: (value
     return;
   }
   if (next.startsWith(WS_PREFIX)) {
-    void context
-      .invoke("workspace.open", { workspaceId: next.slice(WS_PREFIX.length) }, context.signal)
+    void workspaceOpenOperation
+      .call(
+        { invoke: (name, input) => context.invoke(name, input, context.signal) },
+        { workspaceId: next.slice(WS_PREFIX.length) },
+      )
       .then(() => {
         context.reload?.();
       })
@@ -206,7 +208,7 @@ export default function SpaceSwitcherComponent({
   const raw = (props ?? context.props ?? {}) as UiSpaceSwitcherProps;
   const spaces = resolveSpaces(context, raw);
   const workspaceName = useWorkspaceName(context);
-  const canManage = context.operations.some((op) => op.name === "workspace.open");
+  const canManage = context.operations.some((op) => op.name === workspaceOpenOperation.name);
   const wsList = useWorkspaceList(context, canManage);
   const labelText = strProp(raw, "label", t("space"));
   const allLabel = workspaceName ?? strProp(raw, "allLabel", t("all-spaces"));
