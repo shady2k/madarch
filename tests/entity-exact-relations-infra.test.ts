@@ -162,6 +162,10 @@ void test("exact infra relations follow workspace enablement", () => {
   const active = new Set(["environment", "host"]);
   const enabled = (id: string) => active.has(id);
   assert.equal(allowsWorkspaceEntityRelation("hostedOn", "environment", "host", enabled), true);
+  assert.equal(allowsWorkspaceEntityRelation("hostedOn", "environment", undefined, enabled), false);
+  assert.equal(allowsWorkspaceEntityRelation("hostedOn", undefined, "host", enabled), false);
+  assert.equal(allowsWorkspaceEntityRelation("custom-relation", "environment", undefined, enabled), false);
+  assert.equal(allowsWorkspaceEntityRelation(undefined, "environment", "host", enabled), true);
   active.delete("host");
   assert.equal(allowsWorkspaceEntityRelation("hostedOn", "environment", "host", enabled), false);
 });
