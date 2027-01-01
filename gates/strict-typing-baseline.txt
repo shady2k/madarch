@@ -825,8 +825,6 @@ plugins/data/graph/src/atomic.ts	strict-typing/unknown	22b3a50dc3b9e6360c6a7352
 plugins/data/graph/src/atomic.ts	strict-typing/unknown	80ebc1b233878728781d96e6
 plugins/data/graph/src/evidence.ts	strict-typing/unknown	06720ed224311825fd704573
 plugins/data/graph/src/evidence.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/data/graph/src/evidence.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/data/graph/src/evidence.ts	strict-typing/unknown	d2b912c079818d92c209fa56
 plugins/data/graph/src/grounding.ts	strict-typing/unknown	002dcaf9bec596b4a3356adc
 plugins/data/graph/src/grounding.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/data/graph/src/grounding.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
