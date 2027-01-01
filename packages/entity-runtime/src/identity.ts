@@ -12,7 +12,7 @@ export const keyId = (
     readonly legacyKey?: readonly string[];
     readonly unscopedKey?: true;
   },
-  vals: readonly unknown[],
+  vals: readonly string[],
   owner?: string,
 ) =>
   entityId(
