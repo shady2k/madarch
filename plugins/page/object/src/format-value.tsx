@@ -1,6 +1,8 @@
+import { isJsonValue } from "@madarch/contract-object";
 import type { ReactElement, ReactNode } from "react";
 import {
   targetHref,
+  type JsonObject,
   type JsonValue,
   type UiBadgeProps,
   type UiButtonProps,
@@ -18,7 +20,7 @@ import {
 import { t } from "./messages.ts";
 import { readableRelationTarget } from "./relations.ts";
 
-function isPlainObject(value: unknown): value is Record<string, JsonValue> {
+function isPlainObject(value: JsonValue): value is JsonObject {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
@@ -135,19 +137,17 @@ function checkComponent(
   return false;
 }
 
-function parseJsonArray(source: string): readonly Record<string, unknown>[] | undefined {
+function parseJsonArray(source: string): readonly JsonObject[] | undefined {
   try {
     const parsed: unknown = JSON.parse(source);
     if (!Array.isArray(parsed)) return undefined;
-    return parsed.filter(
-      (item): item is Record<string, unknown> => item !== null && typeof item === "object" && !Array.isArray(item),
-    );
+    return parsed.filter((item): item is JsonObject => isJsonValue(item) && isPlainObject(item));
   } catch {
     return undefined;
   }
 }
 
-function stringField(row: Record<string, unknown>, key: string): string {
+function stringField(row: JsonObject, key: string): string {
   const val = row[key];
   return typeof val === "string" ? val : "";
 }
@@ -186,12 +186,10 @@ function resolveTarget(context: UiComponentContext, targetRef: string | undefine
   };
 }
 
-function parseParticipantRows(source: JsonValue | undefined): readonly Record<string, unknown>[] {
+function parseParticipantRows(source: JsonValue | undefined): readonly JsonObject[] {
   if (typeof source === "string") return parseJsonArray(source) ?? [];
   if (!Array.isArray(source)) return [];
-  return source.filter(
-    (item): item is Record<string, unknown> => item !== null && typeof item === "object" && !Array.isArray(item),
-  );
+  return source.filter(isPlainObject);
 }
 
 function participantIndex(source: JsonValue | undefined): ReadonlyMap<string, ParticipantEntry> {
@@ -263,7 +261,7 @@ function formatLabelListMarkdown(source: string): string | undefined {
   return lines.length ? lines.join("\n") : undefined;
 }
 
-function stepOrder(row: Record<string, unknown>): number {
+function stepOrder(row: JsonObject): number {
   return typeof row["order"] === "number" ? row["order"] : 0;
 }
 
@@ -271,10 +269,7 @@ function participantName(id: string, participants: ReadonlyMap<string, Participa
   return id ? (participants.get(id)?.label ?? id) : "";
 }
 
-function stepActorsLabel(
-  row: Record<string, unknown>,
-  participants: ReadonlyMap<string, ParticipantEntry>,
-): string | undefined {
+function stepActorsLabel(row: JsonObject, participants: ReadonlyMap<string, ParticipantEntry>): string | undefined {
   const parts = [
     participantName(stringField(row, "from"), participants),
     participantName(stringField(row, "to"), participants),
@@ -282,11 +277,7 @@ function stepActorsLabel(
   return parts.length ? parts.join(" → ") : undefined;
 }
 
-function formatStepLine(
-  row: Record<string, unknown>,
-  index: number,
-  participants: ReadonlyMap<string, ParticipantEntry>,
-): string[] {
+function formatStepLine(row: JsonObject, index: number, participants: ReadonlyMap<string, ParticipantEntry>): string[] {
   const label = escapeMdText(stringField(row, "label"));
   if (!label) return [];
   const note = escapeMdText(stringField(row, "note"));
@@ -311,7 +302,7 @@ function LabelListView({
   rows,
 }: {
   readonly context: UiComponentContext;
-  readonly rows: readonly Record<string, unknown>[];
+  readonly rows: readonly JsonObject[];
 }): ReactElement {
   return (
     <ul className="record-labels m-0 flex list-none flex-col gap-1.5 p-0" data-slot="record-labels">
@@ -332,18 +323,18 @@ function LabelListView({
   );
 }
 
-function hasAnyTargetRef(rows: readonly Record<string, unknown>[]): boolean {
+function hasAnyTargetRef(rows: readonly JsonObject[]): boolean {
   return rows.some((row) => Boolean(stringField(row, "targetRef")));
 }
 
-function canRenderInteractiveLabels(context: UiComponentContext, rows: readonly Record<string, unknown>[]): boolean {
+function canRenderInteractiveLabels(context: UiComponentContext, rows: readonly JsonObject[]): boolean {
   return hasAnyTargetRef(rows) || context.hasReactComponent?.("ui.button") === true;
 }
 
 function renderStructuredList(
   context: UiComponentContext,
   format: string,
-  rows: readonly Record<string, unknown>[],
+  rows: readonly JsonObject[],
   title: string | undefined,
   onStep: ((id: string, order: number, text?: string) => void) | undefined,
   activeStep: string | undefined,
@@ -451,10 +442,10 @@ function sequenceList(
   );
 }
 
-function recordCell(value: unknown, columnLabel?: (key: string) => string): string {
+function recordCell(value: JsonValue, columnLabel?: (key: string) => string): string {
   if (typeof value === "boolean") return t(value ? "record-yes" : "record-no");
   if (Array.isArray(value))
-    return (value as unknown[])
+    return (value as readonly JsonValue[])
       .map((v) => recordCell(v, columnLabel))
       .filter(Boolean)
       .join(", ");
@@ -469,7 +460,7 @@ function recordCell(value: unknown, columnLabel?: (key: string) => string): stri
   return "";
 }
 function recordRows(value: JsonValue, columnLabel?: (key: string) => string): Record<string, string>[] {
-  const rows: readonly unknown[] = Array.isArray(value) ? value : isPlainObject(value) ? [value] : [];
+  const rows: readonly JsonValue[] = Array.isArray(value) ? value : isPlainObject(value) ? [value] : [];
   return rows.flatMap((row) =>
     isPlainObject(row)
       ? [Object.fromEntries(Object.entries(row).map(([key, val]) => [key, recordCell(val, columnLabel)]))]
@@ -682,7 +673,7 @@ export function FormatValue(p: FormatValueProps): ReactElement {
   );
 }
 
-function stepText(row: Record<string, unknown>): string {
+function stepText(row: JsonObject): string {
   const label = stringField(row, "label");
   const note = stringField(row, "note");
   return note ? `${label} — ${note}` : label;
@@ -770,7 +761,7 @@ function isActorTarget(
 
 function extraStepTarget(
   context: UiComponentContext,
-  row: Record<string, unknown>,
+  row: JsonObject,
   fromId: string,
   toId: string,
   participants: ReadonlyMap<string, ParticipantEntry>,
@@ -787,7 +778,7 @@ function StepMeta({
   participants,
 }: {
   readonly context: UiComponentContext;
-  readonly row: Record<string, unknown>;
+  readonly row: JsonObject;
   readonly participants: ReadonlyMap<string, ParticipantEntry>;
 }): ReactElement | null {
   const fromId = stringField(row, "from");
@@ -811,7 +802,7 @@ function StepMeta({
 
 interface StepRowProps {
   readonly context: UiComponentContext;
-  readonly row: Record<string, unknown>;
+  readonly row: JsonObject;
   readonly participants: ReadonlyMap<string, ParticipantEntry>;
   readonly id: string;
   readonly order: number;
@@ -934,7 +925,7 @@ function StepRow(p: StepRowProps): ReactElement {
 
 function SelectableSteps(p: {
   readonly context: UiComponentContext;
-  readonly rows: readonly Record<string, unknown>[];
+  readonly rows: readonly JsonObject[];
   readonly participants: ReadonlyMap<string, ParticipantEntry>;
   readonly onStep: (id: string, order: number, text?: string) => void;
   readonly activeStep?: string | undefined;
