@@ -61,11 +61,11 @@ function parseSupportChange(kind: G.Change["kind"], id: string, value: Rec): G.S
     return { action: "support", id, fact: value.fact, validFrom };
   throw bad("Invalid justification");
 }
-const upsert = (id: string, fact: unknown) => ({ action: "upsert" as const, id, fact, validFrom: EPOCH });
 function parse({ kind: a, value }: G.Change): Action {
   const v = obj(value);
   if (!text(v.id) || /^overlay:/.test(v.id) || obj(v.fact)["kind"] === "overlay") throw bad("Invalid justification");
-  if (a === "node" || a === "edge") return upsert(`${a}:${v.id}`, { kind: a, value });
+  if (a === "node" || a === "edge")
+    return { action: "upsert", id: `${a}:${v.id}`, fact: { kind: a, value }, validFrom: EPOCH };
   return parseSupportChange(a, v.id, v);
 }
 export function checkScope({ graphId, subject, revision }: G.Scope) {
@@ -290,10 +290,10 @@ function checkFragmentDigests(
   field: string,
   digest: string,
   expDigest: string,
-  stmtDigest: unknown,
+  stmtDigest: string | undefined,
 ): { gap: G.WriteGap } | undefined {
   if (digest !== expDigest) return staleDigestGap(statementId, field, digest);
-  return isHex64(stmtDigest) && stmtDigest.toLowerCase() !== digest
+  return stmtDigest !== undefined && stmtDigest.toLowerCase() !== digest
     ? staleDigestGap(statementId, field, digest)
     : undefined;
 }
@@ -318,7 +318,14 @@ async function resolveExpectedCardBinding(
   const refs = parseFragmentRefs(value.fragmentRefs);
   if (!refs) return expectedApprovalGap(statementId, "statement.fragmentRefs is malformed.");
   const digest = await fragmentDigestWithRefs(frag.text, refs);
-  const gap = checkFragmentDigests(statementId, frag.field, digest, fragExp.fragmentDigest, value.fragmentDigest);
+  const saved = value.fragmentDigest;
+  const gap = checkFragmentDigests(
+    statementId,
+    frag.field,
+    digest,
+    fragExp.fragmentDigest,
+    isHex64(saved) ? saved : undefined,
+  );
   if (gap) return gap;
   return {
     binding: { entityId: fragExp.entityId, fragmentField: frag.field, fragmentId: frag.id, fragmentDigest: digest },
