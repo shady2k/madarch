@@ -19,8 +19,38 @@ interface SavedCatalogState {
 
 const LIVE_DEBOUNCE_MS = 200;
 
-function useLiveRefreshTick(subscribeEvent: UiComponentContext["subscribeEvent"], signal: AbortSignal): number {
+function extractLiveCounts(payload: unknown): ReadonlyMap<string, number> | undefined {
+  const raw = record(record(payload)?.counts);
+  if (!raw) return undefined;
+  const counts = new Map<string, number>();
+  for (const [name, value] of Object.entries(raw)) {
+    if (typeof value === "number") counts.set(name, value);
+  }
+  return counts;
+}
+
+function applyLiveCounts(
+  entries: readonly CatalogEntry[],
+  liveCounts: ReadonlyMap<string, number>,
+): readonly CatalogEntry[] | undefined {
+  const enabled = entries.filter((entry) => entry.enabled);
+  if (!enabled.length || !enabled.every((entry) => liveCounts.has(entry.listOp))) return undefined;
+  return entries.map((entry) => {
+    if (!entry.enabled) return entry;
+    const count = liveCounts.get(entry.listOp);
+    return count === undefined || entry.count === count ? entry : { ...entry, count };
+  });
+}
+
+function useLiveCatalogSync(
+  subscribeEvent: UiComponentContext["subscribeEvent"],
+  signal: AbortSignal,
+  onLiveCounts: (counts: ReadonlyMap<string, number>) => boolean,
+  onInvalidate: () => void,
+): number {
   const [liveTick, setLiveTick] = useState(0);
+  const handlersRef = useRef({ onLiveCounts, onInvalidate });
+  handlersRef.current = { onLiveCounts, onInvalidate };
   useEffect(() => {
     if (!subscribeEvent) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -33,9 +63,16 @@ function useLiveRefreshTick(subscribeEvent: UiComponentContext["subscribeEvent"]
       }, LIVE_DEBOUNCE_MS);
     };
     const offCounts = subscribeEvent("graph.counts.live", "1.0.0", (payload) => {
-      if (typeof record(payload)?.revision === "string") schedule();
+      const data = record(payload);
+      if (typeof data?.revision !== "string") return;
+      const counts = extractLiveCounts(payload);
+      if (counts && handlersRef.current.onLiveCounts(counts)) return;
+      schedule();
     });
-    const offFill = subscribeEvent("fill.changed", "1.0.0", schedule);
+    const offFill = subscribeEvent("fill.changed", "1.0.0", () => {
+      handlersRef.current.onInvalidate();
+      schedule();
+    });
     return () => {
       if (timer !== undefined) clearTimeout(timer);
       offFill();
@@ -53,19 +90,38 @@ export function useCatalogData(context: UiComponentContext, config?: CatalogBind
     plugins?: Awaited<ReturnType<typeof loadPlugins>>;
   }>();
   const { operations, invoke, signal, subscribeEvent } = context;
-  const liveTick = useLiveRefreshTick(subscribeEvent, signal);
+  const liveCountsRef = useRef<ReadonlyMap<string, number> | undefined>(undefined);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const liveTick = useLiveCatalogSync(
+    subscribeEvent,
+    signal,
+    (counts) => {
+      liveCountsRef.current = counts;
+      const current = dataRef.current;
+      if (!current?.entries || current.operations !== operations || current.invoke !== invoke) return false;
+      const updated = applyLiveCounts(current.entries, counts);
+      if (!updated) return false;
+      setData({ ...current, entries: updated });
+      return true;
+    },
+    () => {
+      liveCountsRef.current = undefined;
+    },
+  );
   const contextRef = useRef(context);
   contextRef.current = context;
   useEffect(() => {
     let active = true;
     const current = contextRef.current;
+    const liveCounts = liveCountsRef.current;
     void loadPlugins(current)
       .then(
         async (plugins) => {
-          const entries = await loadCatalogEntries(current, config, pluginTypeLabels(plugins));
+          const entries = await loadCatalogEntries(current, config, pluginTypeLabels(plugins), liveCounts);
           return { entries: [...entries, ...availableEntries(plugins, config ?? {})], plugins };
         },
-        async () => ({ entries: await loadCatalogEntries(current, config) }),
+        async () => ({ entries: await loadCatalogEntries(current, config, undefined, liveCounts) }),
       )
       .then(
         (result) => {

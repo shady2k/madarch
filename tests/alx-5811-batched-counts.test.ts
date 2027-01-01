@@ -160,3 +160,89 @@ void test("subscribeDomain discovers internal collections via graph.types and ba
     },
   ]);
 });
+
+void test("subscribeDomain skips snapshot on transient graph.types failure and recovers on next event", async () => {
+  const topic = "graph.committed";
+  const version = "1.0.0";
+  let onEvent: Parameters<PlatformEvents["subscribe"]>[1] | undefined;
+  const bus: PlatformEvents = {
+    listEvents: () => [{ topic, eventVersion: version, owner: "graph", triggerable: false, locales: {} }],
+    emit: () => Promise.resolve(),
+    stage: () => Promise.resolve(),
+    subscribe: (_spec, handler) => {
+      onEvent = handler;
+      return () => {};
+    },
+  };
+  let typesCalls = 0;
+  let countsCalls = 0;
+  const frames: unknown[] = [];
+  const domain = subscribeDomain(
+    {
+      eventWorkspace: () => "ws-1",
+      eventSource: () => bus,
+      compileEventPayload: createContractValidator().compile,
+      eventSubscriptions: [
+        {
+          owner: "catalog",
+          extension: {
+            slot: "event.subscription",
+            id: topic,
+            eventVersion: version,
+            accessOperation: "graph.counts",
+            countProjection: "graph.counts.live",
+          },
+        },
+      ],
+    },
+    {
+      list: () => [],
+      describe: (name) => ({ name, owner: "graph", description: name }),
+      describeAll: () => [
+        { name: "graph.types", owner: "graph", description: "Types" },
+        { name: "graph.counts", owner: "graph", description: "Counts" },
+      ],
+      invoke: (name) => {
+        if (name === "graph.types") {
+          typesCalls++;
+          if (typesCalls === 1) return Promise.reject(new Error("transient discovery failure"));
+          return Promise.resolve({
+            types: [
+              { type: "task", entityKind: "work.task", collection: { label: "Tasks", space: "Work", columns: [] } },
+            ],
+          });
+        }
+        countsCalls++;
+        return Promise.resolve({ revision: "9", counts: { "task.list": 4 } });
+      },
+    },
+  );
+  assert.ok(domain);
+  const stop = domain(
+    (frame) => {
+      frames.push(frame);
+    },
+    () => assert.fail("stream closed"),
+  );
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(typesCalls, 1);
+  assert.equal(countsCalls, 0);
+  assert.equal(frames.length, 0);
+
+  assert.ok(onEvent);
+  await onEvent({ id: "evt-2", workspaceId: "ws-1", topic, version, payload: {} }, new AbortController().signal);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  stop();
+
+  assert.equal(typesCalls, 2);
+  assert.equal(countsCalls, 1);
+  assert.deepEqual(frames, [
+    {
+      topic: "graph.counts.live",
+      version,
+      snapshot: true,
+      payload: { revision: "9", counts: { "task.list": 4 } },
+    },
+  ]);
+});
