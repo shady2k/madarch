@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "bun:test";
+import type { JsonValue } from "../packages/contracts/object/src/index.ts";
 import { checkArchifyNormalize } from "../gates/archify-normalize.ts";
 import { TS_EXTS, walkFiles } from "../gates/scan.ts";
 import { buildAroundArchify } from "../plugins/page/object/src/around-diagram.ts";
@@ -60,7 +61,7 @@ const LAYOUT_MATRIX: readonly LayoutCase[] = [
   { name: "explicit-256x64-brand", mode: "manual", size: [256, 64], brand: SUPPORTED_BRAND },
 ];
 
-const NARROW_DOC: Record<string, unknown> = {
+const NARROW_DOC: Record<string, JsonValue> = {
   schema_version: 1,
   diagram_type: "architecture",
   meta: { title: "Narrow widths", subtitle: "4 nodes", locale: "ru", output: "diagram.html" },
@@ -102,7 +103,7 @@ test("ADR-0008 long title and wiki path render via buildAroundArchify + renderAr
     },
   ]);
 
-  const doc = JSON.parse(source) as {
+  const doc = JSON.parse(source) as Record<string, JsonValue> & {
     components: Array<{ id: string; label: string; explanation?: string }>;
   };
   const center = doc.components.find((c) => c.id === "center");
@@ -110,14 +111,14 @@ test("ADR-0008 long title and wiki path render via buildAroundArchify + renderAr
   assert.ok(center.label.endsWith("…"));
   assert.equal(center.explanation, ADR_0008_TITLE);
 
-  const rendered = await renderArchifyDocument(doc as unknown as Record<string, unknown>, { timeoutMs: 15_000 });
+  const rendered = await renderArchifyDocument(doc, { timeoutMs: 15_000 });
   assert.match(rendered.svg ?? "", /<svg\b/);
   assert.match(rendered.svg ?? "", /Авторизация CLI/);
   assert.match(rendered.svg ?? "", /adr-0008\.md/);
 });
 
 test("defensive normalizer prevents component-label/sublabel/tag overflow for raw documents", async () => {
-  const rawDoc: Record<string, unknown> = {
+  const rawDoc: Record<string, JsonValue> = {
     schema_version: 1,
     diagram_type: "architecture",
     layout: { mode: "auto" },
@@ -180,7 +181,7 @@ test("narrow explicit components fit label/sublabel/tag strictly within availabl
 
 test("auto-sized component with supported brand caps label units to avoid brand rail overflow", async () => {
   const unbreakable = "X".repeat(120);
-  const rawDoc: Record<string, unknown> = {
+  const rawDoc: Record<string, JsonValue> = {
     schema_version: 1,
     diagram_type: "architecture",
     layout: { mode: "auto" },
@@ -211,7 +212,7 @@ test("auto-sized component with supported brand caps label units to avoid brand 
   assert.match(rendered.svg ?? "", /<svg\b/);
 });
 
-function buildMatrixDocument(layoutCase: LayoutCase): Record<string, unknown> {
+function buildMatrixDocument(layoutCase: LayoutCase): Record<string, JsonValue> {
   const sampleTexts = TEXT_CLASSES.flatMap(([cls, make]) =>
     LENGTHS.filter((len) => len > 0).map((len) => ({ key: `${cls}_${String(len)}`, text: make(len) })),
   );
@@ -241,7 +242,7 @@ function buildMatrixDocument(layoutCase: LayoutCase): Record<string, unknown> {
   };
 }
 
-function assertAutoBounds(layoutCase: LayoutCase, doc: Record<string, unknown>): void {
+function assertAutoBounds(layoutCase: LayoutCase, doc: Record<string, JsonValue>): void {
   if (layoutCase.mode !== "auto" || layoutCase.size) return;
   const normalized = normalizeArchifyDocument(doc) as {
     components: Array<{ id: string; label: string; sublabel?: string; tag?: string }>;
