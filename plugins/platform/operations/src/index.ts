@@ -252,6 +252,11 @@ function planEntityWrite(ic: InvokeCtx, access: A.HostAccess, check: () => void)
     );
   };
 }
+function workspaceReadNames(state: OpState, names?: readonly string[], kind?: "entity-schema") {
+  if (kind !== "entity-schema") return names ?? state.table.keys();
+  const schemas = state.entities.schemas;
+  return names ? names.filter((name) => schemas.has(name)) : schemas.keys();
+}
 function operationContext(
   ic: InvokeCtx,
   access: A.HostAccess,
@@ -283,9 +288,9 @@ function operationContext(
     safeArgsFor: (name: string, value: unknown) => safeFor(state.table.get(name), value),
     ...(operation === "graph.search" && { readEntityList: entityListReader(ic, control) }),
     visibleEntitySchemas: () => entitySchemas(ic, check),
-    describeWorkspaceReads: (ns?: readonly string[]) => (
+    describeWorkspaceReads: (ns, kind) => (
       check(),
-      discover(opt.host, opt.providerAvailability, state, ns ?? state.table.keys(), true, ic.client)
+      discover(opt.host, opt.providerAvailability, state, workspaceReadNames(state, ns, kind), true, ic.client)
     ),
     ...(scope && { runPrincipal: scope.binding.runPrincipal, scopedInvoke: invoke }),
   });

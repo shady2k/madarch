@@ -895,7 +895,6 @@ plugins/entity/block/src/list-owner-access.ts	strict-typing/unknown	3bba897bdd19
 plugins/entity/block/src/list-owner-access.ts	strict-typing/unknown	5c5a35f86ce5bcf139f9db92
 plugins/entity/block/src/list-owner-access.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/block/src/list-owner-access.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/entity/block/src/placement.ts	strict-typing/string-operation-filter	bb2d7c129fffb3d05c51ff01
 plugins/entity/component/src/fill-ops.ts	strict-typing/unknown	654236fe38176c5653fcbcf8
 plugins/entity/component/src/fill-ops.ts	strict-typing/unknown	b6cce57913d8440ac0db78dd
 plugins/entity/component/src/fill-ops.ts	strict-typing/unknown	f1c4e0c4556e4652fde8d5f7
@@ -3219,7 +3218,6 @@ tests/automations-workflow.test.ts	strict-typing/unknown	c2212d71df27515076a6fae
 tests/automations-workflow.test.ts	strict-typing/unknown	d4e48a15afbfba1472b70f91
 tests/automations-workflow.test.ts	strict-typing/unknown	f87979d2df34e7d894c18d4c
 tests/automations-workflow.test.ts	strict-typing/unknown	f9862c85a534e8d46bf74074
-tests/block-ownership.test.ts	strict-typing/string-operation-filter	07b18f8eb1cbbc464a9bec0c
 tests/block-ownership.test.ts	strict-typing/unknown	1a471ef74389cb82a470a5ac
 tests/block-ownership.test.ts	strict-typing/unknown	1b044d8d45d228bbd6e46ec8
 tests/block-ownership.test.ts	strict-typing/unknown	40ba769cb9dea10c89e11cff

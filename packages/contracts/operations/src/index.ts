@@ -80,7 +80,10 @@ export interface OperationContext {
   readonly invoke?: Operations["invoke"];
   readonly scopedInvoke?: Operations["invoke"];
   readonly safeArgsFor?: (name: string, input: unknown) => SafeJson;
-  readonly describeWorkspaceReads?: (names?: readonly string[]) => readonly OperationDescriptor[];
+  readonly describeWorkspaceReads?: (
+    names?: readonly string[],
+    kind?: "entity-schema",
+  ) => readonly OperationDescriptor[];
 }
 export function entityTypesForRead(context: OperationContext): readonly string[] | undefined {
   const types = context.principal.types;

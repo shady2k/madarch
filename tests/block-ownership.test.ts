@@ -5,6 +5,7 @@ import {
   PublicOperationError,
   type OperationContext,
   type OperationProvider,
+  type OperationSpec,
 } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -41,9 +42,10 @@ const ALL_PERMS = [
   "role.write",
 ];
 
-function createRoleFixture(options: Parameters<typeof createEntityRole>[0], denyRead: boolean) {
-  const plugin = createEntityRole(options);
-  if (!denyRead) return plugin;
+function withFixtureOperations(
+  plugin: ReturnType<typeof createEntityRole>,
+  transform: (op: OperationSpec) => OperationSpec,
+) {
   return {
     ...plugin,
     setup: (ctx: Parameters<typeof plugin.setup>[0]) =>
@@ -51,25 +53,39 @@ function createRoleFixture(options: Parameters<typeof createEntityRole>[0], deny
         ...ctx,
         provide(token, value, forConsumer) {
           const provider = value as OperationProvider;
-          const operations = provider.operations.map((op) =>
-            op.name === "role.get"
-              ? {
-                  ...op,
-                  handler: () => {
-                    throw new PublicOperationError("access_denied");
-                  },
-                }
-              : op,
-          );
+          const operations = provider.operations.map(transform);
           return ctx.provide(token, { ...provider, operations } as typeof value, forConsumer);
         },
       }),
   };
 }
 
-async function startFixture(perms: readonly string[] = ALL_PERMS, denyRoleRead = false) {
+const roleReadOperation = "role.get";
+
+function createRoleFixture(options: Parameters<typeof createEntityRole>[0], denyRead: boolean) {
+  const plugin = createEntityRole(options);
+  if (!denyRead) return plugin;
+  return withFixtureOperations(plugin, (op) =>
+    op.name === roleReadOperation
+      ? {
+          ...op,
+          handler: () => {
+            throw new PublicOperationError("access_denied");
+          },
+        }
+      : op,
+  );
+}
+
+function createMilestoneFixture(options: Parameters<typeof createEntityMilestone>[0]) {
+  return withFixtureOperations(createEntityMilestone(options), (op) =>
+    op.entitySchema ? { ...op, name: "milestone.describe-type" } : op,
+  );
+}
+
+async function startFixture(perms: readonly string[] = ALL_PERMS, denyRoleRead = false, renameSchema = false) {
   const defs = [
-    ["milestone", entityMilestone, createEntityMilestone],
+    ["milestone", entityMilestone, renameSchema ? createMilestoneFixture : createEntityMilestone],
     ["block", entityBlock, createEntityBlock],
     ["statement", entityStatement, createEntityStatement],
     ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm],
@@ -154,6 +170,17 @@ test("block dynamic ownership publishes acceptsBlocks, links ordered blocks with
     );
     expect(listed.blocks.map((b) => b.title)).toEqual(["Beta", "Alpha"]);
     expect(listed.items.map((i) => i.value)).toEqual(["Beta", "Alpha"]);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+test("block placement accepts a registered owner schema without a .schema suffix", async () => {
+  const { kernel, call } = await startFixture(ALL_PERMS, false, true);
+  try {
+    const { outcomes, note } = await seedOrderedBlocks(call);
+    expect(outcomes).toEqual(["committed", "committed"]);
+    expect(note).toBe("Fixture link note");
   } finally {
     await kernel.stop();
   }
