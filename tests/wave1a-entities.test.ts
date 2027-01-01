@@ -1,7 +1,9 @@
+import { z } from "zod";
+import { defineEntityTestOperation, entityTestOperations } from "../test-support/entity-test-operations.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { graph } from "../packages/contracts/graph/src/index.ts";
-import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { graph, graphRow } from "../packages/contracts/graph/src/index.ts";
+import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
@@ -98,9 +100,12 @@ const WAVE_1A = [
 ] as const;
 
 type WaveEntry = (typeof WAVE_1A)[number];
-type EntityRec = Record<string, unknown>;
-type CreateRes = { outcome: string; value: { entity: EntityRec } };
-type GetRes = { entity?: EntityRec; id?: unknown; entityType?: unknown };
+const outcomeReply = z.object({ outcome: z.string() });
+const productLink = defineEntityTestOperation("product.relation.link", outcomeReply);
+const goalLink = defineEntityTestOperation("goal.relation.link", outcomeReply);
+const featureLink = defineEntityTestOperation("feature.relation.link", outcomeReply);
+const personaLink = defineEntityTestOperation("persona.relation.link", outcomeReply);
+const goalCreate = entityTestOperations("goal").create;
 
 const WAVE_1A_DAG: Readonly<Record<string, "root" | "dependencies">> = {
   goal: "dependencies",
@@ -143,17 +148,19 @@ async function verifyIsolatedCrud(entry: WaveEntry): Promise<void> {
   await kernel.start();
   try {
     await kernel.use(operations, async (api) => {
-      assert.equal(api.describe(`${entry.prefix}.list`)?.collection?.idPrefix, entry.idPrefix);
-      const res = (await api.invoke(`${entry.prefix}.create`, {
+      const descriptors = entityTestOperations(entry.prefix);
+      assert.equal(api.describe(descriptors.list.name)?.collection?.idPrefix, entry.idPrefix);
+      const res = await entityTestOperations(entry.prefix).create.call(api, {
         requestId: `create-${entry.prefix}`,
         ...entry.input,
-      })) as CreateRes;
+      });
       assert.equal(res.outcome, "committed");
       const created = res.value.entity;
       assert.ok(typeof created.id === "string" && created.id.startsWith(`${entry.prefix}-`));
       if (entry.idPrefix) assert.equal(created.identifier, `${entry.idPrefix}-001`);
-      const fetched = (await api.invoke(`${entry.prefix}.get`, { id: created.id })) as GetRes;
-      const record = fetched.entity ?? fetched;
+      const get = defineEntityTestOperation(`${entry.prefix}.get`, graphRow);
+      const fetched = await get.call(api, { id: created.id });
+      const record = graphRow.parse(fetched.entity ?? fetched);
       assert.equal(record.id, created.id);
       assert.equal(record.entityType, entry.prefix);
     });
@@ -172,48 +179,46 @@ for (const entry of WAVE_1A) {
 const REL_PREFIXES = new Set(["product", "goal", "feature", "persona", "note"]);
 
 const VALID_ENDPOINT_CASES = [
-  { op: "product.relation.link", relationType: "hasGoal", from: "product", to: "goal" },
-  { op: "goal.relation.link", relationType: "hasGoal", from: "product", to: "goal" },
-  { op: "goal.relation.link", relationType: "delivers", from: "feature", to: "goal" },
-  { op: "feature.relation.link", relationType: "delivers", from: "feature", to: "goal" },
-  { op: "feature.relation.link", relationType: "forPersona", from: "feature", to: "persona" },
-  { op: "persona.relation.link", relationType: "forPersona", from: "feature", to: "persona" },
+  { op: productLink, relationType: "hasGoal", from: "product", to: "goal" },
+  { op: goalLink, relationType: "hasGoal", from: "product", to: "goal" },
+  { op: goalLink, relationType: "delivers", from: "feature", to: "goal" },
+  { op: featureLink, relationType: "delivers", from: "feature", to: "goal" },
+  { op: featureLink, relationType: "forPersona", from: "feature", to: "persona" },
+  { op: personaLink, relationType: "forPersona", from: "feature", to: "persona" },
 ] as const;
 
 const INVALID_ENDPOINT_CASES = [
-  { op: "product.relation.link", relationType: "hasGoal", from: "product", to: "note" },
-  { op: "goal.relation.link", relationType: "hasGoal", from: "note", to: "goal" },
-  { op: "feature.relation.link", relationType: "delivers", from: "feature", to: "note" },
-  { op: "goal.relation.link", relationType: "delivers", from: "note", to: "goal" },
-  { op: "feature.relation.link", relationType: "forPersona", from: "feature", to: "note" },
-  { op: "persona.relation.link", relationType: "forPersona", from: "note", to: "persona" },
-  { op: "product.relation.link", relationType: "hasSystem", from: "product", to: "note" },
-  { op: "feature.relation.link", relationType: "inMilestone", from: "feature", to: "note" },
+  { op: productLink, relationType: "hasGoal", from: "product", to: "note" },
+  { op: goalLink, relationType: "hasGoal", from: "note", to: "goal" },
+  { op: featureLink, relationType: "delivers", from: "feature", to: "note" },
+  { op: goalLink, relationType: "delivers", from: "note", to: "goal" },
+  { op: featureLink, relationType: "forPersona", from: "feature", to: "note" },
+  { op: personaLink, relationType: "forPersona", from: "note", to: "persona" },
+  { op: productLink, relationType: "hasSystem", from: "product", to: "note" },
+  { op: featureLink, relationType: "inMilestone", from: "feature", to: "note" },
 ] as const;
 
-type OpsApi = { invoke: (op: string, input: Record<string, unknown>) => Promise<unknown> };
-
-async function assertEndpointCases(api: OpsApi, ids: Record<string, string>): Promise<void> {
+async function assertEndpointCases(api: Operations, ids: Record<string, string>): Promise<void> {
   for (const [idx, tc] of VALID_ENDPOINT_CASES.entries()) {
-    const res = (await api.invoke(tc.op, {
+    const res = await tc.op.call(api, {
       requestId: `rel-ok-${String(idx)}`,
       relationType: tc.relationType,
       fromId: ids[tc.from],
       toId: ids[tc.to],
-    })) as { outcome: string };
-    assert.equal(res.outcome, "committed", `${tc.op} ${tc.relationType} ${tc.from}->${tc.to} should commit`);
+    });
+    assert.equal(res.outcome, "committed", `${tc.op.name} ${tc.relationType} ${tc.from}->${tc.to} should commit`);
   }
   for (const [idx, tc] of INVALID_ENDPOINT_CASES.entries()) {
     await assert.rejects(
       () =>
-        api.invoke(tc.op, {
+        tc.op.call(api, {
           requestId: `rel-bad-${String(idx)}`,
           relationType: tc.relationType,
           fromId: ids[tc.from],
           toId: ids[tc.to],
         }),
       /Operation failed|Invalid relation direction/,
-      `${tc.op} ${tc.relationType} ${tc.from}->${tc.to} must reject`,
+      `${tc.op.name} ${tc.relationType} ${tc.from}->${tc.to} must reject`,
     );
   }
 }
@@ -242,10 +247,10 @@ void it("wave 1A enforces directed relation endpoints on both write surfaces", a
     await kernel.use(operations, async (api) => {
       const ids: Record<string, string> = {};
       for (const entry of entries) {
-        const res = (await api.invoke(`${entry.prefix}.create`, {
+        const res = await entityTestOperations(entry.prefix).create.call(api, {
           requestId: `rel-create-${entry.prefix}`,
           ...entry.input,
-        })) as CreateRes;
+        });
         ids[entry.prefix] = String(res.value.entity.id);
       }
       await assertEndpointCases(api, ids);
@@ -255,20 +260,20 @@ void it("wave 1A enforces directed relation endpoints on both write surfaces", a
   }
 });
 
-async function assertGoalParentDeferred(api: OpsApi): Promise<void> {
-  const a = (await api.invoke("goal.create", {
+async function assertGoalParentDeferred(api: Operations): Promise<void> {
+  const a = await goalCreate.call(api, {
     requestId: "goal-no-parent-a",
     name: "Goal A",
     summary: "Summary A",
-  })) as CreateRes;
-  const b = (await api.invoke("goal.create", {
+  });
+  const b = await goalCreate.call(api, {
     requestId: "goal-no-parent-b",
     name: "Goal B",
     summary: "Summary B",
-  })) as CreateRes;
+  });
   await assert.rejects(
     () =>
-      api.invoke("goal.relation.link", {
+      goalLink.call(api, {
         requestId: "goal-parent-ab",
         relationType: "parent",
         fromId: String(a.value.entity.id),

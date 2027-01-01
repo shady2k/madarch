@@ -24,3 +24,22 @@ export function defineEntityTestOperation<Result>(name: string, output: z.ZodTyp
 export function entityCalls(api: Operations): EntityCall {
   return (operation, input) => operation.call(api, input);
 }
+
+const entityCreateReply = entityWriteReply.and(z.object({ outcome: z.string() }));
+const entitySchemaReply = z.object({
+  entityType: z.string(),
+  idPrefix: z.string().optional(),
+  locales: z.object({
+    en: z.record(z.string(), z.string()),
+    ru: z.record(z.string(), z.string()),
+  }),
+});
+
+export function entityTestOperations(prefix: string) {
+  return {
+    create: defineEntityTestOperation(`${prefix}.create`, entityCreateReply),
+    list: defineEntityTestOperation(`${prefix}.list`, entityPageWithTotalReply),
+    schema: defineEntityTestOperation(`${prefix}.schema`, entitySchemaReply),
+    link: defineEntityTestOperation(`${prefix}.relation.link`, graphRow),
+  };
+}
