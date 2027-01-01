@@ -1,3 +1,4 @@
+import { deterministicFillRun } from "../test-support/fill-test-operations.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
@@ -7,11 +8,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { graph, graphStorage, GRAPH_EVENTS, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
-import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
+import {
+  decodeGraphReadRow,
+  graph,
+  graphStorage,
+  GRAPH_EVENTS,
+  type GraphStorage,
+} from "../packages/contracts/graph/src/index.ts";
+import { operationRegistry, operations, type OperationProvider } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { adrKind, createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityDatabase, databaseKind, entityDatabase } from "../plugins/entity/database/src/index.ts";
@@ -37,11 +44,7 @@ import { createFill } from "../plugins/platform/fill/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { resolveScope as scopeOf, runDeterministic } from "../apps/madarch/src/graph-wiring.ts";
-type Row = { kind: "node" | "edge"; value: Record<string, unknown> };
-type Env = {
-  outcome: string;
-  value: { status: string; commitSha: string; nodesWritten: number; edgesWritten: number };
-};
+type Row = NonNullable<ReturnType<typeof decodeGraphReadRow>>["fact"];
 const RK = {
   repository: repositoryKind,
   directory: directoryKind,
@@ -84,9 +87,11 @@ function spyStorage() {
     manifest: inner.manifest,
     setup(ctx) {
       const cap = Object.create(ctx) as typeof ctx;
-      cap.provide = ((t: unknown, s: GraphStorage) => {
+      cap.provide = (token, service, forConsumer) => {
+        if (token.name !== graphStorage.name) return ctx.provide(token, service, forConsumer);
+        const s = service as GraphStorage;
         const listEvents = s.listEvents?.bind(s);
-        ctx.provide(t as typeof graphStorage, {
+        return ctx.provide(graphStorage, {
           transaction: (sc, sg, w) => {
             stats.tx += 1;
             const owner = activeOwner.getStore() ?? "other";
@@ -100,33 +105,36 @@ function spyStorage() {
           ...(listEvents && { listEvents }),
           getByIds: (sc, ids, sg) => (s.getByIds ? s.getByIds(sc, ids, sg) : s.read(sc, sg)),
         });
-      }) as typeof ctx.provide;
+      };
       return inner.setup(cap);
     },
   };
   return { plugin, stats };
 }
-function trackOwner(owner: string, inner: Plugin): Plugin {
+function trackOwner(owner: string, provider: ServiceToken<OperationProvider>, inner: Plugin): Plugin {
   return {
     manifest: inner.manifest,
     setup(ctx) {
       const cap = Object.create(ctx) as typeof ctx;
-      cap.provide = ((token: unknown, service: unknown) => {
-        if (service && typeof service === "object" && "operations" in service) {
-          const prov = service as { operations: ReadonlyArray<{ handler: (...a: unknown[]) => unknown }> };
-          const operations = Object.freeze(
-            prov.operations.map((op) =>
-              Object.freeze({
-                ...op,
-                handler: (...args: unknown[]) => activeOwner.run(owner, () => op.handler(...args)),
-              }),
+      cap.provide = (token, service, forConsumer) => {
+        if (token.name !== provider.name) return ctx.provide(token, service, forConsumer);
+        const original = service as OperationProvider;
+        return ctx.provide(
+          provider,
+          Object.freeze({
+            ...original,
+            operations: Object.freeze(
+              original.operations.map((op) =>
+                Object.freeze({
+                  ...op,
+                  handler: (...args: Parameters<typeof op.handler>) =>
+                    activeOwner.run(owner, () => op.handler(...args)),
+                }),
+              ),
             ),
-          );
-          ctx.provide(token as typeof graphStorage, Object.freeze({ ...prov, operations }) as never);
-          return;
-        }
-        ctx.provide(token as typeof graphStorage, service as never);
-      }) as typeof ctx.provide;
+          }),
+        );
+      };
       return inner.setup(cap);
     },
   };
@@ -202,7 +210,7 @@ function makeK(now: () => string) {
   const plugins = [
     spy.plugin,
     createGraph(),
-    ...ENT.map(([p, , , cr]) => trackOwner(p, cr({ resolveScope: scopeOf, now }))),
+    ...ENT.map(([p, , token, cr]) => trackOwner(p, token, cr({ resolveScope: scopeOf, now }))),
     createOperations({
       validator: createContractValidator(),
       host,
@@ -233,20 +241,20 @@ function makeK(now: () => string) {
     stats: spy.stats,
   };
 }
-const str = (o: Record<string, unknown>, k: string) => (typeof o[k] === "string" ? o[k] : "");
 const readAll = (k: ReturnType<typeof createKernel>) =>
-  k.use(graph, async (s) =>
-    (
-      (
-        await s.read(
-          { graphId: "g-fill", subject: "alice", revision: "1" },
-          { includeJustifications: true },
-          new AbortController().signal,
-        )
-      ).items as Array<{ fact: Row }>
-    ).map((r) => r.fact),
-  );
-const vers = (items: Row[]) => new Map(items.map((i) => [`${i.kind}:${str(i.value, "id")}`, i.value.version]));
+  k.use(graph, async (s) => {
+    const page = await s.read(
+      { graphId: "g-fill", subject: "alice", revision: "1" },
+      { includeJustifications: true },
+      new AbortController().signal,
+    );
+    return page.items.map((item) => {
+      const row = decodeGraphReadRow(item);
+      assert.ok(row, "Expected a graph fact");
+      return row.fact;
+    });
+  });
+const vers = (items: Row[]) => new Map(items.map((i) => [`${i.kind}:${i.value.id}`, i.value.version]));
 async function assertChunkHistory(k: ReturnType<typeof createKernel>, items1: Row[]) {
   const scope = { graphId: "g-fill", subject: "alice", revision: "1" };
   const page = await k.use(graph, (g) =>
@@ -269,7 +277,13 @@ async function assertChunkHistory(k: ReturnType<typeof createKernel>, items1: Ro
   assert.ok(
     items1
       .filter((row) => row.kind === "edge")
-      .every(({ value }) => ids.has(value["fromId"]) && ids.has(value["toId"])),
+      .every(
+        ({ value }) =>
+          typeof value.fromId === "string" &&
+          typeof value.toId === "string" &&
+          ids.has(value.fromId) &&
+          ids.has(value.toId),
+      ),
   );
   assert.equal(items1.filter(({ value }) => value["relationType"] === "code.directory-repository").length, dirs.length);
   assert.deepEqual(vers(await readAll(k)), vers(items1));
@@ -289,7 +303,7 @@ void test("fill.run writes via entity ops and rerun has zero fact writes and ver
   await k.start();
   try {
     const src = { kind: "git-repo", path: fx.dir };
-    const r1 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r1" }))) as Env;
+    const r1 = await k.use(operations, (o) => deterministicFillRun.call(o, { source: src, requestId: "r1" }));
     assert.deepEqual(
       [r1.outcome, r1.value.status, r1.value.commitSha, stats.reads],
       ["committed", "completed", fx.sha, 0],
@@ -298,14 +312,14 @@ void test("fill.run writes via entity ops and rerun has zero fact writes and ver
     assertOwnerChunks(r1Owners);
     const items1 = await readAll(k);
     const readsBefore = stats.reads;
-    const r2 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r2" }))) as Env;
+    const r2 = await k.use(operations, (o) => deterministicFillRun.call(o, { source: src, requestId: "r2" }));
     assert.deepEqual(
       [r2.outcome, r2.value.nodesWritten, r2.value.edgesWritten, stats.reads],
       ["committed", 0, 0, readsBefore],
     );
     const r2Owners = new Map([...stats.byOwner].map(([owner, count]) => [owner, count - (r1Owners.get(owner) ?? 0)]));
     assertOwnerChunks(r2Owners);
-    const r3 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "r2" }))) as Env;
+    const r3 = await k.use(operations, (o) => deterministicFillRun.call(o, { source: src, requestId: "r2" }));
     assert.deepEqual([r3.outcome, r3.value.nodesWritten, r3.value.edgesWritten], ["committed", 0, 0]);
     assert.deepEqual(vers(await readAll(k)), vers(items1));
     await assertChunkHistory(k, items1);

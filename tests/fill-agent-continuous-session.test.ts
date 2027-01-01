@@ -1,6 +1,10 @@
 import { graphHandoffStore } from "../apps/madarch/src/fill-handoffs.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { z } from "zod";
+import { graphRow, graphValue, type Query } from "../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import { fixtureFillOperations } from "../test-support/fill-test-operations.ts";
 import type { Ai } from "../packages/contracts/ai/src/index.ts";
 import type { FillFrontierHandoff, FillProducer } from "../packages/contracts/fill/src/index.ts";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
@@ -14,10 +18,45 @@ import {
 } from "../plugins/platform/fill/src/handoff.ts";
 import { adaptSessionUpdate } from "../plugins/ai/acp/src/events.ts";
 import { parseResponse } from "../plugins/fill/agent/src/validate.ts";
-import { createFillAgent } from "../plugins/fill/agent/src/index.ts";
+import { createFillAgent, fillAgent } from "../plugins/fill/agent/src/index.ts";
 import { createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
 
 const NOW = () => "2026-12-28T00:00:00.000Z";
+
+const storedCheckpoint = z.object({ id: z.string(), fact: graphRow }).and(graphRow);
+type StoredCheckpoint = z.infer<typeof storedCheckpoint>;
+const agentContext = z.object({
+  frontier: z.array(z.string()).readonly().optional(),
+  handoff: z.object({ reason: z.string(), notes: z.string() }).optional(),
+});
+const atomicBatch = z.object({ writes: graphValue.array() });
+
+function operationCatalog(kinds: readonly string[]) {
+  const schemas = new Map<string, string>();
+  const resolves = new Map<string, string>();
+  const upserts = new Map<string, string>();
+  const allowedOperations = [
+    graphOperation.schema,
+    graphOperation.search,
+    graphOperation.show,
+    graphOperation.text,
+    graphOperation.read,
+  ].map(({ name }) => name);
+  const writeOperations: string[] = [];
+  for (const kind of kinds) {
+    const ops = fixtureFillOperations(kind);
+    schemas.set(ops.schema.name, kind);
+    resolves.set(ops.resolve.name, kind);
+    upserts.set(ops.upsert.name, kind);
+    allowedOperations.push(ops.schema.name, ops.resolve.name, ops.upsert.name, ops.link.name);
+    writeOperations.push(ops.upsert.name, ops.link.name);
+  }
+  const describe: Operations["describe"] = (name) => {
+    const owner = upserts.get(name);
+    return owner ? { name, entityKind: owner, owner, description: name } : undefined;
+  };
+  return { schemas, resolves, upserts, describe, principalOperations: { allowedOperations, writeOperations } };
+}
 
 function makeOps(
   schemas: Record<
@@ -29,41 +68,30 @@ function makeOps(
     }
   >,
 ) {
-  const kinds = Object.keys(schemas);
+  const catalog = operationCatalog(Object.keys(schemas));
   const upserted: Array<{ kind: string; id: string }> = [];
-  const appliedFacts: Array<{ id: string; fact: unknown }> = [];
-  const opsList = [
-    "graph.schema",
-    "graph.search",
-    "graph.show",
-    "graph.text",
-    "graph.read",
-    ...kinds.flatMap((k) => [`${k}.schema`, `${k}.resolve`, `${k}.upsert`, `${k}.relation.link`]),
-  ];
+  const appliedFacts: StoredCheckpoint[] = [];
   const ops: Operations = {
-    list: () => opsList,
-    describe: (name) => {
-      const k = kinds.find((kind) => name === `${kind}.upsert`);
-      return k ? ({ name, entityKind: k } as ReturnType<Operations["describe"]>) : undefined;
-    },
+    list: () => catalog.principalOperations.allowedOperations,
+    describe: catalog.describe,
     invoke: (name) => {
-      if (name.endsWith(".schema")) {
-        const k = name.slice(0, -7);
-        const sc = schemas[k] ?? {};
+      const schemaKind = catalog.schemas.get(name);
+      if (schemaKind) {
+        const sc = schemas[schemaKind] ?? {};
         const dag = sc.keyEdge
           ? { root: false, dependencies: [{ targets: [sc.keyEdge.target], requiredForFillOnly: false }] }
           : undefined;
-        return Promise.resolve({ kind: k, prefix: k, ...sc, ...(dag ? { dag } : {}) });
+        return Promise.resolve({ kind: schemaKind, prefix: schemaKind, ...sc, ...(dag ? { dag } : {}) });
       }
-      if (name.endsWith(".upsert")) {
-        const k = name.slice(0, -7);
-        const id = `${k}:${String(upserted.length + 1)}`;
-        upserted.push({ kind: k, id });
+      const upsertKind = catalog.upserts.get(name);
+      if (upsertKind) {
+        const id = `${upsertKind}:${String(upserted.length + 1)}`;
+        upserted.push({ kind: upsertKind, id });
         return Promise.resolve({ outcome: "committed", value: { entity: { id }, unchanged: false } });
       }
-      if (name.endsWith(".resolve")) {
-        const k = name.slice(0, -8);
-        const hit = upserted.find((u) => u.kind === k);
+      const resolveKind = catalog.resolves.get(name);
+      if (resolveKind) {
+        const hit = upserted.find((u) => u.kind === resolveKind);
         return Promise.resolve(hit ? { entity: { id: hit.id } } : {});
       }
       return Promise.resolve({ items: [], types: [] });
@@ -71,7 +99,7 @@ function makeOps(
   };
   const handoffStore = graphHandoffStore({
     apply: (_scope, _key, changes) => {
-      for (const { value } of changes) appliedFacts.push(value as { id: string; fact: unknown });
+      for (const { value } of changes) appliedFacts.push(storedCheckpoint.parse(value));
       return Promise.resolve({ outcome: "committed" });
     },
     read: (_scope, { ids, idPrefix }) =>
@@ -79,17 +107,16 @@ function makeOps(
         items: appliedFacts.filter(({ id }) => ids?.includes(id) || (idPrefix && id.startsWith(idPrefix))),
       }),
   });
-  return { ops, upserted, appliedFacts, opsList, handoffStore };
+  return { ops, upserted, appliedFacts, principalOperations: catalog.principalOperations, handoffStore };
 }
 
-const makeRunPrincipal = (opsList: readonly string[]) => ({
+const makeRunPrincipal = (principalOperations: ReturnType<typeof operationCatalog>["principalOperations"]) => ({
   runId: "run-alx-5606",
   workspaceId: "ws-1",
   principalId: "u-1",
   automationId: "auto-fill",
   expiresAt: "2099-01-01T00:00:00.000Z",
-  allowedOperations: opsList,
-  writeOperations: opsList.filter((o) => o.endsWith(".upsert") || o.endsWith(".relation.link")),
+  ...principalOperations,
 });
 
 void test("evaluateSessionRotation warns at 70% without rotating, stops at 80%, and respects 15m/100 defaults", () => {
@@ -166,12 +193,13 @@ void test("adaptSessionUpdate extracts ACP contextWindow from usage_update", () 
 });
 
 void test("single continuous ACP session covers dependent DAG AI kinds in one ai.open()", async () => {
-  const { ops, upserted, opsList } = makeOps({
+  const { ops, upserted, principalOperations } = makeOps({
     "kind.owner": {},
     "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
     "kind.grandchild": { keyEdge: { target: "kind.child", relationType: "ownedBy", optional: false } },
   });
-  const opened: Array<{ frontier?: readonly string[] | undefined; handoff?: FillFrontierHandoff | undefined }> = [];
+  const opened: Array<{ frontier?: readonly string[] | undefined; handoff?: z.infer<typeof agentContext>["handoff"] }> =
+    [];
   const producer: FillProducer = {
     id: "agent",
     name: "agent",
@@ -214,8 +242,7 @@ void test("single continuous ACP session covers dependent DAG AI kinds in one ai
   const ai: Ai = {
     open: (req) => {
       opened.push({
-        frontier: req.context?.frontier as readonly string[] | undefined,
-        handoff: req.context?.handoff as FillFrontierHandoff | undefined,
+        ...agentContext.parse(req.context ?? {}),
       });
       return Promise.resolve({
         runId: req.runId,
@@ -249,7 +276,7 @@ void test("single continuous ACP session covers dependent DAG AI kinds in one ai
       budget: { maxTokens: 200, maxTurns: 10 },
     },
     new AbortController().signal,
-    makeRunPrincipal(opsList),
+    makeRunPrincipal(principalOperations),
     ops.invoke.bind(ops),
   );
   assert.equal(rep.status, "completed");
@@ -262,7 +289,7 @@ void test("single continuous ACP session covers dependent DAG AI kinds in one ai
 });
 
 void test("fill budget at 80% does not trigger context_limit_80 when ACP contextWindow is low", async () => {
-  const { ops, appliedFacts, opsList, handoffStore } = makeOps({
+  const { ops, appliedFacts, principalOperations, handoffStore } = makeOps({
     "kind.owner": {},
     "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
   });
@@ -339,7 +366,7 @@ void test("fill budget at 80% does not trigger context_limit_80 when ACP context
       budget: { maxTokens: 100, maxTurns: 10 },
     },
     new AbortController().signal,
-    makeRunPrincipal(opsList),
+    makeRunPrincipal(principalOperations),
     ops.invoke.bind(ops),
   );
   assert.equal(rep.status, "completed");
@@ -348,12 +375,13 @@ void test("fill budget at 80% does not trigger context_limit_80 when ACP context
 });
 
 void test("session rotates at 80% context, saves handoff to graph, and resumes remaining kinds in session 2", async () => {
-  const { ops, upserted, appliedFacts, opsList, handoffStore } = makeOps({
+  const { ops, upserted, appliedFacts, principalOperations, handoffStore } = makeOps({
     "kind.owner": {},
     "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
     "kind.grandchild": { keyEdge: { target: "kind.child", relationType: "ownedBy", optional: false } },
   });
-  const opened: Array<{ frontier?: readonly string[] | undefined; handoff?: FillFrontierHandoff | undefined }> = [];
+  const opened: Array<{ frontier?: readonly string[] | undefined; handoff?: z.infer<typeof agentContext>["handoff"] }> =
+    [];
   let sessionIdx = 0;
 
   const producer: FillProducer = {
@@ -408,8 +436,7 @@ void test("session rotates at 80% context, saves handoff to graph, and resumes r
     open: (req) => {
       sessionIdx += 1;
       opened.push({
-        frontier: req.context?.frontier as readonly string[] | undefined,
-        handoff: req.context?.handoff as FillFrontierHandoff | undefined,
+        ...agentContext.parse(req.context ?? {}),
       });
       const tokens = sessionIdx === 1 ? 80 : 10;
       const contextWindow = sessionIdx === 1 ? { used: 80, size: 100 } : { used: 10, size: 100 };
@@ -448,14 +475,15 @@ void test("session rotates at 80% context, saves handoff to graph, and resumes r
       budget: { maxTokens: 100, maxTurns: 10 },
     },
     new AbortController().signal,
-    makeRunPrincipal(opsList),
+    makeRunPrincipal(principalOperations),
     ops.invoke.bind(ops),
   );
 
   assert.equal(rep.status, "completed");
   assert.equal(opened.length, 2, "Must rotate into session 2 after 80% context");
   assert.equal(appliedFacts.length, 1, "Handoff must be persisted through its dedicated store");
-  const persisted = appliedFacts[0]?.fact as FillFrontierHandoff & { type?: string };
+  const persisted = appliedFacts[0]?.fact;
+  assert.ok(persisted);
   assert.equal(persisted.type, "fill.handoff");
   assert.equal(persisted.reason, "context_limit_80");
   assert.deepEqual(persisted.completedKinds, ["kind.owner"]);
@@ -470,7 +498,7 @@ void test("session rotates at 80% context, saves handoff to graph, and resumes r
 });
 
 void test("fill budget at 80% does not trigger context_limit_80 when ACP contextWindow is low", async () => {
-  const { ops, appliedFacts, opsList, handoffStore } = makeOps({
+  const { ops, appliedFacts, principalOperations, handoffStore } = makeOps({
     "kind.owner": {},
     "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
   });
@@ -547,7 +575,7 @@ void test("fill budget at 80% does not trigger context_limit_80 when ACP context
       budget: { maxTokens: 100, maxTurns: 10 },
     },
     new AbortController().signal,
-    makeRunPrincipal(opsList),
+    makeRunPrincipal(principalOperations),
     ops.invoke.bind(ops),
   );
   assert.equal(rep.status, "completed");
@@ -556,7 +584,7 @@ void test("fill budget at 80% does not trigger context_limit_80 when ACP context
 });
 
 void test("full-wave batch at >=80% context preserves all valid intents and saves handoff", async () => {
-  const { ops, upserted, appliedFacts, opsList, handoffStore } = makeOps({
+  const { ops, upserted, appliedFacts, principalOperations, handoffStore } = makeOps({
     "kind.owner": {},
     "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
     "kind.grandchild": { keyEdge: { target: "kind.child", relationType: "ownedBy", optional: false } },
@@ -645,7 +673,7 @@ void test("full-wave batch at >=80% context preserves all valid intents and save
       budget: { maxTokens: 100, maxTurns: 10 },
     },
     new AbortController().signal,
-    makeRunPrincipal(opsList),
+    makeRunPrincipal(principalOperations),
     ops.invoke.bind(ops),
   );
 
@@ -656,7 +684,8 @@ void test("full-wave batch at >=80% context preserves all valid intents and save
     ["kind.owner", "kind.child", "kind.grandchild"],
   );
   assert.equal(appliedFacts.length, 1, "Handoff must still be persisted to the graph at >=80% context");
-  const persisted = appliedFacts[0]?.fact as FillFrontierHandoff & { type?: string };
+  const persisted = appliedFacts[0]?.fact;
+  assert.ok(persisted);
   assert.equal(persisted.type, "fill.handoff");
   assert.equal(persisted.reason, "context_limit_80");
   assert.deepEqual(persisted.completedKinds, ["kind.owner", "kind.child", "kind.grandchild"]);
@@ -664,7 +693,7 @@ void test("full-wave batch at >=80% context preserves all valid intents and save
 });
 
 void test("AI wave submits one graph.write batch when configured", async () => {
-  const { ops, opsList } = makeOps({
+  const { ops, principalOperations } = makeOps({
     "kind.owner": { grounding: { blocks: [{ field: "name", kind: "field" }] }, relations: { out: ["has-statement"] } },
   });
   let atomicCalls = 0;
@@ -734,9 +763,9 @@ void test("AI wave submits one graph.write batch when configured", async () => {
     },
   });
   const invoke: Operations["invoke"] = (name, input, signal) => {
-    if (name !== "graph.write") return ops.invoke(name, input, signal);
+    if (name !== graphOperation.write.name) return ops.invoke(name, input, signal);
     atomicCalls += 1;
-    const { writes } = input as { writes: unknown[] };
+    const { writes } = atomicBatch.parse(input);
     return Promise.resolve({
       outcome: "committed",
       results: writes.map(() => ({ id: "entity-1", status: "created" })),
@@ -751,7 +780,7 @@ void test("AI wave submits one graph.write batch when configured", async () => {
       budget: { maxTokens: 100, maxTurns: 10 },
     },
     new AbortController().signal,
-    makeRunPrincipal(opsList),
+    makeRunPrincipal(principalOperations),
     invoke,
   );
   assert.equal(rep.status, "completed");
@@ -761,11 +790,12 @@ void test("AI wave submits one graph.write batch when configured", async () => {
 });
 
 void test("live usage event at >=70% warns and >=80% aborts session cleanly, saves handoff, and resumes in session 2", async () => {
-  const { ops, appliedFacts, upserted, opsList, handoffStore } = makeOps({
+  const { ops, appliedFacts, upserted, principalOperations, handoffStore } = makeOps({
     "kind.owner": {},
   });
   const events: string[] = [];
-  const opened: Array<{ handoff?: FillFrontierHandoff | undefined; frontier?: readonly string[] | undefined }> = [];
+  const opened: Array<{ handoff?: z.infer<typeof agentContext>["handoff"]; frontier?: readonly string[] | undefined }> =
+    [];
   let abortedDuringRun = false;
   let sessionIdx = 0;
   const producer: FillProducer = {
@@ -808,8 +838,7 @@ void test("live usage event at >=70% warns and >=80% aborts session cleanly, sav
     open: (req) => {
       sessionIdx += 1;
       opened.push({
-        frontier: req.context?.frontier as readonly string[] | undefined,
-        handoff: req.context?.handoff as FillFrontierHandoff | undefined,
+        ...agentContext.parse(req.context ?? {}),
       });
       const current = sessionIdx;
       return Promise.resolve({
@@ -881,7 +910,7 @@ void test("live usage event at >=70% warns and >=80% aborts session cleanly, sav
       budget: { maxTokens: 100, maxTurns: 10 },
     },
     new AbortController().signal,
-    makeRunPrincipal(opsList),
+    makeRunPrincipal(principalOperations),
     ops.invoke.bind(ops),
   );
   assert.equal(abortedDuringRun, true, "Session signal must abort live when usage event hits 80%");
@@ -894,7 +923,7 @@ void test("live usage event at >=70% warns and >=80% aborts session cleanly, sav
     "Must emit live context_warn_70 log",
   );
   assert.equal(appliedFacts.length, 1, "Must save handoff checkpoint when aborted at 80%");
-  assert.equal((appliedFacts[0]?.fact as FillFrontierHandoff).reason, "context_limit_80");
+  assert.equal(appliedFacts[0]?.fact.reason, "context_limit_80");
   assert.equal(opened.length, 2, "Must open session 2 after live 80% abort when budget allows");
   assert.deepEqual(opened[1]?.frontier, ["kind.owner"]);
   assert.equal(opened[1]?.handoff?.reason, "context_limit_80");
@@ -903,7 +932,7 @@ void test("live usage event at >=70% warns and >=80% aborts session cleanly, sav
 });
 
 void test("handoff with zero closed kinds marks unprocessed kinds failed instead of done", async () => {
-  const { ops, upserted, opsList } = makeOps({
+  const { ops, upserted, principalOperations } = makeOps({
     "kind.owner": {},
     "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
   });
@@ -959,7 +988,7 @@ void test("handoff with zero closed kinds marks unprocessed kinds failed instead
       budget: { maxTokens: 100, maxTurns: 10 },
     },
     new AbortController().signal,
-    makeRunPrincipal(opsList),
+    makeRunPrincipal(principalOperations),
     ops.invoke.bind(ops),
   );
   assert.equal(upserted.length, 0);
@@ -982,7 +1011,7 @@ void test("loadFrontierHandoff uses scoped checkpoint lookups and keeps newer se
     turnsUsed: 2,
   };
   const handoffV1: FillFrontierHandoff = { ...handoffV2, sessionNumber: 1, notes: "v1" };
-  const queried: unknown[] = [];
+  const queried: Query[] = [];
   const store = graphHandoffStore({
     apply: () => Promise.resolve({ outcome: "rolled_back" }),
     read: (_scope, query) => {
@@ -1032,7 +1061,7 @@ void test("collectAiWave excludes nodes blocked by unsatisfied dependsOnAny", ()
 });
 
 void test("partial response keeps incomplete kind in frontier and defers children of deferred parent", async () => {
-  const { ops, upserted, opsList } = makeOps({
+  const { ops, upserted, principalOperations } = makeOps({
     "kind.owner": {},
     "kind.child": { keyEdge: { target: "kind.owner", relationType: "ownedBy", optional: false } },
   });
@@ -1144,7 +1173,7 @@ void test("partial response keeps incomplete kind in frontier and defers childre
   const ai: Ai = {
     open: (req) => {
       sessionIdx += 1;
-      opened.push({ frontier: req.context?.frontier as readonly string[] | undefined });
+      opened.push({ frontier: agentContext.parse(req.context ?? {}).frontier });
       return Promise.resolve({
         runId: req.runId,
         signal: new AbortController().signal,
@@ -1177,7 +1206,7 @@ void test("partial response keeps incomplete kind in frontier and defers childre
       budget: { maxTokens: 100, maxTurns: 10 },
     },
     new AbortController().signal,
-    makeRunPrincipal(opsList),
+    makeRunPrincipal(principalOperations),
     ops.invoke.bind(ops),
   );
   assert.equal(rep.status, "partial");
@@ -1191,7 +1220,7 @@ void test("partial response keeps incomplete kind in frontier and defers childre
 });
 
 void test("maxTurns=1 allows tool-call inside turn 1 and stops turn 2", async () => {
-  const { ops, opsList } = makeOps({ "kind.owner": {} });
+  const { ops, principalOperations } = makeOps({ "kind.owner": {} });
   let abortedAfterTools = false;
   let abortedOnTurn2 = false;
   let abortReason = "";
@@ -1274,7 +1303,7 @@ void test("maxTurns=1 allows tool-call inside turn 1 and stops turn 2", async ()
       budget: { maxTokens: 100, maxTurns: 1 },
     },
     new AbortController().signal,
-    makeRunPrincipal(opsList),
+    makeRunPrincipal(principalOperations),
     ops.invoke.bind(ops),
   );
   assert.equal(abortedAfterTools, false, "tool-call inside turn 1 must NOT abort maxTurns=1 session");
@@ -1297,10 +1326,19 @@ void test("parseResponse validates completedKinds and createFillAgent propagates
 
   let registered: FillProducer | undefined;
   createFillAgent().setup({
-    provide: (_tok, val) => {
-      registered = val as FillProducer;
+    provide: (token, value) => {
+      assert.equal(token.name, fillAgent.name);
+      registered = value as FillProducer;
+      return () => {};
     },
-  } as Parameters<ReturnType<typeof createFillAgent>["setup"]>[0]);
+    get: () => undefined,
+    effect: () => {
+      throw new Error("Unexpected setup effect");
+    },
+    log: { log: () => {} },
+    withSpan: async (_name, work) => work(),
+    signal: new AbortController().signal,
+  });
   assert.ok(registered);
 
   const batch = await registered.run(
@@ -1338,23 +1376,15 @@ void test("parseResponse validates completedKinds and createFillAgent propagates
 
 void test("repeated partial batch with unchanged writes stops instead of rotating forever", async () => {
   const kinds = ["kind.owner", "kind.child"];
-  const opsList = [
-    "graph.schema",
-    "graph.search",
-    "graph.show",
-    "graph.text",
-    "graph.read",
-    ...kinds.flatMap((k) => [`${k}.schema`, `${k}.resolve`, `${k}.upsert`, `${k}.relation.link`]),
-  ];
+  const catalog = operationCatalog(kinds);
+  const principalOperations = catalog.principalOperations;
   const ops: Operations = {
-    list: () => opsList,
-    describe: (name) => {
-      const k = kinds.find((kind) => name === `${kind}.upsert`);
-      return k ? ({ name, entityKind: k } as ReturnType<Operations["describe"]>) : undefined;
-    },
+    list: () => principalOperations.allowedOperations,
+    describe: catalog.describe,
     invoke: (name) => {
-      if (name === "kind.owner.schema") return Promise.resolve({ kind: "kind.owner", prefix: "kind.owner" });
-      if (name === "kind.child.schema") {
+      if (catalog.schemas.get(name) === "kind.owner")
+        return Promise.resolve({ kind: "kind.owner", prefix: "kind.owner" });
+      if (catalog.schemas.get(name) === "kind.child") {
         return Promise.resolve({
           kind: "kind.child",
           prefix: "kind.child",
@@ -1362,10 +1392,10 @@ void test("repeated partial batch with unchanged writes stops instead of rotatin
           dag: { root: false, dependencies: [{ targets: ["kind.owner"], requiredForFillOnly: false }] },
         });
       }
-      if (name.endsWith(".upsert")) {
+      if (catalog.upserts.has(name)) {
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "same:1" }, unchanged: true } });
       }
-      if (name === "graph.apply") return Promise.resolve({ outcome: "committed" });
+      if (name === graphOperation.apply.name) return Promise.resolve({ outcome: "committed" });
       return Promise.resolve({ items: [], types: [] });
     },
   };
@@ -1442,19 +1472,19 @@ void test("repeated partial batch with unchanged writes stops instead of rotatin
       budget: { maxTokens: 100, maxTurns: 10 },
     },
     new AbortController().signal,
-    makeRunPrincipal(opsList),
+    makeRunPrincipal(principalOperations),
     ops.invoke.bind(ops),
   );
   assert.equal(openedSessions, 1, "Unchanged partial batch must NOT rotate into a second session");
   assert.equal(rep.status, "failed");
 });
 
-function checkpointFixture(rows: Map<string, { id: string; fact: unknown }>) {
-  const queries: import("../packages/contracts/graph/src/index.ts").Query[] = [];
+function checkpointFixture(rows: Map<string, StoredCheckpoint>) {
+  const queries: Query[] = [];
   const store = graphHandoffStore({
     apply: (_scope, _key, changes) => {
       for (const { value } of changes) {
-        const row = value as { id: string; fact: unknown };
+        const row = storedCheckpoint.parse(value);
         assert.ok(!rows.has(row.id), `Duplicate support ID: ${row.id}`);
         rows.set(row.id, row);
       }
@@ -1474,7 +1504,7 @@ function checkpointFixture(rows: Map<string, { id: string; fact: unknown }>) {
 }
 
 void test("saveFrontierHandoff writes unique support IDs and loadFrontierHandoff reads latest with empty cache", async () => {
-  const rows = new Map<string, { id: string; fact: unknown }>();
+  const rows = new Map<string, StoredCheckpoint>();
   const { store, makeState } = checkpointFixture(rows);
   const scope = { graphId: "ws-1", subject: "u-1", revision: "1" };
   const h1: FillFrontierHandoff = {
@@ -1514,7 +1544,7 @@ void test("saveFrontierHandoff writes unique support IDs and loadFrontierHandoff
 });
 
 void test("boundary abort without reported usage keeps reservation charged and does not exceed token budget", async () => {
-  const { ops, opsList } = makeOps({ "kind.owner": {} });
+  const { ops, principalOperations } = makeOps({ "kind.owner": {} });
   let openedSessions = 0;
   const producer: FillProducer = {
     id: "agent",
@@ -1575,7 +1605,7 @@ void test("boundary abort without reported usage keeps reservation charged and d
       budget: { maxTokens: 100, maxTurns: 10 },
     },
     new AbortController().signal,
-    makeRunPrincipal(opsList),
+    makeRunPrincipal(principalOperations),
     ops.invoke.bind(ops),
   );
   assert.equal(openedSessions, 1, "Must NOT open a second session with a fresh budget when session 1 usage is unknown");
@@ -1583,7 +1613,7 @@ void test("boundary abort without reported usage keeps reservation charged and d
 });
 
 void test("partial streaming usage on boundary abort keeps full reservation charged", async () => {
-  const { ops, opsList } = makeOps({ "kind.owner": {} });
+  const { ops, principalOperations } = makeOps({ "kind.owner": {} });
   let openedSessions = 0;
   const producer: FillProducer = {
     id: "agent",
@@ -1652,7 +1682,7 @@ void test("partial streaming usage on boundary abort keeps full reservation char
       budget: { maxTokens: 100, maxTurns: 10 },
     },
     new AbortController().signal,
-    makeRunPrincipal(opsList),
+    makeRunPrincipal(principalOperations),
     ops.invoke.bind(ops),
   );
   assert.equal(openedSessions, 1, "Partial streaming usage must not release unconfirmed reservation");
@@ -1660,7 +1690,7 @@ void test("partial streaming usage on boundary abort keeps full reservation char
 });
 
 void test("loadFrontierHandoff passes explicit limit and follows cursor past 100 records", async () => {
-  const rows = new Map<string, { id: string; fact: unknown }>();
+  const rows = new Map<string, StoredCheckpoint>();
   const { store, makeState, queries } = checkpointFixture(rows);
   const scope = { graphId: "ws-1", subject: "u-1", revision: "1" };
   const writerCtx = { cache: new Map<string, FillFrontierHandoff>(), store };
@@ -1694,7 +1724,7 @@ void test("loadFrontierHandoff passes explicit limit and follows cursor past 100
 });
 
 void test("loadFrontierHandoff uses targeted idPrefix lookup without full-graph scan and finds s200 when s199 is missing", async () => {
-  const rows = new Map<string, { id: string; fact: unknown }>();
+  const rows = new Map<string, StoredCheckpoint>();
   for (let i = 0; i < 50; i++) {
     rows.set(`node:unrelated:${String(i)}`, { id: `node:unrelated:${String(i)}`, fact: { kind: "node" } });
   }

@@ -1,16 +1,21 @@
 import { expect, test } from "bun:test";
-import { createElement, type ReactElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type {
+  UiBadgeProps,
+  UiBreadcrumbProps,
+  UiButtonProps,
   UiComponentContext,
+  UiCopyKeyProps,
   UiObjectBinding,
   UiObjectModel,
   UiPageHeaderProps,
 } from "../packages/contracts/ui/src/index.ts";
 import { TitleRegion } from "../plugins/page/object/src/regions.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import { fixtureComponent, fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 
-const str = (value: unknown): string => (typeof value === "string" ? value : "");
+const str = (value: string | undefined): string => value ?? "";
 
 test("ui.page-header entity variant renders the EntityHeading slots in order", () => {
   const props: UiPageHeaderProps = {
@@ -22,7 +27,7 @@ test("ui.page-header entity variant renders the EntityHeading slots in order", (
     metadata: createElement("span", { "data-slot": "meta" }, "Accepted"),
     lead: createElement("p", { "data-slot": "lead" }, "Lead text"),
   };
-  const html = renderToStaticMarkup(createElement(PageHeaderPlugin, { context: {} as never, props }));
+  const html = renderToStaticMarkup(createElement(PageHeaderPlugin, { context: fixtureUiContext({}), props }));
   const metadataStart = html.indexOf("page-header-metadata");
   expect(html).toContain("page-header-entity");
   expect(html).toContain('data-slot="crumbs"');
@@ -34,48 +39,52 @@ test("ui.page-header entity variant renders the EntityHeading slots in order", (
 });
 
 function objectContext(): UiComponentContext {
-  const components: Record<string, (props: Record<string, unknown>) => ReactElement> = {
-    "ui.page-header": (props) =>
-      PageHeaderPlugin({ context: {} as never, props: props as unknown as UiPageHeaderProps }),
-    "ui.breadcrumb": (props) =>
-      createElement(
-        "nav",
-        { "data-slot": "breadcrumb" },
-        ((props.items ?? []) as { readonly label: string }[]).map((item) => item.label).join(" / "),
+  return fixtureUiContext(
+    {
+      "ui.page-header": fixtureComponent(PageHeaderPlugin),
+      "ui.breadcrumb": fixtureProps<UiBreadcrumbProps>((props) =>
+        createElement("nav", { "data-slot": "breadcrumb" }, props.items.map((item) => item.label).join(" / ")),
       ),
-    "ui.badge": (props) => createElement("span", { "data-badge": String(props.variant) }, props.children as ReactNode),
-    "ui.button": (props) =>
-      createElement(
-        "button",
-        { "data-testid": String(props["data-testid"]), "data-copy": String(props.copyValue) },
-        props.children as ReactNode,
+      "ui.badge": fixtureProps<UiBadgeProps>((props) =>
+        createElement("span", { "data-badge": String(props.variant) }, props.children),
       ),
-    "ui.metadata-line": (props) => createElement("div", { className: "ui-metadata-line" }, props.children as ReactNode),
-    "ui.copy-key": (props) => {
-      const value = str(props.value);
-      const button = createElement("button", {
-        "data-testid": str(props.testId) || `copy-key-${value}`,
-        "data-copy": str(props.full) || value,
-      });
-      return props.iconOnly ? button : createElement("span", { "data-copy-key": value }, value, button);
+      "ui.button": fixtureProps<UiButtonProps>((props) =>
+        createElement(
+          "button",
+          {
+            "data-testid": String(props["data-testid"]),
+            "data-copy": String(props.copyValue),
+          },
+          props.children,
+        ),
+      ),
+      "ui.metadata-line": fixtureProps<{ children?: ReactNode }>((props) =>
+        createElement("div", { className: "ui-metadata-line" }, props.children),
+      ),
+      "ui.copy-key": fixtureProps<UiCopyKeyProps>((props) => {
+        const value = str(props.value);
+        const button = createElement("button", {
+          "data-testid": str(props.testId) || `copy-key-${value}`,
+          "data-copy": str(props.full) || value,
+        });
+        return props.iconOnly ? button : createElement("span", { "data-copy-key": value }, value, button);
+      }),
     },
-  };
-  return {
-    instanceId: "obj-1",
-    componentId: "page.object",
-    operations: [],
-    signal: new AbortController().signal,
-    hasReactComponent: (id: string) => Object.hasOwn(components, id),
-    component: (id: string) => components[id] ?? (() => null),
-    renderBlock: () => null,
-    renderComponent: () => Promise.resolve(null),
-    invoke: () => Promise.resolve({}),
-  } as unknown as UiComponentContext;
+    { instanceId: "obj-1", componentId: "page.object" },
+    () => null,
+  );
 }
 
 function objectFixtures(): { model: UiObjectModel; binding: UiObjectBinding } {
-  const model = {
+  const model: UiObjectModel = {
+    owner: "adr",
+    revision: 1,
+    relations: [],
     schema: {
+      entityType: "adr",
+      kind: "doc.adr",
+      bodyFields: [],
+      acceptsBlocks: false,
       keyFields: ["identifier"],
       titleField: "title",
       fieldRules: { identifier: { type: "text" }, title: { type: "text" } },
@@ -84,14 +93,20 @@ function objectFixtures(): { model: UiObjectModel; binding: UiObjectBinding } {
     title: "Архитектурное решение",
     body: [],
     ref: { entityKind: "doc.adr", id: "a1" },
-  } as unknown as UiObjectModel;
-  const binding = {
+  };
+  const binding: UiObjectBinding = {
+    entityKind: "doc.adr",
+    listOperation: "adr.list",
+    detail: { operation: "adr.get", inputField: "id", idField: "id" },
+    canUpdate: false,
     owner: "adr",
     collection: {
+      space: "Entities",
+      columns: ["title"],
       label: "Архитектурные решения",
       locales: { en: { "field-identifier": "Identifier", "value-active": "Active" } },
     },
-  } as unknown as UiObjectBinding;
+  };
   return { model, binding };
 }
 
@@ -118,7 +133,7 @@ test("ui.page-header wraps titleControlBefore above heading on narrow screens", 
     titleControlBefore: true,
     titleControl: createElement("span", { "data-slot": "key" }, "UC-006"),
   };
-  const html = renderToStaticMarkup(createElement(PageHeaderPlugin, { context: {} as never, props }));
+  const html = renderToStaticMarkup(createElement(PageHeaderPlugin, { context: fixtureUiContext({}), props }));
   expect(html).toContain("flex-wrap");
   expect(html).toContain("min-[640px]:flex-nowrap");
   expect(html).toContain("max-[639px]:basis-full");

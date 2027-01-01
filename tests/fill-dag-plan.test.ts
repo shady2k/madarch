@@ -3,13 +3,31 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import type { Ai } from "../packages/contracts/ai/src/index.ts";
-import type { FillPlanEvent, FillProducer } from "../packages/contracts/fill/src/index.ts";
+import type { FillAgentSessionInput, FillPlanEvent, FillProducer } from "../packages/contracts/fill/src/index.ts";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import type { PlatformEvent, PlatformEvents } from "../packages/contracts/queue/src/index.ts";
+import type { Storage } from "../packages/contracts/storage/src/index.ts";
+import { fixtureFillOperations } from "../test-support/fill-test-operations.ts";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
 import { buildDagPlan, splitIntents, zeroCounters } from "../packages/fill-plan/src/index.ts";
 import { persistedProgress } from "../plugins/storage/automation/src/run-events.ts";
 import { executeIntents, makeTracker } from "../plugins/platform/fill/src/executor.ts";
 import { discoverKinds } from "../plugins/platform/fill/src/plan.ts";
 import { assertAiMutationAllowed, createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
+
+const kindA = fixtureFillOperations("kind.a");
+
+const kindB = fixtureFillOperations("kind.b");
+
+const kindC = fixtureFillOperations("kind.c");
+
+const kindD = fixtureFillOperations("kind.d");
+
+const kindX = fixtureFillOperations("kind.x");
+
+const kindY = fixtureFillOperations("kind.y");
+
+const itemOps = fixtureFillOperations("item");
 
 const ev = {
   source: "repo",
@@ -21,25 +39,32 @@ const ev = {
   verifiedAt: "2026-12-25T00:00:00.000Z",
 };
 
-function mockOps(schemas: Record<string, Record<string, unknown>>): Operations {
-  const list = Object.keys(schemas).flatMap((k) => [`${k}.upsert`, `${k}.schema`, `${k}.resolve`]);
-  return {
-    list: () => list,
+function mockOps(schemas: Record<string, GraphRow>) {
+  const owners = new Map<string, string>();
+  const schemaReplies = new Map<string, GraphRow>();
+  const resolveNames = new Set<string>();
+  const upsertOwners = new Map<string, string>();
+  for (const [kind, schema] of Object.entries(schemas)) {
+    const ops = fixtureFillOperations(kind);
+    for (const operation of [ops.upsert, ops.schema, ops.resolve]) owners.set(operation.name, kind);
+    schemaReplies.set(ops.schema.name, schema);
+    resolveNames.add(ops.resolve.name);
+    upsertOwners.set(ops.upsert.name, kind);
+  }
+  const api: Operations = {
+    list: () => [...owners.keys()],
     describe: (name) => {
-      const pfx = name.replace(/\.(upsert|schema|resolve)$/, "");
-      return schemas[pfx]
-        ? { name, owner: pfx, description: name, permission: "graph.write", entityKind: pfx }
-        : undefined;
+      const owner = owners.get(name);
+      return owner ? { name, owner, description: name, permission: "graph.write", entityKind: owner } : undefined;
     },
     invoke: (name) => {
-      if (name.endsWith(".schema")) {
-        const pfx = name.slice(0, -7);
-        return Promise.resolve(schemas[pfx] ?? {});
-      }
-      if (name.endsWith(".resolve")) return Promise.resolve({});
+      const schema = schemaReplies.get(name);
+      if (schema) return Promise.resolve(schema);
+      if (resolveNames.has(name)) return Promise.resolve({});
       return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-1" }, unchanged: false } });
     },
   };
+  return Object.assign(api, { upsertOwners, schemaReplies });
 }
 
 void test("DAG planner detects cycle, unknown dependency, and coverage conflict", () => {
@@ -382,8 +407,8 @@ void test("Single producer covering independent A and dependent B executes per D
   const ops: Operations = {
     ...base,
     invoke: (name, input, signal) => {
-      if (name.endsWith(".upsert")) {
-        const k = name.slice(0, -7);
+      const k = base.upsertOwners.get(name);
+      if (k) {
         writtenKinds.push(k);
         timeline.push(`write:${k}`);
         if (k === "kind.a") releaseOwner();
@@ -558,7 +583,7 @@ void test("Schema loading is scoped to requested kinds and required owners", asy
   const ops: Operations = {
     ...base,
     invoke: (name, input, signal) => {
-      if (name.endsWith(".schema")) schemaCalls.push(name);
+      if (base.schemaReplies.has(name)) schemaCalls.push(name);
       return base.invoke(name, input, signal);
     },
   };
@@ -618,21 +643,33 @@ void test("Progress journal persistence failure is not silently swallowed", asyn
 });
 
 void test("persistedProgress stages automation.run.progress only when row is inserted", async () => {
-  const staged: Array<{ topic: string; version: string; payload: unknown }> = [];
+  const staged: Pick<PlatformEvent, "topic" | "version" | "payload">[] = [];
   let rowCount = 1;
-  const mockStorage = {
-    migrate: () => Promise.resolve(),
-    transaction: async (_signal: AbortSignal, fn: (tx: unknown, handle: symbol) => Promise<boolean>) => {
-      const tx = { query: () => Promise.resolve({ rows: rowCount > 0 ? [{ sequence: 3 }] : [] }) };
-      return { outcome: "committed" as const, value: await fn(tx, Symbol("tx")) };
+  const mockStorage: Storage = {
+    migrate: () => Promise.reject(new Error("Unexpected migration")),
+    outbox: {
+      initialize: () => Promise.reject(new Error("Unexpected outbox initialization")),
+      stage: () => Promise.reject(new Error("Unexpected outbox stage")),
+      relay: () => Promise.reject(new Error("Unexpected outbox relay")),
+      execute: () => Promise.reject(new Error("Unexpected outbox query")),
     },
-  } as unknown as Parameters<typeof persistedProgress>[0];
-  const mockEvents = {
-    stage: (_handle: symbol, ev: { topic: string; version: string; payload: unknown }) => {
+    async transaction(_signal, work) {
+      const tx = { query: () => Promise.resolve({ rows: rowCount > 0 ? [{ sequence: 3 }] : [] }) };
+      return { outcome: "committed", value: await work(tx, Symbol("tx")) };
+    },
+  };
+  const mockEvents: PlatformEvents = {
+    emit: () => Promise.reject(new Error("Expected staged event")),
+    subscribe: () => {
+      throw new Error("Unexpected subscription");
+    },
+    listEvents: () => [],
+    stage: (_handle, ev) => {
+      assert.ok(ev.version !== undefined);
       staged.push({ topic: ev.topic, version: ev.version, payload: ev.payload });
       return Promise.resolve();
     },
-  } as unknown as NonNullable<Parameters<typeof persistedProgress>[1]>;
+  };
   const append = persistedProgress(mockStorage, mockEvents);
   const progress = { sequence: 3, at: "2026-12-25T00:00:00.000Z", kind: "progress" as const, value: {} };
   assert.equal(await append(new AbortController().signal, "SQL", "ws1", "run-1", progress), true);
@@ -703,16 +740,16 @@ void test("Single producer covering two kinds extracts once and writes cross-kin
     "kind.a": { relations: { out: ["rel.ab"] } },
     "kind.b": { relations: { in: ["rel.ab"] } },
   });
-  const ops = {
+  const ops: Operations = {
     ...base,
-    list: () => [...base.list(), "kind.a.relation.link"],
+    list: () => [...base.list(), kindA.link.name],
     describe: (name: string) =>
-      name === "kind.a.relation.link"
+      name === kindA.link.name
         ? { name, owner: "kind.a", description: name, permission: "graph.write", entityKind: "kind.a" }
         : base.describe(name),
-    invoke: (name: string, input: unknown, signal?: AbortSignal) => {
-      if (name.endsWith(".upsert") || name.endsWith(".relation.link")) writes.push(name);
-      if (name.endsWith(".relation.link"))
+    invoke: (name, input, signal) => {
+      if (base.upsertOwners.has(name) || name === kindA.link.name) writes.push(name);
+      if (name === kindA.link.name)
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "edge-1" }, unchanged: false } });
       return base.invoke(name, input, signal);
     },
@@ -787,7 +824,7 @@ void test("Single producer covering two kinds extracts once and writes cross-kin
 });
 
 void test("Sequential AI nodes receive full remaining budget and distinct sessionId", async () => {
-  const parentSnapshots: unknown[] = [];
+  const parentSnapshots: FillAgentSessionInput["committedParents"][] = [];
   const opened: Array<{ runId: string; sessionId?: string; maxTokens?: number }> = [];
   const mkAiProd = (id: string, kind: string): FillProducer => ({
     id,
@@ -954,26 +991,26 @@ void test("Cross-kind relation is written before dependent node C runs and reads
   let relationPresentWhenCRan = false;
   let relationWritten = false;
   const ops: Operations = {
-    list: () => [...base.list(), "kind.a.relation.link"],
+    list: () => [...base.list(), kindA.link.name],
     describe: (name) =>
-      name === "kind.a.relation.link"
+      name === kindA.link.name
         ? { name, owner: "kind.a", description: name, permission: "graph.write", entityKind: "kind.a" }
         : base.describe(name),
     invoke: (name, input, signal) => {
-      if (name === "kind.a.upsert") {
+      if (name === kindA.upsert.name) {
         events.push("write:kind.a");
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-a" }, unchanged: false } });
       }
-      if (name === "kind.b.upsert") {
+      if (name === kindB.upsert.name) {
         events.push("write:kind.b");
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-b" }, unchanged: false } });
       }
-      if (name === "kind.a.relation.link") {
+      if (name === kindA.link.name) {
         relationWritten = true;
         events.push("write:rel.ab");
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "edge-ab" }, unchanged: false } });
       }
-      if (name === "kind.c.upsert") {
+      if (name === kindC.upsert.name) {
         events.push("write:kind.c");
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-c" }, unchanged: false } });
       }
@@ -1097,31 +1134,31 @@ void test("Cross-kind relation A->B becoming ready during X->Y flush still prece
     "kind.y": { relations: { in: ["rel.xy"] } },
   });
   const ops: Operations = {
-    list: () => [...base.list(), "kind.a.relation.link", "kind.x.relation.link"],
+    list: () => [...base.list(), kindA.link.name, kindX.link.name],
     describe: (name) =>
-      name === "kind.a.relation.link"
+      name === kindA.link.name
         ? { name, owner: "kind.a", description: name, permission: "graph.write", entityKind: "kind.a" }
-        : name === "kind.x.relation.link"
+        : name === kindX.link.name
           ? { name, owner: "kind.x", description: name, permission: "graph.write", entityKind: "kind.x" }
           : base.describe(name),
     invoke: async (name, input, signal) => {
-      if (name === "kind.a.upsert") {
+      if (name === kindA.upsert.name) {
         events.push("write:kind.a");
         return { outcome: "committed", value: { entity: { id: "id-a" }, unchanged: false } };
       }
-      if (name === "kind.b.upsert") {
+      if (name === kindB.upsert.name) {
         events.push("write:kind.b");
         return { outcome: "committed", value: { entity: { id: "id-b" }, unchanged: false } };
       }
-      if (name === "kind.x.upsert") {
+      if (name === kindX.upsert.name) {
         events.push("write:kind.x");
         return { outcome: "committed", value: { entity: { id: "id-x" }, unchanged: false } };
       }
-      if (name === "kind.y.upsert") {
+      if (name === kindY.upsert.name) {
         events.push("write:kind.y");
         return { outcome: "committed", value: { entity: { id: "id-y" }, unchanged: false } };
       }
-      if (name === "kind.x.relation.link") {
+      if (name === kindX.link.name) {
         events.push("write:rel.xy:start");
         markRelXyEntered();
         await bNodeDone;
@@ -1130,12 +1167,12 @@ void test("Cross-kind relation A->B becoming ready during X->Y flush still prece
         events.push("write:rel.xy:end");
         return { outcome: "committed", value: { entity: { id: "edge-xy" }, unchanged: false } };
       }
-      if (name === "kind.a.relation.link") {
+      if (name === kindA.link.name) {
         relAbWritten = true;
         events.push("write:rel.ab");
         return { outcome: "committed", value: { entity: { id: "edge-ab" }, unchanged: false } };
       }
-      if (name === "kind.c.upsert") {
+      if (name === kindC.upsert.name) {
         events.push("write:kind.c");
         return { outcome: "committed", value: { entity: { id: "id-c" }, unchanged: false } };
       }
@@ -1303,25 +1340,25 @@ void test("Failed required cross-relation A->B skips dependent C while independe
     "kind.d": {},
   });
   const ops: Operations = {
-    list: () => [...base.list(), "kind.a.relation.link"],
+    list: () => [...base.list(), kindA.link.name],
     describe: (name) =>
-      name === "kind.a.relation.link"
+      name === kindA.link.name
         ? { name, owner: "kind.a", description: name, permission: "graph.write", entityKind: "kind.a" }
         : base.describe(name),
     invoke: (name, input, signal) => {
-      if (name === "kind.a.upsert") {
+      if (name === kindA.upsert.name) {
         events.push("write:kind.a");
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-a" }, unchanged: false } });
       }
-      if (name === "kind.b.upsert") {
+      if (name === kindB.upsert.name) {
         events.push("write:kind.b");
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-b" }, unchanged: false } });
       }
-      if (name === "kind.a.relation.link") {
+      if (name === kindA.link.name) {
         events.push("write:rel.ab:fail");
         return Promise.reject(new Error("rel.ab write failed"));
       }
-      if (name === "kind.d.upsert") {
+      if (name === kindD.upsert.name) {
         events.push("write:kind.d");
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-d" }, unchanged: false } });
       }
@@ -1463,32 +1500,32 @@ void test("Cross-kind relation index scales by kind pair with many pending relat
     "kind.d": {},
   });
   const ops: Operations = {
-    list: () => [...base.list(), "kind.a.relation.link"],
+    list: () => [...base.list(), kindA.link.name],
     describe: (name) =>
-      name === "kind.a.relation.link"
+      name === kindA.link.name
         ? { name, owner: "kind.a", description: name, permission: "graph.write", entityKind: "kind.a" }
         : base.describe(name),
     invoke: (name, input, signal) => {
-      if (name === "kind.a.upsert") {
+      if (name === kindA.upsert.name) {
         events.push("write:kind.a");
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-a" }, unchanged: false } });
       }
-      if (name === "kind.b.upsert") {
+      if (name === kindB.upsert.name) {
         return bGate.then(() => {
           events.push("write:kind.b");
           return { outcome: "committed", value: { entity: { id: "id-b" }, unchanged: false } };
         });
       }
-      if (name === "kind.a.relation.link") {
+      if (name === kindA.link.name) {
         relAbWrites++;
         if (relAbWrites === 1) events.push("write:rel.ab");
         return Promise.resolve({ outcome: "committed", value: { unchanged: false } });
       }
-      if (name === "kind.c.upsert") {
+      if (name === kindC.upsert.name) {
         events.push("write:kind.c");
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-c" }, unchanged: false } });
       }
-      if (name === "kind.d.upsert") {
+      if (name === kindD.upsert.name) {
         events.push("write:kind.d");
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-d" }, unchanged: false } });
       }
@@ -1650,20 +1687,20 @@ void test("Scheduler flushes ready cross-kind relations for unblocked dependent 
     "kind.x": {},
   });
   const ops: Operations = {
-    list: () => [...base.list(), "kind.a.relation.link"],
+    list: () => [...base.list(), kindA.link.name],
     describe: (name) =>
-      name === "kind.a.relation.link"
+      name === kindA.link.name
         ? { name, owner: "kind.a", description: name, permission: "graph.write", entityKind: "kind.a" }
         : base.describe(name),
     invoke: (name, input, ctx) => {
-      if (name === "kind.a.relation.link") {
+      if (name === kindA.link.name) {
         events.push("write:rel.ab");
         return Promise.resolve({ outcome: "committed", value: { unchanged: false } });
       }
-      if (name === "kind.a.upsert") {
+      if (name === kindA.upsert.name) {
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-a" }, unchanged: false } });
       }
-      if (name === "kind.b.upsert") {
+      if (name === kindB.upsert.name) {
         return Promise.resolve({ outcome: "committed", value: { entity: { id: "id-b" }, unchanged: false } });
       }
       return base.invoke(name, input, ctx);
@@ -1878,15 +1915,15 @@ void test("Alternative parents allow a child to run when another producer fails"
 });
 
 void test("Same-kind required relation resolves a parent committed in an earlier wave", async () => {
-  const writes: unknown[] = [];
+  const writes: GraphRow["requiredRelations"][] = [];
   const base = mockOps({ item: { dag: { dependencies: [{ relationType: "parent", targets: ["item"] }] } } });
   const svc = createFillService({
     ops: {
       ...base,
       invoke: (op, input, signal) => {
-        if (op === "item.resolve" && (input as { key?: string }).key === "existing")
+        if (op === itemOps.resolve.name && graphRow.parse(input).key === "existing")
           return Promise.resolve({ entity: { id: "existing-id" } });
-        if (op === "item.upsert") writes.push((input as { requiredRelations: unknown }).requiredRelations);
+        if (op === itemOps.upsert.name) writes.push(graphRow.parse(input).requiredRelations);
         return base.invoke(op, input, signal);
       },
     },
@@ -1897,16 +1934,13 @@ void test("Same-kind required relation resolves a parent committed in an earlier
   });
   const report = await runParentScenario(svc);
   assert.equal(report.status, "completed");
-  assert.deepEqual(
-    writes.map((v) => ({ ...(v as object) })),
-    [{ parent: ["existing-id"] }, { parent: ["id-1"] }],
-  );
+  assert.deepEqual(writes, [{ parent: ["existing-id"] }, { parent: ["id-1"] }]);
 });
 
-const recordEntityWrites = (ops: Operations, writes: string[]): Operations => ({
+const recordEntityWrites = (ops: ReturnType<typeof mockOps>, writes: string[]): Operations => ({
   ...ops,
   invoke: (op, input, signal) => {
-    if (op.endsWith(".upsert")) writes.push(op);
+    if (ops.upsertOwners.has(op)) writes.push(op);
     return ops.invoke(op, input, signal);
   },
 });

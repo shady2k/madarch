@@ -1,21 +1,18 @@
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { UiComponentContext, UiCopyKeyProps } from "../packages/contracts/ui/src/index.ts";
+import type { UiButtonProps, UiCopyKeyProps } from "../packages/contracts/ui/src/index.ts";
 import CopyKeyPlugin from "../plugins/ui/copy-key/src/browser.tsx";
+import { fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 
-function stubContext(): { context: UiComponentContext; buttons: Record<string, unknown>[] } {
-  const buttons: Record<string, unknown>[] = [];
-  const context = {
-    instanceId: "copy-key-test",
-    componentId: "ui.copy-key",
-    operations: [],
-    signal: new AbortController().signal,
-    invoke: () => Promise.resolve({}),
-    hasReactComponent: (id: string) => id === "ui.button",
-    component: (id: string) => {
-      if (id !== "ui.button") throw new Error(`unexpected component ${id}`);
-      return (p: Record<string, unknown>) => {
+type CopyButtonProps = UiButtonProps & { readonly "data-custom"?: string };
+type CopyKeyProps = UiCopyKeyProps & { readonly "data-custom"?: string };
+
+function stubContext() {
+  const buttons: CopyButtonProps[] = [];
+  const context = fixtureUiContext(
+    {
+      "ui.button": fixtureProps<CopyButtonProps>((p) => {
         buttons.push(p);
         return createElement("button", {
           type: "button",
@@ -29,11 +26,10 @@ function stubContext(): { context: UiComponentContext; buttons: Record<string, u
           ...(p["data-custom"] !== undefined ? { "data-custom": p["data-custom"] } : {}),
           ...(p.className !== undefined ? { className: p.className } : {}),
         });
-      };
+      }),
     },
-    renderBlock: () => null,
-    renderComponent: () => Promise.resolve(null),
-  } as unknown as UiComponentContext;
+    { instanceId: "copy-key-test", componentId: "ui.copy-key" },
+  );
   return { context, buttons };
 }
 
@@ -70,7 +66,7 @@ test("ui.copy-key defaults copy value to the displayed value and supports a gene
 
 test("ui.copy-key icon-only forwards html attributes to the copy button", () => {
   const { context, buttons } = stubContext();
-  const props = {
+  const props: CopyKeyProps = {
     value: "ADR-0008",
     label: "Identifier",
     iconOnly: true,
@@ -81,7 +77,7 @@ test("ui.copy-key icon-only forwards html attributes to the copy button", () => 
     "data-custom": "custom-value",
     "data-testid": "custom-copy",
     className: "extra-copy",
-  } as unknown as UiCopyKeyProps;
+  };
   const html = renderToStaticMarkup(createElement(CopyKeyPlugin, { context, props }));
   expect(html).toContain('<button type="button"');
   expect(html).toContain('hidden=""');
@@ -100,12 +96,12 @@ test("ui.copy-key icon-only forwards html attributes to the copy button", () => 
 
 test("ui.copy-key wrapper keeps html attributes on the span, not the copy button", () => {
   const { context, buttons } = stubContext();
-  const props = {
+  const props: CopyKeyProps = {
     value: "ADR-0008",
     hidden: true,
     "aria-hidden": "true",
     "data-state": "ready",
-  } as unknown as UiCopyKeyProps;
+  };
   const html = renderToStaticMarkup(createElement(CopyKeyPlugin, { context, props }));
   expect(html).toContain('class="ui-copy-key');
   expect(html).toContain('hidden=""');
