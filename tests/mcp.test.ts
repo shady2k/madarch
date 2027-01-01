@@ -1,5 +1,9 @@
+import { z } from "zod";
+import { graphValue, type GraphValue } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
+
+const stdioReply = z.object({ id: z.number(), error: graphValue.optional(), result: graphValue.optional() });
 
 function killOnTimeout(proc: { kill: () => void }) {
   return setTimeout(() => {
@@ -10,7 +14,7 @@ function killOnTimeout(proc: { kill: () => void }) {
 export async function withMcpProcess<T>(
   bin: string[],
   env: NodeJS.ProcessEnv,
-  use: (call: (method: string, params?: object) => Promise<unknown>) => Promise<T>,
+  use: (call: (method: string, params?: object) => Promise<GraphValue | undefined>) => Promise<T>,
 ) {
   const proc = Bun.spawn([...bin, "mcp"], { env, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
   const watchdog = killOnTimeout(proc);
@@ -26,7 +30,7 @@ export async function withMcpProcess<T>(
       buffer += decoder.decode(part.value, { stream: true });
     }
     const boundary = buffer.indexOf("\n");
-    const reply = JSON.parse(buffer.slice(0, boundary)) as { id: number; error?: unknown; result?: unknown };
+    const reply = stdioReply.parse(JSON.parse(buffer.slice(0, boundary)));
     buffer = buffer.slice(boundary + 1);
     assert.equal(reply.id, id);
     assert.equal(reply.error, undefined);
@@ -47,7 +51,7 @@ export async function withMcpProcess<T>(
 }
 
 async function closeMcp(
-  proc: { stdin: { end: () => unknown }; exited: Promise<number> },
+  proc: { stdin: Pick<Bun.FileSink, "end">; exited: Promise<number> },
   watchdog: ReturnType<typeof setTimeout>,
   reader: ReadableStreamDefaultReader<Uint8Array>,
 ) {

@@ -89,8 +89,8 @@ function issuesFor(error: object | null, path: string, type: string): Problem[] 
       ),
     ];
   const issues = readOperationValidationIssues(error);
-  return (
-    issues?.map((issue) =>
+  if (issues) {
+    return issues.map((issue) =>
       problem(
         issue.code,
         `${path}${issue.path === "/" ? "" : issue.path}`,
@@ -98,15 +98,37 @@ function issuesFor(error: object | null, path: string, type: string): Problem[] 
         `${issue.fix} ${typeGuide(type)}`,
         issue.expected,
       ),
-    ) ?? [
+    );
+  }
+  const code = readOperationErrorCode(error) ?? "invalid_input";
+  if (code === "statement_evidence_target_person_or_account") {
+    return [
       problem(
-        readOperationErrorCode(error) ?? "invalid_input",
+        code,
         path,
-        "Input does not match the registered schema or write policy.",
-        `Correct the input for ${type}. ${typeGuide(type)}`,
+        "Cannot ground a statement in an account or person.",
+        "Create a quote entity containing the verbatim words and ground the statement in that quote instead.",
       ),
-    ]
-  );
+    ];
+  }
+  if (code === "statement_evidence_target_invalid") {
+    return [
+      problem(
+        code,
+        path,
+        "Grounded-in target is not an allowed evidence source.",
+        `Use a supported evidence source entity for grounded-in. ${typeGuide(type)}`,
+      ),
+    ];
+  }
+  return [
+    problem(
+      code,
+      path,
+      "Input does not match the registered schema or write policy.",
+      `Correct the input for ${type}. ${typeGuide(type)}`,
+    ),
+  ];
 }
 
 const managedFields = [
