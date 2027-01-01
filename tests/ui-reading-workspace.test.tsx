@@ -1,23 +1,40 @@
 import "./dom.ts";
 import { expect, test } from "bun:test";
-import { createElement, type ReactElement, type ReactNode } from "react";
-import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { createElement, type ReactElement } from "react";
+import type { UiComponentContext, UiReactComponentProps } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import ReadingPage from "../plugins/ui/reading-page/src/browser.tsx";
 import ReadingWorkspace from "../plugins/ui/reading-workspace/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-type Stub = (p: Record<string, unknown>) => ReactElement;
-const str = (value: unknown): string => (typeof value === "string" ? value : "");
+type StubProps = {
+  items?: readonly { id: string; label: string; value?: string }[];
+  activeId?: string;
+  active?: boolean;
+  onSelect?: (id: string) => void;
+  onClick?: () => void;
+  onChange?: React.InputEventHandler<HTMLInputElement>;
+  text?: React.ReactNode;
+  trailing?: React.ReactNode;
+  content?: React.ReactNode;
+  children?: React.ReactNode;
+  value?: string;
+  title?: string;
+  source?: string;
+  placeholder?: string;
+  "aria-label"?: string;
+};
+type Stub = (p: StubProps) => ReactElement;
+const str = (value: string | undefined): string => (typeof value === "string" ? value : "");
 
 const stubs: Record<string, Stub> = {
   "ui.tabs": (p) =>
     createElement(
       "div",
       { "data-tabs": "" },
-      ...((p.items ?? []) as { id: string; label: string }[]).map((item) =>
+      ...(p.items ?? []).map((item) =>
         createElement(
           "button",
           {
@@ -25,7 +42,7 @@ const stubs: Record<string, Stub> = {
             type: "button",
             "data-tab": item.id,
             "data-active": String(p.activeId === item.id),
-            onClick: () => (p.onSelect as ((id: string) => void) | undefined)?.(item.id),
+            onClick: () => p.onSelect?.(item.id),
           },
           item.label,
         ),
@@ -38,10 +55,10 @@ const stubs: Record<string, Stub> = {
         type: "button",
         "data-nav": "",
         "data-active": String(Boolean(p.active)),
-        onClick: p.onClick as (() => void) | undefined,
+        onClick: p.onClick,
       },
-      p.text as ReactNode,
-      p.trailing ? createElement("span", { "data-trailing": "" }, p.trailing as ReactNode) : null,
+      p.text,
+      p.trailing ? createElement("span", { "data-trailing": "" }, p.trailing) : null,
     ),
   "ui.input": (p) =>
     createElement("input", {
@@ -56,50 +73,48 @@ const stubs: Record<string, Stub> = {
       "section",
       { "data-card": "", "data-title": str(p.title) },
       createElement("h2", null, str(p.title)),
-      p.content as ReactNode,
+      p.content,
     ),
   "ui.definition-list": (p) =>
     createElement(
       "dl",
       { "data-definition-list": "" },
-      ...((p.items ?? []) as { id: string; label: string; value: string }[]).map((item) =>
+      ...(p.items ?? []).map((item) =>
         createElement("div", { key: item.id, "data-field": item.id }, item.label, ": ", item.value),
       ),
     ),
   "ui.page-header": (p) => createElement("header", { "data-title": str(p.title) }),
-  "ui.reading-page": (p) =>
-    createElement("article", { "data-page": "", "data-title": str(p.title) }, p.children as ReactNode),
+  "ui.reading-page": (p) => createElement("article", { "data-page": "", "data-title": str(p.title) }, p.children),
   "ui.reading-route": () => createElement("div", { "data-route": "" }),
-  "ui.button": (p) => createElement("button", { type: "button" }, p.children as ReactNode),
+  "ui.button": (p) => createElement("button", { type: "button" }, p.children),
   "ui.reading-content": (p) => createElement("div", { "data-reading-content": "", "data-source": str(p.source) }),
 };
 
 function contextFor(): UiComponentContext {
-  const wrapped: Record<string, Stub> = {};
-  for (const [id, stub] of Object.entries(stubs)) {
-    wrapped[id] = (p) => stub(p);
-  }
   return {
     instanceId: "reading-workspace",
     componentId: "test",
     operations: [],
     invoke: () => Promise.resolve({}),
     signal: new AbortController().signal,
-    renderBlock: () => null,
-    renderComponent: () => Promise.resolve(null),
-    hasReactComponent: (id: string) => Object.hasOwn(wrapped, id),
+    renderBlock: () => document.createElement("div"),
+    renderComponent: () => Promise.resolve(document.createElement("div")),
+    hasReactComponent: (id: string) => Object.hasOwn(stubs, id),
     component: (id: string) => {
-      const stub = wrapped[id];
+      const stub = stubs[id];
       if (!stub) throw new Error(`unexpected component ${id}`);
-      return stub;
+      return (props: object) => stub(props as StubProps);
     },
-  } as unknown as UiComponentContext;
+  };
 }
 
-async function mount(Component: (p: never) => ReactNode, props: unknown): Promise<HTMLElement> {
+async function mount<Props extends object>(
+  Component: (p: UiReactComponentProps<Props>) => ReactElement,
+  props: Props,
+): Promise<HTMLElement> {
   let host: HTMLElement | undefined;
   await SharedReact.act(async () => {
-    host = mountReactComponent(Component as never, { ...contextFor(), props } as never);
+    host = mountReactComponent(({ context }) => createElement(Component, { context, props }), contextFor());
     await Promise.resolve();
   });
   expect(host).toBeTruthy();
@@ -149,7 +164,7 @@ const workspaceProps = {
 test("ReadingWorkspace switches tabs, filters pages and records, and opens a page", async () => {
   const opened: string[] = [];
   const changed: string[] = [];
-  const host = await mount(ReadingWorkspace as never, {
+  const host = await mount(ReadingWorkspace, {
     ...workspaceProps,
     onPageOpen: (page: { id: string }) => opened.push(page.id),
     onPageChange: (id: string) => changed.push(id),
@@ -173,7 +188,7 @@ test("ReadingWorkspace switches tabs, filters pages and records, and opens a pag
 
 test("ReadingWorkspace tracks history, opens stored pages and keeps one details panel", async () => {
   const changed: string[] = [];
-  const host = await mount(ReadingWorkspace as never, {
+  const host = await mount(ReadingWorkspace, {
     ...workspaceProps,
     onPageChange: (id: string) => changed.push(id),
   });
@@ -190,7 +205,7 @@ test("ReadingWorkspace tracks history, opens stored pages and keeps one details 
 
 test("ReadingPage keeps local open-record state and reports selection", async () => {
   const changes: (string | undefined)[] = [];
-  const host = await mount(ReadingPage as never, {
+  const host = await mount(ReadingPage, {
     title: "Guide",
     records: [
       { id: "r1", title: "Record One", content: "First body" },
@@ -208,7 +223,7 @@ test("ReadingPage keeps local open-record state and reports selection", async ()
 });
 
 test("ReadingWorkspace shows active page details overriding shared details", async () => {
-  const host = await mount(ReadingWorkspace as never, {
+  const host = await mount(ReadingWorkspace, {
     labels,
     details: createElement("p", null, "Shared details"),
     pages: [

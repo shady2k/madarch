@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { createElement, type ReactElement } from "react";
+import { createElement, type ReactElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
-import type { UiComponentContext, UiComponentType, UiLayout } from "../packages/contracts/ui/src/index.ts";
+import type { UiComponentContext, UiLayout } from "../packages/contracts/ui/src/index.ts";
 import ObjectPage from "../plugins/page/object/src/browser.tsx";
 import EntityPagePlugin from "../plugins/ui/entity-page/src/browser.tsx";
 
@@ -16,9 +16,22 @@ afterEach(() => {
 });
 
 const flush = () => new Promise((r) => setTimeout(r, 30));
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
+type StubProps = {
+  value?: string;
+  testId?: string;
+  full?: string;
+  iconOnly?: boolean;
+  title?: ReactNode;
+  metadata?: ReactNode;
+  badge?: ReactNode;
+  items?: readonly { id: string; label: string; value: string }[];
+  format?: string;
+  source?: string;
+  children?: ReactNode;
+};
+const str = (v: ReactNode): string => (typeof v === "string" ? v : "");
 
-function copyKeyStub(p: Record<string, unknown>): ReactElement {
+function copyKeyStub(p: StubProps): ReactElement {
   const value = str(p.value);
   const button = createElement("button", {
     "data-testid": str(p.testId) || `copy-key-${value}`,
@@ -27,46 +40,44 @@ function copyKeyStub(p: Record<string, unknown>): ReactElement {
   return p.iconOnly ? button : createElement("span", null, value, button);
 }
 
-function entityPageStub(props: Record<string, unknown>): ReactElement {
+function entityPageStub(props: StubProps): ReactElement {
   const context = { props, component: () => () => createElement("button") };
   return createElement(EntityPagePlugin as never, { context, props } as never);
 }
 
 function makeStubComponents(missing = new Set<string>()) {
-  const map: Record<string, UiComponentType> = {
-    "ui.page-header": (p: Record<string, unknown>) =>
+  const map: Record<string, (props: StubProps) => ReactElement> = {
+    "ui.page-header": (p: StubProps) =>
       createElement(
         "header",
         { "data-testid": "header" },
         createElement("h1", null, str(p.title)),
         (p.metadata ?? p.badge)
-          ? createElement("span", { "data-testid": "header-badge" }, (p.metadata ?? p.badge) as ReactElement)
+          ? createElement("span", { "data-testid": "header-badge" }, p.metadata ?? p.badge)
           : null,
       ),
     "ui.breadcrumb": () => createElement("nav", null, "bc"),
-    "ui.definition-list": (p: Record<string, unknown>) =>
+    "ui.definition-list": (p: StubProps) =>
       createElement(
         "dl",
         { "data-testid": "props" },
-        ...(Array.isArray(p.items) ? (p.items as { id: string; label: string; value: string }[]) : []).map((it) =>
+        ...(p.items ?? []).map((it) =>
           createElement("div", { key: it.id, "data-prop": it.id }, `${it.label}:${it.value}`),
         ),
       ),
-    "ui.reading-content": (p: Record<string, unknown>) =>
-      createElement("div", { "data-reading": str(p.format) }, str(p.source)),
-    "ui.diagram-frame": (p: Record<string, unknown>) =>
-      createElement("div", { "data-diagram": str(p.format) }, str(p.source)),
-    "ui.sequence-view": (p: Record<string, unknown>) => createElement("div", { "data-sequence": "1" }, str(p.source)),
-    "ui.disclosure": (p: Record<string, unknown>) => createElement("details", null, p.children as ReactElement),
+    "ui.reading-content": (p: StubProps) => createElement("div", { "data-reading": str(p.format) }, str(p.source)),
+    "ui.diagram-frame": (p: StubProps) => createElement("div", { "data-diagram": str(p.format) }, str(p.source)),
+    "ui.sequence-view": (p: StubProps) => createElement("div", { "data-sequence": "1" }, str(p.source)),
+    "ui.disclosure": (p: StubProps) => createElement("details", null, p.children),
     "ui.button": () => createElement("button"),
     "ui.copy-key": copyKeyStub,
-    "ui.badge": (p: Record<string, unknown>) => createElement("span", null, p.children as ReactElement),
-    "ui.alert": (p: Record<string, unknown>) => createElement("div", { role: "alert" }, str(p.children)),
+    "ui.badge": (p: StubProps) => createElement("span", null, p.children),
+    "ui.alert": (p: StubProps) => createElement("div", { role: "alert" }, str(p.children)),
     "ui.entity-page": entityPageStub,
   };
   return {
     hasReactComponent: (id: string) => !missing.has(id) && Object.hasOwn(map, id),
-    component: <P extends object>(id: string) => (map[id] ?? (() => null)) as UiComponentType<P>,
+    component: (id: string) => (props: object) => map[id]?.(props as StubProps) ?? null,
   };
 }
 
@@ -176,7 +187,7 @@ const CUSTOM_LAYOUT: UiLayout = {
   },
 };
 
-function widgetInvoke(name: string): Promise<unknown> {
+function widgetInvoke(name: string) {
   if (name === "widget.schema") {
     return Promise.resolve({
       entityType: "widget",

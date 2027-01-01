@@ -146,6 +146,11 @@ const SETTINGS_OPS: readonly OperationDescriptor[] = [
   { name: "marketplace.list", owner: "marketplace", description: "Marketplace" },
 ];
 
+const settingsValues = new Map<string, object>([
+  ["preset.roles", DECLARED_STATE],
+  ["template.state", { applied: true, preset: { views: PM.views }, state: {} }],
+]);
+
 function settingsResponse(url: URL): Response {
   if (url.pathname === "/api/operations") {
     const descriptors = url.searchParams.get("include") === "descriptors";
@@ -156,11 +161,7 @@ function settingsResponse(url: URL): Response {
   }
   if (url.pathname !== "/api/operations/invoke") return new Response("Not found", { status: 404 });
   const name = url.searchParams.get("name");
-  if (name === "preset.roles") return Response.json({ value: DECLARED_STATE });
-  if (name === "template.state") {
-    return Response.json({ value: { applied: true, preset: { views: PM.views }, state: {} } });
-  }
-  return Response.json({ value: {} });
+  return Response.json({ value: name === null ? {} : (settingsValues.get(name) ?? {}) });
 }
 
 function stubSettingsFetch(t: TestContext) {
