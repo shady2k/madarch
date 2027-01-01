@@ -65,7 +65,8 @@ function RelatedRecord({ context, id, label }: { context: UiComponentContext; id
       (raw) => {
         const type = record(raw)?.type;
         if (!signal.aborted && typeof type === "string") {
-          setHref(objectHrefForOperation(context.operations, `${type}.list`, id));
+          const op = context.operations.find((o) => o.entityType === type && o.collection)?.name ?? `${type}.list`;
+          setHref(objectHrefForOperation(context.operations, op, id));
         }
       },
       () => undefined,

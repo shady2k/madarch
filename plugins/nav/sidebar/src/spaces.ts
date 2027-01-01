@@ -59,9 +59,7 @@ function collectCountTargets(
   operations: UiComponentContext["operations"],
   config: SidebarConfig,
 ): readonly string[] {
-  const names = new Set(
-    groups.flatMap((group) => group.items.map((item) => item.name)).filter((name) => name.endsWith(".list")),
-  );
+  const names = new Set(groups.flatMap((group) => group.items.map((item) => item.name)));
   for (const op of Object.values(config.pageCountOps)) {
     if (operations.some(({ name }) => name === op)) names.add(op);
   }

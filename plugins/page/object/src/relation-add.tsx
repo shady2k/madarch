@@ -78,19 +78,27 @@ function totalOf(res: Readonly<Record<string, unknown>> | undefined, fallback: n
   return Number.isFinite(rawTotal) ? rawTotal : fallback;
 }
 
+function findTargetOp(context: UiComponentContext, prefix: string) {
+  return (
+    context.operations.find((op) => op.entityType === prefix && op.collection !== undefined) ??
+    context.operations.find((op) => op.name === `${prefix}.list`)
+  );
+}
+
+function queryInput(page: { offset: number; limit: number }, type: string, query: string) {
+  return query ? { ...page, type, query } : { ...page, type };
+}
+
 function queryTargets(context: UiComponentContext, prefix: string, q: TargetQuery, signal: AbortSignal) {
   const page = { offset: q.offset, limit: PAGE_SIZE };
-  const source = context.operations.find(({ name }) => name === `${prefix}.list`);
+  const source = findTargetOp(context, prefix);
   if (source?.entityType && hasOp(context, "graph.search")) {
-    return context.invoke(
-      "graph.search",
-      { ...page, type: source.entityType, ...(q.query && { query: q.query }) },
-      signal,
-    );
+    return context.invoke("graph.search", queryInput(page, source.entityType, q.query), signal);
   }
-  return q.query && hasOp(context, `${prefix}.search`)
-    ? context.invoke(`${prefix}.search`, { ...page, query: q.query }, signal)
-    : context.invoke(`${prefix}.list`, page, signal);
+  if (q.query && hasOp(context, `${prefix}.search`)) {
+    return context.invoke(`${prefix}.search`, { ...page, query: q.query }, signal);
+  }
+  return context.invoke(source?.name ?? `${prefix}.list`, page, signal);
 }
 
 async function fetchPrefixOptions(
@@ -164,13 +172,11 @@ export function useTargetOptions(
   query: string,
   offset: number,
 ): TargetOptionsResult {
-  const listable = targetPrefixes.filter((prefix) => hasOp(context, `${prefix}.list`));
-  const searchable = listable.some(
-    (prefix) =>
-      (hasOp(context, "graph.search") &&
-        context.operations.some((op) => op.name === `${prefix}.list` && op.entityType !== undefined)) ||
-      hasOp(context, `${prefix}.search`),
-  );
+  const listable = targetPrefixes.filter((prefix) => findTargetOp(context, prefix) !== undefined);
+  const searchable = listable.some((prefix) => {
+    const source = findTargetOp(context, prefix);
+    return (hasOp(context, "graph.search") && source?.entityType !== undefined) || hasOp(context, `${prefix}.search`);
+  });
   const key = listable.join(",");
   const trimmedQuery = query.trim();
   const [state, setState] = useState<TargetState>({

@@ -50,24 +50,21 @@ function requiredOwnerFromSchema(rawSchema: unknown): string | undefined {
   return typeof keyEdge.target === "string" && keyEdge.target.trim() ? keyEdge.target.trim() : undefined;
 }
 
-function ownerPrefixFromOp(opName: string | undefined): string | undefined {
-  if (!opName) return undefined;
-  return opName.endsWith(".list") ? opName.slice(0, -5) : undefined;
-}
-
 function ownerDescriptor(context: UiComponentContext, ownerType: string | undefined) {
   if (!ownerType) return undefined;
-  const op = context.operations.find((item) => item.owner === ownerType && item.collection);
+  const op = context.operations.find(
+    (item) => (item.entityType === ownerType || item.owner === ownerType) && item.collection,
+  );
   const label = op?.collection
     ? (lookupLabel(`entity.${op.owner}`, op.collection.locales, "title") ?? op.collection.label)
     : ownerType;
-  return { prefix: ownerPrefixFromOp(op?.name), label };
+  return { prefix: op?.entityType ?? op?.name.replace(/\.list$/, ""), label };
 }
 
 function useCreateSchema(p: CreateProps) {
   const { context, binding } = p;
   const { invoke, signal } = context;
-  const type = p.operation.replace(/\.create$/, "");
+  const type = binding.entityType ?? p.operation.replace(/\.create$/, "");
   const [schema, setSchema] = useState<ReturnType<typeof parseCreateSchema>>();
   const [schemaOwner, setSchemaOwner] = useState<string>();
   const [failed, setFailed] = useState(false);

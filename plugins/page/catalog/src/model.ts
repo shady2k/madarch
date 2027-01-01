@@ -175,7 +175,7 @@ function parseFields(raw: Record<string, unknown>, op: OpDesc): readonly FieldEn
 }
 
 async function fetchSchema(context: UiComponentContext, op: OpDesc): Promise<Record<string, unknown> | undefined> {
-  const type = op.name.slice(0, -5);
+  const type = op.entityType ?? op.name.replace(/\.list$/, "");
   const result = record(await context.invoke("graph.types", { type }, context.signal).catch(() => null));
   return record(result?.schema);
 }
@@ -327,7 +327,7 @@ function typeCollection(raw: unknown, types: ReadonlyMap<string | undefined, OpD
 }
 
 async function catalogDescriptors(context: UiComponentContext): Promise<readonly OpDesc[]> {
-  const collections = context.operations.filter((op) => op.collection && op.name.endsWith(".list"));
+  const collections = context.operations.filter((op) => op.collection !== undefined);
   if (!context.operations.some(({ name }) => name === "graph.types")) return collections;
   const result = record(await context.invoke("graph.types", {}, context.signal).catch(() => null));
   if (!Array.isArray(result?.types)) return collections;
