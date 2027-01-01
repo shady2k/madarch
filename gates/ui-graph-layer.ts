@@ -5,12 +5,18 @@ import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
 const UI_LAYER_RE = /^(packages\/contracts\/ui\/src|plugins\/(page|ui|nav)\/[^/]+\/src|plugins\/interface\/web\/src)\//;
+const ENTITY_SRC_RE = /^plugins\/entity\/[^/]+\/src\//;
 const FORBIDDEN_SUFFIXES = new Set([".list", ".schema", ".get"]);
+const LEGACY_OP_RE = /\.(list|schema|get)$/;
 const FORBIDDEN_IDENTIFIERS = new Set(["hasSchemaAndDetail"]);
 const SCHEMA_OP_ALLOWLIST = new Set(["packages/contracts/ui/src/object.ts", "plugins/page/object/src/model.ts"]);
 
 function isUiLayerFile(rel: string): boolean {
   return UI_LAYER_RE.test(rel) && S.CODE_EXTS.has(path.extname(rel));
+}
+
+function isEntitySrcFile(rel: string): boolean {
+  return ENTITY_SRC_RE.test(rel) && S.CODE_EXTS.has(path.extname(rel));
 }
 
 function scriptKindFor(file: string): ts.ScriptKind {
@@ -28,7 +34,7 @@ function endsWithSuffix(node: ts.Node): string | undefined {
   return text && FORBIDDEN_SUFFIXES.has(text) ? text : undefined;
 }
 
-function checkNode(node: ts.Node, sf: ts.SourceFile, rel: string, out: Violation[]): void {
+function checkUiNode(node: ts.Node, sf: ts.SourceFile, rel: string, out: Violation[]): void {
   const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
   const suffix = endsWithSuffix(node);
   if (suffix) {
@@ -62,10 +68,28 @@ function checkNode(node: ts.Node, sf: ts.SourceFile, rel: string, out: Violation
   }
 }
 
-function scanSource(rel: string, content: string, out: Violation[]): void {
+function checkRequiresAll(node: ts.Node, sf: ts.SourceFile, rel: string, out: Violation[]): void {
+  if (!ts.isPropertyAssignment(node) || node.name.getText(sf) !== "requiresAll") return;
+  if (!ts.isArrayLiteralExpression(node.initializer)) return;
+  for (const elem of node.initializer.elements) {
+    const text = literalText(elem);
+    if (!text || !LEGACY_OP_RE.test(text)) continue;
+    const line = sf.getLineAndCharacterOfPosition(elem.getStart(sf)).line + 1;
+    S.add(
+      out,
+      "ui-graph-layer/no-legacy-requires-all",
+      rel,
+      line,
+      `legacy operation "${text}" in requiresAll; use graph.types / graph.search / graph.show`,
+    );
+  }
+}
+
+function scanSource(rel: string, content: string, uiMode: boolean, out: Violation[]): void {
   const sf = ts.createSourceFile(rel, content, ts.ScriptTarget.Latest, true, scriptKindFor(rel));
   const visit = (node: ts.Node): void => {
-    checkNode(node, sf, rel, out);
+    if (uiMode) checkUiNode(node, sf, rel, out);
+    checkRequiresAll(node, sf, rel, out);
     ts.forEachChild(node, visit);
   };
   visit(sf);
@@ -74,8 +98,9 @@ function scanSource(rel: string, content: string, out: Violation[]): void {
 export function checkUiGraphLayer(root: string): Violation[] {
   const out: Violation[] = [];
   for (const rel of S.walkFiles(root, S.CODE_EXTS)) {
-    if (!isUiLayerFile(rel)) continue;
-    scanSource(rel, fs.readFileSync(path.join(root, rel), "utf8"), out);
+    const uiMode = isUiLayerFile(rel);
+    if (!uiMode && !isEntitySrcFile(rel)) continue;
+    scanSource(rel, fs.readFileSync(path.join(root, rel), "utf8"), uiMode, out);
   }
   return out;
 }

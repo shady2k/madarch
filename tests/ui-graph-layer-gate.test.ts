@@ -72,3 +72,38 @@ test("allows entityType and graph.* layer usage", () => {
     },
   );
 });
+
+test("rejects legacy .list/.schema/.get operations inside entity requiresAll", () => {
+  withFixture(
+    {
+      "plugins/entity/sample/src/index.ts": [
+        "export const ext = {",
+        `  requiresAll: ["sample.move", "stage.list", "item.schema", "item.get"],`,
+        "};",
+      ].join("\n"),
+    },
+    (root) => {
+      const rules = checkUiGraphLayer(root).map((v) => v.rule);
+      assert.deepEqual(rules, [
+        "ui-graph-layer/no-legacy-requires-all",
+        "ui-graph-layer/no-legacy-requires-all",
+        "ui-graph-layer/no-legacy-requires-all",
+      ]);
+    },
+  );
+});
+
+test("allows graph.* operations inside entity requiresAll", () => {
+  withFixture(
+    {
+      "plugins/entity/sample/src/index.ts": [
+        "export const ext = {",
+        `  requiresAll: ["sample.move", "graph.search", "graph.show"],`,
+        "};",
+      ].join("\n"),
+    },
+    (root) => {
+      assert.deepEqual(checkUiGraphLayer(root), []);
+    },
+  );
+});
