@@ -27,14 +27,12 @@ export const statusText = (b: Bindings, raw: string) => {
   return tKey(key, raw);
 };
 export const isCancellable = (b: Bindings, st: string) => Boolean(b.runStatus?.cancellable.includes(st));
-const isCancelRejected = (err: unknown): boolean => {
-  const status = typeof err === "object" && err !== null && "status" in err ? err.status : undefined;
-  const message = err instanceof Error ? err.message : "";
-  return status === 422 || message === "Automation run cannot be cancelled";
-};
+export type AutomationInvokeError = { readonly status: number | undefined; readonly message: string };
+const isCancelRejected = ({ status, message }: AutomationInvokeError): boolean =>
+  status === 422 || message === "Automation run cannot be cancelled";
 export const cancelRunError =
   (b: Bindings, runId: string) =>
-  (err: unknown, refreshed?: { readonly runs: readonly Row[] } | null): string | undefined => {
+  (err: AutomationInvokeError, refreshed?: { readonly runs: readonly Row[] } | null): string | undefined => {
     if (!isCancelRejected(err)) return undefined;
     const run = refreshed?.runs.find((r) => fText(r, b.runFields?.id) === runId);
     if (!run) return t("cancel-failed");

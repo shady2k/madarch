@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogTitle } from "@madarch/contract-i18n";
 import { jsonObject, record, type JsonValue, type UiComponentContext } from "@madarch/contract-ui";
 import { useRunEvents } from "./run-events.ts";
-import { available, type Bindings, type EventOption, type Row } from "./rows.tsx";
+import { available, type AutomationInvokeError, type Bindings, type EventOption, type Row } from "./rows.tsx";
 
 type Json = JsonValue | undefined;
 
@@ -156,13 +156,8 @@ function committedRule(response: Json): Row | undefined {
   return res?.outcome === "committed" ? jsonObject(res.value) : undefined;
 }
 
-function readErrorReason(err: unknown): string | undefined {
-  const message = err instanceof Error ? err.message.trim() : "";
-  return message || undefined;
-}
-
 type ListsData = { readonly rules: readonly Row[]; readonly runs: readonly Row[] } | null;
-type FormatError = (err: unknown, refreshed?: ListsData) => string | undefined;
+type FormatError = (err: AutomationInvokeError, refreshed?: ListsData) => string | undefined;
 
 type InvokeParams = {
   readonly context: UiComponentContext;
@@ -182,6 +177,11 @@ function applyCommittedUpdate(p: InvokeParams, response: Json) {
   p.lists.refresh();
 }
 
+async function reportInvokeError(p: InvokeParams, error: AutomationInvokeError) {
+  const refreshed = p.refreshOnError ? await p.lists.refreshNow() : undefined;
+  p.onError(p.formatError?.(error, refreshed) ?? (error.message.trim() || undefined));
+}
+
 type InvokeResult = { readonly ok: boolean; readonly response?: Json };
 async function runInvoke(p: InvokeParams): Promise<InvokeResult> {
   const { signal } = p.context;
@@ -192,8 +192,12 @@ async function runInvoke(p: InvokeParams): Promise<InvokeResult> {
     return { ok: true, response: response as Json };
   } catch (err) {
     if (signal.aborted) return { ok: false };
-    const refreshed = p.refreshOnError ? await p.lists.refreshNow() : undefined;
-    p.onError(p.formatError?.(err, refreshed) ?? readErrorReason(err));
+    const status = record(err)?.status;
+    const error = {
+      status: typeof status === "number" ? status : undefined,
+      message: err instanceof Error ? err.message : "",
+    };
+    await reportInvokeError(p, error);
     return { ok: false };
   }
 }
