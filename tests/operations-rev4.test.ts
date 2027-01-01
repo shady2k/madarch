@@ -1,8 +1,10 @@
+import { echoRead, echoText, echoTextSchema as textSchema, echoWrite } from "../test-support/echo-operations.ts";
+import { z } from "zod";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
-import type { OperationProvider, OperationSchema, OperationSpec } from "../packages/contracts/operations/src/index.ts";
+import { defineOperation, operations } from "../packages/contracts/operations/src/index.ts";
+import type { OperationProvider, OperationSpec } from "../packages/contracts/operations/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 
@@ -34,16 +36,9 @@ function makeHost(perms: string[] = ["echo.read", "echo.write"]) {
   };
   return { host: { current, subscribe }, revoke };
 }
-const textSchema: OperationSchema = {
-  type: "object",
-  additionalProperties: false,
-  required: ["text"],
-  properties: { text: { type: "string" } },
-};
 const testValidator = {
-  compile: () => (input: unknown) => {
-    const t = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
-    if (typeof t !== "string") throw new Error("RAW_SCHEMA_ERROR");
+  compile: () => (input: Parameters<OperationSpec["handler"]>[0]) => {
+    if (!echoText.safeParse(input).success) throw new Error("RAW_SCHEMA_ERROR");
   },
   assertInput: () => {},
 };
@@ -53,7 +48,7 @@ const spec = (name: string, handler: OperationSpec["handler"], description = `Ru
   locales: { en: { title: `Run ${name}` }, ru: { title: `Запуск ${name}` } },
   permission: name,
   inputSchema: textSchema,
-  mode: name.endsWith(".write") ? "write" : "read",
+  mode: name === echoWrite.name ? "write" : "read",
   handler,
 });
 const prov = (ops: readonly OperationSpec[]): Plugin => ({
@@ -75,7 +70,7 @@ void test("rejected provider replacement leaves both pinned and new calls on the
   const p = prov([spec("echo.read", async () => (entered.resolve(), await release.promise, "v1"))]);
   const k = mkKernel([p], h.host, [bind]);
   await k.start();
-  const inFlight = k.use(operations, (ops) => ops.invoke("echo.read", { text: "a" }));
+  const inFlight = k.use(operations, (ops) => echoRead.call(ops, { text: "a" }));
   try {
     await entered.promise;
     const next = prov([spec("echo.read", () => Promise.resolve("v2"))]);
@@ -85,7 +80,7 @@ void test("rejected provider replacement leaves both pinned and new calls on the
     await assert.rejects(k.replace(next), /required consumer operations/);
     release.resolve();
     assert.equal(await inFlight, "v1");
-    assert.equal(await k.use(operations, (ops) => ops.invoke("echo.read", { text: "b" })), "v1");
+    assert.equal(await k.use(operations, (ops) => echoRead.call(ops, { text: "b" })), "v1");
   } finally {
     release.resolve();
     await k.stop();
@@ -111,7 +106,7 @@ void test("stop aborts a signal-waiting in-flight call", async () => {
   ]);
   const k = mkKernel([p], h.host, [bind]);
   await k.start();
-  const inFlight = k.use(operations, (ops) => ops.invoke("echo.read", { text: "a" }));
+  const inFlight = k.use(operations, (ops) => echoRead.call(ops, { text: "a" }));
   await entered.promise;
   const cancelled = assert.rejects(inFlight, /^Error: Operations registry stopped$/);
   await Promise.all([k.stop(), cancelled]);
@@ -121,7 +116,7 @@ void test("stop rejects a late non-abortable result", async () => {
   const p = prov([spec("echo.read", async () => (entered.resolve(), await release.promise, "stale"))]);
   const k = mkKernel([p], h.host, [bind]);
   await k.start();
-  const inFlight = k.use(operations, (ops) => ops.invoke("echo.read", { text: "a" }));
+  const inFlight = k.use(operations, (ops) => echoRead.call(ops, { text: "a" }));
   await entered.promise;
   const cancelled = assert.rejects(inFlight, /^Error: Operations registry stopped$/);
   const stopping = k.stop();
@@ -131,7 +126,7 @@ void test("stop rejects a late non-abortable result", async () => {
 void test("missing and invisible ops share error and revoked/valid failures hide provider text", async () => {
   const [h, entered, resume] = [makeHost(["echo.read"]), deferred(), deferred()];
   const handler: OperationSpec["handler"] = async (input) => {
-    if ((input as { text: string }).text === "revoke") {
+    if (echoText.parse(input).text === "revoke") {
       entered.resolve();
       await resume.promise;
     }
@@ -144,10 +139,11 @@ void test("missing and invisible ops share error and revoked/valid failures hide
     assert.deepEqual(ops.list(), ["echo.read"]);
     assert.equal(ops.describe("echo.write"), undefined);
     assert.equal(ops.describe("echo.missing"), undefined);
-    await assert.rejects(ops.invoke("echo.write", { text: "x" }), /^Error: Operation not found$/);
-    await assert.rejects(ops.invoke("echo.missing", { text: "x" }), /^Error: Operation not found$/);
-    await assert.rejects(ops.invoke("echo.read", { text: "stay" }), /^Error: Operation failed$/);
-    const revokedCall = ops.invoke("echo.read", { text: "revoke" });
+    await assert.rejects(echoWrite.call(ops, { text: "x" }), /^Error: Operation not found$/);
+    const missing = defineOperation<{ text: string }, never>("echo.missing", (raw) => z.never().parse(raw));
+    await assert.rejects(missing.call(ops, { text: "x" }), /^Error: Operation not found$/);
+    await assert.rejects(echoRead.call(ops, { text: "stay" }), /^Error: Operation failed$/);
+    const revokedCall = echoRead.call(ops, { text: "revoke" });
     await entered.promise;
     h.revoke();
     resume.resolve();
@@ -204,9 +200,9 @@ void test("validation rejects bad input before handler and mutations do not alte
     assert.deepEqual(ops.list(), ["echo.read"]);
     assert.deepEqual(ops.describe("echo.read")?.inputExample, { nested: { text: "seed" } });
     assert.equal(Object.isFrozen(ops.describe("echo.read")?.inputExample), true);
-    await assert.rejects(ops.invoke("echo.read", { text: 123 }), /^Error: Invalid input/);
+    await assert.rejects(ops.invoke(echoRead.name, { text: 123 }), /^Error: Invalid input/);
     assert.equal(calls, 0);
-    assert.deepEqual(await ops.invoke("echo.read", { text: "hi" }), { seen: { text: "hi" }, isPromise: false });
+    assert.deepEqual(await echoRead.call(ops, { text: "hi" }), { seen: { text: "hi" }, isPromise: false });
     assert.equal(calls, 1);
   });
   await k.stop();

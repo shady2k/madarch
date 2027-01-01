@@ -1,3 +1,5 @@
+import { echoRead, echoText, echoTextSchema as textSchema, echoWrite } from "../test-support/echo-operations.ts";
+import { z } from "zod";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -64,19 +66,11 @@ function makeHost() {
   return { host: { current, subscribe }, listeners, setPerms, revoke };
 }
 
-const textSchema: S = {
-  type: "object",
-  additionalProperties: false,
-  required: ["text"],
-  properties: { text: { type: "string" } },
-};
-const testValidator = {
-  compile: (schema: unknown) => (input: unknown) => {
-    if (typeof schema !== "object" || schema === null || !("type" in schema) || schema.type !== "object") {
-      throw new Error("Invalid schema");
-    }
-    const text = typeof input === "object" && input !== null ? (input as { text?: unknown }).text : undefined;
-    if (typeof text !== "string") throw new Error("Invalid text");
+const objectSchema = z.object({ type: z.literal("object") });
+const testValidator: NonNullable<Parameters<typeof createOperations>[0]["validator"]> = {
+  compile: (schema) => (input) => {
+    if (!objectSchema.safeParse(schema).success) throw new Error("Invalid schema");
+    if (!echoText.safeParse(input).success) throw new Error("Invalid text");
   },
   assertInput: () => {},
 };
@@ -90,7 +84,7 @@ function provPlugin(token: ServiceToken<OperationProvider>, id: string, provider
   };
 }
 function spec(name: string, handler: OperationSpec["handler"] = noop, schema: S = textSchema): OperationSpec {
-  const mode = name.endsWith(".write") ? ("write" as const) : ("read" as const);
+  const mode = name === echoWrite.name ? ("write" as const) : ("read" as const);
   return {
     name,
     description: `Run ${name}`,
@@ -193,14 +187,15 @@ void test("empty registry is ready without graph or db and exposes only client A
     assert.ok(client);
     assert.deepEqual(Object.keys(client).sort(), ["auditDenied", "describe", "describeAll", "invoke", "list"]);
     assert.throws(() => {
-      (ops as { extra?: unknown }).extra = 1;
+      Object.assign(ops, { extra: 1 });
     }, TypeError);
     assert.deepEqual(ops.list(), []);
     assert.deepEqual(ops.describeAll?.(), []);
     assert.equal(ops.describe("graph.read"), undefined);
-    await assert.rejects(ops.invoke("graph.read", {}));
-    await assert.rejects(ops.invoke("graph", {}));
-    await assert.rejects(ops.invoke("storage", {}));
+    for (const name of ["graph.read", "graph", "storage"]) {
+      const missing = defineOperation<Record<string, never>, never>(name, (raw) => z.never().parse(raw));
+      await assert.rejects(missing.call(ops, {}), /Operation not found/);
+    }
   });
   await kernel.stop();
 });
@@ -211,7 +206,7 @@ void test("arbitrary provider uses host context, validates input, and shares vis
   const p = echoPlugin(
     async (i, c) => (
       seen.push(c),
-      Promise.resolve({ text: (i as { text: string }).text, ws: c.workspaceId, opaque: c.opaque })
+      Promise.resolve({ text: echoText.parse(i).text, ws: c.workspaceId, opaque: c.opaque })
     ),
   );
   const kernel = makeKernel([p], h.host, [echoBinding]);
@@ -229,9 +224,9 @@ void test("arbitrary provider uses host context, validates input, and shares vis
       inputFields: { required: ["text"], optional: [], allowed: ["text"] },
     });
     assert.equal(Object.isFrozen(desc), true);
-    await assert.rejects(ops.invoke("echo.read", { text: 42 }));
+    await assert.rejects(ops.invoke(echoRead.name, { text: 42 }));
     assert.equal(seen.length, 0);
-    assert.deepEqual(await ops.invoke("echo.read", { text: "hi" }), {
+    assert.deepEqual(await echoRead.call(ops, { text: "hi" }), {
       text: "hi",
       ws: "ws-a",
       opaque: { tag: "ws-a" },
@@ -239,12 +234,20 @@ void test("arbitrary provider uses host context, validates input, and shares vis
     h.setPerms(["echo.read"]);
     assert.deepEqual(ops.list(), ["echo.read"]);
     assert.equal(ops.describe("echo.write"), undefined);
-    await assert.rejects(ops.invoke("echo.write", { text: "no" }));
+    await assert.rejects(echoWrite.call(ops, { text: "no" }));
   });
   await kernel.stop();
 });
 
-async function runCase(op: string, ret: unknown, target: [string, string] | null, want: unknown, reject = false) {
+type EchoResult = z.infer<ReturnType<typeof z.json>> | undefined;
+
+async function runCase(
+  op: typeof echoRead | typeof echoWrite,
+  ret: EchoResult,
+  target: [string, string] | null,
+  want: EchoResult,
+  reject = false,
+) {
   const h = makeHost();
   const entered = deferred();
   const resume = deferred();
@@ -256,7 +259,7 @@ async function runCase(op: string, ret: unknown, target: [string, string] | null
   const k = makeKernel([p], h.host, [echoBinding]);
   await k.start();
   await k.use(operations, async (ops) => {
-    const running = ops.invoke(op, { text: "a" });
+    const running = op.call(ops, { text: "a" });
     await entered.promise;
     if (target) h.revoke(target[0], target[1]);
     resume.release();
@@ -267,14 +270,14 @@ async function runCase(op: string, ret: unknown, target: [string, string] | null
 }
 
 void test("post-invoke checks access and handles explicit write outcomes", async () => {
-  await runCase("echo.read", "secret", ["ws-a", "alice"], undefined, true);
-  await runCase("echo.read", { outcome: "committed", value: "secret" }, ["ws-a", "alice"], undefined, true);
-  await runCase("echo.read", "secret", ["ws-b", "bob"], "secret");
-  await runCase("echo.write", undefined, ["ws-a", "alice"], undefined, true);
-  await runCase("echo.write", { outcome: "committed", value: "secret" }, ["ws-a", "alice"], { outcome: "committed" });
-  await runCase("echo.write", { outcome: "committed", value: "ok" }, null, { outcome: "committed", value: "ok" });
-  await runCase("echo.write", { outcome: "rolled_back", detail: "x" }, ["ws-a", "alice"], { outcome: "rolled_back" });
-  await runCase("echo.write", { outcome: "unknown", detail: "x" }, ["ws-a", "alice"], { outcome: "unknown" });
+  await runCase(echoRead, "secret", ["ws-a", "alice"], undefined, true);
+  await runCase(echoRead, { outcome: "committed", value: "secret" }, ["ws-a", "alice"], undefined, true);
+  await runCase(echoRead, "secret", ["ws-b", "bob"], "secret");
+  await runCase(echoWrite, undefined, ["ws-a", "alice"], undefined, true);
+  await runCase(echoWrite, { outcome: "committed", value: "secret" }, ["ws-a", "alice"], { outcome: "committed" });
+  await runCase(echoWrite, { outcome: "committed", value: "ok" }, null, { outcome: "committed", value: "ok" });
+  await runCase(echoWrite, { outcome: "rolled_back", detail: "x" }, ["ws-a", "alice"], { outcome: "rolled_back" });
+  await runCase(echoWrite, { outcome: "unknown", detail: "x" }, ["ws-a", "alice"], { outcome: "unknown" });
 });
 
 void test("revoke during validate callback prevents handler from starting", async () => {
@@ -291,7 +294,7 @@ void test("revoke during validate callback prevents handler from starting", asyn
   );
   await k.start();
   await k.use(operations, async (ops) => {
-    await assert.rejects(ops.invoke("echo.read", { text: "a" }));
+    await assert.rejects(echoRead.call(ops, { text: "a" }));
   });
   assert.equal(started, false);
   await k.stop();
@@ -300,7 +303,7 @@ void test("revoke during validate callback prevents handler from starting", asyn
 void test("build validation rejects duplicates, foreign prefix, owner mismatch, and bad schema", async () => {
   const h = makeHost();
   assert.throws(() => createOperations({ host: h.host, providers: [echoBinding, auxBinding] }));
-  const badSchema = { parse: (i: unknown) => i } as unknown as S;
+  const badSchema: S = { ...textSchema, parse: (input: z.infer<typeof echoText>) => echoText.parse(input) };
   const badProviders: OperationProvider[] = [
     { owner: "echo-provider", prefix: "echo", operations: [spec("echo.read"), spec("echo.read")] },
     { owner: "echo-provider", prefix: "echo", operations: [spec("graph.read")] },
@@ -320,10 +323,10 @@ void test("required provider replacement is refused and stop cancels the retaine
   await kernel.start();
   const oldRef = await kernel.use(operations, (ops) => ops);
   await assert.rejects(kernel.replace(echoPlugin(async () => Promise.resolve("v2"))), /required consumer operations/);
-  assert.equal(await oldRef.invoke("echo.read", { text: "keep" }), "v1");
+  assert.equal(await echoRead.call(oldRef, { text: "keep" }), "v1");
   assert.equal(h.listeners.size, 0);
   await kernel.stop();
   assert.throws(() => oldRef.list());
   assert.throws(() => oldRef.describe("echo.read"));
-  await assert.rejects(oldRef.invoke("echo.read", { text: "stopped" }));
+  await assert.rejects(echoRead.call(oldRef, { text: "stopped" }));
 });

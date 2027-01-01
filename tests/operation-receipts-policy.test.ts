@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { z } from "zod";
 import {
   operationReceipts,
   type OperationReceipt,
   type ReceiptSink,
 } from "../packages/contracts/operation-receipt/src/index.ts";
 import {
+  defineOperation,
   operations,
   OperationDiagnosticError,
   PublicOperationError,
@@ -29,6 +31,22 @@ import {
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
+
+type JsonValue = z.infer<ReturnType<typeof z.json>>;
+type PolicyInput = Readonly<Record<string, JsonValue>>;
+
+const policyRead = defineOperation<PolicyInput, { ok: boolean; token: string }>("pol.read", (raw) =>
+  z.object({ ok: z.boolean(), token: z.string() }).strict().parse(raw),
+);
+const policyWrite = defineOperation<PolicyInput, { outcome: "committed"; value: { ok: number } }>("pol.write", (raw) =>
+  z
+    .object({ outcome: z.literal("committed"), value: z.object({ ok: z.number() }).strict() })
+    .strict()
+    .parse(raw),
+);
+const policyFail = { name: "pol.fail" };
+const policyMissing = defineOperation<PolicyInput, never>("pol.missing", (raw) => z.never().parse(raw));
+const renderError = defineOperation<PolicyInput, never>("err.render", (raw) => z.never().parse(raw));
 
 const testValidator = { compile: () => () => {}, assertInput: () => {} };
 
@@ -70,7 +88,7 @@ const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugi
       prefix: "pol",
       operations: [
         {
-          name: "pol.read",
+          name: policyRead.name,
           description: "read",
           locales: { en: { title: "Policy read" }, ru: { title: "Чтение политики" } },
           permission: "pol.read",
@@ -80,7 +98,7 @@ const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugi
           handler: readWithResponse,
         },
         {
-          name: "pol.write",
+          name: policyWrite.name,
           description: "write",
           locales: { en: { title: "Policy write" }, ru: { title: "Запись политики" } },
           permission: "pol.write",
@@ -90,7 +108,7 @@ const makeOpsPlugin = (onWrite: () => void, abortAfter?: AbortController): Plugi
           handler: () => (onWrite(), abortAfter?.abort(), Promise.resolve({ outcome: "committed", value: { ok: 1 } })),
         },
         {
-          name: "pol.fail",
+          name: policyFail.name,
           description: "fail",
           locales: { en: { title: "Policy fail" }, ru: { title: "Ошибка политики" } },
           permission: "pol.write",
@@ -115,9 +133,15 @@ const makeKernel = (
       operations: { read: [tok, ...sinkGrant], provide: [operations, scopedOperations] },
     },
   });
-const scInvoke = (k: ReturnType<typeof makeKernel>, auth: RuleAuthority, op: string, inp: unknown, sig?: AbortSignal) =>
+const scInvoke = (
+  k: ReturnType<typeof makeKernel>,
+  auth: RuleAuthority,
+  op: { readonly name: string },
+  inp: PolicyInput,
+  sig?: AbortSignal,
+) =>
   k.use(scopedOperations, (sc) =>
-    sc.invoke(auth, ["pol.read", "pol.write"], op, inp, sig ?? new AbortController().signal, () => undefined),
+    sc.invoke(auth, ["pol.read", "pol.write"], op.name, inp, sig ?? new AbortController().signal, () => undefined),
   );
 
 void test("createOperations rejects mutually exclusive receiptSinkToken and onReceipt and missing required sink", async () => {
@@ -166,16 +190,16 @@ void test("without sink, plain ops and scoped reads work while scoped writes fai
   );
   await k.start();
   try {
-    assert.deepEqual(await k.use(operations, (o) => o.invoke("pol.write", {})), {
+    assert.deepEqual(await k.use(operations, (o) => policyWrite.call(o, {})), {
       outcome: "committed",
       value: { ok: 1 },
     });
-    assert.deepEqual(await scInvoke(k, makeAuth("r-read"), "pol.read", {}), {
+    assert.deepEqual(await scInvoke(k, makeAuth("r-read"), policyRead, {}), {
       ok: true,
       token: "private-response-token",
     });
     assert.equal(writes, 1);
-    await assert.rejects(() => scInvoke(k, makeAuth("r-write"), "pol.write", {}), /Receipt sink required/);
+    await assert.rejects(() => scInvoke(k, makeAuth("r-write"), policyWrite, {}), /Receipt sink required/);
     assert.equal(writes, 1);
   } finally {
     await k.stop();
@@ -184,7 +208,9 @@ void test("without sink, plain ops and scoped reads work while scoped writes fai
 
 void test("audit failure and post-commit abort preserve committed outcome, never retry, and never log receipt contents", async () => {
   let [writes, seenSigAborted] = [0, true];
-  const [ac, logs] = [new AbortController(), [] as { message: string; fields: Readonly<Record<string, unknown>> }[]];
+  const ac = new AbortController();
+  type LogEntry = Parameters<Parameters<ReturnType<typeof makeKernel>["observability"]["logs"]["subscribe"]>[0]>[0];
+  const logs: LogEntry[] = [];
   const host = makeHost();
   const failingSink: ReceiptSink = {
     append(_r, sig) {
@@ -205,7 +231,7 @@ void test("audit failure and post-commit abort preserve committed outcome, never
   k.observability.logs.subscribe((e) => void logs.push(e));
   await k.start();
   try {
-    const res = await scInvoke(k, makeAuth("r-abort-ok"), "pol.write", { secret: "top-secret-val" }, ac.signal);
+    const res = await scInvoke(k, makeAuth("r-abort-ok"), policyWrite, { secret: "top-secret-val" }, ac.signal);
     assert.deepEqual(res, { outcome: "committed" });
     assert.deepEqual([writes, seenSigAborted], [1, false]);
     const entry = logs.find((l) => l.message === "operation.receipt append failed");
@@ -236,7 +262,7 @@ void test("failed handler emits rolled_back receipt without data from opaque par
   await k.start();
   try {
     await assert.rejects(() =>
-      scInvoke(k, makeAuth("r-fail"), "pol.fail", { password: "pw1", token: "tok1", maxTokens: 50 }),
+      scInvoke(k, makeAuth("r-fail"), policyFail, { password: "pw1", token: "tok1", maxTokens: 50 }),
     );
     assert.deepEqual([seen.length, seen[0]?.outcome], [1, "rolled_back"]);
     const raw = JSON.stringify(seen[0]);
@@ -357,10 +383,10 @@ void test("receipts retain only safe response summaries and distinguish client c
   await k.start();
   try {
     await k.use(operations, async (o) => {
-      await assert.rejects(() => o.invoke("pol.read", {}, AbortSignal.abort()), /Aborted/);
-      await assert.rejects(() => o.invoke("pol.read", { invalid: true }), PublicOperationError);
-      await assert.rejects(() => o.invoke("pol.missing", {}), /Operation not found/);
-      await o.invoke("pol.read", {});
+      await assert.rejects(() => policyRead.call(o, {}, AbortSignal.abort()), /Aborted/);
+      await assert.rejects(() => policyRead.call(o, { invalid: true }), PublicOperationError);
+      await assert.rejects(() => policyMissing.call(o, {}), /Operation not found/);
+      await policyRead.call(o, {});
     });
     assert.deepEqual(
       seen.map(({ outcome, response }) => [outcome, response]),
@@ -423,7 +449,7 @@ void test("receipt response preserves non-secret fields, formatted JSON strings,
   const formattedJson = '{\n  "title": "Alpha",\n  "tokenType": "Bearer",\n  "secretCount": 0\n}';
   const formattedWithSecret = '{\n  "title": "Alpha",\n  "token": "secret-tok"\n}';
   const shared = { status: "ok", tokenType: "jwt" };
-  const cyclic: Record<string, unknown> = { name: "root" };
+  const cyclic: { name: string; self?: object } = { name: "root" };
   cyclic.self = cyclic;
 
   const res = redactResponseValue(
@@ -504,7 +530,7 @@ function makeRenderErrorKernel(seen: OperationReceipt[]) {
       }),
     );
   const op = {
-    name: "err.render",
+    name: renderError.name,
     description: "render",
     locales: { en: { title: "Render error test" }, ru: { title: "Тест ошибки рендера" } },
     permission: "pol.read",
@@ -536,7 +562,7 @@ void test("internal handler failures keep sanitized message and safe code in ope
   const k = makeRenderErrorKernel(seen);
   await k.start();
   try {
-    await assert.rejects(() => k.use(operations, (o) => o.invoke("err.render", {})), /Operation failed/);
+    await assert.rejects(() => k.use(operations, (o) => renderError.call(o, {})), /Operation failed/);
     const [receipt] = seen;
     assert.ok(receipt);
     assert.equal(receipt.outcome, "failed");
@@ -722,7 +748,7 @@ const SECRET_CORPUS: readonly { label: string; input: string; forbidden: readonl
 type FailureCase = {
   label: string;
   mode: "read" | "write";
-  thrown: unknown;
+  thrown: Error | string;
   expectedCode?: string | undefined;
   expectedOutcome: string;
 };
@@ -809,8 +835,9 @@ const FAILURE_CASES: readonly (FailureCase & { readonly trusted?: boolean })[] =
 function makeFailureKernel(c: FailureCase, seen: OperationReceipt[]) {
   const host = makeHost();
   const tok: ServiceToken<OperationProvider> = { name: `pol.cls.${c.label}`, version: "1.0.0" };
+  const failure = defineOperation<PolicyInput, never>(`cls.${c.label}`, (raw) => z.never().parse(raw));
   const op = {
-    name: `cls.${c.label}`,
+    name: failure.name,
     description: c.label,
     locales: { en: { title: `Classify ${c.label}` }, ru: { title: `Классификация ${c.label}` } },
     permission: "pol.read",
@@ -819,6 +846,7 @@ function makeFailureKernel(c: FailureCase, seen: OperationReceipt[]) {
     optionalInput: true as const,
     handler: async () => {
       await Promise.resolve();
+      // eslint-disable-next-line @typescript-eslint/only-throw-error -- Cover providers that throw strings.
       throw c.thrown;
     },
   };
@@ -826,7 +854,7 @@ function makeFailureKernel(c: FailureCase, seen: OperationReceipt[]) {
     manifest: { version: "0.1.0", id: `pol-cls-${c.label}`, requires: [], provides: [tok] },
     setup: (ctx) => void ctx.provide(tok, { owner: "pol", prefix: "cls", operations: [op] }),
   };
-  return createKernel({
+  const kernel = createKernel({
     plugins: [
       plugin,
       createOperations({
@@ -841,6 +869,7 @@ function makeFailureKernel(c: FailureCase, seen: OperationReceipt[]) {
       operations: { read: [tok], provide: [operations] },
     },
   });
+  return { kernel, failure };
 }
 
 void test("safeErrorCode accepts only allowlisted operation and diagnostic codes", () => {
@@ -855,7 +884,7 @@ void test("safeErrorCode accepts only allowlisted operation and diagnostic codes
     "preview_source_rejected",
   ];
   for (const code of valid) assert.equal(safeErrorCode({ code }), code);
-  const invalid: unknown[] = [
+  const invalid = [
     null,
     undefined,
     "render_failed",
@@ -899,10 +928,10 @@ void test("sanitizeErrorMessage redacts entire secret and secret-path corpus", (
 void test("internal failure class preserves sanitized receipt message and safe code across throw shapes", async () => {
   for (const c of FAILURE_CASES) {
     const seen: OperationReceipt[] = [];
-    const k = makeFailureKernel(c, seen);
+    const { kernel: k, failure } = makeFailureKernel(c, seen);
     await k.start();
     try {
-      await assert.rejects(() => k.use(operations, (o) => o.invoke(`cls.${c.label}`, {})), /Operation failed/);
+      await assert.rejects(() => k.use(operations, (o) => failure.call(o, {})), /Operation failed/);
       const [receipt] = seen;
       assert.ok(receipt, `case ${c.label}: missing receipt`);
       assert.equal(receipt.outcome, c.expectedOutcome, `case ${c.label}: wrong outcome`);
