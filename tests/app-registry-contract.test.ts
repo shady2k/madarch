@@ -147,23 +147,22 @@ async function runNegativePolicyChecks(api: Operations): Promise<void> {
 async function runEnsureDefaultsCheck(api: Operations, setMode: (next: HostMode) => void): Promise<void> {
   setMode("system");
   assert.ok(api.describe("data-query.ensure-defaults"), "data-query.ensure-defaults must be registered");
-  const before = eventsListSchema.parse(await api.invoke("events.list", { limit: 200 }));
+  const before = eventsListSchema.parse(await api.invoke("events.list", { category: "changes", limit: 200 }));
   assert.equal(before.items.length, 0, "fresh graph changes feed must start empty");
   const first = (await api.invoke("data-query.ensure-defaults", {})) as { queries: readonly { created: boolean }[] };
-  assert.ok(first.queries.length > 0, "expected default queries to be initialized");
-  const afterFirst = eventsListSchema.parse(await api.invoke("events.list", { limit: 200 }));
-  const systemReceipts = afterFirst.items.filter(
-    (item) =>
-      item["topic"] === "operation.receipt" && (item["audit"] as { via?: string } | undefined)?.via === "system",
+  assert.ok(
+    first.queries.some((q) => q.created),
+    "first ensure-defaults must create default queries",
   );
-  assert.equal(systemReceipts.length, 0, "system operation receipts must stay out of changes feed");
+  const afterFirst = eventsListSchema.parse(await api.invoke("events.list", { category: "changes", limit: 200 }));
+  assert.equal(afterFirst.items.length, 0, "first ensure-defaults must keep changes feed empty");
   const second = (await api.invoke("data-query.ensure-defaults", {})) as { queries: readonly { created: boolean }[] };
   assert.ok(
     second.queries.every((q) => !q.created),
     "second ensure-defaults must be idempotent",
   );
-  const afterSecond = eventsListSchema.parse(await api.invoke("events.list", { limit: 200 }));
-  assert.equal(afterSecond.items.length, afterFirst.items.length, "second ensure-defaults must emit no new events");
+  const afterSecond = eventsListSchema.parse(await api.invoke("events.list", { category: "changes", limit: 200 }));
+  assert.equal(afterSecond.items.length, 0, "second ensure-defaults must keep changes feed empty");
 }
 
 void test(

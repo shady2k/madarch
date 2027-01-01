@@ -9,7 +9,11 @@ import { UI_HOST_PROTOCOL } from "../../plugins/interface/web/src/live-reload-sc
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer, type CdpPage } from "../ui-browser-cdp.test.ts";
-import { startInProcessRunServer, type InProcessRunServer } from "./automation-run-details-lifecycle-server.ts";
+import {
+  assertEnsureDefaultsClean,
+  startInProcessRunServer,
+  type InProcessRunServer,
+} from "./automation-run-details-lifecycle-server.ts";
 import { NO_ABORT, PG_URL, withStorage } from "./pg-helpers.ts";
 
 type SseEntry = { readonly event: string; readonly topic?: string; readonly payload?: GraphValue };
@@ -393,6 +397,7 @@ void test(
         template: "product-management",
       });
       await browserWorkspaceCalls(server)(automation.ensureDefaults, {});
+      await assertEnsureDefaultsClean(server);
       sseTask = startSseTap(server.url, sseAbort.signal, sseEvents).catch(() => undefined);
       page = await launchCdpPage();
       await signInRussian(page, server.url);
@@ -422,6 +427,7 @@ void test(
         template: "product-management",
       });
       await browserWorkspaceCalls(server)(automation.ensureDefaults, {});
+      await assertEnsureDefaultsClean(server);
       sseTask = startSseTap(server.url, sseAbort.signal, sseEvents).catch(() => undefined);
       page = await launchCdpPage();
       await signInRussian(page, server.url);
