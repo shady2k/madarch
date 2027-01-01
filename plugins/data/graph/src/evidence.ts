@@ -74,11 +74,19 @@ const kind = kindOf;
 const live = isLive;
 const isStatement = isStmt;
 
-function referenceItems(value: unknown): readonly unknown[] | undefined {
+// Undefined means absent; null means the item supplied an invalid targetRef.
+type TargetRef = string | null | undefined;
+
+function referenceItems(value: unknown): readonly TargetRef[] | undefined {
   if (value == null) return [];
   try {
     const data: unknown = typeof value === "string" ? JSON.parse(value) : value;
-    return Array.isArray(data) ? data : undefined;
+    if (!Array.isArray(data)) return undefined;
+    return Array.from(data, (item): TargetRef => {
+      const ref = object(item)["targetRef"];
+      if (ref === undefined) return undefined;
+      return typeof ref === "string" && ref.trim() ? ref : null;
+    });
   } catch {
     return undefined;
   }
@@ -116,7 +124,7 @@ async function itemTargetGap(
   id: string,
   field: string,
   index: number,
-  ref: unknown,
+  ref: TargetRef,
   rules: Rules,
 ): Promise<WriteGap | undefined> {
   const path = `${field}[${String(index)}].targetRef`;
@@ -125,15 +133,14 @@ async function itemTargetGap(
     return rules.requiredReferenceFields?.includes(field)
       ? invalidReference(id, path, `Provide targetRef. ${allowedTargetFix(allowed)}`)
       : undefined;
-  if (typeof ref !== "string" || !ref.trim())
-    return invalidReference(id, path, `Provide a nonblank targetRef. ${allowedTargetFix(allowed)}`);
+  if (ref === null) return invalidReference(id, path, `Provide a nonblank targetRef. ${allowedTargetFix(allowed)}`);
   return targetTypeGap(id, field, path, await node(state, ref), rules);
 }
 
-async function fieldGaps(state: ProofState, id: string, field: string, items: readonly unknown[], rules: Rules) {
+async function fieldGaps(state: ProofState, id: string, field: string, items: readonly TargetRef[], rules: Rules) {
   const gaps: WriteGap[] = [];
   for (const [index, item] of items.entries()) {
-    const gap = await itemTargetGap(state, id, field, index, object(item)["targetRef"], rules);
+    const gap = await itemTargetGap(state, id, field, index, item, rules);
     if (gap) gaps.push(gap);
   }
   return gaps;
