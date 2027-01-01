@@ -1,5 +1,5 @@
 import { graph } from "@madarch/contract-graph";
-import { fillWorkflow } from "./profiles.ts";
+import { fillWorkflow } from "@madarch/contract-automation";
 import { views } from "./views.ts";
 import { entitySectionLabel, hasEntitySection, t } from "./messages.ts";
 import manifest from "../package.json";

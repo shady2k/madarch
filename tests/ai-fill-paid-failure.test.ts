@@ -1,3 +1,6 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { fixtureFillRun as fill } from "../test-support/fill-test-operations.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aiStore, type AiStore, type AiUsageSample } from "../packages/contracts/ai/src/index.ts";
@@ -6,7 +9,6 @@ import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { makeKWithHost, makeMdFixture } from "./fill-agent-fixture.ts";
 import { wrapScopedOps } from "./fill-agent-harness.ts";
 
-type Report = { value: { nodesWritten: number; status: string; problems: unknown[] } };
 const marker = "sensitive-driver-detail-4866";
 const rejectSettlement = (plugin: Plugin): Plugin => ({
   ...plugin,
@@ -35,11 +37,12 @@ function firstProposal(input: string, id: string) {
     ],
   });
 }
-async function documentId(ops: Operations, source: object) {
-  await ops.invoke("fill.run", { source });
-  const { items } = (await ops.invoke("graph.search", { type: "document" })) as { items: { id: string }[] };
-  assert.ok(items[0]);
-  return items[0].id;
+async function documentId(ops: Operations, source: GraphRow) {
+  await fill.dispatch.call(ops, { source });
+  const { items } = await graphOperation.search.call(ops, { type: "document" });
+  const id = items[0]?.id;
+  assert.ok(typeof id === "string" && id);
+  return id;
 }
 const paidMock =
   (mode: "unknown" | "overspend" | "settle" | "driver", getDoc: () => string) =>
@@ -96,16 +99,16 @@ for (const mode of ["unknown", "overspend", "settle", "driver"] as const) {
         const ops = wrapScopedOps(kernel, host, base);
         const source = { kind: "git-repo", path: fx.dir };
         doc = await documentId(ops, source);
-        const rep = (await ops.invoke("fill.run", {
+        const rep = await fill.diagnostics.call(ops, {
           source,
           producers: ["agent"],
           budget: { maxTokens: 40 },
-        })) as Report;
+        });
         const soft = mode === "overspend";
         assert.deepEqual([rep.value.nodesWritten, rep.value.status], soft ? [1, "partial"] : [0, "failed"]);
         if (soft) assert.match(JSON.stringify(rep.value.problems), /token budget/i);
-        assert.doesNotMatch(JSON.stringify([rep, await ops.invoke("fill.status", {})]), new RegExp(marker));
-        assert.equal(((await ops.invoke("service.list", {})) as { items: unknown[] }).items.length, soft ? 1 : 0);
+        assert.doesNotMatch(JSON.stringify([rep, await fill.status.call(ops, {})]), new RegExp(marker));
+        assert.equal((await fill.services.call(ops, {})).items.length, soft ? 1 : 0);
       });
     } finally {
       await kernel.stop();

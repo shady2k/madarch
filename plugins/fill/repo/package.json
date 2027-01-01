@@ -11,6 +11,16 @@
     "@madarch/contract-source": "workspace:*"
   },
   "madarch": {
-    "id": "repo"
+    "id": "repo",
+    "locales": {
+      "ru": {
+        "title": "Импорт репозитория",
+        "description": "Модуль заполнения «Импорт репозитория»."
+      },
+      "en": {
+        "title": "Repo",
+        "description": "Import plugin for repo."
+      }
+    }
   }
 }

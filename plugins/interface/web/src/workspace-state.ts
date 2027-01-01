@@ -104,7 +104,7 @@ export function useTabStates(scope: number, enabled: boolean, activeKey: string 
   return { tabState, tabStates, setTabState, setTabStateFor, clearTabState };
 }
 
-export function useWorkspaceExtra<T extends Readonly<Record<string, unknown>>>(fields: T): T {
+export function useWorkspaceExtra<T extends object>(fields: T): T {
   const vals = Object.values(fields);
   return useMemo(() => fields, vals);
 }

@@ -1,0 +1,52 @@
+{
+  "name": "@madarch/plugin-tracker",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-automation": "workspace:*",
+    "@madarch/contract-graph": "workspace:*",
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/plugin-api": "workspace:*",
+    "@madarch/contract-i18n": "workspace:*"
+  },
+  "madarch": {
+    "id": "tracker",
+    "title": "Tracker",
+    "description": "Products, milestones, tasks, defects, and team members in one tracker.",
+    "locales": {
+      "en": {
+        "title": "Tracker",
+        "description": "Products, milestones, tasks, defects, and team members in one tracker."
+      },
+      "ru": {
+        "title": "Трекер",
+        "description": "Продукты, вехи, задачи, дефекты и участники в одном трекере."
+      }
+    },
+    "requires": [
+      {
+        "name": "graph",
+        "version": "1.0.0"
+      }
+    ],
+    "plugins": [
+      "graph",
+      "source.git",
+      "source.worktree",
+      "statement",
+      "quote",
+      "block",
+      "data-collection",
+      "data-query",
+      "saved-view",
+      "product",
+      "milestone",
+      "task",
+      "defect",
+      "person"
+    ]
+  }
+}

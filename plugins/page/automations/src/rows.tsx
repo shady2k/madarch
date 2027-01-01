@@ -1,12 +1,22 @@
 import { localization } from "@madarch/contract-i18n";
-import { record, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import {
+  jsonObject,
+  type JsonObject,
+  type JsonValue,
+  type UiButtonProps,
+  type UiCollectionMessageProps,
+  type UiComponentContext,
+} from "@madarch/contract-ui";
 import { operationTitle } from "./description.ts";
 import { formatTime, parseSimple } from "./schedule-cron.ts";
 import { t, tKey } from "./messages.ts";
 
-export type Row = Record<string, unknown>;
+type Json = JsonValue | undefined;
+
+export type EventOption = { readonly value: string; readonly label: string };
+export type Row = JsonObject;
 export type Bindings = NonNullable<NonNullable<UiComponentContext["props"]>["automations"]>;
-const text = (v: unknown) => (typeof v === "string" ? v : "");
+const text = (v: Json) => (typeof v === "string" ? v : "");
 export const fText = (row: Row | undefined, k: string | undefined) => (row && k ? text(row[k]) : "");
 export const available = (ctx: UiComponentContext, op?: string): op is string =>
   Boolean(op && ctx.operations.some(({ name }) => name === op));
@@ -38,18 +48,21 @@ function scheduleLabel(cron: string, zone: string) {
     simple?.days.length === 7 ? t("trigger-daily", { time: formatTime(simple.hour, simple.minute) }) : t("schedule");
   return [label, zone].filter(Boolean).join(" · ");
 }
-export function ruleTrigger(row: Row, b: Bindings): string {
-  const trigger = b.ruleFields ? record(row[b.ruleFields.trigger]) : undefined;
+export function ruleTrigger(row: Row, b: Bindings, events: readonly EventOption[]): string {
+  const trigger = b.ruleFields ? jsonObject(row[b.ruleFields.trigger]) : undefined;
   const cron = fText(trigger, b.triggerFields?.cron);
   const zone = fText(trigger, b.triggerFields?.timeZone);
   if (cron) return scheduleLabel(cron, zone);
-  return fText(trigger, b.triggerFields?.topic) ? t("trigger-event") : t("row-manual");
+  const topic = fText(trigger, b.triggerFields?.topic);
+  if (!topic) return t("row-manual");
+  const { label } = events.find((event) => event.value === topic) ?? { label: t("trigger-event") };
+  return label;
 }
 export const ruleAction = (row: Row, b: Bindings, ctx: UiComponentContext) =>
   operationTitle(ctx, fText(row, b.ruleFields?.operation));
-export function ruleSearch(row: Row, b: Bindings, ctx: UiComponentContext): string {
-  const trigger = b.ruleFields ? record(row[b.ruleFields.trigger]) : undefined;
-  return [ruleTrigger(row, b), ruleAction(row, b, ctx), fText(trigger, b.triggerFields?.topic)].join(" ");
+export function ruleSearch(row: Row, b: Bindings, ctx: UiComponentContext, events: readonly EventOption[]): string {
+  const trigger = b.ruleFields ? jsonObject(row[b.ruleFields.trigger]) : undefined;
+  return [ruleTrigger(row, b, events), ruleAction(row, b, ctx), fText(trigger, b.triggerFields?.topic)].join(" ");
 }
 type EmptyProps = {
   readonly context: UiComponentContext;
@@ -59,23 +72,31 @@ type EmptyProps = {
 };
 export function EmptyState(p: EmptyProps) {
   const Button = p.context.component<UiButtonProps>("ui.button");
+  const Message = p.context.component<UiCollectionMessageProps>("ui.collection-message");
   const title = p.filtered ? t("empty") : p.tab === "rules" ? t("rules-empty-title") : t("runs-empty-title");
   return (
-    <div role="status" className="flex flex-col items-start gap-1.5 py-8">
-      <p className="m-0 text-body font-medium text-ink">{title}</p>
-      {p.filtered ? (
-        <Button variant="outline" size="sm" onClick={p.reset}>
-          {t("reset-filters")}
-        </Button>
-      ) : (
-        <p className="m-0 text-small text-secondary">{p.tab === "rules" ? t("rules-empty") : t("runs-empty")}</p>
-      )}
-    </div>
+    <Message
+      kind={p.filtered ? "filter" : "empty"}
+      title={title}
+      className="py-8"
+      {...(p.filtered
+        ? {
+            action: (
+              <Button variant="outline" size="sm" onClick={p.reset}>
+                {t("reset-filters")}
+              </Button>
+            ),
+          }
+        : { description: p.tab === "rules" ? t("rules-empty") : t("runs-empty") })}
+    />
   );
 }
 export function workflowTitle(row: Row, b: Bindings) {
-  const locales = record(row.titles);
-  return fText(locales, localization()?.language().split("-")[0]) || fText(row, b.ruleFields?.name);
+  const locales = jsonObject(row.titles);
+  const language = localization()?.language().split("-")[0];
+  const preset = b.defaultWorkflow;
+  const presetTitle = preset && fText(row, b.ruleFields?.id) === preset.id ? fText(preset.titles, language) : "";
+  return fText(locales, language) || presetTitle || fText(row, b.ruleFields?.name);
 }
 
 export const statusVariant = (b: Bindings, raw: string) => b.runStatus?.variants?.[raw] ?? "neutral";

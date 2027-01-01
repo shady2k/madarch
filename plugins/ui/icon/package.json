@@ -12,6 +12,22 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-icon"
+    "id": "ui-icon",
+    "provides": [
+      {
+        "name": "ui.icon",
+        "version": "1.0.0"
+      }
+    ],
+    "locales": {
+      "ru": {
+        "title": "Значок",
+        "description": "Компонент интерфейса «Значок»."
+      },
+      "en": {
+        "title": "Icon",
+        "description": "Interface component for icon."
+      }
+    }
   }
 }

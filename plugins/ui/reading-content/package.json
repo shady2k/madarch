@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "reading-content"
+    "id": "reading-content",
+    "locales": {
+      "ru": {
+        "title": "Содержимое для чтения",
+        "description": "Компонент интерфейса «Содержимое для чтения»."
+      },
+      "en": {
+        "title": "Reading content",
+        "description": "Interface component for reading content."
+      }
+    }
   }
 }

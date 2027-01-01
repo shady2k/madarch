@@ -1,0 +1,18 @@
+{
+  "title": "Quote",
+  "menu": "Quotes",
+  "field-text": "Original text",
+  "field-author": "Attributed author",
+  "field-context": "Date and context",
+  "field-captureVia": "Recorded via",
+  "field-reportedBy": "Reporting agent",
+  "description": "Verbatim human words as reported by an agent",
+  "space": "Entities",
+  "rel-grounded-in:forward": "Grounded in",
+  "rel-grounded-in:inverse": "Grounds",
+  "field-text-purpose": "Exact words as reported, without edits.",
+  "field-author-purpose": "Person credited with the words by the reporter.",
+  "field-context-purpose": "Date and circumstances reported for the quote.",
+  "field-captureVia-purpose": "Interface recorded by the server audit.",
+  "field-reportedBy-purpose": "Agent identity recorded by the server audit."
+}

@@ -18,6 +18,4 @@ export interface UiDependencyNode {
 
 export interface UiDependencyViewProps {
   readonly nodes: readonly UiDependencyNode[];
-  /** Diagram on desktop and list on mobile until the user switches views. */
-  readonly defaultView: "responsive";
 }

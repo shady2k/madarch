@@ -2,6 +2,8 @@ import type { Logger, ServiceToken } from "@madarch/plugin-api";
 import type { OperationReceipt, ReceiptSink } from "@madarch/contract-operation-receipt";
 import { awaitWithSignal, buildReceipt, clientOperation } from "@madarch/operation-scope";
 import * as A from "./access.ts";
+import type { RuleAuthority } from "@madarch/contract-operations";
+
 type Avail = ((ws: string) => (o: string, name: string) => boolean) | undefined;
 type Entry = A.GenerationState["table"] extends Map<string, infer V> ? V : never;
 export const resolveSink = (
@@ -18,7 +20,7 @@ export const resolveSink = (
 export async function recordReceipt(
   sink: ReceiptSink,
   receipt: Omit<OperationReceipt, "resultDigest" | "occurredAt">,
-  result: unknown,
+  result: Parameters<typeof buildReceipt>[1],
   log: Logger,
 ): Promise<void> {
   const { operation, outcome } = receipt;
@@ -63,7 +65,7 @@ export function discover(h: A.Host, v: Avail, st: A.GenerationState, ns: Iterabl
   });
 }
 export function requireReceipt(
-  ic: { scope?: unknown; state: { receiptSink?: ReceiptSink | undefined } },
+  ic: { scope?: { binding: RuleAuthority }; state: { receiptSink?: ReceiptSink | undefined } },
   mode: string,
 ) {
   if (ic.scope && mode === "write" && !ic.state.receiptSink) throw new Error("Receipt sink required for scoped write");

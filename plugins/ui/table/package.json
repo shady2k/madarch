@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-table"
+    "id": "ui-table",
+    "locales": {
+      "ru": {
+        "title": "Таблица",
+        "description": "Компонент интерфейса «Таблица»."
+      },
+      "en": {
+        "title": "Table",
+        "description": "Interface component for table."
+      }
+    }
   }
 }
