@@ -19,10 +19,10 @@ Arguments and result schemas outside discovery are defined by the stages impleme
 ## Discovery
 
 - No selector: return the enabled, authorized type catalog independently of entity counts. A type with zero instances is still present; a caller with no visible types gets an empty catalog.
-- `--query` / MCP `query`: filter that same catalog by type identifier or display name. Filtering must not expose types excluded from the catalog.
-- Exact type / MCP `type`: return the registered schema, creation `prerequisites`, and allowed relations with their directions relative to the selected type. Denied types must not disclose their schema, prerequisites, relations, or examples. Related type identifiers must not bypass discovery permissions.
+- `--query` / MCP `query`: match the type identifier, ID prefix, or display name and return compact matches plus `next`. With one match `next` is the exact CLI command; otherwise replace `<type>` with a match.
+- Exact type / MCP `type`: return create fields with required and generated-on-create flags, creation `prerequisites`, and declared relations with their direction and permitted `targetTypes`. CLI renders these as sections unless `--json` is passed. Denied types disclose none of this metadata. The web and internal consumers retain their presentation and planning metadata.
 - Creation prerequisites form a directed acyclic graph: each dependency declares `targetTypes`, `minCount`, and `requiredWhen`, distinguishing unconditional dependencies from conditions on the proposed input. This is metadata for planning creation, not a substitute for validation during writes.
-- The exact-type response includes copy/paste discovery examples generated from the registered identifier for both transports. Contract tests should execute both examples against the same fixture and verify the same exact-type response, in addition to checking empty, allowed, and denied catalogs.
+- For a requirement, when the current grant can perform the full write, exact discovery includes a copy/paste `madarch write --stdin --json` example and its `writeExample` JSON payload for `madarch_write`. Omit a generated identifier to allocate the next code. Use a new `key` when adapting the example to a different change.
 - An outdated token grant caused by enabling a plugin is distinct from an ordinary denial. Return a stable machine-readable reconnect hint for a stale grant without disclosing the newly enabled type's metadata. Reconnecting must issue grants under the current policy, not widen privileges as a side effect of discovery.
 
 ## Fragment precondition

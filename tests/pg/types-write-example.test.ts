@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { GroundedWriteInput } from "../../packages/contracts/graph/src/operations.ts";
 import { withMcpProcess } from "../mcp.test.ts";
 import { bin, withApp } from "./app-server.ts";
 import { NO_ABORT, withStorage } from "./pg-helpers.ts";
@@ -7,11 +8,12 @@ import { NO_ABORT, withStorage } from "./pg-helpers.ts";
 type App = Parameters<Parameters<typeof withApp>[0]>[0];
 type Adapter = "cli" | "mcp";
 type Receipt = { outcome: string; written: boolean; replayed?: boolean; results?: unknown[] };
-type Write = { type: string; input: Record<string, unknown>; binding?: object };
-type Example = { key: string; writes: Write[] };
+type Example = GroundedWriteInput;
 type Details = {
   relations: { relation: string; direction: string; targetTypes?: string[] }[];
+  fields: { name: string; required: boolean; generatedOnCreate?: boolean }[];
   writeExample?: Example;
+  examples?: { cli: string };
 };
 
 async function ownerPost(origin: string) {
@@ -73,8 +75,12 @@ async function pair(
 
 type Call = (command: string, input: Record<string, unknown>, flags: string[]) => Promise<unknown>;
 function cli(app: App): Call {
-  return async (command, _input, flags) => {
-    const process = Bun.spawn([...bin, command, ...flags, "--json"], { env: app.env, stdout: "pipe" });
+  return async (command, input, flags) => {
+    const process = Bun.spawn([...bin, command, ...flags, "--json"], {
+      env: app.env,
+      stdout: "pipe",
+      ...(flags.includes("--stdin") && { stdin: new Blob([JSON.stringify(input)]) }),
+    });
     const output = await new Response(process.stdout).text();
     assert.equal(await process.exited, 0, output);
     const value: unknown = JSON.parse(output);
@@ -95,24 +101,36 @@ function mcp(app: App, use: (call: Call) => Promise<void>) {
 }
 
 async function discover(call: Call) {
-  const list = (await call("types", { query: "FR" }, ["--query", "FR"])) as { types: { type: string }[] };
+  const list = (await call("types", { query: "FR" }, ["--query", "FR"])) as {
+    types: { type: string; title: string; entityKind: string }[];
+    next: string;
+  };
   const match = list.types.find(({ type }) => type === "requirement");
   assert.ok(match, "FR must find the requirement type");
-  return (await call("types", { type: match.type }, [match.type])) as Details;
+  assert.equal(list.next, "madarch types requirement --json");
+  assert.deepEqual(Object.keys(match).sort(), ["entityKind", "title", "type"]);
+  const raw = await call("types", { type: match.type }, [match.type]);
+  assert.doesNotMatch(JSON.stringify(raw), /"(?:schema|locales|schemaOperation|detail|requestId|evidence)":/);
+  assert.ok(Buffer.byteLength(JSON.stringify(raw)) < 3_000);
+  return raw as Details;
 }
 
-const write = (call: Call, example: Example) =>
-  call("write", example, ["--key", example.key, "--writes", JSON.stringify(example.writes)]) as Promise<Receipt>;
+const write = (call: Call, example: Example) => call("write", example, ["--stdin"]) as Promise<Receipt>;
 
 async function assertEvidencePath(call: Call, example: Example) {
-  const card = example.writes.find(({ type, input }) => type === "requirement" && input["identifier"]);
-  const quote = example.writes.find(({ type }) => type === "quote")?.input["text"];
-  assert.ok(card);
-  assert.ok(typeof quote === "string");
+  const card = example.create;
+  assert.equal(card.grounding.kind, "quote");
+  const quote = card.grounding.text;
   const found = (await call("search", { type: card.type }, ["--type", card.type])) as { items: { id: string }[] };
   assert.equal(found.items.length, 1, JSON.stringify(found));
   const requirement = found.items[0];
   assert.ok(requirement);
+  const cardDetails = (await call("show", { id: requirement.id, include: ["fields"] }, [
+    requirement.id,
+    "--include",
+    "fields",
+  ])) as { fields?: { identifier?: string } };
+  assert.equal(cardDetails.fields?.identifier, "FR-001");
   const neighbors = async (id: string, relation: string) => {
     const result = (await call("neighbors", { id, direction: "out", relationTypes: [relation] }, [
       id,
@@ -134,8 +152,25 @@ async function assertEvidencePath(call: Call, example: Example) {
   assert.equal(shown.text, quote);
 }
 
-async function verify(call: Call) {
-  const { relations, writeExample } = await discover(call);
+async function verify(call: Call, app?: App) {
+  const { fields, relations, writeExample, examples } = await discover(call);
+  assert.deepEqual(
+    fields.find(({ name }) => name === "identifier"),
+    {
+      name: "identifier",
+      type: "text",
+      required: false,
+      generatedOnCreate: true,
+    },
+  );
+  assert.deepEqual(
+    fields.find(({ name }) => name === "statement"),
+    {
+      name: "statement",
+      type: "text",
+      required: true,
+    },
+  );
   assert.ok(writeExample, "exact types must return an executable writeExample");
   assert.ok(
     relations.some(
@@ -146,14 +181,37 @@ async function verify(call: Call) {
         targetTypes[0] === "statement",
     ),
   );
-  const receipt = await write(call, writeExample);
+  assert.ok(examples);
+  assert.doesNotMatch(JSON.stringify(writeExample.create.input), /"identifier"/);
+  const receipt = app ? await runTerminalExample(app, examples.cli) : await write(call, writeExample);
   const { results, ...outcome } = receipt;
   assert.deepEqual(outcome, { outcome: "committed", written: true, replayed: false });
-  assert.equal(results?.length, writeExample.writes.length);
+  assert.equal(results?.length, 5);
   await assertEvidencePath(call, writeExample);
-  const writes = structuredClone(writeExample.writes);
-  for (const entry of writes) delete entry.binding;
-  assert.match(JSON.stringify(await write(call, { key: "missing-binding", writes })), /binding_required/);
+}
+
+async function runTerminalExample(app: App, example: string): Promise<Receipt> {
+  const shell = async (script: string) => {
+    const process = Bun.spawn(["bash", "-c", `madarch() { .tmp/madarch "$@"; }; ${script}`], {
+      env: app.env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [exit, stdout, stderr] = await Promise.all([
+      process.exited,
+      new Response(process.stdout).text(),
+      new Response(process.stderr).text(),
+    ]);
+    assert.equal(exit, 0, stdout + stderr);
+    return stdout;
+  };
+  const text = await shell("madarch types requirement");
+  assert.match(text, /^.+ \(requirement\)\n\nInput fields:/);
+  assert.match(text, /identifier: text \(optional; generated if omitted\)/);
+  assert.match(text, /statement: text \(required\)/);
+  assert.ok(text.includes(example));
+  assert.match(await shell("madarch types --query FR"), /Next: madarch types requirement --json/);
+  return JSON.parse(await shell(example)) as Receipt;
 }
 
 const participantTypes = ["doc.requirement", "doc.quote", "doc.statement"];
@@ -189,7 +247,7 @@ for (const adapter of ["cli", "mcp"] as const) {
         assert.equal(workspace.status, 200);
         await pair(app, post, adapter, participantTypes, ["read", "create"]);
         if (adapter === "cli") {
-          await verify(cli(app));
+          await verify(cli(app), app);
           await verifyHiddenMetadata(app, post);
         } else await mcp(app, verify);
       }),

@@ -219,20 +219,67 @@ function showLines(row: Row): string[] {
   }
   return lines;
 }
+function targetList(targets: unknown): string {
+  return Array.isArray(targets) ? targets.map(cell).join(", ") : "";
+}
+
+function fieldLine(field: Row): string {
+  const flags = [field.required ? "required" : "optional"];
+  if (field.generatedOnCreate) flags.push("generated if omitted");
+  if (field.nullable) flags.push("nullable");
+  if (Array.isArray(field.values)) flags.push(`values: ${targetList(field.values)}`);
+  return `  ${cell(field.name)}: ${cell(field.type)} (${flags.join("; ")})`;
+}
+
+function relationLine(relation: Row): string {
+  return `  ${relation.direction === "out" ? "→" : "←"} ${cell(relation.relation)}: ${targetList(relation.targetTypes)}`;
+}
+
+function prerequisiteLine(rule: Row): string {
+  const dependency = typeof rule.dependsOn === "string" ? `; depends on ${rule.dependsOn}` : "";
+  return `  ${cell(rule.relation)}: at least ${cell(rule.minCount)} (${targetList(rule.targetTypes)}; ${cell(rule.requiredWhen)}${dependency})`;
+}
+
+function typeSection(title: string, rows: unknown, render: (row: Row) => string): string[] {
+  return Array.isArray(rows) && rows.length ? ["", title, ...(rows as Row[]).map(render)] : [];
+}
+
+function formatTypes(row: Row): string {
+  if (Array.isArray(row.types)) {
+    const lines = table(row.types, ["type", "title"]);
+    if (!lines.length) lines.push("No matching types.");
+    if (typeof row.next === "string") lines.push(`Next: ${row.next}`);
+    return lines.join("\n");
+  }
+  if (!Array.isArray(row.fields)) return formatRows(row);
+  const example = (row.examples as Row | undefined)?.cli;
+  return [
+    `${cell(row.title)} (${cell(row.type)})`,
+    ...typeSection("Input fields:", row.fields, fieldLine),
+    ...typeSection("Relations:", row.relations, relationLine),
+    ...typeSection("Creation prerequisites:", row.prerequisites, prerequisiteLine),
+    ...(typeof example === "string" ? ["", "Grounded write example:", example] : []),
+  ].join("\n");
+}
+
+function formatRows(row: Row): string {
+  return Object.entries(row)
+    .map(([key, value]) => `${key}\t${typeof value === "string" ? value : JSON.stringify(value)}`)
+    .join("\n");
+}
+
 export function formatGraph(output: unknown, operation?: string): string {
   const row = output as Row;
+  if (operation === "graph.types") return formatTypes(row);
   if (row.status === "unknown") return "unknown";
   if (typeof row.text === "string")
     return row.truncated ? `${row.text}\n[truncated; continuation: ${JSON.stringify(row.continuation)}]` : row.text;
-  if (Array.isArray(row.types))
-    return table(row.types, ["type", operation === "graph.types" ? "title" : "count"]).join("\n");
+  if (Array.isArray(row.types)) return table(row.types, ["type", "count"]).join("\n");
   if (Array.isArray(row.items)) {
     return formatItems(row, row.items, operation);
   }
   if (row.status === "found") return showLines(row).join("\n");
-  return Object.entries(row)
-    .map(([key, value]) => `${key}\t${typeof value === "string" ? value : JSON.stringify(value)}`)
-    .join("\n");
+  return formatRows(row);
 }
 
 function formatImpact(row: Row, items: unknown[]): string {
