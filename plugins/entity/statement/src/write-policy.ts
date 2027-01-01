@@ -177,10 +177,10 @@ async function checkGrounding(a: Access, i: Data, action: RelationAction) {
   const sourceId = agent ? string(i["toId"]) : typeof i["toId"] === "string" ? i["toId"].trim() : "";
   if (!sourceId) return;
   const source = (await sourceNodes(a, [sourceId])).get(sourceId);
-  if (agent && (!source || !canRead(visibleTypes(a, [source]), source)))
+  if (!source || !canRead(visibleTypes(a, [source]), source))
     throw new PublicOperationError("statement_evidence_source_unavailable");
-  if (source) assertGroundedInTargetType(source.entityType);
-  if (agent && source?.entityType === "quote" && i["evidence"] !== "quote")
+  assertGroundedInTargetType(source.entityType);
+  if (agent && source.entityType === "quote" && i["evidence"] !== "quote")
     throw new PublicOperationError("statement_evidence_required");
 }
 export const guardStatementRelation = (op: OperationSpec, action: RelationAction) => async (a: Access, i: Data) => {

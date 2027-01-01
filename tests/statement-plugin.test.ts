@@ -9,6 +9,11 @@ import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityFile, entityFile } from "../plugins/entity/file/src/index.ts";
+import { createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
+import { createEntityPerson, entityPerson } from "../plugins/entity/person/src/index.ts";
+import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.ts";
+import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
+import { createEntityDocument, entityDocument } from "../plugins/entity/document/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
@@ -24,7 +29,17 @@ import {
   type StatementInput,
 } from "../test-support/statement-operations.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
-const FULL = ["statement.read", "statement.write", "file.read", "workspace.owner"];
+const FULL = [
+  "statement.read",
+  "statement.write",
+  "file.read",
+  "document.read",
+  "adr.read",
+  "account.read",
+  "person.read",
+  "task.read",
+  "workspace.owner",
+];
 const ownerAudit = {
   actor: { kind: "user" as const, id: "fixture", name: "Fixture Owner" },
   via: "web" as const,
@@ -98,14 +113,30 @@ const sourceStorage = (graphId: string) =>
 async function boot() {
   const workspace = "statement-test";
   const host = createTestHost("fixture", workspace, FULL);
-  const providers = [entityStatement, entityFile].map((token) => ({
+  const providers = [
+    entityStatement,
+    entityFile,
+    entityDocument,
+    entityAccount,
+    entityPerson,
+    entityTask,
+    entityAdr,
+  ].map((token) => ({
     token,
     owner: token.name.slice(7),
     prefix: token.name.slice(7),
   }));
   const storage = sourceStorage(workspace);
   const registry = createOperations({ host, providers, validator: createContractValidator() });
-  const entities = [createEntityStatement(opts), createEntityFile(opts)];
+  const entities = [
+    createEntityStatement(opts),
+    createEntityFile(opts),
+    createEntityDocument(opts),
+    createEntityAccount(opts),
+    createEntityPerson(opts),
+    createEntityTask(opts),
+    createEntityAdr(opts),
+  ];
   const plugins = [storage, createGraph(allowsEntityRelation), ...entities, registry];
   const grants = {
     "graph-storage-memory": { read: [], provide: [graphStorage] },
@@ -430,13 +461,18 @@ void test("graph.write rejects grounded-in -> account/person with quote hint and
     "workspace.owner",
   ];
   const host = createTestHost("fixture", workspace, perms);
-  const providers = [entityStatement, entityFile].map((token) => ({
+  const providers = [entityStatement, entityFile, entityAccount, entityPerson].map((token) => ({
     token,
     owner: token.name.slice(7),
     prefix: token.name.slice(7),
   }));
   const storage = sourceStorage(workspace);
-  const entities = [createEntityStatement(opts), createEntityFile(opts)];
+  const entities = [
+    createEntityStatement(opts),
+    createEntityFile(opts),
+    createEntityAccount(opts),
+    createEntityPerson(opts),
+  ];
   const gOps = createGraphOperations({
     resolveScope: opts.resolveScope,
     atomicWrites: true,
@@ -510,4 +546,17 @@ void test("graph.write rejects grounded-in -> account/person with quote hint and
   } finally {
     await k.stop();
   }
+});
+
+void test("does not disclose existence or type of hidden grounded-in targets to web users", async ({
+  host,
+  upsert,
+  link,
+}) => {
+  const row = await upsert("non-disclosure");
+  host.set("fixture", "statement-test", ["statement.read", "statement.write", "file.read"]);
+  for (const target of ["account-alice", "person-bob", "task-1", "account-missing"]) {
+    await assert.rejects(link(row.id, target), { code: "statement_evidence_source_unavailable" });
+  }
+  await link(row.id, source);
 });
