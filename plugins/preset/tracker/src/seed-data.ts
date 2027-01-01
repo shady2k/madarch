@@ -1,12 +1,61 @@
 export type SeedRelationKey = "milestone_product" | "affects" | "blocks" | "owns" | "executes";
 export type SeedRelations = Readonly<Record<SeedRelationKey, string>>;
 
-export interface WorkspaceEntity {
+interface EntityMeta {
   readonly id: string;
-  readonly entityType: "product" | "milestone" | "task" | "defect" | "person";
   readonly title: string;
-  readonly [key: string]: unknown;
 }
+
+export interface ProductSeedEntity extends EntityMeta {
+  readonly entityType: "product";
+  readonly identifier: string;
+  readonly name: string;
+  readonly status: "active";
+  readonly summary: string;
+}
+
+export interface MilestoneSeedEntity extends EntityMeta {
+  readonly entityType: "milestone";
+  readonly identifier: string;
+  readonly name: string;
+  readonly status: "active";
+  readonly criterion: string;
+}
+
+export interface PersonSeedEntity extends EntityMeta {
+  readonly entityType: "person";
+  readonly uid: string;
+  readonly name: string;
+  readonly role: string;
+  readonly responsibility: string;
+}
+
+export interface DefectSeedEntity extends EntityMeta {
+  readonly entityType: "defect";
+  readonly identifier: string;
+  readonly name: string;
+  readonly severity: string;
+  readonly status: "open";
+  readonly steps: string;
+  readonly expected: string;
+  readonly actual: string;
+}
+
+export interface TaskSeedEntity extends EntityMeta {
+  readonly entityType: "task";
+  readonly causeId: string;
+  readonly status: "todo" | "in_progress";
+  readonly priority: "high" | "medium";
+  readonly assignee: string;
+  readonly summary: string;
+}
+
+export type WorkspaceEntity =
+  | ProductSeedEntity
+  | MilestoneSeedEntity
+  | PersonSeedEntity
+  | DefectSeedEntity
+  | TaskSeedEntity;
 
 export interface WorkspaceEdge {
   readonly relationKey: SeedRelationKey;
@@ -16,7 +65,7 @@ export interface WorkspaceEdge {
   readonly note: string;
 }
 
-const PRODUCT_ROWS: readonly WorkspaceEntity[] = [
+const PRODUCT_ROWS: readonly ProductSeedEntity[] = [
   {
     id: "prod-madarch",
     entityType: "product",
@@ -28,7 +77,7 @@ const PRODUCT_ROWS: readonly WorkspaceEntity[] = [
   },
 ];
 
-const MILESTONE_ROWS: readonly WorkspaceEntity[] = [
+const MILESTONE_ROWS: readonly MilestoneSeedEntity[] = [
   {
     id: "ms-tracker-v1",
     entityType: "milestone",
@@ -40,7 +89,7 @@ const MILESTONE_ROWS: readonly WorkspaceEntity[] = [
   },
 ];
 
-const PERSON_ROWS: readonly WorkspaceEntity[] = [
+const PERSON_ROWS: readonly PersonSeedEntity[] = [
   {
     id: "per-owner",
     entityType: "person",
@@ -61,7 +110,7 @@ const PERSON_ROWS: readonly WorkspaceEntity[] = [
   },
 ];
 
-const DEFECT_ROWS: readonly WorkspaceEntity[] = [
+const DEFECT_ROWS: readonly DefectSeedEntity[] = [
   {
     id: "def-missing-preset",
     entityType: "defect",

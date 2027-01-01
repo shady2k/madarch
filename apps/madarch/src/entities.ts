@@ -176,11 +176,14 @@ const presetEntries = [
   },
 ] as const;
 
+const LEGACY_PRESET_ALIASES = new Map<string, string>([["dev-workspace", "tracker"]]);
+
 export const presets = new Map<string, (typeof presetEntries)[number]>(
   presetEntries.map((preset) => [preset.id, preset]),
 );
 export const presetViews = (id?: string) => {
-  const preset = id ? presets.get(id) : undefined;
+  const canonical = id ? (LEGACY_PRESET_ALIASES.get(id) ?? id) : undefined;
+  const preset = canonical ? presets.get(canonical) : undefined;
   return preset?.views;
 };
 

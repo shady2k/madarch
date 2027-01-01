@@ -1,6 +1,6 @@
 import { t } from "./messages.ts";
-import type { Graph, Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationSpec, Operations } from "@madarch/contract-operations";
+import { graphRow, type Graph, type GraphRow, type Scope } from "@madarch/contract-graph";
+import { defineOperation, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
 import { seedSchema } from "./tracker.operation-schemas.ts";
 import { buildSeedDataset } from "./seed.ts";
 import type { SeedRelations, WorkspaceEdge, WorkspaceEntity } from "./seed-data.ts";
@@ -14,150 +14,155 @@ export interface PresetRuntime {
   readonly pageSize: number;
 }
 
-function parseRequestId(input: unknown): string {
-  const data = record(input);
+type OpResult = { readonly outcome?: string; readonly value?: GraphRow };
+const parseRow = (raw: GraphRow | object | string | number | boolean | null | undefined): GraphRow =>
+  graphRow.safeParse(raw).data ?? {};
+const parseWrite = (raw: GraphRow | object | string | number | boolean | null | undefined): OpResult => {
+  const row = parseRow(raw);
+  const outcome = typeof row["outcome"] === "string" ? row["outcome"] : undefined;
+  const value = graphRow.safeParse(row["value"]).data;
+  return { ...(outcome !== undefined ? { outcome } : {}), ...(value !== undefined ? { value } : {}) };
+};
+const parseMaybeEntity = (raw: GraphRow | object | string | number | boolean | null | undefined): GraphRow | null => {
+  const row = graphRow.safeParse(raw).data;
+  return row ?? null;
+};
+const parseRequestId = (input: GraphRow | object | string | number | boolean | null | undefined): string => {
+  const data = parseRow(input);
   const id = data["requestId"];
   if (Object.keys(data).length !== 1 || typeof id !== "string" || !id.trim()) throw new Error("Expected requestId");
   return id;
-}
-
-function record(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
-}
-
-type Existing = { node: Set<string>; edge: Set<string>; edgeKey: Set<string> };
-function addId(ids: Existing, item: unknown) {
-  const { kind, value } = record(item);
-  const entry = record(value);
-  const id = entry["id"];
-  if (kind === "node" && typeof id === "string") ids.node.add(id);
-  if (kind === "edge") {
-    if (typeof id === "string") ids.edge.add(id);
-    const [type, fromId, toId] = [entry["relationType"], entry["fromId"], entry["toId"]];
-    if (typeof type === "string" && typeof fromId === "string" && typeof toId === "string") {
-      ids.edgeKey.add(`${type}\0${fromId}\0${toId}`);
-    }
-  }
-}
-
-async function readExistingIds(rt: PresetRuntime, scope: Scope, signal: AbortSignal) {
-  const ids: Existing = { node: new Set(), edge: new Set(), edgeKey: new Set() };
-  const seen = new Set<string>();
-  let cursor: string | undefined;
-  for (let i = 0; i < rt.maxPages; i++) {
-    signal.throwIfAborted();
-    const page = await rt.backend.read(scope, { limit: rt.pageSize, ...(cursor ? { cursor } : {}) }, signal);
-    for (const item of page.items) addId(ids, item);
-    if (page.cursor === undefined) return ids;
-    if (seen.has(page.cursor)) throw new Error("Repeated graph cursor");
-    seen.add(page.cursor);
-    cursor = page.cursor;
-  }
-  throw new Error("Graph pagination limit exceeded");
-}
-
-type Seed = {
-  invoke: Operations["invoke"];
-  ids: Existing;
-  relations: SeedRelations;
-  requestId: string;
-  writes: number;
 };
+const readCreatedId = (result: GraphRow | null | undefined): string => {
+  const entity = result ? graphRow.safeParse(result["entity"]).data : undefined;
+  const id = entity?.["id"];
+  if (typeof id !== "string") throw unknown;
+  return id;
+};
+
+const opCreate = (name: string) => defineOperation<GraphRow, OpResult>(name, parseWrite);
+const opResolve = (name: string) => defineOperation<GraphRow, GraphRow | null>(name, parseMaybeEntity);
+const opGet = (name: string) => defineOperation<GraphRow, GraphRow>(name, parseRow);
+const opLink = (name: string) => defineOperation<GraphRow, OpResult>(name, parseWrite);
+
+const CREATE_OPS = {
+  product: opCreate("product.create"),
+  milestone: opCreate("milestone.create"),
+  task: opCreate("task.create"),
+  defect: opCreate("defect.create"),
+  person: opCreate("person.create"),
+} as const;
+const RESOLVE_OPS = {
+  product: opResolve("product.resolve"),
+  milestone: opResolve("milestone.resolve"),
+  defect: opResolve("defect.resolve"),
+  person: opResolve("person.resolve"),
+} as const;
+const GET_OPS = {
+  milestone_product: opGet("milestone.get"),
+  affects: opGet("defect.get"),
+  owns: opGet("person.get"),
+  executes: opGet("person.get"),
+  blocks: opGet("task.get"),
+} as const;
+const LINK_OPS = {
+  milestone_product: opLink("milestone.relation.link"),
+  affects: opLink("defect.relation.link"),
+  owns: opLink("person.relation.link"),
+  executes: opLink("person.relation.link"),
+  blocks: opLink("task.relation.link"),
+} as const;
 
 const rolledBack = new Error("Seed write rolled back");
 const unknown = new Error("Seed write outcome unknown");
-const outcomes = new Map<unknown, string>([
+const outcomes = new Map<Error, string>([
   [rolledBack, "rolled_back"],
   [unknown, "unknown"],
 ]);
 
-async function write(seed: Seed, name: string, key: string, input: Record<string, unknown>) {
-  const r = record(
-    await seed.invoke(name, { ...input, requestId: JSON.stringify(["tracker.seed", seed.requestId, name, key]) }),
-  );
-  if (r["outcome"] !== "committed") throw r["outcome"] === "rolled_back" ? rolledBack : unknown;
-  seed.writes++;
-  return r["value"];
-}
-
-function readCreatedId(result: unknown): string {
-  const id = record(record(result)["entity"])["id"];
-  if (typeof id !== "string") throw unknown;
-  return id;
-}
-
-const CREATE_OPS: Readonly<Record<WorkspaceEntity["entityType"], string>> = {
-  product: "product.create",
-  milestone: "milestone.create",
-  task: "task.create",
-  defect: "defect.create",
-  person: "person.create",
+type Invoker = Parameters<ReturnType<typeof opCreate>["call"]>[0];
+type Seed = {
+  readonly rt: PresetRuntime;
+  readonly scope: Scope;
+  readonly signal: AbortSignal;
+  readonly invoker: Invoker;
+  readonly relations: SeedRelations;
+  readonly requestId: string;
+  writes: number;
 };
 
-const LINK_OPS: Readonly<Record<WorkspaceEdge["relationKey"], string>> = {
-  milestone_product: "milestone.relation.link",
-  affects: "defect.relation.link",
-  owns: "person.relation.link",
-  executes: "person.relation.link",
-  blocks: "task.relation.link",
-};
-
-const RESOLVE_OPS: Readonly<Partial<Record<WorkspaceEntity["entityType"], string>>> = {
-  product: "product.resolve",
-  milestone: "milestone.resolve",
-  defect: "defect.resolve",
-  person: "person.resolve",
-};
-
-const RESOLVE_KEYS: Readonly<Partial<Record<WorkspaceEntity["entityType"], string>>> = {
-  product: "identifier",
-  milestone: "identifier",
-  defect: "name",
-  person: "uid",
-};
-
-async function seedNode(
-  seed: Seed,
-  { id, entityType, title, ...fields }: WorkspaceEntity,
-  ids: ReadonlyMap<string, string>,
-) {
-  if (entityType === "task") {
-    if (seed.ids.node.has(id)) return { id, created: false };
-    const causeId = fields["causeId"];
-    const payload = {
-      ...fields,
-      id,
-      title,
-      ...(typeof causeId === "string" ? { causeId: ids.get(causeId) ?? causeId } : {}),
-    };
-    return { id: readCreatedId(await write(seed, CREATE_OPS[entityType], id, payload)), created: true };
-  }
-  const resolveOp = RESOLVE_OPS[entityType];
-  const keyField = RESOLVE_KEYS[entityType];
-  if (resolveOp && keyField) {
-    const keyValue = fields[keyField];
-    if (typeof keyValue === "string") {
-      const found = await seed.invoke(resolveOp, { [keyField]: keyValue });
-      if (found) return { id: readCreatedId(found), created: false };
-    }
-  }
-  return { id: readCreatedId(await write(seed, CREATE_OPS[entityType], id, { ...fields })), created: true };
-}
-
-async function seedLink(seed: Seed, edge: WorkspaceEdge, ids: ReadonlyMap<string, string>) {
-  const fromId = ids.get(edge.fromId);
-  const toId = ids.get(edge.toId);
-  if (!fromId || !toId) throw new Error("Missing seed endpoint");
-  const id = `${edge.relationType}:${fromId}:${toId}`;
-  const key = `${edge.relationType}\0${fromId}\0${toId}`;
-  if (seed.ids.edge.has(id) || seed.ids.edgeKey.has(key)) return false;
-  await write(seed, LINK_OPS[edge.relationKey], id, {
-    relationType: edge.relationType,
-    fromId,
-    toId,
-    note: edge.note,
+async function write(seed: Seed, op: ReturnType<typeof opCreate>, key: string, input: GraphRow) {
+  const res = await op.call(seed.invoker, {
+    ...input,
+    requestId: JSON.stringify(["tracker.seed", seed.requestId, op.name, key]),
   });
-  return true;
+  if (res.outcome !== "committed") throw res.outcome === "rolled_back" ? rolledBack : unknown;
+  seed.writes++;
+  return res.value;
+}
+
+function createPayload(row: WorkspaceEntity, ids: ReadonlyMap<string, string>): GraphRow {
+  switch (row.entityType) {
+    case "product":
+      return { identifier: row.identifier, name: row.name, status: row.status, summary: row.summary };
+    case "milestone":
+      return { identifier: row.identifier, name: row.name, status: row.status, criterion: row.criterion };
+    case "person":
+      return { uid: row.uid, name: row.name, role: row.role, responsibility: row.responsibility };
+    case "defect":
+      return {
+        identifier: row.identifier,
+        name: row.name,
+        severity: row.severity,
+        status: row.status,
+        steps: row.steps,
+        expected: row.expected,
+        actual: row.actual,
+      };
+    case "task":
+      return {
+        id: row.id,
+        title: row.title,
+        causeId: ids.get(row.causeId) ?? row.causeId,
+        status: row.status,
+        priority: row.priority,
+        assignee: row.assignee,
+        summary: row.summary,
+      };
+  }
+}
+
+async function resolveExistingNode(seed: Seed, row: WorkspaceEntity): Promise<string | undefined> {
+  switch (row.entityType) {
+    case "task": {
+      const page = await seed.rt.backend.read(seed.scope, { ids: [`node:${row.id}`] }, seed.signal);
+      return page.items.some((item) => item.kind === "node" && item.value.id === row.id) ? row.id : undefined;
+    }
+    case "product":
+      return readMaybeId(await RESOLVE_OPS.product.call(seed.invoker, { identifier: row.identifier }));
+    case "milestone":
+      return readMaybeId(await RESOLVE_OPS.milestone.call(seed.invoker, { identifier: row.identifier }));
+    case "defect":
+      return readMaybeId(await RESOLVE_OPS.defect.call(seed.invoker, { name: row.name }));
+    case "person":
+      return readMaybeId(await RESOLVE_OPS.person.call(seed.invoker, { uid: row.uid }));
+  }
+}
+const readMaybeId = (found: GraphRow | null) => (found ? readCreatedId(found) : undefined);
+
+async function hasExistingEdge(seed: Seed, edge: WorkspaceEdge, fromId: string, toId: string): Promise<boolean> {
+  const res = await GET_OPS[edge.relationKey].call(seed.invoker, { id: fromId });
+  const outgoing = res["outgoing"];
+  if (!Array.isArray(outgoing)) return false;
+  return outgoing.some((raw) => {
+    const item = graphRow.safeParse(raw).data;
+    return (
+      item?.["relationType"] === edge.relationType &&
+      item["fromId"] === fromId &&
+      item["toId"] === toId &&
+      item["active"] !== false
+    );
+  });
 }
 
 async function seedDataset(seed: Seed) {
@@ -166,11 +171,29 @@ async function seedDataset(seed: Seed) {
   let createdNodes = 0;
   let createdEdges = 0;
   for (const row of entities) {
-    const result = await seedNode(seed, row, ids);
-    ids.set(row.id, result.id);
-    createdNodes += Number(result.created);
+    const existing = await resolveExistingNode(seed, row);
+    if (existing) {
+      ids.set(row.id, existing);
+      continue;
+    }
+    const created = readCreatedId(await write(seed, CREATE_OPS[row.entityType], row.id, createPayload(row, ids)));
+    ids.set(row.id, created);
+    createdNodes++;
   }
-  for (const edge of edges) createdEdges += Number(await seedLink(seed, edge, ids));
+  for (const edge of edges) {
+    const fromId = ids.get(edge.fromId);
+    const toId = ids.get(edge.toId);
+    if (!fromId || !toId) throw new Error("Missing seed endpoint");
+    if (await hasExistingEdge(seed, edge, fromId, toId)) continue;
+    const key = `${edge.relationType}:${fromId}:${toId}`;
+    await write(seed, LINK_OPS[edge.relationKey], key, {
+      relationType: edge.relationType,
+      fromId,
+      toId,
+      note: edge.note,
+    });
+    createdEdges++;
+  }
   return {
     createdNodes,
     createdEdges,
@@ -185,8 +208,10 @@ async function seedWorkspace(rt: PresetRuntime, requestId: string, ctx: Operatio
   if (![scope.graphId, scope.subject, scope.revision].every(Boolean) || !ctx.invoke) throw new Error("Forbidden");
   const call = ctx.invoke;
   const seed: Seed = {
-    invoke: (name, input) => call(name, input, signal),
-    ids: await readExistingIds(rt, scope, signal),
+    rt,
+    scope,
+    signal,
+    invoker: { invoke: (name, input) => call(name, input, signal) },
     relations: rt.relations,
     requestId,
     writes: 0,
@@ -195,7 +220,7 @@ async function seedWorkspace(rt: PresetRuntime, requestId: string, ctx: Operatio
     return { outcome: "committed", value: await seedDataset(seed) };
   } catch (error) {
     if (seed.writes > 0) return { outcome: "unknown" };
-    const outcome = outcomes.get(error);
+    const outcome = error instanceof Error ? outcomes.get(error) : undefined;
     if (outcome) return { outcome };
     throw error;
   }

@@ -164,6 +164,18 @@ void test("workspace plugin persists workspaces, switches, and remembers last wo
       [store2.lastWorkspaceId(), store2.list().length, store2.get(first.id)?.plugins],
       [first.id, 2, ["adr", "diagram"]],
     );
+    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as {
+      workspaces: Array<{ id: string; template?: string; plugins: string[] }>;
+    };
+    const migratedTarget = raw.workspaces.find((w) => w.id === second.id);
+    assert.ok(migratedTarget);
+    migratedTarget.template = "dev-workspace";
+    migratedTarget.plugins = ["graph", "task", "dev-workspace", "adr"];
+    fs.writeFileSync(file, JSON.stringify(raw, null, 2));
+    const store3 = createWorkspaceStore(storage.storage, file);
+    const migrated = store3.get(second.id);
+    assert.equal(migrated?.template, "tracker");
+    assert.deepEqual(migrated?.plugins, ["graph", "task", "tracker", "adr"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

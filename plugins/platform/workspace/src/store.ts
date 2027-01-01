@@ -97,11 +97,22 @@ function dedupe(items: readonly string[]): readonly string[] {
   return Object.freeze(out);
 }
 
+const LEGACY_TEMPLATE_ALIASES = new Map<string, string>([["dev-workspace", "tracker"]]);
+
+function normalizeTemplateId(template: string | undefined): string | undefined {
+  if (!template) return undefined;
+  return LEGACY_TEMPLATE_ALIASES.get(template) ?? template;
+}
+
+function normalizePluginList(ids: readonly string[]): readonly string[] {
+  return dedupe(ids.map((id) => LEGACY_TEMPLATE_ALIASES.get(id) ?? id));
+}
+
 function frozenOptOuts(ids: readonly string[] | undefined) {
   if (ids === undefined) return {};
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string"))
     throw new Error("Invalid workspace disabled plugins");
-  return { disabledPlugins: Object.freeze([...ids]) };
+  return { disabledPlugins: Object.freeze([...normalizePluginList(ids)]) };
 }
 
 function frozenIdPrefixes(idPrefixes: RawWorkspaceRecord["idPrefixes"]) {
@@ -121,12 +132,14 @@ export function freezeRecord(r: RawWorkspaceRecord, strict: boolean): WorkspaceR
     ? normalizeTranslationLanguages(rawLanguages, contentLanguage)
     : normalizeTranslationLanguagesLenient(rawLanguages, contentLanguage);
   const timeZone = strict ? readStrictTimeZone(r.timeZone) : readTimeZone(r.timeZone);
+  const template = normalizeTemplateId(r.template);
   return Object.freeze({
     ...r,
+    ...(template !== undefined ? { template } : {}),
     contentLanguage,
     translationLanguages,
     timeZone,
-    plugins: Object.freeze([...r.plugins]),
+    plugins: Object.freeze([...normalizePluginList(r.plugins)]),
     ...frozenOptOuts(r.disabledPlugins),
     ...(r.navigation !== undefined ? { navigation: parseNavigation(r.navigation) } : {}),
     ...frozenIdPrefixes(r.idPrefixes),
