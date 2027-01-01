@@ -121,26 +121,25 @@ type ComputedGround = Readonly<{
   approvalBinding: Data;
 }>;
 
-const locKeys = ["source", "path", "commitSha"];
-const hasSameFileLocator = (edgeEv: Data, srcEv: Data): boolean =>
-  locKeys.every((k) => nonBlank(edgeEv[k]) && edgeEv[k] === srcEv[k]) &&
-  Number.isSafeInteger(edgeEv["lineStart"]) &&
-  Number.isSafeInteger(edgeEv["lineEnd"]);
+function readMatchingFileLocator(edgeEv: Data, srcEv: Data) {
+  const { source, path, commitSha, lineStart, lineEnd } = edgeEv;
+  if (!nonBlank(source) || !nonBlank(path) || !nonBlank(commitSha)) return undefined;
+  const anchor = { source, path, commitSha };
+  if (!Object.entries(anchor).every(([key, value]) => value === srcEv[key])) return undefined;
+  if (!isSafeLine(lineStart) || !isSafeLine(lineEnd)) return undefined;
+  return { ...anchor, lineStart, lineEnd };
+}
 
-async function matchesFileSlice(
-  source: Node,
-  edgeEv: Data,
-  offset: number,
-  target?: string,
-): Promise<string | undefined> {
-  const [s, e] = [Number(edgeEv["lineStart"]) - offset, Number(edgeEv["lineEnd"]) - offset];
+const isSafeLine = (line: Data[string]): line is number => typeof line === "number" && Number.isSafeInteger(line);
+
+async function matchesFileSlice(source: Node, start: number, end: number, target: string): Promise<string | undefined> {
   for (const field of ["content", "code", "body", "text"]) {
     const raw = source[field];
-    const slice = typeof raw === "string" ? lineSlice(raw, s, e) : undefined;
+    const slice = typeof raw === "string" ? lineSlice(raw, start, end) : undefined;
     if (!slice?.trim()) continue;
     const rawHex = await sha256(slice);
     const normHex = await sha256(normText(slice));
-    if (!target || rawHex === target || normHex === target) return rawHex;
+    if (rawHex === target || normHex === target) return rawHex;
   }
   return undefined;
 }
@@ -154,21 +153,18 @@ async function computeFileBinding(source: Node, sourceRaw: Data, edgeEv: Data): 
   const targetDigest = readFileDigest(edgeEv);
   if (!targetDigest) return undefined;
   const srcEv = asData(source["evidence"]);
-  if (!(await isTrustedFileLikeSource(source, sourceRaw)) || !hasSameFileLocator(edgeEv, srcEv)) return undefined;
+  if (!(await isTrustedFileLikeSource(source, sourceRaw))) return undefined;
+  const locator = readMatchingFileLocator(edgeEv, srcEv);
+  if (!locator) return undefined;
   const offset = source["sourceLineStart"] ?? srcEv["lineStart"];
-  if (!Number.isSafeInteger(offset)) return undefined;
-  const rawHex = await matchesFileSlice(source, edgeEv, Number(offset), targetDigest);
+  if (!isSafeLine(offset)) return undefined;
+  const { source: origin, path, commitSha, lineStart, lineEnd } = locator;
+  const rawHex = await matchesFileSlice(source, lineStart - offset, lineEnd - offset, targetDigest);
   if (!rawHex) return undefined;
-  const sourceLocator = `file:${String(edgeEv["source"])}|${String(edgeEv["path"])}|${String(edgeEv["commitSha"])}|${String(edgeEv["lineStart"])}-${String(edgeEv["lineEnd"])}`;
+  const sourceLocator = `file:${origin}|${path}|${commitSha}|${String(lineStart)}-${String(lineEnd)}`;
   return {
     resolvedKind: "file",
-    resolvedEvidence: {
-      source: edgeEv["source"],
-      path: edgeEv["path"],
-      commitSha: edgeEv["commitSha"],
-      lineStart: edgeEv["lineStart"],
-      lineEnd: edgeEv["lineEnd"],
-    },
+    resolvedEvidence: locator,
     approvalBinding: { sourceId: source.id, sourceLocator, sourceDigest: rawHex },
   };
 }
