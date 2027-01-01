@@ -209,6 +209,8 @@ function resolveDisplayTitle(
   return localized ?? collection?.label ?? extractTitle(entity, titleField, fallback);
 }
 
+const titleSourceOf = (d: Readonly<Record<string, unknown>>, e: Readonly<Record<string, unknown>>) =>
+  d["titleSourceOperation"] ?? e["titleSourceOperation"];
 const modelRevision = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 const hasMissingDependencies = (value: unknown) => Array.isArray(value) && value.length > 0;
 
@@ -242,7 +244,7 @@ function assembleModel(
       owner: binding.owner,
       revision: modelRevision(entity.version),
       schema,
-      title: resolveDisplayTitle(context, dObj["titleSourceOperation"], tr.displayEntity, schema.titleField, ref.id),
+      title: resolveDisplayTitle(context, titleSourceOf(dObj, entity), tr.displayEntity, schema.titleField, ref.id),
       properties: extractProperties(tr.displayEntity, schema),
       body: [...fieldBodyItems(tr.displayEntity, schema), ...blocks.items, ...selfEmbed(context, ref, schema, entity)],
       fragmentStatements: blocks.statements,
@@ -322,21 +324,6 @@ function graphEntity(shown: Readonly<Record<string, unknown>> | undefined, id: s
   return { ...fields, ...(shown.evidence ? { evidence: shown.evidence } : {}) };
 }
 
-async function readTitleSource(
-  context: UiComponentContext,
-  binding: UiObjectBinding,
-  ref: ObjectRef,
-  rawSchema: Readonly<Record<string, unknown>> | undefined,
-  signal: AbortSignal,
-): Promise<string | undefined> {
-  if (!record(rawSchema?.["presentation"])?.["navigationSourceField"]) return undefined;
-  const raw = await context
-    .invoke(binding.detail.operation, { [binding.detail.inputField]: ref.id }, signal)
-    .catch(() => undefined);
-  const value = record(raw)?.["titleSourceOperation"];
-  return typeof value === "string" ? value : undefined;
-}
-
 async function graphDetail(
   context: UiComponentContext,
   binding: UiObjectBinding,
@@ -347,11 +334,9 @@ async function graphDetail(
   const shown = record(await context.invoke("graph.show", { id: ref.id, include: ["fields", "evidence"] }, signal));
   const entity = graphEntity(shown, ref.id);
   const [edges, rawSchema] = await Promise.all([loadGraphEdges(context, ref.id, signal), schema]);
-  const titleSourceOperation = await readTitleSource(context, binding, ref, record(rawSchema), signal);
   const { entityField, outgoingField, incomingField } = binding.detail;
   return {
     ...(entityField ? { [entityField]: entity } : entity),
-    ...(titleSourceOperation !== undefined ? { titleSourceOperation } : {}),
     missingDependencies: missingGraphDependencies(rawSchema, edges, ref.id),
     ...(outgoingField ? { [outgoingField]: edges.filter((edge) => edge.fromId === ref.id) } : {}),
     ...(incomingField ? { [incomingField]: edges.filter((edge) => edge.toId === ref.id) } : {}),

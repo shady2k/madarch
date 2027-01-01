@@ -18,6 +18,7 @@ export const schema = {
     title: { type: "text" },
     description: { type: "text", nullable: true },
     sourceOperation: { type: "text", technical: true },
+    titleSourceOperation: { type: "text", technical: true, nullable: true },
     sourceKind: { type: "text", technical: true },
     requiredParentRelation: { type: "text", technical: true, nullable: true },
     requiredParentKind: { type: "text", technical: true, nullable: true },

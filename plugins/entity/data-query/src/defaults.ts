@@ -74,6 +74,7 @@ function buildDefaultQueryNode(
     slug: key,
     title,
     sourceOperation: desc.name,
+    titleSourceOperation: desc.name,
     sourceKind: desc.entityKind ?? desc.owner,
     version: 1,
     createdAt: now,
