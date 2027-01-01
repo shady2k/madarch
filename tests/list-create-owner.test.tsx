@@ -2,10 +2,13 @@ import { afterEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, createElement, type ReactElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
 import type {
   UiComponentContext,
-  UiComponentType,
   UiObjectBinding,
+  UiChoiceMenuProps,
+  UiRecordPickerProps,
   UiRecordPickerItem,
   UiRecordPickerPage,
 } from "../packages/contracts/ui/src/index.ts";
@@ -25,38 +28,38 @@ const flush = async () => {
   });
 };
 
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const str = (value: ReactNode): string => (typeof value === "string" ? value : "");
+const systemList = { name: "software-system.list", owner: "software-system", description: "List software systems" };
+const systemSearch = {
+  name: "software-system.search",
+  owner: "software-system",
+  description: "Search software systems",
+};
 
 function makeBinding(): UiObjectBinding {
   return {
     owner: "use-case",
-    prefix: "use-case",
+    entityKind: "use-case",
     listOperation: "use-case.list",
-    getOperation: "use-case.get",
     schemaOperation: "use-case.schema",
-    createOperation: "use-case.create",
-    updateOperation: "use-case.update",
-    deleteOperation: "use-case.delete",
+    detail: { operation: "use-case.get", idField: "id", inputField: "id" },
+    canUpdate: true,
     collection: {
-      id: "use-case",
+      space: "architecture",
       label: "Use cases",
+      columns: ["shortId", "title"],
       requiredOwner: "software-system",
-      fields: [
-        { key: "shortId", label: "Code", type: "text", required: true },
-        { key: "title", label: "Name", type: "text", required: true },
-      ],
     },
-  } as unknown as UiObjectBinding;
+  };
 }
 
-function choiceMenuStub(p: Record<string, unknown>): ReactElement {
-  const opts = (Array.isArray(p.options) ? p.options : []) as readonly { value: string; label: string }[];
-  const current = opts.find((o) => o.value === str(p.value)) ?? opts[0];
+function choiceMenuStub(p: UiChoiceMenuProps): ReactElement {
+  const current = p.options.find((option) => option.value === p.value) ?? p.options[0];
   return createElement(
     "div",
     {
-      "data-testid": str(p.testId) || "choice-menu",
-      "data-value": str(p.value),
+      "data-testid": p.testId || "choice-menu",
+      "data-value": p.value,
       "data-display": current?.label ?? "",
       "data-disabled-reason": str(p.disabledReason),
     },
@@ -130,19 +133,11 @@ function pickerSearchTrigger(onQueryChange: ((q: string) => void) | undefined): 
   );
 }
 
-function recordPickerStub(p: Record<string, unknown>): ReactElement {
-  const items = (Array.isArray(p.items) ? p.items : []) as readonly UiRecordPickerItem[];
-  const page = p.page as UiRecordPickerPage | undefined;
+function recordPickerStub(p: UiRecordPickerProps): ReactElement {
+  const { items, page } = p;
   const selectedId = str(p.selectedId);
   const loading = Boolean(p.loading);
-  const body = pickerBody(
-    items,
-    selectedId,
-    p.onSelect as ((id: string) => void) | undefined,
-    loading,
-    str(p.loadingText),
-    str(p.emptyText),
-  );
+  const body = pickerBody(items, selectedId, p.onSelect, loading, str(p.loadingText), str(p.emptyText));
   return createElement(
     "div",
     {
@@ -152,94 +147,108 @@ function recordPickerStub(p: Record<string, unknown>): ReactElement {
       "data-total": String(page?.total ?? items.length),
       "data-offset": String(page?.offset ?? 0),
     },
-    pickerSearchTrigger(p.onQueryChange as ((q: string) => void) | undefined),
+    pickerSearchTrigger(p.onQueryChange),
     body,
     pickerNextButton(page, str(p.nextLabel)),
   );
 }
 
-function fieldLabelStub(p: Record<string, unknown>): ReactElement {
-  const err = p.error as { message?: string } | undefined;
+type StubProps = {
+  children?: ReactNode;
+  type?: "button" | "submit" | "reset";
+  disabled?: boolean;
+  testId?: string;
+  "data-testid"?: string;
+  onClick?: React.MouseEventHandler<HTMLButtonElement> | undefined;
+  onSubmit?: (event: { preventDefault: () => void }) => void;
+  error?: { message?: string };
+  value?: string;
+  placeholder?: string;
+  name?: string;
+  onChange?: React.ChangeEventHandler<HTMLInputElement | HTMLTextAreaElement> | undefined;
+};
+
+function fieldLabelStub(p: StubProps): ReactElement {
+  const err = p.error;
   return createElement(
     "div",
     { "data-testid": "field-label" },
-    p.children as ReactNode,
+    p.children,
     err?.message ? createElement("span", { "data-testid": "field-error" }, err.message) : null,
   );
 }
 
-function buttonStub(p: Record<string, unknown>): ReactElement {
+function buttonStub(p: StubProps): ReactElement {
   return createElement(
     "button",
     {
-      type: (str(p.type) || "button") as "button" | "submit",
+      type: p.type || "button",
       disabled: Boolean(p.disabled),
       "data-testid": str(p.testId) || str(p["data-testid"]),
-      onClick: p.onClick as (() => void) | undefined,
+      onClick: p.onClick,
     },
-    p.children as ReactNode,
+    p.children,
   );
 }
 
-const wrapChildren = (p: Record<string, unknown>): ReactElement => createElement("div", null, p.children as ReactNode);
+const wrapChildren = (p: StubProps): ReactElement => createElement("div", null, p.children);
 
-const STUB_MAP: Record<string, UiComponentType> = {
-  "ui.form": (p: Record<string, unknown>) =>
-    createElement(
-      "form",
-      { onSubmit: p.onSubmit as (e: Event) => void, "data-testid": "create-form" },
-      p.children as ReactNode,
-    ),
+const STUB_MAP: Readonly<Record<string, (props: object) => ReactElement>> = {
+  "ui.form": (p: StubProps) =>
+    createElement("form", { onSubmit: p.onSubmit, "data-testid": "create-form" }, p.children),
   "ui.form-layout": wrapChildren,
   "ui.form-actions": wrapChildren,
-  "ui.alert": (p: Record<string, unknown>) => createElement("div", { role: "alert" }, p.children as ReactNode),
+  "ui.alert": (p: StubProps) => createElement("div", { role: "alert" }, p.children),
   "ui.field-label": fieldLabelStub,
-  "ui.input": (p: Record<string, unknown>) =>
+  "ui.input": (p: StubProps) =>
     createElement("input", {
       type: str(p.type) || "text",
       value: str(p.value),
       placeholder: str(p.placeholder),
       "data-testid": str(p["data-testid"]) || str(p.name),
-      onChange: p.onChange as (e: unknown) => void,
+      onChange: p.onChange,
     }),
-  "ui.textarea": (p: Record<string, unknown>) =>
+  "ui.textarea": (p: StubProps) =>
     createElement("textarea", {
       value: str(p.value),
-      onChange: p.onChange as (e: unknown) => void,
+      onChange: p.onChange,
     }),
   "ui.button": buttonStub,
-  "ui.choice-menu": choiceMenuStub,
-  "ui.record-picker": recordPickerStub,
+  "ui.choice-menu": (props) => choiceMenuStub(props as UiChoiceMenuProps),
+  "ui.record-picker": (props) => recordPickerStub(props as UiRecordPickerProps),
 };
 
 const createSchemaReply = { schema: { keyEdge: { target: "software-system" }, fields: [] } };
 
-function createdOwner(input?: Record<string, unknown>) {
-  const write = (input?.writes as { type: string; action: string; input: { ownerId?: string } }[] | undefined)?.[0];
+function createdOwner(input?: GraphRow) {
+  const [write] = graphRow.array().parse(input?.writes);
   expect(write?.type).toBe("use-case");
   expect(write?.action).toBe("create");
-  return write?.input.ownerId;
+  return graphRow.parse(write?.input).ownerId;
 }
 
 function makeContext(opts: {
   readonly withPicker: boolean;
-  readonly invoke: (op: string, input: Record<string, unknown>) => Promise<unknown>;
+  readonly invoke: (op: string, input: GraphRow) => Promise<GraphRow>;
 }): UiComponentContext {
   return {
+    instanceId: "create-owner",
+    componentId: "page.object",
+    renderBlock: () => document.createElement("div"),
+    renderComponent: () => Promise.resolve(document.createElement("div")),
     signal: new AbortController().signal,
     operations: [
       {
-        name: "software-system.list",
-        owner: "software-system",
-        collection: { id: "software-system", label: "Software system", locales: {}, fields: [] },
+        ...systemList,
+        collection: { space: "architecture", label: "Software system", locales: {}, columns: [] },
       },
-      { name: "software-system.search", owner: "software-system" },
+      systemSearch,
     ],
-    invoke: (op: string, input: unknown) => opts.invoke(op, (input ?? {}) as Record<string, unknown>),
-    component: (name: string) => STUB_MAP[name] ?? ((() => createElement("div", null)) as unknown as UiComponentType),
+    invoke: (op, input) => opts.invoke(op, graphRow.parse(input ?? {})),
+    component: (name) => (props: object) => STUB_MAP[name]?.(props) ?? createElement("div", null),
     hasReactComponent: (name: string) => (name === "ui.record-picker" ? opts.withPicker : name in STUB_MAP),
     props: {},
-  } as unknown as UiComponentContext;
+  };
 }
 
 function renderForm(context: UiComponentContext): HTMLDivElement {
@@ -255,7 +264,7 @@ function renderForm(context: UiComponentContext): HTMLDivElement {
         operation: "use-case.create",
         onCancel: () => undefined,
         onSaved: () => undefined,
-      }) as ReactElement,
+      }),
     );
   });
   return container;
@@ -277,15 +286,15 @@ async function submitForm(container: HTMLDivElement): Promise<void> {
 }
 
 test("single owner is auto-selected and submitted without opening the picker", async () => {
-  const calls: { op: string; input: Record<string, unknown> }[] = [];
+  const calls: { op: string; input: GraphRow }[] = [];
   const systems = makeSystems(1);
   const ctx = makeContext({
     withPicker: true,
     invoke: (op, input) => {
       calls.push({ op, input });
-      if (op === "graph.types") return Promise.resolve(createSchemaReply);
-      if (op === "software-system.list") return Promise.resolve({ items: systems, total: 1 });
-      if (op === "graph.write") return Promise.resolve({ outcome: "committed" });
+      if (op === graphOperation.types.name) return Promise.resolve(createSchemaReply);
+      if (op === systemList.name) return Promise.resolve({ items: systems, total: 1 });
+      if (op === graphOperation.write.name) return Promise.resolve({ outcome: "committed" });
       return Promise.resolve({});
     },
   });
@@ -296,19 +305,19 @@ test("single owner is auto-selected and submitted without opening the picker", a
   expect(picker?.getAttribute("data-selected-id")).toBe("sys-1");
 
   await submitForm(container);
-  const createCall = calls.find((c) => c.op === "graph.write");
+  const createCall = calls.find((c) => c.op === graphOperation.write.name);
   expect(createdOwner(createCall?.input)).toBe("sys-1");
 });
 
 test("multiple owners start unselected in choice-menu fallback and block submit", async () => {
-  const calls: { op: string; input: Record<string, unknown> }[] = [];
+  const calls: { op: string; input: GraphRow }[] = [];
   const systems = makeSystems(2);
   const ctx = makeContext({
     withPicker: false,
     invoke: (op, input) => {
       calls.push({ op, input });
-      if (op === "graph.types") return Promise.resolve(createSchemaReply);
-      if (op === "software-system.list") return Promise.resolve({ items: systems, total: 2 });
+      if (op === graphOperation.types.name) return Promise.resolve(createSchemaReply);
+      if (op === systemList.name) return Promise.resolve({ items: systems, total: 2 });
       return Promise.resolve({});
     },
   });
@@ -320,24 +329,24 @@ test("multiple owners start unselected in choice-menu fallback and block submit"
   expect(choice?.getAttribute("data-display")).not.toBe("System 1");
 
   await submitForm(container);
-  expect(calls.some((c) => c.op === "graph.write")).toBe(false);
+  expect(calls.some((c) => c.op === graphOperation.write.name)).toBe(false);
   expect(container.querySelector('[data-testid="field-error"]')?.textContent).toBeTruthy();
 });
 
 test("paginates past 200 owners and submits the 201st owner id", async () => {
-  const calls: { op: string; input: Record<string, unknown> }[] = [];
+  const calls: { op: string; input: GraphRow }[] = [];
   const systems = makeSystems(205);
   const ctx = makeContext({
     withPicker: true,
     invoke: (op, input) => {
       calls.push({ op, input });
-      if (op === "graph.types") return Promise.resolve(createSchemaReply);
-      if (op === "software-system.list") {
+      if (op === graphOperation.types.name) return Promise.resolve(createSchemaReply);
+      if (op === systemList.name) {
         const offset = Number(input.offset ?? 0);
         const limit = Number(input.limit ?? 50);
         return Promise.resolve({ items: systems.slice(offset, offset + limit), total: systems.length });
       }
-      if (op === "graph.write") return Promise.resolve({ outcome: "committed" });
+      if (op === graphOperation.write.name) return Promise.resolve({ outcome: "committed" });
       return Promise.resolve({});
     },
   });
@@ -361,7 +370,7 @@ test("paginates past 200 owners and submits the 201st owner id", async () => {
   });
 
   await submitForm(container);
-  const createCall = calls.find((c) => c.op === "graph.write");
+  const createCall = calls.find((c) => c.op === graphOperation.write.name);
   expect(createdOwner(createCall?.input)).toBe("sys-201");
 });
 
@@ -369,8 +378,8 @@ test("renders distinct empty and load-failure states", async () => {
   const emptyCtx = makeContext({
     withPicker: true,
     invoke: (op) => {
-      if (op === "graph.types") return Promise.resolve(createSchemaReply);
-      if (op === "software-system.list") return Promise.resolve({ items: [], total: 0 });
+      if (op === graphOperation.types.name) return Promise.resolve(createSchemaReply);
+      if (op === systemList.name) return Promise.resolve({ items: [], total: 0 });
       return Promise.resolve({});
     },
   });
@@ -382,8 +391,8 @@ test("renders distinct empty and load-failure states", async () => {
   const failCtx = makeContext({
     withPicker: true,
     invoke: (op) => {
-      if (op === "graph.types") return Promise.resolve(createSchemaReply);
-      if (op === "software-system.list") return Promise.reject(new Error("boom"));
+      if (op === graphOperation.types.name) return Promise.resolve(createSchemaReply);
+      if (op === systemList.name) return Promise.reject(new Error("boom"));
       return Promise.resolve({});
     },
   });
@@ -411,7 +420,7 @@ function expectLoadingWithoutItem(container: HTMLDivElement, itemId: string): vo
   expect(container.querySelector(`[data-testid="picker-item-${itemId}"]`)).toBeNull();
 }
 
-function deferPayload(payload: unknown, onDefer: (resolve: () => void) => void): Promise<unknown> {
+function deferPayload(payload: GraphRow, onDefer: (resolve: () => void) => void): Promise<GraphRow> {
   return new Promise((resolve) => {
     onDefer(() => {
       resolve(payload);
@@ -420,36 +429,38 @@ function deferPayload(payload: unknown, onDefer: (resolve: () => void) => void):
 }
 
 function deferredListResponse(
-  input: Record<string, unknown>,
+  input: GraphRow,
   systems: ReturnType<typeof makeSystems>,
   opToDefer: "page2" | "search",
   onDefer: (resolve: () => void) => void,
-): Promise<unknown> {
+): Promise<GraphRow> {
   const offset = Number(input.offset ?? 0);
   const payload = { items: systems.slice(offset, offset + Number(input.limit ?? 50)), total: systems.length };
   return opToDefer === "page2" && offset > 0 ? deferPayload(payload, onDefer) : Promise.resolve(payload);
 }
 
 function deferredInvoke(
-  calls: { op: string; input: Record<string, unknown> }[],
+  calls: { op: string; input: GraphRow }[],
   systems: ReturnType<typeof makeSystems>,
   opToDefer: "page2" | "search",
   onDefer: (resolve: () => void) => void,
 ) {
-  return (op: string, input: Record<string, unknown>): Promise<unknown> => {
+  return (op: string, input: GraphRow): Promise<GraphRow> => {
     calls.push({ op, input });
-    if (op === "graph.types") return Promise.resolve(createSchemaReply);
-    if (op === "graph.write") return Promise.resolve({ outcome: "committed" });
-    if (op === "software-system.search" && opToDefer === "search") {
-      return deferPayload({ items: [systems[1]], total: 1 }, onDefer);
+    if (op === graphOperation.types.name) return Promise.resolve(createSchemaReply);
+    if (op === graphOperation.write.name) return Promise.resolve({ outcome: "committed" });
+    if (op === systemSearch.name && opToDefer === "search") {
+      const [, second] = systems;
+      expect(second).toBeDefined();
+      return deferPayload({ items: second ? [second] : [], total: 1 }, onDefer);
     }
-    if (op === "software-system.list") return deferredListResponse(input, systems, opToDefer, onDefer);
+    if (op === systemList.name) return deferredListResponse(input, systems, opToDefer, onDefer);
     return Promise.resolve({});
   };
 }
 
 function deferredOwnerContext(
-  calls: { op: string; input: Record<string, unknown> }[],
+  calls: { op: string; input: GraphRow }[],
   systems: ReturnType<typeof makeSystems>,
   opToDefer: "page2" | "search",
 ) {
@@ -472,7 +483,7 @@ function deferredOwnerContext(
 }
 
 test("clears stale rows while next page request is deferred and prevents selecting them", async () => {
-  const calls: { op: string; input: Record<string, unknown> }[] = [];
+  const calls: { op: string; input: GraphRow }[] = [];
   const { ctx, resolve } = deferredOwnerContext(calls, makeSystems(60), "page2");
   const container = renderForm(ctx);
   await flush();
@@ -483,16 +494,16 @@ test("clears stale rows while next page request is deferred and prevents selecti
   expect(container.querySelector('[data-testid="picker-loading"]')).toBeTruthy();
 
   await submitForm(container);
-  expect(calls.some((c) => c.op === "graph.write")).toBe(false);
+  expect(calls.some((c) => c.op === graphOperation.write.name)).toBe(false);
 
   await resolve();
   await clickAndWait(container, "picker-item-sys-51");
   await submitForm(container);
-  expect(createdOwner(calls.find((c) => c.op === "graph.write")?.input)).toBe("sys-51");
+  expect(createdOwner(calls.find((c) => c.op === graphOperation.write.name)?.input)).toBe("sys-51");
 });
 
 test("clears stale rows while deferred search request is in flight", async () => {
-  const calls: { op: string; input: Record<string, unknown> }[] = [];
+  const calls: { op: string; input: GraphRow }[] = [];
   const { ctx, resolve } = deferredOwnerContext(calls, makeSystems(2), "search");
   const container = renderForm(ctx);
   await flush();
@@ -504,5 +515,5 @@ test("clears stale rows while deferred search request is in flight", async () =>
   await resolve();
   await clickAndWait(container, "picker-item-sys-2");
   await submitForm(container);
-  expect(createdOwner(calls.find((c) => c.op === "graph.write")?.input)).toBe("sys-2");
+  expect(createdOwner(calls.find((c) => c.op === graphOperation.write.name)?.input)).toBe("sys-2");
 });
