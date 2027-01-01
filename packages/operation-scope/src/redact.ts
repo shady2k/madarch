@@ -1,4 +1,7 @@
 import type { SafeJson } from "@madarch/contract-audit";
+
+type AuditValue = string | number | boolean | null | undefined | object | symbol | bigint;
+type AuditRecord = Readonly<Record<string, AuditValue>>;
 import { readOperationDiagnosticCode, readOperationErrorCode } from "@madarch/contract-operations";
 const SK = /password|passwd|secret|authorization|api[_-]?key|cookie|credential|private[_-]?key|token|bearer|grant/i;
 const RESPONSE_SECRET_KEY =
@@ -36,7 +39,7 @@ function detectJsonIndent(v: string): number | undefined {
   const match = /\n([ \t]+)"/.exec(v);
   return match?.[1] ? match[1].length : 2;
 }
-function safeJsonString(v: string, parsed: unknown, ctx: RedactCtx): SafeJson {
+function safeJsonString(v: string, parsed: AuditValue, ctx: RedactCtx): SafeJson {
   const inner: RedactCtx = { ...ctx, changed: false };
   const sanitized = toSafeJson(parsed, inner);
   if (inner.changed) ctx.changed = true;
@@ -48,15 +51,18 @@ function isJsonContainer(t: string): boolean {
 }
 type RawJsonValue = { readonly rawJSON: string };
 type JsonApiWithRaw = {
-  parse: (text: string, reviver?: (key: string, value: unknown, context?: { source?: string }) => unknown) => unknown;
+  parse: (
+    text: string,
+    reviver?: (key: string, value: AuditValue, context?: { source?: string }) => AuditValue,
+  ) => AuditValue;
   rawJSON?: (text: string) => RawJsonValue;
-  isRawJSON?: (value: unknown) => boolean;
+  isRawJSON?: (value: AuditValue) => boolean;
 };
-const jsonApi = JSON as unknown as JsonApiWithRaw;
-const isRawJsonValue = (v: unknown): boolean => typeof jsonApi.isRawJSON === "function" && jsonApi.isRawJSON(v);
-const parseJsonPreservingNumbers = (text: string): unknown => {
+const jsonApi = JSON as JsonApiWithRaw;
+const isRawJsonValue = (v: AuditValue): boolean => typeof jsonApi.isRawJSON === "function" && jsonApi.isRawJSON(v);
+const parseJsonPreservingNumbers = (text: string): AuditValue => {
   const rawJson = jsonApi.rawJSON;
-  if (typeof rawJson !== "function") return JSON.parse(text);
+  if (typeof rawJson !== "function") return JSON.parse(text) as AuditValue;
   return jsonApi.parse(text, (_k, v, ctx) =>
     typeof v === "number" && ctx?.source !== undefined ? rawJson(ctx.source) : v,
   );
@@ -76,9 +82,9 @@ const safeObj = (v: object, ctx: RedactCtx): SafeJson => {
   if (ctx.seen.has(v)) return "[Circular]";
   ctx.seen.add(v);
   try {
-    if (Array.isArray(v)) return v.map((i) => toSafeJson(i, ctx));
+    if (Array.isArray(v)) return (v as readonly AuditValue[]).map((i) => toSafeJson(i, ctx));
     const out: Record<string, SafeJson> = {};
-    for (const [k, i] of Object.entries(v as Record<string, unknown>)) {
+    for (const [k, i] of Object.entries(v as AuditRecord)) {
       if (i === undefined) continue;
       const key = sanitizeNullChar(k, ctx);
       const safeVal = ctx.matchKey(k) ? "[REDACTED]" : toSafeJson(i, ctx);
@@ -91,13 +97,13 @@ const safeObj = (v: object, ctx: RedactCtx): SafeJson => {
   }
 };
 const safeNum = (v: number): SafeJson => (Number.isFinite(v) ? v : null);
-const safeScalar = (v: unknown): SafeJson => {
+const safeScalar = (v: AuditValue): SafeJson => {
   if (typeof v === "boolean") return v;
   if (typeof v === "number") return safeNum(v);
   return v === null || v === undefined ? null : "[Unsupported]";
 };
 function toSafeJson(
-  v: unknown,
+  v: AuditValue,
   ctx: RedactCtx = { seen: new WeakSet(), matchKey: isSecretKey, exactResponse: false, changed: false },
 ): SafeJson {
   if (typeof v === "string") return safeString(v, ctx);
@@ -105,10 +111,13 @@ function toSafeJson(
   return v && typeof v === "object" ? safeObj(v, ctx) : safeScalar(v);
 }
 export const digestAuditValue = async (v: unknown): Promise<string> => {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(toSafeJson(v))));
+  const buf = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(toSafeJson(v as AuditValue))),
+  );
   return Array.from(new Uint8Array(buf), (x) => x.toString(16).padStart(2, "0")).join("");
 };
-export const redactAuditValue = (value: unknown): SafeJson => toSafeJson(value);
+export const redactAuditValue = (value: AuditValue): SafeJson => toSafeJson(value);
 
 const SECRET_PATH =
   /(?:[A-Za-z]:\\|\/)?(?:[A-Za-z0-9._-]+[\\/])*(?:\.ssh|\.aws|\.gnupg|\.kube|openbao|vault|secrets?|\.netrc|\.git-credentials|\.npmrc|id_rsa|id_ed25519|auth\.json|credentials\.json|\.env(?:\.[A-Za-z0-9_-]+)?|[A-Za-z0-9._-]+\.(?:pem|key|p12|pfx))(?:[\\/][A-Za-z0-9._-]+)*/gi;
@@ -129,7 +138,7 @@ export function safeErrorCode(error: unknown): string | undefined {
   return readOperationErrorCode(error) ?? readOperationDiagnosticCode(error);
 }
 
-function extractErrorText(error: unknown): string | undefined {
+function extractErrorText(error: AuditValue): string | undefined {
   if (error instanceof Error) return error.message;
   return typeof error === "string" ? error : undefined;
 }
@@ -144,7 +153,7 @@ function redactErrorText(raw: string): string {
   return text.replace(SECRET_PATH, "[REDACTED_PATH]").replace(/\s+/g, " ").trim();
 }
 
-export function sanitizeErrorMessage(error: unknown, maxLength = 500): string | undefined {
+export function sanitizeErrorMessage(error: AuditValue, maxLength = 500): string | undefined {
   const raw = extractErrorText(error);
   if (!raw || maxLength <= 0) return undefined;
   const cleaned = redactErrorText(raw);
@@ -164,7 +173,7 @@ export function redactResponseValue(
     exactResponse: true,
     changed: false,
   };
-  const body = toSafeJson(value, ctx);
+  const body = toSafeJson(value as AuditValue, ctx);
   const encoded = UTF8_ENC.encode(JSON.stringify(body));
   if (encoded.byteLength <= maxBytes) return { body };
   const limit = Math.max(0, maxBytes);
