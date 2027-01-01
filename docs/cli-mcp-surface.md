@@ -33,6 +33,8 @@ Arguments and result schemas outside discovery are defined by the stages impleme
 
 `madarch write --key <key> --writes '<JSON array>' [--dry-run] --json` and `madarch_write({key, writes, dryRun?})` use one server transaction. Each entry has `type`, `action`, and `input`. Use `create` or `update` for requirements; quotes are create-only. Statement creation and the corresponding relation links support grounding a requirement on a quote. The caller needs each participating type's write permission and its delegated action grant; reading a grounding source also requires its read grant.
 
+Use `madarch write --stdin --json < change.json` to pass a `{key, create}` grounded change or `{key, writes}` batch without shell escaping. A bare JSON array on stdin requires `--key`. Run `madarch types <type> --json` to see the available inputs and an example where supported.
+
 - `label` names an entity created or updated earlier in the batch. Supported ID and evidence fields can refer to it as `@local:<label>:<type>`. Use `binding: {target, field, id}` on a new proposed statement to derive its digest from a labeled entity write in the same batch. Include the corresponding `has-statement` link. This does not transfer an approval or promote a quote.
 - Updates require `input.expectedVersion`. When they change declared fragment fields, also pass `fragments`, the `{field, id, digest}` entries from `madarch text <id> --field <field> --json` or `madarch_text`. Read all fields you intend to replace. The server checks the version and digests inside the transaction.
 - A valid dry run rolls back graph data and the idempotency receipt and returns `dryRun: true, valid: true, written: false`. Retrying a committed key with the same input returns `replayed: true`; reusing it for different input is a conflict. After an unknown commit result, retry with the same key and batch.
@@ -40,7 +42,9 @@ Arguments and result schemas outside discovery are defined by the stages impleme
 
 ## Compatibility and ownership
 
-`status`, `connect`, `connect-mcp`, and `mcp` remain lifecycle commands. Bare `ls` uses `types`, and `ls <type>` uses `search --type <type>`. The `grep` and `cat` aliases use `search` and `text` respectively. Existing clients can explicitly call generic operation tooling for permitted plugin operations.
+`madarch serve --no-open` starts a local server. `madarch --version` prints the local build SHA (or `unknown` if it was not recorded), without reaching the server. `madarch status` reports the selected server origin, liveness, readiness, local and server builds, authorization and the workspace ID visible to the accepted credential. It does not print credentials. With an older server that cannot verify authorization via status, a configured credential reports `unknown` and no workspace ID. If liveness cannot be established, status still prints diagnostics and exits nonzero.
+
+`connect`, `connect-mcp`, and `mcp` remain lifecycle commands. Bare `ls` uses `types`, and `ls <type>` uses `search --type <type>`. The `grep` and `cat` aliases use `search` and `text` respectively. Existing clients can explicitly call generic operation tooling for permitted plugin operations.
 
 Existing generated `<type>.*` operations and `graph.apply-evidence` are migration dependencies only, not a permanent compatibility layer. After all surfaces have switched to the universal operations, Stage 4 removes those legacy operations entirely. No surface retains a fallback to them after removal.
 

@@ -160,6 +160,12 @@ async function mcpHttpPost(origin: string, token: string, method: string) {
   return { status: res.status, body };
 }
 
+function assertRequirement(entity: ReturnType<typeof results.show.parse>, statement: unknown) {
+  assert.equal(entity.status, "found");
+  assert.equal(entity.fields?.identifier, "FR-001");
+  assert.equal(entity.fields.statement, statement);
+}
+
 async function assertEvidenceChain(call: AgentCall, example: WriteExample) {
   const card = example.create;
   assert.equal(card.grounding.kind, "quote");
@@ -168,8 +174,10 @@ async function assertEvidenceChain(call: AgentCall, example: WriteExample) {
   assert.equal(found.items.length, 1);
   const requirement = found.items[0];
   assert.ok(requirement);
-  const shown = (await call("show", { id: requirement.id }, [requirement.id])) as { status: string };
-  assert.equal(shown.status, "found");
+  const fields = results.show.parse(
+    await call("show", { id: requirement.id, include: ["fields"] }, [requirement.id, "--include", "fields"]),
+  );
+  assertRequirement(fields, card.input.statement);
   const frNeighbors = (await call(
     "neighbors",
     { id: requirement.id, direction: "out", relationTypes: ["has-statement"] },
@@ -188,12 +196,19 @@ async function assertEvidenceChain(call: AgentCall, example: WriteExample) {
   assert.equal(text.text, expectedQuote);
 }
 
-async function runCleanAgentThreeCallEval(call: AgentCall, counter: { count: number }) {
-  counter.count = 0;
-  const list = (await call("types", { query: "FR" }, ["--query", "FR"])) as { types: { type: string }[] };
-  const match = list.types.find(({ type }) => type === "requirement");
-  assert.ok(match, "types --query FR must discover requirement");
-  const detail = (await call("types", { type: match.type }, [match.type])) as TypeDetail;
+async function runCleanAgentEval(call: AgentCall, counter: { count: number }, discoverByPrefix: boolean) {
+  let type = "requirement";
+  if (discoverByPrefix) {
+    const list = (await call("types", { query: "FR" }, ["--query", "FR"])) as {
+      types: { type: string }[];
+      next: string;
+    };
+    const match = list.types.find((entry) => entry.type === type);
+    assert.ok(match, "types --query FR must discover requirement");
+    type = match.type;
+    assert.match(list.next, /^madarch types (requirement|<type>) --json$/);
+  }
+  const detail = (await call("types", { type }, [type])) as TypeDetail;
   assert.ok(detail.writeExample, "exact types must expose executable writeExample without source knowledge");
   assert.ok(
     detail.relations.some(
@@ -201,11 +216,23 @@ async function runCleanAgentThreeCallEval(call: AgentCall, counter: { count: num
         relation === "has-statement" && direction === "out" && targetTypes?.includes("statement"),
     ),
   );
-  const receipt = (await call("write", detail.writeExample, ["--stdin"])) as { outcome: string; written: boolean };
-  assert.equal(receipt.outcome, "committed");
+  const example = detail.writeExample.create;
+  assert.equal(example.grounding.kind, "quote");
+  assert.deepEqual(Object.keys(example.input).sort(), ["statement", "status"]);
+  const payload: WriteExample = {
+    key: "clean-agent-capture",
+    create: {
+      ...example,
+      input: { ...example.input, statement: "Show a receipt after saving." },
+      grounding: { ...example.grounding, text: "I need proof my changes were saved." },
+    },
+  };
+  const receipt = results.write.parse(await call("write", payload, ["--stdin"]));
+  assert.equal(receipt.outcome, "committed", JSON.stringify(receipt));
   assert.equal(receipt.written, true);
-  assert.ok(counter.count <= 3, `Expected <= 3 calls for clean-agent write, got ${String(counter.count)}`);
-  await assertEvidenceChain(call, detail.writeExample);
+  assert.equal(counter.count, discoverByPrefix ? 3 : 2);
+  // Readback is performed by the evaluator, outside the agent's write budget.
+  await assertEvidenceChain(call, payload);
 }
 
 void test("eval(pg): compiled CLI and paired MCP expose all 7 symmetric commands", { timeout: 60_000 }, () =>
@@ -216,6 +243,12 @@ void test("eval(pg): compiled CLI and paired MCP expose all 7 symmetric commands
     const help = await execCli(app, ["--help"]);
     assert.equal(help.exitCode, 0);
     for (const name of SEVEN_COMMANDS) assert.match(help.stdout, new RegExp(`\\b${name}\\b`));
+    assert.match(help.stdout, /madarch serve --no-open/);
+    const writeHelp = await execCli(app, ["write", "--help"]);
+    for (const topic of ["--stdin", "label", "binding", "@local:<label>:<type>"]) {
+      assert.ok(writeHelp.stdout.includes(topic), topic);
+    }
+    assert.doesNotMatch(writeHelp.stdout, /graph\.write/);
     await withMcpProcess(bin, app.env, async (request) => {
       const listed = (await request("tools/list", {})) as { tools: { name: string }[] };
       assert.deepEqual(
@@ -228,15 +261,15 @@ void test("eval(pg): compiled CLI and paired MCP expose all 7 symmetric commands
 
 for (const adapter of ["cli", "mcp"] as const) {
   void test(
-    `eval(pg): clean ${adapter} agent creates grounded FR in <= 3 calls from types alone and reads chain under same grant`,
+    `eval(pg): clean ${adapter} agent creates grounded FR in ${adapter === "cli" ? "3" : "2"} calls and reads its evidence`,
     { timeout: 60_000 },
     () =>
       withApp(async (app) => {
         const post = await setupWorkspace(app);
         await pairClient(app, post, adapter, PARTICIPANT_TYPES, ["read", "create"]);
         const counter = { count: 0 };
-        if (adapter === "cli") await runCleanAgentThreeCallEval(makeCliCaller(app, counter), counter);
-        else await withMcpCaller(app, counter, (call) => runCleanAgentThreeCallEval(call, counter));
+        if (adapter === "cli") await runCleanAgentEval(makeCliCaller(app, counter), counter, true);
+        else await withMcpCaller(app, counter, (call) => runCleanAgentEval(call, counter, false));
       }),
   );
 }
@@ -320,6 +353,14 @@ async function checkQuoteWrite(app: App) {
     create: { ...groundedRequirement, grounding: { kind: "quote-ref", id: "missing-quote" } },
   });
   assert.equal(failedSource.outcome, "rolled_back");
+  const missingField = await writeStdin(app, {
+    key: "declarative-missing-field",
+    create: { ...groundedRequirement, input: { status: "draft" } },
+  });
+  assert.equal(missingField.outcome, "rolled_back");
+  const fix = missingField.problems?.find(({ path }) => path === "/create/field")?.nextAction ?? "";
+  assert.match(fix, /madarch types requirement --json/);
+  assert.doesNotMatch(fix, /FR-\d+|graph\.write/);
   const first = await writeStdin(app, input);
   assert.equal(first.outcome, "committed", JSON.stringify(first));
   const quote = first.results?.find(({ ref }) => ref === "quote");
@@ -540,4 +581,41 @@ void test("eval(pg): working token transitions to stale check_grant and real rev
     // Production handleMcpRequest rejects the exact same token with HTTP 401 after revocation.
     assert.equal((await mcpHttpPost(app.origin, mcpToken.token, "tools/list")).status, 401);
   }),
+);
+
+async function checkCliStatus(app: App) {
+  const post = await setupWorkspace(app);
+  const args = ["--api-url", app.origin, "status"];
+  const version = await execCli(app, ["--version"]);
+  assert.equal(version.exitCode, 0);
+  assert.match(version.stdout, /^[a-f0-9]{7,40}$/);
+  const disconnected = await execCli(app, args);
+  assert.equal(disconnected.exitCode, 0);
+  assert.deepEqual(disconnected.json, {
+    origin: app.origin,
+    version: version.stdout,
+    serverBuildSha: version.stdout,
+    live: true,
+    ready: true,
+    workspaceId: null,
+    authorization: "not_connected",
+    nextAction: "Run madarch connect.",
+  });
+  const cliToken = await pairClient(app, post, "cli", PARTICIPANT_TYPES, ["read", "create"]);
+  const connected = await execCli(app, args);
+  assert.equal(connected.exitCode, 0);
+  const state = connected.json as { authorization: string; workspaceId: string; nextAction?: string };
+  assert.equal(state.authorization, "authenticated");
+  assert.ok(state.workspaceId);
+  assert.equal(state.nextAction, undefined);
+  assert.ok(!connected.stdout.includes(cliToken.token));
+  await revokeToken(cliToken.actorId);
+  const revokedStatus = await execCli(app, args);
+  assert.deepEqual(revokedStatus.json, { ...(disconnected.json as object), authorization: "rejected" });
+}
+
+void test(
+  "eval(pg): compiled status reports the build, workspace and verified authorization",
+  { timeout: 60_000 },
+  () => withApp(checkCliStatus),
 );

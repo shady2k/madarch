@@ -31,11 +31,11 @@ type DetailOp = CollectionOp & {
 };
 
 function isDetailOp(op: CollectionOp): op is DetailOp {
-  return Boolean(op.collection?.detail && op.name.endsWith(".list"));
+  return Boolean(op.collection?.detail);
 }
 
 function opPrefix(op: DetailOp): string {
-  return op.name.slice(0, -5);
+  return op.entityType ?? op.name.replace(/\.list$/, "");
 }
 
 function matchesDeclaredPrefix(op: DetailOp, id: string): boolean {

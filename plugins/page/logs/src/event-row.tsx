@@ -8,7 +8,7 @@ import {
 } from "@madarch/contract-i18n";
 import {
   hashHref,
-  objectHrefForOperation,
+  targetHref,
   ownerPresentation,
   record,
   relationSources,
@@ -29,6 +29,7 @@ export type EventItem = {
   occurredAt: string;
   payload?: unknown;
   labels?: unknown;
+  records?: unknown;
   progress?: unknown;
   audit?: Audit;
   workspaceId?: string;
@@ -124,7 +125,7 @@ function operationTitle(ctx: UiComponentContext, opName: string): string {
 function entityTypeLabel(ctx: UiComponentContext, entityType: string): string | undefined {
   if (entityType === "automation.run") return t("entity-automation-run");
   if (entityType.startsWith("auth.")) return undefined;
-  const op = ctx.operations.find((o) => o.name === `${entityType}.list`);
+  const op = ctx.operations.find((o) => o.entityType === entityType && o.collection);
   if (!op) return undefined;
   const locales = op.collection?.locales ?? op.locales;
   return locales ? lookupMetadataTitle(op.owner, entityType, locales) : undefined;
@@ -209,23 +210,10 @@ function relationLabel(ctx: UiComponentContext, rel: string | undefined): string
   return label;
 }
 
-function edgeEndpointsTitle(edge: { fromId: string; toId: string }, names?: Names): string {
-  return t("relation-summary", {
-    from: lookupRecordTitle(names?.get(edge.fromId), edge.fromId) ?? t("related-record"),
-    to: lookupRecordTitle(names?.get(edge.toId), edge.toId) ?? t("related-record"),
-  });
-}
-
-function hasBothEndpoints(edge: { fromId: string; toId: string }, names?: Names): boolean {
-  return Boolean(nonEmpty(names?.get(edge.fromId)) && nonEmpty(names?.get(edge.toId)));
-}
-
-function edgeTitle(ctx: UiComponentContext, i: EventItem, names?: Names, catalog?: EventCatalog) {
-  if (!isRelation(i.topic)) return undefined;
-  const edge = edgeOf(i);
-  if (edge && hasBothEndpoints(edge, names)) return edgeEndpointsTitle(edge, names);
-  const rel = edge ? edge.rel : nonEmpty(record(i.payload)?.relationType);
-  return relationLabel(ctx, rel) ?? topicTitle(i.topic, catalog);
+function edgeTitle(ctx: UiComponentContext, item: EventItem, catalog?: EventCatalog) {
+  if (!isRelation(item.topic)) return undefined;
+  const rel = edgeOf(item)?.rel ?? nonEmpty(record(item.payload)?.relationType);
+  return relationLabel(ctx, rel) ?? topicTitle(item.topic, catalog);
 }
 function eventRecordTitle(id: string, raw: string | undefined, names?: Names) {
   const summary = nonEmpty(raw);
@@ -248,7 +236,7 @@ function entityTitle(
   if (i.topic.startsWith("auth.")) return topicTitle(i.topic, catalog);
   return (
     receiptTitle(ctx, i, catalog) ??
-    edgeTitle(ctx, i, names, catalog) ??
+    edgeTitle(ctx, i, catalog) ??
     automationRunTitle(i, automations) ??
     (i.entityId ? eventRecordTitle(i.entityId, i.summary, names) : undefined) ??
     nonEmpty(i.summary) ??
@@ -260,11 +248,35 @@ function runEventHref(item: EventItem): string | undefined {
   const ruleId = record(item.payload)?.ruleId;
   return typeof ruleId === "string" && ruleId ? hashHref("automations", ruleId, "runs", item.entityId) : undefined;
 }
+export function recordHref(ctx: UiComponentContext, type: string | undefined, id: string): string | undefined {
+  if (!type || ctx.objectRouteAvailable === false) return undefined;
+  const entityKind = ctx.operations.find((o) => o.entityType === type && o.collection?.detail)?.entityKind;
+  return entityKind ? targetHref({ kind: "object", ref: { entityKind, id } }) : undefined;
+}
+function eventRecord(item: EventItem, id: string) {
+  const records = record(item.records);
+  return records && Object.hasOwn(records, id) ? record(records[id]) : undefined;
+}
 function entityHref(ctx: UiComponentContext, item: EventItem) {
-  const op = item.entityType ? `${item.entityType}.list` : "";
-  return (
-    runEventHref(item) ?? (item.entityId && op ? objectHrefForOperation(ctx.operations, op, item.entityId) : undefined)
-  );
+  const run = runEventHref(item);
+  if (run || !item.entityId || item.topic.endsWith(".deleted")) return run;
+  return recordHref(ctx, item.entityType, item.entityId);
+}
+function endpointLabel(title: string | undefined, code: string | undefined) {
+  if (code && title && code !== title) return `${code} · ${title}`;
+  return code ?? title ?? t("related-record");
+}
+function relationEndpoints(ctx: UiComponentContext, item: EventItem, names?: Names) {
+  const edge = edgeOf(item);
+  if (!edge) return undefined;
+  const endpoint = (id: string) => {
+    const data = eventRecord(item, id);
+    return {
+      label: endpointLabel(lookupRecordTitle(data?.title ?? names?.get(id), id), nonEmpty(data?.code)),
+      href: recordHref(ctx, nonEmpty(data?.type), id),
+    };
+  };
+  return { from: endpoint(edge.fromId), to: endpoint(edge.toId) };
 }
 function badgeFor(
   item: EventItem,
@@ -447,9 +459,15 @@ export function toFeedItem(
     href: entityHref(ctx, item),
     runHref: runEventHref(item),
     tag,
+    code: item.entityId ? nonEmpty(eventRecord(item, item.entityId)?.code) : undefined,
+    endpoints: relationEndpoints(ctx, item, names),
   };
 }
 export type FeedItem = ReturnType<typeof toFeedItem>;
+export const eventHeading = ({ code, tag, title }: FeedItem): string =>
+  code && tag ? `${tag} · ${code}` : (code ?? title);
+export const eventCaption = ({ code, title, tag }: FeedItem): string | undefined =>
+  code && code !== title ? title : tag;
 const opt = (value: string, label: string) => ({ value, label });
 export const topicFacets = (catalog?: EventCatalog) => {
   const options = catalog ? Object.entries(catalog).map(([value, label]) => opt(value, label)) : [];

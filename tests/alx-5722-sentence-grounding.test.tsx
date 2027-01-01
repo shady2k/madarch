@@ -2,7 +2,13 @@ import { expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { UiComponentContext, UiObjectBinding, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import type {
+  UiComponentContext,
+  UiObjectBinding,
+  UiObjectModel,
+  UiReadingContentProps,
+} from "../packages/contracts/ui/src/index.ts";
 import { BodyRegion } from "../plugins/page/object/src/regions.tsx";
 import { FragmentInspector, resolveFileHrefByPath } from "../plugins/page/object/src/fragment-inspector.tsx";
 import { attachInteractiveFragments, splitSentences } from "../plugins/renderer/markdown/src/fragments.ts";
@@ -21,16 +27,16 @@ test("splitSentences splits Russian and English sentences while preserving abbre
   expect(splitSentences("One sentence only.")).toEqual(["One sentence only."]);
 });
 
-const renderButton = (props: Record<string, unknown>): ReactElement =>
-  typeof props.href === "string"
-    ? createElement("a", { href: props.href, "data-btn": String(props.variant) }, props.children as ReactElement)
-    : createElement("button", { type: "button", "data-btn": String(props.variant) }, props.children as ReactElement);
+type Captured = Pick<UiReadingContentProps, "onActivate" | "activeFragmentId"> & { component?: string };
+type MutableCaptured = { -readonly [Key in keyof Captured]: Captured[Key] | undefined };
+type StubProps = UiReadingContentProps & { href?: string; variant?: string; title?: string; label?: string };
 
-function renderMock(
-  id: string,
-  props: Record<string, unknown>,
-  captured: { onActivate?: unknown; activeFragmentId?: unknown; component?: string },
-): ReactElement {
+const renderButton = (props: StubProps): ReactElement =>
+  typeof props.href === "string"
+    ? createElement("a", { href: props.href, "data-btn": String(props.variant) }, props.children)
+    : createElement("button", { type: "button", "data-btn": String(props.variant) }, props.children);
+
+function renderMock(id: string, props: StubProps, captured: MutableCaptured): ReactElement {
   if (id === "ui.reading-content" || id === "ui.inline-content") {
     captured.component = id;
     captured.onActivate = props.onActivate;
@@ -41,39 +47,35 @@ function renderMock(
   if (id === "ui.button") return renderButton(props);
   if (id === "ui.page-header") return createElement("header", {}, String(props.title));
   if (id === "ui.disclosure")
-    return createElement("section", { "data-disclosure": String(props.label) }, props.children as ReactElement);
-  if (id === "ui.badge")
-    return createElement("span", { "data-badge": String(props.variant) }, props.children as ReactElement);
-  return createElement("div", {}, props.children as ReactElement);
+    return createElement("section", { "data-disclosure": String(props.label) }, props.children);
+  if (id === "ui.badge") return createElement("span", { "data-badge": String(props.variant) }, props.children);
+  return createElement("div", {}, props.children);
 }
 
-const makeContext = (captured: {
-  onActivate?: unknown;
-  activeFragmentId?: unknown;
-  component?: string;
-}): UiComponentContext =>
-  ({
-    instanceId: "test",
-    componentId: "page.object",
-    operations: [],
-    invoke: () => Promise.resolve(null),
-    signal: new AbortController().signal,
-    rendererFormats: new Set(["markdown"]),
-    hasReactComponent: (id: string) =>
-      [
-        "ui.reading-content",
-        "ui.inline-content",
-        "ui.button",
-        "ui.page-header",
-        "ui.disclosure",
-        "ui.badge",
-        "ui.stack",
-      ].includes(id),
-    component:
-      (id: string) =>
-      (props: Record<string, unknown>): ReactElement =>
-        renderMock(id, props, captured),
-  }) as unknown as UiComponentContext;
+const makeContext = (captured: MutableCaptured): UiComponentContext => ({
+  instanceId: "test",
+  componentId: "page.object",
+  operations: [],
+  invoke: () => Promise.resolve(null),
+  signal: new AbortController().signal,
+  renderBlock: () => document.createElement("div"),
+  renderComponent: () => Promise.resolve(document.createElement("div")),
+  rendererFormats: new Set(["markdown"]),
+  hasReactComponent: (id: string) =>
+    [
+      "ui.reading-content",
+      "ui.inline-content",
+      "ui.button",
+      "ui.page-header",
+      "ui.disclosure",
+      "ui.badge",
+      "ui.stack",
+    ].includes(id),
+  component:
+    (id: string) =>
+    (props: object): ReactElement =>
+      renderMock(id, props as StubProps, captured),
+});
 
 const adrModel: UiObjectModel = {
   ref: { entityKind: "doc.adr", id: "adr-0008" },
@@ -102,23 +104,26 @@ const adrModel: UiObjectModel = {
   },
 };
 
-const binding = {
+const binding: UiObjectBinding = {
   owner: "adr",
   entityKind: "doc.adr",
   listOperation: "adr.list",
   schemaOperation: "adr.schema",
   detail: { operation: "adr.get", inputField: "id", idField: "id" },
   collection: {
+    space: "Entities",
+    label: "ADRs",
+    columns: ["title"],
     locales: {
-      en: { fields: { context: "Context", outcome: "Outcome" } },
-      ru: { fields: { context: "Контекст", outcome: "Результат" } },
+      en: { "field-context": "Context", "field-outcome": "Outcome" },
+      ru: { "field-context": "Контекст", "field-outcome": "Результат" },
     },
   },
   canUpdate: false,
-} as unknown as UiObjectBinding;
+};
 
 test("BodyRegion wires sentence-level onActivate for markdown groundable fields instead of wrapping whole block", () => {
-  const captured: { onActivate?: unknown; activeFragmentId?: unknown; component?: string } = {};
+  const captured: MutableCaptured = {};
   const html = renderToStaticMarkup(
     createElement(BodyRegion, {
       context: makeContext(captured),
@@ -136,7 +141,7 @@ test("BodyRegion wires sentence-level onActivate for markdown groundable fields 
 });
 
 test("BodyRegion wires sentence-level onActivate for plain fields (e.g. user-journey.outcome)", () => {
-  const captured: { onActivate?: unknown; activeFragmentId?: unknown; component?: string } = {};
+  const captured: MutableCaptured = {};
   const journeyModel: UiObjectModel = {
     ref: { entityKind: "doc.user-journey", id: "uj-001" },
     owner: "user-journey",
@@ -159,7 +164,7 @@ test("BodyRegion wires sentence-level onActivate for plain fields (e.g. user-jou
     createElement(BodyRegion, {
       context: makeContext(captured),
       model: journeyModel,
-      binding: { ...binding, owner: "user-journey", entityKind: "doc.user-journey" } as unknown as UiObjectBinding,
+      binding: { ...binding, owner: "user-journey", entityKind: "doc.user-journey" },
       selectedFragment: { field: "outcome", fragmentId: "s-1", label: "Outcome", text: "Второе предложение." },
       onFragment: () => {},
     }),
@@ -172,7 +177,7 @@ test("BodyRegion wires sentence-level onActivate for plain fields (e.g. user-jou
 });
 
 test("BodyRegion wires sentence-level onActivate for markdown fields with mentions via ui.inline-content", () => {
-  const captured: { onActivate?: unknown; activeFragmentId?: unknown; component?: string } = {};
+  const captured: MutableCaptured = {};
   const modelWithMention: UiObjectModel = {
     ...adrModel,
     body: [{ kind: "value", id: "context", format: "markdown", value: "Смотри API. Второе утверждение." }],
@@ -222,7 +227,7 @@ test("InlineContentComponent splits inline formatting boundaries and preserves m
         onActivate: () => {},
         activeFragmentId: "s-1",
       },
-    } as never),
+    }),
   );
   expect(html).toContain('data-fragment-id="s-0"');
   expect(html).toContain('data-fragment-id="s-1"');
@@ -305,32 +310,46 @@ test("splitSentences splits after closing quotes and parentheses while keeping a
   expect(splitSentences("Он сказал (т.д.) и ушёл.")).toEqual(["Он сказал (т.д.) и ушёл."]);
 });
 
-const pathOp = (name: string, entityKind: string, fieldKeys: readonly string[]) => ({
+const pathOp = (
+  name: string,
+  entityKind: string,
+  fieldKeys: readonly string[],
+): UiComponentContext["operations"][number] => ({
   name,
   entityKind,
-  collection: { titleField: "path", detail: { idField: "id" }, fieldKeys },
+  owner: "fixture",
+  description: name,
+  collection: {
+    space: "Code",
+    label: entityKind,
+    columns: ["path"],
+    titleField: "path",
+    detail: { idField: "id", inputField: "id", operation: name },
+    fieldKeys,
+  },
 });
 
-const pathLookupHits: Readonly<Record<string, readonly unknown[]>> = {
+const fileList = pathOp("file.list", "code.file", ["id", "bytes", "lines"]);
+const pathLookupHits: Readonly<Record<string, readonly GraphRow[]>> = {
   "directory.list": [],
   "ci-workflow.list": [{ id: "wf-1", path: "docs/adr/ADR-0008.md" }],
   "file.list": [{ id: "file-adr-0008", path: "docs/adr/ADR-0008.md" }],
 };
 
 test("resolveFileHrefByPath queries only file-like path collections with exact where filter", async () => {
-  const calls: { name: string; input: unknown }[] = [];
-  const ctx = {
-    signal: new AbortController().signal,
+  const calls: { name: string; input: GraphRow }[] = [];
+  const ctx: UiComponentContext = {
+    ...makeContext({}),
     operations: [
       pathOp("directory.list", "code.directory", ["id", "title"]),
       pathOp("ci-workflow.list", "code.ci-workflow", ["id", "name"]),
-      pathOp("file.list", "code.file", ["id", "bytes", "lines"]),
+      fileList,
     ],
-    invoke: (name: string, input: unknown) => {
-      calls.push({ name, input });
+    invoke: (name, input) => {
+      calls.push({ name, input: graphRow.parse(input) });
       return Promise.resolve({ items: pathLookupHits[name] ?? [] });
     },
-  } as unknown as UiComponentContext;
+  };
 
   const href = await resolveFileHrefByPath(ctx, "docs/adr/ADR-0008.md");
   expect(href).toBe("#object/code.file/file-adr-0008");
@@ -338,30 +357,27 @@ test("resolveFileHrefByPath queries only file-like path collections with exact w
 });
 
 test("resolveFileHrefByPath returns undefined instead of linking to non-file path entities", async () => {
-  const callsWithoutFileOp: { name: string; input: unknown }[] = [];
-  const ctxWithoutFileOp = {
-    signal: new AbortController().signal,
+  const callsWithoutFileOp: { name: string; input: GraphRow }[] = [];
+  const ctxWithoutFileOp: UiComponentContext = {
+    ...makeContext({}),
     operations: [
       pathOp("directory.list", "code.directory", ["id", "title"]),
       pathOp("ci-workflow.list", "code.ci-workflow", ["id", "name"]),
     ],
-    invoke: (name: string, input: unknown) => {
-      callsWithoutFileOp.push({ name, input });
+    invoke: (name, input) => {
+      callsWithoutFileOp.push({ name, input: graphRow.parse(input) });
       return Promise.resolve({ items: pathLookupHits[name] ?? [] });
     },
-  } as unknown as UiComponentContext;
+  };
 
   expect(await resolveFileHrefByPath(ctxWithoutFileOp, "docs/adr/ADR-0008.md")).toBeUndefined();
   expect(callsWithoutFileOp).toEqual([]);
 
-  const ctxWithEmptyFile = {
-    signal: new AbortController().signal,
-    operations: [
-      pathOp("ci-workflow.list", "code.ci-workflow", ["id", "name"]),
-      pathOp("file.list", "code.file", ["id", "bytes", "lines"]),
-    ],
-    invoke: (name: string) => Promise.resolve({ items: name === "file.list" ? [] : (pathLookupHits[name] ?? []) }),
-  } as unknown as UiComponentContext;
+  const ctxWithEmptyFile: UiComponentContext = {
+    ...makeContext({}),
+    operations: [pathOp("ci-workflow.list", "code.ci-workflow", ["id", "name"]), fileList],
+    invoke: (name: string) => Promise.resolve({ items: name === fileList.name ? [] : (pathLookupHits[name] ?? []) }),
+  };
 
   expect(await resolveFileHrefByPath(ctxWithEmptyFile, "docs/adr/ADR-0008.md")).toBeUndefined();
 });

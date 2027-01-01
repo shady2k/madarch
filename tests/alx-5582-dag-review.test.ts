@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { graph, type Graph } from "../packages/contracts/graph/src/index.ts";
-import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { z } from "zod";
+import {
+  decodeGraphReadRow,
+  graph,
+  graphRow,
+  type Graph,
+  type GraphRow,
+} from "../packages/contracts/graph/src/index.ts";
+import {
+  defineOperation,
+  operations,
+  type OperationContext,
+  type OperationProvider,
+  type Operations,
+} from "../packages/contracts/operations/src/index.ts";
 import { entityId, entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { edgeId } from "../packages/entity-runtime/src/identity.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -22,6 +35,7 @@ import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/s
 import { addAuthors, type BuildCtx } from "../plugins/fill/repo/src/code.ts";
 import type { FillEntityIntent, FillIntent, FillRelationIntent } from "../packages/contracts/fill/src/index.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { entityDetailReply, entityWriteReply } from "../test-support/entity-test-operations.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
 const resolveScope = (context: OperationContext) => ({
@@ -32,19 +46,121 @@ const resolveScope = (context: OperationContext) => ({
 
 const SCOPE = { graphId: "presentation", revision: "r1", subject: "owner" };
 
-type OpsApi = { invoke: (op: string, input: Record<string, unknown>) => Promise<unknown> };
-type RelRes = { outcome: string; value: { relation: { id: string; active: boolean }; unchanged: boolean } };
-type CreateRes = { outcome: string; value: { entity: { id: string } } };
+const writeReply = entityWriteReply.and(z.object({ outcome: z.string() }));
+const relationReply = graphRow.and(
+  z.object({
+    outcome: z.string(),
+    value: z.object({ unchanged: z.boolean(), relation: z.object({ id: z.string(), active: z.boolean() }) }),
+  }),
+);
+const commitReply = entityDetailReply.and(z.object({ outgoing: graphRow.array() }));
+
+const createRepository = defineOperation<GraphRow, z.infer<typeof writeReply>>("repository.create", (raw) =>
+  writeReply.parse(raw),
+);
+const createFile = defineOperation<GraphRow, z.infer<typeof writeReply>>("file.create", (raw) => writeReply.parse(raw));
+const upsertCommit = defineOperation<GraphRow, z.infer<typeof writeReply>>("commit.upsert", (raw) =>
+  writeReply.parse(raw),
+);
+const createProduct = defineOperation<GraphRow, z.infer<typeof writeReply>>("product.create", (raw) =>
+  writeReply.parse(raw),
+);
+const createGoal = defineOperation<GraphRow, z.infer<typeof writeReply>>("goal.create", (raw) => writeReply.parse(raw));
+const createFeature = defineOperation<GraphRow, z.infer<typeof writeReply>>("feature.create", (raw) =>
+  writeReply.parse(raw),
+);
+const createSystem = defineOperation<GraphRow, z.infer<typeof writeReply>>("software-system.create", (raw) =>
+  writeReply.parse(raw),
+);
+const createRequirement = defineOperation<GraphRow, z.infer<typeof writeReply>>("requirement.create", (raw) =>
+  writeReply.parse(raw),
+);
+const createUseCase = defineOperation<GraphRow, z.infer<typeof writeReply>>("use-case.create", (raw) =>
+  writeReply.parse(raw),
+);
+const createAdr = defineOperation<GraphRow, z.infer<typeof writeReply>>("adr.create", (raw) => writeReply.parse(raw));
+const createTask = defineOperation<GraphRow, z.infer<typeof writeReply>>("task.create", (raw) => writeReply.parse(raw));
+const createScenario = defineOperation<GraphRow, z.infer<typeof writeReply>>("runtime-scenario.create", (raw) =>
+  writeReply.parse(raw),
+);
+const getCommit = defineOperation<GraphRow, z.infer<typeof commitReply>>("commit.get", (raw) => commitReply.parse(raw));
+const productRelations = {
+  link: defineOperation<GraphRow, z.infer<typeof relationReply>>("product.relation.link", (raw) =>
+    relationReply.parse(raw),
+  ),
+  unlink: defineOperation<GraphRow, z.infer<typeof relationReply>>("product.relation.unlink", (raw) =>
+    relationReply.parse(raw),
+  ),
+};
+const goalRelations = {
+  link: defineOperation<GraphRow, z.infer<typeof relationReply>>("goal.relation.link", (raw) =>
+    relationReply.parse(raw),
+  ),
+  unlink: defineOperation<GraphRow, z.infer<typeof relationReply>>("goal.relation.unlink", (raw) =>
+    relationReply.parse(raw),
+  ),
+};
+const featureRelations = {
+  link: defineOperation<GraphRow, z.infer<typeof relationReply>>("feature.relation.link", (raw) =>
+    relationReply.parse(raw),
+  ),
+  unlink: defineOperation<GraphRow, z.infer<typeof relationReply>>("feature.relation.unlink", (raw) =>
+    relationReply.parse(raw),
+  ),
+};
+const systemRelations = {
+  link: defineOperation<GraphRow, z.infer<typeof relationReply>>("software-system.relation.link", (raw) =>
+    relationReply.parse(raw),
+  ),
+  unlink: defineOperation<GraphRow, z.infer<typeof relationReply>>("software-system.relation.unlink", (raw) =>
+    relationReply.parse(raw),
+  ),
+};
+const requirementRelations = {
+  link: defineOperation<GraphRow, z.infer<typeof relationReply>>("requirement.relation.link", (raw) =>
+    relationReply.parse(raw),
+  ),
+  unlink: defineOperation<GraphRow, z.infer<typeof relationReply>>("requirement.relation.unlink", (raw) =>
+    relationReply.parse(raw),
+  ),
+};
+const useCaseRelations = {
+  link: defineOperation<GraphRow, z.infer<typeof relationReply>>("use-case.relation.link", (raw) =>
+    relationReply.parse(raw),
+  ),
+  unlink: defineOperation<GraphRow, z.infer<typeof relationReply>>("use-case.relation.unlink", (raw) =>
+    relationReply.parse(raw),
+  ),
+};
+const adrRelations = {
+  link: defineOperation<GraphRow, z.infer<typeof relationReply>>("adr.relation.link", (raw) =>
+    relationReply.parse(raw),
+  ),
+  unlink: defineOperation<GraphRow, z.infer<typeof relationReply>>("adr.relation.unlink", (raw) =>
+    relationReply.parse(raw),
+  ),
+};
+const taskRelations = {
+  link: defineOperation<GraphRow, z.infer<typeof relationReply>>("task.relation.link", (raw) =>
+    relationReply.parse(raw),
+  ),
+  unlink: defineOperation<GraphRow, z.infer<typeof relationReply>>("task.relation.unlink", (raw) =>
+    relationReply.parse(raw),
+  ),
+};
+
+const invalidUseCaseLink = defineOperation<GraphRow, undefined>("use-case.relation.link", () => undefined);
+const invalidFeatureLink = defineOperation<GraphRow, undefined>("feature.relation.link", () => undefined);
 
 async function withKernel(
-  defs: readonly { prefix: string; token: ServiceToken<unknown>; create: () => Plugin }[],
-  fn: (api: OpsApi, backend: Graph) => Promise<void>,
+  defs: readonly { prefix: string; token: ServiceToken<OperationProvider>; create: () => Plugin }[],
+  fn: (api: Operations, backend: Graph) => Promise<void>,
 ) {
   const plugins = defs.map((d) => d.create());
   const providers = defs.map((d) => ({
     prefix: d.prefix,
     owner: d.prefix,
-    token: d.token as typeof entityProduct,
+    token: d.token,
   }));
   const scopes = defs.flatMap((d) => [`${d.prefix}.read`, `${d.prefix}.write`]);
   const host = createTestHost("owner", "presentation", scopes);
@@ -74,57 +190,57 @@ async function withKernel(
 }
 
 async function assertRoundTrip(
-  api: OpsApi,
-  leftOp: string,
-  rightOp: string,
+  api: Operations,
+  leftOp: typeof productRelations,
+  rightOp: typeof productRelations,
   relationType: string,
   fromId: string,
   toId: string,
   label: string,
 ) {
-  const r1 = (await api.invoke(`${leftOp}.link`, {
+  const r1 = await leftOp.link.call(api, {
     requestId: `${label}-l1`,
     relationType,
     fromId,
     toId,
-  })) as RelRes;
+  });
   assert.equal(r1.outcome, "committed");
   assert.equal(r1.value.unchanged, false);
 
-  const r2 = (await api.invoke(`${rightOp}.link`, {
+  const r2 = await rightOp.link.call(api, {
     requestId: `${label}-r1`,
     relationType,
     fromId,
     toId,
-  })) as RelRes;
+  });
   assert.equal(r2.outcome, "committed");
   assert.equal(r2.value.relation.id, r1.value.relation.id, `${label}: both ends must compute the same edge id`);
   assert.equal(r2.value.unchanged, true, `${label}: re-linking from inverse end must be idempotent`);
 
-  const u1 = (await api.invoke(`${rightOp}.unlink`, {
+  const u1 = await rightOp.unlink.call(api, {
     requestId: `${label}-ru1`,
     relationType,
     fromId,
     toId,
-  })) as RelRes;
+  });
   assert.equal(u1.value.relation.id, r1.value.relation.id);
   assert.equal(u1.value.relation.active, false);
 
-  const r3 = (await api.invoke(`${rightOp}.link`, {
+  const r3 = await rightOp.link.call(api, {
     requestId: `${label}-r2`,
     relationType,
     fromId,
     toId,
-  })) as RelRes;
+  });
   assert.equal(r3.value.relation.id, r1.value.relation.id);
   assert.equal(r3.value.relation.active, true);
 
-  const u2 = (await api.invoke(`${leftOp}.unlink`, {
+  const u2 = await leftOp.unlink.call(api, {
     requestId: `${label}-lu1`,
     relationType,
     fromId,
     toId,
-  })) as RelRes;
+  });
   assert.equal(u2.value.relation.id, r1.value.relation.id);
   assert.equal(u2.value.relation.active, false);
 }
@@ -199,16 +315,16 @@ void it("ALX-5582: commit re-import preserves legacy unscoped id, emits one repo
       { prefix: "commit", token: entityCommit, create: () => createEntityCommit({ resolveScope }) },
     ],
     async (api, backend) => {
-      const repo = (await api.invoke("repository.create", {
+      const repo = await createRepository.call(api, {
         requestId: "repo-1",
         name: "madarch",
-      })) as CreateRes;
+      });
       const repoId = repo.value.entity.id;
-      const file = (await api.invoke("file.create", {
+      const file = await createFile.call(api, {
         requestId: "file-1",
         ownerId: repoId,
         path: "src/index.ts",
-      })) as CreateRes;
+      });
       const fileId = file.value.entity.id;
 
       const legacyRepoEdgeId = await edgeId("commit", legacyCommitId, repoId);
@@ -271,32 +387,33 @@ void it("ALX-5582: commit re-import preserves legacy unscoped id, emits one repo
       assert.equal(oldCommit.outcome, "committed");
 
       // Re-import commit WITH ownerId
-      const upserted = (await api.invoke("commit.upsert", {
+      const upserted = await upsertCommit.call(api, {
         requestId: "commit-reimport",
         ownerId: repoId,
         hash: sha,
         commitSubject: "Updated subject",
         author_date: "2026-12-27T10:00:00Z",
-      })) as CreateRes;
+      });
       assert.equal(upserted.value.entity.id, legacyCommitId, "commit id must match legacy [sha, null] id");
 
       const expectedRepoEdgeId = await edgeId("code.commit-repository", legacyCommitId, repoId);
-      const fetched = (await api.invoke("commit.get", { id: legacyCommitId })) as {
-        entity: { id: string; commitSubject: string };
-        outgoing: readonly { id: string; relationType: string; fromId: string; toId: string; active: boolean }[];
-      };
+      const fetched = await getCommit.call(api, { id: legacyCommitId });
       assert.equal(fetched.entity.id, legacyCommitId);
       assert.equal(fetched.entity.commitSubject, "Updated subject");
       const activeRepoEdges = fetched.outgoing.filter((e) => e.active && e.toId === repoId);
       assert.equal(activeRepoEdges.length, 1, "must have exactly one active edge between commit and repository");
       assert.equal(activeRepoEdges[0]?.id, expectedRepoEdgeId);
-      assert.equal(activeRepoEdges[0]?.relationType, "code.commit-repository");
+      assert.equal(activeRepoEdges[0].relationType, "code.commit-repository");
       const activeFileEdges = fetched.outgoing.filter((e) => e.active && e.toId === fileId);
       assert.equal(activeFileEdges.length, 1, "commit -> file edge must remain active");
       assert.equal(activeFileEdges[0]?.id, legacyFileEdgeId);
 
       const snap = await backend.read(SCOPE, { limit: 100 }, new AbortController().signal);
-      const items = snap.items as readonly { kind: string; value: Record<string, unknown> }[];
+      const items = snap.items.map((item) => {
+        const decoded = decodeGraphReadRow(item);
+        assert.ok(decoded);
+        return decoded.fact;
+      });
       const commits = items.filter((i) => i.kind === "node" && i.value["entityType"] === "commit");
       assert.equal(commits.length, 1, "re-import must not duplicate commit nodes");
       const legacyRepoEdge = items.find((i) => i.kind === "edge" && i.value["id"] === legacyRepoEdgeId);
@@ -318,10 +435,10 @@ void it("ALX-5582: optional unscoped keyEdges allow link/unlink from both ends a
       },
     ],
     async (api) => {
-      const prod = (await api.invoke("product.create", { requestId: "p1", name: "Madarch" })) as CreateRes;
-      const goal = (await api.invoke("goal.create", { requestId: "g1", name: "Ship v2" })) as CreateRes;
-      const feat = (await api.invoke("feature.create", { requestId: "f1", name: "DAG" })) as CreateRes;
-      const sys = (await api.invoke("software-system.create", { requestId: "s1", name: "Core" })) as CreateRes;
+      const prod = await createProduct.call(api, { requestId: "p1", name: "Madarch" });
+      const goal = await createGoal.call(api, { requestId: "g1", name: "Ship v2" });
+      const feat = await createFeature.call(api, { requestId: "f1", name: "DAG" });
+      const sys = await createSystem.call(api, { requestId: "s1", name: "Core" });
 
       assert.equal(goal.value.entity.id, await entityId("goal", ["GOAL-001", null]));
       assert.equal(feat.value.entity.id, await entityId("feature", ["FEAT-001", null]));
@@ -329,8 +446,8 @@ void it("ALX-5582: optional unscoped keyEdges allow link/unlink from both ends a
 
       await assertRoundTrip(
         api,
-        "product.relation",
-        "goal.relation",
+        productRelations,
+        goalRelations,
         "hasGoal",
         prod.value.entity.id,
         goal.value.entity.id,
@@ -338,8 +455,8 @@ void it("ALX-5582: optional unscoped keyEdges allow link/unlink from both ends a
       );
       await assertRoundTrip(
         api,
-        "feature.relation",
-        "goal.relation",
+        featureRelations,
+        goalRelations,
         "delivers",
         feat.value.entity.id,
         goal.value.entity.id,
@@ -347,8 +464,8 @@ void it("ALX-5582: optional unscoped keyEdges allow link/unlink from both ends a
       );
       await assertRoundTrip(
         api,
-        "product.relation",
-        "software-system.relation",
+        productRelations,
+        systemRelations,
         "hasSystem",
         prod.value.entity.id,
         sys.value.entity.id,
@@ -372,31 +489,31 @@ void it("ALX-5582: implements and doc.adr-system compute matching edge ids from 
       },
     ],
     async (api) => {
-      const sys = (await api.invoke("software-system.create", { requestId: "s1", name: "Core" })) as CreateRes;
-      const feat = (await api.invoke("feature.create", { requestId: "f1", name: "DAG" })) as CreateRes;
-      const req = (await api.invoke("requirement.create", {
+      const sys = await createSystem.call(api, { requestId: "s1", name: "Core" });
+      const feat = await createFeature.call(api, { requestId: "f1", name: "DAG" });
+      const req = await createRequirement.call(api, {
         requestId: "r1",
         statement: "Maintain DAG",
-      })) as CreateRes;
-      const uc = (await api.invoke("use-case.create", {
+      });
+      const uc = await createUseCase.call(api, {
         requestId: "u1",
         ownerId: sys.value.entity.id,
         name: "Link feature",
         goal: "Connect feature to UC",
         participants: JSON.stringify([{ id: "actor", label: "User", targetRef: sys.value.entity.id }]),
-      })) as CreateRes;
-      const adr = (await api.invoke("adr.create", {
+      });
+      const adr = await createAdr.call(api, {
         requestId: "a1",
         title: "Use DAG",
         context: "Need DAG links",
         decision: "Keep software-system edge",
         status: "accepted",
-      })) as CreateRes;
+      });
 
       await assertRoundTrip(
         api,
-        "feature.relation",
-        "requirement.relation",
+        featureRelations,
+        requirementRelations,
         "implements",
         feat.value.entity.id,
         req.value.entity.id,
@@ -404,8 +521,8 @@ void it("ALX-5582: implements and doc.adr-system compute matching edge ids from 
       );
       await assertRoundTrip(
         api,
-        "feature.relation",
-        "use-case.relation",
+        featureRelations,
+        useCaseRelations,
         "implements",
         feat.value.entity.id,
         uc.value.entity.id,
@@ -413,8 +530,8 @@ void it("ALX-5582: implements and doc.adr-system compute matching edge ids from 
       );
       await assertRoundTrip(
         api,
-        "adr.relation",
-        "software-system.relation",
+        adrRelations,
+        systemRelations,
         "doc.adr-system",
         adr.value.entity.id,
         sys.value.entity.id,
@@ -431,15 +548,15 @@ void it("ALX-5582: legacy hash-id task -> feature implements edge stays idempote
       { prefix: "feature", token: entityFeature, create: () => createEntityFeature({ resolveScope }) },
     ],
     async (api, backend) => {
-      const task = (await api.invoke("task.create", {
+      const task = await createTask.call(api, {
         requestId: "t1",
         title: "Implement DAG",
         causeId: "fixture-cause",
-      })) as CreateRes;
-      const feat = (await api.invoke("feature.create", {
+      });
+      const feat = await createFeature.call(api, {
         requestId: "f1",
         name: "DAG",
-      })) as CreateRes;
+      });
       const taskId = task.value.entity.id;
       const featId = feat.value.entity.id;
       const legacyHashEdgeId = await edgeId("implements", taskId, featId);
@@ -471,31 +588,31 @@ void it("ALX-5582: legacy hash-id task -> feature implements edge stays idempote
       assert.equal(seeded.outcome, "committed");
 
       // Re-linking from both ends must be idempotent and keep the existing edge id
-      const rFeat = (await api.invoke("feature.relation.link", {
+      const rFeat = await featureRelations.link.call(api, {
         requestId: "tf-relink-f",
         relationType: "implements",
         fromId: taskId,
         toId: featId,
-      })) as RelRes;
+      });
       assert.equal(rFeat.value.unchanged, true);
       assert.equal(rFeat.value.relation.id, legacyHashEdgeId);
 
-      const rTask = (await api.invoke("task.relation.link", {
+      const rTask = await taskRelations.link.call(api, {
         requestId: "tf-relink-t",
         relationType: "implements",
         fromId: taskId,
         toId: featId,
-      })) as RelRes;
+      });
       assert.equal(rTask.value.unchanged, true);
       assert.equal(rTask.value.relation.id, legacyHashEdgeId);
 
       // Unlink from feature end succeeds and deactivates the legacy edge
-      const uFeat = (await api.invoke("feature.relation.unlink", {
+      const uFeat = await featureRelations.unlink.call(api, {
         requestId: "tf-unlink-f",
         relationType: "implements",
         fromId: taskId,
         toId: featId,
-      })) as RelRes;
+      });
       assert.equal(uFeat.value.relation.id, legacyHashEdgeId);
       assert.equal(uFeat.value.relation.active, false);
 
@@ -523,17 +640,21 @@ void it("ALX-5582: legacy hash-id task -> feature implements edge stays idempote
         ],
         new AbortController().signal,
       );
-      const uTask = (await api.invoke("task.relation.unlink", {
+      const uTask = await taskRelations.unlink.call(api, {
         requestId: "tf-unlink-t",
         relationType: "implements",
         fromId: taskId,
         toId: featId,
-      })) as RelRes;
+      });
       assert.equal(uTask.value.relation.id, legacyHashEdgeId);
       assert.equal(uTask.value.relation.active, false);
 
       const snap = await backend.read(SCOPE, { limit: 100 }, new AbortController().signal);
-      const items = snap.items as readonly { kind: string; value: Record<string, unknown> }[];
+      const items = snap.items.map((item) => {
+        const decoded = decodeGraphReadRow(item);
+        assert.ok(decoded);
+        return decoded.fact;
+      });
       const implEdges = items.filter(
         (i) => i.kind === "edge" && i.value["relationType"] === "implements" && i.value["toId"] === featId,
       );
@@ -559,23 +680,23 @@ void it("ALX-5582: implements endpoints reject mismatched pairs on use-case and 
       },
     ],
     async (api) => {
-      const sys = (await api.invoke("software-system.create", { requestId: "s1", name: "Core" })) as CreateRes;
-      const feat = (await api.invoke("feature.create", { requestId: "f1", name: "DAG" })) as CreateRes;
-      const uc = (await api.invoke("use-case.create", {
+      const sys = await createSystem.call(api, { requestId: "s1", name: "Core" });
+      const feat = await createFeature.call(api, { requestId: "f1", name: "DAG" });
+      const uc = await createUseCase.call(api, {
         requestId: "u1",
         ownerId: sys.value.entity.id,
         name: "Link feature",
         goal: "Connect feature to UC",
         participants: JSON.stringify([{ id: "actor", label: "User", targetRef: sys.value.entity.id }]),
-      })) as CreateRes;
-      const rs = (await api.invoke("runtime-scenario.create", {
+      });
+      const rs = await createScenario.call(api, {
         requestId: "rs1",
         ownerId: sys.value.entity.id,
         name: "Boot sequence",
-      })) as CreateRes;
+      });
 
       await assert.rejects(() =>
-        api.invoke("use-case.relation.link", {
+        invalidUseCaseLink.call(api, {
           requestId: "bad-rs-uc",
           relationType: "implements",
           fromId: rs.value.entity.id,
@@ -583,7 +704,7 @@ void it("ALX-5582: implements endpoints reject mismatched pairs on use-case and 
         }),
       );
       await assert.rejects(() =>
-        api.invoke("feature.relation.link", {
+        invalidFeatureLink.call(api, {
           requestId: "bad-feat-rs",
           relationType: "implements",
           fromId: feat.value.entity.id,
@@ -591,7 +712,7 @@ void it("ALX-5582: implements endpoints reject mismatched pairs on use-case and 
         }),
       );
       await assert.rejects(() =>
-        api.invoke("feature.relation.link", {
+        invalidFeatureLink.call(api, {
           requestId: "bad-rs-feat",
           relationType: "implements",
           fromId: rs.value.entity.id,

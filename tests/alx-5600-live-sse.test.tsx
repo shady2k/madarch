@@ -1,6 +1,9 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { z } from "zod";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
@@ -13,16 +16,17 @@ import { useEmbedData } from "../plugins/page/object/src/embed-view-data.ts";
 import { subscribeDomain } from "../plugins/interface/web/src/domain-events.ts";
 import { createSseResponse } from "../plugins/interface/web/src/ui-sse.ts";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
-import type { PlatformEvents, Subscription } from "../packages/contracts/queue/src/index.ts";
+import { platformEvents, type PlatformEvents, type Subscription } from "../packages/contracts/queue/src/index.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function hasLiveSubscriptions(plugin: { manifest: { optional?: readonly unknown[] } }): boolean {
-  const opt = plugin.manifest.optional ?? [];
-  const events = opt.find(
-    (item): item is { name?: string; extensions?: readonly Record<string, unknown>[] } =>
-      typeof item === "object" && item !== null && (item as { name?: string }).name === "events",
-  );
+type SsePayload = z.infer<ReturnType<typeof z.json>> | undefined;
+type SseListeners = Map<string, Set<(payload: SsePayload) => void>>;
+const fillStatus = { name: "fill.status", owner: "test", description: "Fill status" };
+const counts = { name: graphOperation.counts.name, owner: "test", description: "Counts" };
+
+function hasLiveSubscriptions(plugin: Plugin): boolean {
+  const events = plugin.manifest.optional?.find((item) => item.name === platformEvents.name);
   if (!events?.extensions) return false;
   const hasFill = events.extensions.some(
     (ext) => ext.slot === "event.subscription" && ext.id === "fill.changed" && ext.eventVersion === "1.0.0",
@@ -38,7 +42,7 @@ function hasLiveSubscriptions(plugin: { manifest: { optional?: readonly unknown[
 }
 
 function createSidebarTestFixture() {
-  const listeners = new Map<string, Set<(payload: unknown) => void>>();
+  const listeners = new Map<string, Set<(payload: SsePayload) => void>>();
   const ac = new AbortController();
   let currentCount = 1;
   let invokeCount = 0;
@@ -61,7 +65,11 @@ function createSidebarTestFixture() {
     component: () => () => null,
     renderComponent: () => Promise.resolve(document.createElement("div")),
     renderBlock: () => document.createElement("div"),
-    invoke: (name) => (assert.equal(name, "graph.counts"), invokeCount++, Promise.resolve({ "item.list": currentCount })),
+    invoke: (name) => (
+      assert.equal(name, "graph.counts"),
+      invokeCount++,
+      Promise.resolve({ "item.list": currentCount })
+    ),
     subscribeEvent,
   };
   return { context, listeners, ac, setCount: (n: number) => (currentCount = n), invokes: () => invokeCount };
@@ -156,7 +164,12 @@ function createE2eBus() {
 const E2E_SUBSCRIPTIONS = [
   {
     owner: "ui.sidebar",
-    extension: { slot: "event.subscription", id: "fill.changed", eventVersion: "1.0.0", accessOperation: "fill.status" },
+    extension: {
+      slot: "event.subscription",
+      id: "fill.changed",
+      eventVersion: "1.0.0",
+      accessOperation: "fill.status",
+    },
   },
   {
     owner: "ui.sidebar",
@@ -173,8 +186,7 @@ const E2E_SUBSCRIPTIONS = [
 function createE2eDomainHandle(bus: PlatformEvents, getState: () => { rev: string; count: number }) {
   const ops: Operations = {
     list: () => ["fill.status", "graph.counts"],
-    describe: (name) =>
-      name === "fill.status" || name === "graph.counts" ? { name, owner: "test", description: name } : undefined,
+    describe: (name) => (name === fillStatus.name ? fillStatus : name === counts.name ? counts : undefined),
     describeAll: () => [
       {
         name: "item.list",
@@ -185,7 +197,7 @@ function createE2eDomainHandle(bus: PlatformEvents, getState: () => { rev: strin
     ],
     invoke: (name) => {
       const { rev, count } = getState();
-      return name === "graph.counts"
+      return name === counts.name
         ? Promise.resolve({ revision: rev, counts: { "item.list": count } })
         : Promise.resolve({});
     },
@@ -204,7 +216,7 @@ function createE2eDomainHandle(bus: PlatformEvents, getState: () => { rev: strin
 }
 
 function createE2eUiContext(
-  sseListeners: Map<string, Set<(payload: unknown) => void>>,
+  sseListeners: SseListeners,
   signal: AbortSignal,
   getCount: () => number,
   onRows: () => void,
@@ -224,9 +236,15 @@ function createE2eUiContext(
     renderBlock: () => document.createElement("div"),
     invoke: (name) => {
       const count = getCount();
-      if (name === "graph.counts") return Promise.resolve({ "item.list": count });
+      if (name === counts.name) return Promise.resolve({ "item.list": count });
       onRows();
-      return Promise.resolve({ format: "row-set", version: "1.0.0", columns: [], rows: [{ id: `row-${String(count)}` }], total: count });
+      return Promise.resolve({
+        format: "row-set",
+        version: "1.0.0",
+        columns: [],
+        rows: [{ id: `row-${String(count)}` }],
+        total: count,
+      });
     },
     subscribeEvent: (topic, _version, cb) => {
       const set = sseListeners.get(topic) ?? new Set();
@@ -237,8 +255,8 @@ function createE2eUiContext(
   };
 }
 
-function parseSseFrames(chunk: string): Array<{ event: string; data: unknown }> {
-  const frames: Array<{ event: string; data: unknown }> = [];
+function parseSseFrames(chunk: string): Array<{ event: string; data: SsePayload }> {
+  const frames: Array<{ event: string; data: SsePayload }> = [];
   for (const block of chunk.split("\n\n")) {
     let event = "message";
     let data = "";
@@ -246,26 +264,25 @@ function parseSseFrames(chunk: string): Array<{ event: string; data: unknown }> 
       if (line.startsWith("event:")) event = line.slice(6).trim();
       else if (line.startsWith("data:")) data += line.slice(5).trim();
     }
-    if (data) frames.push({ event, data: JSON.parse(data) as unknown });
+    if (data) frames.push({ event, data: z.json().parse(JSON.parse(data)) });
   }
   return frames;
 }
 
-function dispatchSseBlock(
-  block: string,
-  sseListeners: Map<string, Set<(payload: unknown) => void>>,
-): void {
+const domainFrame = z.object({ topic: z.string(), payload: z.json().optional() });
+
+function dispatchSseBlock(block: string, sseListeners: SseListeners): void {
   for (const frame of parseSseFrames(block)) {
     if (frame.event !== "domain-event" || !frame.data || typeof frame.data !== "object") continue;
-    const d = frame.data as { topic?: string; payload?: unknown };
-    if (typeof d.topic !== "string") continue;
-    for (const fn of sseListeners.get(d.topic) ?? []) fn(d.payload);
+    const parsed = domainFrame.safeParse(frame.data);
+    if (!parsed.success) continue;
+    for (const fn of sseListeners.get(parsed.data.topic) ?? []) fn(parsed.data.payload);
   }
 }
 
 async function startSsePump(
   reader: ReadableStreamDefaultReader<Uint8Array>,
-  sseListeners: Map<string, Set<(payload: unknown) => void>>,
+  sseListeners: SseListeners,
 ): Promise<void> {
   const decoder = new TextDecoder();
   let buffer = "";
@@ -284,7 +301,7 @@ function createE2eDomainFixture() {
   const bus = createE2eBus();
   const state = { rev: "1", count: 2, rowsCalls: 0 };
   const domain = createE2eDomainHandle(bus, () => state);
-  const sseListeners = new Map<string, Set<(payload: unknown) => void>>();
+  const sseListeners = new Map<string, Set<(payload: SsePayload) => void>>();
   const reqController = new AbortController();
   const response = createSseResponse(
     new Request("http://localhost/api/ui/events", { signal: reqController.signal }),
@@ -297,9 +314,14 @@ function createE2eDomainFixture() {
   assert.ok(reader, "expected SSE response body stream");
   const pump = startSsePump(reader, sseListeners);
   const ac = new AbortController();
-  const context = createE2eUiContext(sseListeners, ac.signal, () => state.count, () => {
-    state.rowsCalls++;
-  });
+  const context = createE2eUiContext(
+    sseListeners,
+    ac.signal,
+    () => state.count,
+    () => {
+      state.rowsCalls++;
+    },
+  );
   return {
     bus,
     context,

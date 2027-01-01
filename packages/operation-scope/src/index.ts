@@ -18,8 +18,9 @@ interface AccessLike {
   readonly issuedBy?: string | undefined;
 }
 type HostLike<A extends AccessLike, C> = { current(): A; subscribe(listener: (change?: C) => void): () => void };
-const ne = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
-const strs = (v: unknown, n = 0, star = false): readonly string[] | undefined =>
+type ScopeValue = object | string | number | boolean | bigint | symbol | null | undefined;
+const ne = (v: ScopeValue): v is string => typeof v === "string" && v.trim().length > 0;
+const strs = (v: ScopeValue, n = 0, star = false): readonly string[] | undefined =>
   Array.isArray(v) && v.length >= n && v.every((s) => typeof s === "string" && s !== "" && (star || !s.includes("*")))
     ? freeze(v.slice())
     : undefined;
@@ -43,7 +44,7 @@ function bindRunPrincipal(a: RA) {
       )
     : undefined;
 }
-function bindRunEntityTypes(principal: O.RunPrincipal, types: unknown) {
+function bindRunEntityTypes(principal: O.RunPrincipal, types: ScopeValue) {
   if (types === undefined) return freeze(principal);
   const entityTypes = strs(types);
   return entityTypes && freeze({ ...principal, entityTypes });
@@ -125,8 +126,13 @@ export const clientOperation = ({ scope, descriptor }: Op, r?: CR): boolean => {
 };
 const grants = (g: ClientGrant | null | undefined) => {
   if (!g || typeof g.live !== "function" || !(g.live as () => boolean)()) throw new Error(NF);
-  const [a, t] = [strs(g.actions, 1), strs(g.types, 1, true)];
-  if (!a || !t || ![g.principalId, g.grantId, g.revision].every(ne) || typeof g.workspaceId !== "string")
+  const [a, t] = [strs(g.actions as ScopeValue, 1), strs(g.types as ScopeValue, 1, true)];
+  if (
+    !a ||
+    !t ||
+    ![g.principalId, g.grantId, g.revision].every((v) => ne(v as ScopeValue)) ||
+    typeof g.workspaceId !== "string"
+  )
     throw new Error(NF);
   return { g, actions: a, types: t };
 };

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { graph } from "../packages/contracts/graph/src/index.ts";
+import { z } from "zod";
+import { graph, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import {
+  defineOperation,
   operations,
   type OperationContext,
   type OperationProvider,
@@ -25,6 +27,12 @@ import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.t
 import { TASK_TYPE_RULE } from "../plugins/entity/task/src/spec.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import {
+  entityDetailReply,
+  entityPageReply,
+  entityWriteReply,
+  type EntityCall,
+} from "../test-support/entity-test-operations.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
 const resolveScope = (context: OperationContext) => ({
@@ -37,8 +45,8 @@ async function withEntityKernel(
   prefix: string,
   token: ServiceToken<OperationProvider>,
   plugin: Plugin,
-  fn: (invoke: (name: string, input: Record<string, unknown>) => Promise<unknown>) => Promise<void>,
-  seedNodes: readonly Record<string, unknown>[] = [],
+  fn: (invoke: EntityCall) => Promise<void>,
+  seedNodes: readonly GraphRow[] = [],
 ): Promise<void> {
   const host = createTestHost("owner", "presentation", [`${prefix}.read`, `${prefix}.write`]);
   const kernel = createKernel({
@@ -67,7 +75,7 @@ async function withEntityKernel(
       });
     }
     await kernel.use(operations, async (api) => {
-      await fn((name, input) => api.invoke(name, input));
+      await fn((operation, input) => operation.call(api, input));
     });
   } finally {
     await kernel.stop();
@@ -134,16 +142,49 @@ describe("readView projection", () => {
   });
 });
 
+const createReply = entityWriteReply.and(z.object({ outcome: z.string() }));
+
+const component = {
+  list: defineOperation<GraphRow, z.infer<typeof entityPageReply>>("component.list", (raw) =>
+    entityPageReply.parse(raw),
+  ),
+  search: defineOperation<GraphRow, z.infer<typeof entityPageReply>>("component.search", (raw) =>
+    entityPageReply.parse(raw),
+  ),
+  get: defineOperation<GraphRow, z.infer<typeof entityDetailReply>>("component.get", (raw) =>
+    entityDetailReply.parse(raw),
+  ),
+  create: defineOperation("component.create", (raw) => createReply.parse(raw)),
+};
+const diagram = {
+  list: defineOperation<GraphRow, z.infer<typeof entityPageReply>>("diagram.list", (raw) => entityPageReply.parse(raw)),
+  search: defineOperation<GraphRow, z.infer<typeof entityPageReply>>("diagram.search", (raw) =>
+    entityPageReply.parse(raw),
+  ),
+  get: defineOperation<GraphRow, z.infer<typeof entityDetailReply>>("diagram.get", (raw) =>
+    entityDetailReply.parse(raw),
+  ),
+  create: defineOperation("diagram.create", (raw) => createReply.parse(raw)),
+};
+const task = {
+  list: defineOperation<GraphRow, z.infer<typeof entityPageReply>>("task.list", (raw) => entityPageReply.parse(raw)),
+  search: defineOperation<GraphRow, z.infer<typeof entityPageReply>>("task.search", (raw) =>
+    entityPageReply.parse(raw),
+  ),
+  get: defineOperation<GraphRow, z.infer<typeof entityDetailReply>>("task.get", (raw) => entityDetailReply.parse(raw)),
+  create: defineOperation<GraphRow, z.infer<typeof createReply>>("task.create", (raw) => createReply.parse(raw)),
+};
+
 async function expectAligned(
-  prefix: string,
-  invoke: (name: string, input: Record<string, unknown>) => Promise<unknown>,
+  reads: Pick<typeof component, "list" | "search" | "get">,
+  invoke: EntityCall,
   id: string,
   query: string,
   expectedView: readonly [string | null, string | null, string | null],
 ): Promise<void> {
-  const listRes = (await invoke(`${prefix}.list`, { limit: 10, offset: 0 })) as { items: Record<string, unknown>[] };
-  const searchRes = (await invoke(`${prefix}.search`, { query, limit: 10 })) as { items: Record<string, unknown>[] };
-  const getRes = (await invoke(`${prefix}.get`, { id })) as { entity: Record<string, unknown> };
+  const listRes = await invoke(reads.list, { limit: 10, offset: 0 });
+  const searchRes = await invoke(reads.search, { query, limit: 10 });
+  const getRes = await invoke(reads.get, { id });
   expect([getRes.entity.shortId, getRes.entity.summary, getRes.entity.createdBy]).toEqual([...expectedView]);
   expect(listRes.items).toEqual([getRes.entity]);
   expect(searchRes.items).toEqual([getRes.entity]);
@@ -156,16 +197,16 @@ async function checkComponentAlignment(): Promise<void> {
     entityComponent,
     createEntityComponent({ resolveScope }),
     async (invoke) => {
-      const res = (await invoke("component.create", {
+      const res = await invoke(component.create, {
         requestId: "cmp-create-1",
         title: "Kernel",
         ownerId: "svc-1",
         componentKind: "kernel",
         status: "active",
         description: "Core kernel",
-      })) as { outcome: string; value: { entity: { id: string } } };
+      });
       expect(res.outcome).toBe("committed");
-      await expectAligned("component", invoke, res.value.entity.id, "kernel", [null, null, null]);
+      await expectAligned(component, invoke, res.value.entity.id, "kernel", [null, null, null]);
     },
     seed,
   );
@@ -173,32 +214,33 @@ async function checkComponentAlignment(): Promise<void> {
 
 async function checkDiagramAlignment(): Promise<void> {
   await withEntityKernel("diagram", entityDiagram, createEntityDiagram({ resolveScope }), async (invoke) => {
-    const res = (await invoke("diagram.create", {
+    const res = await invoke(diagram.create, {
       requestId: "dgm-create-1",
       title: "Flow",
       summary: "Main flow",
       format: "mermaid",
       content: "graph TD; A-->B",
       description: "Diagram desc",
-    })) as { outcome: string; value: { entity: { id: string } } };
+    });
     expect(res.outcome).toBe("committed");
-    await expectAligned("diagram", invoke, res.value.entity.id, "flow", [null, "Main flow", null]);
+    await expectAligned(diagram, invoke, res.value.entity.id, "flow", [null, "Main flow", null]);
   });
 }
 
 async function checkTaskAlignment(): Promise<void> {
   await withEntityKernel("task", entityTask, createEntityTask({ resolveScope }), async (invoke) => {
-    const res = (await invoke("task.create", {
+    const res = await invoke(task.create, {
       causeId: "fixture-cause",
       requestId: "task-create-1",
       title: "Align projections",
       status: "todo",
       priority: "high",
-    })) as { outcome: string; value: { entity: { id: string; identifier: string } } };
+    });
     expect(res.outcome).toBe("committed");
     const { id, identifier } = res.value.entity;
+    if (typeof identifier !== "string") throw new Error("Missing task identifier");
     expect(identifier).toMatch(/^TASK-\d+$/);
-    await expectAligned("task", invoke, id, identifier, [identifier, null, null]);
+    await expectAligned(task, invoke, id, identifier, [identifier, null, null]);
   });
 }
 
@@ -209,9 +251,9 @@ describe("registered list/search/get readView alignment", () => {
 });
 
 function checkNonBlockProseSchemas(): void {
-  const defect = schemaView(defectSchema as unknown as EntitySchema);
-  const knownIssue = schemaView(knownIssueSchema as unknown as EntitySchema);
-  const reviewFinding = schemaView(reviewFindingSchema as unknown as EntitySchema);
+  const defect = schemaView(defectSchema);
+  const knownIssue = schemaView(knownIssueSchema);
+  const reviewFinding = schemaView(reviewFindingSchema);
   expect([defect.presentation.acceptsBlocks, defect.presentation.bodyFields]).toEqual([
     false,
     [
@@ -237,9 +279,9 @@ function checkNonBlockProseSchemas(): void {
 }
 
 function checkRealTechnicalSchemas(): void {
-  const wf = schemaView(ciWorkflowSchema as unknown as EntitySchema);
-  const job = schemaView(ciJobSchema as unknown as EntitySchema);
-  const contract = schemaView(contractSchema as unknown as EntitySchema);
+  const wf = schemaView(ciWorkflowSchema);
+  const job = schemaView(ciJobSchema);
+  const contract = schemaView(contractSchema);
   expect([wf.presentation.acceptsBlocks, wf.presentation.bodyFields]).toEqual([false, []]);
   expect([job.presentation.acceptsBlocks, job.presentation.bodyFields]).toEqual([
     false,
@@ -252,6 +294,26 @@ function checkRealTechnicalSchemas(): void {
   expect(TASK_TYPE_RULE.presentation.bodyFields.map((f) => f.field)).toEqual(["summary", "body"]);
   expect(dataCollectionSchema.presentation.bodyFields.map((f) => f.field)).toEqual(["description"]);
   expect(dataQuerySchema.presentation.bodyFields.map((f) => f.field)).toEqual(["description"]);
+}
+
+function checkNavigationMetadata() {
+  const presentation = schemaView(
+    baseSchema({
+      presentation: {
+        version: "1.0.0",
+        acceptsBlocks: true,
+        selfEmbed: true,
+        navigationSourceField: "summary",
+      },
+    }),
+  ).presentation;
+  expect(presentation).toEqual({
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [],
+    selfEmbed: true,
+    navigationSourceField: "summary",
+  });
 }
 
 describe("profile-based bodyFields and acceptsBlocks", () => {
@@ -275,25 +337,7 @@ describe("profile-based bodyFields and acceptsBlocks", () => {
     expect([view.presentation.acceptsBlocks, view.presentation.bodyFields]).toEqual([false, []]);
   });
 
-  it("publishes declared navigation metadata even when body fields are omitted", () => {
-    const presentation = schemaView(
-      baseSchema({
-        presentation: {
-          version: "1.0.0",
-          acceptsBlocks: true,
-          selfEmbed: true,
-          navigationSourceField: "summary",
-        },
-      }),
-    ).presentation;
-    expect(presentation).toEqual({
-      version: "1.0.0",
-      acceptsBlocks: true,
-      bodyFields: [],
-      selfEmbed: true,
-      navigationSourceField: "summary",
-    });
-  });
+  it("publishes declared navigation metadata even when body fields are omitted", checkNavigationMetadata);
 
   it("handles real technical and explicit-body schemas", checkRealTechnicalSchemas);
 

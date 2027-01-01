@@ -3,7 +3,7 @@ import { Context, type Fiber, type FiberState } from "@deepseek-ai/cordis";
 import { requireMethods, type PluginContext, type ServiceToken, type ServiceConsumer } from "@madarch/plugin-api";
 import * as C from "./capabilities.ts";
 import { record, tracked } from "./effects.ts";
-import type { Observability } from "./observability.ts";
+import type { KernelValue, Observability } from "./observability.ts";
 import type { Tracer } from "./tracing.ts";
 // Cordis 4.2.1 declares FiberState as a const enum, but does not export it at runtime.
 const states = ["pending", "loading", "active", "failed", "disposed", "unloading"] as const;
@@ -11,12 +11,14 @@ interface Entry {
   fiber: Fiber;
   caps: C.FrozenCaps;
   state: ReturnType<ServiceConsumer["state"]>;
-  errors: unknown[];
+  errors: KernelValue[];
   abort: () => void;
 }
 type Registry = () => readonly ManifestEvent[];
 const serviceEntry = (ctx: Context, key: string) =>
-  ctx.get(key) as { version: string; value: unknown; scoped?: (binding: ServiceConsumer) => unknown } | undefined;
+  ctx.get(key) as
+    | { version: string; value: KernelValue; scoped?: (binding: ServiceConsumer) => KernelValue }
+    | undefined;
 const read = (ctx: Context, { key, version }: { key: string; version: string }) => {
   const entry = serviceEntry(ctx, key);
   return entry && C.atLeast(entry.version, version) ? entry : undefined;
@@ -110,7 +112,7 @@ export class Composition {
     if (this.stopped) return;
     if (this.fibers.has(caps.id)) throw new Error("Duplicate plugin ID");
     const stop = new AbortController();
-    const errors: unknown[] = [];
+    const errors: KernelValue[] = [];
     const { tracer, live, logs: subscribe } = this;
     const scope = this.scope.extend();
     this.observe(scope, caps.id);
@@ -177,6 +179,6 @@ export class Composition {
     const dispose = ({ fiber }: Entry) => fiber.dispose();
     const results = await Promise.allSettled(this.select(ids).reverse().map(dispose));
     if (ids) this.fibers.clear();
-    for (const result of results) if (result.status === "rejected") throw result.reason as unknown;
+    for (const result of results) if (result.status === "rejected") throw result.reason;
   }
 }

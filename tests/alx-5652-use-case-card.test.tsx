@@ -1,14 +1,8 @@
 import { expect, test } from "bun:test";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type {
-  UiButtonProps,
-  UiComponentContext,
-  UiDisclosureProps,
-  UiObjectBinding,
-  UiObjectModel,
-  UiPageHeaderProps,
-} from "../packages/contracts/ui/src/index.ts";
+import type { UiComponentContext, UiObjectBinding, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
+import { fixtureComponent } from "../test-support/ui-fixture-component.ts";
 import { FormatValue } from "../plugins/page/object/src/format-value.tsx";
 import { FragmentInspector } from "../plugins/page/object/src/fragment-inspector.tsx";
 import { BodyRegion, TitleRegion } from "../plugins/page/object/src/regions.tsx";
@@ -16,16 +10,24 @@ import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 
-const str = (value: unknown): string => (typeof value === "string" ? value : "");
+const str = (value: ReactNode): string => (typeof value === "string" ? value : "");
 
-const components: Record<string, (props: Record<string, unknown>) => ReactElement | null> = {
-  "ui.page-header": (props) => PageHeaderPlugin({ context: {} as never, props: props as unknown as UiPageHeaderProps }),
-  "ui.disclosure": (props) => DisclosurePlugin({ context: {} as never, props: props as unknown as UiDisclosureProps }),
-  "ui.button": (props) => ButtonPlugin({ context: makeContext() as never, props: props as unknown as UiButtonProps }),
+type StubProps = {
+  children?: ReactNode;
+  name?: string;
+  value?: string;
+  variant?: string;
+  source?: string;
+  commit?: string;
+};
+const components: Readonly<Record<string, (props: StubProps, context: UiComponentContext) => ReactElement | null>> = {
+  "ui.page-header": fixtureComponent(PageHeaderPlugin),
+  "ui.disclosure": fixtureComponent(DisclosurePlugin),
+  "ui.button": fixtureComponent(ButtonPlugin),
   "ui.icon": (props) => createElement("span", { "data-icon": str(props.name) }),
   "ui.input": (props) => createElement("input", { readOnly: true, value: str(props.value) }),
-  "ui.badge": (props) => createElement("span", { "data-badge": str(props.variant) }, props.children as ReactNode),
-  "ui.metadata-line": (props) => createElement("div", { className: "ui-metadata-line" }, props.children as ReactNode),
+  "ui.badge": (props) => createElement("span", { "data-badge": str(props.variant) }, props.children),
+  "ui.metadata-line": (props) => createElement("div", { className: "ui-metadata-line" }, props.children),
   "ui.provenance-badge": (props) =>
     createElement(
       "span",
@@ -34,29 +36,37 @@ const components: Record<string, (props: Record<string, unknown>) => ReactElemen
     ),
   "ui.copy-key": (props) => createElement("span", { "data-copy-key": str(props.value) }, str(props.value)),
   "ui.inline-content": (props) => createElement("p", null, str(props.source)),
-  "ui.sequence-view": (props) => createElement("section", { "data-sequence-view": "1" }, props.children as ReactNode),
-  "ui.stack": (props) => createElement("div", { "data-stack": "1" }, props.children as ReactNode),
+  "ui.sequence-view": (props) => createElement("section", { "data-sequence-view": "1" }, props.children),
+  "ui.stack": (props) => createElement("div", { "data-stack": "1" }, props.children),
   "ui.breadcrumb": () => createElement("nav", null, "Back"),
 };
 
 function makeContext(overrides: Partial<UiComponentContext> = {}): UiComponentContext {
-  return {
+  const context: UiComponentContext = {
     instanceId: "test-object",
     componentId: "page.object",
     operations: [],
     signal: new AbortController().signal,
     hasReactComponent: (id: string) => Object.hasOwn(components, id),
-    component: (id: string) => components[id] ?? (() => null),
-    renderBlock: () => null,
-    renderComponent: () => Promise.resolve(null),
+    component: (id) => (props: object) => components[id]?.(props as StubProps, context) ?? null,
+    renderBlock: () => document.createElement("div"),
+    renderComponent: () => Promise.resolve(document.createElement("div")),
     invoke: () => Promise.resolve({}),
     ...overrides,
-  } as unknown as UiComponentContext;
+  };
+  return context;
 }
 
-const binding = {
+const binding: UiObjectBinding = {
   owner: "use-case",
+  entityKind: "doc.use-case",
+  listOperation: "use-case.list",
+  schemaOperation: "use-case.schema",
+  detail: { operation: "use-case.get", idField: "id", inputField: "id" },
+  canUpdate: false,
   collection: {
+    space: "Entities",
+    columns: ["title"],
     label: "Сценарии использования",
     locales: {
       ru: {
@@ -67,7 +77,21 @@ const binding = {
       },
     },
   },
-} as unknown as UiObjectBinding;
+};
+
+const modelDefaults = {
+  owner: "use-case",
+  revision: 1,
+  relations: [],
+  schema: {
+    entityType: "use-case",
+    kind: "doc.use-case",
+    titleField: "title",
+    fieldRules: {},
+    bodyFields: [],
+    acceptsBlocks: false,
+  },
+} satisfies Pick<UiObjectModel, "owner" | "revision" | "relations" | "schema">;
 
 test("FormatValue step-list renders ui.button selectable row with number inside active highlight and no redundant sequence heading", () => {
   const steps = JSON.stringify([
@@ -97,12 +121,13 @@ test("FormatValue step-list renders ui.button selectable row with number inside 
 });
 
 test("BodyRegion does not render inspect-fragment info buttons on field headers", () => {
-  const model = {
+  const model: UiObjectModel = {
+    ...modelDefaults,
     ref: { entityKind: "doc.use-case", id: "uc-1" },
     title: "Проверка",
     properties: {},
     body: [{ kind: "value", id: "goal", format: "markdown", value: "Проверить выделение" }],
-  } as unknown as UiObjectModel;
+  };
   const html = renderToStaticMarkup(
     createElement(BodyRegion, { context: makeContext(), model, binding, onFragment: () => {} }),
   );
@@ -112,7 +137,8 @@ test("BodyRegion does not render inspect-fragment info buttons on field headers"
 });
 
 test("FragmentInspector renders calm section headings via ui.disclosure with collapsible=false", () => {
-  const model = {
+  const model: UiObjectModel = {
+    ...modelDefaults,
     ref: { entityKind: "doc.use-case", id: "uc-1" },
     title: "Проверка",
     properties: {},
@@ -130,7 +156,7 @@ test("FragmentInspector renders calm section headings via ui.disclosure with col
         references: [{ ref: { entityKind: "doc.role", id: "r1" }, label: "Оператор", role: true }],
       },
     ],
-  } as unknown as UiObjectModel;
+  };
   const html = renderToStaticMarkup(
     createElement(FragmentInspector, {
       context: makeContext(),
@@ -147,18 +173,20 @@ test("FragmentInspector renders calm section headings via ui.disclosure with col
 });
 
 test("TitleRegion keeps leading key on one row across mobile and desktop and does not mix fragment evidence into entity provenance", () => {
-  const model = {
+  const model: UiObjectModel = {
+    ...modelDefaults,
     ref: { entityKind: "doc.use-case", id: "uc-1" },
     title: "Длинный заголовок сценария использования",
     properties: { identifier: "UC-001", status: "active" },
     schema: {
+      ...modelDefaults.schema,
       keyFields: ["identifier"],
       titleField: "title",
       fieldRules: { identifier: { type: "text" }, title: { type: "text" } },
     },
     body: [],
     fragmentStatements: [{ grounds: [{ evidence: { path: "src/app.ts", commitSha: "deadbeef1234" } }] }],
-  } as unknown as UiObjectModel;
+  };
   const html = renderToStaticMarkup(createElement(TitleRegion, { context: makeContext(), model, binding }));
   expect(html).toContain("flex-nowrap");
   expect(html).toContain("min-w-0 flex-1");
@@ -168,28 +196,38 @@ test("TitleRegion keeps leading key on one row across mobile and desktop and doe
   expect(html).not.toContain("src/app.ts");
 });
 
-const actorOps = [
+const actorOps: UiComponentContext["operations"] = [
   {
     name: "role.list",
     owner: "role",
+    description: "List roles",
     entityKind: "doc.role",
-    collection: { label: "Роли", idPrefix: "ROLE", detail: { operation: "role.get", idField: "id", inputField: "id" } },
+    collection: {
+      space: "Entities",
+      columns: ["title"],
+      label: "Роли",
+      idPrefix: "ROLE",
+      detail: { operation: "role.get", idField: "id", inputField: "id" },
+    },
   },
-  { name: "role.schema", owner: "role" },
-  { name: "role.get", owner: "role" },
+  { name: "role.schema", owner: "role", description: "Actor schema" },
+  { name: "role.get", owner: "role", description: "Actor get" },
   {
     name: "software-system.list",
     owner: "software-system",
+    description: "List software systems",
     entityKind: "arch.software-system",
     collection: {
+      space: "Entities",
+      columns: ["title"],
       label: "Программные системы",
       idPrefix: "SYS",
       detail: { operation: "software-system.get", idField: "id", inputField: "id" },
     },
   },
-  { name: "software-system.schema", owner: "software-system" },
-  { name: "software-system.get", owner: "software-system" },
-] as unknown as UiComponentContext["operations"];
+  { name: "software-system.schema", owner: "software-system", description: "Actor schema" },
+  { name: "software-system.get", owner: "software-system", description: "Actor get" },
+];
 
 test("FormatValue step-list renders from → to actors and clickable targetRef links outside step button", () => {
   const participants = [

@@ -4,6 +4,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import {
+  eventsCatalogOperation,
+  eventsListOperation,
+  graphOperation,
+} from "../packages/contracts/graph/src/operations.ts";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
@@ -35,7 +41,7 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 type InputProps = NonNullable<Parameters<typeof InputPlugin>[0]["props"]>;
 const InputRow = (p: Parameters<typeof InputPlugin>[0]) => {
-  const { onChange, ...rest } = (p.props ?? {}) as Record<string, unknown>;
+  const { onChange, ...rest } = p.props ?? {};
   return InputPlugin({ ...p, props: { ...rest, onInput: onChange } as InputProps });
 };
 const lookup = createComponentLookup(
@@ -133,8 +139,8 @@ async function mountEvents(
   return el;
 }
 
-const field = (input: unknown, key: "search" | "id") => {
-  const v = (input as Record<string, unknown> | undefined)?.[key];
+const field = (input: GraphRow, key: "search" | "id") => {
+  const v = input[key];
   return typeof v === "string" ? v : "";
 };
 const filterEvents = (search: string) => {
@@ -187,13 +193,14 @@ const CATALOG = [
   },
 ];
 const makeInvoke =
-  (calls: Array<[string, unknown]>, failRef: { fail: boolean }): UiComponentContext["invoke"] =>
+  (calls: Array<[string, GraphRow]>, failRef: { fail: boolean }): UiComponentContext["invoke"] =>
   (name, input) => {
-    calls.push([name, input]);
-    if (name === "events.list") return Promise.resolve({ items: filterEvents(field(input, "search")) });
-    if (name === "events.catalog") return Promise.resolve({ items: CATALOG });
-    if (name === "graph.show") {
-      const id = field(input, "id");
+    const row = graphRow.parse(input ?? {});
+    calls.push([name, row]);
+    if (name === eventsListOperation.name) return Promise.resolve({ items: filterEvents(field(row, "search")) });
+    if (name === eventsCatalogOperation.name) return Promise.resolve({ items: CATALOG });
+    if (name === graphOperation.show.name) {
+      const id = field(row, "id");
       if (failRef.fail && id === "cmp-entity-task") return Promise.reject(new Error("transient"));
       const title = NODES[id];
       return Promise.resolve(title ? { status: "found", id, title } : { status: "unknown" });
@@ -219,7 +226,7 @@ function checkLinksAndFilters(el: HTMLElement) {
   assert.ok(!el.querySelector('[role="dialog"]'));
 }
 
-async function checkSearch(el: HTMLElement, calls: Array<[string, unknown]>) {
+async function checkSearch(el: HTMLElement, calls: Array<[string, GraphRow]>) {
   const input = el.querySelector<HTMLInputElement>("input");
   assert.ok(input);
   assert.equal(input.placeholder, "Поиск по событиям");
@@ -230,12 +237,12 @@ async function checkSearch(el: HTMLElement, calls: Array<[string, unknown]>) {
   });
   assert.equal(el.querySelectorAll('[data-testid="event-row"]').length, 1);
   assert.ok(el.textContent.includes("Task Entity → Graph Core"));
-  assert.ok(calls.some(([n, i]) => n === "events.list" && field(i, "search") === "cmp-entity-task"));
+  assert.ok(calls.some(([n, i]) => n === eventsListOperation.name && field(i, "search") === "cmp-entity-task"));
 }
 
 void test("EventsView renders six-column rows, links to details and resolves names", async () => {
   const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
-  const [calls, priorPointer] = [[] as Array<[string, unknown]>, document.body.style.pointerEvents];
+  const [calls, priorPointer] = [[] as Array<[string, GraphRow]>, document.body.style.pointerEvents];
   try {
     document.body.style.pointerEvents = "";
     localStorage.setItem("madarch.language", "ru");
@@ -312,7 +319,7 @@ void test("Event rows use compact time, rounded durations and outcome-specific r
     localStorage.setItem("madarch.language", "ru");
     await bootLocalization({});
     const el = await mountEvents((name) =>
-      Promise.resolve(name === "events.list" ? { items: [RECEIPT_EVENT, AUTH_EVENT] } : { items: [] }),
+      Promise.resolve(name === eventsListOperation.name ? { items: [RECEIPT_EVENT, AUTH_EVENT] } : { items: [] }),
     );
     try {
       await flush();
@@ -338,7 +345,7 @@ void test("Event rows use compact time, rounded durations and outcome-specific r
 });
 
 void test("EventsView retries name lookup after the page is reloaded", async () => {
-  const [failRef, calls] = [{ fail: true }, [] as Array<[string, unknown]>];
+  const [failRef, calls] = [{ fail: true }, [] as Array<[string, GraphRow]>];
   const el = await mountEvents(makeInvoke(calls, failRef));
   assert.doesNotMatch(el.textContent, /Label unavailable|Название недоступно/);
   assert.match(el.textContent, /Relation added|Связь добавлена/);
@@ -346,7 +353,10 @@ void test("EventsView retries name lookup after the page is reloaded", async () 
   failRef.fail = false;
   const reloaded = await mountEvents(makeInvoke(calls, failRef));
   assert.match(reloaded.textContent, /Task Entity → Graph Core/);
-  assert.equal(calls.filter(([n, i]) => n === "graph.show" && field(i, "id") === "cmp-entity-task").length, 2);
+  assert.equal(
+    calls.filter(([n, i]) => n === graphOperation.show.name && field(i, "id") === "cmp-entity-task").length,
+    2,
+  );
   reloaded.remove();
 });
 
@@ -380,7 +390,7 @@ void test("EventsView reflects server total in header badge and view-count", asy
     localStorage.setItem("madarch.language", "ru");
     await bootLocalization({});
     const el = await mountEvents((name) =>
-      name === "events.catalog"
+      name === eventsCatalogOperation.name
         ? Promise.resolve({ items: CATALOG })
         : Promise.resolve({ items: [REL_EVENT, COLON_EVENT], cursor: "1", total: 12 }),
     );
@@ -412,13 +422,15 @@ const ORPHAN_RECEIPT = {
 void test("EventsView reports missing translation and shows historical title for removed operation receipt", async () => {
   const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
   const [errors, origError] = [[] as string[], console.error];
-  console.error = (...args: unknown[]) =>
+  console.error = (...args: (object | string | number | boolean | null | undefined)[]) =>
     void errors.push(args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "));
   try {
     localStorage.setItem("madarch.language", "ru");
     await bootLocalization({});
     const el = await mountEvents((name) =>
-      name === "events.catalog" ? Promise.resolve({ items: CATALOG }) : Promise.resolve({ items: [ORPHAN_RECEIPT] }),
+      name === eventsCatalogOperation.name
+        ? Promise.resolve({ items: CATALOG })
+        : Promise.resolve({ items: [ORPHAN_RECEIPT] }),
     );
     try {
       await flush();
@@ -531,9 +543,9 @@ async function mountRelationEvents(operations: UiComponentContext["operations"])
       componentId: "page.events",
       operations,
       invoke: (name) => {
-        if (name === "events.list") return Promise.resolve({ items: REL_FALLBACK_ITEMS });
-        if (name === "events.catalog") return Promise.resolve({ items: CATALOG });
-        if (name === "graph.show") return Promise.resolve({ status: "unknown" });
+        if (name === eventsListOperation.name) return Promise.resolve({ items: REL_FALLBACK_ITEMS });
+        if (name === eventsCatalogOperation.name) return Promise.resolve({ items: CATALOG });
+        if (name === graphOperation.show.name) return Promise.resolve({ status: "unknown" });
         return Promise.resolve({ items: [] });
       },
       signal: new AbortController().signal,
@@ -624,9 +636,10 @@ const AUTOMATION_TEST_ITEMS = [
   },
 ];
 
+const ruleList = { name: "automation.rule.list" };
 const automationTestInvoke: UiComponentContext["invoke"] = (name) => {
-  if (name === "events.list") return Promise.resolve({ items: AUTOMATION_TEST_ITEMS });
-  if (name === "events.catalog") {
+  if (name === eventsListOperation.name) return Promise.resolve({ items: AUTOMATION_TEST_ITEMS });
+  if (name === eventsCatalogOperation.name) {
     return Promise.resolve({
       items: [
         {
@@ -638,7 +651,7 @@ const automationTestInvoke: UiComponentContext["invoke"] = (name) => {
       ],
     });
   }
-  if (name === "automation.rule.list") {
+  if (name === ruleList.name) {
     return Promise.resolve({
       items: [
         {

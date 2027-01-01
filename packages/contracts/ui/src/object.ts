@@ -69,14 +69,16 @@ export interface UiObjectBinding {
   readonly entityKind: string;
   readonly entityType?: string | undefined;
   readonly listOperation: string;
-  readonly schemaOperation: string;
+  readonly schemaOperation?: string | undefined;
   readonly detail: NonNullable<NonNullable<OperationDescriptor["collection"]>["detail"]>;
   readonly collection: NonNullable<OperationDescriptor["collection"]>;
   readonly canUpdate: boolean;
 }
 
-const schemaOpName = (op: OperationDescriptor): string =>
-  op.collection?.schemaOperation ?? `${op.name.replace(/\.list$/, "")}.schema`;
+const declaredSchemaOp = (op: OperationDescriptor): string | undefined => op.collection?.schemaOperation;
+const schemaOpFor = (op: OperationDescriptor, entityType: string | undefined): string | undefined =>
+  entityType === undefined ? declaredSchemaOp(op) : undefined;
+const optionalSchema = (op: string | undefined) => (op === undefined ? {} : { schemaOperation: op });
 
 function detailSignature(detail: NonNullable<NonNullable<OperationDescriptor["collection"]>["detail"]>): string {
   return JSON.stringify([
@@ -93,12 +95,12 @@ function detailSignature(detail: NonNullable<NonNullable<OperationDescriptor["co
 function consistentCandidates(candidates: readonly OperationDescriptor[]): boolean {
   const first = candidates[0];
   if (!first?.collection?.detail) return false;
-  const [owner, schemaOp, sig] = [first.owner, schemaOpName(first), detailSignature(first.collection.detail)];
+  const [owner, schemaOp, sig] = [first.owner, declaredSchemaOp(first), detailSignature(first.collection.detail)];
   return candidates.every(
     (c) =>
       c.owner === owner &&
       c.collection?.detail !== undefined &&
-      schemaOpName(c) === schemaOp &&
+      declaredSchemaOp(c) === schemaOp &&
       detailSignature(c.collection.detail) === sig,
   );
 }
@@ -107,34 +109,15 @@ function hasOwnedOp(operations: readonly OperationDescriptor[], name: string, ow
   return operations.some((op) => op.name === name && op.owner === owner);
 }
 
-function hasSchemaAndDetail(
-  operations: readonly OperationDescriptor[],
-  schemaOp: string,
-  detailOp: string,
-  owner: string,
-): boolean {
-  return hasOwnedOp(operations, schemaOp, owner) && hasOwnedOp(operations, detailOp, owner);
-}
-
-function registeredType(
-  operations: readonly OperationDescriptor[],
-  collection: OperationDescriptor,
-  schemaOperation: string,
-): string | undefined {
-  return (
-    collection.entityType ??
-    operations.find(({ name, owner }) => name === schemaOperation && owner === collection.owner)?.entityType
-  );
-}
-
 function canReadBinding(
   operations: readonly OperationDescriptor[],
   entityType: string | undefined,
-  schema: string,
+  schema: string | undefined,
   detail: string,
   owner: string,
 ): boolean {
-  return entityType !== undefined || hasSchemaAndDetail(operations, schema, detail, owner);
+  if (entityType !== undefined) return true;
+  return schema !== undefined && hasOwnedOp(operations, schema, owner) && hasOwnedOp(operations, detail, owner);
 }
 
 export function supportsCollectionAction(
@@ -156,8 +139,8 @@ export function resolveObjectBinding(
   const primary = candidates[0];
   const detail = primary?.collection?.detail;
   if (!primary?.collection || !detail || !consistentCandidates(candidates)) return undefined;
-  const schemaOperation = schemaOpName(primary);
-  const entityType = registeredType(operations, primary, schemaOperation);
+  const entityType = primary.entityType;
+  const schemaOperation = schemaOpFor(primary, entityType);
   if (!canReadBinding(operations, entityType, schemaOperation, detail.operation, primary.owner)) return undefined;
   const canUpdate = supportsCollectionAction(
     operations,
@@ -171,7 +154,7 @@ export function resolveObjectBinding(
     entityKind,
     entityType,
     listOperation: primary.name,
-    schemaOperation,
+    ...optionalSchema(schemaOperation),
     detail,
     collection: primary.collection,
     canUpdate,

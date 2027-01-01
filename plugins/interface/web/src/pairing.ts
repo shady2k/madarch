@@ -197,14 +197,16 @@ async function clientOperations(
   pairing: Pairing | undefined,
   session: RouteOptions["session"],
 ) {
-  const auth = request.headers.get("authorization");
   const browser = await sessionOperations(ops, request, session);
-  if (browser) return browser;
+  return browser ?? scopeOperations(ops, await clientGrant(request, pairing));
+}
+
+export async function clientGrant(request: Request, pairing: Pairing | undefined) {
   if (!pairing || request.headers.has("origin")) return undefined;
-  const token = bearer(auth);
+  const token = bearer(request.headers.get("authorization"));
   if (!token) return undefined;
   const grant = await pairing.authenticate(token);
-  return scopeOperations(ops, grant);
+  return grant?.live() ? grant : undefined;
 }
 type RouteOptions = {
   origin: string;

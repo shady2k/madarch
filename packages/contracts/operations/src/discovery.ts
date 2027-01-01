@@ -23,15 +23,16 @@ type Discovery = {
   describe(name: string): MaybePromise<OperationDescriptor | undefined>;
 };
 
+type DiscoveryValue = object | string | number | boolean | bigint | symbol | null | undefined;
 type Filters = { query?: string; prefix?: string; type?: string; mode?: string; cursor?: string };
-function assertField(name: string, value: unknown) {
+function assertField(name: string, value: DiscoveryValue) {
   if (!Object.hasOwn(operationListSchema.properties, name)) throw new Error("Invalid input");
   if (name === "limit") return;
   if (typeof value !== "string" || !value.length) throw new Error("Invalid input");
   if (name === "mode" && !operationListSchema.properties.mode.enum.includes(value)) throw new Error("Invalid input");
 }
 function parse(input: Record<string, unknown>) {
-  for (const [name, value] of Object.entries(input)) assertField(name, value);
+  for (const [name, value] of Object.entries(input)) assertField(name, value as DiscoveryValue);
   const limit = Object.hasOwn(input, "limit") ? input.limit : defaultLimit;
   if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > maxLimit)
     throw new Error("Invalid input");

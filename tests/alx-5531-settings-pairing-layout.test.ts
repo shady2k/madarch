@@ -1,3 +1,6 @@
+import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { reactInputProps } from "../test-support/react-input-props.ts";
 import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
@@ -32,11 +35,11 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { createRoot } = __modules["react-dom/client"] as {
-  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
-};
+const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
 
 const op = (name: string, owner: string): OperationDescriptor => ({ name, owner, description: name });
+const protectedResource = op("pairing.oauth-protected-resource", "auth");
+const pairingHint = op("auth.pairing.hint", "auth");
 const ADMIN_OPS: readonly OperationDescriptor[] = [
   op("workspace.current", "workspace"),
   op("workspace.update-settings", "workspace"),
@@ -48,7 +51,7 @@ const ADMIN_OPS: readonly OperationDescriptor[] = [
   op("graph.counts", "graph"),
 ];
 
-const DATA: Readonly<Record<string, unknown>> = {
+const DATA: Readonly<Record<string, GraphRow>> = {
   "workspace.current": {
     workspace: {
       id: "madarch",
@@ -116,7 +119,7 @@ async function flush() {
 function settingsContext(
   slots: ReturnType<typeof loadSlots>,
   operations: readonly OperationDescriptor[],
-  invoke: (name: string) => Promise<unknown>,
+  invoke: (name: string) => Promise<GraphRow>,
   onTitle: (key: string, title: string) => void,
 ) {
   return buildRootContext(slots, "page.settings", { operations, signal: new AbortController().signal }, invoke, {
@@ -127,16 +130,20 @@ function settingsContext(
   });
 }
 
-function defaultInvoke(name: string, input?: unknown, signal?: AbortSignal): Promise<unknown> {
-  if (name === "pairing.oauth-protected-resource") {
-    return webInvoke(name, input ?? {}, signal ?? new AbortController().signal);
+async function defaultInvoke(
+  name: string,
+  input?: Parameters<UiComponentContext["invoke"]>[1],
+  signal?: AbortSignal,
+): Promise<GraphRow> {
+  if (name === protectedResource.name) {
+    return graphRow.parse(await webInvoke(name, graphRow.parse(input ?? {}), signal ?? new AbortController().signal));
   }
   return Promise.resolve(DATA[name] ?? {});
 }
 
 async function mountSettings(
   onTitle: (key: string, title: string) => void,
-  invokeOverride?: (name: string) => Promise<unknown>,
+  invokeOverride?: (name: string) => Promise<GraphRow>,
 ) {
   installLocalization(makeI18n());
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
@@ -314,7 +321,7 @@ async function assertMcpGroups(host: HTMLElement): Promise<void> {
 
 async function assertLoadingHeading(section: string, title: string, pendingOp: string): Promise<void> {
   location.hash = `#settings?section=${section}`;
-  const never = new Promise<unknown>(() => undefined);
+  const never = new Promise<GraphRow>(() => undefined);
   const view = await mountSettings(
     () => undefined,
     (name) => (name === pendingOp ? never : Promise.resolve(DATA[name] ?? {})),
@@ -327,7 +334,10 @@ async function assertLoadingHeading(section: string, title: string, pendingOp: s
     const heading = view.host.querySelector<HTMLElement>(`h1[id="${labelledBy}"]`);
     assert.ok(heading);
     assert.equal(heading.textContent, title);
-    assert.ok(container.querySelector('[role="status"] .ui-skeleton'));
+    const progress = container.querySelector('[role="progressbar"][data-testid="page-loading-strip"]');
+    assert.ok(progress);
+    assert.ok(progress.getAttribute("aria-label")?.trim());
+    assert.ok(progress.querySelector('[data-state="indeterminate"]'));
   } finally {
     await view.dispose();
   }
@@ -496,10 +506,9 @@ async function submitPairingCode(host: HTMLElement, code: string): Promise<void>
   await SharedReact.act(() => {
     input.focus();
     descriptor?.set?.call(input, code);
-    const propsKey = Object.keys(input).find((key) => key.startsWith("__reactProps$"));
-    if (propsKey) {
-      const props = (input as unknown as Record<string, { onChange?: (event: unknown) => void }>)[propsKey];
-      props?.onChange?.({ target: input, currentTarget: input });
+    const props = reactInputProps(input);
+    if (props) {
+      props.onChange?.({ target: input, currentTarget: input });
     } else {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     }
@@ -516,10 +525,10 @@ void test("missing or expired pairing code shows inline error without opening th
   const view = await mountSettings(
     () => undefined,
     (name) =>
-      name === "auth.pairing.hint" ? Promise.resolve({ name: "", pending: false }) : Promise.resolve(DATA[name] ?? {}),
+      name === pairingHint.name ? Promise.resolve({ name: "", pending: false }) : Promise.resolve(DATA[name] ?? {}),
   );
   try {
-    await view.rerenderOperations([...ADMIN_OPS, op("auth.pairing.hint", "auth")]);
+    await view.rerenderOperations([...ADMIN_OPS, pairingHint]);
     await submitPairingCode(view.host, "ABCD-1234");
     const section = view.host.querySelector<HTMLElement>('[data-settings-section="pairing"] section');
     assert.ok(section);
@@ -538,7 +547,7 @@ void test("unavailable pairing hint keeps the entered code, shows retryable erro
   const view = await mountSettings(
     () => undefined,
     (name) => {
-      if (name === "auth.pairing.hint") {
+      if (name === pairingHint.name) {
         hintAttempts += 1;
         if (hintAttempts === 1) return Promise.reject(Object.assign(new Error("Service Unavailable"), { status: 503 }));
         return Promise.resolve({ name: "CLI laptop", pending: true });
@@ -547,7 +556,7 @@ void test("unavailable pairing hint keeps the entered code, shows retryable erro
     },
   );
   try {
-    await view.rerenderOperations([...ADMIN_OPS, op("auth.pairing.hint", "auth")]);
+    await view.rerenderOperations([...ADMIN_OPS, pairingHint]);
     await submitPairingCode(view.host, "ABCD-5678");
     const section = view.host.querySelector<HTMLElement>('[data-settings-section="pairing"] section');
     const input = view.host.querySelector<HTMLInputElement>('[data-testid="pairing-confirm-section"] input');

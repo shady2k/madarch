@@ -141,7 +141,7 @@ export async function loadCatalogSources(context: UiComponentContext): Promise<C
 
 export async function loadNavigationCounts(context: UiComponentContext): Promise<ReadonlyMap<string, number>> {
   const collections = context.operations
-    .filter((operation) => operation.collection && operation.name.endsWith(".list"))
+    .filter((operation) => operation.collection !== undefined)
     .map((operation) => operation.name);
   return loadCollectionCounts(context, collections);
 }

@@ -511,4 +511,4 @@ export function progressiveReads(load: Load, cursors: CursorStore, source?: Read
   ];
 }
 
-export { findNode, snapshotOf } from "./snapshot.ts";
+export { findNode, snapshotOf, summary as graphNodeSummary } from "./snapshot.ts";
