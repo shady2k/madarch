@@ -106,9 +106,8 @@ function feedInput(limit: number, filters: EventFilters, search: string, cursor?
     ...(after ? { afterSnapshot: after } : {}),
   };
 }
-function cursorOf(raw: unknown): bigint {
-  const cursor = record(raw)?.cursor;
-  return typeof cursor === "string" && /^\d+$/.test(cursor) ? BigInt(cursor) : -1n;
+function cursorOf(cursor: string | undefined): bigint {
+  return cursor !== undefined && /^\d+$/.test(cursor) ? BigInt(cursor) : -1n;
 }
 type PageResult = { raw: unknown };
 type PageFetch = (cursor?: string, after?: string) => Promise<PageResult | null>;
@@ -133,24 +132,24 @@ async function collectRefreshPages(
   for (let cursor: string | undefined; ; ) {
     const page = await fetchPage(cursor, after);
     if (!page || !record(page.raw)) return null;
-    snapshot = earlierSnapshot(snapshot, snapshotOf(page.raw));
-    const items = asRows(page.raw);
+    const { items, cursor: nextCursor, snapshot: pageSnapshot } = decodePage(page.raw);
+    snapshot = earlierSnapshot(snapshot, pageSnapshot);
     items.forEach((item) => void bySeq.set(BigInt(item.seq), item));
     if (after === undefined && reachedBoundary(items, boundary)) break;
-    const next = cursorOf(page.raw);
+    const next = cursorOf(nextCursor);
     if (next < 0n) break;
     cursor = String(next);
   }
   return { items: sortDesc(bySeq.values()), ...(snapshot ? { snapshot } : {}) };
 }
-function mergeFeeds(pages: readonly unknown[], limit: number) {
+function mergeFeeds(pages: readonly ReturnType<typeof decodePage>[], limit: number) {
   const bySeq = new Map<bigint, EventItem>();
   let frontier = -1n;
   let snapshot: string | undefined;
   for (const page of pages) {
-    asRows(page).forEach((item) => void bySeq.set(BigInt(item.seq), item));
-    snapshot = earlierSnapshot(snapshot, snapshotOf(page));
-    const next = cursorOf(page);
+    page.items.forEach((item) => void bySeq.set(BigInt(item.seq), item));
+    snapshot = earlierSnapshot(snapshot, page.snapshot);
+    const next = cursorOf(page.cursor);
     if (next > frontier) frontier = next;
   }
   // Each branch is complete only down to its own cursor. Do not emit older rows before the next fetch.
@@ -172,7 +171,7 @@ async function fetchFeed(
   const call = (s: string) => ctx.invoke(op, feedInput(limit, filters, s, cur, after), ctx.signal).catch(() => null);
   if (!aliases.length) return call(search);
   const pages = await Promise.all([search, ...aliases].map(call));
-  return pages.every(Boolean) ? mergeFeeds(pages, limit) : null;
+  return pages.every(Boolean) ? mergeFeeds(pages.map(decodePage), limit) : null;
 }
 function updateState(prev: FeedState, page: ReturnType<typeof decodePage> | null, cursor?: string): FeedState {
   if (page) return mergePage(prev, page, cursor);
