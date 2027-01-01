@@ -274,6 +274,10 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
   return Object.freeze({
     owner: "task",
     prefix: "task",
-    operations: Object.freeze(ops.map((spec) => Object.freeze({ ...spec, entityKind: TASK_TYPE_RULE.kind }))),
+    operations: Object.freeze(
+      ops.map((spec) =>
+        Object.freeze({ ...spec, entityKind: TASK_TYPE_RULE.kind, entityType: TASK_TYPE_RULE.entityType }),
+      ),
+    ),
   });
 }
