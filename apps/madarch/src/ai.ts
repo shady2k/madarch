@@ -5,23 +5,55 @@ import { aiFor, aiProvider, aiStore, type AiPolicy } from "@madarch/contract-ai"
 import { createAiPlatform } from "@madarch/plugin-ai";
 import { createAcpProvider, DEFAULT_ACP_DRIVER_ID, type AcpProfile } from "@madarch/plugin-ai-acp";
 import { createMemoryAiStorage, createPostgresAiStorage } from "@madarch/plugin-ai-storage";
+import { z } from "zod";
 import type { Host } from "./host.ts";
 
 const CONSUMERS = ["fill.agent", "translation"] as const;
 
-function parseJsonArray(raw: string | undefined): readonly unknown[] {
+const optionalText = z.string().exactOptional();
+const optionalNumber = z.number().exactOptional();
+const optionalStrings = z.array(z.string()).exactOptional();
+const profilesSchema = z.array(
+  z.object({
+    id: z.string(),
+    command: z.string(),
+    args: optionalStrings,
+    cwd: optionalText,
+    envAllowlist: optionalStrings,
+    graceMs: optionalNumber,
+    termMs: optionalNumber,
+    killMs: optionalNumber,
+  }),
+) satisfies z.ZodType<readonly AcpProfile[]>;
+const policiesSchema = z.array(
+  z.object({
+    workspaceId: z.string(),
+    enabled: z.boolean(),
+    profileId: optionalText,
+    driverId: optionalText,
+    presetId: optionalText,
+    model: optionalText,
+    thoughtLevel: optionalText,
+    maxTurns: optionalNumber,
+    maxTokens: optionalNumber,
+    timeoutMs: optionalNumber,
+  }),
+) satisfies z.ZodType<readonly AiPolicy[]>;
+
+type AiConfigKey = "MADARCH_AI_PROFILES" | "MADARCH_AI_POLICIES";
+function readAiConfig<T>(env: NodeJS.ProcessEnv, key: AiConfigKey, schema: z.ZodType<T[]>): T[] {
+  const raw = env[key];
   if (!raw?.trim()) return [];
   try {
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return schema.parse(JSON.parse(raw));
   } catch {
-    return [];
+    throw new Error(`Invalid ${key} configuration`);
   }
 }
 
 export function buildAiWiring(host: Host, pgUrl: string | undefined, env: NodeJS.ProcessEnv) {
-  const profiles = parseJsonArray(env.MADARCH_AI_PROFILES) as readonly AcpProfile[];
-  const policies = parseJsonArray(env.MADARCH_AI_POLICIES) as readonly AiPolicy[];
+  const profiles = readAiConfig(env, "MADARCH_AI_PROFILES", profilesSchema);
+  const policies = readAiConfig(env, "MADARCH_AI_POLICIES", policiesSchema);
   const isPg = Boolean(pgUrl);
   const storePlugin = isPg ? createPostgresAiStorage(policies) : createMemoryAiStorage(policies);
   const storeGrant = isPg
