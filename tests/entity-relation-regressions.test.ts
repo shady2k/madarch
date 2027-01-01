@@ -209,6 +209,13 @@ function assertRequiredTargets(): void {
   assert.doesNotThrow(() => validateSchema(withRequired(["a", "b"])));
 }
 
+void it("rejects sparse relation name lists and endpoint kinds", () => {
+  const sparse = new Array<string>(1);
+  const base = baseSchema({ "x.y": [["a"], ["b"]] });
+  assert.throws(() => validateSchema({ ...base, relations: { ...base.relations, out: sparse } }), /Invalid relations/);
+  assert.throws(() => validateSchema(baseSchema({ "x.y": [sparse, ["b"]] })), /Invalid endpoint: x.y/);
+});
+
 void describe("ALX-4810 review regressions", () => {
   void it("requires an existing cause and commits the task and link together", assertTaskCauseGuard);
   void it("filters relation.list({}) by declared types on a mixed graph", assertMixedList);
