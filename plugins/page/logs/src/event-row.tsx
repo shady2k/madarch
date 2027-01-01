@@ -1,4 +1,4 @@
-import { nonEmptyString as nonEmpty } from "@madarch/contract-object";
+import { isJsonValue, nonEmptyString as nonEmpty, type JsonValue } from "@madarch/contract-object";
 import type { eventsCatalogOperation } from "@madarch/contract-graph/operations";
 import type { EventPurpose } from "@madarch/contract-event-log";
 import type { Audit } from "@madarch/contract-audit";
@@ -31,7 +31,7 @@ export type EventItem = {
   id: string;
   topic: string;
   occurredAt: string;
-  payload?: unknown;
+  payload?: JsonValue | undefined;
   labels?: object | undefined;
   records?: object | undefined;
   progress?: object | undefined;
@@ -39,7 +39,9 @@ export type EventItem = {
   purpose?: EventPurpose;
   workspaceId?: string;
 } & Partial<Record<"entityType" | "entityId" | "actor" | "summary", string>>;
-function hasEventIdentity(raw: object | undefined): raw is Omit<EventItem, "labels" | "records" | "progress"> {
+function hasEventIdentity(
+  raw: object | undefined,
+): raw is Omit<EventItem, "labels" | "records" | "progress" | "payload"> {
   const row = record(raw);
   return (
     row !== undefined &&
@@ -52,12 +54,13 @@ function hasEventIdentity(raw: object | undefined): raw is Omit<EventItem, "labe
 }
 export function decodeEventItem(raw: object | undefined): EventItem | undefined {
   if (!hasEventIdentity(raw)) return undefined;
-  const fields = record(raw);
+  const { payload, ...fields } = record(raw) ?? {};
   return {
     ...raw,
-    labels: record(fields?.labels),
-    records: record(fields?.records),
-    progress: record(fields?.progress),
+    payload: isJsonValue(payload) ? payload : undefined,
+    labels: record(fields.labels),
+    records: record(fields.records),
+    progress: record(fields.progress),
   };
 }
 type Names = ReadonlyMap<string, string>;
