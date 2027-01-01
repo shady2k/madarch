@@ -8,10 +8,13 @@ import {
 import type { Plugin } from "@madarch/plugin-api";
 import { migrateWorkspaceSettings } from "./postgres-settings.ts";
 
+type StoredSources = NonNullable<WorkspaceDiskState["sources"]>[string];
+type SqlRow = Awaited<ReturnType<StorageTransaction["query"]>>["rows"][number];
+
 interface SettingsRow {
   readonly workspace_id: string;
   readonly record: RawWorkspaceRecord;
-  readonly sources: readonly unknown[] | null;
+  readonly sources: StoredSources | null;
   readonly last_opened_at: string | Date | null;
 }
 
@@ -27,7 +30,7 @@ function toIsoTime(value: string | Date | null): number {
 
 function rowsToState(rows: readonly SettingsRow[]): WorkspaceDiskState {
   const workspaces: RawWorkspaceRecord[] = [];
-  const sources: Record<string, readonly unknown[]> = {};
+  const sources: Record<string, StoredSources> = {};
   let lastWorkspaceId: string | null = null;
   let lastMs = -1;
   for (const row of rows) {
@@ -49,14 +52,8 @@ function rowsToState(rows: readonly SettingsRow[]): WorkspaceDiskState {
 
 const cloneState = (state: WorkspaceDiskState): WorkspaceDiskState => structuredClone(state);
 
-function isSettingsRow(row: unknown): row is SettingsRow {
-  return (
-    typeof row === "object" &&
-    row !== null &&
-    typeof (row as { workspace_id?: unknown }).workspace_id === "string" &&
-    typeof (row as { record?: unknown }).record === "object" &&
-    (row as { record?: unknown }).record !== null
-  );
+function isSettingsRow(row: SqlRow): row is SqlRow & SettingsRow {
+  return typeof row.workspace_id === "string" && typeof row.record === "object" && row.record !== null;
 }
 
 async function readAllRows(tx: StorageTransaction, lock: boolean): Promise<SettingsRow[]> {
@@ -71,7 +68,7 @@ async function readAllRows(tx: StorageTransaction, lock: boolean): Promise<Setti
   return out;
 }
 
-function sourcesOf(state: WorkspaceDiskState, workspaceId: string): readonly unknown[] | null {
+function sourcesOf(state: WorkspaceDiskState, workspaceId: string): StoredSources | null {
   if (!state.sources || !Object.hasOwn(state.sources, workspaceId)) return null;
   const items = state.sources[workspaceId];
   return Array.isArray(items) ? items : null;
@@ -145,15 +142,7 @@ async function lockRowsById(tx: StorageTransaction, ids: readonly string[]): Pro
 
 export interface PostgresWorkspaceStorageOptions {
   /** Called inside the same transaction right before deleting removed workspace rows from madarch_workspace_settings. */
-  onBeforeDelete?: (
-    tx: {
-      query(
-        statement: string,
-        params?: readonly unknown[],
-      ): Promise<{ readonly rows: ReadonlyArray<Readonly<Record<string, unknown>>> }>;
-    },
-    removedIds: readonly string[],
-  ) => Promise<void>;
+  onBeforeDelete?: (tx: Pick<StorageTransaction, "query">, removedIds: readonly string[]) => Promise<void>;
 }
 
 interface StoreRef {
