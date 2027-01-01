@@ -322,6 +322,21 @@ function graphEntity(shown: Readonly<Record<string, unknown>> | undefined, id: s
   return { ...fields, ...(shown.evidence ? { evidence: shown.evidence } : {}) };
 }
 
+async function readTitleSource(
+  context: UiComponentContext,
+  binding: UiObjectBinding,
+  ref: ObjectRef,
+  rawSchema: Readonly<Record<string, unknown>> | undefined,
+  signal: AbortSignal,
+): Promise<string | undefined> {
+  if (!record(rawSchema?.["presentation"])?.["navigationSourceField"]) return undefined;
+  const raw = await context
+    .invoke(binding.detail.operation, { [binding.detail.inputField]: ref.id }, signal)
+    .catch(() => undefined);
+  const value = record(raw)?.["titleSourceOperation"];
+  return typeof value === "string" ? value : undefined;
+}
+
 async function graphDetail(
   context: UiComponentContext,
   binding: UiObjectBinding,
@@ -332,9 +347,11 @@ async function graphDetail(
   const shown = record(await context.invoke("graph.show", { id: ref.id, include: ["fields", "evidence"] }, signal));
   const entity = graphEntity(shown, ref.id);
   const [edges, rawSchema] = await Promise.all([loadGraphEdges(context, ref.id, signal), schema]);
+  const titleSourceOperation = await readTitleSource(context, binding, ref, record(rawSchema), signal);
   const { entityField, outgoingField, incomingField } = binding.detail;
   return {
     ...(entityField ? { [entityField]: entity } : entity),
+    ...(titleSourceOperation !== undefined ? { titleSourceOperation } : {}),
     missingDependencies: missingGraphDependencies(rawSchema, edges, ref.id),
     ...(outgoingField ? { [outgoingField]: edges.filter((edge) => edge.fromId === ref.id) } : {}),
     ...(incomingField ? { [incomingField]: edges.filter((edge) => edge.toId === ref.id) } : {}),
