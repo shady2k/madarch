@@ -1,5 +1,13 @@
 import { messages } from "@madarch/contract-i18n";
-import { hashHref, record, text, type UiComponentContext, type UiSearchProps } from "@madarch/contract-ui";
+import {
+  hashHref,
+  jsonObject,
+  text,
+  type UiComponentContext,
+  type UiSearchProps,
+  type JsonObject,
+  type JsonValue,
+} from "@madarch/contract-ui";
 import { label as tKey } from "./messages.ts";
 
 type CollectionMeta = NonNullable<UiComponentContext["operations"][number]["collection"]>;
@@ -20,12 +28,12 @@ export interface SearchHit {
 const ENTITY_GROUP: HitGroupMeta = { kind: "entity", groupKey: "entities", labelKey: "entities" };
 const GLOSSARY_GROUP: HitGroupMeta = { kind: "glossary", groupKey: "glossary", labelKey: "glossary" };
 
-function asArray(value: unknown): unknown[] {
-  const items: unknown = record(value)?.items ?? value;
-  return Array.isArray(items) ? items : [];
+function asArray(value: JsonValue | undefined): JsonValue[] {
+  const items: JsonValue | undefined = jsonObject(value)?.items ?? value;
+  return Array.isArray(items) ? items.filter((item): item is JsonValue => item === item) : [];
 }
 
-function pickStr(item: Record<string, unknown>, keys: readonly string[]): string {
+function pickStr(item: JsonObject, keys: readonly string[]): string {
   for (const key of keys) {
     const val = item[key];
     if (typeof val === "string" && val.trim()) return val.trim();
@@ -37,7 +45,7 @@ const uniqueKeys = (keys: readonly (string | undefined)[]): string[] => [
   ...new Set(keys.filter((key): key is string => Boolean(key))),
 ];
 
-function pickHitId(row: Record<string, unknown>, idField?: string): string | undefined {
+function pickHitId(row: JsonObject, idField?: string): string | undefined {
   if (idField && typeof row[idField] === "string") return row[idField];
   return typeof row.id === "string" ? row.id : undefined;
 }
@@ -74,9 +82,14 @@ function hitMeta(meta?: CollectionMeta) {
   };
 }
 
-function toHit(raw: unknown, group: HitGroupMeta, operation: string | undefined, meta?: CollectionMeta): SearchHit {
+function toHit(
+  raw: JsonValue | undefined,
+  group: HitGroupMeta,
+  operation: string | undefined,
+  meta?: CollectionMeta,
+): SearchHit {
   const opProp = operation ? { operation } : {};
-  const row = record(raw);
+  const row = jsonObject(raw);
   if (!row) {
     const label = text(raw);
     return { ...group, title: label, snippet: "", haystack: label.toLowerCase(), ...opProp };
@@ -104,14 +117,14 @@ function glossaryGroupFor(glossaryOp?: string, collections?: UiSearchProps["coll
 }
 
 export function hitsFromData(
-  data: unknown,
+  data: JsonValue | undefined,
   glossaryOp?: string,
   collections?: UiSearchProps["collections"],
   operations?: UiComponentContext["operations"],
 ): SearchHit[] {
   const op = glossaryOp ? operations?.find((item) => item.name === glossaryOp) : undefined;
   const gGroup = glossaryGroupFor(glossaryOp, collections);
-  const obj = record(data);
+  const obj = jsonObject(data);
   if (obj && (Array.isArray(obj.entities) || Array.isArray(obj.glossary))) {
     return [
       ...asArray(obj.entities).map((item) => toHit(item, ENTITY_GROUP, undefined)),
