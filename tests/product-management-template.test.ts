@@ -5,9 +5,9 @@ import {
   type EntityCall,
 } from "../test-support/entity-test-operations.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
-import { buildEntityWiring } from "../apps/madarch/src/entities.ts";
+import { buildEntityWiring, presetPluginIds } from "../apps/madarch/src/entities.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
-import { readHost } from "../apps/madarch/src/host.ts";
+import { resolveHostPermissions } from "../apps/madarch/src/composition.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { graph, graphRow, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
@@ -157,7 +157,10 @@ const retiredCollections = [
 ];
 
 void test("product-management template creates clean workspace with all 43 product entities and excludes retired types", async () => {
-  const rt = createProductManagementRuntime(createMemoryGraphStorage(), readHost({}, true).current().permissions);
+  const rt = createProductManagementRuntime(
+    createMemoryGraphStorage(),
+    resolveHostPermissions(new Set(presetPluginIds("product-management"))),
+  );
   await rt.kernel.start();
   try {
     const state = await rt.call(templateOps.state, {});
@@ -255,7 +258,10 @@ async function verifyPairedKeyEdgeFlow(ops: Operations) {
   }
 }
 void test("paired client gets every active entity type and required keyEdge owner operations", async () => {
-  const rt = createProductManagementRuntime(createMemoryGraphStorage(), readHost({}, true).current().permissions);
+  const rt = createProductManagementRuntime(
+    createMemoryGraphStorage(),
+    resolveHostPermissions(new Set(presetPluginIds("product-management"))),
+  );
   await rt.kernel.start();
   try {
     await rt.kernel.use(operations, verifyPairedKeyEdgeFlow);
@@ -268,7 +274,7 @@ void test("use-case.create without ownerId returns owner_id_required and keeps s
   const receipts: OperationReceipt[] = [];
   const rt = createProductManagementRuntime(
     createMemoryGraphStorage(),
-    readHost({}, true).current().permissions,
+    resolveHostPermissions(new Set(presetPluginIds("product-management"))),
     () => "2026-12-20T00:00:00.000Z",
     (receipt) => void receipts.push(receipt),
   );

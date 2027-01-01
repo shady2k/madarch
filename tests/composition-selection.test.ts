@@ -5,7 +5,8 @@ for (const serve of [true, false]) {
   const mode = serve ? "serve" : "non-serve";
   it.each([
     { kind: "absent", selected: undefined, task: true, pack: true },
-    { kind: "explicit", selected: new Set(["pilot-entry"]), task: false, pack: true },
+    { kind: "explicit", selected: new Set(["task", "pilot-entry"]), task: true, pack: true },
+    { kind: "disabled default", selected: new Set(["pilot-entry"]), task: false, pack: true },
     { kind: "empty", selected: new Set<string>(), task: false, pack: false },
   ])(`${mode} uses one selection for $kind composition`, ({ selected, task, pack }) => {
     const resolver = createCompositionResolver({
@@ -53,7 +54,8 @@ it("uses the explicit host selection without looking up a workspace", () => {
       throw new Error("No workspace to look up");
     },
   });
-  expect(resolver.web.isUiSlotEnabled("entity.task.ui")).toBe(true);
+  expect(resolver.web.isUiSlotEnabled("entity.person.ui")).toBe(true);
+  expect(resolver.isEnabled("", "person")).toBe(false);
   expect(resolver.host.permissions("")).toContain("task.read");
   expect(resolver.host.operationVisibility(new Map([["task", "task"]]), "")("task", "task.list")).toBe(true);
 });

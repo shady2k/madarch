@@ -78,7 +78,8 @@ function makeWebGates(workspaceId: () => string, isEnabled: (ws: string, id: str
     isUiSlotEnabled: (slotOwner: string) => {
       const id = uiPluginIds.get(slotOwner);
       const ws = workspaceId();
-      return !id || isEnabled(ws, id);
+      // Host screens have no workspace composition to restrict their slots.
+      return !id || !ws || isEnabled(ws, id);
     },
     isMcpEnabled: () => isEnabled(workspaceId(), "mcp"),
     activeTemplate: (candidate: string | undefined) =>
