@@ -206,3 +206,15 @@ export const workspaceUpdateNavigationOperation = defineOperation<WorkspaceNavig
   "workspace.update-navigation",
   workspaceWriteCommitted,
 );
+
+export const templateConfigureOperation = defineOperation<
+  {
+    readonly requestId: string;
+    readonly settings: {
+      readonly title?: string;
+      readonly description?: string;
+      readonly visibleSections?: readonly string[];
+    };
+  },
+  boolean
+>("template.configure", workspaceWriteCommitted);
