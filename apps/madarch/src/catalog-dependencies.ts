@@ -830,39 +830,14 @@ export function descriptorsToDependencyTypes(
   });
 }
 
-function isSchemaAllowedForRun(run: OperationContext["runPrincipal"], schemaOp: string, entityType: string): boolean {
-  if (!run) return true;
-  if (!run.allowedOperations.includes(schemaOp)) return false;
-  return run.entityTypes === undefined || run.entityTypes.includes(entityType);
-}
-
-function schemaForListOp(
-  op: OperationDescriptor,
-  readableNames: ReadonlySet<string>,
-  visibleSchemas: ReadonlyMap<string, unknown>,
-  runPrincipal: OperationContext["runPrincipal"],
-): CatalogRelations | undefined {
-  const schemaOp = op.collection?.schemaOperation;
-  if (!schemaOp || !readableNames.has(schemaOp)) return undefined;
-  const entityType = op.entityType ?? op.owner;
-  if (!isSchemaAllowedForRun(runPrincipal, schemaOp, entityType)) return undefined;
-  const schema = visibleSchemas.get(entityType);
-  if (!schema) throw new Error(`Missing visible entity schema for ${op.name} (${entityType})`);
-  return decodeCatalogRelations(schema);
-}
-
-function loadSchemasByOp(
-  context: Pick<OperationContext, "visibleEntitySchemas" | "runPrincipal">,
-  readableNames: ReadonlySet<string>,
-  listOps: readonly OperationDescriptor[],
+function schemasFromDescriptors(
+  descriptors: readonly OperationDescriptor[],
 ): Map<string, CatalogRelations | undefined> {
-  const readSchemas = context.visibleEntitySchemas;
-  if (!readSchemas) throw new Error("Visible entity schemas unavailable");
-  const visibleSchemas = readSchemas();
   const schemasByOp = new Map<string, CatalogRelations | undefined>();
-  for (const op of listOps) {
-    const relations = schemaForListOp(op, readableNames, visibleSchemas, context.runPrincipal);
-    if (relations) schemasByOp.set(op.name, relations);
+  for (const op of descriptors) {
+    if (isEntityCollection(op) && op.entitySchema !== undefined) {
+      schemasByOp.set(op.name, decodeCatalogRelations(op.entitySchema));
+    }
   }
   return schemasByOp;
 }
@@ -904,10 +879,8 @@ function runCatalogDependencies(input: unknown, context: OperationContext, getTe
   if (input != null && !options) throw new Error("Invalid catalog options: expected object");
   const payload = readCatalogOptions(options);
   const locale = payload.locale === "en" ? "en" : "ru";
-  const descriptors = context.describeWorkspaceReads?.() ?? [];
-  const readableNames = new Set(descriptors.map((op) => op.name));
-  const listOps = descriptors.filter(isEntityCollection);
-  const schemasByOp = loadSchemasByOp(context, readableNames, listOps);
+  const descriptors = context.describeWorkspaceReads?.(undefined, undefined, { includeEntitySchemas: true }) ?? [];
+  const schemasByOp = schemasFromDescriptors(descriptors);
   const catalogConfig: CatalogPresetConfig = presetViews(getTemplate())?.catalog ?? {};
   return buildCatalogDependencyDiagram(
     descriptorsToDependencyTypes(descriptors, catalogConfig, locale, schemasByOp),

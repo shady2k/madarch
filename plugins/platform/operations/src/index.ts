@@ -214,21 +214,51 @@ function matchesWrite(entry: R.CompiledOperation, type: string, action: O.Entity
     entry.descriptor.entityType === type
   );
 }
-function allowsRunEntitySchema(run: O.RunPrincipal, entry: R.CompiledOperation) {
-  const { entityType } = entry.descriptor;
-  if (run.entityTypes === undefined) return allowedRun(run, entry);
-  return (
-    entityType !== undefined &&
-    run.entityTypes.includes(entityType) &&
-    (S.canOp(run, "graph.types", entry.mode) || allowedRun(run, entry))
+function admittedEntitySchema(ic: InvokeCtx, schemaOp: string): O.EntitySchemaMetadata | undefined {
+  A.assertActive(ic.state);
+  let entry: R.CompiledOperation;
+  try {
+    entry = lookupOp(ic, schemaOp);
+    const access = A.readAuthorized(ic.opt.host, entry.permission, entry.scope);
+    const available = ic.opt.providerAvailability?.(access.workspaceId) ?? (() => true);
+    if (!available(entry.descriptor.owner, entry.descriptor.name)) return undefined;
+  } catch {
+    return undefined;
+  }
+  const readSchema = entry.entitySchema;
+  if (!readSchema) throw new Error(`Missing entity schema metadata for ${schemaOp}`);
+  return readSchema();
+}
+function describeWorkspaceReads(
+  ic: InvokeCtx,
+  check: () => void,
+  ns?: readonly string[],
+  kind?: "entity-schema",
+  options?: { readonly includeEntitySchemas?: true },
+) {
+  check();
+  const descriptors = discover(
+    ic.opt.host,
+    ic.opt.providerAvailability,
+    ic.state,
+    workspaceReadNames(ic.state, ns, kind),
+    true,
+    ic.client,
   );
+  if (!options?.includeEntitySchemas) return descriptors;
+  return descriptors.map((descriptor) => {
+    const schemaOp = descriptor.collection?.schemaOperation;
+    if (!schemaOp) return descriptor;
+    const entitySchema = admittedEntitySchema(ic, schemaOp);
+    return entitySchema === undefined ? descriptor : { ...descriptor, entitySchema };
+  });
 }
 function entitySchemas(ic: InvokeCtx, check: () => void) {
   check();
   const { opt, state, client, scope } = ic;
   const table = state.entities.schemas;
   const names = [...table]
-    .filter(([, entry]) => !scope || allowsRunEntitySchema(scope.binding.runPrincipal, entry))
+    .filter(([, entry]) => !scope || permitsRunEntity(scope.binding.runPrincipal, entry, "graph.types"))
     .map(([name]) => name);
   const visible = discover(opt.host, opt.providerAvailability, { ...state, table }, names, true, client);
   return new Map(
@@ -294,7 +324,7 @@ function operationContext(
   checksResult: ReturnType<typeof checks>,
   operation: string,
 ): O.OperationContext {
-  const { opt, state, scope } = ic;
+  const { state, scope } = ic;
   const { eventId, audit, purpose } = journal;
   const { workspaceId, revision, opaque } = access;
   const { sig, check } = checksResult;
@@ -320,10 +350,8 @@ function operationContext(
     safeArgsFor: (name, value) => safeFor(state.table.get(name), value),
     ...(features?.list && { readEntityList: entityListReader(ic, control) }),
     visibleEntitySchemas: () => entitySchemas(ic, check),
-    describeWorkspaceReads: (ns, kind) => (
-      check(),
-      discover(opt.host, opt.providerAvailability, state, workspaceReadNames(state, ns, kind), true, ic.client)
-    ),
+    describeWorkspaceReads: (ns, kind, options) =>
+      describeWorkspaceReads({ ...ic, cause: control.cause }, check, ns, kind, options),
     ...(scope && { runPrincipal: scope.binding.runPrincipal, scopedInvoke: invoke }),
   });
 }

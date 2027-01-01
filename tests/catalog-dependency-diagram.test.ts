@@ -239,119 +239,72 @@ void test("catalog schema resolves canonical relation labels for every diagram e
   }
 });
 
-void test("operation handler reads visibleEntitySchemas once per call without invoking schema ops", async () => {
-  const descriptors = sampleHandlerDescriptors();
+void test("operation handler reads describeWorkspaceReads once with includeEntitySchemas and never invokes schema ops", async () => {
   const invokeCalls: string[] = [];
-  let projectionReads = 0;
+  const describeCalls: unknown[] = [];
+  const descriptors = sampleHandlerDescriptors().map((op) =>
+    op.name === "svc.inventory" ? { ...op, entitySchema: { relations: { endpoints: {} } } } : op,
+  );
   const handler = buildCatalogDependenciesHandler(() => undefined);
-  const makeCtx = (schemas: ReadonlyMap<string, EntitySchemaMetadata>): OperationContext => ({
+  const context: OperationContext = {
     principal: { id: "u1" },
     workspaceId: "ws-1",
     revision: "rev-1",
     opaque: {},
     signal: new AbortController().signal,
-    describeWorkspaceReads: () => descriptors,
-    visibleEntitySchemas: () => {
-      projectionReads += 1;
-      return schemas;
+    describeWorkspaceReads: (names, kind, options) => {
+      describeCalls.push([names, kind, options]);
+      return descriptors;
     },
     invoke: (name) => {
       invokeCalls.push(name);
       return Promise.reject(new Error(`Unexpected invoke: ${name}`));
     },
-  });
+  };
 
-  const svcOnly = new Map<string, EntitySchemaMetadata>([["svc", { relations: { endpoints: {} } }]]);
-  await assert.rejects(() => handler({ locale: "fr" }, makeCtx(svcOnly)), /Invalid catalog option: locale/);
-  await assert.rejects(
-    () => handler({ visiblePrefixes: [1] }, makeCtx(svcOnly)),
-    /Invalid catalog option: visiblePrefixes/,
-  );
-  assert.equal(projectionReads, 0);
+  await assert.rejects(() => handler({ locale: "fr" }, context), /Invalid catalog option: locale/);
+  await assert.rejects(() => handler({ visiblePrefixes: [1] }, context), /Invalid catalog option: visiblePrefixes/);
+  assert.equal(describeCalls.length, 0);
   assert.deepEqual(invokeCalls, []);
 
-  await handler({ scope: "", expandedGroups: [], locale: "ru" }, makeCtx(svcOnly));
-  await handler({ scope: "", expandedGroups: ["space:code"], locale: "ru" }, makeCtx(svcOnly));
-  assert.equal(projectionReads, 2);
+  await handler({ scope: "", expandedGroups: [], locale: "ru" }, context);
+  await handler({ scope: "", expandedGroups: ["space:code"], locale: "ru" }, context);
+  assert.deepEqual(describeCalls, [
+    [undefined, undefined, { includeEntitySchemas: true }],
+    [undefined, undefined, { includeEntitySchemas: true }],
+  ]);
   assert.deepEqual(invokeCalls, []);
 });
 
-void test("catalog schema projection handles legacy entityKind-only collections and role scoping", async () => {
-  const fullDescriptors: OperationDescriptor[] = [
-    ...sampleHandlerDescriptors(),
-    { name: "secret.schema", description: "Secret schema", owner: "secret", mode: "read" },
-  ];
-  const fullSchemas = new Map<string, EntitySchemaMetadata>([
-    ["svc", { relations: { endpoints: { uses: [["code.svc"], ["code.secret"]] } } }],
-    ["secret", { relations: { endpoints: { partOf: [["code.secret"], ["code.svc"]] } } }],
-  ]);
-  const restrictedSchemas = new Map<string, EntitySchemaMetadata>([
-    ["svc", { relations: { endpoints: { uses: [["code.svc"], ["code.secret"]] } } }],
-  ]);
+void test("catalog schema projection keeps visible nodes for denied schemas and surfaces projection errors", async () => {
   const handler = buildCatalogDependenciesHandler(() => undefined);
-  const makeCtx = (
-    descriptors: readonly OperationDescriptor[],
-    schemas: ReadonlyMap<string, EntitySchemaMetadata>,
-  ): OperationContext => ({
+  const descriptors = sampleHandlerDescriptors().map((op) =>
+    op.name === "svc.inventory"
+      ? { ...op, entitySchema: { relations: { endpoints: { uses: [["code.svc"], ["code.secret"]] } } } }
+      : op,
+  );
+  const base = {
     principal: { id: "u1" },
     workspaceId: "ws-1",
     revision: "1",
     opaque: {},
     signal: new AbortController().signal,
-    describeWorkspaceReads: () => descriptors,
-    visibleEntitySchemas: () => schemas,
-  });
-
-  const full = await handler({ scope: "space:code", locale: "en" }, makeCtx(fullDescriptors, fullSchemas));
-  assert.deepEqual(full.nodes.map((n) => n.id).sort(), ["type:secret", "type:svc"]);
-  assert.equal(full.edges.length, 2);
-
-  const restricted = await handler(
+  };
+  const ok = await handler(
     { scope: "space:code", locale: "en" },
-    makeCtx(sampleHandlerDescriptors(), restrictedSchemas),
+    { ...base, describeWorkspaceReads: () => descriptors },
   );
-  assert.deepEqual(restricted.nodes.map((n) => n.id).sort(), ["type:secret", "type:svc"]);
+  assert.deepEqual(ok.nodes.map((n) => n.id).sort(), ["type:secret", "type:svc"]);
   assert.deepEqual(
-    restricted.edges.map((e) => e.relationIds),
+    ok.edges.map((e) => e.relationIds),
     [["uses"]],
   );
-});
-
-void test("operation handler fails explicitly when visibleEntitySchemas is missing, throws, or omits a readable type", async () => {
-  const handler = buildCatalogDependenciesHandler(() => undefined);
-  const base: Omit<OperationContext, "visibleEntitySchemas"> = {
-    principal: { id: "reader" },
-    workspaceId: "ws-1",
-    revision: "1",
-    opaque: {},
-    signal: new AbortController().signal,
-    describeWorkspaceReads: sampleHandlerDescriptors,
+  const broken = () => {
+    throw new Error("Missing entity schema metadata for svc.schema");
   };
-
   await assert.rejects(
-    () => handler({ scope: "space:code", locale: "ru" }, base),
-    /Visible entity schemas unavailable/,
-  );
-  await assert.rejects(
-    () =>
-      handler(
-        { scope: "space:code", locale: "ru" },
-        {
-          ...base,
-          visibleEntitySchemas: () => {
-            throw new Error("registry boom");
-          },
-        },
-      ),
-    /registry boom/,
-  );
-  await assert.rejects(
-    () =>
-      handler(
-        { scope: "space:code", locale: "ru" },
-        { ...base, visibleEntitySchemas: () => new Map<string, EntitySchemaMetadata>() },
-      ),
-    /Missing visible entity schema for svc\.inventory \(svc\)/,
+    () => handler({ scope: "space:code", locale: "ru" }, { ...base, describeWorkspaceReads: broken }),
+    /Missing entity schema metadata for svc\.schema/,
   );
 });
 
@@ -363,14 +316,16 @@ void test("catalog schema reads skip malformed endpoint tuples and retain locali
       exact: [{ relation: "references", to: "secret", labels: { en: ["References"], ru: ["Ссылается"] } }],
     },
   } as unknown as EntitySchemaMetadata;
+  const descriptors = sampleHandlerDescriptors().map((op) =>
+    op.name === "svc.inventory" ? { ...op, entitySchema: schema } : op,
+  );
   const context: OperationContext = {
     principal: { id: "reader" },
     workspaceId: "fixture",
     revision: "1",
     opaque: {},
     signal: new AbortController().signal,
-    describeWorkspaceReads: sampleHandlerDescriptors,
-    visibleEntitySchemas: () => new Map([["svc", schema]]),
+    describeWorkspaceReads: () => descriptors,
   };
   for (const [locale, label] of [
     ["en", "References"],
@@ -462,8 +417,10 @@ function makeScopedProvider(
   relation: string,
   withEntityTypeOnList: boolean,
   schemaCalls: string[],
+  schemaPermission = `${owner}.read`,
+  entitySchema?: () => EntitySchemaMetadata,
 ): OperationProvider {
-  const schema = (): EntitySchemaMetadata => ({
+  const defaultSchema = (): EntitySchemaMetadata => ({
     relations: { endpoints: { [relation]: [[`code.${owner}`], [`code.${target}`]] } },
   });
   return {
@@ -475,21 +432,24 @@ function makeScopedProvider(
         name: `${owner}.schema`,
         description: `${owner} schema`,
         locales: { en: { title: `${owner} schema` }, ru: { title: `Схема ${owner}` } },
-        permission: `${owner}.read`,
+        permission: schemaPermission,
         mode: "read",
         inputSchema: emptySchema,
         entityType: owner,
-        entitySchema: schema,
+        entitySchema: entitySchema ?? defaultSchema,
         handler: () => {
           schemaCalls.push(`${owner}.schema`);
-          return Promise.resolve(schema());
+          return Promise.resolve((entitySchema ?? defaultSchema)());
         },
       },
     ],
   };
 }
 
-function makeScopedAuth(allowedOperations: readonly string[]): RuleAuthority {
+function makeScopedAuth(
+  allowedOperations: readonly string[],
+  entityTypes: readonly string[] = ["diagram"],
+): RuleAuthority {
   return {
     ruleId: "rule-1",
     workspaceId: "ws-1",
@@ -503,7 +463,7 @@ function makeScopedAuth(allowedOperations: readonly string[]): RuleAuthority {
       expiresAt: "2028-01-01T00:00:00.000Z",
       allowedOperations,
       writeOperations: [],
-      entityTypes: ["diagram"],
+      entityTypes,
     },
   };
 }
@@ -518,78 +478,128 @@ function fixturePlugin(id: string, token: ServiceToken<OperationProvider>, provi
 const diagramToken: ServiceToken<OperationProvider> = { name: "fixture.diagram", version: "1.0.0" };
 const secretToken: ServiceToken<OperationProvider> = { name: "fixture.secret", version: "1.0.0" };
 
-function createScopedCatalogKernel(schemaCalls: string[], perms: readonly string[], sig: AbortSignal) {
+type ScopedKernelOpts = {
+  schemaCalls: string[];
+  perms: readonly string[];
+  sig: AbortSignal;
+  diagramSchemaPerm?: string;
+  diagramEntitySchema?: () => EntitySchemaMetadata;
+};
+
+const scopedGrants = {
+  "diagram-fixture": { provide: [diagramToken] },
+  "secret-fixture": { provide: [secretToken] },
+  operations: { read: [diagramToken, secretToken], provide: [operations, operationRegistry, scopedOperations] },
+  ...catalogDependenciesGrants,
+};
+
+function createScopedCatalogKernel(o: ScopedKernelOpts) {
   const access = {
     principal: { id: "u1" },
     workspaceId: "ws-1",
     revision: "1",
-    permissions: perms,
+    permissions: o.perms,
     opaque: {},
-    signal: sig,
+    signal: o.sig,
   };
   const host = { current: () => access, subscribe: () => () => {} };
-  const providers = [
-    { token: diagramToken, owner: "diagram", prefix: "diagram" },
-    { token: secretToken, owner: "secret", prefix: "secret" },
-  ];
+  const diagram = makeScopedProvider(
+    "diagram",
+    "secret",
+    "describes",
+    false,
+    o.schemaCalls,
+    o.diagramSchemaPerm,
+    o.diagramEntitySchema,
+  );
+  const secret = makeScopedProvider("secret", "diagram", "hides", true, o.schemaCalls);
+  const opsOpts = {
+    host,
+    allowRegistration: true,
+    validator: createContractValidator(),
+    ruleHost: () => host,
+    providers: [
+      { token: diagramToken, owner: "diagram", prefix: "diagram" },
+      { token: secretToken, owner: "secret", prefix: "secret" },
+    ],
+  };
   return createKernel({
     plugins: [
-      fixturePlugin(
-        "diagram-fixture",
-        diagramToken,
-        makeScopedProvider("diagram", "secret", "describes", false, schemaCalls),
-      ),
-      fixturePlugin("secret-fixture", secretToken, makeScopedProvider("secret", "diagram", "hides", true, schemaCalls)),
-      createOperations({
-        host,
-        allowRegistration: true,
-        validator: createContractValidator(),
-        ruleHost: () => host,
-        providers,
-      }),
+      fixturePlugin("diagram-fixture", diagramToken, diagram),
+      fixturePlugin("secret-fixture", secretToken, secret),
+      createOperations(opsOpts),
       createCatalogDependenciesPlugin(() => undefined),
     ],
-    grants: {
-      "diagram-fixture": { provide: [diagramToken] },
-      "secret-fixture": { provide: [secretToken] },
-      operations: { read: [diagramToken, secretToken], provide: [operations, operationRegistry, scopedOperations] },
-      ...catalogDependenciesGrants,
-    },
+    grants: scopedGrants,
   });
 }
 
-void test("scoped dispatch reads allowed entity schema without graph.types and skips unauthorized types", async () => {
-  const schemaCalls: string[] = [];
-  const perms = ["diagram.read", "secret.read"];
-  const sig = new AbortController().signal;
-  const kernel = createScopedCatalogKernel(schemaCalls, perms, sig);
+type ScopedInvoker = (
+  ops: readonly string[],
+  types?: readonly string[],
+) => Promise<ReturnType<typeof buildCatalogDependencyDiagram>>;
+
+async function assertScopedMatrix(invoke: ScopedInvoker, schemaCalls: string[]) {
+  const allowed = await invoke(["catalog.dependencies", "diagram.schema"]);
+  assert.deepEqual(allowed.nodes.map((n) => n.id).sort(), ["type:diagram", "type:secret"]);
+  assert.deepEqual(
+    allowed.edges.map((e) => e.relationIds),
+    [["describes"]],
+  );
+  const graphTypesOnly = await invoke(["catalog.dependencies", "graph.types"]);
+  assert.deepEqual(graphTypesOnly.nodes.map((n) => n.id).sort(), ["type:diagram", "type:secret"]);
+  assert.deepEqual(graphTypesOnly.edges, []);
+  const mismatched = await invoke(["catalog.dependencies", "diagram.schema"], ["other"]);
+  assert.deepEqual(
+    mismatched.edges.map((e) => e.relationIds),
+    [["describes"]],
+  );
+  const full = await invoke(["catalog.dependencies", "diagram.schema", "secret.schema"], ["diagram", "secret"]);
+  assert.deepEqual(full.edges.map((e) => e.relationIds).sort(), [["describes"], ["hides"]]);
+  assert.deepEqual(schemaCalls, []);
+}
+
+async function withScopedKernel(o: ScopedKernelOpts, fn: (invoke: ScopedInvoker) => Promise<void>) {
+  const kernel = createScopedCatalogKernel(o);
   await kernel.start();
   try {
-    await kernel.use(scopedOperations, async (api) => {
-      const invoke = (ops: readonly string[]) =>
-        api.invoke(
-          makeScopedAuth(ops),
-          perms,
-          "catalog.dependencies",
-          { scope: "space:code", locale: "en" },
-          sig,
-          () => {},
-        );
-      const allowed = (await invoke(["catalog.dependencies", "diagram.schema"])) as ReturnType<
-        typeof buildCatalogDependencyDiagram
-      >;
-      assert.deepEqual(
-        allowed.edges.map((e) => e.relationIds),
-        [["describes"]],
-      );
-      assert.deepEqual(schemaCalls, []);
-      const denied = (await invoke(["catalog.dependencies", "graph.types"])) as ReturnType<
-        typeof buildCatalogDependencyDiagram
-      >;
-      assert.deepEqual(denied.edges, []);
-      assert.deepEqual(schemaCalls, []);
-    });
+    await kernel.use(scopedOperations, (api) =>
+      fn(
+        (ops, types = ["diagram"]) =>
+          api.invoke(
+            makeScopedAuth(ops, types),
+            o.perms,
+            "catalog.dependencies",
+            { scope: "space:code", locale: "en" },
+            o.sig,
+            () => {},
+          ) as Promise<ReturnType<typeof buildCatalogDependencyDiagram>>,
+      ),
+    );
   } finally {
     await kernel.stop();
   }
+}
+
+void test("scoped dispatch matches nested .schema admission without invoking schema handlers", async () => {
+  const schemaCalls: string[] = [];
+  const o = { schemaCalls, perms: ["diagram.read", "secret.read", "graph.read"], sig: new AbortController().signal };
+  await withScopedKernel(o, (invoke) => assertScopedMatrix(invoke, schemaCalls));
+});
+
+void test("scoped dispatch omits edges when host lacks schema permission and surfaces metadata errors", async () => {
+  const schemaCalls: string[] = [];
+  const base = { schemaCalls, perms: ["diagram.read", "secret.read"], sig: new AbortController().signal };
+  await withScopedKernel({ ...base, diagramSchemaPerm: "diagram.schema.read" }, async (invoke) => {
+    const res = await invoke(["catalog.dependencies", "diagram.schema"]);
+    assert.deepEqual(res.nodes.map((n) => n.id).sort(), ["type:diagram", "type:secret"]);
+    assert.deepEqual(res.edges, []);
+    assert.deepEqual(schemaCalls, []);
+  });
+  const broken = () => {
+    throw new Error("schema metadata boom");
+  };
+  await withScopedKernel({ ...base, diagramEntitySchema: broken }, (invoke) =>
+    assert.rejects(() => invoke(["catalog.dependencies", "diagram.schema"]), /Operation failed|schema metadata boom/),
+  );
 });

@@ -97,6 +97,7 @@ export interface OperationContext {
   readonly describeWorkspaceReads?: (
     names?: readonly string[],
     kind?: "entity-schema",
+    options?: { readonly includeEntitySchemas?: true },
   ) => readonly OperationDescriptor[];
 }
 export function entityTypesForRead(context: OperationContext): readonly string[] | undefined {
@@ -248,6 +249,7 @@ export interface OperationInputFields {
 }
 export interface OperationDescriptor extends OperationMetadata, Pick<OperationSpec, "name" | "description"> {
   readonly owner: string;
+  readonly entitySchema?: EntitySchemaMetadata;
   readonly mode?: "read" | "write";
   readonly inputSchema?: OperationSchema;
   readonly dispatch?: OperationDispatch;
