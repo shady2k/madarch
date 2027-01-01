@@ -1,5 +1,8 @@
 import {
   isJsonValue,
+  parseQueryFilter,
+  parseQuerySort,
+  parseViewSpec,
   type JsonValue,
   type ObjectRef,
   type RelationScope,
@@ -12,11 +15,12 @@ import {
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import { z } from "zod";
 
-type Data = Readonly<Record<string, unknown>>;
 type Row = Readonly<Record<string, JsonValue>>;
 
-export const isRec = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
-export const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+const nonBlankText = z.string().refine((value) => value.trim().length > 0);
+const trimmedText = nonBlankText.transform((value) => value.trim());
+export const nonEmpty = (value: Parameters<typeof trimmedText.safeParse>[0]): string | undefined =>
+  trimmedText.safeParse(value).data;
 
 const toStr = (v: JsonValue | undefined): string =>
   typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "";
@@ -128,33 +132,50 @@ export interface QueryRowsInput {
   readonly relationScope?: RelationScope;
 }
 
-export function normalizeRowsInput(raw: unknown): QueryRowsInput {
-  const input = raw as {
-    id: string;
-    search?: string;
-    offset?: number;
-    limit?: number;
-    settings?: ViewSpec;
-    contextRef?: ObjectRef;
-    relationScope?: RelationScope;
-  };
+const objectRef = z.object({ id: nonBlankText, entityKind: nonBlankText });
+const relationScope = z.object({ origin: objectRef, key: nonBlankText, direction: z.enum(["in", "out"]) });
+const viewSettings = z.transform((value, ctx) => {
+  const view = parseViewSpec(value);
+  if (view) return view;
+  ctx.addIssue({ code: "custom", message: "Invalid view settings" });
+  return z.NEVER;
+});
+export const queryRowsRequest = z.object({
+  id: trimmedText,
+  search: z.string().trim().default(""),
+  offset: z.number().optional(),
+  limit: z.number().optional(),
+  settings: viewSettings.optional(),
+  contextRef: objectRef.optional(),
+  relationScope: relationScope.optional(),
+});
+
+export function normalizeRowsInput(input: z.output<typeof queryRowsRequest>): QueryRowsInput {
+  const { settings, relationScope, contextRef } = input;
   return {
-    ...input,
-    id: input.id.trim(),
-    search: input.search?.trim() ?? "",
+    id: input.id,
+    search: input.search,
     offset: parseIntBound(input.offset, 0, 0, Number.MAX_SAFE_INTEGER),
     limit: parseIntBound(input.limit, 50, 1, 200),
-    ...(input.contextRef
-      ? { contextRef: { entityKind: input.contextRef.entityKind.trim(), id: input.contextRef.id.trim() } }
-      : {}),
+    ...(settings ? { settings } : {}),
+    ...(relationScope ? { relationScope } : {}),
+    ...(contextRef ? { contextRef: { entityKind: contextRef.entityKind.trim(), id: contextRef.id.trim() } } : {}),
   };
 }
 
-export function parseJsonField<T>(raw: unknown, parse: (v: unknown) => T | undefined): T | undefined {
-  if (typeof raw !== "string" || !raw.trim()) return undefined;
+const storedFilter = z.transform((value) => parseQueryFilter(value));
+const storedSort = z.transform((value) => parseQuerySort(value));
+const storedFieldText = nonBlankText;
+function parseJsonField<T>(raw: Parameters<typeof storedFieldText.safeParse>[0], schema: z.ZodType<T>): T | undefined {
+  const text = storedFieldText.safeParse(raw).data;
+  if (text === undefined) return undefined;
   try {
-    return parse(JSON.parse(raw));
+    return schema.safeParse(JSON.parse(text) as unknown).data;
   } catch {
     return undefined;
   }
 }
+
+export const readStoredFilter = (raw: Parameters<typeof storedFieldText.safeParse>[0]) =>
+  parseJsonField(raw, storedFilter);
+export const readStoredSort = (raw: Parameters<typeof storedFieldText.safeParse>[0]) => parseJsonField(raw, storedSort);

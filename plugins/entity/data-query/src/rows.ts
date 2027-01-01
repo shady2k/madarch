@@ -1,12 +1,5 @@
 import { graph, type Scope } from "@madarch/contract-graph";
-import {
-  parseQueryFilter,
-  parseQuerySort,
-  type ObjectRef,
-  type QueryFilter,
-  type RowsResult,
-  type ViewSpec,
-} from "@madarch/contract-object";
+import { type ObjectRef, type QueryFilter, type RowsResult, type ViewSpec } from "@madarch/contract-object";
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
 import { readCollectionRows, readSnapshot, rowSetHints, verifyParentAccess, type Node } from "@madarch/entity-runtime";
@@ -14,7 +7,9 @@ import {
   buildFields,
   decodeSourcePage,
   nonEmpty,
-  parseJsonField,
+  readStoredFilter,
+  readStoredSort,
+  queryRowsRequest,
   normalizeRowsInput,
   type QueryRowsInput,
 } from "./eval.ts";
@@ -93,8 +88,8 @@ function queryPageInput(
   input: QueryRowsInput,
   relations: readonly { originId: string; key: string; direction: "in" | "out" }[],
 ) {
-  const filter = combineFilters(parseJsonField(node["filterJson"], parseQueryFilter), input.settings?.filter);
-  const sort = input.settings?.sort ?? parseJsonField(node["sortJson"], parseQuerySort);
+  const filter = combineFilters(readStoredFilter(node["filterJson"]), input.settings?.filter);
+  const sort = input.settings?.sort ?? readStoredSort(node["sortJson"]);
   const pageInput = {
     limit: input.limit,
     offset: input.offset,
@@ -109,13 +104,12 @@ function queryPageInput(
 async function runQueryRows(
   ctx: PluginContext,
   resolveScope: ResolveScope,
-  raw: unknown,
+  input: QueryRowsInput,
   context: OperationContext,
 ): Promise<RowsResult> {
   const backend = requireGraph(ctx);
   const signal = AbortSignal.any([ctx.signal, context.signal]);
   signal.throwIfAborted();
-  const input = normalizeRowsInput(raw);
   const scope = resolveScope(context);
   const node = (await readSnapshot(backend, scope, signal, 50, { ids: [`node:${input.id}`] })).nodes.get(input.id);
   if (node?.entityType !== "data-query") throw new Error("Query not found");
@@ -152,6 +146,7 @@ export function createQueryRowsOp(ctx: PluginContext, resolveScope: ResolveScope
     scope: "workspace",
     objectRole: "rows",
     inputSchema: rowsInput,
-    handler: (raw, context) => runQueryRows(ctx, resolveScope, raw, context),
+    handler: (raw, context) =>
+      runQueryRows(ctx, resolveScope, normalizeRowsInput(queryRowsRequest.parse(raw)), context),
   };
 }
