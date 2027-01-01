@@ -106,7 +106,7 @@ function storageWiring(
     return {
       plugins: [createMemoryGraphStorage()],
       grants: { "graph-storage-memory": { read: [], provide: [graphStorage] } },
-      opReads: [] as ServiceToken<unknown>[],
+      opReads: [] as ServiceToken<object>[],
     };
   }
   const receipts = createPostgresOperationReceipts();

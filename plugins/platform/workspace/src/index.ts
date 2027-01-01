@@ -1,5 +1,10 @@
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
-import { workspaceState, type RawWorkspaceRecord, type WorkspaceStateStore } from "@madarch/contract-workspace-state";
+import {
+  workspaceState,
+  type RawWorkspaceRecord,
+  type WorkspaceDiskState,
+  type WorkspaceStateStore,
+} from "@madarch/contract-workspace-state";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationProvider } from "@madarch/contract-operations";
 import { catalogLookup, enabledPlugins, recordPlugins } from "./composition.ts";
@@ -95,12 +100,13 @@ function storageAccessor(lookup: () => WorkspaceStateStore | undefined) {
     return current;
   };
 }
+type SourceMap = NonNullable<WorkspaceDiskState["sources"]>;
+type SourceList = SourceMap[string];
 function workspaceSources(storage: () => WorkspaceStateStore, stateFile: string) {
-  const items = (all: Record<string, readonly unknown[]> | undefined, id: string) =>
-    all && Object.hasOwn(all, id) ? (all[id] ?? []) : [];
+  const items = (all: SourceMap | undefined, id: string) => (all && Object.hasOwn(all, id) ? (all[id] ?? []) : []);
   return {
     list: (id: string) => items(storage().read(stateFile).sources, id),
-    update(id: string, change: (sources: readonly unknown[]) => readonly unknown[]) {
+    update(id: string, change: (sources: SourceList) => SourceList) {
       const current = storage();
       const apply = (state: ReturnType<WorkspaceStateStore["read"]>) => {
         if (!state.workspaces.some((item) => item.id === id)) throw new Error("Workspace not found");

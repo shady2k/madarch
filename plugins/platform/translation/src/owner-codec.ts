@@ -1,5 +1,4 @@
 import type { EntityTextRecord, EntityTranslationRecord, FieldTranslation } from "./record-types.ts";
-export type Stored = Record<string, unknown>;
 export const isObj = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 export const isStr = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
@@ -13,20 +12,43 @@ export function canonicalLocale(tag: string): string {
   if (!canonical) throw new Error(`Invalid BCP 47 locale tag: ${tag}`);
   return canonical;
 }
-const validText = (e: Record<string, unknown>): boolean =>
-  isStr(e["lang"]) && typeof e["value"] === "string" && isInt(e["sourceVersion"]) && isStr(e["sourceDigest"]);
-const validMeta = (e: Record<string, unknown>): boolean =>
-  isStatus(e["status"]) && isOrigin(e["origin"]) && isStr(e["updatedAt"]);
-export function storedField(field: string, entry: unknown): Stored {
+type StoredText = Pick<FieldTranslation, "lang" | "value" | "sourceVersion" | "sourceDigest">;
+type StoredMeta = Pick<FieldTranslation, "status" | "origin" | "updatedAt" | "sourceLang">;
+
+function validText(entry: object): entry is StoredText {
+  return (
+    "lang" in entry &&
+    isStr(entry.lang) &&
+    "value" in entry &&
+    typeof entry.value === "string" &&
+    "sourceVersion" in entry &&
+    isInt(entry.sourceVersion) &&
+    "sourceDigest" in entry &&
+    isStr(entry.sourceDigest)
+  );
+}
+function validSourceLang(entry: object): boolean {
+  return !("sourceLang" in entry) || entry.sourceLang === undefined || typeof entry.sourceLang === "string";
+}
+function validMeta(entry: object): entry is StoredMeta {
+  return (
+    "status" in entry &&
+    isStatus(entry.status) &&
+    "origin" in entry &&
+    isOrigin(entry.origin) &&
+    "updatedAt" in entry &&
+    isStr(entry.updatedAt) &&
+    validSourceLang(entry)
+  );
+}
+export function storedField(field: string, entry: unknown): FieldTranslation {
   if (!isObj(entry) || !field.trim() || !validText(entry) || !validMeta(entry))
     throw new Error(`Invalid stored translation: ${field}`);
   return { ...entry };
 }
 
-function fieldMap(value: unknown, label: string): Record<string, FieldTranslation> {
-  if (!isObj(value)) throw new Error(label);
-  const fields = Object.entries(value).map(([field, entry]) => [field, storedField(field, entry)]);
-  return Object.fromEntries(fields) as Record<string, FieldTranslation>;
+export function storedFields(value: object): Record<string, FieldTranslation> {
+  return Object.fromEntries(Object.entries(value).map(([field, entry]) => [field, storedField(field, entry)]));
 }
 
 function positiveInt(value: unknown): number {
@@ -58,7 +80,7 @@ export function parseOverlay(raw: unknown, id: string, lang: string): EntityTran
   if (!isObj(raw["fields"])) throw new Error("Invalid owner overlay record");
   const tag = isStr(raw["lang"]) ? raw["lang"] : raw["locale"];
   if (tag !== undefined && tag !== lang) throw new Error("Invalid owner overlay locale");
-  return { entityId: id, lang, revision, fields: fieldMap(raw["fields"], "Invalid owner overlay") };
+  return { entityId: id, lang, revision, fields: storedFields(raw["fields"]) };
 }
 
 export function overlayFromOutcome(raw: unknown, id: string, lang: string): EntityTranslationRecord | undefined {

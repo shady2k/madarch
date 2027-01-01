@@ -1,6 +1,6 @@
 import { authoringGuideBytes, localizeAuthoringGuide } from "@madarch/contract-operations";
-import type { FillAgentTask, FillFrontierHandoff } from "@madarch/contract-fill";
-import { MAX_CITATION_LINES, MAX_PROPOSALS_PER_TURN, MAX_PROPOSALS_TOTAL } from "./validate.ts";
+import type { FillAgentSessionInput, FillAgentTask, FillFrontierHandoff } from "@madarch/contract-fill";
+import { MAX_CITATION_LINES, MAX_PROPOSALS_PER_TURN, MAX_PROPOSALS_TOTAL, type Row } from "./validate.ts";
 
 const PROPOSAL_FORMAT =
   'Each proposal: {"fact":<entity|relation>,"citation":{"id":"<nodeId>","lineStart":1,"lineEnd":5}}.\n' +
@@ -38,8 +38,12 @@ const PROMPT_GUIDE_BUDGET = 4096;
 /** The budget is shared across all writable kinds in this request. */
 export function authoringGuideProjection(language: string) {
   let remaining = PROMPT_GUIDE_BUDGET;
-  return (schema: Readonly<Record<string, unknown>>) => {
-    const { authoringGuide, ...rest } = schema;
+  return <T extends object>(
+    schema: T,
+  ): Omit<T, "authoringGuide"> & {
+    authoringGuide?: Pick<NonNullable<ReturnType<typeof localizeAuthoringGuide>>, "hints" | "avoid">;
+  } => {
+    const { authoringGuide, ...rest } = "authoringGuide" in schema ? schema : { ...schema, authoringGuide: undefined };
     const guide = localizeAuthoringGuide(authoringGuide, language);
     if (!guide) return rest;
     const { hints, avoid } = guide;
@@ -52,7 +56,11 @@ export function authoringGuideProjection(language: string) {
 }
 
 export function buildAgentTask(
-  inventory: unknown,
+  inventory: {
+    readonly kinds: readonly object[];
+    readonly observed: Row;
+    readonly committedParents?: FillAgentSessionInput["committedParents"];
+  },
   contentLanguage: string,
   state?: { readonly frontier?: readonly string[]; readonly handoff?: FillFrontierHandoff },
 ): FillAgentTask {

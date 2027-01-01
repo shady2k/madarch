@@ -2,7 +2,14 @@ import type { FillAgentSessionInput, FillIntent, FillProblem, FillProducer } fro
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { verifyEvidence } from "./evidence.ts";
 import { authoringGuideProjection, buildAgentTask } from "./prompt.ts";
-import { MAX_PROPOSALS_PER_TURN, MAX_PROPOSALS_TOTAL, parseProposal, parseResponse, record } from "./validate.ts";
+import {
+  MAX_PROPOSALS_PER_TURN,
+  MAX_PROPOSALS_TOTAL,
+  parseProposal,
+  parseResponse,
+  record,
+  type Value,
+} from "./validate.ts";
 
 export const fillAgent: ServiceToken<FillProducer> = { name: "fill.agent", version: "1.0.0" };
 
@@ -10,9 +17,8 @@ const PRODUCER_ID = "agent";
 const REJECT_MSG = "Rejected proposal without matching source evidence or installed owner";
 type SessionIn = FillAgentSessionInput;
 
-function buildInventory(observedRaw: unknown, { schemas, allowedKinds, contentLanguage }: SessionIn) {
+function buildInventory(observed: ReturnType<typeof record>, { schemas, allowedKinds, contentLanguage }: SessionIn) {
   const project = authoringGuideProjection(contentLanguage);
-  const observed = record(observedRaw);
   const types = Array.isArray(observed.types) ? observed.types : [];
   const counts = new Map(types.map((v) => [record(v).type, record(v).count]));
   const kinds = schemas
@@ -22,7 +28,7 @@ function buildInventory(observedRaw: unknown, { schemas, allowedKinds, contentLa
   return { kinds, observed };
 }
 
-async function verifyProposal(s: SessionIn, raw: unknown, signal: AbortSignal): Promise<FillIntent | undefined> {
+async function verifyProposal(s: SessionIn, raw: Value, signal: AbortSignal): Promise<FillIntent | undefined> {
   signal.throwIfAborted();
   const prop = parseProposal(raw, s.allowedKinds);
   if (!prop) return undefined;
@@ -34,7 +40,7 @@ async function verifyProposal(s: SessionIn, raw: unknown, signal: AbortSignal): 
 
 async function collectProposals(
   s: SessionIn,
-  proposals: readonly unknown[],
+  proposals: readonly Value[],
   signal: AbortSignal,
   intents: FillIntent[],
   problems: FillProblem[],
@@ -78,7 +84,7 @@ async function handleText(
 
 async function sessionTask(s: SessionIn) {
   const observed = await s.readTool("graph.schema", {}, s.signal);
-  const inventory = buildInventory(observed, s);
+  const inventory = buildInventory(record(observed), s);
   return buildAgentTask(
     { ...inventory, ...(s.committedParents ? { committedParents: s.committedParents } : {}) },
     s.contentLanguage,
