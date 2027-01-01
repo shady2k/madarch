@@ -375,7 +375,6 @@ plugins/nav/sidebar/src/pin-button.tsx	strict-typing/string-operation-filter	173
 plugins/nav/sidebar/src/spaces.ts	strict-typing/string-invoke	db9e101786453efd0def21d9
 plugins/nav/sidebar/src/spaces.ts	strict-typing/string-operation-filter	22ef30cc0c8cbde1b811f2d0
 plugins/nav/sidebar/src/spaces.ts	strict-typing/string-operation-filter	8d3c69a4872ea2f5641385bc
-plugins/page/automations/src/run-progress.tsx	strict-typing/string-operation-filter	6335e2ae478bf042e4991629
 plugins/page/catalog/src/dependency-diagram.ts	strict-typing/unknown	32fbc7f25d568668970a3c79
 plugins/page/catalog/src/dependency-diagram.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/page/catalog/src/dependency-section.tsx	strict-typing/string-invoke	b215d65adefdfe855c0e2fe4
