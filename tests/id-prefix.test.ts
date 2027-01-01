@@ -1,3 +1,7 @@
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
@@ -22,8 +26,7 @@ const resolveScope = (context: OperationContext) => ({
   subject: context.principal.id,
 });
 
-type Entity = { id: string; identifier?: string; title?: string };
-type WriteResult = { outcome: string; value: { entity: Entity } };
+const schemaReply = (name: string) => defineEntityTestOperation(name, graphRow);
 
 async function boot(idPrefixes?: IdPrefixOverrides) {
   const storage = createMemoryGraphStorage();
@@ -56,15 +59,14 @@ async function boot(idPrefixes?: IdPrefixOverrides) {
     },
   });
   await kernel.start();
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
+  const call = entityRegressionCalls(kernel);
   return { kernel, call, host, perms };
 }
 
 type Env = Awaited<ReturnType<typeof boot>>;
 
-async function create(env: Env, fields: Readonly<Record<string, unknown>>, requestId = crypto.randomUUID()) {
-  const res = await env.call<WriteResult>("open-question.create", {
+async function create(env: Env, fields: GraphRow, requestId = crypto.randomUUID()) {
+  const res = await env.call(entityRegressionOps.create("open-question.create"), {
     requestId,
     title: "Question",
     context: "Ctx",
@@ -92,12 +94,12 @@ void it("generates sequential reference identifiers and respects explicit values
       ["OQ-001", "OQ-002", "OQ-007", "OQ-008"],
     );
 
-    await env.call("open-question.update", {
+    await env.call(entityRegressionOps.discard("open-question.update"), {
       requestId: crypto.randomUUID(),
       id: first.id,
       patch: { title: "Updated title" },
     });
-    const updated = await env.call<{ entity: Entity }>("open-question.get", { id: first.id });
+    const updated = await env.call(entityRegressionOps.detail("open-question.get"), { id: first.id });
     assert.equal(updated.entity.identifier, "OQ-001");
   } finally {
     await env.kernel.stop();
@@ -108,7 +110,7 @@ void it("allocates distinct identifiers for batch creates and overrides per work
   const env = await boot((context) => (context.workspaceId === "space-b" ? { "open-question": "QST" } : undefined));
   try {
     await create(env, {});
-    const batch = await env.call<{ outcome: string }>("open-question.upsert-batch", {
+    const batch = await env.call(entityRegressionOps.outcome("open-question.upsert-batch"), {
       requestId: crypto.randomUUID(),
       items: [
         { title: "Batch A", context: "A", status: "open" },
@@ -117,7 +119,7 @@ void it("allocates distinct identifiers for batch creates and overrides per work
       progress: { runId: "r", producerId: "p", processed: 2, total: 2 },
     });
     assert.equal(batch.outcome, "committed");
-    const listed = await env.call<{ items: Entity[] }>("open-question.list", {});
+    const listed = await env.call(entityRegressionOps.list("open-question.list"), {});
     assert.deepEqual(listed.items.map((item) => item.identifier).sort(), ["OQ-001", "OQ-002", "OQ-003"]);
 
     env.host.set("developer:id-prefix", "space-b", env.perms);
@@ -137,9 +139,9 @@ void it("allocates distinct identifiers for batch creates and overrides per work
 void it("keeps structural entities without idPrefix and without identifiers", async () => {
   const env = await boot();
   try {
-    const schema = await env.call<{ idPrefix?: string }>("repository.schema", {});
+    const schema = await env.call(schemaReply("repository.schema"), {});
     assert.equal(schema.idPrefix, undefined);
-    const res = await env.call<WriteResult>("repository.create", {
+    const res = await env.call(entityRegressionOps.create("repository.create"), {
       requestId: crypto.randomUUID(),
       name: "madarch",
     });
@@ -170,17 +172,20 @@ void it("serializes parallel open-question and task creates without identifier",
     assert.deepEqual(oqs.map((item) => item.identifier).sort(), ["OQ-001", "OQ-002", "OQ-003"]);
     assert.equal(new Set(oqs.map((item) => item.id)).size, 3);
 
-    const cause = await env.call<WriteResult>("defect.create", { requestId: "task-cause", name: "Parallel tasks" });
+    const cause = await env.call(entityRegressionOps.create("defect.create"), {
+      requestId: "task-cause",
+      name: "Parallel tasks",
+    });
     const causeId = cause.value.entity.id;
     const tasks = await Promise.all([
-      env.call<WriteResult>("task.create", {
+      env.call(entityRegressionOps.create("task.create"), {
         causeId,
         requestId: crypto.randomUUID(),
         title: "Parallel Task 1",
         status: "todo",
         priority: "medium",
       }),
-      env.call<WriteResult>("task.create", {
+      env.call(entityRegressionOps.create("task.create"), {
         causeId,
         requestId: crypto.randomUUID(),
         title: "Parallel Task 2",
@@ -200,9 +205,21 @@ void it("serializes parallel adr.create and adr.upsert calls without identifier"
   const base = { status: "proposed", context: "C", decision: "D", consequences: "E" };
   try {
     const adrs = await Promise.all([
-      env.call<WriteResult>("adr.create", { ...base, requestId: crypto.randomUUID(), title: "Parallel ADR 1" }),
-      env.call<WriteResult>("adr.create", { ...base, requestId: crypto.randomUUID(), title: "Parallel ADR 2" }),
-      env.call<WriteResult>("adr.upsert", { ...base, requestId: crypto.randomUUID(), title: "Parallel ADR 3" }),
+      env.call(entityRegressionOps.create("adr.create"), {
+        ...base,
+        requestId: crypto.randomUUID(),
+        title: "Parallel ADR 1",
+      }),
+      env.call(entityRegressionOps.create("adr.create"), {
+        ...base,
+        requestId: crypto.randomUUID(),
+        title: "Parallel ADR 2",
+      }),
+      env.call(entityRegressionOps.create("adr.upsert"), {
+        ...base,
+        requestId: crypto.randomUUID(),
+        title: "Parallel ADR 3",
+      }),
     ]);
     assert.deepEqual(adrs.map((res) => res.value.entity.identifier).sort(), ["ADR-001", "ADR-002", "ADR-003"]);
     assert.equal(new Set(adrs.map((res) => res.value.entity.id)).size, 3);
@@ -214,14 +231,14 @@ void it("serializes parallel adr.create and adr.upsert calls without identifier"
 void it("preserves existing identifier on repeated defect.upsert-batch without explicit identifier", async () => {
   const env = await boot();
   try {
-    const firstBatch = await env.call<{ outcome: string }>("defect.upsert-batch", {
+    const firstBatch = await env.call(entityRegressionOps.outcome("defect.upsert-batch"), {
       requestId: crypto.randomUUID(),
       items: [{ name: "Crash on empty input", severity: "high" }],
       progress: { runId: "r1", producerId: "p", processed: 1, total: 1 },
     });
     assert.equal(firstBatch.outcome, "committed");
 
-    const secondBatch = await env.call<{ outcome: string }>("defect.upsert-batch", {
+    const secondBatch = await env.call(entityRegressionOps.outcome("defect.upsert-batch"), {
       requestId: crypto.randomUUID(),
       items: [
         { name: "Crash on empty input", severity: "critical" },
@@ -231,7 +248,7 @@ void it("preserves existing identifier on repeated defect.upsert-batch without e
     });
     assert.equal(secondBatch.outcome, "committed");
 
-    const listed = await env.call<{ items: (Entity & { name?: string; severity?: string })[] }>("defect.list", {});
+    const listed = await env.call(entityRegressionOps.list("defect.list"), {});
     const byName = new Map(listed.items.map((item) => [item.name, item]));
     assert.equal(byName.get("Crash on empty input")?.identifier, "DEF-001");
     assert.equal(byName.get("Crash on empty input")?.severity, "critical");
