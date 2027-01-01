@@ -39,7 +39,7 @@ import {
   normalizeTaskList,
   patchTask,
 } from "./spec.ts";
-import type { TaskEntity } from "./spec.ts";
+import type { TaskEntity, TaskListFields } from "./spec.ts";
 import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 const normalizedTaskRule = { ...TASK_TYPE_RULE, relations: withGroundingRelation(TASK_TYPE_RULE) };
 const entitySchema = () => ({
@@ -115,10 +115,10 @@ function listOp(rt: EntityRuntime): OperationSpec {
       fields: { summary: "markdown" },
     },
     validate: (raw) => {
-      normalizeTaskList(raw);
+      normalizeTaskList(raw as TaskListFields);
       return true;
     },
-    handler: (raw, ctx) => listTasks(rt, ctx, normalizeTaskList(raw)),
+    handler: (raw, ctx) => listTasks(rt, ctx, normalizeTaskList(raw as TaskListFields)),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
