@@ -401,7 +401,6 @@ plugins/page/home/src/first-run.tsx	strict-typing/string-invoke	5c204886477ffe84
 plugins/page/home/src/first-run.tsx	strict-typing/string-operation-filter	5cb6aa11d2a96b734606b2ad
 plugins/page/home/src/first-run.tsx	strict-typing/string-operation-filter	6e533d08069221f8f033a9ad
 plugins/page/object/src/around.tsx	strict-typing/unknown	ac11667fdac85d9e897e9989
-plugins/page/object/src/browser.tsx	strict-typing/string-operation-filter	6887ae8be20ac46938c24585
 plugins/page/object/src/browser.tsx	strict-typing/string-operation-filter	e603df6d7873047b2a7983e9
 plugins/page/object/src/confirmation.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/object/src/embed-view-data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
@@ -555,7 +554,6 @@ plugins/page/object/src/schema-edit.ts	strict-typing/unknown	6e22299ee28c9f5f04e
 plugins/page/object/src/schema-edit.ts	strict-typing/unknown	98db49407d153ac2dec3808f
 plugins/page/object/src/schema-edit.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/page/object/src/schema-edit.ts	strict-typing/unknown	ed27198dcad42c8250259883
-plugins/page/object/src/status-control.tsx	strict-typing/string-invoke	319a5447605a5cab90faa50a
 plugins/page/object/src/translation-codec.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/object/src/translation-codec.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/object/src/translation-codec.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
